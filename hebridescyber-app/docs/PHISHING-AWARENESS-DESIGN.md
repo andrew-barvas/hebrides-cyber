@@ -1,9 +1,12 @@
 # Phishing awareness: simulated phishing and staff training (design, 2026-11-19)
 
-Status: **foundation built, nothing user-facing yet** (2026-12-12): the
-tables (migration 089) and the rules in `src/lib/phishing/` (sanitiser,
+Status: **phase 1 (engineer-managed) built, live sending off** (2026-12-12):
+the tables (migration 089) and the rules in `src/lib/phishing/` (sanitiser,
 link signing, merge fields, brand check, sender guard, lesson, two-person
-approval, training rules and schedule, results, retention). Live sending
+approval, training rules and schedule, results, retention); the admin
+Phishing tab (templates, authorisations, campaigns, test sends to yourself,
+results), the lesson page `/lesson/[token]`, the "well spotted" report path
+and the scheduled job. Customer-facing pages are not built yet. Live sending
 is off behind `PHISHING_ENABLED` until OT-59 and OT-60. Updated 2026-12-12 with
 customer-written templates (§6.7) and training rules, including required
 training after a click (§6.8), at the owner's request. Owner decisions are marked ⚑ and

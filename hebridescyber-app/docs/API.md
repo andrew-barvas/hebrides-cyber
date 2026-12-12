@@ -962,6 +962,30 @@ decision). Before migration 088 `GET` answers `enabled: false` and writes `503`.
 - Admin: `GET /api/admin/kit-watch` lists free-text items; `PATCH { id, catalogueId }`
   maps one (audited as `kit_item.mapped`).
 
+## Phishing awareness (`/api/phishing/*`, `/api/admin/phishing/*`)
+
+Practice phishing emails for a customer's own staff
+(`docs/PHISHING-AWARENESS-DESIGN.md`). Nothing is sent to staff unless
+`PHISHING_ENABLED` and a simulation domain are both set; until then the only
+email is a test preview to the signed-in engineer's own address.
+
+- `POST /api/phishing/event { token, event: "loaded" | "submitted", webdriver? }`
+  is posted by the lesson page once it has rendered. Always `204`, whatever
+  happened. It takes no field values: the sign-in box on a form template posts
+  only that it was submitted. Test links record nothing. 60 an hour per IP.
+- `POST /api/phishing/report-inbound { text }` with header `X-Report-Secret`
+  (`PHISHING_REPORT_INBOUND_SECRET`, `503` while unset) is for the inbound-mail
+  webhook: every genuine lesson link in a forwarded email counts as that person
+  reporting it. Answers `{ recorded }`.
+- Admin only: `GET /api/admin/phishing?customer=` (overview),
+  `POST /api/admin/phishing/templates`, `GET /PATCH /POST /api/admin/phishing/templates/{id}`
+  (`action`: `approve`, `retire`, `test`), `POST /api/admin/phishing/authorizations`
+  (record, or `{ action: "revoke", id, reason }`), `POST /api/admin/phishing/campaigns`,
+  `GET /POST /api/admin/phishing/campaigns/{id}` (`action`: `schedule`, `pause`,
+  `resume`, `cancel`, `mark_reported`). Audited as `phishing_template.*`,
+  `phishing_authorization.recorded` / `.revoked`, `phishing_campaign.*` and
+  `phishing_event.reported`.
+
 ## Dashboard account routes
 
 These routes back the dashboard. `connect-repo` and `offensive-authorization` take a logged-in session only (`403` with an API key); `notification-prefs` accepts either.

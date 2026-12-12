@@ -1,0 +1,57 @@
+name: Phishing awareness jobs
+
+# Sends due simulation emails in capped batches, closes finished campaigns,
+# applies training rules and sends training reminders and escalations
+# (hebridescyber-app/src/scripts/run-phishing-jobs.ts,
+# docs/PHISHING-AWARENESS-DESIGN.md).
+#
+# Off until the owner turns it on: the job only runs when the repository
+# variable PHISHING_ENABLED is "true", which waits on OT-59 (legal and
+# insurer sign-off) and OT-60 (sending domains and a provider whose terms
+# allow simulations). The script checks the same flag again, and the sender
+# refuses anything without a configured simulation domain.
+#
+# Requires:
+#   vars.PHISHING_ENABLED                         - "true" to run at all
+#   vars.PHISHING_SIMULATION_DOMAINS              - the sending domains
+#   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY      - direct Supabase access
+#   PHISHING_TOKEN_SECRET                         - signs every tracked link
+#   RESEND_API_KEY                                - the sending provider (OT-60 may change it)
+
+on:
+  schedule:
+    # Every 15 minutes, so a campaign's sends spread across its window.
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: phishing-jobs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: ${{ vars.PHISHING_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+      - name: Install dependencies
+        working-directory: hebridescyber-app
+        run: npm ci
+      - name: Run phishing jobs
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PHISHING_ENABLED: ${{ vars.PHISHING_ENABLED }}
+          PHISHING_SIMULATION_DOMAINS: ${{ vars.PHISHING_SIMULATION_DOMAINS }}
+          PHISHING_TOKEN_SECRET: ${{ secrets.PHISHING_TOKEN_SECRET }}
+          PHISHING_LANDING_BASE_URL: ${{ vars.PHISHING_LANDING_BASE_URL }}
+          NEXT_PUBLIC_SITE_URL: https://www.hebridescyber.co.uk
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: npx tsx src/scripts/run-phishing-jobs.ts
