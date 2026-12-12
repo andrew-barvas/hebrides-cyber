@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
-import ExcelJS from "exceljs";
+import writeExcelFile from "write-excel-file/node";
 import type { FakeQuery, FakeResult } from "@/lib/questionnaire/fakeSupabase";
 
 const { authMock, gateMock, auditMock, rateMock, state } = vi.hoisted(() => ({
@@ -153,12 +153,11 @@ describe("POST /api/questionnaires", () => {
   });
 
   it("picks a named sheet of an .xlsx", async () => {
-    const wb = new ExcelJS.Workbook();
-    wb.addWorksheet("Intro").addRow(["Welcome", "to the form"]);
-    const s = wb.addWorksheet("Questions");
-    s.addRow(["Ref", "Question"]);
-    s.addRow([1, "Is data encrypted in transit?"]);
-    const dataUrl = `data:application/octet-stream;base64,${Buffer.from(await wb.xlsx.writeBuffer()).toString("base64")}`;
+    const buf = await writeExcelFile([
+      { sheet: "Intro", data: [[{ value: "Welcome" }, { value: "to the form" }]] },
+      { sheet: "Questions", data: [[{ value: "Ref" }, { value: "Question" }], [{ value: 1 }, { value: "Is data encrypted in transit?" }]] },
+    ]).toBuffer();
+    const dataUrl = `data:application/octet-stream;base64,${Buffer.from(buf).toString("base64")}`;
     state.resolve = (q) => (q.op === "select" && q.options?.head ? { count: 0 } : q.table === "questionnaires" && q.op === "insert" ? { data: { id: QID } } : { data: [] });
     const res = await call(listHandler, "POST", { body: { fileName: "q.xlsx", dataUrl, sheet: "Questions", questionColumn: 1 } });
     expect(res.statusCode).toBe(201);

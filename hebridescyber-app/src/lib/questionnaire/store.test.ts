@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import ExcelJS from "exceljs";
+import readExcelFile from "read-excel-file/node";
 import { fakeSupabase, filterValue, type FakeQuery, type FakeResult } from "./fakeSupabase";
 import { EMPTY_FACTS } from "./evidence";
 
@@ -79,9 +79,9 @@ describe("buildExport", () => {
 
   it("builds an .xlsx", async () => {
     const out = await buildExport(questionnaire, [answer({ row_index: 1, status: "draft" })], "xlsx");
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(out.body as unknown as ArrayBuffer);
-    expect(wb.worksheets[0].getRow(3).getCell(5).value).toBe("Draft, not reviewed");
+    const [sheet] = await readExcelFile(out.body as Buffer);
+    expect(sheet.sheet).toBe("Security");
+    expect(sheet.data[2][4]).toBe("Draft, not reviewed");
   });
 });
 

@@ -1,4 +1,4 @@
-// Browser-side calls to /api/questionnaires. Client-safe: no exceljs, no
+// Browser-side calls to /api/questionnaires. Client-safe: no spreadsheet library, no
 // Supabase admin client.
 import type { AnswerStatus, Confidence, EvidenceCitation } from "./types";
 
