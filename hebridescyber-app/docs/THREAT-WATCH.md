@@ -1,0 +1,951 @@
+# Threat Watch: design and phased build plan
+
+**Status: design only (2026-12-12). Nothing here is built.** No page, email,
+pricing or marketing copy may describe Threat Watch until the phase that
+builds the feature has merged and deployed. Owner decisions are tracked as
+OT items in the private repo's `docs/OWNER-TODO.md` (see §17).
+
+Threat Watch is a defensive dashboard for the few major threats each month
+that a small business genuinely needs to act on. For each one it answers
+"what is it, am I affected, what do I do, and is it fixed?", with evidence.
+It never sends attack traffic or exploit payloads, and it never tells a
+customer they are "safe".
+
+Contents: 1 Why · 2 Principles · 3 Product · 4 Data model · 5 Exposure
+engine · 6 Multi-tenancy and roles · 7 API and integrations · 8 Alerting ·
+9 Audit log · 10 Reliability · 11 Performance and deploy size · 12 Security ·
+13 UX · 14 Plans · 15 Testing · 16 Reuse map · 17 Owner decisions ·
+18 Phased plan · 19 Not in scope
+
+---
+
+## 1. Why
+
+In early December 2026 three major threats landed within days of each other:
+
+| Name | CVE | Affects | Notes |
+|---|---|---|---|
+| NemesIIS | CVE-2026-142748 | ASP.NET on IIS | Added to CISA KEV on 2026-12-09 |
+| IIS2Bleed | CVE-2026-145705 | HTTP.sys (Windows web stack) | Memory disclosure |
+| Java4Shell | CVE-2026-114938 | OpenJDK HotSpot | Needs a specific CPU feature (AVX-512 VBMI) |
+
+Our daily blog briefed all three within a day. The product could not keep up:
+
+- The emerging-threat alert job (E-68) matches new KEV entries against
+  each site's latest scan. From outside, an IIS banner gives the product but
+  not the .NET patch level, so the best it can say is "IIS seen". That is
+  `possibly_affected`, and the customer then has no way to settle it.
+- Java and .NET runtimes on internal machines are invisible to a website
+  scan. The device agent (P1-5, migration 086) sees installed software but
+  not .NET security updates, JDK builds or CPU features.
+- There is no single place that shows the threat, every affected host, who
+  is fixing it, and proof that it was fixed.
+
+Threat Watch joins what we already have (KEV and EPSS intel, web
+fingerprints, service versions, the device agent, Kit Watch, E-79 rechecks,
+SLA tracking, reports) into one per-threat workflow, and adds the missing
+collectors.
+
+## 2. Principles
+
+1. **Defensive only.** Detection uses version evidence, inventory and
+   non-intrusive checks from a fixed allowlist (§5.4). No exploit, payload,
+   proof-of-concept or attack detail appears in the product, its docs, its
+   alerts or this design. We show a yes/no "public exploit code exists" signal
+   from the Exploit-DB and PoC indices. We never link to or quote that code.
+2. **Never claim "safe".** The verdicts are Exposed, Possibly exposed, Not
+   seen and Couldn't check. "Not seen" always says that it isn't proof.
+3. **A failed lookup is an error, never clean** (CLAUDE.md rule 7). A feed
+   timeout, an unreadable inventory or a stale agent gives "Couldn't check".
+   It never downgrades an existing Exposed record.
+4. **Evidence for every verdict:** where it came from, when, what we saw, which
+   rule matched, which catalogue version applied, and how confident we are.
+5. **Plain English.** A practice manager must understand each card without
+   knowing what HTTP.sys is.
+6. **Copy only for what is built.** Every customer-facing claim names a
+   feature that exists. There is no response-time promise until OT-75 is
+   decided.
+
+## 3. Product
+
+### 3.1 Threat board (`/dashboard/threats`)
+
+One card per published threat, newest first, with "Affects you" cards
+pinned to the top. Each card shows:
+
+- the name and CVE(s), with a one-paragraph plain-English summary written by
+  the curator;
+- affected products and versions, as written in the vendor advisory;
+- exploitation status: CISA KEV (with the date added), EPSS score and
+  percentile, and whether public exploit code exists (yes or no, with a date);
+- the fix: the vendor's update or KB number, and any official interim
+  mitigation, from `remediationText.ts`-style curated text;
+- a link to our blog brief for the threat (`/blog/<slug>`), when there is one;
+- **your status:** counts of Exposed, Possibly exposed, Not seen and
+  Couldn't check hosts, and how many are fixed.
+
+### 3.2 "Am I affected?" (`/dashboard/threats/[slug]`)
+
+There is one row per asset: a website host, a service on a host, a device
+running the agent, or a Kit Watch item. Each row shows:
+
+| Column | Content |
+|---|---|
+| Asset | Hostname or device name, with its type |
+| Verdict | Exposed, Possibly exposed, Not seen or Couldn't check, shown with an icon and text (never colour alone) |
+| Confidence | High, Medium or Low, with the reason in words ("Agent reported the installed .NET update list") |
+| Evidence | Expandable: source, observed values, matched rule, catalogue version, time |
+| First seen / last checked | Dates, plus "checked 3 hours ago" |
+| Fix status | From the fix tracker (§3.4) |
+
+The verdicts:
+
+- **Exposed:** the evidence shows a version or build inside a vulnerable range,
+  and every condition the threat needs is met.
+- **Possibly exposed:** the affected software is present, but we can't settle
+  it. Either the patch level is unknown (for example an IIS banner without the
+  .NET patch level), or a condition is unknown, or a condition isn't met today
+  but could change. One example: a vulnerable JDK on a virtual machine whose
+  current CPU lacks the feature the flaw needs. The VM can move to a host that
+  has it, so we still say "patch it", at lower priority.
+- **Not seen:** we looked with a working source and didn't see the affected
+  software or version. The page always says "That isn't proof it's absent. We
+  can only see what our scans and agents can reach."
+- **Couldn't check:** the source failed, is stale, or the inventory was
+  incomplete. Shown with what to do (for example "The agent on RECEPTION-PC
+  hasn't reported for 9 days").
+
+### 3.3 Device-agent collectors
+
+These are new collectors in the Go agent (`agent/internal/collect`), giving
+definite answers for internal machines:
+
+- **.NET Framework and .NET runtimes:** the installed release (registry
+  release key), the installed runtimes (`dotnet --list-runtimes` equivalent,
+  read from the install folders without running anything) and the installed
+  security updates and KBs (extending the existing `Hotfix` list).
+- **Java runtimes:** every JDK or JRE found in the standard install
+  locations, the registry and the `JAVA_HOME`/`PATH` entries: vendor, version,
+  build and path. This only reads the `release` file. It never runs `java`.
+- **IIS and HTTP.sys:** whether the IIS role is installed, and the
+  `http.sys` file version.
+- **CPU feature flags:** the set of instruction-set features the CPU reports
+  (CPUID on Windows and Linux, `sysctl` on macOS), and whether the machine is a
+  virtual machine. Only features named in published threat rules are kept, so
+  the payload stays small.
+
+Each collector reports `checked: true|false` separately, so a collector that
+failed gives "Couldn't check" for the threats that depend on it, never "Not
+seen".
+
+### 3.4 Fix tracker
+
+Per asset and threat:
+
+- **Owner:** a team member, using the existing assignment model (migration
+  078).
+- **Status:** Open → In progress → Patched (awaiting check) → Verified fixed,
+  or Risk accepted (§4.3).
+- **Patched date**, entered by the customer or taken from agent evidence (the
+  date the KB was installed).
+- **Accepted risk:** a reason, an expiry (90 days at most) and approval by a
+  second person (§6.3). Accepted risk never counts as patched for Cyber
+  Essentials. The UI says so.
+- **"Check it's fixed":** enqueues an E-79 same-day recheck of that one asset
+  (§5.5) and shows its progress. For a device, it asks the agent to report
+  early on its next check-in. If the agent can't be asked, the button explains
+  when the next report is due.
+- **Cyber Essentials evidence:** patch dates and 14-day outcomes feed the
+  "Security update management" control in `cyberEssentialsReadiness.ts`, the
+  same way Kit Watch's `kitWatchCeLines` does.
+
+### 3.5 "Patched isn't clean" checklist
+
+This is a short, curated, defensive checklist per threat, shown once the
+asset was Exposed at any point. It covers what to do after patching, never
+how the attack works. For NemesIIS, for example:
+
+1. Rotate the ASP.NET machine keys on every affected server (link to
+   Microsoft's guidance).
+2. Review your web server and Windows event logs for the indicators the
+   vendor or CISA has published (we link to the advisory; we don't restate
+   indicators beyond what the advisory says).
+3. If you find anything, escalate: contact your IT supplier or incident
+   responder, and report to the NCSC. Links are included.
+
+Each item can be ticked, with who and when. Ticking is recorded in the audit
+log. The checklist is guidance, not proof of a clean system, and says so.
+
+### 3.6 Timeline and metrics
+
+Per threat and per asset:
+
+```
+Disclosed ── KEV added ── We alerted you ── You patched ── We verified
+ (vendor)    (CISA)       (first alert)     (patched_at)   (recheck/agent)
+```
+
+The metrics:
+
+- **Time to alert:** from KEV-added (or published, for a curated threat that
+  isn't on KEV yet) to our first alert for that customer.
+- **Time to fix:** from first alert to verified fixed. Patched but not
+  verified is shown separately.
+- **Within 14 days:** yes or no per asset, for Cyber Essentials.
+
+Where they appear: the threat page, the Lookout report (a "Major threats this
+period" section), the evidence pack and the Agency portfolio. Until OT-75 is
+decided, they are shown as measured history only, never as a promise.
+
+### 3.7 Alerting
+
+Urgent alerts for Exposed and Possibly exposed go by email, Teams, Slack and
+signed webhooks, with dedupe, routing by severity and an escalation path. See
+§8.
+
+## 4. Data model
+
+All tables have RLS on (rule 23). There are six new migrations, named but not
+numbered: the implementer takes the next free number with the `/migration`
+skill. Kit Watch takes 088 on its branch. Every migration must re-apply
+idempotently (rule 24) and gets `rls.db.test.ts` entries.
+
+### 4.1 Threat catalogue (migration `threat_catalogue`)
+
+The catalogue is curated and versioned. It answers "threat → CVEs → product
+match rules → safe checks → guidance → sources".
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `threats` | One major threat | `id`, `slug` (unique), `name`, `status` (`draft`, `published`, `retired`), `severity` (`critical`, `high`, `medium`), `summary`, `affected_text`, `fix_text`, `mitigation_text`, `blog_slug`, `disclosed_at`, `published_at`, `retired_at`, `current_version`, `origin` (`kev_auto`, `curated`), `created_by`, `updated_at` |
+| `threat_cves` | CVEs a threat covers | `threat_id`, `cve_id` (checked `^CVE-\d{4}-\d+$`), `kev_date_added`, `epss`, `epss_percentile`, `public_exploit_seen_at`, `intel_refreshed_at`. Unique `(threat_id, cve_id)` |
+| `threat_versions` | Immutable snapshot of a published threat | `threat_id`, `version` (int), `snapshot` (jsonb: rules, checks, guidance, checklist), `published_by`, `published_at`, `change_note`. Unique `(threat_id, version)` |
+| `threat_match_rules` | Declarative rules (§5.2) for the draft being edited | `threat_id`, `rule` (jsonb, validated by a zod schema in code), `position` |
+| `threat_safe_checks` | Allowlisted non-intrusive checks (§5.4) | `threat_id`, `check_key` (must exist in the code allowlist), `position` |
+| `threat_guidance` | Fix steps and the "patched isn't clean" checklist | `threat_id`, `kind` (`fix`, `after_patch`), `position`, `text`, `link_url` |
+| `threat_sources` | Citations | `threat_id`, `kind` (`vendor`, `cisa`, `ncsc`, `nvd`, `blog`), `url`, `title`, `retrieved_at` |
+
+**Versioning.** Curators edit the draft rows. Publishing writes a new
+`threat_versions` snapshot and bumps `threats.current_version`. Matching
+always reads a snapshot, never the draft, so a half-edited rule can't change
+a customer's verdict. Each exposure records the version it was evaluated
+against. Publishing a new version enqueues a re-evaluation (§10.1).
+
+**Auto-seed from KEV.** The 6-hourly emerging-threat run creates a `draft`
+threat (`origin: kev_auto`) for each new KEV entry. It prefills the CVE, the
+KEV fields, EPSS and NVD-derived match rules built with `buildCveTechRanges`
+(the same ranges E-68 uses). Drafts don't appear on the board. Existing E-68
+alerts carry on unchanged for every KEV entry, so nothing is lost while a
+draft waits for review. A curator publishes the few that are major. A
+published threat can also be created by hand, before KEV listing, from a
+vendor advisory.
+
+**Admin curation screen.** A new "Threats" tab in the admin panel lists
+drafts (newest KEV first) and published and retired threats. Each threat has
+an editor for summary, rules, checks, guidance and sources, a **dry-run
+preview** ("this version would make 4 assets Exposed and 11 Possibly exposed
+across 9 accounts", counts only), and publish and retire buttons. Admin
+routes live under `src/pages/api/admin/threats/**`.
+
+**RLS.** Published rows of `threats`, `threat_cves`, `threat_versions`,
+`threat_guidance` and `threat_sources` are readable by any authenticated
+user (the threat itself isn't customer data). Drafts and
+`threat_match_rules`/`threat_safe_checks` are service-role only, so
+customers never see unpublished drafts. All writes go through admin routes
+with the service role.
+
+### 4.2 Exposure records (migration `threat_exposures`)
+
+| Table | Purpose | Key columns |
+|---|---|---|
+| `threat_assets` | A stable key for anything we can assess | `id`, `owner`, `kind` (`web_host`, `service`, `device`, `kit_item`), `asset_key` (`host`, `host:port/proto`, `device:<uuid>`, `kit:<uuid>`), `label`, `last_seen_at`. Unique `(owner, kind, asset_key)` |
+| `threat_exposures` | One row per (owner, threat, asset) | `id`, `owner`, `threat_id`, `asset_id`, `verdict` (`exposed`, `possibly_exposed`, `not_seen`, `error`), `confidence` (`high`, `medium`, `low`), `reason` (enum, §5.3), `evidence` (jsonb, ≤ 32 KB), `evidence_hash`, `catalogue_version`, `status` (§4.3), `assignee`, `first_seen_at`, `last_checked_at`, `last_changed_at`, `first_alerted_at`, `patched_at`, `verified_at`, `due_at`, `sla_breached_at`, `accepted_until`. Unique `(owner, threat_id, asset_id)` |
+| `threat_exposure_events` | Append-only history: verdict changes, status changes, checks, alerts | `id`, `exposure_id`, `owner`, `at`, `kind`, `from_value`, `to_value`, `actor` (null for the system), `detail` (jsonb) |
+| `threat_owner_summaries` | Per-owner, per-threat counts kept by the job, for a fast board | `owner`, `threat_id`, `exposed`, `possibly`, `not_seen`, `error`, `fixed`, `updated_at` |
+
+**SLA timers.** `due_at` is `first_seen_at + 14 days` for KEV-listed or
+critical threats (the Cyber Essentials rule), and otherwise follows the
+account's existing SLA policy (`slaMonitoring.ts`). `sla_breached_at` is
+stamped by the job, which also feeds the existing `/dashboard/sla` tracker
+and `slaAlerts.ts`.
+
+### 4.3 Exposure state machine
+
+There are two separate axes. The **verdict** is what the evidence says now;
+only the engine sets it. The **status** is where the fix stands; people and
+the engine set it.
+
+```
+              verdict worsens / evidence returns
+         ┌──────────────────────────────────────────┐
+         ▼                                          │
+      open ──► in_progress ──► patched_unverified ──► verified_fixed
+        │            │                 │                    │
+        │            └────────┬────────┘                    │
+        ▼                     ▼                             │
+  risk_requested ──► risk_accepted ── expiry ──► open       │
+        │ (rejected)                                        │
+        └──► open                                           │
+                                                            │
+   not_seen with no positive fix evidence ──► no_longer_seen┘ (closes,
+                                                              never "fixed")
+```
+
+The rules, which live in one pure function `transitionExposure()` with a test
+per edge:
+
+- A new Exposed or Possibly exposed record starts `open`.
+- `verified_fixed` needs **positive** evidence of a fixed version or build
+  (agent KB present, a banner or version outside the range, a safe check
+  reporting the patched behaviour). Not seeing the software isn't enough:
+  that gives `no_longer_seen`, a closed state labelled "No longer seen, not
+  confirmed fixed".
+- `error` never changes the status and never closes anything. It only stamps
+  `last_checked_at` with the failure in the event log (rule 7).
+- If a verified or closed record turns Exposed again, it reopens to `open`
+  with a `reopened` event and alerts again.
+- `risk_accepted` needs an approver (§6.3) and an `accepted_until` at most 90
+  days ahead. A daily job reopens expired acceptances.
+- Status writes happen only through API routes, which call
+  `transitionExposure()` and refuse invalid edges with `409`.
+
+### 4.4 Supporting tables
+
+- Migration `threat_alerting`: `threat_alert_routes` (per-owner routing,
+  §8.2), `threat_alerts` (the dedupe ledger, §8.3), `webhook_deliveries`
+  (§7.3), `webhooks.events text[]` (event subscription, default
+  `{scan.completed}` so existing webhooks are unchanged), and
+  `api_keys.scopes text[]` (§7.1).
+- Migration `threat_fix_tracker`: `threat_risk_acceptances` (requester,
+  approver, reason, `requested_at`, `decided_at`, `expires_at`, decision) and
+  `threat_checklist_progress` (`exposure_id`, `item_position`,
+  `completed_by`, `completed_at`).
+- Migration `threat_eval_jobs`: the evaluation queue and the job watermark
+  (§10.1). It may fold into `threat_exposures` if the implementer prefers
+  fewer migrations.
+- Device-agent facts need no new table if `agent_inventories.inventory`
+  (jsonb) carries them. If phase 4 finds it needs indexed lookups, it adds
+  migration `agent_device_facts` (`device_id`, `kind`, `key`, `value`,
+  `collected_at`).
+
+## 5. Exposure engine
+
+### 5.1 Inputs (all existing, plus phase 4)
+
+| Source | What it gives | Where from |
+|---|---|---|
+| Web fingerprints | Product and version per host (IIS, ASP.NET headers, frameworks) | `techInventory.ts` → `TechObservation`, `fingerprint.ts`, latest scan per host |
+| Service versions | Product and version per open port | `networkExposure`/nmap service findings, estate map |
+| Kit Watch items | Declared office kit with a version | `kit_watch` tables (migration 088 on its branch), `kit:<id>` observations |
+| Device agent | Installed software, hotfixes, OS build, plus .NET, JDK, IIS and CPU facts (phase 4) | `agent_inventories`, `deviceAgent/matching.ts` |
+| Safe checks | Non-intrusive confirmation of version or patched behaviour | E-79 recheck, exposure-profile nuclei (§5.4) |
+
+### 5.2 Match rules
+
+Rules are declarative JSON, validated with zod (already a dependency).
+Code is never evaluated from the database. The shape:
+
+```json
+{
+  "id": "nemesiis-agent-kb",
+  "source": "agent_dotnet_update",
+  "product": "dotnet_framework",
+  "applies_if": { "os_family": "windows", "iis_installed": true },
+  "vulnerable_if": { "kb_missing_any": ["KB…"], "release_in": [{ "gte": "…", "lt": "…" }] },
+  "fixed_if": { "kb_present_any": ["KB…"] },
+  "requires": [{ "cpu_feature": "avx512vbmi", "unknown_means": "possibly" }],
+  "verdict_when_vulnerable": "exposed",
+  "confidence": "high"
+}
+```
+
+The sources are `web_tech`, `service`, `kit_item`, `agent_software`,
+`agent_dotnet_update`, `agent_java_runtime`, `agent_http_sys` and
+`agent_cpu_feature`. Version ranges reuse `VersionRange` and
+`versionInRange()` from `emergingThreats.ts`. Placeholders (`…`) above are
+filled from the vendor advisory by the curator. They aren't part of this
+design.
+
+### 5.3 Evaluation
+
+`evaluateThreat(snapshot, observations) → Assessment[]` is a pure function.
+For each asset it takes the strongest applicable rule:
+
+1. Any source errored or is stale → `error`, unless another healthy source
+   gives a definite answer.
+2. A rule's `vulnerable_if` holds and all `requires` hold → **Exposed**.
+3. `vulnerable_if` holds and a `requires` condition is unknown or not met
+   today → **Possibly exposed** (`reason: condition_unknown` /
+   `condition_not_met_now`).
+4. Product present, version unknown or partial, or distro-packaged →
+   **Possibly exposed** (`reason: version_unknown`, `partial_version`,
+   `distro_packaged`), matching `assessObservation()`'s existing tiers.
+5. `fixed_if` holds → **Not seen** with positive fix evidence. This can
+   verify a fix.
+6. A healthy source saw no affected product → **Not seen**.
+
+Confidence: agent-reported facts are **High**. A version from a banner or
+service is **Medium**. Product-only evidence is **Low**. The reason enum is
+stored and shown in words.
+
+### 5.4 Safe checks
+
+`src/lib/threatWatch/safeChecks.ts` holds a **code-reviewed allowlist** of
+nuclei template IDs and built-in version probes. The catalogue can only
+reference keys from that list, so admin curation can't add a template.
+Every allowlisted template must:
+
+- pass the `exposure` profile filter (`NON_INTRUSIVE_TAGS`, the `-etags`
+  exclusions and `-ni` in `src/worker/tools/nuclei.ts`), checked by a unit
+  test that loads each template's tags;
+- be detection- or version-only, never send a payload, and be pinned by ID
+  and template version;
+- have a bench fixture and expectation (rule 14).
+
+Safe checks run only inside the worker (§10), only against verified domains
+the customer owns, and only via E-79's recheck path.
+
+### 5.5 "Check it's fixed" (E-79 dependency)
+
+The button calls `POST /api/threats/exposures/{id}/recheck`, which enqueues
+an E-79 same-day recheck job for that host with `profile: exposure` plus the
+threat's allowlisted checks only. It is rate limited to one per asset per
+hour and ten per account per hour. The worker runs it, the engine
+re-evaluates, and the result lands as an event. Until E-79 merges, phase 5
+ships the button disabled with "Rechecks arrive with same-day KEV
+rechecking", or the phase waits. The owner chooses (§18).
+
+## 6. Multi-tenancy and roles
+
+### 6.1 Tenancy key
+
+Every customer-data table carries `owner` (the account) and is filtered by
+it. Access goes through **one** SQL helper and **one** TypeScript helper:
+
+- SQL: `public.caller_can_view_owner(owner uuid) returns boolean`,
+  `SECURITY DEFINER`, `stable`. It returns true for the account itself or a
+  member of that account's team. It reads `team_members` inside the function,
+  never inline in a policy (rule 25, as 007 and 047 do).
+- TS: `callerCanView` / `callerCanActFor` (`teamAccess.ts`).
+
+**MSP-ready.** When gap P2-6 (organisations and client workspaces) lands, its
+staged migration adds `workspace_id` beside `owner` on every table and
+changes these two helpers to check workspace membership. Threat Watch needs
+no rewrite: its policies and routes call only the helpers, and its unique
+keys are `(owner, …)`, which P2-6 extends to `(workspace_id, …)` like every
+other table.
+
+### 6.2 Roles
+
+These are the same roles as findings, with no new vocabulary:
+
+| Action | Account owner | Team admin / developer | Team member / auditor (viewer) |
+|---|---|---|---|
+| View board, exposures, evidence, timeline | ✓ | ✓ | ✓ |
+| Assign, change status, enter patched date | ✓ | ✓ | – |
+| Request a risk acceptance | ✓ | ✓ | – |
+| Approve a risk acceptance | ✓ | admin only | – |
+| "Check it's fixed" (costs a recheck) | ✓ | ✓ | – |
+| Alert routes, webhooks, API keys | ✓ | – | – |
+| Curate threats | platform admins only | | |
+
+### 6.3 Two-person risk acceptance
+
+The requester and approver must be different people. The approver is the
+account owner or a team admin. A single-user account approves its own request
+after a typed confirmation, and the record says "self-approved". Approving,
+rejecting and expiring are all audited.
+
+### 6.4 RLS summary
+
+- `threat_exposures`, `threat_assets`, `threat_exposure_events`,
+  `threat_owner_summaries`, `threat_risk_acceptances` and
+  `threat_checklist_progress`: `SELECT` where
+  `caller_can_view_owner(owner)`. No client write policies: writes go
+  through API routes with the service role.
+- `threat_alert_routes`, `threat_alerts` and `webhook_deliveries`: owner
+  read only (`auth.uid() = owner`). Secrets are never in these tables.
+- `threat_eval_jobs`: service-role only.
+- Each gets an `rls.db.test.ts` entry and a cross-tenant denial test.
+
+## 7. API and integrations
+
+### 7.1 Scoped API keys
+
+Migration `threat_alerting` adds `api_keys.scopes text[]`. Existing keys
+get `{scans:read, scans:write, findings:read, threats:read}`, which keeps
+today's behaviour and adds read-only threats. New keys choose scopes at
+creation. `threats:write` (status and assignment changes) is opt-in.
+`authenticateApiRequest` gains a required-scope argument and answers `403
+insufficient_scope`. IP allowlists (migration 042) and `getClientIp` (rule
+18) are unchanged.
+
+### 7.2 Endpoints (documented in `docs/API.md` in phase 3)
+
+| Method and path | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/threats` | `threats:read` | Published threats, with your per-threat counts. `?status=affects_me`. Cursor-paginated (`limit` ≤ 100, `cursor`) |
+| `GET /api/v1/threats/{slug}` | `threats:read` | One threat: summary, CVEs, KEV, EPSS, fix, sources, current version |
+| `GET /api/v1/threats/{slug}/exposures` | `threats:read` | Your exposures: asset, verdict, confidence, reason, evidence summary, status, dates. Filters `verdict`, `status`, `asset_kind`. Cursor-paginated |
+| `PATCH /api/v1/threats/{slug}/exposures/{id}` | `threats:write` | `status`, `assignee`, `patched_at`. Invalid transition `409`. Risk acceptance stays session-only, because it needs a person |
+
+Rate limits use the existing per-account limiter (`rateLimit.ts`, Upstash
+in production). Errors follow the existing envelope, with unexpected
+failures through `respondInternalError` (rule 31). A cross-tenant ID answers
+`404`, never `403`.
+
+### 7.3 Signed webhooks with retries
+
+The existing signature (`hc-signature: t=…,v1=HMAC-SHA256`) stays, with three
+additions:
+
+- **Events:** `threat.exposure.opened`, `threat.exposure.changed` (verdict
+  or status) and `threat.exposure.resolved`. Webhooks subscribe through
+  `webhooks.events`.
+- **A queue in place of the inline retry:** each send writes a
+  `webhook_deliveries` row (`event_id`, `attempt`, `next_attempt_at`,
+  `status`, `response_code`, `error`, `duration_ms`). The worker delivers with
+  backoff at 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours, then marks
+  the row `dead`. Each request carries `hc-delivery-id` and `hc-event-id`, so
+  receivers can dedupe. The existing 20-consecutive-failures auto-disable
+  stays.
+- **A failed-delivery view** under Integrations → Webhooks: the last 30 days
+  of deliveries, with status, response code and a **Redeliver** button
+  (audited, rate limited).
+
+`scan.completed` keeps its current inline behaviour until the queue has
+proved itself. Moving it is a follow-up, not part of this plan.
+
+### 7.4 SIEM
+
+`siemIntegration.ts` gains the same three event types as SIEM event types.
+They reuse `forwardToSiem`, so Splunk, Sentinel and the generic HTTP
+collector get them with no new integration.
+
+## 8. Alerting
+
+### 8.1 Channels
+
+These are existing senders only: `email.ts` (Resend), `slack.ts`,
+`msTeams.ts`, webhooks (§7.3), the SIEM, and on-call rows in
+`ticket_integrations` (PagerDuty or Opsgenie, read with
+`findTicketIntegration()`, rule 21).
+
+### 8.2 Routing (`threat_alert_routes`)
+
+The defaults need no setup:
+
+| Verdict and threat | Default route |
+|---|---|
+| Exposed, KEV or critical | Urgent: email to the owner and team admins, plus Slack, Teams, webhooks and SIEM |
+| Exposed, other | Email to the owner, plus Slack, Teams and webhooks |
+| Possibly exposed | One email per threat per account (a digest of the hosts), plus Slack and Teams |
+| Couldn't check (lasting 48 hours or more) | Included in the weekly fix email, never urgent |
+
+Owners can override each row per channel, and add recipients from their team.
+
+### 8.3 Dedupe
+
+The ledger `threat_alerts` is unique on
+`(owner, threat_id, asset_id, verdict_rank)`. An alert goes once per asset per
+verdict level. A **Possibly → Exposed upgrade re-alerts**, closing E-68's
+open follow-up. Reopening after a fix re-alerts. Like E-68, `notified_at` is
+stamped only after a delivery succeeds, so a failed send retries on the next
+run and a delivered one never repeats. Several assets on one threat in one
+run send as one message.
+
+### 8.4 Escalation
+
+If an Exposed KEV or critical exposure is still `open` and unassigned 24
+hours after the first alert, the job sends an escalation to the team admins
+and the on-call integration, if there is one. If it is still `open` at 7 days,
+the job escalates again, and the item appears at the top of the weekly fix
+email. Escalation timings are per-account settings with these defaults.
+
+## 9. Audit log
+
+All writes go through `logAuditEvent` (`audit.ts`), best-effort, never gating
+the action (rule 22). The vocabulary uses the stable `"<resource>.<verb>"`
+form:
+
+| Action | When |
+|---|---|
+| `threat.drafted` | KEV auto-seed created a draft |
+| `threat.published` / `threat.updated` / `threat.retired` | Curator actions (metadata: version, change note) |
+| `threat_exposure.opened` | First Exposed or Possibly exposed |
+| `threat_exposure.verdict_changed` | Engine changed the verdict |
+| `threat_exposure.status_changed` | Person or engine changed the status |
+| `threat_exposure.assigned` | Assignee set or cleared |
+| `threat_exposure.recheck_requested` / `threat_exposure.verified` | "Check it's fixed" and its outcome |
+| `threat_risk.requested` / `threat_risk.approved` / `threat_risk.rejected` / `threat_risk.expired` | Risk acceptance |
+| `threat_checklist.item_completed` | Checklist tick |
+| `threat_alert.sent` / `threat_alert.failed` / `threat_alert.escalated` | Alerts |
+| `webhook_delivery.redelivered` / `webhook_delivery.dead` | Webhooks |
+| `threat_alert_route.updated` / `api_key.scopes_changed` | Settings |
+
+Engine-driven events have `actor: null` with `metadata.source` set to the job
+name. **Export:** `GET /api/account/audit-export?prefix=threat&format=csv|json`
+(session, account owner or team admin, the account's own rows, 90 days per
+request, rate limited). Admins keep the existing Audit tab.
+`threat_exposure_events` is the customer-visible history. The audit log is
+the tamper-evident record.
+
+## 10. Reliability
+
+### 10.1 Where the work runs
+
+Matching never runs in a request. API routes only enqueue (rule from the scan
+flow: Azure SWA Free-tier function limits).
+
+- `threat_eval_jobs` is a queue claimed with `FOR UPDATE SKIP LOCKED`, the
+  same pattern as `scan_jobs`. Each job is one of: re-evaluate an owner after
+  a scan completes or an agent reports; re-evaluate everyone for a
+  newly published version; refresh intel; or an E-79 recheck result.
+- A new script, `src/scripts/run-threat-watch.ts`
+  (`createScriptSupabase()`, rule 32), runs from `emerging-threats.yml` right
+  after the existing KEV check (the same run, so KEV additions are evaluated
+  the moment they're drafted). It also runs from the scan worker's batch, so
+  post-scan re-evaluation doesn't wait 6 hours.
+
+### 10.2 Idempotency
+
+- The job key is `(kind, owner, threat_id, catalogue_version, input_hash)`, with
+  a unique index, so double enqueues collapse.
+- The engine upserts on `(owner, threat_id, asset_id)` and writes an event
+  only when the verdict, status or `evidence_hash` actually changed, so a
+  re-run is a no-op.
+- Alerts are guarded by the `threat_alerts` ledger (§8.3), and webhooks by
+  `event_id`.
+
+### 10.3 Catch-up for missed cron runs
+
+GitHub skipped `daily-blog` on 2026-12-01 and 2026-12-11. Scheduled
+workflows can be skipped or delayed without warning. So:
+
+- A **watermark** (`threat_watch_runs`: `job`, `last_success_at`) replaces
+  fixed look-backs. The KEV window is `max(3 days, now − last_success_at +
+  6 hours)`, so a skipped run is covered by the next.
+- `emerging-threats.yml` has two offset cron lines, and the script exits early
+  if another run succeeded within the last 2 hours.
+- A **staleness check** in the existing daily `db-size-guard` style emails the
+  admin when `last_success_at` is older than 12 hours, and the admin panel
+  shows it.
+
+### 10.4 Kill switch and feature flag
+
+- `THREAT_WATCH_ENABLED` (env, default off) hides every page and route
+  (`404`) and stops the jobs. This lets each phase merge dark.
+- An admin kill switch row (the `tool_kill_switches` pattern) has separate
+  switches for `threat_watch.alerts`, `threat_watch.safe_checks` and
+  `threat_watch.webhooks`, so one misbehaving part can be stopped without a
+  deploy.
+
+### 10.5 Errors and monitoring
+
+- Sentry: `@sentry/nextjs` in routes, `workerSentry.ts` in scripts, with
+  `sentryScrub.ts` applied. Evidence JSON is never attached to an event.
+- A job exits 1 when a source failed on the last chance to evaluate (the
+  `check-emerging-threats.ts` convention), so the workflow goes red rather
+  than quietly skipping.
+
+### 10.6 Retention
+
+| Data | Kept |
+|---|---|
+| Published threats and versions | Indefinitely (public information) |
+| `threat_exposures` (open) | While the asset exists |
+| Closed exposures and `threat_exposure_events` | 365 days after closing, matching `SCAN_RESULTS_RETENTION_DAYS` |
+| `webhook_deliveries` | 30 days |
+| `threat_eval_jobs` | 14 days after completion |
+| Audit log | Existing audit retention, unchanged |
+
+These are added to `cleanup-retention.ts`. Account erasure (`erase-user-data.ts`)
+deletes everything by `owner` cascade. The privacy notice wording is OT-76.
+
+## 11. Performance and deploy size
+
+- **Queries:** every list is cursor-paginated on `(last_changed_at desc, id)`.
+  The indexes are:
+  - `threat_exposures (owner, threat_id, verdict)`
+  - `threat_exposures (owner, status, due_at)` where status is open
+  - `threat_exposures (threat_id)` for the curator dry run
+  - `threat_exposure_events (exposure_id, at desc)`
+  - `threat_alerts (owner) where notified_at is null`
+  - `webhook_deliveries (status, next_attempt_at)`
+- **Board** reads `threat_owner_summaries`, never counts on request.
+- **The engine** loads observations per owner, once per job, and evaluates
+  all published threats against them in memory (tens of threats, hundreds of
+  assets).
+- **Evidence** is capped at 32 KB per exposure, with the full inventory kept
+  only in `agent_inventories`.
+- **Deploy size: no new npm dependencies.** Master's Azure SWA deploy has
+  failed since 2026-12-03 (the run for #310), probably because a large
+  dependency took the app over SWA's size limit. Threat Watch uses only what
+  is installed: zod, the Supabase client, Sentry and the existing
+  non-Chromium PDF renderers from #302 and #303. Each phase's PR states its
+  built-size delta, and phase 1 must not merge while the deploy is still
+  red, so the cause stays easy to find.
+
+## 12. Security
+
+| Rule | How Threat Watch follows it |
+|---|---|
+| 7: a failed lookup is `error` | `error` verdict, no status change, no closure, job exits 1 on a last-chance failure (§4.3, §10.5) |
+| 16: service-role key never client-side | All writes are API routes with `supabaseAdmin`. Pages read through RLS with the anon client or through routes |
+| 17: plan gating via `planAccess.ts` | `src/lib/threatWatch/access.ts` wraps `planGate` with the tiers in §14. The worker checks it too (a lapsed account stops getting alerts). Never gates on `plan` alone |
+| 18: `getClientIp` | All new routes' rate limits and API-key IP allowlists |
+| 20: stored secrets sealed | No new secret types. Webhook secrets and Slack/Teams URLs stay in existing sealed columns. If the routing table ever stores a channel URL, it is added to `STRING_SECRET_TARGETS` |
+| 23: RLS on every table | §6.4, with `rls.db.test.ts` entries |
+| 25: no self-referencing policy | `caller_can_view_owner()` is `SECURITY DEFINER` |
+| 31: `respondInternalError` | Every non-admin route |
+| CSP nonce | No new inline scripts. If a page needs one, it takes the nonce from `headers().get("x-nonce")`. `csp.spec.ts` covers the new pages |
+
+Also:
+
+- **Agent input:** new inventory fields are validated in
+  `inventorySchema.ts` (lengths, enums, caps: 50 runtimes, 200 KBs, 64 CPU
+  flags), and unknown keys are dropped.
+- **Curation:** admin-only routes. Rule JSON is validated with zod on write,
+  and safe-check keys are checked against the code allowlist.
+- **Webhook targets:** validated with `webhookUrlValidation.ts` (https only,
+  no private addresses), as today.
+- **Content:** no exploit detail in the catalogue. The curator guidance in
+  the admin editor says so. Free-text fields are rendered as text, never as
+  HTML.
+
+## 13. UX
+
+- **WCAG 2.2 AA:** verdicts use an icon plus text, never colour alone. All
+  controls are keyboard-operable with a visible focus. Targets are at least
+  24×24 px. Live regions announce recheck progress. Expanders for evidence
+  are real buttons with `aria-expanded`.
+- **Mobile:** the exposure table uses the existing mobile table pattern
+  (`ARCHITECTURE-NOTES.md`): cards under `md`, with verdict and asset on the
+  first line.
+- **States:** a skeleton while loading. Empty states:
+  - "No major threats are on the board right now. We publish one when a
+    serious flaw affects the kind of software small businesses run."
+  - "We have nothing to check yet. Add a site, list your office kit, or
+    install the device agent."
+  - The error state names the failed source and what to do.
+- **Themes:** light and dark through the theme tokens (`text-cybertext`,
+  `cybermuted`, `danger`, `warning`), never `text-white`. It renders inside
+  `AppShell` with no page chrome of its own.
+- **Plain English:** "Exposed: the version we saw is one the fix doesn't
+  cover". "Possibly exposed: we can see IIS but not whether the December
+  update is installed. Install the device agent on this server to find out."
+  No jargon without a one-line explanation.
+
+## 14. Plans
+
+Proposed, for the owner to confirm (OT-74):
+
+| Feature | Basic | Pro | Agency | Lookout Essentials | Lookout Assured |
+|---|---|---|---|---|---|
+| Threat board (cards, summaries, fixes) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Email alert for Exposed or Possibly exposed (as E-68 today) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| "Am I affected?" per host, with evidence | – | ✓ | ✓ | ✓ | ✓ |
+| Fix tracker, checklist, timeline | – | ✓ | ✓ | ✓ | ✓ |
+| Slack, Teams, webhooks, escalation | – | ✓ | ✓ | ✓ | ✓ |
+| Device collectors | follows the device agent's gate (`DEVICE_AGENT_TIER`, OT-72) |||||
+| "Check it's fixed" | – | ✓ | ✓ | ✓ (exposure profile) | ✓ (exposure profile) |
+| API and SIEM | – | – | ✓ | – | ✓ |
+| Threat section in the Lookout report | – | – | – | ✓ | ✓ |
+| Multi-client view | – | – | ✓ | – | ✓ |
+
+This matches the existing `PLANS_FOR_TIER` nesting (Pro includes both Lookout
+plans; Agency includes Lookout Assured), so gating is `planGate(…, "pro")` or
+`"agency"` with no new tier. Whether Threat Watch is a paid add-on, and its
+price, is an owner decision (OT-74).
+
+## 15. Testing
+
+Coverage thresholds only go up (rule 4). Each phase includes:
+
+- **Unit tests (Vitest), next to each module:** the rule schema,
+  `evaluateThreat()` (one test per reason and verdict, plus `error`
+  precedence), `transitionExposure()` (every edge, including refusals),
+  routing, dedupe, escalation timing, the scope check, webhook backoff,
+  catch-up watermark maths, and the safe-check allowlist against
+  `NON_INTRUSIVE_TAGS`. API route tests go under `src/__tests__/api/`.
+- **DB and RLS tests (`tests/db/`):** each new table has an owner, team
+  viewer, team admin and other-account case. Viewers can't write. Drafts are
+  invisible to customers. The migration re-applies idempotently.
+- **E2E (Playwright, mocked Supabase, rule 30):** board, detail, empty and
+  error states, mobile layout, dark theme, keyboard flow for the evidence
+  expander and the status change, and the CSP spec on the new pages.
+- **Bench fixtures (rule 14):** for each published rule source, a fixture and
+  expectation. Examples: an IIS banner giving Possibly exposed; an agent
+  inventory with and without the KB; a JDK in range with the CPU feature
+  present, absent and unknown; a stale agent giving Couldn't check. Every
+  allowlisted nuclei template also gets a fixture.
+- **Go tests (`agent/internal/collect`):** testdata for registry and release
+  files on each OS, CPU flag parsing, and the `checked: false` path.
+
+## 16. Reuse map
+
+| Existing | Used for |
+|---|---|
+| `emergingThreats.ts` | `parseVersion`, `versionInRange`, `buildCveTechRanges`, `assessObservation` tiers, `matchHost` |
+| `emerging_threat_alerts` (045) and `emergingThreatAlerts.ts` `recordAndNotify` | Kept for every KEV entry. Threat Watch's ledger is separate but shares the senders. Kit Watch's `kit_item_id` and `cleared_at` columns show the clearing rule we copy |
+| `check-emerging-threats.ts` / `emerging-threats.yml` | Hosts the KEV auto-seed and the Threat Watch run (§10.1) |
+| `threatIntel.ts` | KEV (`loadKev`), EPSS, the Exploit-DB and PoC-in-GitHub indices (a yes/no signal only) |
+| `techInventory.ts`, `fingerprint.ts` | Web observations |
+| `estateMap.ts` | Asset list and labels per host |
+| Kit Watch (`src/lib/kitWatch/`, branch `claude/kit-watch-d9ffc6`, migration 088, not yet merged) | `kit:<id>` observations, `patchEvidence.ts` and the CE-line pattern |
+| Device agent (`agent/`, 086, `deviceAgent/matching.ts`, `match-device-inventories.ts`, `cveIndex.ts`, `endOfLife.ts`) | Inventory transport, validation and the hourly match job (extended in phase 4) |
+| E-79 (`docs/ENHANCEMENTS.md`, queued) | Same-day recheck for "Check it's fixed" |
+| `src/worker/tools/nuclei.ts` exposure mode | The filter every safe check must pass |
+| `remediationText.ts` | House style for fix text. Threat fix text is curated in the catalogue |
+| `slack.ts`, `msTeams.ts`, `email.ts`, `webhooks.ts`, `siemIntegration.ts`, `findTicketIntegration()` | Alert delivery |
+| `slaMonitoring.ts`, `slaAlerts.ts`, `/dashboard/sla` | SLA timers |
+| Assignment (078), `teamAccess.ts`, `findingTriage` acceptance | Owner, roles and the accepted-risk shape |
+| `cyberEssentialsReadiness.ts`, `evidencePack.ts` | 14-day evidence and the evidence pack section |
+| `lookoutReports.ts`, `lookoutReportPdf.ts`, portfolio report | Report sections |
+| `audit.ts`, `toolKillSwitch.ts`, `workerSentry.ts`, `cleanup-retention.ts`, `rateLimit.ts`, `apiAuth.ts` | Platform plumbing |
+
+## 17. Owner decisions
+
+These are added by PR to the private repo's `docs/OWNER-TODO.md`. Numbers
+follow the open PR that adds OT-73. If another PR takes these numbers first,
+renumber on merge.
+
+- **OT-74:** Threat Watch plans and price. Confirm §14, decide whether it is a
+  paid add-on, and set Agency or MSP per-client pricing.
+- **OT-75:** Who curates threats, and whether to promise a response time.
+  Until then, the product shows measured time-to-alert only, with no
+  promise.
+- **OT-76:** The privacy notice and retention. The agent will collect .NET,
+  JDK, IIS and CPU-feature facts. Confirm the §10.6 periods.
+- **OT-77:** The terms for "Check it's fixed" and accepted risk. Confirm the
+  recheck is covered by the existing exposure-profile traffic disclosure
+  (Lookout terms §2, OT-43), and that accepted risk is recorded as the
+  customer's decision.
+
+The existing OT-70 and OT-71 (agent code signing and notarisation) and OT-72
+(agent packaging) also gate phase 4's distribution, though not its merge.
+
+## 18. Phased plan
+
+There are six PRs, each shippable behind `THREAT_WATCH_ENABLED` and merged
+in order. Each runs the full gate (rule 1) as one build at a time (rule 5).
+
+### Phase 1: catalogue and threat board (M)
+
+- **Scope:** migration `threat_catalogue`; `src/lib/threatWatch/catalogue.ts`
+  (zod rule schema and snapshot builder); KEV auto-seed in the
+  emerging-threat run; admin Threats tab with editor, dry-run counts (the
+  engine stubbed to E-68 matches until phase 2), publish and retire;
+  `/dashboard/threats` board and a read-only detail page (summary, CVEs, KEV,
+  EPSS, exploit-code signal, fix, sources, blog link); NemesIIS, IIS2Bleed
+  and Java4Shell curated as the first published threats; feature flag and
+  kill switch; audit `threat.*`.
+- **Acceptance:** a new KEV entry appears as a draft within one run. A
+  published threat shows on the board for every paid plan. Drafts are
+  invisible to customers (RLS test). Publishing creates an immutable
+  version. The e2e keyboard flow passes, and a manual axe check of the board
+  and detail page finds no WCAG 2.2 AA issues. No new dependencies.
+- **Depends on:** nothing new. Master's deploy is green again (§11).
+
+### Phase 2: exposure engine and "Am I affected?" (L)
+
+- **Scope:** migrations `threat_exposures` and `threat_eval_jobs`;
+  `evaluateThreat()`, `transitionExposure()` and
+  `src/scripts/run-threat-watch.ts`; observations from web fingerprints,
+  service versions, Kit Watch items and the existing agent software list;
+  the per-asset table with evidence and confidence; owner summaries;
+  watermark catch-up and staleness alert; bench fixtures for each rule
+  source.
+- **Acceptance:**
+  - IIS seen with no version gives Possibly exposed (Medium or Low) with the
+    reason in words.
+  - A failed source gives Couldn't check and never closes a record.
+  - Re-running the job changes nothing.
+  - A skipped run is caught up by the next.
+  - Board reads take under 200 ms at 500 assets.
+- **Depends on:** phase 1; Kit Watch merged (for `kit:` observations,
+  otherwise that source ships off).
+
+### Phase 3: alerting, audit and API (M–L)
+
+- **Scope:** migration `threat_alerting` (routes, ledger,
+  `webhook_deliveries`, `webhooks.events`, `api_keys.scopes`); routing,
+  dedupe, the Possibly → Exposed re-alert and escalation; the webhook delivery
+  queue with backoff, a failed-delivery view and redeliver; SIEM events;
+  `/api/v1/threats` endpoints with scopes; the audit vocabulary and CSV/JSON
+  export; `docs/API.md`.
+- **Acceptance:**
+  - One alert per asset per verdict level.
+  - An upgrade re-alerts.
+  - A failed send retries and never duplicates.
+  - Webhooks verify with the documented code and carry `hc-delivery-id`.
+  - A key without `threats:read` gets `403`.
+  - The export contains only the caller's account.
+- **Depends on:** phase 2.
+
+### Phase 4: device-agent collectors (M)
+
+- **Scope:** the Go collectors for .NET release, runtimes and security
+  updates, Java runtimes, IIS and the `http.sys` version, and CPU features,
+  plus VM detection; agent inventory `schema_version` 2 with per-collector
+  `checked` flags; `inventorySchema.ts` caps; rule sources
+  `agent_dotnet_update`, `agent_java_runtime`, `agent_http_sys` and
+  `agent_cpu_feature`; migration `agent_device_facts` only if needed (§4.4).
+- **Acceptance:**
+  - A Windows fixture with the NemesIIS KB gives Not seen with fix evidence,
+    and verifies an open record.
+  - Without the KB, it gives Exposed (High).
+  - A JDK in range with the CPU feature absent gives Possibly exposed
+    (`condition_not_met_now`).
+  - A collector failure gives Couldn't check.
+  - Old agents (schema 1) keep working.
+- **Depends on:** phase 2. Distribution of the signed binaries needs OT-70
+  and OT-71, but the merge doesn't.
+
+### Phase 5: fix tracker, "check it's fixed", checklist, timeline and reports (L)
+
+- **Scope:** migration `threat_fix_tracker`; status changes, assignment,
+  patched date, two-person risk acceptance and expiry; the "Check it's
+  fixed" button on E-79's recheck path with the safe-check allowlist; the
+  after-patch checklist; timeline and metrics; CE 14-day lines in
+  `cyberEssentialsReadiness.ts`; sections in the evidence pack, the Lookout
+  report and its PDF.
+- **Acceptance:**
+  - Every transition goes through `transitionExposure()`, and invalid ones
+    answer 409.
+  - Accepted risk never satisfies CE, and the UI says so.
+  - The recheck uses only allowlisted, exposure-filtered checks (unit test).
+  - Verified-fixed needs positive evidence.
+  - Metrics match the event log.
+  - The PDFs render without Chromium.
+- **Depends on:** phases 2 and 3; E-79 merged (or ship the button disabled,
+  the owner's choice).
+
+### Phase 6: multi-client view for MSPs and Agency (M)
+
+- **Scope:** `/dashboard/threats/portfolio`: every account the caller can
+  view (`listViewableAccounts`), threat by client, with Exposed and overdue
+  counts, drill-down to the client's threat page, a CSV export and a threat
+  section in the Agency portfolio report. All access goes through
+  `caller_can_view_owner()` and `callerCanView`, so P2-6 swaps the helper
+  bodies without touching this view.
+- **Acceptance:**
+  - A team viewer sees clients read-only.
+  - No cross-tenant leak (a db test with three accounts).
+  - 50 clients load in under 1 s from the summaries.
+  - Gated to the Agency tier.
+- **Depends on:** phase 5. It works before P2-6 and is designed to carry
+  over.
+
+**Order and size:** 1 (M) → 2 (L) → 3 (M–L) → 4 (M) → 5 (L) → 6 (M). Phase 4
+can run after phase 2 in parallel with phase 3, if the owner wants device
+answers sooner, because the two touch different files.
+
+## 19. Not in scope
+
+- Any active exploitation, payload, proof-of-exploit or "try the attack"
+  feature, on any plan (Exploit is a separate, unlaunched product).
+- Threat intel beyond KEV, EPSS, NVD, OSV, the vendor advisory and the
+  Exploit-DB and PoC presence signal.
+- Automatic patching or remote actions on devices. The agent only reads.
+- Changing the existing E-68 alerts, which keep running for every KEV entry.
