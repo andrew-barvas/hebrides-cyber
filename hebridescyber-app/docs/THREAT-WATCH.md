@@ -739,8 +739,8 @@ Also:
 ## 14. Plans
 
 **Decided (owner, 2026-12-12): Threat Watch is included in the plans, not a
-paid add-on.** There is no separate price or Stripe product. Which plan gets
-which part is the proposal below, still for the owner to confirm (OT-74):
+paid add-on, with the split below.** There is no separate price or Stripe
+product (OT-74, closed):
 
 | Feature | Basic | Pro | Agency | Lookout Essentials | Lookout Assured |
 |---|---|---|---|---|---|
@@ -807,13 +807,13 @@ Coverage thresholds only go up (rule 4). Each phase includes:
 
 ## 17. Owner decisions
 
-These are added by PR to the private repo's `docs/OWNER-TODO.md`. Numbers
+These are added by PR to the private repo's `docs/OWNER-TODO.md`. OT-74 is
+already decided. Numbers
 follow the open PR that adds OT-73. If another PR takes these numbers first,
 renumber on merge.
 
-- **OT-74:** Which plan gets which part of Threat Watch. Confirm the §14
-  split. That it is included, not a paid add-on, is already decided
-  (2026-12-12).
+- **OT-74 (closed 2026-12-12):** included in the plans, not a paid add-on,
+  with the §14 split as written.
 - **OT-75:** Who curates threats, and whether to promise a response time.
   Until then, the product shows measured time-to-alert only, with no
   promise.
