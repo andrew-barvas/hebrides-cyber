@@ -16,9 +16,9 @@
 //   - Before migration 088 every read answers "missing table"; the job then
 //     does nothing and says so.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createCveIndex, type CveIndexStore } from "@/lib/cveIndex";
-import { isMissingSchemaError } from "@/lib/dbErrors";
-import { escapeHtml, sendEmail } from "@/lib/email";
+import { createCveIndex, type CveIndexStore } from "../cveIndex";
+import { isMissingSchemaError } from "../dbErrors";
+import { escapeHtml, sendEmail } from "../email";
 import {
   KIT_WATCH_PATH,
   channelsFor,
@@ -28,12 +28,12 @@ import {
   ledgerRow,
   type AlertItem,
   type OwnerContext,
-} from "@/lib/emergingThreatAlerts";
-import { sendTeamsNotice } from "@/lib/msTeams";
-import { planIncludes } from "@/lib/planAccess";
-import { fetchEolProduct as realFetchEol, type EolEntry } from "@/lib/scanners/endOfLife";
-import type { KevIndex } from "@/lib/scanners/threatIntel";
-import { sendSlackNotice } from "@/lib/slack";
+} from "../emergingThreatAlerts";
+import { sendTeamsNotice } from "../msTeams";
+import { planIncludes } from "../planAccess";
+import { fetchEolProduct as realFetchEol, type EolEntry } from "../scanners/endOfLife";
+import type { KevIndex } from "../scanners/threatIntel";
+import { sendSlackNotice } from "../slack";
 import { KIT_WATCH_TIER } from "./tier";
 import { countingStore, evaluateKitItem, kitItemName, kitProductName, type KitEolState, type KitEvaluation, type KitItem } from "./evaluate";
 

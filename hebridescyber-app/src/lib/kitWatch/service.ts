@@ -1,11 +1,11 @@
 // Kit Watch: what /api/kit-watch reads and writes, kept out of the route so
 // it can be tested with a fake Supabase client.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isMissingSchemaError } from "@/lib/dbErrors";
-import { objectCveIndexStore } from "@/lib/cveIndexObjects";
-import { cveIndexObjectStore } from "@/lib/objectStore";
-import { alertSteps, kitEvidenceSentence, type AlertItem } from "@/lib/emergingThreatAlerts";
-import { loadKev, type KevIndex } from "@/lib/scanners/threatIntel";
+import { isMissingSchemaError } from "../dbErrors";
+import { objectCveIndexStore } from "../cveIndexObjects";
+import { cveIndexObjectStore } from "../objectStore";
+import { alertSteps, kitEvidenceSentence, type AlertItem } from "../emergingThreatAlerts";
+import { loadKev, type KevIndex } from "../scanners/threatIntel";
 import { catalogueEntry, KIT_CATEGORY_LABELS, type KitCategory } from "./catalogue";
 import { kitItemName, kitProductName } from "./evaluate";
 import { KIT_ITEM_COLUMNS, evaluatorFor, recordSeenKitAlerts, saveKitEvaluation, type KitDeps, type KitItemRow } from "./job";

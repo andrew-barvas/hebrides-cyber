@@ -12,11 +12,11 @@
 // never "checked": "no known actively exploited issues" is only ever said
 // after the index compared the version. Without a version, or with a model
 // NVD has never heard of, the item says what is missing instead.
-import type { CveIndex, CveIndexStore, CpePart } from "@/lib/cveIndex";
-import { evaluateVersion, verdictFor, type EolEntry, type EolVerdict } from "@/lib/scanners/endOfLife";
-import type { KevIndex } from "@/lib/scanners/threatIntel";
-import type { EvidenceTier, MatchReason } from "@/lib/emergingThreats";
-import type { TechObservation } from "@/lib/scanners/techInventory";
+import type { CveIndex, CveIndexStore, CpePart } from "../cveIndex";
+import { evaluateVersion, verdictFor, type EolEntry, type EolVerdict } from "../scanners/endOfLife";
+import type { KevIndex } from "../scanners/threatIntel";
+import type { EvidenceTier, MatchReason } from "../emergingThreats";
+import type { TechObservation } from "../scanners/techInventory";
 import { catalogueEntry, cleanVersion, cpesFor, normaliseVersion, type KitCatalogueEntry, type KitCpe } from "./catalogue";
 
 export type KitCheckStatus = "pending" | "checked" | "version_needed" | "model_unknown" | "not_checked" | "error";

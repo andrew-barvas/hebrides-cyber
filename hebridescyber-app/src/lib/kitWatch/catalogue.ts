@@ -25,7 +25,7 @@
 //     every patched install would match), and cloud services (the provider
 //     patches them). These are tracked for end of life where a date exists,
 //     or listed so the inventory is complete, and say so.
-import type { CpePart } from "@/lib/cveIndex";
+import type { CpePart } from "../cveIndex";
 
 export type KitCategory =
   | "firewall_vpn"

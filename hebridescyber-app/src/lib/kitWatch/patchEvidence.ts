@@ -12,7 +12,7 @@
 // An alert is closed by evidence only: the customer's own "updated on" date
 // (patched_on), or the item's version no longer matching (cleared_at, set by
 // a completed check). The first one recorded counts.
-import { PATCH_WINDOW_DAYS } from "@/lib/deviceAgent/patchRule";
+import { PATCH_WINDOW_DAYS } from "../deviceAgent/patchRule";
 import type { KitEolState } from "./evaluate";
 
 export { PATCH_WINDOW_DAYS };

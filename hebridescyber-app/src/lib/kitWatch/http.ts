@@ -1,9 +1,9 @@
 // Shared by the /api/kit-watch routes: the plan gate and the item fields.
 import type { NextApiResponse } from "next";
 import { z } from "zod";
-import { supabaseAdmin } from "@/lib/apiAuth";
-import { respondInternalError } from "@/lib/apiError";
-import { planGate } from "@/lib/planAccess";
+import { supabaseAdmin } from "../apiAuth";
+import { respondInternalError } from "../apiError";
+import { planGate } from "../planAccess";
 import { KIT_WATCH_TIER } from "./job";
 
 /** A trimmed optional string; "" and null both become null (clear the field). */

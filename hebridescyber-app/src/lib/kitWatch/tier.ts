@@ -3,6 +3,6 @@
 // PACKAGING IS UNDECIDED (owner decision, OT item): Kit Watch may become a
 // Basic retention feature or a paid add-on. Every gate reads this constant,
 // so that decision changes one line here, not the routes or the page.
-import type { PlanTier } from "@/lib/planAccess";
+import type { PlanTier } from "../planAccess";
 
 export const KIT_WATCH_TIER: PlanTier = "pro";

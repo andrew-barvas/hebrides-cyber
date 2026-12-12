@@ -1,8 +1,8 @@
 // Test helpers for Kit Watch: a chainable fake Supabase client that records
 // every query and answers from a function, and a CVE index built in memory.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createCveIndex, memoryCveIndexStore, type CveMatchRow } from "@/lib/cveIndex";
-import type { KevIndex } from "@/lib/scanners/threatIntel";
+import { createCveIndex, memoryCveIndexStore, type CveMatchRow } from "../cveIndex";
+import type { KevIndex } from "../scanners/threatIntel";
 
 export type FakeCall = {
   table: string;
