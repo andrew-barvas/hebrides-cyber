@@ -11,7 +11,7 @@ that a small business genuinely needs to act on. For each one it answers
 It never sends attack traffic or exploit payloads, and it never tells a
 customer they are "safe".
 
-Contents: 1 Why · 2 Principles · 3 Product · 4 Data model · 5 Exposure
+Contents: 1 Why · 2 Principles · 3 Product (3.8: views, filters and reports) · 4 Data model · 5 Exposure
 engine · 6 Multi-tenancy and roles · 7 API and integrations · 8 Alerting ·
 9 Audit log · 10 Reliability · 11 Performance and deploy size · 12 Security ·
 13 UX · 14 Plans · 15 Testing · 16 Reuse map · 17 Owner decisions ·
@@ -203,6 +203,80 @@ Urgent alerts for Exposed and Possibly exposed go by email, Teams, Slack and
 signed webhooks, with dedupe, routing by severity and an escalation path. See
 §8.
 
+### 3.8 Views, filters and reports (phase 7)
+
+This is what makes Threat Watch a working tool for a team with hundreds of
+assets, rather than a list to read.
+
+- **One exposures view across every threat** (`/dashboard/threats/exposures`)
+  as well as the per-threat page. Both share the same filters, columns and
+  actions.
+- **Filters:** threat; verdict; confidence; fix status; asset type (website,
+  service, device, office kit); tag; criticality; environment; owner
+  (including "unassigned"); deadline (overdue, due in 7 days, on time); KEV
+  listed; EPSS at or above a value; first seen between two dates; free-text
+  search on the asset name. In a URL, filters use ids and fixed values only,
+  never an email address.
+- **Sort and group:** by priority (the default), due date, first seen or
+  asset. Group by threat, asset, owner, tag or (multi-client view) client.
+  Columns can be shown or hidden.
+- **Saved views:** personal or shared with the team, with one default per
+  person. Starter views ship with it: "My open items", "Overdue", "KEV only",
+  "Production", "Couldn't check".
+- **Priority score (0–100) with its reasons in words**, such as "On CISA's
+  list · internet-facing · high-criticality site · high confidence". It
+  reuses the "fix this first" weights (`estatePriority.ts`), so a Threat Watch
+  exposure and a scan finding rank on the same scale, and Exposed items also
+  appear in the existing "fix this first" list.
+- **Asset context:** websites take criticality and environment from
+  `monitored_targets` (migration 067), as "fix this first" does. Devices and
+  office kit get the same two fields. Any asset can carry up to 20 tags (for
+  example a department, a site or, for an MSP, a client's own grouping).
+- **Bulk actions** on a selection (at most 100 rows): assign, add or remove
+  a tag, request a risk acceptance or a "not affected" statement (each still
+  needs its approver, §6.3), create tickets, and "check it's fixed" (at most
+  25 at once, within the existing recheck rate limits). Each row is audited
+  on its own.
+- **"What we can't see":** a coverage panel listing websites with no scan in
+  14 days, devices whose agent hasn't reported for 7 days, office kit with no
+  version recorded, and assets whose verdict is Couldn't check. It's shown on
+  the board, because "Not seen" is only as good as what we can see.
+- **Mitigations:** a record of a compensating control ("blocked at the
+  firewall", "service turned off") with who and when. It lowers the
+  priority score and appears in reports, but it isn't a fix: the exposure
+  stays open until it's patched, accepted or shown not affected.
+- **"Not affected" statements:** a team admin can mark an exposure not
+  affected with one of the five CycloneDX justifications (component not
+  present, vulnerable code not present, vulnerable code not in the execute
+  path, vulnerable code can't be controlled by an attacker, inline mitigations
+  already exist) and a note. It needs a second person's approval, like a risk
+  acceptance. It reopens if later evidence shows the asset Exposed. Statements
+  export as a CycloneDX VEX document per threat.
+- **Tickets:** create a ticket (Jira, Linear, GitHub, ServiceNow, through the
+  existing ticket integration) from one exposure or in bulk. The ticket is
+  closed automatically when the exposure is verified fixed
+  (`ticketAutoClose.ts`). When the ticket is resolved in the tracker, a
+  "check it's fixed" recheck is queued: by polling on the existing ticket
+  sync cadence now, and by the inbound tracker webhooks when gap P2-8 builds
+  them.
+- **Reports:** a report builder that takes a saved view and a choice of
+  sections:
+  - one-page board summary;
+  - headline metrics;
+  - by threat;
+  - by asset;
+  - overdue items;
+  - accepted risks and "not affected" statements with their approvers;
+  - mitigations;
+  - coverage gaps;
+  - trends.
+
+  Each report runs now (PDF, CSV or JSON) or on a schedule (daily, weekly or
+  monthly) to chosen recipients, through the existing scheduled-reports job.
+- **Trends:** percentage fixed within the deadline, median time to fix, and
+  open Exposed over time, by month, from `threat_exposure_events`. They
+  appear on the dashboard and in reports.
+
 ## 4. Data model
 
 All tables have RLS on (rule 23). There are six new migrations, named but not
@@ -311,6 +385,8 @@ per edge:
 
 ### 4.4 Supporting tables
 
+(Phase 7's tables are in §4.5.)
+
 - Migration `threat_alerting`: `threat_alert_routes` (per-owner routing,
   §8.2), `threat_alerts` (the dedupe ledger, §8.3), `webhook_deliveries`
   (§7.3), `webhooks.events text[]` (event subscription, default
@@ -327,6 +403,33 @@ per edge:
   (jsonb) carries them. If phase 4 finds it needs indexed lookups, it adds
   migration `agent_device_facts` (`device_id`, `kind`, `key`, `value`,
   `collected_at`).
+
+### 4.5 Views, context and reports (migration `threat_views_reports`, phase 7)
+
+| Table or change | Purpose | Key columns |
+|---|---|---|
+| `threat_saved_views` | Saved filters, sort, grouping and columns | `id`, `owner`, `created_by`, `name` (1–80), `shared` (bool), `is_default`, `filters` (jsonb, validated by the shared zod filter schema, ≤ 4 KB), `sort`, `group_by`, `columns` (text[]), `created_at`, `updated_at`. Unique `(owner, created_by, name)` |
+| `threat_assets` + `tags`, `criticality`, `environment` | Asset context for devices and kit | `tags text[]` (≤ 20, each ≤ 40 characters), `criticality` (`low`, `normal`, `high`, as in 067) and `environment` (as in 067). For websites both stay null and are read from `monitored_targets`, so there is one source of truth |
+| `threat_exposures` + `priority`, `vex_justification`, `vex_detail` | Sortable priority and the "not affected" statement | `priority smallint` (0–100, written by the engine), `vex_justification` (the five CycloneDX values), `vex_detail` (≤ 1,000 characters) |
+| `threat_exposure_mitigations` | Compensating controls | `id`, `exposure_id`, `owner`, `description` (≤ 500), `recorded_by`, `recorded_at`, `removed_at` |
+| `threat_risk_acceptances` + `kind` | One approval flow for both | `kind` (`accept_risk`, `not_affected`) |
+| `scheduled_reports` + `kind`, `threat_view_id`, `sections` | Threat Watch reports on the existing scheduler | `kind` (`scan` by default, so existing rows don't change; `threat_watch`), `threat_view_id` (null for scan reports), `sections` (jsonb, validated) |
+
+The state machine (§4.3) gains one status, `not_affected`, reached only
+through an approved request, closed like `risk_accepted`. It reopens to
+`open` when the verdict becomes Exposed on new evidence (a different
+`evidence_hash`). It counts as "not applicable" for Cyber Essentials, never
+as patched.
+
+Tickets reuse `ticket_links` (016) with `check_id` set to
+`threat_watch.<slug>` and `target_host` to the asset key, so no new ticket
+table is needed.
+
+**RLS:** `threat_saved_views` is readable by its creator, and by anyone who
+passes `caller_can_view_owner(owner)` when `shared` is true. Writes go
+through API routes, which let a person edit their own views and let a team
+admin edit shared ones. `threat_exposure_mitigations` follows
+`threat_exposures`. Each gets an `rls.db.test.ts` entry.
 
 ## 5. Exposure engine
 
@@ -383,6 +486,15 @@ For each asset it takes the strongest applicable rule:
 5. `fixed_if` holds → **Not seen** with positive fix evidence. This can
    verify a fix.
 6. A healthy source saw no affected product → **Not seen**.
+
+**Priority (phase 7).** `threatPriority()` in
+`src/lib/threatWatch/priority.ts` is a pure function. It starts from the
+verdict (Exposed above Possibly exposed), adds KEV listing, EPSS and
+confidence, then applies `estatePriority.ts`'s multipliers for criticality,
+environment and internet-facing. A recorded mitigation lowers it. It returns
+the score and the list of factors, which `explainFactors()` turns into the
+words shown in the UI. The engine stores the score on each exposure so lists
+can sort and paginate on it.
 
 Confidence: agent-reported facts are **High**. A version from a banner or
 service is **Medium**. Product-only evidence is **Low**. The reason enum is
@@ -489,6 +601,15 @@ insufficient_scope`. IP allowlists (migration 042) and `getClientIp` (rule
 | `GET /api/v1/threats/{slug}/exposures` | `threats:read` | Your exposures: asset, verdict, confidence, reason, evidence summary, status, dates. Filters `verdict`, `status`, `asset_kind`. Cursor-paginated |
 | `PATCH /api/v1/threats/{slug}/exposures/{id}` | `threats:write` | `status`, `assignee`, `patched_at`. Invalid transition `409`. Risk acceptance stays session-only, because it needs a person |
 
+Phase 7 adds:
+
+| Method and path | Scope | Answer |
+|---|---|---|
+| `GET /api/v1/threats/exposures` | `threats:read` | Exposures across every threat, with the same filters as the dashboard (the shared zod schema), sorted by priority by default. Cursor-paginated |
+| `GET /api/v1/threats/{slug}/vex` | `threats:read` | CycloneDX 1.5 VEX for that threat, built with `sbomExport.ts`'s analysis object |
+| `GET /POST /PATCH /DELETE /api/threats/views` | Session only | Saved views |
+| `GET /api/threats/report?view=…&format=pdf\|csv\|json&sections=…` | Session only | Run a report now. Rate limited, because it renders a PDF |
+
 Rate limits use the existing per-account limiter (`rateLimit.ts`, Upstash
 in production). Errors follow the existing envelope, with unexpected
 failures through `respondInternalError` (rule 31). A cross-tenant ID answers
@@ -582,6 +703,12 @@ form:
 | `threat_alert.sent` / `threat_alert.failed` / `threat_alert.escalated` | Alerts |
 | `webhook_delivery.redelivered` / `webhook_delivery.dead` | Webhooks |
 | `threat_alert_route.updated` / `api_key.scopes_changed` | Settings |
+| `threat_view.created` / `threat_view.updated` / `threat_view.deleted` | Saved views (phase 7) |
+| `threat_asset.tagged` / `threat_asset.context_changed` | Tags, criticality, environment |
+| `threat_exposure.mitigation_recorded` / `threat_exposure.mitigation_removed` | Mitigations |
+| `threat_risk.not_affected_requested` / `threat_risk.not_affected_approved` | "Not affected" statements |
+| `threat_ticket.created` / `threat_exposure.bulk_action` | Tickets and bulk actions (the bulk event lists the exposure ids) |
+| `threat_report.run` / `threat_report.scheduled` / `threat_report.sent` | Reports |
 
 Engine-driven events have `actor: null` with `metadata.source` set to the job
 name. **Export:** `GET /api/account/audit-export?prefix=threat&format=csv|json`
@@ -672,6 +799,16 @@ deletes everything by `owner` cascade. The privacy notice wording is OT-76.
   - `threat_exposure_events (exposure_id, at desc)`
   - `threat_alerts (owner) where notified_at is null`
   - `webhook_deliveries (status, next_attempt_at)`
+  - phase 7: `threat_exposures (owner, priority desc, id)` for the default
+    sort, `threat_exposures (owner, due_at)` for the deadline filters,
+    `threat_assets using gin (tags)`, and `threat_saved_views (owner,
+    created_by)`
+- **Filters** run only on indexed columns or on the summaries. Free-text
+  search is a prefix match on the asset label. A filter that would need a
+  full scan is refused by the filter schema rather than allowed to run slow.
+- **Reports** render in the scheduled-reports worker, never in a request,
+  except "run now", which is rate limited and capped at 5,000 rows (CSV) or
+  500 rows (PDF), with the full set available as CSV.
 - **Board** reads `threat_owner_summaries`, never counts on request.
 - **The engine** loads observations per owner, once per job, and evaluates
   all published threats against them in memory (tens of threats, hundreds of
@@ -754,6 +891,13 @@ product (OT-74, closed):
 | API and SIEM | – | – | ✓ | – | ✓ |
 | Threat section in the Lookout report | – | – | – | ✓ | ✓ |
 | Multi-client view | – | – | ✓ | – | ✓ |
+| Filters, saved views, priority, tags, bulk actions, coverage panel (phase 7) | – | ✓ | ✓ | ✓ | ✓ |
+| Mitigations, "not affected" statements, tickets (phase 7) | – | ✓ | ✓ | ✓ | ✓ |
+| Report builder, scheduled reports, trends (phase 7) | – | ✓ | ✓ | ✓ | ✓ |
+| Cross-threat exposures API and VEX export (phase 7) | – | – | ✓ | – | ✓ |
+
+Phase 7's rows follow the confirmed split: per-host tools on Pro and up and
+both Lookout plans, API on Agency and Lookout Assured.
 
 This matches the existing `PLANS_FOR_TIER` nesting (Pro includes both Lookout
 plans; Agency includes Lookout Assured), so gating is `planGate(…, "pro")` or
@@ -780,6 +924,14 @@ Coverage thresholds only go up (rule 4). Each phase includes:
   inventory with and without the KB; a JDK in range with the CPU feature
   present, absent and unknown; a stale agent giving Couldn't check. Every
   allowlisted nuclei template also gets a fixture.
+- **Phase 7:** the filter schema (every filter, and refusal of unindexed
+  ones); `threatPriority()` (each factor, ties, mitigations) checked against
+  `estatePriority.ts` for the same inputs; saved-view RLS (personal views
+  hidden from teammates, shared views visible, viewers can't edit);
+  the `not_affected` transitions and their reopening; bulk-action caps and
+  per-row audit; report rendering for each section, empty and full; e2e for
+  the filter bar, saving a view, bulk select on a phone, and the report
+  builder.
 - **Go tests (`agent/internal/collect`):** testdata for registry and release
   files on each OS, CPU flag parsing, and the `checked: false` path.
 
@@ -803,6 +955,10 @@ Coverage thresholds only go up (rule 4). Each phase includes:
 | Assignment (078), `teamAccess.ts`, `findingTriage` acceptance | Owner, roles and the accepted-risk shape |
 | `cyberEssentialsReadiness.ts`, `evidencePack.ts` | 14-day evidence and the evidence pack section |
 | `lookoutReports.ts`, `lookoutReportPdf.ts`, portfolio report | Report sections |
+| `estatePriority.ts` (`CRITICALITY_MULTIPLIER`, `explainFactors`, `loadTargetContexts`), `monitored_targets` criticality and environment (067) | Phase 7 priority score and asset context |
+| `scheduled_reports` (032), `scheduledReports.ts`, `scheduled-reports.yml` | Phase 7 scheduled reports |
+| `ticket_links` (016), `ticketLinks.ts`, `ticketAutoClose.ts`, `findTicketIntegration()` | Phase 7 tickets |
+| `sbomExport.ts` (CycloneDX 1.5 VEX analysis, #73) | Phase 7 VEX export |
 | `audit.ts`, `toolKillSwitch.ts`, `workerSentry.ts`, `cleanup-retention.ts`, `rateLimit.ts`, `apiAuth.ts` | Platform plumbing |
 
 ## 17. Owner decisions
@@ -829,8 +985,8 @@ The existing OT-70 and OT-71 (agent code signing and notarisation) and OT-72
 
 ## 18. Phased plan
 
-There are six PRs, each shippable behind `THREAT_WATCH_ENABLED` and merged
-in order. Each runs the full gate (rule 1) as one build at a time (rule 5).
+There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
+`THREAT_WATCH_ENABLED` and merged in order. Each runs the full gate (rule 1) as one build at a time (rule 5).
 
 ### Phase 1: catalogue and threat board (M)
 
@@ -939,9 +1095,52 @@ in order. Each runs the full gate (rule 1) as one build at a time (rule 5).
 - **Depends on:** phase 5. It works before P2-6 and is designed to carry
   over.
 
-**Order and size:** 1 (M) → 2 (L) → 3 (M–L) → 4 (M) → 5 (L) → 6 (M). Phase 4
-can run after phase 2 in parallel with phase 3, if the owner wants device
-answers sooner, because the two touch different files.
+### Phase 7a: views, filters, priority and bulk actions (M)
+
+- **Scope:** migration `threat_views_reports` (saved views, asset context,
+  `priority`, mitigations, `kind` on acceptances, report columns on
+  `scheduled_reports`); the shared zod filter schema; `threatPriority()` and
+  the engine writing `priority`; the cross-threat exposures page and
+  `GET /api/v1/threats/exposures`; filter bar, sort, group, columns and saved
+  views (with the starter views); tags, criticality and environment for
+  devices and kit; bulk actions; the "What we can't see" panel; mitigations.
+- **Acceptance:**
+  - Every filter works on the page, in a saved view and through the API with
+    the same results.
+  - A personal view is invisible to teammates (RLS test).
+  - The priority score and its words match `estatePriority.ts` for the same
+    inputs.
+  - A bulk action on 100 rows writes 100 audit rows, and "check it's fixed"
+    refuses more than 25.
+  - The filtered list loads in under 300 ms at 5,000 exposures.
+  - The filter bar and bulk select work by keyboard and on a phone.
+- **Depends on:** phases 3 and 5.
+
+### Phase 7b: reports, tickets and "not affected" statements (M)
+
+- **Scope:** the report builder and its sections; "run now" and scheduled
+  Threat Watch reports on `scheduled_reports`; the one-page board summary
+  PDF; trends; tickets from exposures (single and bulk) with automatic close
+  and recheck-on-resolve; `not_affected` with CycloneDX justifications,
+  approval and reopening; `GET /api/v1/threats/{slug}/vex`; `docs/API.md`.
+- **Acceptance:**
+  - A scheduled report arrives on time with only the saved view's rows.
+  - The PDFs render without Chromium and pass the existing PDF tests'
+    checks.
+  - Verifying a fix closes its ticket; resolving a ticket queues a recheck.
+  - A `not_affected` statement needs a second person and reopens on new
+    Exposed evidence.
+  - The VEX export validates against the CycloneDX 1.5 schema.
+- **Depends on:** phase 7a; phase 6 for reports across clients.
+
+**Order and size:** 1 (M) → 2 (L) → 3 (M–L) → 4 (M) → 5 (L) → 6 (M) →
+7a (M) → 7b (M). Phase 4 can run after phase 2 in parallel with phase 3, if
+the owner wants device answers sooner, because the two touch different
+files. Phase 7a can run in parallel with phase 6 for the same reason.
+
+**Later, not planned yet:** drafting threats earlier from vendor advisory
+feeds (Microsoft's security update guide, Oracle's critical patch updates,
+NCSC alerts), before CISA lists them.
 
 ## 19. Not in scope
 
