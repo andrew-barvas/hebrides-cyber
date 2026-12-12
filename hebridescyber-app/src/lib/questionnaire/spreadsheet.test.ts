@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import ExcelJS from "exceljs";
+import readExcelFile from "read-excel-file/node";
+import writeExcelFile from "write-excel-file/node";
 import {
   cellText,
   decodeUpload,
@@ -16,6 +17,7 @@ import {
   toCsv,
   toTable,
   toXlsx,
+  xlsxSheetName,
   MAX_UPLOAD_BYTES,
 } from "./spreadsheet";
 
@@ -73,17 +75,14 @@ describe("toTable", () => {
 });
 
 describe("cellText", () => {
-  it("reads every exceljs value shape as text", () => {
+  it("reads every read-excel-file value type as text", () => {
     expect(cellText(null)).toBe("");
     expect(cellText("a")).toBe("a");
     expect(cellText(3)).toBe("3");
     expect(cellText(true)).toBe("true");
     expect(cellText(new Date("2026-11-01T10:00:00Z"))).toBe("2026-11-01");
     expect(cellText(new Date("nope"))).toBe("");
-    expect(cellText({ richText: [{ text: "Is " }, { text: "MFA on?" }] })).toBe("Is MFA on?");
-    expect(cellText({ text: "link", hyperlink: "https://x" })).toBe("link");
-    expect(cellText({ formula: "A1", result: 4 })).toBe("4");
-    expect(cellText({ error: "#REF!" })).toBe("");
+    expect(cellText({ unexpected: true })).toBe("");
     expect(cellText(Symbol.iterator)).toBe("");
   });
 });
@@ -154,29 +153,25 @@ describe("parseQuestionnaire", () => {
     expect(await parseQuestionnaire(new Uint8Array([0x50, 0x4b, 1, 2, 3]), "xlsx")).toEqual({ ok: false, error: expect.stringContaining("couldn't be read") });
   });
 
-  it("parses every non-empty sheet of an .xlsx, rich text included", async () => {
-    const wb = new ExcelJS.Workbook();
-    const a = wb.addWorksheet("Security");
-    a.addRow(["Supplier questionnaire"]);
-    a.addRow(["Ref", "Question"]);
-    a.addRow([1, { richText: [{ text: "Do you enforce " }, { text: "MFA?" }] }]);
-    wb.addWorksheet("Empty");
-    const c = wb.addWorksheet("Other");
-    c.addRow(["ID", "Item"]);
-    c.addRow(["x", "Are backups tested?"]);
-    const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+  it("parses every non-empty sheet of an .xlsx, numbers and dates as text", async () => {
+    const buf = await writeExcelFile([
+      { sheet: "Security", data: [[{ value: "Supplier questionnaire" }], [{ value: "Ref" }, { value: "Question" }], [{ value: 1 }, { value: "Do you enforce MFA?" }]] },
+      { sheet: "Title only", data: [[{ value: "Nothing here" }]] },
+      { sheet: "Other", data: [[{ value: "ID" }, { value: "Item" }], [{ value: new Date("2026-11-01T00:00:00Z"), format: "yyyy-mm-dd" }, { value: "Are backups tested?" }]] },
+    ]).toBuffer();
+    const bytes = new Uint8Array(buf);
     const r = await parseQuestionnaire(bytes, "xlsx");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.sheets.map((s) => s.name)).toEqual(["Security", "Other"]);
     expect(r.sheets[0].headers).toEqual(["Ref", "Question"]);
     expect(r.sheets[0].rows).toEqual([["1", "Do you enforce MFA?"]]);
+    expect(r.sheets[1].rows).toEqual([["2026-11-01", "Are backups tested?"]]);
   });
 
   it("refuses a workbook with no rows", async () => {
-    const wb = new ExcelJS.Workbook();
-    wb.addWorksheet("Empty");
-    expect(await parseQuestionnaire(new Uint8Array(await wb.xlsx.writeBuffer()), "xlsx")).toEqual({ ok: false, error: "No rows were found in any sheet." });
+    const buf = await writeExcelFile([[{ value: "Only a title" }]], { sheet: "Empty" }).toBuffer();
+    expect(await parseQuestionnaire(new Uint8Array(buf), "xlsx")).toEqual({ ok: false, error: "No rows were found in any sheet." });
   });
 });
 
@@ -203,18 +198,20 @@ describe("export", () => {
     expect(toCsv([["a", 'say "hi", ok'], ["line\nbreak", "x"]])).toBe('﻿a,"say ""hi"", ok"\r\n"line\nbreak",x\r\n');
   });
 
-  it("writes an .xlsx that reads back with a frozen bold header", async () => {
+  it("writes an .xlsx that reads back cell for cell, formula-looking text staying text", async () => {
     const out = exportRows(headers, rows, answers, "d", "xlsx");
-    const buf = await toXlsx("Sec/urity: Q", out);
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(buf as unknown as ArrayBuffer);
-    const ws = wb.worksheets[0];
-    expect(ws.name).toBe("Sec urity  Q");
-    expect(ws.getRow(2).getCell(4).value).toBe("=HYPERLINK(evil)");
-    expect(ws.getRow(1).font?.bold).toBe(true);
-    const fallback = await toXlsx(null, [["a"]]);
-    const wb2 = new ExcelJS.Workbook();
-    await wb2.xlsx.load(fallback as unknown as ArrayBuffer);
-    expect(wb2.worksheets[0].name).toBe("Questionnaire");
+    const [sheet] = await readExcelFile(await toXlsx("Sec/urity: Q", out));
+    expect(sheet.sheet).toBe("Sec urity  Q");
+    expect(sheet.data[0]).toEqual(["Ref", "Question", "Answer", "Answer (draft)", "Evidence", "Status"]);
+    expect(sheet.data[1]).toEqual(["1", "Is MFA enforced?", null, "=HYPERLINK(evil)", "Microsoft 365 check (2026-11-20): ok", "Accepted"]);
+    const [fallback] = await readExcelFile(await toXlsx(null, [["a"]]));
+    expect(fallback.sheet).toBe("Questionnaire");
+  });
+
+  it("names the export sheet within Excel's rules", () => {
+    expect(xlsxSheetName("a/b\\c?d*e[f]g:h")).toBe("a b c d e f g h");
+    expect(xlsxSheetName("x".repeat(40))).toHaveLength(31);
+    expect(xlsxSheetName("::")).toBe("Questionnaire");
+    expect(xlsxSheetName(null)).toBe("Questionnaire");
   });
 });
