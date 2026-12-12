@@ -215,6 +215,30 @@ describe("KitWatch", () => {
     expect(screen.getByText("plus 3 from the device agent")).toBeInTheDocument();
   });
 
+  it("cancels a half-filled update, and takes a model and a name for new kit", async () => {
+    serve(view({ items: [item({ alerts: [openAlert] }), item({ id: "item-2", catalogueId: "draytek-vigor", name: "Shop router", model: "2865", version: "4.4.3" })] }), (url, init) => (init?.method === "PATCH" || init?.method === "POST" ? res({}) : undefined));
+    render(<KitWatch token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Mark updated" }));
+    expect(screen.getByLabelText("Updated on")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Updated on")).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark updated" })).toBeInTheDocument();
+
+    const list = screen.getByRole("list", { name: "Your kit" });
+    fireEvent.click(within(list).getAllByRole("button", { name: "Edit" })[1]);
+    fireEvent.change(within(list).getByLabelText("Model"), { target: { value: "2927" } });
+    fireEvent.click(within(list).getByRole("button", { name: "Save and check" }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(JSON.parse(String((writes()[0][1] as RequestInit).body))).toEqual({ version: "4.4.3", model: "2927" });
+
+    const form = screen.getByRole("form", { name: "Add kit" });
+    fireEvent.change(within(form).getByLabelText("What is it?"), { target: { value: "synology-dsm" } });
+    fireEvent.change(within(form).getByLabelText("Your name for it (optional)"), { target: { value: "Back-office NAS" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Add and check" }));
+    await waitFor(() => expect(writes()).toHaveLength(2));
+    expect(JSON.parse(String((writes()[1][1] as RequestInit).body))).toMatchObject({ catalogueId: "synology-dsm", label: "Back-office NAS" });
+  });
+
   it("reports a failed load", async () => {
     fetchMock.mockResolvedValue(res({ error: "Kit Watch is on the Pro plan and above." }, false));
     render(<KitWatch token="tok" />);
