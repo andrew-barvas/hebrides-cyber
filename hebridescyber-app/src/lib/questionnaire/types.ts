@@ -1,6 +1,6 @@
 // Client-safe types for the security questionnaire autopilot (migration 087).
 // Kept apart from the server modules so the review page can import them
-// without pulling in exceljs or the Supabase admin client.
+// without pulling in the spreadsheet libraries or the Supabase admin client.
 
 /** Where a piece of evidence came from. Every drafted answer cites at least one, or says it has none. */
 export type EvidenceSource =

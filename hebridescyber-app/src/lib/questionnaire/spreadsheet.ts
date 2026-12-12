@@ -1,10 +1,15 @@
-// Reading and writing questionnaire spreadsheets (.xlsx via exceljs, .csv by
-// hand). Server-only: exceljs is large and never belongs in a browser bundle.
+// Reading and writing questionnaire spreadsheets (.xlsx via read-excel-file
+// and write-excel-file, .csv by hand). Server-only.
+//
+// Not exceljs: Azure Static Web Apps packages the whole production install
+// with the managed Functions, under a 250 MB app limit, and exceljs alone
+// brought 169 packages (46 MB). These two bring 8 (9 MB).
 //
 // A questionnaire is read into a plain table: a header row and the data rows
 // under it, every cell as text. The export returns those rows unchanged, with
 // Answer, Evidence and Status columns appended.
-import ExcelJS from "exceljs";
+import readExcelFile from "read-excel-file/node";
+import writeExcelFile from "write-excel-file/node";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 export const MAX_ROWS = 5000;
@@ -114,18 +119,12 @@ export function toCsv(rows: string[][]): string {
 
 // ---------------------------------------------------------------- tables
 
-/** Pure: exceljs cell values (rich text, formulas, links, dates) as plain text. */
+/** Pure: a read-excel-file cell value (string, number, boolean, Date or null) as plain text. */
 export function cellText(value: unknown): string {
   if (value == null) return "";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10);
-  if (typeof value === "object") {
-    const v = value as { richText?: Array<{ text?: string }>; text?: unknown; result?: unknown; error?: unknown };
-    if (Array.isArray(v.richText)) return v.richText.map((r) => r.text ?? "").join("");
-    if (v.text !== undefined) return cellText(v.text);
-    if (v.result !== undefined) return cellText(v.result);
-  }
   return "";
 }
 
@@ -163,24 +162,16 @@ export async function parseQuestionnaire(bytes: Uint8Array, format: SourceFormat
   }
   // An .xlsx is a zip; anything else (an old .xls, a renamed PDF) is refused up front.
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return { ok: false, error: "That isn't an .xlsx file. Save it as .xlsx or .csv and try again." };
-  const wb = new ExcelJS.Workbook();
+  let workbook: Array<{ sheet: string; data: unknown[][] }>;
   try {
-    await wb.xlsx.load(Buffer.from(bytes) as unknown as ArrayBuffer);
+    workbook = await readExcelFile(Buffer.from(bytes));
   } catch {
     return { ok: false, error: "The spreadsheet couldn't be read. Save it as .xlsx or .csv and try again." };
   }
   const sheets: SheetTable[] = [];
-  for (const ws of wb.worksheets.slice(0, MAX_SHEETS)) {
-    const raw: string[][] = [];
-    ws.eachRow({ includeEmpty: true }, (row, rowNumber) => {
-      if (rowNumber > MAX_ROWS + HEADER_SCAN_ROWS) return;
-      const cells: string[] = [];
-      row.eachCell({ includeEmpty: true }, (cell, col) => {
-        if (col <= MAX_COLUMNS) cells[col - 1] = cellText(cell.value);
-      });
-      raw[rowNumber - 1] = Array.from(cells, (c) => c ?? "");
-    });
-    const table = toTable(ws.name, Array.from(raw, (r) => r ?? []));
+  for (const ws of workbook.slice(0, MAX_SHEETS)) {
+    const raw = ws.data.slice(0, MAX_ROWS + HEADER_SCAN_ROWS).map((row) => row.slice(0, MAX_COLUMNS).map(cellText));
+    const table = toTable(ws.sheet, raw);
     if (table.rows.length) sheets.push(table);
   }
   return sheets.length ? { ok: true, format, sheets } : { ok: false, error: "No rows were found in any sheet." };
@@ -255,16 +246,20 @@ export function exportRows(headers: string[], rows: string[][], answers: ExportA
   return out;
 }
 
-/** The export as an .xlsx workbook. Every cell is written as text, so nothing runs as a formula. */
+/** Pure: an export sheet name Excel accepts (none of \ / ? * [ ] :, at most 31 characters). */
+export function xlsxSheetName(name: string | null): string {
+  return (name || "Questionnaire").replace(/[\\/?*[\]:]/g, " ").slice(0, 31).trim() || "Questionnaire";
+}
+
+/**
+ * The export as an .xlsx workbook: a bold, frozen header row and wide Answer
+ * and Evidence columns. Every cell is written as a string, so nothing runs as
+ * a formula.
+ */
 export async function toXlsx(sheetName: string | null, rows: string[][]): Promise<Buffer> {
-  const wb = new ExcelJS.Workbook();
-  wb.creator = "Hebrides Cyber";
-  const ws = wb.addWorksheet((sheetName || "Questionnaire").replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Questionnaire");
-  for (const r of rows) ws.addRow(r);
-  const header = ws.getRow(1);
-  header.font = { bold: true };
   const width = rows[0]?.length ?? 0;
-  for (let c = width - 2; c <= width; c++) if (c >= 1) ws.getColumn(c).width = c === width ? 20 : 60;
-  ws.views = [{ state: "frozen", ySplit: 1 }];
-  return Buffer.from(await wb.xlsx.writeBuffer());
+  const data = rows.map((r, i) => r.map((value) => (value === "" ? null : { type: String, value, ...(i === 0 ? { fontWeight: "bold" as const } : {}) })));
+  // The last three columns are Answer, Evidence and Status.
+  const columns = Array.from({ length: width }, (_, c) => ({ width: c === width - 1 ? 20 : c >= width - 3 ? 60 : 20 }));
+  return Buffer.from(await writeExcelFile(data, { sheet: xlsxSheetName(sheetName), columns, stickyRowsCount: 1 }).toBuffer());
 }

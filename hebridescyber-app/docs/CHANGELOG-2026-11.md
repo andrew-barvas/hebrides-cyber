@@ -216,8 +216,19 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   answers are offered again for similar questions next time. Optional AI
   rewording uses the existing Azure OpenAI deployment and only rewords.
   Migration 087 adds `questionnaires` and `questionnaire_answers`.
+- **Deploy fix: smaller spreadsheet libraries.**
+  [#319](https://github.com/andrew-barvas/hebrides-cyber/pull/319)
+  The questionnaire autopilot's `.xlsx` handling moved from exceljs to
+  read-excel-file and write-excel-file. Azure Static Web Apps deploys the
+  whole production install with the server under a 250 MB app limit, and
+  exceljs added 169 packages: the likely reason every master deploy since
+  #310 failed at "Failed to deploy the Azure Functions". Same behaviour for
+  customers. Also clears four new npm
+  advisories (cross-spawn, dompurify, terser, minimatch) with lockfile-only
+  updates.
 - **Kit Watch: alerts for the office kit a website scan can't see (Scanner,
   Pro and up).**
+  [#318](https://github.com/andrew-barvas/hebrides-cyber/pull/318)
   List your router, firewall or VPN box, file storage, cameras, computers'
   operating systems and business software, picking each from a catalogue of
   over 50 common products (or typing it under Other). We alert you only when
