@@ -1,6 +1,8 @@
 # Phishing awareness: simulated phishing and staff training (design, 2026-11-19)
 
-Status: **design only, nothing built.** Owner decisions are marked ⚑ and
+Status: **design only, nothing built.** Updated 2026-12-12 with
+customer-written templates (§6.7) and training rules, including required
+training after a click (§6.8), at the owner's request. Owner decisions are marked ⚑ and
 listed together at the end, with the owner-only steps raised as OT-59 to
 OT-61 in [`OWNER-TODO.md`](OWNER-TODO.md). Working name "Phishing awareness";
 the product name is a decision (⚑ D1).
@@ -69,8 +71,8 @@ budget.
    allowlist we guide them through (Microsoft 365's *advanced delivery*
    policy for phishing simulations; the Gmail equivalent, exact steps to
    confirm). Sign the authorisation.
-2. **Campaign:** pick a template and difficulty, choose recipients, set a
-   window (we spread sends over it so it doesn't arrive all at once).
+2. **Campaign:** pick one of our templates and a difficulty, or write your
+   own email (§6.7), choose recipients, set a window (we spread sends over it so it doesn't arrive all at once).
 3. **During:** a click opens a short lesson explaining the clues in that
    email. A report (forwarding to our report address, later a button) shows
    a "well spotted" message.
@@ -78,17 +80,22 @@ budget.
    reported, clicked, submitted, by department if known, and the trend
    against the last campaign. No individual league table for managers by
    default (⚑ D6).
-5. **Training:** assign the course to everyone (recommended) and, optionally,
-   a follow-up to anyone who clicked twice in a row (⚑ D5). Completion is
-   tracked and reminders sent.
+5. **Training:** the customer sets training rules (§6.8): the course for
+   everyone, and/or training assigned automatically to anyone who clicks
+   or submits, optional or required with a due date. Completion is tracked,
+   reminders are sent, overdue training is escalated to a named compliance
+   contact, and a completion record can be exported for HR or audit.
 
 ## 5. Phasing
 
 | Phase | What | Who runs it | Size |
 |---|---|---|---|
 | **1. Managed pilot** | Admin-panel campaign builder, generic templates, landing lesson, click and report tracking, results in the Lookout report | Our engineer | ~2–3 weeks |
-| **2. Self-serve (Pro and up)** | Customer-facing builder, staff from the M365/Workspace connection, scheduled recurring campaigns, course assignment and completion tracking, trend charts | Customer | ~3–4 weeks |
+| **2. Self-serve (Pro and up)** | Customer-facing builder, staff from the M365/Workspace connection, scheduled recurring campaigns, customer-written templates (§6.7), training rules with required training and escalation (§6.8), completion tracking and export, trend charts | Customer | ~4–5 weeks |
 | **3. Reporting button** | Outlook add-in and Gmail add-on that report a message to us and the customer | Customer | ~2 weeks + store review |
+
+In phase 1 our engineer can write a template with the customer, through
+the same checks as §6.7, and apply the customer's training rules by hand.
 
 Phase 1 can run for Lookout pilot customers (OT-45) before any self-serve
 release, which de-risks deliverability and the legal wording.
@@ -152,8 +159,20 @@ with RLS tests, like `finding_assignments` (078).
 - `phishing_events`: recipient_id, type (scanned / clicked / submitted /
   reported), at, user agent class (not full string), no IP stored beyond what
   scanner filtering needs at request time.
-- `training_assignments`: owner, recipient email, course id, assigned_at,
-  completed_at, reminder count.
+- `phishing_templates`: owner (null for our library templates), name,
+  subject, sender display name, sender local part (the domain is always one
+  of our sending domains), sanitised HTML body, plain-text body, lesson
+  text, difficulty, status (draft / approved / retired), check results
+  (jsonb, §6.7), created_by, approved_by, version. A campaign stores the
+  template version it sent, so later edits never change past results.
+- `training_rules`: owner, trigger (everyone / clicked / submitted /
+  repeat: clicked in two campaigns in a row), course id, required (bool),
+  due_days, reminder_days[], escalate_to (a named compliance contact),
+  enabled.
+- `training_assignments`: owner, recipient email, course id, rule_id (null
+  if assigned by hand), campaign_id, required, assigned_at, due_at,
+  completed_at, score (if the course has a quiz), reminder count,
+  escalated_at, waived_by, waived_reason.
 - Retention: events and recipient emails deleted after 12 months (⚑ D7),
   aggregates kept for trend lines. Added to `cleanup-retention.ts`.
 
@@ -175,12 +194,97 @@ with RLS tests, like `finding_assignments` (078).
 - The **evidence pack** (task 7): "phishing simulation run on <date>,
   training completion <n>%".
 
+### 6.7 Customer-written templates
+
+Customers can write their own simulation email as well as using ours,
+because the most convincing test is one that looks like their own
+internal mail. A customer template goes through the same safeguards as
+ours, enforced in code, not only in the terms:
+
+- **Same authorisation.** A customer template can only be sent in a
+  campaign covered by a current authorisation (§3.3), to that customer's
+  own staff.
+- **Our landing pages only.** Every link in the body is replaced at send
+  time with that recipient's tracked link to our lesson page. Customers
+  can't point links anywhere else, host their own landing page, or add a
+  form. The "no field value ever leaves the browser" rule (§3.2) therefore
+  holds for every template.
+- **No attachments**, and no remote content other than images we host.
+  The body is sanitised to a small allowlist of formatting tags; scripts,
+  forms, embedded objects and tracking pixels are removed.
+- **Our sending domains only.** The sender's domain is always one of our
+  simulation domains (§6.2). The customer chooses the display name and the
+  part before the @, never a real third party's domain.
+- **Brand check.** On save, the template is checked against a list of
+  well-known brands, government bodies and banks (in the subject, sender
+  name and body). A match blocks approval while real-brand impersonation
+  is off (⚑ D4) and tells the author why.
+- **A lesson is required.** The author writes, or picks from our
+  suggestions, the two or three clues staff should have spotted. It's
+  shown on the lesson page after a click.
+- **Preview and test send.** The author sees it as staff will and can send
+  a test to themselves. The test is never counted.
+- **Second approval.** A template is used only after a team admin other
+  than its author approves it (one person on accounts with a single
+  user). In phase 1 our engineer reviews every customer template.
+- **Merge fields:** first name, last name, department, company name,
+  today's date and the tracked link, and nothing else.
+- **Audit:** `phishing_template.created`, `.updated`, `.approved`,
+  `.retired`, `.test_sent`.
+
+Customer templates are private to that customer. With the customer's
+agreement, ones that work well can be generalised into our library with
+the customer's details removed.
+
+### 6.8 Training rules and required training
+
+The customer sets **training rules**. Each one names a trigger, a course,
+whether it is required, and the timings:
+
+| Trigger | Example use |
+|---|---|
+| Everyone (yearly or each campaign) | The baseline course (recommended for every customer) |
+| Clicked the link | A short "how to spot it" course, due in 14 days |
+| Submitted the landing form | The same, required |
+| Clicked in two campaigns in a row | A longer follow-up, required |
+
+- **Optional or required.** Required training has a due date, reminders
+  (for example 3 and 7 days in) and, once overdue, escalates to the named
+  compliance contact.
+- **Reporting counts.** Someone who clicked but then reported the email is
+  told so, and a rule can be set to skip them, since reporting is the
+  behaviour we want.
+- **Completion record.** Each person's assigned, due and completed dates
+  (and quiz score if the course has one) are exportable as CSV and PDF for
+  HR, the compliance file or an audit. Completion rates also appear in the
+  evidence pack and the Lookout report.
+- **Waivers:** an admin can waive an assignment with a reason (for example
+  long-term leave). It's audited.
+- **Tone.** Assignment emails and lesson pages stay supportive and never
+  say "you failed". The research in §3.1 is why: punishment after a click
+  tends to make people hide mistakes rather than report them. The settings
+  screen says this next to the rule options, so the customer chooses with
+  the evidence in front of them.
+- **Who sees names.** Per-person training status is visible to the account
+  owner and the named compliance contact, because required training can't
+  be enforced without it. Campaign results for managers stay as
+  aggregates by default (⚑ D6).
+- **Audit:** `training_rule.created`, `.updated`;
+  `training_assignment.assigned`, `.reminded`, `.escalated`, `.completed`,
+  `.waived`.
+
+The customer decides whether training is required, as the employer. We
+provide the tools and the evidence, and the DPIA and staff notice templates
+(§7) cover assigning training based on simulation results.
+
 ## 7. Legal and data protection
 
 - **We are a processor** for the employer's staff data. A data processing
   agreement and an update to the privacy policy and terms (⚑ D8, OT-59).
 - **Lawful basis and transparency are the employer's**, but we should give
-  them a short DPIA template and a staff notice template.
+  them a short DPIA template and a staff notice template. Both must cover
+  assigning training based on simulation results (§6.8), because that is
+  a decision about individual staff.
 - **Solicitor and insurer sign-off before the first live campaign**, as with
   OT-13 for Exploit: this is a social-engineering service against a
   customer's staff, so professional indemnity cover must include it (OT-59).
@@ -202,7 +306,8 @@ Competitors are roughly £1–3 per user per month. Options (⚑ D9):
 | D2 | Engine: in-app sender or self-hosted Gophish | In-app sender (A) |
 | D3 | Sending domains and an email provider whose terms allow simulations (OT-60) | Two neutral domains, a provider that explicitly allows it |
 | D4 | Real-brand impersonation in templates | Off; generic and internal-style templates only |
-| D5 | Training: NCSC course (licence to check, OT-61) plus our lessons; required follow-up for repeat clickers? | Course for everyone; optional follow-up after two clicks in a row, framed as support |
+| D5 | Training: NCSC course (licence to check, OT-61) plus our lessons; required follow-up for people who click? | **Decided (owner, 2026-12-12):** customers can require training after a click (§6.8). Default rules: course for everyone, plus an optional follow-up after a click. Customers can change these |
+| D10 | Customer-written templates (§6.7) | **Decided (owner, 2026-12-12):** yes, with the §6.7 safeguards; our engineer reviews them in phase 1 |
 | D6 | Individual results visible to managers? | Aggregates by default; per-person only for the account owner, with a warning |
 | D7 | Retention of recipient emails and events | 12 months |
 | D8 | DPA, privacy policy and terms wording (OT-59) | Solicitor drafts with OT-13/OT-35 |
