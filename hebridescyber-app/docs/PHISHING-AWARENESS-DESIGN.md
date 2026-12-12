@@ -1,6 +1,10 @@
 # Phishing awareness: simulated phishing and staff training (design, 2026-11-19)
 
-Status: **design only, nothing built.** Updated 2026-12-12 with
+Status: **foundation built, nothing user-facing yet** (2026-12-12): the
+tables (migration 089) and the rules in `src/lib/phishing/` (sanitiser,
+link signing, merge fields, brand check, sender guard, lesson, two-person
+approval, training rules and schedule, results, retention). Live sending
+is off behind `PHISHING_ENABLED` until OT-59 and OT-60. Updated 2026-12-12 with
 customer-written templates (§6.7) and training rules, including required
 training after a click (§6.8), at the owner's request. Owner decisions are marked ⚑ and
 listed together at the end, with the owner-only steps raised as OT-59 to

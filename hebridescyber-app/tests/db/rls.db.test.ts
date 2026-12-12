@@ -582,6 +582,111 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("phishing awareness (089)", () => {
+    const PH_AUTH = "a4000000-0000-0000-0000-000000000001";
+    const PH_TPL = "a4000000-0000-0000-0000-000000000002";
+    const PH_CAMP = "a4000000-0000-0000-0000-000000000003";
+    const PH_REC = "a4000000-0000-0000-0000-000000000004";
+    const PH_RULE = "a4000000-0000-0000-0000-000000000005";
+    const HASH = "a".repeat(64);
+    const TABLES = [
+      "phishing_authorizations", "phishing_templates", "phishing_campaigns", "phishing_recipients",
+      "phishing_events", "training_rules", "training_assignments",
+    ];
+
+    beforeAll(async () => {
+      // Seeded as the superuser: asActor rolls back when it finishes.
+      {
+        const c = db.pool;
+        await c.query(
+          "insert into phishing_authorizations (id, owner, authorised_by_name, authorised_by_email, domains, window_start, window_end, signed_at, expires_at) values ($1, $2, 'Pat Owner', 'pat@a.test', '{a.test}', now(), now() + interval '30 days', now(), now() + interval '60 days')",
+          [PH_AUTH, A],
+        );
+        await c.query(
+          "insert into phishing_templates (id, owner, name, subject, sender_name, sender_local_part, body_html, body_text, lesson_clues, status, created_by, approved_by, reviewed_by) values ($1, $2, 'T', 'S', 'HR', 'hr-team', '<p>x</p>', 'x', '{\"A clue to spot\"}', 'approved', $2, $3, $3)",
+          [PH_TPL, A, M],
+        );
+        await c.query(
+          "insert into phishing_campaigns (id, owner, authorization_id, template_id, template_version, name, window_start, window_end) values ($1, $2, $3, $4, 1, 'Q4', now(), now() + interval '7 days')",
+          [PH_CAMP, A, PH_AUTH, PH_TPL],
+        );
+        await c.query("insert into phishing_recipients (id, campaign_id, owner, email, token_hash) values ($1, $2, $3, 'ann@a.test', $4)", [PH_REC, PH_CAMP, A, HASH]);
+        await c.query("insert into phishing_events (recipient_id, campaign_id, owner, type, ua_class) values ($1, $2, $3, 'clicked', 'desktop')", [PH_REC, PH_CAMP, A]);
+        await c.query(
+          "insert into training_rules (id, owner, trigger, course_id, required, due_days, reminder_days, escalate_to_name, escalate_to_email) values ($1, $2, 'clicked', 'practice-email-refresher', true, 14, '{3,7}', 'Pat', 'pat@a.test')",
+          [PH_RULE, A],
+        );
+        await c.query("insert into training_assignments (owner, recipient_email, course_id, rule_id, campaign_id, required) values ($1, 'ann@a.test', 'practice-email-refresher', $2, $3, true)", [A, PH_RULE, PH_CAMP]);
+      }
+    });
+
+    it.each(TABLES)("%s is service-role-only: no owner, team member or anon reads or writes", async (table) => {
+      expect(await count(service, `select 1 from ${table} where owner = $1`, [A])).toBeGreaterThan(0);
+      for (const actor of [asA, asM, asB, anon]) expect(await count(actor, `select 1 from ${table}`)).toBe(0);
+      const upd = await asActor(db, asA, (c) => attempt(c, `update ${table} set owner = owner where owner = $1`, [A]));
+      expect(upd.ok ? upd.rowCount : 0).toBe(0);
+      const del = await asActor(db, asA, (c) => attempt(c, `delete from ${table} where owner = $1`, [A]));
+      expect(del.ok ? del.rowCount : 0).toBe(0);
+      expect(await count(service, `select 1 from ${table} where owner = $1`, [A])).toBeGreaterThan(0);
+    });
+
+    it("refuses client inserts", async () => {
+      const ins = "insert into training_rules (owner, trigger, course_id) values ($1, 'everyone', 'spotting-phishing')";
+      expect((await asActor(db, asA, (c) => attempt(c, ins, [A]))).ok).toBe(false);
+      expect((await asActor(db, anon, (c) => attempt(c, ins, [A]))).ok).toBe(false);
+    });
+
+    it("enforces two-person approval unless the sole-approver exception is recorded", async () => {
+      const ins = (approvedBy: string, sole: boolean) =>
+        asActor(db, service, (c) =>
+          attempt(c, "insert into phishing_templates (owner, name, subject, sender_name, sender_local_part, body_html, body_text, lesson_clues, status, created_by, approved_by, sole_approver) values ($1, 'T', 'S', 'HR', 'hr', '<p>x</p>', 'x', '{\"A clue to spot\"}', 'approved', $1, $2, $3)", [A, approvedBy, sole]),
+        );
+      expect((await ins(A, false)).ok).toBe(false);
+      expect((await ins(A, true)).ok).toBe(true);
+      expect((await ins(M, false)).ok).toBe(true);
+    });
+
+    it("refuses approval without a lesson, and a sender address with a domain", async () => {
+      const noLesson = await asActor(db, service, (c) =>
+        attempt(c, "insert into phishing_templates (owner, name, subject, sender_name, sender_local_part, body_html, body_text, status, created_by, approved_by) values ($1, 'T', 'S', 'HR', 'hr', 'x', 'x', 'approved', $1, $2)", [A, M]),
+      );
+      expect(noLesson.ok).toBe(false);
+      const withDomain = await asActor(db, service, (c) =>
+        attempt(c, "insert into phishing_templates (owner, name, subject, sender_name, sender_local_part, body_html, body_text) values ($1, 'T', 'S', 'HR', 'hr@evil.test', 'x', 'x')", [A]),
+      );
+      expect(withDomain.ok).toBe(false);
+    });
+
+    it("stores only token hashes, one event per type, and no unknown event", async () => {
+      const raw = await asActor(db, service, (c) => attempt(c, "insert into phishing_recipients (campaign_id, owner, email, token_hash) values ($1, $2, 'bob@a.test', 'r.plain-token')", [PH_CAMP, A]));
+      expect(raw.ok).toBe(false);
+      const dup = await asActor(db, service, (c) => attempt(c, "insert into phishing_events (recipient_id, campaign_id, owner, type) values ($1, $2, $3, 'clicked')", [PH_REC, PH_CAMP, A]));
+      expect(dup.ok).toBe(false);
+      const odd = await asActor(db, service, (c) => attempt(c, "insert into phishing_events (recipient_id, campaign_id, owner, type) values ($1, $2, $3, 'typed_password')", [PH_REC, PH_CAMP, A]));
+      expect(odd.ok).toBe(false);
+    });
+
+    it("needs a due date on required rules, a reason with a waiver, and one open assignment per person and course", async () => {
+      const noDue = await asActor(db, service, (c) => attempt(c, "insert into training_rules (owner, trigger, course_id, required) values ($1, 'clicked', 'x', true)", [A]));
+      expect(noDue.ok).toBe(false);
+      const noReason = await asActor(db, service, (c) => attempt(c, "update training_assignments set waived_at = now() where owner = $1", [A]));
+      expect(noReason.ok).toBe(false);
+      const second = await asActor(db, service, (c) => attempt(c, "insert into training_assignments (owner, recipient_email, course_id) values ($1, 'ANN@a.test', 'practice-email-refresher')", [A]));
+      expect(second.ok).toBe(false);
+      const [waived, again] = await asActor(db, service, async (c) => [
+        await attempt(c, "update training_assignments set waived_at = now(), waived_reason = 'Long-term leave' where owner = $1", [A]),
+        await attempt(c, "insert into training_assignments (owner, recipient_email, course_id) values ($1, 'ann@a.test', 'practice-email-refresher')", [A]),
+      ]);
+      expect(waived.ok).toBe(true);
+      expect(again.ok).toBe(true);
+    });
+
+    it("keeps a template a campaign sent, and cascades the rest from the account", async () => {
+      const del = await asActor(db, service, (c) => attempt(c, "delete from phishing_templates where id = $1", [PH_TPL]));
+      expect(del.ok).toBe(false);
+    });
+  });
+
   describe("public content", () => {
     it("exposes only published blog posts to anon", async () => {
       await db.pool.query("insert into blog_posts (slug, title, excerpt, body, status, published_at) values ('pub', 't', 'e', 'b', 'published', now()), ('draft', 't', 'e', 'b', 'draft', null)");

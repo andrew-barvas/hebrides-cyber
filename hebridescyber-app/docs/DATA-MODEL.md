@@ -54,6 +54,22 @@ Both cascade from `auth.users` (and answers from their questionnaire), so accoun
 
 `kit_items` cascades from `auth.users`, and its alerts from the item, so account erasure removes them.
 
+## Phishing awareness (migration 089)
+
+Design: [`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md) §6.4. Rules in `src/lib/phishing/`.
+
+| Table | What | Access |
+|---|---|---|
+| `phishing_authorizations` | The customer's written authorisation: `authorised_by_name`/`_email`, the staff email `domains[]` it covers, `scope`, `window_start`/`window_end`, `signed_at`, `expires_at`, `revoked_at` and reason, `recorded_by` | Service role only (RLS on, no policies) |
+| `phishing_templates` | One version of a simulation email: `owner` (null for our library), `family_id` + `version`, `name`, `subject`, `sender_name`, `sender_local_part` (never a domain), sanitised `body_html` and `body_text`, `lesson_clues[]`, `difficulty`, `landing` (`lesson`/`form`), `status` (`draft`/`in_review`/`approved`/`retired`), `check_results` (jsonb), `created_by`, `approved_by` (+ `sole_approver`), `reviewed_by` (our engineer). A check constraint enforces two people unless `sole_approver` | Service role only |
+| `phishing_campaigns` | One send of one template version (`template_id`, `template_version`; the template can't be deleted while a campaign uses it) under an authorisation, with its window, `status` (`draft`/`scheduled`/`sending`/`paused`/`done`/`cancelled`), the aggregate `summary` kept after retention, and `training_evaluated_at` | Service role only |
+| `phishing_recipients` | One person in one campaign: email, names, department, `token_hash` (SHA-256 of the signed link token; the token is never stored), `send_after`, `sent_at`, `delivery_status` | Service role only |
+| `phishing_events` | `scanned`/`clicked`/`submitted`/`reported`, once per recipient and type, with a user-agent class and how a report arrived. No IP address or typed value | Service role only |
+| `training_rules` | Trigger (`everyone`/`clicked`/`submitted`/`repeat`), `course_id`, `required` (needs `due_days`), `reminder_days[]`, `skip_if_reported`, the named compliance contact for escalation, `enabled` | Service role only |
+| `training_assignments` | One course for one person: rule and campaign (null if by hand), `required`, `assigned_at`, `due_at`, `completed_at`, `score`, reminders, `escalated_at`, waiver (`waived_by`, `waived_at`, `waived_reason`, both or neither), `token_hash`. One open assignment per person and course | Service role only |
+
+All cascade from `auth.users`. `cleanup-retention.ts` deletes recipients (and so events) of campaigns that ended over 12 months ago, after storing the campaign summary, and training assignments closed over 12 months ago.
+
 ## Entity-relationship (core)
 
 ```mermaid
