@@ -1,7 +1,11 @@
 name: Deploy (Container Apps)
 
 # Alternative deploy path to deploy.yml (Azure Static Web Apps) — builds
-# the Dockerfile and pushes to Azure Container Apps. Manual trigger only:
+# the Dockerfile, pushes the image to GitHub's container registry (ghcr.io)
+# and points an Azure Container App at it. Last resort only (RUNBOOK 8.6): the
+# Container App, its environment and Azure Container Registry were deleted on
+# 2026-12-12 as unused, so the infrastructure must be re-created first (the
+# /deploy-containerapp skill). Manual trigger only:
 # does NOT run on push to master, so it can't interfere with the live SWA
 # deploy while this path is still being validated. See
 # azure/terraform/main.tf's "Container Apps deploy path" section for the
@@ -10,17 +14,26 @@ name: Deploy (Container Apps)
 # Required GitHub Secrets (Settings > Secrets and variables > Actions):
 #   AZURE_CREDENTIALS          - `az ad sp create-for-rbac --sdk-auth` output,
 #                                 scoped to the resource group from main.tf
-#   ACR_LOGIN_SERVER           - e.g. hebridescyberacr.azurecr.io
-#   ACR_USERNAME               - azurerm_container_registry.main.admin_username
-#   ACR_PASSWORD               - azurerm_container_registry.main.admin_password
 #   AZURE_RESOURCE_GROUP       - matches var.resource_group_name in main.tf
 #   AZURE_CONTAINER_APP_NAME   - matches azurerm_container_app.main.name
 #   NEXT_PUBLIC_SUPABASE_URL
 #   NEXT_PUBLIC_SUPABASE_ANON_KEY
 #   NEXT_PUBLIC_SITE_URL
+#
+# No registry secret: the push uses this run's GITHUB_TOKEN, and the image
+# must be a public package so the Container App pulls it without credentials
+# (checked below). Only NEXT_PUBLIC_* values are baked into the image, and
+# those are public by design; server secrets are set on the Container App.
 
 on:
   workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: hebridescyber-app
 
 concurrency:
   group: deploy-containerapp-${{ github.ref }}
@@ -35,23 +48,45 @@ jobs:
         with:
           submodules: false
 
-      - name: Log in to ACR
+      - name: Work out the image name
+        # ghcr.io needs a lower-case owner.
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}" >> "$GITHUB_ENV"
+
+      - name: Log in to GitHub's container registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          registry: ${{ secrets.ACR_LOGIN_SERVER }}
-          username: ${{ secrets.ACR_USERNAME }}
-          password: ${{ secrets.ACR_PASSWORD }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: hebridescyber-app
           push: true
-          tags: ${{ secrets.ACR_LOGIN_SERVER }}/hebridescyber-app:${{ github.sha }}
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: |
             NEXT_PUBLIC_SUPABASE_URL=${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
             NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
             NEXT_PUBLIC_SITE_URL=${{ secrets.NEXT_PUBLIC_SITE_URL }}
+
+      - name: Check the image is public
+        # Azure pulls it without credentials, so a private package would leave
+        # the deploy pointing at an image it can't fetch. A new package starts
+        # private: make it public once in the package's settings on GitHub.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          vis=$(gh api "users/${GITHUB_REPOSITORY_OWNER}/packages/container/${IMAGE_NAME}" --jq .visibility 2>/dev/null || echo unknown)
+          echo "Package visibility: $vis"
+          if [ "$vis" = "private" ] || [ "$vis" = "internal" ]; then
+            echo "::error::ghcr.io package ${IMAGE_NAME} is $vis. Make it public (GitHub > Packages > ${IMAGE_NAME} > Package settings > Change visibility), then re-run."
+            exit 1
+          fi
+          if [ "$vis" != "public" ]; then
+            echo "::warning::Couldn't read the package's visibility; if Azure can't pull the image, check it is public."
+          fi
 
       - name: Log in to Azure
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -65,4 +100,4 @@ jobs:
             az containerapp update \
               --name ${{ secrets.AZURE_CONTAINER_APP_NAME }} \
               --resource-group ${{ secrets.AZURE_RESOURCE_GROUP }} \
-              --image ${{ secrets.ACR_LOGIN_SERVER }}/hebridescyber-app:${{ github.sha }}
+              --image ${{ env.IMAGE }}:${{ github.sha }}
