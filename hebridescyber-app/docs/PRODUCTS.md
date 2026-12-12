@@ -105,6 +105,25 @@ flowchart LR
   rewording through the existing Azure OpenAI deployment, which only rewords
   and falls back to the rule-based draft. Labelled throughout as drafts based
   on scan evidence, not certification.
+- **Kit Watch** (Pro and up for now, `/dashboard/cyber-essentials/kit`). The
+  customer lists the office kit a website scan never sees, picking each item
+  from a catalogue of 54 common UK small-business products (36 checked against KEV): firewalls
+  and VPN boxes (Fortinet, SonicWall, Ivanti, Cisco, Citrix, Palo Alto,
+  Zyxel, Sophos, WatchGuard), routers (DrayTek, NETGEAR, TP-Link, MikroTik,
+  Ubiquiti, Cisco), NAS (Synology, QNAP), CCTV (Hikvision; Dahua and others
+  listed only), printers (listed only), Windows, Windows Server, macOS and
+  iOS/iPadOS, Microsoft Office and Exchange (end of life only), Veeam,
+  ScreenConnect, and cloud accounting, till and booking services (listed, no
+  check). "Other" takes free text, which an admin maps to a catalogue entry
+  later. It alerts **only** when an item has a flaw on CISA's Known Exploited
+  Vulnerabilities list (matched by version through the CVE index, plus new
+  KEV additions straight from NVD every 6 hours) or has reached end of life
+  (endoflife.date), by email, Slack and Teams, with plain-English steps for
+  that kind of kit. With no match it says "no known actively exploited
+  issues", never "safe". The customer marks an alert updated with a date and
+  note (and the new version); days from alert to update feed the Cyber
+  Essentials "security update management" control. Computers reporting
+  through the device agent are listed and counted alongside.
 - **Email.** Critical-finding alerts; **weekly "one thing to fix" email**
   naming the single most urgent finding, on by default with a switch to turn it
   off (#255); monthly digest; scheduled reports.
@@ -126,7 +145,7 @@ flowchart LR
   `asset_inventory`, `repo_connections` (with `target_host`), `subscriptions`
   (plan, alert settings, `notify_weekly_fix`), `teams`, `team_members`,
   `ticket_integrations`, `ticket_links`, `m365_tenants`, `questionnaires`,
-  `questionnaire_answers` (087). Schema:
+  `questionnaire_answers` (087), `kit_items` (088). Schema:
   [`DATA-MODEL.md`](DATA-MODEL.md).
 - **External sources:** free public feeds (OSV.dev, NVD, CISA KEV, FIRST EPSS,
   certificate logs, endoflife.date, the Wayback Machine) and optional keyed
@@ -139,7 +158,7 @@ flowchart LR
 All gates go through `src/lib/planAccess.ts`; only an active subscription
 grants a tier, and admins are exempt. Basic: 1 site, weekly. Pro: 3 sites,
 daily, repository connection, Slack/Teams, uptime, Microsoft 365, evidence
-pack, questionnaire autopilot, exploitability detail. Agency: 15 sites, teams, white-label, logged-in
+pack, questionnaire autopilot, Kit Watch, exploitability detail. Agency: 15 sites, teams, white-label, logged-in
 scanning, SLA tracking, portfolio report. Not plan-gated by design: triage,
 assignment, estate map, weekly email (any active subscription), API keys,
 share links, tickets. Full table:

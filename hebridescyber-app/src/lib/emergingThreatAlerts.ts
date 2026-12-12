@@ -16,6 +16,10 @@
 //     site has since been upgraded) is never alerted on old evidence.
 //   - Before migration 045 the ledger write fails with a missing-table error;
 //     the run then stops quietly (migrationPending) without sending anything.
+//   - Kit Watch (migration 088): a Pro customer's declared office kit is
+//     matched against the same new KEV additions, as one more inventory per
+//     owner. Its rows carry kit_item_id and target_host "kit:<item id>".
+//     Before 088 the kit_items read fails and the run carries on without kit.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { escapeHtml, sendEmail } from "./email";
@@ -37,6 +41,8 @@ import {
 import { sendTeamsThreatAlert } from "./msTeams";
 import { planIncludes, plansFor } from "./planAccess";
 import { emergingThreatSteps } from "./scanners/remediationText";
+import { catalogueEntry } from "./kitWatch/catalogue";
+import { KIT_TECH_PREFIX, kitCpeTechs, kitObservation, kitProductName, type KitItem } from "./kitWatch/evaluate";
 import { collectTechInventory } from "./scanners/techInventory";
 import type { FingerprintResult } from "./scanners/fingerprint";
 import type { WebAppResult } from "./scanners/webapp";
@@ -121,7 +127,7 @@ export async function fetchOsvRecords(cveId: string): Promise<Fetched<OsvVulnRec
 }
 
 export type CveLookup =
-  | { status: "ok"; ranges: CveTechRanges }
+  | { status: "ok"; ranges: CveTechRanges; nvd: NvdCveRecord | null; osv: OsvVulnRecord[] }
   | { status: "pending"; note: string }
   | { status: "error"; note: string };
 
@@ -134,7 +140,7 @@ export async function lookupCve(cveId: string, apiKey: string | undefined, sleep
   if (!analysed && osvNpmPackages(osv.value).size === 0) {
     return { status: "pending", note: `${cveId}: NVD has not published affected configurations yet` };
   }
-  return { status: "ok", ranges: buildCveTechRanges(cveId, nvd.value, osv.value) };
+  return { status: "ok", ranges: buildCveTechRanges(cveId, nvd.value, osv.value), nvd: nvd.value, osv: osv.value };
 }
 
 // ---- Owners and scans --------------------------------------------------------------
@@ -217,9 +223,83 @@ export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: str
   return out;
 }
 
+// ---- Kit Watch items ----------------------------------------------------------------
+
+/** Kit Watch's dashboard page, where kit alerts are reviewed and marked updated. */
+export const KIT_WATCH_PATH = "/dashboard/cyber-essentials/kit";
+
+const KIT_ITEM_COLUMNS = "id, owner, catalogue_id, other_name, label, model, version";
+
+/**
+ * The owner's declared kit, for owners on Pro and up (Kit Watch's tier).
+ * Empty before migration 088; any other read failure throws.
+ */
+export async function loadKitItems(supabase: SupabaseClient, owner: OwnerContext): Promise<KitItem[]> {
+  if (!owner.isAdmin && !(owner.status === "active" && planIncludes(owner.plan, "pro"))) return [];
+  const { data, error } = await supabase.from("kit_items").select(KIT_ITEM_COLUMNS).eq("owner", owner.ownerId);
+  if (error) {
+    if (isMissingSchemaError(error)) return [];
+    throw new Error(`Could not load kit items: ${error.message}`);
+  }
+  return (data ?? []) as KitItem[];
+}
+
+export const kitAlertHost = (itemId: string) => `${KIT_TECH_PREFIX}${itemId}`;
+
+/** New KEV additions matched against declared kit: one AlertItem per item and CVE. */
+export function matchKitItems(items: KitItem[], evaluated: Array<{ kev: KevAddition; nvd: NvdCveRecord | null; osv: OsvVulnRecord[] }>, now: Date): AlertItem[] {
+  const observed = items.map((item) => ({ item, obs: kitObservation(item) })).filter((x) => x.obs !== null);
+  if (observed.length === 0) return [];
+  const extra = kitCpeTechs(items);
+  const ranges = evaluated.map((e) => buildCveTechRanges(e.kev.cveId, e.nvd, e.osv, extra));
+  const kevById = new Map(evaluated.map((e) => [e.kev.cveId, e.kev]));
+  const out: AlertItem[] = [];
+  for (const { item, obs } of observed) {
+    for (const match of matchHost([obs!.observation], ranges)) {
+      const product = kitProductName(item);
+      out.push({
+        host: kitAlertHost(item.id),
+        scanId: null,
+        scannedAt: now.toISOString(),
+        // The version as the customer wrote it: what the alert shows, and what
+        // a later check compares to decide the item has moved on.
+        match: { ...match, product, detectedVersion: item.version },
+        kev: kevById.get(match.cveId)!,
+        kit: { itemId: item.id, name: item.label ?? product, catalogueId: item.catalogue_id },
+      });
+    }
+  }
+  return out;
+}
+
 // ---- Notification content ------------------------------------------------------------
 
-export type AlertItem = { host: string; scanId: string; scannedAt: string; match: ThreatMatch; kev: KevAddition };
+export type AlertItem = {
+  host: string;
+  /** The website scan that evidenced the match; null for a kit item. */
+  scanId: string | null;
+  scannedAt: string;
+  match: ThreatMatch;
+  kev: KevAddition;
+  /** Set when the match is on declared office kit rather than a website. */
+  kit?: { itemId: string; name: string; catalogueId: string | null };
+};
+
+/** Where an alert's "see it" link goes: the scan report, or Kit Watch. */
+export function alertLink(item: AlertItem, siteUrl: string): string {
+  return item.kit || !item.scanId ? `${siteUrl}${KIT_WATCH_PATH}` : `${siteUrl}/dashboard/scans/${encodeURIComponent(item.scanId)}`;
+}
+
+/** What to do, in plain English: the catalogue's steps for kit, the website steps otherwise. */
+export function alertSteps(item: AlertItem): string[] {
+  const entry = item.kit ? catalogueEntry(item.kit.catalogueId) : null;
+  if (!entry) return emergingThreatSteps(item.match.product, item.match.reason, item.match.packagedBy);
+  if (item.match.reason === "version_in_range") return entry.updateSteps;
+  return [
+    `Check the exact ${entry.version.label.toLowerCase()} of ${item.kit!.name} (${entry.version.hint}) and compare it with the affected versions in the advisory linked below.`,
+    ...entry.updateSteps,
+  ];
+}
 
 const formatDate = (iso: string) => {
   const d = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
@@ -228,6 +308,7 @@ const formatDate = (iso: string) => {
 
 /** Why we think this site is (or may be) affected — one plain sentence. */
 export function evidenceSentence(item: AlertItem): string {
+  if (item.kit) return kitEvidenceSentence(item);
   const { match, host } = item;
   const scanned = formatDate(item.scannedAt);
   const seen = match.detectedVersion ? `${match.product} ${match.detectedVersion}` : match.product;
@@ -245,14 +326,39 @@ export function evidenceSentence(item: AlertItem): string {
   }
 }
 
+/** Why we think a kit item is (or may be) affected. */
+export function kitEvidenceSentence(item: AlertItem): string {
+  const { match } = item;
+  const name = item.kit!.name;
+  const seen = match.detectedVersion ? `${match.product} version ${match.detectedVersion}` : match.product;
+  switch (match.reason) {
+    case "version_in_range":
+      return `You told us ${name} is ${seen}, which is inside the version range listed as vulnerable.`;
+    case "version_unknown":
+      return `You told us you run ${name} (${match.product}) but not which version, so we can't tell whether you're affected. Please check it, and add the version in Kit Watch so we can check it for you next time.`;
+    case "partial_version":
+      return `You told us ${name} is ${seen}. We can't place that exact release against the vulnerable range, so please check it against the advisory.`;
+    case "distro_packaged":
+    case "platform_specific":
+      return `You told us ${name} is ${seen}, which is in the vulnerable range, but this flaw only affects particular setups. Please check whether yours matches.`;
+  }
+}
+
 export function buildThreatAlertEmail(items: AlertItem[], siteUrl: string): { subject: string; html: string } {
   const first = items[0];
+  const where = (i: AlertItem) => (i.kit ? i.kit.name : i.host);
+  const anyKit = items.some((i) => i.kit);
+  const anySite = items.some((i) => !i.kit);
   const subject =
     items.length === 1
-      ? first.match.tier === "affected"
-        ? `Actively exploited: ${first.kev.cveId} affects ${first.match.product} on ${first.host}`
-        : `Check ${first.match.product} on ${first.host}: ${first.kev.cveId} is being actively exploited`
-      : `${items.length} newly exploited vulnerabilities may affect your sites`;
+      ? first.kit
+        ? first.match.tier === "affected"
+          ? `Actively exploited: ${first.kev.cveId} affects ${first.kit.name}`
+          : `Check ${first.kit.name}: ${first.kev.cveId} is being actively exploited`
+        : first.match.tier === "affected"
+          ? `Actively exploited: ${first.kev.cveId} affects ${first.match.product} on ${first.host}`
+          : `Check ${first.match.product} on ${first.host}: ${first.kev.cveId} is being actively exploited`
+      : `${items.length} ${anyKit ? "actively" : "newly"} exploited vulnerabilities may affect ${anyKit && !anySite ? "your office kit" : anyKit ? "your sites and kit" : "your sites"}`;
 
   const sections = items
     .map((item) => {
@@ -265,20 +371,21 @@ export function buildThreatAlertEmail(items: AlertItem[], siteUrl: string): { su
       const why =
         `CISA added this to its Known Exploited Vulnerabilities catalog on ${formatDate(kev.dateAdded)}: attackers are actively exploiting it now` +
         (kev.ransomware ? ", including in ransomware campaigns." : ".");
-      const steps = emergingThreatSteps(match.product, match.reason, match.packagedBy)
+      const steps = alertSteps(item)
         .map((s) => `<li style="margin:0 0 4px;">${escapeHtml(s)}</li>`)
         .join("");
       const cve = encodeURIComponent(kev.cveId);
+      const linkText = item.kit ? `${escapeHtml(item.kit.name)} in Kit Watch` : `Latest report for ${escapeHtml(item.host)}`;
       return `
       <div style="border:1px solid #e5e7eb;border-radius:8px;padding:16px;margin:0 0 16px;">
-        <p style="margin:0 0 4px;font-size:12px;color:#4b5563;">${escapeHtml(item.host)} · ${badge}</p>
+        <p style="margin:0 0 4px;font-size:12px;color:#4b5563;">${escapeHtml(where(item))} · ${badge}</p>
         <h3 style="margin:0 0 8px;font-size:16px;">${escapeHtml(heading)}</h3>
         <p style="margin:0 0 8px;font-size:14px;line-height:1.5;">${escapeHtml(evidenceSentence(item))}</p>
         <p style="margin:0 0 8px;font-size:14px;line-height:1.5;"><strong>Why it matters:</strong> ${escapeHtml(why)}</p>
         <p style="margin:0 0 4px;font-size:14px;"><strong>What to do:</strong></p>
         <ol style="margin:0 0 8px;padding-left:20px;font-size:14px;line-height:1.5;">${steps}</ol>
         <p style="margin:0;font-size:13px;">
-          <a href="${siteUrl}/dashboard/scans/${encodeURIComponent(item.scanId)}">Latest report for ${escapeHtml(item.host)}</a> ·
+          <a href="${alertLink(item, siteUrl)}">${linkText}</a> ·
           <a href="https://nvd.nist.gov/vuln/detail/${cve}">Advisory (NVD)</a> ·
           <a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve=${cve}">CISA catalog entry</a>
         </p>
@@ -290,13 +397,13 @@ export function buildThreatAlertEmail(items: AlertItem[], siteUrl: string): { su
     <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;color:#111827;">
       <h2 style="margin:0 0 8px;font-size:20px;">Newly exploited vulnerability alert</h2>
       <p style="margin:0 0 16px;color:#4b5563;font-size:14px;line-height:1.5;">
-        We compare every vulnerability CISA newly confirms as exploited with the software and versions
-        your latest scans saw. ${items.length === 1 ? "This one matches" : "These match"} what we found on your ${items.length === 1 ? "site" : "sites"}.
+        We compare every vulnerability CISA confirms as exploited with ${anySite ? "the software and versions your latest scans saw" : ""}${anySite && anyKit ? " and " : ""}${anyKit ? "the office kit you listed in Kit Watch" : ""}.
+        ${items.length === 1 ? "This one matches" : "These match"} what you run.
       </p>
       ${sections}
       <p style="margin:16px 0 0;color:#9ca3af;font-size:12px;">
-        You get one alert per vulnerability per site. We only alert when a scan shows the affected product;
-        "possibly affected" means we saw the product but couldn't confirm its exact version.
+        You get one alert per vulnerability per site or item. We only alert when a scan shows the affected product
+        or you told us you run it; "possibly affected" means we couldn't confirm the exact version.
       </p>
     </div>
   `;
@@ -327,6 +434,8 @@ export type RunSummary = {
   lookupsToRetry: string[];
   ownersChecked: number;
   hostsChecked: number;
+  /** Declared Kit Watch items matched against the new additions. */
+  kitItemsChecked: number;
   matches: Array<AlertItem & { ownerId: string }>;
   notified: number;
   migrationPending: boolean;
@@ -339,7 +448,7 @@ export function channelsFor(owner: OwnerContext): { slack: boolean; teams: boole
   return { slack: chatPlan && Boolean(owner.slackWebhookUrl), teams: chatPlan && Boolean(owner.teamsWebhookUrl) };
 }
 
-async function deliver(
+export async function deliver(
   supabase: SupabaseClient,
   owner: OwnerContext,
   items: AlertItem[],
@@ -359,13 +468,13 @@ async function deliver(
   }
 
   const chatItems: ThreatAlertItem[] = items.map((i) => ({
-    host: i.host,
+    host: i.kit ? i.kit.name : i.host,
     cveId: i.kev.cveId,
     vulnerabilityName: i.kev.vulnerabilityName,
     product: i.match.product,
     detectedVersion: i.match.detectedVersion,
     tier: i.match.tier,
-    reportUrl: `${siteUrl}/dashboard/scans/${encodeURIComponent(i.scanId)}`,
+    reportUrl: alertLink(i, siteUrl),
   }));
   const channels = channelsFor(owner);
   if (channels.slack) {
@@ -387,6 +496,62 @@ async function deliver(
   return { delivered, errors };
 }
 
+/** The ledger row for one alert. matched_at and notified_at are deliberately absent: see recordAndNotify. */
+export function ledgerRow(ownerId: string, i: AlertItem) {
+  return {
+    owner: ownerId,
+    target_host: i.host,
+    cve_id: i.kev.cveId,
+    confidence: i.match.tier,
+    product: i.match.product,
+    detected_version: i.match.detectedVersion,
+    kev_date_added: i.kev.dateAdded,
+    scan_id: i.scanId,
+    // Kit columns exist from migration 088; website rows don't send them, so
+    // the website path keeps working before 088 is applied.
+    ...(i.kit ? { kit_item_id: i.kit.itemId, cleared_at: null } : {}),
+  };
+}
+
+export type RecordOutcome = { notified: number; errors: string[]; migrationPending: boolean };
+
+/**
+ * Records the matches in the ledger and alerts the owner about the ones never
+ * notified before. matched_at keeps its insert default and notified_at is
+ * never cleared by a re-match; notified_at is stamped only after at least one
+ * channel delivered, so a failed send is retried on the next run.
+ */
+export async function recordAndNotify(supabase: SupabaseClient, owner: OwnerContext, items: AlertItem[], now: Date, siteUrl: string): Promise<RecordOutcome> {
+  const out: RecordOutcome = { notified: 0, errors: [], migrationPending: false };
+  const { data: saved, error } = await supabase
+    .from("emerging_threat_alerts")
+    .upsert(items.map((i) => ledgerRow(owner.ownerId, i)), { onConflict: "owner,target_host,cve_id" })
+    .select("id, target_host, cve_id, notified_at");
+  if (error) {
+    if (isMissingSchemaError(error)) out.migrationPending = true;
+    else out.errors.push(`owner ${owner.ownerId}: could not record matches: ${error.message}`);
+    return out;
+  }
+
+  const unsent = new Map(
+    ((saved ?? []) as Array<{ id: string; target_host: string; cve_id: string; notified_at: string | null }>)
+      .filter((r) => r.notified_at === null)
+      .map((r) => [`${r.target_host}|${r.cve_id}`, r.id])
+  );
+  const toSend = items.filter((i) => unsent.has(`${i.host}|${i.kev.cveId}`));
+  if (toSend.length === 0) return out;
+
+  const { delivered, errors } = await deliver(supabase, owner, toSend, siteUrl);
+  out.errors.push(...errors);
+  if (!delivered) return out; // left unstamped: the next run retries
+
+  const ids = toSend.map((i) => unsent.get(`${i.host}|${i.kev.cveId}`)!);
+  const { error: stampError } = await supabase.from("emerging_threat_alerts").update({ notified_at: now.toISOString() }).in("id", ids);
+  if (stampError) out.errors.push(`owner ${owner.ownerId}: delivered but could not mark as notified: ${stampError.message}`);
+  else out.notified += ids.length;
+  return out;
+}
+
 export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: RunOptions = {}): Promise<RunSummary> {
   const now = opts.now ?? new Date();
   const sleep = opts.sleep ?? realSleep;
@@ -399,6 +564,7 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
     lookupsToRetry: [],
     ownersChecked: 0,
     hostsChecked: 0,
+    kitItemsChecked: 0,
     matches: [],
     notified: 0,
     migrationPending: false,
@@ -415,12 +581,12 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
   const delay = opts.nvdApiKey ? NVD_DELAY_MS.withKey : NVD_DELAY_MS.withoutKey;
   // The oldest dateAdded still inside the window: a CVE added that day isn't checked again.
   const lastChanceDay = new Date(now.getTime() - KEV_LOOKBACK_DAYS * DAY_MS).toISOString().slice(0, 10);
-  const evaluated: Array<{ kev: KevAddition; ranges: CveTechRanges }> = [];
+  const evaluated: Array<{ kev: KevAddition; ranges: CveTechRanges; nvd: NvdCveRecord | null; osv: OsvVulnRecord[] }> = [];
   for (const [i, addition] of additions.entries()) {
     if (i > 0) await sleep(delay);
     const result = await lookupCve(addition.cveId, opts.nvdApiKey, sleep);
     if (result.status === "ok") {
-      evaluated.push({ kev: addition, ranges: result.ranges });
+      evaluated.push({ kev: addition, ranges: result.ranges, nvd: result.nvd, osv: result.osv });
       summary.cvesEvaluated.push(addition.cveId);
     } else if (result.status === "pending") {
       summary.cvesPending.push(addition.cveId);
@@ -441,13 +607,16 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
   for (const owner of owners) {
     summary.ownersChecked++;
     let hosts: HostScan[];
+    let kit: KitItem[];
     try {
       hosts = await loadLatestHostScans(supabase, owner.ownerId, now);
+      kit = await loadKitItems(supabase, owner);
     } catch (err) {
       summary.errors.push(`owner ${owner.ownerId}: ${(err as Error).message}`);
       continue;
     }
     summary.hostsChecked += hosts.length;
+    summary.kitItemsChecked += kit.length;
 
     const items: AlertItem[] = [];
     for (const h of hosts) {
@@ -455,52 +624,19 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
         items.push({ host: h.host, scanId: h.scanId, scannedAt: h.scannedAt, match, kev: kevById.get(match.cveId)! });
       }
     }
+    items.push(...matchKitItems(kit, evaluated, now));
     if (items.length === 0) continue;
     summary.matches.push(...items.map((i) => ({ ...i, ownerId: owner.ownerId })));
     if (opts.dryRun) continue;
 
-    // matched_at and notified_at are deliberately absent: the first keeps its
-    // insert default, the second must never be cleared by a re-match.
-    const rows = items.map((i) => ({
-      owner: owner.ownerId,
-      target_host: i.host,
-      cve_id: i.kev.cveId,
-      confidence: i.match.tier,
-      product: i.match.product,
-      detected_version: i.match.detectedVersion,
-      kev_date_added: i.kev.dateAdded,
-      scan_id: i.scanId,
-    }));
-    const { data: saved, error } = await supabase
-      .from("emerging_threat_alerts")
-      .upsert(rows, { onConflict: "owner,target_host,cve_id" })
-      .select("id, target_host, cve_id, notified_at");
-    if (error) {
-      if (isMissingSchemaError(error)) {
-        summary.migrationPending = true;
-        log("emerging_threat_alerts does not exist yet (migration 045 pending) — nothing recorded or sent.");
-        return summary;
-      }
-      summary.errors.push(`owner ${owner.ownerId}: could not record matches: ${error.message}`);
-      continue;
+    const outcome = await recordAndNotify(supabase, owner, items, now, siteUrl);
+    summary.errors.push(...outcome.errors);
+    summary.notified += outcome.notified;
+    if (outcome.migrationPending) {
+      summary.migrationPending = true;
+      log("emerging_threat_alerts does not exist yet (migration 045 pending) — nothing recorded or sent.");
+      return summary;
     }
-
-    const unsent = new Map(
-      ((saved ?? []) as Array<{ id: string; target_host: string; cve_id: string; notified_at: string | null }>)
-        .filter((r) => r.notified_at === null)
-        .map((r) => [`${r.target_host}|${r.cve_id}`, r.id])
-    );
-    const toSend = items.filter((i) => unsent.has(`${i.host}|${i.kev.cveId}`));
-    if (toSend.length === 0) continue;
-
-    const { delivered, errors } = await deliver(supabase, owner, toSend, siteUrl);
-    summary.errors.push(...errors);
-    if (!delivered) continue; // left unstamped: the next run retries
-
-    const ids = toSend.map((i) => unsent.get(`${i.host}|${i.kev.cveId}`)!);
-    const { error: stampError } = await supabase.from("emerging_threat_alerts").update({ notified_at: now.toISOString() }).in("id", ids);
-    if (stampError) summary.errors.push(`owner ${owner.ownerId}: delivered but could not mark as notified: ${stampError.message}`);
-    else summary.notified += ids.length;
   }
   return summary;
 }

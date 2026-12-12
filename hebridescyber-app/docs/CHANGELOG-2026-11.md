@@ -226,3 +226,17 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   customers. Also clears four new npm
   advisories (cross-spawn, dompurify, terser, minimatch) with lockfile-only
   updates.
+- **Kit Watch: alerts for the office kit a website scan can't see (Scanner,
+  Pro and up).**
+  [#318](https://github.com/andrew-barvas/hebrides-cyber/pull/318)
+  List your router, firewall or VPN box, file storage, cameras, computers'
+  operating systems and business software, picking each from a catalogue of
+  over 50 common products (or typing it under Other). We alert you only when
+  one has a flaw on CISA's list of vulnerabilities attackers are actively
+  exploiting, or stops getting security updates, by email, Slack and Teams,
+  with plain-English steps for that kind of kit. Mark an alert updated with
+  the date and the new version: the days from alert to update become
+  evidence for the Cyber Essentials 14-day patching rule on the Cyber
+  Essentials page. Computers reporting through the device agent are counted
+  alongside. Migration 088 adds `kit_items` and patch-evidence columns on
+  `emerging_threat_alerts`.

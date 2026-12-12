@@ -932,6 +932,36 @@ Session only (`403` with an API key).
 - `DELETE { "id": "<uuid>" }` revokes the device's token (`404` if it isn't
   yours or is already revoked). Audited as `agent_device.revoked`.
 
+## Kit Watch (`/api/kit-watch/*`)
+
+Office kit checked against CISA's Known Exploited Vulnerabilities list and
+end-of-life dates. Session only (`403` with an API key); Pro and above for now
+(`src/lib/kitWatch/tier.ts`; which plan it belongs to is an open owner
+decision). Before migration 088 `GET` answers `enabled: false` and writes `503`.
+
+- `GET /api/kit-watch` returns `{ enabled, items, devices, evidence, kevAvailable, catalogue, categories }`.
+  Each item has its catalogue entry, `model`, `version`, `checkStatus`
+  (`pending`, `checked`, `version_needed`, `model_unknown`, `not_checked`,
+  `error`), `checkNote`, `eol` and `alerts`. Each alert has `cveId`,
+  `confidence`, `state` (`open`, `overdue` after 14 days, `patched`,
+  `patched_late`), `daysOpen`, `daysToPatch`, `patchedOn`, `note`, `why` and
+  `steps`. `devices` groups the device agent's computers by OS with their
+  known-exploited CVE ids. `evidence` is the Cyber Essentials summary.
+- `POST /api/kit-watch { catalogueId | otherName, label?, model?, version?, quantity?, notes? }`
+  saves an item and checks it straight away (`201 { item }`). A check that
+  can't run is left `pending` for the 6-hourly job. At most 200 items; 120
+  saves an hour. Audited as `kit_item.created`.
+- `PATCH /api/kit-watch/{id}` changes only the fields sent (`null` or `""`
+  clears one); a new catalogue entry, model or version is checked again.
+  `DELETE` removes the item and its alerts. Audited as `kit_item.updated` /
+  `kit_item.deleted`.
+- `PATCH /api/kit-watch/alerts/{id} { patchedOn: "YYYY-MM-DD", note?, version? }`
+  records when the fix went in (not in the future, not before the alert); with
+  `version` the item is updated and checked again. `{ patchedOn: null }` undoes
+  it. Audited as `kit_alert.resolved` / `kit_alert.reopened`.
+- Admin: `GET /api/admin/kit-watch` lists free-text items; `PATCH { id, catalogueId }`
+  maps one (audited as `kit_item.mapped`).
+
 ## Dashboard account routes
 
 These routes back the dashboard. `connect-repo` and `offensive-authorization` take a logged-in session only (`403` with an API key); `notification-prefs` accepts either.

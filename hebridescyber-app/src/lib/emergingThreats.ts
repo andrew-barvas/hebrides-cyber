@@ -214,8 +214,16 @@ export function splitCpe(cpe: string): string[] | null {
 
 const TECH_BY_CPE = new Map(Object.entries(NVD_CPE_BY_NAME).map(([tech, c]) => [`${c.vendor}:${c.product}`, tech]));
 
+/**
+ * Technologies outside NVD_CPE_BY_NAME, keyed by "part:vendor:product" as the
+ * CPE writes it (escapes kept). Kit Watch (src/lib/kitWatch/) passes its
+ * declared items here: an office router's firmware is part "o", which the
+ * website technologies never are.
+ */
+export type ExtraCpeTechs = Map<string, string[]>;
+
 /** NVD's ranges for each of our technologies the CVE's configurations name. */
-export function nvdRangesByTech(cve: NvdCveRecord | null): Map<string, VersionRange[]> {
+export function nvdRangesByTech(cve: NvdCveRecord | null, extra?: ExtraCpeTechs): Map<string, VersionRange[]> {
   const out = new Map<string, VersionRange[]>();
   for (const config of cve?.configurations ?? []) {
     const nodes = config.nodes ?? [];
@@ -227,9 +235,12 @@ export function nvdRangesByTech(cve: NvdCveRecord | null): Map<string, VersionRa
       for (const m of matches) {
         if (m.vulnerable !== true || typeof m.criteria !== "string") continue;
         const parts = splitCpe(m.criteria);
-        if (!parts || parts[2] !== "a") continue;
-        const tech = TECH_BY_CPE.get(`${parts[3]}:${parts[4]}`);
-        if (!tech) continue;
+        if (!parts) continue;
+        const techs = [
+          ...(parts[2] === "a" && TECH_BY_CPE.has(`${parts[3]}:${parts[4]}`) ? [TECH_BY_CPE.get(`${parts[3]}:${parts[4]}`)!] : []),
+          ...(extra?.get(`${parts[2]}:${parts[3]}:${parts[4]}`) ?? []),
+        ];
+        if (techs.length === 0) continue;
         const [version, update] = [parts[5], parts[6]];
         // A named update ("rc1", "next0", "beta") is a pre-release; our
         // detected versions never are, so the entry can't be ours.
@@ -244,9 +255,11 @@ export function nvdRangesByTech(cve: NvdCveRecord | null): Map<string, VersionRa
           if (m.versionEndExcluding) range.endExcluding = m.versionEndExcluding;
         }
         if (conditional) range.conditional = true;
-        const list = out.get(tech) ?? [];
-        list.push(range);
-        out.set(tech, list);
+        for (const tech of techs) {
+          const list = out.get(tech) ?? [];
+          list.push(range);
+          out.set(tech, list);
+        }
       }
     }
   }
@@ -326,14 +339,20 @@ const KNOWN_TECHS = [...new Set([...Object.keys(NVD_CPE_BY_NAME), "Angular", "An
  * CVE at all — a package missing from it is a reviewed "not this package",
  * not a gap to fill from NVD (see the header for the Angular example).
  */
-export function buildCveTechRanges(cveId: string, nvd: NvdCveRecord | null, osv: OsvVulnRecord[]): CveTechRanges {
-  const fromNvd = nvdRangesByTech(nvd);
+export function buildCveTechRanges(cveId: string, nvd: NvdCveRecord | null, osv: OsvVulnRecord[], extra?: ExtraCpeTechs): CveTechRanges {
+  const fromNvd = nvdRangesByTech(nvd, extra);
   const osvHasNpm = osvNpmPackages(osv).size > 0;
   const byTech = new Map<string, VersionRange[]>();
   for (const tech of KNOWN_TECHS) {
     const npm = npmPackageForTech(tech);
     const ranges = npm && osvHasNpm ? osvRangesForPackage(osv, npm) : fromNvd.get(tech) ?? [];
     if (ranges.length > 0) byTech.set(tech, ranges);
+  }
+  for (const techs of extra?.values() ?? []) {
+    for (const tech of techs) {
+      const ranges = fromNvd.get(tech);
+      if (ranges && !byTech.has(tech)) byTech.set(tech, ranges);
+    }
   }
   return { cveId, byTech };
 }

@@ -45,6 +45,15 @@ Both cascade from `auth.users`, so account erasure removes them.
 
 Both cascade from `auth.users` (and answers from their questionnaire), so account erasure removes them.
 
+## Kit Watch (migration 088, P-01)
+
+| Table | What | Access |
+|---|---|---|
+| `kit_items` | One declared item of office kit: owner, `catalogue_id` (an entry in `src/lib/kitWatch/catalogue.ts`; null for a free-text "other" until mapped) or `other_name`, `label`, `model`, `version`, `quantity`, `notes`, `version_updated_at`, the latest check (`check_status`: `pending`/`checked`/`version_needed`/`model_unknown`/`not_checked`/`error`, `check_note`, `checked_at`), the end-of-life verdict (`eol` jsonb) and `eol_notified_at` | Owner reads; team members read their owner's (read-only). Writes service role only, through `/api/kit-watch` and the 6-hourly job |
+| `emerging_threat_alerts` (045, extended) | Gains `kit_item_id` (cascade), so a KEV match on a kit item uses the same ledger as a website's (`target_host` = `kit:<item id>`), and the patch evidence: `patched_on`, `resolution_note`, `resolved_at`, `resolved_by`, and `cleared_at` (set when a completed check finds the item's new version out of range) | Owner reads; team members now read their owner's too. Writes service role only |
+
+`kit_items` cascades from `auth.users`, and its alerts from the item, so account erasure removes them.
+
 ## Entity-relationship (core)
 
 ```mermaid

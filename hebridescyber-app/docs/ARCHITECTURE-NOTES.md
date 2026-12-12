@@ -303,6 +303,17 @@ Server side, all in `src/lib/deviceAgent/`:
 
 Dashboard: Cyber Essentials → Devices (`/dashboard/cyber-essentials/devices`, `DeviceAgentDevices.tsx`): add a device (token shown once with install commands), revoke one, and see each device's status, overdue and due-soon items, and what evidence is missing. Before migration 086 the list is empty with a "not enabled" note, writes answer 503 and the job does nothing.
 
+## Kit Watch (P-01)
+
+Office kit a website scan never sees (VPN boxes, NAS, CCTV, operating systems), declared by the customer and alerted on **only** for a CISA KEV flaw or end of life. All in `src/lib/kitWatch/`:
+
+- `catalogue.ts`: 54 entries, each a friendly name → NVD CPEs (`a` or `o` part) and an endoflife.date slug, pinned per mapping in `catalogue.test.ts` (each checked against NVD's CPE dictionary). Router, camera and SMA firmware is filed per model, so those entries build the product from the model (`vigor2865_firmware`). Printers, Dahua (series-level CPEs with no version ranges), Office/Exchange (edition, not build) and cloud services have no CPE check and say why.
+- `evaluate.ts`: one item through the CPE → CVE index (`cveIndex.ts`, the device agent's) — matches intersected with the KEV list; a conditional criterion or an unplaceable version is "possibly affected". A model with no criteria at all is `model_unknown`, never "no issues"; an unusable index is `error`. End of life through `endOfLife.ts` (`verdictFor`/`evaluateVersion`).
+- Brand-new KEV additions also match straight from NVD in the 6-hourly emerging-threat run: each item is one more `TechObservation` (`kit:<id>`) and `buildCveTechRanges` takes the catalogue CPEs as extras, so a fresh entry doesn't wait for the nightly index.
+- `job.ts`: run after the emerging-threat check by `check-emerging-threats.ts`. Re-checks every Pro-and-up owner's items, records KEV matches in `emerging_threat_alerts` (`kit_item_id`, `target_host = kit:<id>`) through the shared `recordAndNotify`, and sends an end-of-life notice once (`eol_notified_at`). An alert is cleared (`cleared_at`) only by a completed check *and* a version different from the one it was raised on, so a fresh NVD match isn't cleared while the index catches up.
+- `patchEvidence.ts`: days from alert to the customer's "updated" date (or the clearing check), the 14-day state, and `kitWatchCeLines`, which `assessCeReadiness(findings, { kitWatch })` merges into "Security update management" (overdue alert or end-of-life kit fails it; an open alert makes it partial).
+- The API (`/api/kit-watch`) checks an item when it is saved and marks what the customer sees as already notified. Gate: `tier.ts` (Pro for now; packaging is an owner decision).
+
 ## GitHub access for customer repos
 
 `src/lib/githubApp.ts`'s `resolveGithubAuth(githubRepo)` is the one function every customer-repo-touching module calls (`generate-fix-pr.ts`, `secretScan.ts`, `dependencyManifest.ts`, `dockerBaseImage.ts`, `connect-repo.ts`) — never read `process.env.GITHUB_PAT` directly in a new one. It tries a GitHub App installation token first (per-repo, expires in an hour, resolved live via `GET /repos/{owner}/{repo}/installation` — no webhook or install-callback flow needed), falling back to the shared `GITHUB_PAT` when the App isn't configured or isn't installed on that repo. `GITHUB_PAT` is also used, unrelated to any of this, by `src/lib/onDemandScanTrigger.ts` to dispatch this repo's own `on-demand-scan.yml` — don't conflate the two concerns when reasoning about that token's scope.
