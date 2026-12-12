@@ -52,9 +52,9 @@ export default function PhishingTab({ token }: { token: string }) {
     void load("");
   }, [load]);
 
-  async function run<T>(fn: () => Promise<T>, ok?: (r: T) => string | null) {
+  async function run<T>(fn: () => Promise<T>, ok?: (r: T) => string | null, keepMessage = false) {
     setBusy(true);
-    setMessage(null);
+    if (!keepMessage) setMessage(null);
     try {
       const r = await fn();
       const text = ok?.(r);
@@ -68,8 +68,8 @@ export default function PhishingTab({ token }: { token: string }) {
     }
   }
 
-  async function openTemplate(id: string) {
-    const r = await run(() => apiFetch<{ template: TemplateRow; previewHtml: string }>(`/api/admin/phishing/templates/${id}`, token));
+  async function openTemplate(id: string, keepMessage = false) {
+    const r = await run(() => apiFetch<{ template: TemplateRow; previewHtml: string }>(`/api/admin/phishing/templates/${id}`, token), undefined, keepMessage);
     if (r) setEditing({ template: r.template, owner: r.template.owner ? "customer" : "library", fields: fieldsFromTemplate(r.template), previewHtml: r.previewHtml, key: ++editorKey.current });
   }
 
@@ -77,11 +77,11 @@ export default function PhishingTab({ token }: { token: string }) {
     if (!editing) return;
     if (editing.template) {
       const r = await run(() => apiFetch<{ template: TemplateRow; newVersion: boolean }>(`/api/admin/phishing/templates/${editing.template?.id}`, token, { method: "PATCH", body: JSON.stringify(fields) }), (x) => (x.newVersion ? `Saved as version ${x.template.version}, a new draft.` : "Saved and checked."));
-      if (r) await openTemplate(r.template.id);
+      if (r) await openTemplate(r.template.id, true);
     } else {
       const body = { ...fields, customer: editing.owner === "customer" ? data?.customer?.id : null };
       const r = await run(() => apiFetch<{ template: TemplateRow }>("/api/admin/phishing/templates", token, { method: "POST", body: JSON.stringify(body) }), () => "Draft saved and checked.");
-      if (r) await openTemplate(r.template.id);
+      if (r) await openTemplate(r.template.id, true);
     }
     await load(customer.trim());
   }
@@ -94,7 +94,7 @@ export default function PhishingTab({ token }: { token: string }) {
       (x) => (x.sentTo ? `Test preview sent to ${x.sentTo}. It isn't counted anywhere.` : action === "approve" ? `Now: ${x.template?.status === "approved" ? "approved" : "waiting for our review"}.` : "Retired."),
     );
     if (r) {
-      await openTemplate(id);
+      await openTemplate(id, true);
       await load(customer.trim());
     }
   }
@@ -140,15 +140,15 @@ export default function PhishingTab({ token }: { token: string }) {
     );
     if (r) await load(customer.trim());
   }
-  async function openResults(id: string) {
-    const r = await run(() => apiFetch<{ campaign: CampaignRow; results: CampaignResults }>(`/api/admin/phishing/campaigns/${id}`, token));
+  async function openResults(id: string, keepMessage = false) {
+    const r = await run(() => apiFetch<{ campaign: CampaignRow; results: CampaignResults }>(`/api/admin/phishing/campaigns/${id}`, token), undefined, keepMessage);
     if (r) setResults(r);
   }
   async function campaignAction(id: string, action: string, recipientId?: string) {
     const r = await run(() => apiFetch(`/api/admin/phishing/campaigns/${id}`, token, { method: "POST", body: JSON.stringify({ action, recipientId }) }), () => (action === "mark_reported" ? "Recorded as reported." : `Campaign ${DONE[action] ?? "updated"}.`));
     if (r) {
       await load(customer.trim());
-      if (results?.campaign.id === id) await openResults(id);
+      if (results?.campaign.id === id) await openResults(id, true);
     }
   }
 

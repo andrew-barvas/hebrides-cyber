@@ -1,13 +1,20 @@
 # Phishing awareness: simulated phishing and staff training (design, 2026-11-19)
 
-Status: **phase 1 (engineer-managed) built, live sending off** (2026-12-12):
-the tables (migration 089) and the rules in `src/lib/phishing/` (sanitiser,
-link signing, merge fields, brand check, sender guard, lesson, two-person
-approval, training rules and schedule, results, retention); the admin
-Phishing tab (templates, authorisations, campaigns, test sends to yourself,
-results), the lesson page `/lesson/[token]`, the "well spotted" report path
-and the scheduled job. Customer-facing pages are not built yet. Live sending
-is off behind `PHISHING_ENABLED` until OT-59 and OT-60. Updated 2026-12-12 with
+Status: **phases 1 and 2 built, live sending off** (2026-12-12):
+- the tables (migration 089) and the rules in `src/lib/phishing/` (sanitiser,
+  link signing, merge fields, brand check, sender guard, lesson, two-person
+  approval, training rules and schedule, results, retention);
+- phase 1, engineer-managed: the admin Phishing tab (templates,
+  authorisations, campaigns, test sends to yourself, results), the lesson page
+  `/lesson/[token]`, the "well spotted" report path and the scheduled job;
+- phase 2, for customers on Pro and above: `/dashboard/awareness` (their own
+  templates with test sends and second approval, training rules with the
+  research beside them, assignments with waivers, CSV and PDF export,
+  campaign totals), the course page `/training/[token]`, and completion rates
+  in the evidence pack and the Lookout report.
+
+Live sending is off behind `PHISHING_ENABLED` until OT-59 and OT-60, and the
+customer page has no menu link or marketing copy yet (OT-82). Updated 2026-12-12 with
 customer-written templates (§6.7) and training rules, including required
 training after a click (§6.8), at the owner's request. Owner decisions are marked ⚑ and
 listed together at the end, with the owner-only steps raised as OT-59 to

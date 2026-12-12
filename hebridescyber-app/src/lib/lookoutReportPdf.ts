@@ -10,6 +10,7 @@ import type { ReportLookalikes } from "./lookoutLookalikes";
 import type { ReportBreaches } from "./lookoutBreaches";
 import { emailResponseSteps } from "./lookalikeResponse";
 import { formatChange, renderTrendSvg, type ReportTrends } from "./reportTrends";
+import { awarenessSectionHtml, type AwarenessEvidence } from "./phishing/awarenessEvidence";
 
 export const GALLERY_MAX = 12;
 const GALLERY_SCANS = 5;
@@ -25,7 +26,17 @@ export type LookoutPdfReport = {
 };
 export type LookoutPdfItem = { host: string; severity: string; title: string; priority: number; analyst_note: string; business_impact: string; fix_owner: string | null };
 export type GalleryImage = { host: string; dataUri: string };
-export type LookoutPdfInput = { report: LookoutPdfReport; items: LookoutPdfItem[]; gallery: GalleryImage[]; lookalikes?: ReportLookalikes; breaches?: ReportBreaches; trends?: ReportTrends; now?: Date };
+export type LookoutPdfInput = {
+  report: LookoutPdfReport;
+  items: LookoutPdfItem[];
+  gallery: GalleryImage[];
+  lookalikes?: ReportLookalikes;
+  breaches?: ReportBreaches;
+  trends?: ReportTrends;
+  /** Phishing awareness totals (src/lib/phishing/awarenessEvidence.ts); the section is left out when null. */
+  awareness?: AwarenessEvidence | null;
+  now?: Date;
+};
 
 const SEVERITY_COLOUR: Record<string, string> = { critical: "#7f1d1d", high: "#b91c1c", medium: "#b45309", low: "#1d4ed8", info: "#475569" };
 const FIX_OWNER_LABEL: Record<string, string> = { customer: "You", it_supplier: "Your IT supplier", hosting_provider: "Your hosting provider", unknown: "To be agreed" };
@@ -147,6 +158,8 @@ export function renderLookoutReportHtml(input: LookoutPdfInput): string {
   ${lookalikeHtml}
 
   ${breachHtml}
+
+  ${awarenessSectionHtml(input.awareness ?? null)}
 
   ${galleryHtml}
 
