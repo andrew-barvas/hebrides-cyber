@@ -738,7 +738,9 @@ Also:
 
 ## 14. Plans
 
-Proposed, for the owner to confirm (OT-74):
+**Decided (owner, 2026-12-12): Threat Watch is included in the plans, not a
+paid add-on.** There is no separate price or Stripe product. Which plan gets
+which part is the proposal below, still for the owner to confirm (OT-74):
 
 | Feature | Basic | Pro | Agency | Lookout Essentials | Lookout Assured |
 |---|---|---|---|---|---|
@@ -755,8 +757,7 @@ Proposed, for the owner to confirm (OT-74):
 
 This matches the existing `PLANS_FOR_TIER` nesting (Pro includes both Lookout
 plans; Agency includes Lookout Assured), so gating is `planGate(…, "pro")` or
-`"agency"` with no new tier. Whether Threat Watch is a paid add-on, and its
-price, is an owner decision (OT-74).
+`"agency"` with no new tier, and nothing to add to checkout.
 
 ## 15. Testing
 
@@ -810,8 +811,9 @@ These are added by PR to the private repo's `docs/OWNER-TODO.md`. Numbers
 follow the open PR that adds OT-73. If another PR takes these numbers first,
 renumber on merge.
 
-- **OT-74:** Threat Watch plans and price. Confirm §14, decide whether it is a
-  paid add-on, and set Agency or MSP per-client pricing.
+- **OT-74:** Which plan gets which part of Threat Watch. Confirm the §14
+  split. That it is included, not a paid add-on, is already decided
+  (2026-12-12).
 - **OT-75:** Who curates threats, and whether to promise a response time.
   Until then, the product shows measured time-to-alert only, with no
   promise.

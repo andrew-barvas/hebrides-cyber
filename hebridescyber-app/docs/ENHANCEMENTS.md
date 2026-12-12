@@ -1893,7 +1893,8 @@ check) with evidence and confidence; device-agent collectors for .NET
 updates, Java runtimes, IIS/HTTP.sys and CPU features; a fix tracker with
 two-person risk acceptance and an E-79 "check it's fixed" recheck; alerting,
 signed webhooks with retries, scoped API keys, audit export; an Agency
-multi-client view built to carry over to P2-6 workspaces.
+multi-client view built to carry over to P2-6 workspaces. Included in the
+plans, not a paid add-on (owner, 2026-12-12).
 **Depends on**: Kit Watch (P-01) and E-79. Owner items OT-74 to OT-77.
 **Impact/effort**: high / large (six PRs). **Category**: code.
 **Source**: owner request, 2026-12-12.
