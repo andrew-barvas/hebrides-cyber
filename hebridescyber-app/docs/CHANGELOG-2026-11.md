@@ -217,7 +217,7 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   rewording uses the existing Azure OpenAI deployment and only rewords.
   Migration 087 adds `questionnaires` and `questionnaire_answers`.
 - **Deploy fix: smaller spreadsheet libraries.**
-  [#PRNUM](https://github.com/andrew-barvas/hebrides-cyber/pull/PRNUM)
+  [#319](https://github.com/andrew-barvas/hebrides-cyber/pull/319)
   The questionnaire autopilot's `.xlsx` handling moved from exceljs to
   read-excel-file and write-excel-file. Azure Static Web Apps deploys the
   whole production install with the server under a 250 MB app limit, and
