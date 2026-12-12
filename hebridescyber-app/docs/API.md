@@ -986,6 +986,34 @@ email is a test preview to the signed-in engineer's own address.
   `phishing_authorization.recorded` / `.revoked`, `phishing_campaign.*` and
   `phishing_event.reported`.
 
+Customer routes (`/api/awareness/*`): session only, the account owner on Pro
+and above, `?account=<owner id>` for a team the caller is on. The owner can do
+everything. A team admin manages templates. The named compliance contact
+(a rule's escalation address, on the team) sees assignments, waives and
+exports. Other team members see campaign totals only. Server errors use
+`respondInternalError`.
+
+- `GET /api/awareness` returns `{ liveSending, account, accounts, templates,
+  rules, assignments, stats, campaigns, courses, triggers, researchNote,
+  defaults }`.
+- `POST /api/awareness/templates` and `GET /PATCH /POST /api/awareness/templates/{id}`
+  (`action`: `approve`, `retire`, `test`) work as the admin routes do, on the
+  account's own templates only. A test goes to the signed-in person's own
+  address, 10 an hour. Approval by the account moves a template to
+  `in_review` for our engineer.
+- `POST /PATCH /DELETE /api/awareness/rules` (owner only). Audited as
+  `training_rule.created` / `.updated` / `.deleted`.
+- `POST /api/awareness/assignments/{id} { action: "waive", reason }`. Audited
+  as `training_assignment.waived`.
+- `GET /api/awareness/export?format=csv|pdf|html`, 30 an hour. Audited as
+  `training_assignment.exported`.
+- `GET /api/awareness/campaigns/{id}` returns totals, trend and departments
+  of five or more. No per-person rows.
+- `POST /api/training/complete { token, answers }` is posted from the
+  person's own course link. Passing marks the course done (audited as
+  `training_assignment.completed`); otherwise it returns the explanations.
+  60 an hour per IP.
+
 ## Dashboard account routes
 
 These routes back the dashboard. `connect-repo` and `offensive-authorization` take a logged-in session only (`403` with an API key); `notification-prefs` accepts either.

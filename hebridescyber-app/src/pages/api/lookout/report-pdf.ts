@@ -12,6 +12,7 @@ import { renderHtmlPdf } from "@/lib/htmlPdf";
 import { loadReportLookalikes } from "@/lib/lookoutLookalikes";
 import { loadReportBreaches } from "@/lib/lookoutBreaches";
 import { loadReportTrends } from "@/lib/reportTrends";
+import { loadAwarenessEvidence } from "@/lib/phishing/awarenessEvidence";
 import { loadEstateGallery, loadReportForPdf, lookoutPdfFileName, renderLookoutReportHtml } from "@/lib/lookoutReportPdf";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -35,13 +36,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(429).json({ error: "Rate limit exceeded — try again later", retryAfterSeconds: limit.retryAfterSeconds });
   }
 
-  const [gallery, lookalikes, breaches, trends] = await Promise.all([
+  const [gallery, lookalikes, breaches, trends, awareness] = await Promise.all([
     loadEstateGallery(supabaseAdmin, loaded.customer, loaded.report.period_end),
     loadReportLookalikes(supabaseAdmin, loaded.customer, loaded.report.period_start, loaded.report.period_end),
     loadReportBreaches(supabaseAdmin, loaded.customer, loaded.report.period_end),
     loadReportTrends(supabaseAdmin, loaded.customer, loaded.report.period_start, loaded.report.period_end),
+    loadAwarenessEvidence(supabaseAdmin, loaded.customer, new Date(`${loaded.report.period_end}T23:59:59Z`)).catch(() => null),
   ]);
-  const html = renderLookoutReportHtml({ report: loaded.report, items: loaded.items, gallery, lookalikes, breaches, trends });
+  const html = renderLookoutReportHtml({ report: loaded.report, items: loaded.items, gallery, lookalikes, breaches, trends, awareness });
   res.setHeader("Cache-Control", "no-store");
   if (req.query.format === "html") {
     res.setHeader("Content-Type", "text/html; charset=utf-8");

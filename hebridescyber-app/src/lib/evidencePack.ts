@@ -15,6 +15,7 @@ import { combineReadiness, type CeAnswer, type CeAnswerValue, type CombinedCeRep
 import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "./estatePriority";
 import { escapeHtml, REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { loadFindingsView, type FindingRow } from "./findingsView";
+import { loadAwarenessEvidence, trainingAnswer, type AwarenessEvidence } from "./phishing/awarenessEvidence";
 import type { Finding } from "./scanners";
 
 export type AnswerSource = "evidenced" | "gap" | "declared" | "not_evidenced";
@@ -29,6 +30,8 @@ export type EvidenceInputs = {
   m365Checked: string | null;
   workspaceChecked: string | null;
   answers: CeAnswer[];
+  /** Phishing awareness training and campaigns (src/lib/phishing/awarenessEvidence.ts), when there are any. */
+  awareness?: AwarenessEvidence | null;
 };
 
 const has = (rows: FindingRow[], test: (checkId: string) => boolean) => rows.filter((r) => test(r.checkId));
@@ -120,7 +123,7 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
   add("endpoint_protection", "Is anti-malware or endpoint protection installed and kept up to date on all devices?", declaredOr(answers, "malware.protection", NOT_EVIDENCED("Anti-malware on devices")));
   add("admin_rights", "Are administrator accounts separate from everyday accounts and limited to those who need them?", declaredOr(answers, "user-access.admin-separation", NOT_EVIDENCED("Admin account separation")));
   add("backups", "Do you keep regular, tested backups stored separately (offline or immutable)?", NOT_EVIDENCED("Backups"));
-  add("training", "Do staff receive regular security awareness training?", NOT_EVIDENCED("Staff training"));
+  add("training", "Do staff receive regular security awareness training?", trainingAnswer(input.awareness ?? null) ?? NOT_EVIDENCED("Staff training"));
   add("incident_response", "Do you have a written incident response plan?", NOT_EVIDENCED("An incident response plan"));
   return out;
 }
@@ -207,7 +210,7 @@ export function renderEvidencePackHtml(pack: EvidencePack): string {
 }
 
 export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<EvidencePack> {
-  const [view, targets, answersRes, user, scans, m365, workspace] = await Promise.all([
+  const [view, targets, answersRes, user, scans, m365, workspace, awareness] = await Promise.all([
     loadFindingsView(supabaseAdmin, ownerId, now),
     loadTargetContexts(supabaseAdmin, ownerId),
     supabaseAdmin.from("ce_self_assessment").select("question_key, answer, note").eq("owner", ownerId),
@@ -215,6 +218,7 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     supabaseAdmin.from("scans").select("target_url, created_at").eq("owner", ownerId).eq("status", "completed").order("created_at", { ascending: false }).limit(500),
     supabaseAdmin.from("m365_tenants").select("last_checked_at").eq("owner", ownerId).order("last_checked_at", { ascending: false }).limit(1).maybeSingle(),
     supabaseAdmin.from("workspace_connections").select("last_checked_at").eq("owner", ownerId).maybeSingle(),
+    loadAwarenessEvidence(supabaseAdmin, ownerId, now).catch(() => null),
   ]);
   if (!view.ok) throw new Error(view.error);
   const rows = view.data.rows.filter((r) => r.triage?.state !== "false_positive");
@@ -238,7 +242,7 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     generatedAt: now.toISOString(),
     sites,
     ce: ceReadinessFromRows(rows, answers),
-    insurance: insuranceAnswers({ rows, scannedSites: sites, m365Checked, workspaceChecked, answers }),
+    insurance: insuranceAnswers({ rows, scannedSites: sites, m365Checked, workspaceChecked, answers, awareness }),
     fixFirst: rankFindings(rows, targets.contexts, buildHostSignals(view.data.detailByHost)),
   };
 }
