@@ -1878,3 +1878,23 @@ follow-through) and 4 (SBOM) from the same review are already covered — by E-3
 E-78 respectively — so they get no new item. Point 1 (activate HIBP breach
 monitoring) is an owner step, already tracked as OT-17 in the private `hebrides-cyber-docs` repo's
 `OWNER-TODO.md`, not here.
+
+## E-80 — Threat Watch: per-threat "am I affected?" dashboard
+
+**Status: designed, not built.** Full design and six-phase build plan:
+[`THREAT-WATCH.md`](THREAT-WATCH.md).
+**Why**: NemesIIS, IIS2Bleed and Java4Shell (December 2026) showed the gap.
+The blog briefed all three within a day, but the product could only say "IIS
+seen" from outside, and had no single place to track a threat across hosts
+to a verified fix.
+**What**: a curated, versioned threat catalogue auto-seeded from KEV; an
+exposure verdict per asset (Exposed, Possibly exposed, Not seen, Couldn't
+check) with evidence and confidence; device-agent collectors for .NET
+updates, Java runtimes, IIS/HTTP.sys and CPU features; a fix tracker with
+two-person risk acceptance and an E-79 "check it's fixed" recheck; alerting,
+signed webhooks with retries, scoped API keys, audit export; an Agency
+multi-client view built to carry over to P2-6 workspaces. Included in the
+plans, not a paid add-on, with the plan split in its §14 (owner, 2026-12-12).
+**Depends on**: Kit Watch (P-01) and E-79. Owner items OT-74 to OT-77.
+**Impact/effort**: high / large (six PRs). **Category**: code.
+**Source**: owner request, 2026-12-12.
