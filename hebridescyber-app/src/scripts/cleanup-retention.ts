@@ -23,6 +23,7 @@
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateScreenshots";
+import { applyPhishingRetention } from "../lib/phishing/retention";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
@@ -71,6 +72,15 @@ async function main() {
   // Estate screenshots (src/lib/estateScreenshots.ts), same mechanism.
   const shotResult = await cleanupOldReportBlobs(SCREENSHOT_RETENTION_DAYS, SCREENSHOT_CONTAINER);
   if (!shotResult.ok) hadError = true;
+
+  // Phishing awareness (migration 089): recipient emails and events after 12
+  // months, keeping each campaign's aggregate summary.
+  const phishing = await applyPhishingRetention(supabaseAdmin);
+  for (const e of phishing.errors) console.error("[retention] phishing:", e);
+  console.log(
+    `[retention] phishing: summarised ${phishing.summarised} campaign(s), cleared ${phishing.campaignsCleared}, deleted ${phishing.assignmentsDeleted} closed training assignment(s).`
+  );
+  if (!phishing.ok) hadError = true;
 
   if (hadError) process.exit(1);
 }
