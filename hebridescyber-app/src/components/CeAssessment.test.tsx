@@ -87,4 +87,34 @@ describe("CeAssessment", () => {
     // Secure configuration carries a scan status once findings are present.
     expect(screen.getAllByText(/Scan evidence for this control/).length).toBeGreaterThan(0);
   });
+
+  it("adds Kit Watch's patch evidence to security update management", async () => {
+    scanState.findings = [];
+    fetchMock.mockImplementation(async (url: string) =>
+      url === "/api/kit-watch"
+        ? ok({ enabled: true, evidence: { itemsTracked: 2, itemsChecked: 2, itemsNeedingDetail: 0, openAlerts: 0, overdueAlerts: 1, patchedInWindow: 0, patchedLate: 0, medianDaysToPatch: null, unsupportedItems: 0, approachingItems: 0 } })
+        : ok({ available: true, answers: [] })
+    );
+    render(<CeAssessment token="tok" />);
+    expect(await screen.findByText(/Scan: 1 actively exploited flaw on your office kit open for more than 14 days/)).toBeInTheDocument();
+  });
+
+  it("leaves Kit Watch out when it isn't available", async () => {
+    scanState.findings = [];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/kit-watch") return { ok: false, status: 403, json: async () => ({}) };
+      return ok({ available: true, answers: [] });
+    });
+    render(<CeAssessment token="tok" />);
+    await waitFor(() => expect(screen.getByText("Combined readiness")).toBeInTheDocument());
+    expect(screen.queryByText(/office kit/)).toBeNull();
+
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/kit-watch") throw new Error("offline");
+      return ok({ available: true, answers: [] });
+    });
+    render(<CeAssessment token="tok" />);
+    await waitFor(() => expect(screen.getAllByText("Combined readiness").length).toBe(2));
+    expect(screen.queryByText(/office kit/)).toBeNull();
+  });
 });

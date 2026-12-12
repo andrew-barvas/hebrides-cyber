@@ -1,4 +1,11 @@
 import type { Finding } from "./scanners";
+import { kitWatchCeLines, type KitWatchEvidence } from "./kitWatch/patchEvidence";
+
+/** Evidence from outside the scan, merged into the controls it belongs to. */
+export type CeExtraEvidence = {
+  /** Kit Watch's declared office kit: KEV alerts, days-to-patch and end of life (security update management). */
+  kitWatch?: KitWatchEvidence | null;
+};
 
 export type CeControl =
   | "Firewalls and internet gateways"
@@ -234,13 +241,23 @@ const CE_CONTROL_CHECKERS: Array<{
   },
 ];
 
-export function assessCeReadiness(findings: Finding[]): CeReadinessReport {
+export function assessCeReadiness(findings: Finding[], extra: CeExtraEvidence = {}): CeReadinessReport {
   const controls: CeControlAssessment[] = CE_CONTROL_CHECKERS.map(({ control, relevantCheckIds, assessEvidence }) => {
     const relevant = findings.filter((f) =>
       f.checkId && relevantCheckIds.some((prefix) => f.checkId!.startsWith(prefix))
     );
 
     const { evidence, gaps } = assessEvidence(findings);
+    const kit = control === "Security update management" && extra.kitWatch ? kitWatchCeLines(extra.kitWatch) : null;
+    if (kit) {
+      // The scan-only "up to date" line can't stand next to a kit gap.
+      if (kit.gaps.length > 0) {
+        const i = evidence.indexOf("Software components are up to date with no known vulnerabilities");
+        if (i >= 0) evidence.splice(i, 1);
+      }
+      evidence.push(...kit.evidence);
+      gaps.push(...kit.gaps);
+    }
 
     const criticalGaps = relevant.filter((f) => f.severity === "critical" || f.severity === "high");
     let status: CeControlAssessment["status"];
@@ -253,6 +270,8 @@ export function assessCeReadiness(findings: Finding[]): CeReadinessReport {
     } else {
       status = "pass";
     }
+    if (kit?.status === "fail") status = "fail";
+    else if (kit?.status === "partial" && status === "pass") status = "partial";
 
     return { control, status, findings: relevant, evidence, gaps };
   });

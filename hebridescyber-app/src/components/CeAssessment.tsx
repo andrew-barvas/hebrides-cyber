@@ -14,7 +14,8 @@ import { Alert } from "@/components/ui/alert";
 import { Card, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
-import { assessCeReadiness, type CeReadinessReport } from "@/lib/cyberEssentialsReadiness";
+import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
+import type { KitWatchEvidence } from "@/lib/kitWatch/patchEvidence";
 import {
   CE_QUESTIONS,
   combineReadiness,
@@ -45,7 +46,9 @@ const OVERALL_STYLE = {
 } as const;
 
 export default function CeAssessment({ token }: { token: string | null }) {
-  const [scanReport, setScanReport] = useState<CeReadinessReport | null>(null);
+  const [scanFindings, setScanFindings] = useState<Finding[] | null>(null);
+  // Kit Watch's patch evidence (Pro and up): merged into "Security update management".
+  const [kitWatch, setKitWatch] = useState<KitWatchEvidence | null>(null);
   const [answers, setAnswers] = useState<Map<string, CeAnswer>>(new Map());
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState(true);
@@ -64,8 +67,23 @@ export default function CeAssessment({ token }: { token: string | null }) {
       .limit(1)
       .maybeSingle();
     const results = (data as { scan_results?: { results?: { findings?: Finding[] } }[] } | null)?.scan_results?.[0]?.results;
-    if (results?.findings) setScanReport(assessCeReadiness(results.findings));
+    if (results?.findings) setScanFindings(results.findings);
   }, []);
+
+  // (c) Kit Watch evidence. Optional: a plan without Kit Watch, or a failed
+  // read, just leaves it out of the view rather than failing the page.
+  const loadKitWatch = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch("/api/kit-watch", { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      const body = (await res.json()) as { enabled?: boolean; evidence?: KitWatchEvidence };
+      if (body.enabled && body.evidence && body.evidence.itemsTracked > 0) setKitWatch(body.evidence);
+    } catch {
+      // Not part of the page's own load: ignore.
+    }
+  }, [token]);
+  const scanReport = useMemo(() => (scanFindings ? assessCeReadiness(scanFindings, { kitWatch }) : null), [scanFindings, kitWatch]);
 
   // (b) Saved answers from the API.
   const loadAnswers = useCallback(async () => {
@@ -81,6 +99,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
+    void loadKitWatch();
     Promise.all([loadScan(), loadAnswers()])
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message);
@@ -91,7 +110,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
     return () => {
       cancelled = true;
     };
-  }, [loadScan, loadAnswers]);
+  }, [loadScan, loadAnswers, loadKitWatch]);
 
   const combined = useMemo(() => combineReadiness(scanReport, [...answers.values()]), [scanReport, answers]);
 

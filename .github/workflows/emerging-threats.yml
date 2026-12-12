@@ -11,11 +11,17 @@ name: Emerging Threat Alerts
 # treated as "not affected". Before migration 045 the run is a quiet no-op.
 # Run manually with dry_run to see matches without writing or sending.
 #
+# Then Kit Watch (migration 088): each Pro customer's declared office kit is
+# re-checked against the whole KEV list through the CVE index, and against
+# endoflife.date. Before migration 088 that half is a quiet no-op.
+#
 # Requires:
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY - direct Supabase access
 #   RESEND_API_KEY                           - email delivery
 #   NVD_API_KEY                              - optional; raises NVD's rate limit
 #   NEXT_PUBLIC_SITE_URL                     - optional, for report links
+#   CVE_INDEX_STORE / AZURE_STORAGE_CONNECTION_STRING - only if the CVE index
+#                                             lives in Azure Blob (Kit Watch)
 
 on:
   schedule:
@@ -54,5 +60,7 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          CVE_INDEX_STORE: ${{ vars.CVE_INDEX_STORE }}
+          AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: npm run threats:check -- $DRY_RUN

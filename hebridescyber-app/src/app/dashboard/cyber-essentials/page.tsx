@@ -18,6 +18,9 @@ export default function CyberEssentialsPage() {
         description="Your latest scan's external evidence combined with the questions only you can answer — host firewalls, device configuration, admin access, endpoint anti-malware and patching — merged into a per-control readiness view. Answers autosave."
         actions={
           <div className="flex flex-wrap gap-4">
+            <Link href="/dashboard/cyber-essentials/kit" className="text-sm text-neon hover:underline">
+              Kit Watch (office kit)
+            </Link>
             <Link href="/dashboard/cyber-essentials/devices" className="text-sm text-neon hover:underline">
               Device patching (14-day rule)
             </Link>
