@@ -76,7 +76,8 @@ Full summaries are in [`PRODUCTS.md`](PRODUCTS.md).
   certificate, the Apple Developer Program for notarisation, and whether it
   ships in Lookout or as a Cyber Essentials add-on (private OWNER-TODO).
 - **Phishing awareness:** design only
-  ([`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md), #251);
+  ([`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md), #251;
+  customer-written templates and required training added 2026-12-12);
   owner items OT-59 to OT-61.
 
 ### Next
