@@ -1949,3 +1949,24 @@ Register page, detail, bulk edit and CSV export. Four phases.
 **Depends on**: owner decisions in OT-84; E-81 merged before phase 2.
 **Impact/effort**: high / large (four PRs). **Category**: code.
 **Source**: vulnerability-management gap analysis, 2026-12-14 (gap 1).
+
+## E-83 — Threat Watch: early drafts from vendor advisories, and a schedule watchdog
+
+**Status: built (2026-12-14), migration 093, behind `THREAT_WATCH_ENABLED`.**
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §20.
+**Why**: KEV often lists a CVE days after the vendor's advisory and the
+press, so a threat in the news reached the catalogue late. Separately, GitHub
+delivered this repository's scheduled workflows only 1–2 times a day whatever
+their cron, so the "6-hourly" emerging-threat run ran 6 to 17 hours apart.
+**What**: each run reads Microsoft's Security Update Guide (CVRF), Oracle's
+security advisories (RSS, then CSAF) and NCSC's news alerts. Each CVE that is
+exploited, critical and reachable without credentials, or high and "more
+likely" to be exploited becomes a curator-review **draft** (never published
+automatically), deduped by CVE across the catalogue. A later KEV listing
+enriches the same draft. A feed that can't be read is an error, never
+"nothing new". A schedule watchdog workflow dispatches the emerging-threat
+run when no run has started in 3 hours. Admin kill switch
+`threat_watch.advisory_seed`.
+**Depends on**: Threat Watch phase 1 (E-80). Owner item OT-87.
+**Impact/effort**: medium / small (one PR). **Category**: code.
+**Source**: owner request, 2026-12-14.

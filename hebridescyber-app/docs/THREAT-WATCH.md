@@ -1523,7 +1523,7 @@ the next run, because the window and the dedupe make every run converge.
 
 **Tunable.** The thresholds are constants in one file
 (`src/lib/threatWatch/advisoryFeeds.ts`). The owner can tighten or loosen
-them after seeing the first month of drafts (OT-86).
+them after seeing the first month of drafts (OT-87).
 
 ### 20.4 The draft
 
@@ -1544,7 +1544,7 @@ Each draft is audited as `threat.drafted` with
 `{ source: "vendor-advisories", feed, signal, cves }`.
 
 The admin Threats tab lists advisory drafts with the KEV drafts, marked
-"auto · <feed>".
+"auto (advisory)". The sources in the editor show which feed it came from.
 
 ### 20.5 Dedupe and KEV enrichment
 
@@ -1636,7 +1636,7 @@ this when it dispatches `scheduled-scans.yml`.
   run doesn't count. If none started in the last 3 hours, it dispatches one.
 - **Expected effect.** Each of the six workflows arrives about twice a day,
   at its own times. That should give the job several more chances a day.
-  This is to be measured, not promised: OT-86 asks the owner to count a
+  This is to be measured, not promised: OT-87 asks the owner to count a
   week's runs after merge.
 - **Cost and limits.** The watchdog reads run history and dispatches. It has
   no secrets, only `actions: write`, and doesn't check out code. It ignores
@@ -1646,7 +1646,7 @@ this when it dispatches `scheduled-scans.yml`.
   dispatched run waits behind one that is still running. E-79's dispatch of
   the scan worker is unchanged.
 
-**Recommended next (owner, OT-86).** Use a scheduler outside GitHub. The
+**Recommended next (owner, OT-87).** Use a scheduler outside GitHub. The
 simplest is a schedule-triggered Azure Container Apps Job running
 `threats:check` and `threats:advisories`, alongside the scan-worker job once
 `scan-workers.tf` is applied. That removes the dependency on GitHub's

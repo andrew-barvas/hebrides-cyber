@@ -93,6 +93,35 @@ describe("KEV auto-drafts", () => {
     expect((await run(withRules, [{ kev: addition("CVE-2026-140097"), ranges: ranges("CVE-2026-140097") }])).rulesAdded).toEqual([]);
   });
 
+  it("enriches a vendor-advisory draft once KEV lists its CVE, instead of drafting it again (§20.5)", async () => {
+    const existing = { data: [{ threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
+    const sb = db((c) => (c.table === "threat_cves" && c.op === "select" ? existing : c.table === "threat_sources" && c.op === "select" ? { data: [] } : undefined));
+    const out = await run(sb, [{ kev: addition("CVE-2026-142748", { dateAdded: "2026-12-09" }), ranges: ranges("CVE-2026-142748") }]);
+    expect(out.drafted).toEqual([]);
+    expect(out.rulesAdded).toEqual(["CVE-2026-142748"]);
+    expect(out.kevEnriched).toEqual(["CVE-2026-142748"]);
+    expect(sb.calls.filter((c) => c.table === "threats" && c.op === "upsert")).toHaveLength(0);
+    expect(sb.calls.find((c) => c.table === "threat_sources" && c.op === "insert")?.values).toMatchObject({ threat_id: "adv", kind: "cisa", title: "CISA Known Exploited Vulnerabilities: CVE-2026-142748" });
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "threat.updated", resourceId: "adv", metadata: expect.objectContaining({ enriched: "kev" }) }));
+
+    // The CISA source is there already: nothing more is added.
+    const again = db((c) => (c.table === "threat_cves" && c.op === "select" ? existing : c.table === "threat_sources" && c.op === "select" ? { data: [{ id: "s" }] } : c.table === "threat_match_rules" && c.op === "select" ? { data: null, count: 1 } : undefined));
+    const second = await run(again, [{ kev: addition("CVE-2026-142748"), ranges: ranges("CVE-2026-142748") }]);
+    expect([second.kevEnriched, second.rulesAdded]).toEqual([[], []]);
+    expect(again.calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  it("reports a CISA source it couldn't add to an advisory draft", async () => {
+    const existing = { data: [{ threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
+    const sb = db((c) =>
+      c.table === "threat_cves" && c.op === "select" ? existing : c.table === "threat_sources" && c.op === "insert" ? { error: { message: "down" } } : c.table === "threat_sources" ? { data: [] } : undefined
+    );
+    const out = await run(sb, [{ kev: addition("CVE-2026-142748"), ranges: null }]);
+    expect(out.errors).toEqual(["CVE-2026-142748: could not add the CISA source: down"]);
+    const unreadable = db((c) => (c.table === "threat_cves" && c.op === "select" ? existing : c.table === "threat_sources" ? { error: { message: "x" } } : undefined));
+    expect((await run(unreadable, [{ kev: addition("CVE-2026-142748"), ranges: null }])).errors).toEqual(["CVE-2026-142748: could not read its sources: x"]);
+  });
+
   it("writes nothing on a dry run", async () => {
     const sb = db((c) => (c.table === "threats" && c.op === "select" ? { data: [] } : undefined));
     const out = await run(sb, [{ kev: addition("CVE-2026-140097"), ranges: null }], noIntel, true);
