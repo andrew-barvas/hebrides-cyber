@@ -1,0 +1,250 @@
+// Threat Watch catalogue job (docs/THREAT-WATCH.md §4.1, §10). Runs inside
+// the 6-hourly emerging-threat run (src/scripts/check-emerging-threats.ts),
+// right after E-68's KEV check, when THREAT_WATCH_ENABLED is on.
+//
+// 1. Adds the starter threats (starters.ts) that are missing, by slug.
+// 2. Drafts a threat (origin kev_auto) for each KEV addition in the run's
+//    window whose CVE isn't in the catalogue yet, with rules from the same
+//    NVD/OSV ranges E-68 used. A draft whose CVE NVD hadn't analysed yet gains
+//    its rules on a later run. Drafts never reach the board; a curator
+//    publishes the few that matter. E-68 alerts carry on for every entry.
+// 3. Refreshes KEV, EPSS and the public-exploit-code signal on the CVEs of
+//    every draft and published threat. A source that can't be read leaves the
+//    stored values alone: unknown is never "no".
+//
+// Idempotent: the slug is unique and existing CVEs are skipped, so a re-run
+// (or two overlapping runs) adds nothing twice.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { logAuditEvent } from "../audit";
+import { isMissingSchemaError } from "../dbErrors";
+import type { CveTechRanges, KevAddition } from "../emergingThreats";
+import type { EpssIndex, ExploitDbIndex, KevIndex, PocIndex } from "../scanners/threatIntel";
+import { kevDraft, rulesFromRanges, threatDraftSchema } from "./catalogue";
+import { readThreatSwitches } from "./config";
+import { STARTER_NOTE, STARTER_THREATS } from "./starters";
+import { createDraft, publishThreat } from "./store";
+
+const SOURCE = "check-emerging-threats";
+
+export type KevCandidate = { kev: KevAddition; ranges: CveTechRanges | null };
+
+export type IntelSources = {
+  kev: KevIndex | null;
+  loadEpss: (cveIds: string[]) => Promise<EpssIndex | null>;
+  loadExploitDb: () => Promise<ExploitDbIndex | null>;
+  loadPocIndex: () => Promise<PocIndex | null>;
+};
+
+export type CatalogueSummary = {
+  startersAdded: string[];
+  drafted: string[];
+  rulesAdded: string[];
+  intelRefreshed: number;
+  /** A source that couldn't be read this run: its fields were left as they were. */
+  intelWarnings: string[];
+  skipped: string | null;
+  migrationPending: boolean;
+  errors: string[];
+};
+
+const emptySummary = (): CatalogueSummary => ({
+  startersAdded: [],
+  drafted: [],
+  rulesAdded: [],
+  intelRefreshed: 0,
+  intelWarnings: [],
+  skipped: null,
+  migrationPending: false,
+  errors: [],
+});
+
+export async function ensureStarterThreats(supabase: SupabaseClient, now: Date, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
+  const slugs = STARTER_THREATS.map((s) => s.draft.slug);
+  const { data, error } = await supabase.from("threats").select("slug").in("slug", slugs);
+  if (error) {
+    if (isMissingSchemaError(error)) summary.migrationPending = true;
+    else summary.errors.push(`starter threats: ${error.message}`);
+    return;
+  }
+  const have = new Set(((data ?? []) as Array<{ slug: string }>).map((r) => r.slug));
+  for (const starter of STARTER_THREATS) {
+    if (have.has(starter.draft.slug)) continue;
+    if (dryRun) {
+      summary.startersAdded.push(starter.draft.slug);
+      continue;
+    }
+    const draft = threatDraftSchema.parse(starter.draft);
+    const created = await createDraft(supabase, draft, null, { source: "starter" });
+    if (!created.ok) {
+      summary.errors.push(`starter ${draft.slug}: ${created.error}`);
+      continue;
+    }
+    if (starter.publish) {
+      const published = await publishThreat(supabase, created.id, null, STARTER_NOTE, { now, source: "starter" });
+      if (!published.ok) summary.errors.push(`starter ${draft.slug}: drafted but not published: ${published.error}`);
+    }
+    summary.startersAdded.push(draft.slug);
+  }
+}
+
+export async function seedKevDrafts(supabase: SupabaseClient, candidates: KevCandidate[], now: Date, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
+  if (candidates.length === 0) return;
+  const ids = candidates.map((c) => c.kev.cveId);
+  const { data, error } = await supabase.from("threat_cves").select("threat_id, cve_id, threats(origin, status)").in("cve_id", ids);
+  if (error) {
+    if (isMissingSchemaError(error)) summary.migrationPending = true;
+    else summary.errors.push(`KEV drafts: ${error.message}`);
+    return;
+  }
+  type Existing = { threat_id: string; cve_id: string; threats: { origin: string; status: string } | null };
+  const existing = new Map(((data ?? []) as unknown as Existing[]).map((r) => [r.cve_id, r]));
+  const today = now.toISOString().slice(0, 10);
+
+  for (const c of candidates) {
+    const found = existing.get(c.kev.cveId);
+    if (found) {
+      // A KEV draft created before NVD analysed the CVE: add the rules now, once.
+      if (found.threats?.origin === "kev_auto" && found.threats.status === "draft" && c.ranges) {
+        await addMissingRules(supabase, found.threat_id, c, summary, dryRun);
+      }
+      continue;
+    }
+    const d = kevDraft(c.kev, c.ranges, today);
+    if (dryRun) {
+      summary.drafted.push(c.kev.cveId);
+      continue;
+    }
+    // ignoreDuplicates on the unique slug: an overlapping run's insert wins and this one adds nothing.
+    const { data: inserted, error: insertError } = await supabase
+      .from("threats")
+      .upsert(d.threat, { onConflict: "slug", ignoreDuplicates: true })
+      .select("id");
+    if (insertError) {
+      summary.errors.push(`${c.kev.cveId}: could not draft: ${insertError.message}`);
+      continue;
+    }
+    const id = ((inserted ?? []) as Array<{ id: string }>)[0]?.id;
+    if (!id) continue;
+    const writes = await Promise.all([
+      supabase.from("threat_cves").insert({ threat_id: id, ...d.cve }),
+      supabase.from("threat_sources").insert({ threat_id: id, ...d.source }),
+      d.rules.length > 0 ? supabase.from("threat_match_rules").insert(d.rules.map((rule, position) => ({ threat_id: id, rule, position }))) : Promise.resolve({ error: null }),
+    ]);
+    const failed = writes.find((w) => w.error)?.error;
+    if (failed) {
+      summary.errors.push(`${c.kev.cveId}: drafted but not complete: ${failed.message}`);
+      continue;
+    }
+    summary.drafted.push(c.kev.cveId);
+    await logAuditEvent(supabase, {
+      actorId: null,
+      action: "threat.drafted",
+      resourceType: "threat",
+      resourceId: id,
+      metadata: { source: SOURCE, slug: d.threat.slug, cves: [c.kev.cveId], kev_date_added: c.kev.dateAdded, rules: d.rules.length },
+    });
+  }
+}
+
+async function addMissingRules(supabase: SupabaseClient, threatId: string, c: KevCandidate, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
+  const rules = rulesFromRanges(c.ranges);
+  if (rules.length === 0) return;
+  const { count, error } = await supabase.from("threat_match_rules").select("id", { count: "exact", head: true }).eq("threat_id", threatId);
+  if (error) {
+    summary.errors.push(`${c.kev.cveId}: could not read rules: ${error.message}`);
+    return;
+  }
+  if ((count ?? 0) > 0) return;
+  if (!dryRun) {
+    const { error: insertError } = await supabase.from("threat_match_rules").insert(rules.map((rule, position) => ({ threat_id: threatId, rule, position })));
+    if (insertError) {
+      summary.errors.push(`${c.kev.cveId}: could not add rules: ${insertError.message}`);
+      return;
+    }
+  }
+  summary.rulesAdded.push(c.kev.cveId);
+}
+
+type CveIntelRow = { id: string; cve_id: string; public_exploit_seen_at: string | null };
+
+/** Pure: the new intel for one CVE row. A null source changes none of its fields. */
+export function intelUpdate(
+  row: CveIntelRow,
+  sources: { kev: KevIndex | null; epss: EpssIndex | null; exploitDb: ExploitDbIndex | null; poc: PocIndex | null },
+  now: Date
+): Record<string, unknown> {
+  const update: Record<string, unknown> = {};
+  if (sources.kev) {
+    const k = sources.kev.get(row.cve_id);
+    // Absent from a feed we did read: not (or no longer) on KEV.
+    update.kev_date_added = k?.dateAdded ?? null;
+    update.kev_ransomware = k ? k.ransomware : null;
+  }
+  const e = sources.epss?.get(row.cve_id);
+  if (e) {
+    update.epss = e.epss;
+    update.epss_percentile = e.percentile;
+  }
+  const listed = Boolean(sources.exploitDb?.has(row.cve_id) || sources.poc?.has(row.cve_id));
+  if (listed && !row.public_exploit_seen_at) update.public_exploit_seen_at = now.toISOString();
+  if (Object.keys(update).length > 0) update.intel_refreshed_at = now.toISOString();
+  return update;
+}
+
+export async function refreshIntel(supabase: SupabaseClient, sources: IntelSources, now: Date, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
+  const { data, error } = await supabase.from("threat_cves").select("id, cve_id, public_exploit_seen_at, threats!inner(status)").in("threats.status", ["draft", "published"]).limit(2000);
+  if (error) {
+    if (isMissingSchemaError(error)) summary.migrationPending = true;
+    else summary.errors.push(`intel refresh: ${error.message}`);
+    return;
+  }
+  const rows = (data ?? []) as CveIntelRow[];
+  if (rows.length === 0) return;
+  const cveIds = [...new Set(rows.map((r) => r.cve_id))];
+  const [epss, exploitDb, poc] = await Promise.all([sources.loadEpss(cveIds), sources.loadExploitDb(), sources.loadPocIndex()]);
+  if (!sources.kev) summary.intelWarnings.push("CISA KEV feed unreadable: KEV fields kept as they were");
+  if (!epss) summary.intelWarnings.push("EPSS unreadable: scores kept as they were");
+  if (!exploitDb && !poc) summary.intelWarnings.push("Exploit-DB and PoC-in-GitHub indices unreadable: exploit-code signal kept as it was");
+
+  for (const row of rows) {
+    const update = intelUpdate(row, { kev: sources.kev, epss, exploitDb, poc }, now);
+    if (Object.keys(update).length === 0) continue;
+    if (!dryRun) {
+      const { error: upError } = await supabase.from("threat_cves").update(update).eq("id", row.id);
+      if (upError) {
+        summary.errors.push(`intel ${row.cve_id}: ${upError.message}`);
+        continue;
+      }
+    }
+    summary.intelRefreshed++;
+  }
+}
+
+export async function runThreatCatalogue(
+  supabase: SupabaseClient,
+  input: { candidates: KevCandidate[]; intel: IntelSources; now?: Date },
+  opts: { dryRun?: boolean; log?: (line: string) => void } = {}
+): Promise<CatalogueSummary> {
+  const now = input.now ?? new Date();
+  const dryRun = Boolean(opts.dryRun);
+  const log = opts.log ?? (() => {});
+  const summary = emptySummary();
+
+  const off = await readThreatSwitches(supabase);
+  if (off === null) {
+    summary.errors.push("could not read the Threat Watch kill switches: nothing done");
+    return summary;
+  }
+  if (off.has("threat_watch.kev_seed")) {
+    summary.skipped = "the KEV auto-draft switch is off in the admin Threats tab";
+    log(`Threat Watch catalogue: skipped (${summary.skipped}).`);
+    return summary;
+  }
+
+  await ensureStarterThreats(supabase, now, summary, dryRun);
+  if (summary.migrationPending) return summary;
+  await seedKevDrafts(supabase, input.candidates, now, summary, dryRun);
+  if (summary.migrationPending) return summary;
+  await refreshIntel(supabase, input.intel, now, summary, dryRun);
+  return summary;
+}

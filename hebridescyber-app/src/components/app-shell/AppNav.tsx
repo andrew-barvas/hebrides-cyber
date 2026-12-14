@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleUser, ClipboardList, LayoutDashboard, ListChecks, Plug, Plus, ScanSearch, Server, ShieldCheck, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { CircleUser, ClipboardList, LayoutDashboard, ListChecks, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -24,13 +24,22 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/account", label: "Account", icon: CircleUser },
 ];
 
+/** Threat Watch's board, shown only while THREAT_WATCH_ENABLED is on (the server layouts pass the flag in). */
+const THREATS_ITEM: NavItem = { href: "/dashboard/threats", label: "Threats", icon: Radar };
+
+export function navItems(threatWatch = false): readonly NavItem[] {
+  if (!threatWatch) return NAV_ITEMS;
+  const at = NAV_ITEMS.findIndex((i) => i.href === "/dashboard/findings") + 1;
+  return [...NAV_ITEMS.slice(0, at), THREATS_ITEM, ...NAV_ITEMS.slice(at)];
+}
+
 /** The nav href that owns `pathname`: the longest item href that is the path
  *  itself or a segment-prefix of it. Longest-wins is what keeps
  *  /dashboard/scans/history on Trends (not Scans) and /dashboard/scans/abc on
  *  Scans (not Overview). */
-export function activeNavHref(pathname: string): string | null {
+export function activeNavHref(pathname: string, items: readonly NavItem[] = NAV_ITEMS): string | null {
   let best: string | null = null;
-  for (const { href } of NAV_ITEMS) {
+  for (const { href } of items) {
     const owns = pathname === href || pathname.startsWith(`${href}/`);
     if (owns && (!best || href.length > best.length)) best = href;
   }
@@ -68,8 +77,9 @@ function PlanBadge({ summary }: { summary: PlanSummary }) {
   );
 }
 
-export function AppSidebar({ summary, className }: { summary: PlanSummary; className?: string }) {
-  const active = activeNavHref(usePathname() ?? "");
+export function AppSidebar({ summary, className, threatWatch = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean }) {
+  const items = navItems(threatWatch);
+  const active = activeNavHref(usePathname() ?? "", items);
   return (
     <aside className={cn("w-52 shrink-0", className)}>
       <div className="sticky top-6 space-y-6">
@@ -81,7 +91,7 @@ export function AppSidebar({ summary, className }: { summary: PlanSummary; class
         </Button>
         <nav aria-label="Dashboard">
           <ul className="space-y-1">
-            {NAV_ITEMS.map(({ href, label, icon: Icon }) => (
+            {items.map(({ href, label, icon: Icon }) => (
               <li key={href}>
                 <Link
                   href={href}
@@ -106,12 +116,13 @@ export function AppSidebar({ summary, className }: { summary: PlanSummary; class
 
 /** Below lg: a horizontally scrolling row instead of a second hamburger — the
  *  global Header already owns one, and two stacked menus is a known trap. */
-export function AppMobileNav({ className }: { className?: string }) {
-  const active = activeNavHref(usePathname() ?? "");
+export function AppMobileNav({ className, threatWatch = false }: { className?: string; threatWatch?: boolean }) {
+  const items = navItems(threatWatch);
+  const active = activeNavHref(usePathname() ?? "", items);
   return (
     <nav aria-label="Dashboard" className={cn("-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
       <ul className="flex gap-2 pb-1">
-        {NAV_ITEMS.map(({ href, label, icon: Icon }) => (
+        {items.map(({ href, label, icon: Icon }) => (
           <li key={href} className="shrink-0">
             <Link
               href={href}

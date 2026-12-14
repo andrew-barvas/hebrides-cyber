@@ -1,8 +1,10 @@
 # Threat Watch: design and phased build plan
 
-**Status: design only (2026-12-12). Nothing here is built.** No page, email,
-pricing or marketing copy may describe Threat Watch until the phase that
-builds the feature has merged and deployed. Owner decisions are tracked as
+**Status: phase 1 built (2026-12-14), behind `THREAT_WATCH_ENABLED` (off by
+default); phases 2 to 7 are design only.** Phase 1 is the catalogue, the
+admin Threats tab and the read-only board: see §18 "Phase 1" for exactly what
+exists. No page, email, pricing or marketing copy may describe a part of
+Threat Watch until the phase that builds it has merged and deployed. Owner decisions are tracked as
 OT items in the private repo's `docs/OWNER-TODO.md` (see §17).
 
 Threat Watch is a defensive dashboard for the few major threats each month
@@ -1004,6 +1006,46 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   version. The e2e keyboard flow passes, and a manual axe check of the board
   and detail page finds no WCAG 2.2 AA issues. No new dependencies.
 - **Depends on:** nothing new. Master's deploy is green again (§11).
+- **Built (2026-12-14):**
+  - Migration `090_threat_catalogue.sql`: `threats`, `threat_cves`,
+    `threat_versions` (an UPDATE raises; unique per threat and version),
+    `threat_match_rules`, `threat_safe_checks`, `threat_guidance`,
+    `threat_sources`. Customers read published threats and their CVEs,
+    versions, guidance and sources (children through the `SECURITY DEFINER`
+    `threat_is_published()`); rules and safe checks are service role only;
+    no client writes. `rls.db.test.ts` covers drafts staying invisible.
+  - `src/lib/threatWatch/`: `catalogue.ts` (zod rule and draft schemas, which
+    refuse any link to exploit code; publish checks; the frozen snapshot
+    builder), `store.ts` (drafts, publish as the next immutable version with
+    a compare-and-set on `current_version`, retire), `job.ts`, `board.ts`,
+    `dryRun.ts` (counts from E-68's existing KEV matches until phase 2),
+    `config.ts` (flag, kill switches), `starters.ts`.
+  - The 6-hourly `check-emerging-threats.ts` run, when the flag is on,
+    drafts a threat for each new KEV entry (with web-tech match rules when
+    NVD has analysed the CVE), refreshes KEV, EPSS and the public
+    exploit-code signal on catalogue CVEs, and adds the starter threats once.
+    A failed step exits 1.
+  - Admin Threats tab: kill switches (`threat_watch.board`,
+    `threat_watch.kev_seed` in `tool_kill_switches`), drafts, published and
+    retired lists, the editor, dry-run counts, publish with a change note,
+    retire with a reason, version history. Audited `threat.drafted`,
+    `threat.published`, `threat.updated`, `threat.retired`.
+  - `/dashboard/threats` and `/dashboard/threats/[slug]`, `GET /api/threats`
+    and `GET /api/threats/[slug]`: every paid plan through `planGate`
+    ("basic"), session only; 404 while the flag is off, 503 `paused` while
+    the board switch is off. The exploit-code signal shows yes or no only.
+  - Starter threats: NemesIIS (CVE-2026-142748) and Java4Shell
+    (CVE-2026-114938) are published as version 1, with facts checked against
+    CISA KEV, NVD and the vendor advisories on 2026-12-14. IIS2Bleed
+    (CVE-2026-145705) stays a **draft**: the name appears only in press
+    coverage, not in KEV, NVD or Microsoft's advisory, so a curator decides
+    whether to publish it.
+  - Deviation: the admin routes and tab work while the flag is off, so the
+    catalogue can be curated before customers see it. Customer pages, routes,
+    the nav item and the job's catalogue step are off with the flag.
+  - Not yet: blog links on the starters (no briefing slugs are set), the
+    exposure engine (phase 2), and the manual axe check is recorded in the
+    phase 1 PR, not automated (no axe dependency).
 
 ### Phase 2: exposure engine and "Am I affected?" (L)
 

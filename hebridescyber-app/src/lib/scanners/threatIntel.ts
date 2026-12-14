@@ -231,7 +231,7 @@ export async function loadExploitDb(now: number = Date.now()): Promise<ExploitDb
   }
 }
 
-async function loadEpss(cveIds: string[]): Promise<EpssIndex | null> {
+export async function loadEpss(cveIds: string[]): Promise<EpssIndex | null> {
   const index: EpssIndex = new Map();
   try {
     for (let i = 0; i < cveIds.length; i += EPSS_BATCH) {

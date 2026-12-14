@@ -10,6 +10,11 @@
 // office kit is re-checked against the whole KEV list (through the CPE → CVE
 // index) and endoflife.date, and anything new is alerted.
 //
+// Then, when THREAT_WATCH_ENABLED=true, the Threat Watch catalogue
+// (src/lib/threatWatch/job.ts): every KEV addition in the window not yet in the
+// catalogue becomes a draft threat, the starter threats are added if missing,
+// and the KEV, EPSS and exploit-code intel on catalogue CVEs is refreshed.
+//
 // --dry-run prints the matches and writes/sends nothing.
 // Exit code 1 when the KEV feed can't be read, a write or send failed, or a
 // lookup failed on a CVE's last day in the KEV window. A failed lookup is
@@ -20,7 +25,9 @@ import { runEmergingThreatCheck } from "../lib/emergingThreatAlerts";
 import { runKitWatchCheck } from "../lib/kitWatch/job";
 import { objectCveIndexStore } from "../lib/cveIndexObjects";
 import { cveIndexObjectStore } from "../lib/objectStore";
-import { loadKev } from "../lib/scanners/threatIntel";
+import { loadEpss, loadExploitDb, loadKev, loadPocIndex } from "../lib/scanners/threatIntel";
+import { threatWatchEnabled } from "../lib/threatWatch/config";
+import { runThreatCatalogue } from "../lib/threatWatch/job";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -61,7 +68,32 @@ async function main() {
   if (kit.migrationPending) console.log("Migration 088 is not applied — Kit Watch did nothing.");
   for (const err of kit.errors) console.error(`  - ${err}`);
 
-  if (summary.errors.length > 0 || kit.errors.length > 0) process.exit(1);
+  let catalogueErrors = 0;
+  if (threatWatchEnabled()) {
+    const kevIndex = await loadKev(now.getTime());
+    const cat = await runThreatCatalogue(
+      supabaseAdmin,
+      {
+        candidates: summary.kevCandidates,
+        intel: { kev: kevIndex, loadEpss, loadExploitDb: () => loadExploitDb(now.getTime()), loadPocIndex: () => loadPocIndex(now.getTime()) },
+        now,
+      },
+      { dryRun, log: (line) => console.log(line) }
+    );
+    console.log(
+      `Threat Watch catalogue${dryRun ? " (dry run)" : ""}: ${cat.drafted.length} KEV draft(s) [${cat.drafted.join(", ")}], ` +
+        `${cat.rulesAdded.length} draft(s) given rules, ${cat.startersAdded.length} starter(s) added, ${cat.intelRefreshed} CVE(s) refreshed, ${cat.errors.length} error(s).`
+    );
+    if (cat.skipped) console.log(`  skipped: ${cat.skipped}`);
+    if (cat.migrationPending) console.log("Migration 090 is not applied — the Threat Watch catalogue did nothing.");
+    for (const w of cat.intelWarnings) console.log(`::warning::${w}`);
+    for (const err of cat.errors) console.error(`  - ${err}`);
+    catalogueErrors = cat.errors.length;
+  } else {
+    console.log("Threat Watch catalogue: off (THREAT_WATCH_ENABLED is not true).");
+  }
+
+  if (summary.errors.length > 0 || kit.errors.length > 0 || catalogueErrors > 0) process.exit(1);
 }
 
 main().catch((err) => {

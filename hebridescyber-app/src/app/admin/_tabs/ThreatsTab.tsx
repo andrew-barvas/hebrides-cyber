@@ -1,0 +1,373 @@
+"use client";
+
+// Admin Threats tab (docs/THREAT-WATCH.md §4.1): curate the Threat Watch
+// catalogue. KEV auto-drafts (newest first), then published and retired
+// threats; an editor for the draft; a dry run (counts only); publish, which
+// snapshots an immutable version; retire; and the kill switches.
+//
+// Curator rule: no exploit, payload or attack detail in any field, and no
+// link to exploit code (the server refuses exploit-archive links).
+
+import { useCallback, useEffect, useId, useState } from "react";
+import { apiFetch } from "../_shared";
+import type { ThreatListItem, ThreatCveRow, ThreatRow, VersionRow } from "@/lib/threatWatch/store";
+import type { ThreatDraft } from "@/lib/threatWatch/catalogue";
+import type { DryRunCounts } from "@/lib/threatWatch/dryRun";
+import { EMPTY_FORM, draftFromForm, formFromDraft, type EditorForm } from "@/lib/threatWatch/editorText";
+
+type Switch = { name: string; label: string; help: string; disabled: boolean };
+type ListResponse = { enabled: boolean; switches: Switch[]; switchesReadable: boolean; threats: ThreatListItem[] };
+type Detail = { threat: ThreatRow; draft: ThreatDraft; cves: ThreatCveRow[]; versions: VersionRow[]; problems: string[]; safeCheckAllowlist: string[] };
+
+const STATUS_HEADINGS: Record<ThreatListItem["status"], string> = { draft: "Drafts", published: "Published", retired: "Retired" };
+const inputClass = "w-full rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-sm text-cybertext focus-visible:outline-2 focus-visible:outline-neon";
+const buttonClass = "min-h-8 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-40";
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => React.ReactNode }) {
+  const id = useId();
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block text-xs font-medium text-cybertext/80">
+        {label}
+      </label>
+      {children(id)}
+      {hint && <p className="text-xs text-cybermuted">{hint}</p>}
+    </div>
+  );
+}
+
+export default function ThreatsTab({ token }: { token: string }) {
+  const [list, setList] = useState<ListResponse | null>(null);
+  const [selected, setSelected] = useState<string | "new" | null>(null);
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const [form, setForm] = useState<EditorForm>(EMPTY_FORM);
+  const [changeNote, setChangeNote] = useState("");
+  const [retireReason, setRetireReason] = useState("");
+  const [counts, setCounts] = useState<DryRunCounts | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const loadList = useCallback(() => {
+    apiFetch<ListResponse>("/api/admin/threats", token)
+      .then(setList)
+      .catch((e) => setErr((e as Error).message));
+  }, [token]);
+  useEffect(() => {
+    loadList();
+  }, [loadList]);
+
+  const open = useCallback(
+    async (id: string) => {
+      setSelected(id);
+      setErr(null);
+      setNotice(null);
+      setCounts(null);
+      try {
+        const d = await apiFetch<Detail>(`/api/admin/threats/${id}`, token);
+        setDetail(d);
+        setForm(formFromDraft(d.draft));
+      } catch (e) {
+        setErr((e as Error).message);
+      }
+    },
+    [token]
+  );
+
+  const startNew = () => {
+    setSelected("new");
+    setDetail(null);
+    setForm(EMPTY_FORM);
+    setCounts(null);
+    setErr(null);
+    setNotice(null);
+  };
+
+  const run = async (label: string, fn: () => Promise<void>) => {
+    setBusy(label);
+    setErr(null);
+    setNotice(null);
+    try {
+      await fn();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const save = () =>
+    run("save", async () => {
+      const parsed = draftFromForm(form);
+      if (!parsed.ok) throw new Error(parsed.error);
+      if (selected === "new") {
+        const { id } = await apiFetch<{ id: string }>("/api/admin/threats", token, { method: "POST", body: JSON.stringify({ draft: parsed.draft }) });
+        loadList();
+        await open(id);
+        setNotice("Draft created.");
+      } else if (selected) {
+        await apiFetch(`/api/admin/threats/${selected}`, token, { method: "PUT", body: JSON.stringify({ draft: parsed.draft }) });
+        loadList();
+        await open(selected);
+        setNotice("Draft saved. Customers still see the last published version until you publish.");
+      }
+    });
+
+  const dryRun = () =>
+    run("dry-run", async () => {
+      const { counts: c } = await apiFetch<{ counts: DryRunCounts }>(`/api/admin/threats/${selected}/dry-run`, token);
+      setCounts(c);
+    });
+
+  const publish = () =>
+    run("publish", async () => {
+      const { version } = await apiFetch<{ version: number }>(`/api/admin/threats/${selected}/publish`, token, { method: "POST", body: JSON.stringify({ changeNote: changeNote || null }) });
+      setChangeNote("");
+      loadList();
+      await open(selected as string);
+      setNotice(`Published as version ${version}.`);
+    });
+
+  const retire = () =>
+    run("retire", async () => {
+      await apiFetch(`/api/admin/threats/${selected}/retire`, token, { method: "POST", body: JSON.stringify({ reason: retireReason || null }) });
+      setRetireReason("");
+      loadList();
+      await open(selected as string);
+      setNotice("Retired: it is off the board.");
+    });
+
+  const toggleSwitch = (s: Switch) =>
+    run(`switch:${s.name}`, async () => {
+      await apiFetch("/api/admin/threats/switches", token, { method: "PATCH", body: JSON.stringify({ name: s.name, disabled: !s.disabled }) });
+      loadList();
+    });
+
+  const set = (key: keyof EditorForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
+    setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  const groups = (["draft", "published", "retired"] as const).map((status) => ({ status, items: (list?.threats ?? []).filter((t) => t.status === status) }));
+  const status = detail?.threat.status;
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-cyberborder bg-cyberpanel p-5 text-sm">
+        <h2 className="font-mono text-xs uppercase tracking-wide text-cybermuted">{"// threat watch"}</h2>
+        {list && !list.enabled && (
+          <p className="mt-2 text-warning">
+            Threat Watch is off (THREAT_WATCH_ENABLED isn&apos;t &quot;true&quot;): customers see no board and the 6-hourly run drafts nothing. You can still curate here.
+          </p>
+        )}
+        <p className="mt-2 text-xs text-cybermuted">
+          Write in plain English for a practice manager. No exploit, payload or attack detail, and no links to exploit code. Never promise a response time.
+        </p>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          {(list?.switches ?? []).map((s) => (
+            <div key={s.name} className="flex items-center justify-between gap-3 rounded-lg border border-cyberborder px-3 py-2">
+              <div>
+                <p className="text-sm text-cybertext">{s.label}</p>
+                <p className="text-xs text-cybermuted">{s.help}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleSwitch(s)}
+                disabled={busy === `switch:${s.name}`}
+                aria-pressed={!s.disabled}
+                className={`${buttonClass} ${s.disabled ? "border-danger/40 text-danger" : "border-neon/40 text-neon"}`}
+              >
+                {s.disabled ? "Off" : "On"}
+                <span className="sr-only"> ({s.label})</span>
+              </button>
+            </div>
+          ))}
+        </div>
+        {list && !list.switchesReadable && <p className="mt-2 text-xs text-danger">The kill switches couldn&apos;t be read.</p>}
+      </div>
+
+      {err && (
+        <p role="alert" className="text-sm text-danger">
+          {err}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="text-sm text-neon">
+          {notice}
+        </p>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
+        <nav aria-label="Threats" className="space-y-4">
+          <button type="button" onClick={startNew} className={`${buttonClass} w-full border-neon/40 text-neon hover:bg-neon/10`}>
+            New threat
+          </button>
+          {groups.map((g) => (
+            <div key={g.status}>
+              <h3 className="mb-1 font-mono text-xs uppercase tracking-wide text-cybermuted">
+                {STATUS_HEADINGS[g.status]} ({g.items.length})
+              </h3>
+              <ul className="space-y-1">
+                {g.items.map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => open(t.id)}
+                      aria-current={selected === t.id ? "true" : undefined}
+                      className={`w-full rounded-md px-2 py-1.5 text-left text-sm ${selected === t.id ? "bg-neon/10 text-neon" : "text-cybertext hover:bg-cyberborder/50"}`}
+                    >
+                      <span className="block truncate">{t.name}</span>
+                      <span className="block truncate font-mono text-xs text-cybermuted">
+                        {t.cves.join(", ") || "no CVE"}
+                        {t.kevDateAdded ? ` · KEV ${t.kevDateAdded}` : ""}
+                        {t.origin === "kev_auto" ? " · auto" : ""}
+                        {t.current_version > 0 ? ` · v${t.current_version}` : ""}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        {selected ? (
+          <form
+            aria-label="Threat editor"
+            className="space-y-4 rounded-xl border border-cyberborder bg-cyberpanel p-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              save();
+            }}
+          >
+            <p className="text-sm text-cybermuted">
+              {selected === "new" ? "New curated threat (saved as a draft)." : `Status: ${status}${detail ? ` · version ${detail.threat.current_version} live` : ""}`}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Name">{(id) => <input id={id} className={inputClass} value={form.name} onChange={set("name")} required maxLength={120} />}</Field>
+              <Field label="Slug" hint="The page address: lowercase letters, digits and hyphens.">
+                {(id) => <input id={id} className={inputClass} value={form.slug} onChange={set("slug")} required maxLength={80} />}
+              </Field>
+              <Field label="Severity">
+                {(id) => (
+                  <select id={id} className={inputClass} value={form.severity} onChange={set("severity")}>
+                    <option value="critical">Critical</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                  </select>
+                )}
+              </Field>
+              <Field label="Disclosed on (YYYY-MM-DD)">{(id) => <input id={id} className={inputClass} value={form.disclosedAt} onChange={set("disclosedAt")} placeholder="2026-12-08" />}</Field>
+              <Field label="Blog slug (optional)" hint="Links the card to /blog/<slug>.">
+                {(id) => <input id={id} className={inputClass} value={form.blogSlug} onChange={set("blogSlug")} />}
+              </Field>
+              <Field label="CVEs, one per line">{(id) => <textarea id={id} className={`${inputClass} font-mono`} rows={2} value={form.cves} onChange={set("cves")} />}</Field>
+            </div>
+            <Field label="Plain-English summary">{(id) => <textarea id={id} className={inputClass} rows={4} value={form.summary} onChange={set("summary")} maxLength={2000} />}</Field>
+            <Field label="What's affected (as the vendor advisory says)">
+              {(id) => <textarea id={id} className={inputClass} rows={3} value={form.affectedText} onChange={set("affectedText")} maxLength={2000} />}
+            </Field>
+            <Field label="The fix">{(id) => <textarea id={id} className={inputClass} rows={3} value={form.fixText} onChange={set("fixText")} maxLength={2000} />}</Field>
+            <Field label="Official interim mitigation (optional)">
+              {(id) => <textarea id={id} className={inputClass} rows={2} value={form.mitigationText} onChange={set("mitigationText")} maxLength={2000} />}
+            </Field>
+            <Field label="Fix steps, one per line" hint='Add a link with " | https://…" at the end of a line.'>
+              {(id) => <textarea id={id} className={inputClass} rows={4} value={form.fixSteps} onChange={set("fixSteps")} />}
+            </Field>
+            <Field label="After you update (checklist), one per line">
+              {(id) => <textarea id={id} className={inputClass} rows={3} value={form.afterPatch} onChange={set("afterPatch")} />}
+            </Field>
+            <Field label="Sources, one per line" hint="kind (vendor, cisa, ncsc, nvd, blog) | https://link | title | date checked (optional)">
+              {(id) => <textarea id={id} className={`${inputClass} font-mono`} rows={4} value={form.sources} onChange={set("sources")} />}
+            </Field>
+            <Field label="Match rules (JSON array)" hint="Stored now; the exposure engine reads them from phase 2.">
+              {(id) => <textarea id={id} className={`${inputClass} font-mono`} rows={6} value={form.rules} onChange={set("rules")} spellCheck={false} />}
+            </Field>
+            <Field
+              label="Safe checks, one per line"
+              hint={detail && detail.safeCheckAllowlist.length > 0 ? `Allowed: ${detail.safeCheckAllowlist.join(", ")}` : "No safe checks are allowlisted yet (they arrive in a later phase)."}
+            >
+              {(id) => <textarea id={id} className={`${inputClass} font-mono`} rows={2} value={form.safeChecks} onChange={set("safeChecks")} />}
+            </Field>
+
+            <div className="flex flex-wrap gap-2">
+              <button type="submit" disabled={busy !== null} className={`${buttonClass} border-neon/40 bg-neon/10 text-neon`}>
+                {selected === "new" ? "Create draft" : "Save draft"}
+              </button>
+              {selected !== "new" && (
+                <button type="button" onClick={dryRun} disabled={busy !== null} className={`${buttonClass} border-cyberborder text-cybertext`}>
+                  Dry run
+                </button>
+              )}
+            </div>
+
+            {counts && (
+              <p role="status" className="text-sm text-cybertext">
+                This version would make {counts.exposed} asset{counts.exposed === 1 ? "" : "s"} Exposed and {counts.possiblyExposed} Possibly exposed across {counts.accounts} account
+                {counts.accounts === 1 ? "" : "s"}.{" "}
+                <span className="text-cybermuted">Counts come from E-68&apos;s existing KEV matches for these CVEs until the exposure engine lands.</span>
+              </p>
+            )}
+
+            {detail && (
+              <div className="space-y-4 border-t border-cyberborder pt-4">
+                {detail.problems.length > 0 && (
+                  <div className="text-sm text-warning">
+                    <p className="font-medium">Before it can be published (saved draft):</p>
+                    <ul className="list-disc pl-5">
+                      {detail.problems.map((p) => (
+                        <li key={p}>{p}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                  <Field label="Change note (optional, shown in the version history)">
+                    {(id) => <input id={id} className={inputClass} value={changeNote} onChange={(e) => setChangeNote(e.target.value)} maxLength={500} />}
+                  </Field>
+                  <button type="button" onClick={publish} disabled={busy !== null} className={`${buttonClass} border-neon/40 bg-neon text-cyberbg`}>
+                    Publish saved draft
+                  </button>
+                </div>
+                {status === "published" && (
+                  <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                    <Field label="Reason for retiring (optional)">
+                      {(id) => <input id={id} className={inputClass} value={retireReason} onChange={(e) => setRetireReason(e.target.value)} maxLength={500} />}
+                    </Field>
+                    <button type="button" onClick={retire} disabled={busy !== null} className={`${buttonClass} border-danger/40 text-danger`}>
+                      Retire
+                    </button>
+                  </div>
+                )}
+                {detail.cves.length > 0 && (
+                  <div className="text-xs text-cybermuted">
+                    <p className="font-medium text-cybertext">Intel (refreshed by the 6-hourly run)</p>
+                    <ul>
+                      {detail.cves.map((c) => (
+                        <li key={c.cve_id} className="font-mono">
+                          {c.cve_id}: KEV {c.kev_date_added ?? "no"} · EPSS {c.epss ?? "?"} · public exploit code {c.public_exploit_seen_at ? "yes" : c.intel_refreshed_at ? "no" : "?"}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {detail.versions.length > 0 && (
+                  <div className="text-xs text-cybermuted">
+                    <p className="font-medium text-cybertext">Published versions</p>
+                    <ul>
+                      {detail.versions.map((v) => (
+                        <li key={v.version}>
+                          v{v.version} · {v.published_at.slice(0, 16).replace("T", " ")} {v.change_note ? `· ${v.change_note}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </form>
+        ) : (
+          <p className="text-sm text-cybermuted">Pick a threat to edit, or start a new one.</p>
+        )}
+      </div>
+    </div>
+  );
+}
