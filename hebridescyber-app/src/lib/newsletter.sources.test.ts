@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  catchUpNote,
   citedCveIds,
   cveRankScore,
   extractCvssScore,
@@ -8,11 +9,14 @@ import {
   MAX_STATUS_ITEMS,
   withCitedCves,
   fetchRecentHighSeverityCves,
+  fetchRecentKevEntries,
+  MAX_CATCH_UP_DAYS,
   fetchRecentSecurityNews,
   mergeNvdCves,
   parseFeedItems,
   parseNvdCves,
   rankNews,
+  resolveBriefDate,
   scoreNewsArticle,
 } from "./newsletter";
 
@@ -297,5 +301,109 @@ describe("cveRankScore", () => {
   it("does not boost a CVE that names nothing a small business runs, and tolerates a missing score", () => {
     expect(cveRankScore(cve("A", 9, "flaw in AcmeCam firmware"))).toBe(9);
     expect(cveRankScore({ ...cve("B", 0, "PHP"), cvssScore: null })).toBe(2.5);
+  });
+});
+
+describe("resolveBriefDate", () => {
+  const now = new Date("2026-12-14T22:00:00Z");
+
+  it("means today (UTC) when no date is given", () => {
+    expect(resolveBriefDate(undefined, now)).toEqual({ date: "2026-12-14", catchUp: false });
+    expect(resolveBriefDate("", now)).toEqual({ date: "2026-12-14", catchUp: false });
+    expect(resolveBriefDate("  ", now)).toEqual({ date: "2026-12-14", catchUp: false });
+  });
+
+  it("treats an earlier date as a catch-up, and today's date as an ordinary run", () => {
+    expect(resolveBriefDate("2026-12-01", now)).toEqual({ date: "2026-12-01", catchUp: true });
+    expect(resolveBriefDate(" 2026-12-11 ", now)).toEqual({ date: "2026-12-11", catchUp: true });
+    expect(resolveBriefDate("2026-12-14", now)).toEqual({ date: "2026-12-14", catchUp: false });
+  });
+
+  it("refuses a malformed, impossible, future or too-old date rather than publishing the wrong day", () => {
+    expect(() => resolveBriefDate("2026-12-1", now)).toThrow(/YYYY-MM-DD/);
+    expect(() => resolveBriefDate("yesterday", now)).toThrow(/YYYY-MM-DD/);
+    expect(() => resolveBriefDate("2026-02-30", now)).toThrow(/YYYY-MM-DD/);
+    expect(() => resolveBriefDate("2026-12-15", now)).toThrow(/future/);
+    expect(() => resolveBriefDate("2026-10-01", now)).toThrow(new RegExp(`${MAX_CATCH_UP_DAYS} days`));
+  });
+});
+
+describe("catch-up windows (asOf)", () => {
+  const asOf = Date.parse("2026-12-01T23:59:59Z");
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps only feed items from the days before asOf, never later ones", () => {
+    const item = (title: string, when: string) =>
+      `<item><title>${title}</title><link>https://n.example/${title}</link><pubDate>${new Date(when).toUTCString()}</pubDate></item>`;
+    const xml = `<rss><channel>${item("on-the-day", "2026-12-01T10:00:00Z")}${item("too-late", "2026-12-10T10:00:00Z")}${item("too-early", "2026-11-20T10:00:00Z")}</channel></rss>`;
+    expect(parseFeedItems(xml, "Wire", 3, "news", asOf).map((a) => a.title)).toEqual(["on-the-day"]);
+  });
+
+  it("keeps only KEV entries added in the week up to asOf", async () => {
+    const entry = (cveID: string, dateAdded: string) => ({ cveID, vendorProject: "Acme", product: "Widget", dateAdded });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ vulnerabilities: [entry("CVE-IN", "2026-11-28"), entry("CVE-LATER", "2026-12-05"), entry("CVE-OLD", "2026-11-01")] }))
+      )
+    );
+    expect((await fetchRecentKevEntries(7, asOf)).map((e) => e.cveId)).toEqual(["CVE-IN"]);
+  });
+
+  it("asks NVD for the two days ending at asOf", async () => {
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => new Response(JSON.stringify({ vulnerabilities: [] })));
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchRecentHighSeverityCves(2, { pauseMs: 0, asOf });
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get("pubEndDate")).toBe("2026-12-01T23:59:59.000Z");
+    expect(url.searchParams.get("pubStartDate")).toBe("2026-11-29T23:59:59.000Z");
+  });
+});
+
+describe("generateDailyBlogPost (catch-up)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("writes the missed day's brief, says it was written later, and never claims the news was quiet", async () => {
+    vi.stubEnv("NVD_PAUSE_MS", "0");
+    delete process.env.AZURE_OPENAI_ENDPOINT;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("nvd.nist.gov") || url.includes("cisa.gov")) return new Response(JSON.stringify({ vulnerabilities: [] }));
+        throw new Error("feed gone");
+      })
+    );
+    const lte = vi.fn(() => Promise.resolve({ data: [] }));
+    const supabase = { from: () => ({ select: () => ({ gte: () => ({ lte }) }) }) };
+
+    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-01", catchUp: true });
+
+    expect(post.slug).toBe("cyber-brief-2026-12-01");
+    expect(post.title).toContain("2026-12-01");
+    expect(post.body.startsWith("*Catch-up brief: our scheduled run missed 2026-12-01")).toBe(true);
+    expect(post.body).not.toContain("Nothing major broke in the news");
+    expect(post.excerpt).toContain("Catch-up brief for 2026-12-01");
+    expect(lte).toHaveBeenCalledWith("created_at", "2026-12-01T23:59:59.000Z");
+  });
+
+  it("uses the date it is given for an ordinary run, so a run crossing midnight can't write the next day", async () => {
+    vi.stubEnv("NVD_PAUSE_MS", "0");
+    delete process.env.AZURE_OPENAI_ENDPOINT;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ vulnerabilities: [] }))));
+    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: [] }) }) }) };
+
+    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-14" });
+
+    expect(post.slug).toBe("cyber-brief-2026-12-14");
+    expect(post.body).not.toContain("Catch-up brief");
+  });
+
+  it("catchUpNote names both the missed day and the day it was written", () => {
+    expect(catchUpNote("2026-12-11", "2026-12-14")).toContain("missed 2026-12-11, so we wrote this on 2026-12-14");
   });
 });

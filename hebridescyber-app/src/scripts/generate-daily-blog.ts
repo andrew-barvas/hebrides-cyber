@@ -22,16 +22,44 @@
 // ceiling isn't worth keeping around as a trap for the next person to
 // accidentally invoke.
 //
+// One brief per day. The workflow fires several times a day because GitHub
+// runs scheduled workflows late or not at all (1 December 2026 got no run;
+// 11 December's ran after midnight, was labelled the 12th and was then
+// overwritten by the real 12th). So the first run that finds no published
+// brief for the day writes one, and every later run that day does nothing.
+//
+// BRIEF_DATE=YYYY-MM-DD catches up a missed day (up to MAX_CATCH_UP_DAYS
+// back): sources are read as they stood at the end of that day, the post is
+// dated 07:00 UTC that day, and it opens by saying it was written later.
+// BRIEF_FORCE=true replaces a brief that is already published.
+//
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/generate-daily-blog.ts
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
-import { generateDailyBlogPost } from "../lib/newsletter";
+import { dailyBriefSlug, generateDailyBlogPost, resolveBriefDate } from "../lib/newsletter";
 
 async function main() {
   const supabaseAdmin = createScriptSupabase();
+  const { date, catchUp } = resolveBriefDate(process.env.BRIEF_DATE, new Date());
+  const force = process.env.BRIEF_FORCE === "true";
 
-  const post = await generateDailyBlogPost(supabaseAdmin);
+  const { data: existing, error: lookupError } = await supabaseAdmin
+    .from("blog_posts")
+    .select("slug")
+    .eq("slug", dailyBriefSlug(date))
+    .eq("status", "published")
+    .maybeSingle();
+  if (lookupError) {
+    console.error(`Couldn't check for an existing brief for ${date}:`, lookupError.message);
+    process.exit(1);
+  }
+  if (existing && !force) {
+    console.log(`A brief for ${date} is already published (${existing.slug}); nothing to do.`);
+    return;
+  }
+
+  const post = await generateDailyBlogPost(supabaseAdmin, { date, catchUp });
 
   const { error } = await supabaseAdmin.from("blog_posts").upsert(
     {
@@ -46,7 +74,7 @@ async function main() {
       // (the row existed but no anon reader could ever see it) — the same
       // gap the original API route already fixed once, kept here.
       status: "published",
-      published_at: new Date().toISOString(),
+      published_at: catchUp ? `${date}T07:00:00.000Z` : new Date().toISOString(),
     },
     { onConflict: "slug" }
   );
