@@ -79,7 +79,8 @@ describe("badges", () => {
   });
 });
 
-describe("AssetRegister", () => {
+// Rendering the full table with userEvent is slow under a parallel coverage run.
+describe("AssetRegister", { timeout: 15_000 }, () => {
   it("lists assets with their context and links each to its detail page", async () => {
     on("/api/findings/accounts", { accounts: [{ ownerId: "me", email: null, role: "owner", own: true }] });
     on("/api/estate/map", { domains: [{ domain: "shop.example", hosts: [{ host: "shop.example", openFindings: { critical: 1, high: 2 } }] }] });

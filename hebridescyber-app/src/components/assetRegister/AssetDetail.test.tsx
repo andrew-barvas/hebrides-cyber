@@ -85,7 +85,7 @@ describe("editBody", () => {
   });
 });
 
-describe("AssetDetail", () => {
+describe("AssetDetail", { timeout: 15_000 }, () => {
   it("shows context, provenance, what we know and history", async () => {
     respond(200, detail());
     render(<AssetDetail token="t" id={ID} />);
