@@ -761,10 +761,11 @@ workflows can be skipped or delayed without warning. So:
 - A **watermark** (`threat_watch_runs`: `job`, `last_success_at`) replaces
   fixed look-backs. The KEV window is `max(3 days, now − last_success_at +
   6 hours)`, so a skipped run is covered by the next.
-- Superseded by §20.8: GitHub delivers every scheduled workflow here only
-  1–2 times a day whatever its cron, so extra cron lines would not help.
-  Instead a schedule watchdog dispatches `emerging-threats.yml` when no run
-  has started in the last 3 hours.
+- `emerging-threats.yml` has a backup cron line an hour after each main one,
+  run with `--skip-if-recent` (built in phase 2). GitHub delivers every
+  scheduled workflow here only 1–2 times a day whatever its cron (§20.8), so
+  cron lines alone don't give the cadence. A schedule watchdog (E-83)
+  dispatches the workflow when no run has started in the last 3 hours.
 - A **staleness check** in the existing daily `db-size-guard` style emails the
   admin when `last_success_at` is older than 12 hours, and the admin panel
   shows it.
@@ -1620,8 +1621,9 @@ for every scheduled workflow in the repository, whatever its cron:
 | `emerging-threats.yml` | every 6 hours | 1–2 |
 
 So the limit is in how GitHub delivers `schedule` events to this
-repository. It isn't specific to this workflow, and more cron lines (the
-plan in §10.3) would not help. Runs started by any other event (push,
+repository. It isn't specific to this workflow. More cron lines, such as
+phase 2's backup line (§10.3), add a chance to run but don't set the
+frequency. Runs started by any other event (push,
 `workflow_dispatch`, `workflow_run`) are not affected. E-79 already relies on
 this when it dispatches `scheduled-scans.yml`.
 
