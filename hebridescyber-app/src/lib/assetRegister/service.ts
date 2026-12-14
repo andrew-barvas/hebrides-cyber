@@ -13,7 +13,7 @@ import type { AssetKind } from "./keys";
 import { mirrorTargetContext } from "./store";
 import type { AssetStatus, ExistingSource, SourceKind, StatusReason } from "./sync";
 
-type DbError = { code?: string | null; message?: string } | null;
+type DbError = { code?: string; message?: string } | null;
 export type ServiceResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string; cause?: DbError };
 
 const LIST_COLUMNS =
@@ -111,7 +111,10 @@ export async function listAssets(
   const { data, error } = await q.limit(PAGE_SIZE + 1);
   if (error) return { ok: false, status: isMissingSchemaError(error) ? 503 : 500, error: "register", cause: error };
   const rows = ((data ?? []) as unknown as Array<AssetListRow & { seen?: Array<{ source: SourceKind; removed_at: string | null }> | null; by?: unknown }>).map(
-    ({ seen, by: _by, ...r }) => ({ ...r, seen_by: [...new Set((seen ?? []).filter((s) => !s.removed_at).map((s) => s.source))] }) as AssetListRow & { seen_by: SourceKind[] }
+    ({ seen, ...r }) => {
+      delete r.by; // the seen_by filter's join, not a column
+      return { ...r, seen_by: [...new Set((seen ?? []).filter((s) => !s.removed_at).map((s) => s.source))] } as AssetListRow & { seen_by: SourceKind[] };
+    }
   );
   const page = rows.slice(0, PAGE_SIZE);
   const nextCursor = rows.length > PAGE_SIZE ? cursorFor(query.sort, page[page.length - 1]) : null;

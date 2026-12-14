@@ -30,7 +30,8 @@ export const assetEditSchema = z
   })
   .strip();
 
-export type AssetEdit = z.output<typeof assetEditSchema>;
+// Partial: the transform on the optional text fields makes zod mark them required in the output type.
+export type AssetEdit = Partial<z.output<typeof assetEditSchema>>;
 
 /** The asset as the edit sees it. */
 export type EditableAsset = {

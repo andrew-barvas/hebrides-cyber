@@ -168,8 +168,9 @@ export function foldTargetContext(values: readonly TargetContextValue[]): Target
   let out: TargetContextValue | null = null;
   for (const v of values) {
     const crit = asCriticality(v.criticality);
-    if (!out || CRIT_ORDER[crit] > CRIT_ORDER[out.criticality]) {
-      out = { criticality: crit, environment: v.environment ?? out?.environment ?? null };
+    const prev = out as TargetContextValue | null; // a cast: TS narrows the loop variable to null
+    if (!prev || CRIT_ORDER[crit] > CRIT_ORDER[prev.criticality]) {
+      out = { criticality: crit, environment: v.environment ?? prev?.environment ?? null };
     }
   }
   return out;

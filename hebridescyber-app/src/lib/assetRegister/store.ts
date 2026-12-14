@@ -149,7 +149,11 @@ export async function applySyncPlan(sb: SupabaseClient, owner: string, plan: Ass
   const ids = new Map(existing.map((a) => [assetRef(a.kind, a.assetKey), a.id]));
 
   for (const part of chunks(plan.inserts, WRITE_CHUNK)) {
-    const rows = part.map(({ ref: _ref, ...row }) => ({ ...row, owner, created_at: nowIso, updated_at: nowIso }));
+    const rows = part.map((insert) => {
+      const row: Partial<typeof insert> = { ...insert };
+      delete row.ref; // the plan's own key, not a column
+      return { ...row, owner, created_at: nowIso, updated_at: nowIso };
+    });
     // A hook and the reconcile job can race to create one asset: the loser keeps the winner's row.
     const { error } = await sb.from("assets").upsert(rows, { onConflict: "owner,kind,asset_key", ignoreDuplicates: true });
     if (error) throw new Error(`assets insert: ${error.message}`);
