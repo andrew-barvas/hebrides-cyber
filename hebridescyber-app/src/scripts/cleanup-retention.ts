@@ -25,10 +25,13 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateScreenshots";
 import { applyPhishingRetention } from "../lib/phishing/retention";
 import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
+import { isMissingSchemaError } from "../lib/dbErrors";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
 export const REPORT_PDF_RETENTION_DAYS = 90;
+/** Asset register history (docs/ASSET-REGISTER.md §12): 13 months. Assets themselves are kept while the account exists. */
+export const ASSET_EVENTS_RETENTION_DAYS = 396;
 
 function cutoffIso(days: number): string {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -90,6 +93,19 @@ async function main() {
   for (const e of threats.errors) console.error("[retention] threat watch:", e);
   console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s) and ${threats.deliveriesDeleted} old webhook deliver(ies).`);
   if (threats.errors.length > 0) hadError = true;
+
+  // Asset register history (migration 094). Before the migration there is nothing to delete.
+  const { data: deletedEvents, error: eventsError } = await supabaseAdmin
+    .from("asset_events")
+    .delete()
+    .lt("at", cutoffIso(ASSET_EVENTS_RETENTION_DAYS))
+    .select("id");
+  if (eventsError && !isMissingSchemaError(eventsError)) {
+    console.error("[retention] asset_events cleanup failed:", eventsError.message);
+    hadError = true;
+  } else if (!eventsError) {
+    console.log(`[retention] deleted ${deletedEvents?.length ?? 0} asset_events row(s) older than ${ASSET_EVENTS_RETENTION_DAYS} days.`);
+  }
 
   if (hadError) process.exit(1);
 }

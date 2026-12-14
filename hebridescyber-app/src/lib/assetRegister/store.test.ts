@@ -282,3 +282,20 @@ describe("mirrorTargetContext", () => {
     await expect(mirrorTargetContext(db.client, O, "shop.example", { criticality: "low", environment: null })).rejects.toThrow();
   });
 });
+
+describe("listRegisterOwners", () => {
+  it("collects every account with something to track, skipping tables that don't exist", async () => {
+    const db = seeded();
+    db.tables.kit_items.push({ id: "k9", owner: "owner-2", label: null, model: null, catalogue_id: null, other_name: "X" });
+    db.failures.agent_devices = { code: "42P01", message: "missing" };
+    const { listRegisterOwners } = await import("./store");
+    expect(await listRegisterOwners(db.client)).toEqual(["owner-1", "owner-2", "someone-else"]);
+  });
+
+  it("throws on any other failure", async () => {
+    const db = seeded();
+    db.failures.kit_items = { message: "down" };
+    const { listRegisterOwners } = await import("./store");
+    await expect(listRegisterOwners(db.client)).rejects.toThrow(/kit_items/);
+  });
+});

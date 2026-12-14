@@ -428,3 +428,20 @@ export async function recordSyncRuns(sb: SupabaseClient, owner: string, result: 
   if (okRows.length) await sb.from("asset_sync_runs").upsert(okRows, { onConflict: "owner,source" });
   return alert;
 }
+
+/** Every account with anything the register tracks: the reconcile job's work list. Throws on a failed read. */
+export async function listRegisterOwners(sb: SupabaseClient): Promise<string[]> {
+  const owners = new Set<string>();
+  for (const table of ["monitored_targets", "asset_inventory", "agent_devices", "kit_items", "assets"]) {
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await sb.from(table).select("owner").order("owner").range(from, from + PAGE - 1);
+      if (error) {
+        if (isMissingSchemaError(error)) break;
+        throw new Error(`${table}: ${error.message}`);
+      }
+      for (const r of (data ?? []) as Array<{ owner: string }>) owners.add(r.owner);
+      if (!data || data.length < PAGE) break;
+    }
+  }
+  return [...owners].sort();
+}
