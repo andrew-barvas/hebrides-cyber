@@ -15,6 +15,9 @@ import type { PlanTier } from "../planAccess";
 /** The threat board is on every paid plan (§14, OT-74 decided 2026-12-12). */
 export const THREAT_BOARD_TIER: PlanTier = "basic";
 
+/** "Am I affected?" per host, with evidence, is Pro and up (§14). */
+export const THREAT_EXPOSURES_TIER: PlanTier = "pro";
+
 export function threatWatchEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return env.THREAT_WATCH_ENABLED === "true";
 }

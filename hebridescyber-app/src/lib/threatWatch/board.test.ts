@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { fakeSupabase } from "../kitWatch/testFixtures";
 import { buildSnapshot, threatDraftSchema } from "./catalogue";
 import { loadBoard, loadPublishedThreat, toCard } from "./board";
-import { summariseMatches, dryRunCounts } from "./dryRun";
 import { isThreatSwitch, parseThreatSwitches, readThreatSwitches, threatWatchEnabled } from "./config";
 import { STARTER_THREATS } from "./starters";
 
@@ -59,30 +58,7 @@ describe("loadBoard and loadPublishedThreat", () => {
   it("finds one published threat by slug, and nothing for a draft", async () => {
     const found = await loadPublishedThreat(db().client, "nemesiis");
     expect(found.ok && found.threat?.name).toBe("NemesIIS");
-    expect(await loadPublishedThreat(db({ threats: { data: null } }).client, "iis2bleed")).toEqual({ ok: true, threat: null });
-  });
-});
-
-describe("dry run (E-68 stub)", () => {
-  it("counts each asset once at its strongest verdict, and the accounts", () => {
-    expect(
-      summariseMatches([
-        { owner: "a", target_host: "a.test", cve_id: "CVE-1", confidence: "possibly_affected" },
-        { owner: "a", target_host: "a.test", cve_id: "CVE-2", confidence: "affected" },
-        { owner: "a", target_host: "b.test", cve_id: "CVE-1", confidence: "possibly_affected" },
-        { owner: "b", target_host: "a.test", cve_id: "CVE-1", confidence: "affected" },
-        { owner: "c", target_host: "c.test", cve_id: "CVE-1", confidence: "other" },
-      ])
-    ).toEqual({ exposed: 2, possiblyExposed: 1, accounts: 2, matchedCves: ["CVE-1", "CVE-2"], engine: "e68_stub" });
-  });
-
-  it("reads uncleared E-68 matches for the CVEs, and degrades before the ledger exists", async () => {
-    const sb = fakeSupabase(() => ({ data: [{ owner: "a", target_host: "a.test", cve_id: "CVE-1", confidence: "affected" }] }));
-    expect(await dryRunCounts(sb.client, ["CVE-1"])).toMatchObject({ ok: true, counts: { exposed: 1 } });
-    expect(sb.calls[0].filters).toContainEqual(["is", "cleared_at", null]);
-    expect(await dryRunCounts(sb.client, [])).toMatchObject({ ok: true, counts: { exposed: 0, accounts: 0 } });
-    expect(await dryRunCounts(fakeSupabase(() => ({ error: { code: "42P01", message: "m" } })).client, ["CVE-1"])).toMatchObject({ ok: true });
-    expect(await dryRunCounts(fakeSupabase(() => ({ error: { message: "boom" } })).client, ["CVE-1"])).toMatchObject({ ok: false, status: 500 });
+    expect(await loadPublishedThreat(db({ threats: { data: null } }).client, "iis2bleed")).toEqual({ ok: true, threat: null, threatId: null });
   });
 });
 
@@ -98,5 +74,45 @@ describe("config", () => {
     expect(isThreatSwitch("zap")).toBe(false);
     expect(await readThreatSwitches(fakeSupabase(() => ({ error: { message: "x" } })).client)).toBeNull();
     expect([...((await readThreatSwitches(fakeSupabase(() => ({ data: [{ tool_name: "threat_watch.kev_seed", disabled: true }] })).client)) ?? [])]).toEqual(["threat_watch.kev_seed"]);
+  });
+});
+
+describe("your status on the board", () => {
+  const rows = [
+    { id: "t1", slug: "nemesiis", published_at: "2026-12-10T00:00:00Z", current_version: 1 },
+    { id: "t2", slug: "other", published_at: "2026-12-12T00:00:00Z", current_version: 1 },
+  ];
+  const summary = (threat_id: string, exposed: number, possibly: number) => ({ threat_id, exposed, possibly, not_seen: 0, error: 0, fixed: 0, check_failed: 0, updated_at: "2026-12-14T00:00:00Z" });
+  const db = (summaries: unknown) =>
+    fakeSupabase((c) => {
+      if (c.table === "threats") return c.filters.some(([k, col]) => k === "eq" && col === "slug") ? { data: rows[0] } : { data: [...rows].reverse() };
+      if (c.table === "threat_versions") return { data: rows.map((r) => ({ threat_id: r.id, version: 1, snapshot: { ...snapshot(1), slug: r.slug } })) };
+      if (c.table === "threat_owner_summaries") return summaries as never;
+      return { data: [] };
+    });
+
+  it("attaches the caller's counts and pins threats that affect them first", async () => {
+    const r = await loadBoard(db({ data: [summary("t1", 0, 2), summary("t2", 0, 0)] }).client, "owner-1");
+    expect(r.ok && r.threats.map((t) => [t.slug, t.yourStatus?.possibly])).toEqual([
+      ["nemesiis", 2],
+      ["other", 0],
+    ]);
+    expect(r.ok && r.threats[0].checks).toEqual(["web_host", "service"]);
+  });
+
+  it("is null for a threat the engine hasn't assessed, and absent without an owner", async () => {
+    const r = await loadBoard(db({ data: [] }).client, "owner-1");
+    expect(r.ok && r.threats.map((t) => t.yourStatus)).toEqual([null, null]);
+    const anon = await loadBoard(db({ data: [] }).client);
+    expect(anon.ok && anon.threats[0].yourStatus).toBeUndefined();
+  });
+
+  it("fails the board when the counts can't be read", async () => {
+    expect(await loadBoard(db({ error: { message: "boom" } }).client, "owner-1")).toEqual({ ok: false, status: 500, error: "boom" });
+  });
+
+  it("returns the threat id with one threat", async () => {
+    const one = await loadPublishedThreat(db({ data: [summary("t1", 1, 0)] }).client, "nemesiis", "owner-1");
+    expect(one).toMatchObject({ ok: true, threatId: "t1", threat: { slug: "nemesiis", yourStatus: { exposed: 1 } } });
   });
 });

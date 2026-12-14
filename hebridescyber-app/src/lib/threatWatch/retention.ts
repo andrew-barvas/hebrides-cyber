@@ -1,0 +1,34 @@
+// Threat Watch retention (docs/THREAT-WATCH.md §10.6), run by
+// src/scripts/cleanup-retention.ts:
+//   - threat_eval_jobs: 14 days after they finished (done or failed);
+//   - closed exposures (Fixed, or No longer seen): 365 days after closing,
+//     with their history (threat_exposure_events cascade). An asset that is
+//     still there is simply re-assessed as a quiet Not seen baseline.
+// Open exposures and their history stay while the asset exists. Before
+// migrations 092/093 this is a no-op.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isMissingSchemaError } from "../dbErrors";
+import { CLOSED_STATUSES } from "./transitions";
+
+export const EVAL_JOB_RETENTION_DAYS = 14;
+export const CLOSED_EXPOSURE_RETENTION_DAYS = 365;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type ThreatWatchRetention = { jobsDeleted: number; exposuresDeleted: number; errors: string[] };
+
+export async function applyThreatWatchRetention(supabase: SupabaseClient, now: Date = new Date()): Promise<ThreatWatchRetention> {
+  const out: ThreatWatchRetention = { jobsDeleted: 0, exposuresDeleted: 0, errors: [] };
+  const before = (days: number) => new Date(now.getTime() - days * DAY_MS).toISOString();
+
+  const jobs = await supabase.from("threat_eval_jobs").delete().in("status", ["done", "failed"]).lt("finished_at", before(EVAL_JOB_RETENTION_DAYS)).select("id");
+  if (jobs.error) {
+    if (!isMissingSchemaError(jobs.error)) out.errors.push(`threat_eval_jobs cleanup failed: ${jobs.error.message}`);
+  } else out.jobsDeleted = (jobs.data ?? []).length;
+
+  const closed = await supabase.from("threat_exposures").delete().in("status", [...CLOSED_STATUSES]).lt("last_changed_at", before(CLOSED_EXPOSURE_RETENTION_DAYS)).select("id");
+  if (closed.error) {
+    if (!isMissingSchemaError(closed.error)) out.errors.push(`threat_exposures cleanup failed: ${closed.error.message}`);
+  } else out.exposuresDeleted = (closed.data ?? []).length;
+
+  return out;
+}

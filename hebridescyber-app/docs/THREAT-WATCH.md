@@ -1,8 +1,9 @@
 # Threat Watch: design and phased build plan
 
-**Status: phase 1 built (2026-12-14), behind `THREAT_WATCH_ENABLED` (off by
-default); phases 2 to 7 are design only.** Phase 1 is the catalogue, the
-admin Threats tab and the read-only board: see §18 "Phase 1" for exactly what
+**Status: phases 1 and 2 built (2026-12-14), behind `THREAT_WATCH_ENABLED`
+(off by default); phases 3 to 7 are design only.** Phase 1 is the catalogue,
+the admin Threats tab and the read-only board; phase 2 is the exposure engine
+and "Am I affected?": see §18 "Phase 1" and "Phase 2" for exactly what
 exists. No page, email, pricing or marketing copy may describe a part of
 Threat Watch until the phase that builds it has merged and deployed. Owner decisions are tracked as
 OT items in the private repo's `docs/OWNER-TODO.md` (see §17).
@@ -1069,6 +1070,87 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Board reads take under 200 ms at 500 assets.
 - **Depends on:** phase 1; Kit Watch merged (for `kit:` observations,
   otherwise that source ships off).
+- **Built (2026-12-14):**
+  - Migration `092_threat_exposures.sql`: `threat_assets` (one row per
+    website host, `host:port/proto` service, `device:<uuid>` or `kit:<uuid>`,
+    with the compact `facts` last evaluated and their hash),
+    `threat_exposures` (§4.2's columns plus `check_error`), append-only
+    `threat_exposure_events` (an UPDATE raises), and `threat_owner_summaries`
+    (per owner and threat: exposed, possibly, not_seen, error, fixed,
+    check_failed). All four are read by the account and its team through
+    the `SECURITY DEFINER` `caller_can_view_owner(owner)`; no client writes.
+    Deleting an asset deletes its exposures.
+  - Migration `093_threat_eval_jobs.sql`: `threat_eval_jobs` (kinds `owner`
+    and `threat_version`, unique `job_key`, so a double enqueue collapses)
+    and `threat_watch_runs` (the watermarks `engine`, `engine_full_sweep`,
+    `emerging_threats`), both service role only. `claim_threat_eval_jobs(worker,
+    limit)` claims with `FOR UPDATE SKIP LOCKED`, takes back a job left
+    running for 30 minutes, and isn't executable by signed-in users or anon.
+  - `src/lib/threatWatch/`: `assets.ts` and `observe.ts` (observations from
+    the latest scan per host's fingerprint and web-app probes, nmap's open
+    services, Kit Watch items and each device's latest agent inventory; a
+    failed or stale source marks its assets, never drops them), `engine.ts`
+    (`evaluateThreat(snapshot, assets)`, pure), `transitions.ts`
+    (`transitionExposure(status, input)`, the whole §4.3 machine, people's
+    edges included for phase 5), `reconcile.ts` (what to write, and the
+    events), `queue.ts`, `watermark.ts`, `runner.ts`
+    (`runThreatWatch()`, `evaluateOwner()`), `exposures.ts` (the summaries
+    and the cursor-paginated per-asset page), `reasons.ts` (every reason in
+    plain words), `retention.ts`. `dryRun.ts` now runs the real engine over
+    the stored assets.
+  - `src/scripts/run-threat-watch.ts` (`npm run threats:watch`, `--dry-run`,
+    `--skip-if-recent`) runs after the KEV check in `emerging-threats.yml` and
+    hourly in `device-inventory-match.yml`, both only while the
+    `THREAT_WATCH_ENABLED` variable is `true`. Each run queues the accounts
+    whose scans finished, agents reported or kit changed since an hour before
+    the last success (7 days on the first run), every newly published threat
+    version, and once a day every account; it moves the watermark only when
+    nothing failed. A failed job is retried by a later run, three times.
+  - Catch-up: `emerging-threats.yml` has a backup cron line an hour after each
+    main one, with `--skip-if-recent`. The KEV window is max(3 days, now −
+    last success + 6 hours), capped at 30 days, from the `emerging_threats`
+    watermark.
+  - Staleness: the daily `db-size-guard.yml` emails `ALERT_EMAIL` and fails
+    when the engine hasn't completed a run for 12 hours
+    (`threat-watch-staleness.ts`); the admin Threats tab shows the same line
+    and the last error.
+  - `GET /api/threats/[slug]/exposures` (Pro and up, §14; session only; the
+    board's flag and switch): one row per asset with the verdict, confidence
+    and reason in words, the evidence, the status and the last failed check.
+    The board and detail page show every paid plan its own counts, with the
+    threats that affect it first; the detail page's "Am I affected?" table is
+    Pro and up, and Basic sees a note pointing at the plans.
+  - Starter rules: NemesIIS has presence rules (IIS or ASP.NET in a website's
+    response, Microsoft IIS on a service): the patch level can't be seen from
+    outside, so they give Possibly exposed, Medium with a version in the
+    banner and Low without. Java4Shell and IIS2Bleed have no rules yet (they
+    need phase 4's Java and HTTP.sys facts), and their pages say they can't
+    be checked automatically yet.
+  - Tests: one bench fixture or more per rule source
+    (`bench/threatWatch/`, run by `npm run bench:test` and the unit gate); the
+    run against an in-memory database (re-run is a no-op, a failed source is
+    Couldn't check and closes nothing, a skipped run is caught up, a failed
+    write is retried); `tests/db/threatWatch.db.test.ts` (RLS, the claim
+    function, board and page reads under 200 ms at 500 assets, and the run
+    end to end through PostgREST).
+  - Deviations from §4 and §5:
+    - `vulnerable_if`'s conditions all have to hold (AND). A rule may say
+      `product_present: true`: presence only, so Possibly exposed at most.
+    - A failed check on an Exposed or Possibly exposed record keeps the
+      verdict and records `check_error` (shown as "Couldn't check: …, showing
+      the last result we could confirm"); only a Not seen record becomes
+      Couldn't check. Status never moves on an error.
+    - A finished scan is evaluated by the next hourly run rather than queued
+      by the scan worker (one place writes jobs; the window covers it).
+    - Kit and device sources follow `KIT_WATCH_TIER` and `DEVICE_AGENT_TIER`.
+    - A deleted kit item or revoked device takes its records with it.
+    - The curator's dry run counts the assets the engine has stored, so an
+      account it hasn't evaluated yet doesn't count.
+    - Phase 4 contract: the agent sends `inventory.facts.{dotnet, java,
+      http_sys, iis, cpu}` (`readDeviceFacts()` in `assets.ts`); until then
+      rules that need them answer Couldn't check.
+  - Not yet: alerts (phase 3), SLA timers and `due_at` (phase 5), people's
+    status changes through the API (phase 5; the state machine is built).
 
 ### Phase 3: alerting, audit and API (M–L)
 

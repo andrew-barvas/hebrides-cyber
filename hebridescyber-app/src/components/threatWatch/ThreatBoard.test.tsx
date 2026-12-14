@@ -31,6 +31,7 @@ const threat = (over: Partial<ThreatCard> = {}): ThreatCard => ({
   ],
   guidance: { fix: [{ text: "Install the update", linkUrl: "https://msrc.microsoft.com/x" }], afterPatch: [{ text: "Check the logs", linkUrl: null }] },
   sources: [{ kind: "vendor", url: "https://msrc.microsoft.com/x", title: "MSRC advisory", retrievedAt: null }],
+  checks: ["web_host", "service"],
   ...over,
 });
 
@@ -67,6 +68,19 @@ describe("ThreatBoard", () => {
     expect(within(card).getByRole("link", { name: "NemesIIS" })).toHaveAttribute("href", "/dashboard/threats/nemesiis");
     await userEvent.tab();
     expect(within(card).getByRole("link", { name: "NemesIIS" })).toHaveFocus();
+  });
+
+  it("shows the caller's own status on each card, and flags the ones that affect them", async () => {
+    const counts = { exposed: 0, possibly: 2, notSeen: 0, error: 0, fixed: 0, checkFailed: 0, updatedAt: "2026-12-14T00:00:00Z" };
+    respond(200, { threats: [threat({ yourStatus: counts }), threat({ slug: "other", name: "Other", yourStatus: null }), threat({ slug: "manual", name: "Manual", checks: [] })] });
+    render(<ThreatBoard token="t" />);
+    const affected = await screen.findByRole("article", { name: "NemesIIS" });
+    expect(within(affected).getByText("Affects you")).toBeInTheDocument();
+    expect(within(affected).getByText("Across your systems: 2 possibly exposed.")).toBeInTheDocument();
+    const other = screen.getByRole("article", { name: "Other" });
+    expect(within(other).getByText("Your systems")).toBeInTheDocument();
+    expect(within(other).getByText(/haven't checked your systems/)).toBeInTheDocument();
+    expect(within(screen.getByRole("article", { name: "Manual" })).getByText(/can't check for this threat automatically/)).toBeInTheDocument();
   });
 
   it("says plainly when the board is empty, and never that the customer is safe", async () => {

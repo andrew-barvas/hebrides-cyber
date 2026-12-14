@@ -15,6 +15,12 @@
 // catalogue becomes a draft threat, the starter threats are added if missing,
 // and the KEV, EPSS and exploit-code intel on catalogue CVEs is refreshed.
 //
+// The KEV window is measured from this script's last successful run
+// (threat_watch_runs, migration 093): max(3 days, now − last success + 6
+// hours), so a run GitHub skipped is covered by the next (THREAT-WATCH.md
+// §10.3). --skip-if-recent (the workflow's backup cron line) stops when
+// another run succeeded in the last 2 hours.
+//
 // --dry-run prints the matches and writes/sends nothing.
 // Exit code 1 when the KEV feed can't be read, a write or send failed, or a
 // lookup failed on a CVE's last day in the KEV window. A failed lookup is
@@ -28,13 +34,32 @@ import { cveIndexObjectStore } from "../lib/objectStore";
 import { loadEpss, loadExploitDb, loadKev, loadPocIndex } from "../lib/scanners/threatIntel";
 import { threatWatchEnabled } from "../lib/threatWatch/config";
 import { runThreatCatalogue } from "../lib/threatWatch/job";
+import { kevLookbackDays, readRun, recordRun, RUN_JOBS, succeededRecently } from "../lib/threatWatch/watermark";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const supabaseAdmin = createScriptSupabase();
+  const startedAt = new Date();
+
+  // The watermark. Unreadable (or before migration 093): the fixed 3-day window, as before.
+  let lastSuccess: string | null = null;
+  let watermarkReadable = false;
+  try {
+    const run = await readRun(supabaseAdmin, RUN_JOBS.emergingThreats);
+    watermarkReadable = !run.migrationPending;
+    lastSuccess = run.row?.last_success_at ?? null;
+  } catch (err) {
+    console.log(`::warning::${(err as Error).message}; using the default KEV window`);
+  }
+  if (process.argv.includes("--skip-if-recent") && succeededRecently(lastSuccess, startedAt)) {
+    console.log(`Emerging threats: skipped, another run succeeded at ${lastSuccess}.`);
+    return;
+  }
+  const lookbackDays = watermarkReadable ? kevLookbackDays(lastSuccess, startedAt) : undefined;
 
   const summary = await runEmergingThreatCheck(supabaseAdmin, {
     dryRun,
+    lookbackDays,
     nvdApiKey: process.env.NVD_API_KEY || undefined,
     log: (line) => console.log(line),
   });
@@ -93,7 +118,16 @@ async function main() {
     console.log("Threat Watch catalogue: off (THREAT_WATCH_ENABLED is not true).");
   }
 
-  if (summary.errors.length > 0 || kit.errors.length > 0 || catalogueErrors > 0) process.exit(1);
+  const failures = summary.errors.length + kit.errors.length + catalogueErrors;
+  if (failures > 0) {
+    // The watermark stays put, so the next run's window still covers this one.
+    if (!dryRun && watermarkReadable) await recordRun(supabaseAdmin, RUN_JOBS.emergingThreats, { error: `${failures} error(s)` });
+    process.exit(1);
+  }
+  if (!dryRun && watermarkReadable) {
+    const err = await recordRun(supabaseAdmin, RUN_JOBS.emergingThreats, { succeededAt: startedAt.toISOString(), error: null });
+    if (err) console.log(`::warning::${err}`);
+  }
 }
 
 main().catch((err) => {

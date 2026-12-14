@@ -10,6 +10,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { enqueueEvalJobs } from "./queue";
 import {
   buildSnapshot,
   matchRuleSchema,
@@ -296,6 +297,14 @@ export async function publishThreat(
     resourceId: id,
     metadata: { slug: draft.slug, version, change_note: snapshot.changeNote, ...(opts.source ? { source: opts.source } : {}) },
   });
+  // Re-evaluate every account against the new version (§4.1, §10.1). Best
+  // effort: the engine run's catch-up also finds versions published since its
+  // last success, so a failed enqueue only delays it to the next run.
+  try {
+    await enqueueEvalJobs(supabase, [{ kind: "threat_version", threatId: id, catalogueVersion: version }]);
+  } catch {
+    // see above
+  }
   return { ok: true, version, snapshot };
 }
 

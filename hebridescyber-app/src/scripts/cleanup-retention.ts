@@ -24,6 +24,7 @@
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateScreenshots";
 import { applyPhishingRetention } from "../lib/phishing/retention";
+import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
@@ -81,6 +82,13 @@ async function main() {
     `[retention] phishing: summarised ${phishing.summarised} campaign(s), cleared ${phishing.campaignsCleared}, deleted ${phishing.assignmentsDeleted} closed training assignment(s).`
   );
   if (!phishing.ok) hadError = true;
+
+  // Threat Watch (migrations 092/093): finished evaluation jobs after 14
+  // days, closed exposures and their history after 12 months.
+  const threats = await applyThreatWatchRetention(supabaseAdmin);
+  for (const e of threats.errors) console.error("[retention] threat watch:", e);
+  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s) and ${threats.exposuresDeleted} closed exposure(s).`);
+  if (threats.errors.length > 0) hadError = true;
 
   if (hadError) process.exit(1);
 }

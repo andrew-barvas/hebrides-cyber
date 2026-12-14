@@ -3,8 +3,9 @@ import { signIn, ACCESS_TOKEN } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { SUBSCRIPTION } from "./helpers/fixtures";
 
-// Threat Watch phase 1 (docs/THREAT-WATCH.md): the customer board and a
-// threat's detail page, reached by keyboard alone, and the admin Threats tab
+// Threat Watch phases 1 and 2 (docs/THREAT-WATCH.md): the customer board and
+// a threat's detail page, reached by keyboard alone, "Am I affected?" (Pro's
+// per-asset table, Basic's upgrade note), and the admin Threats tab
 // publishing a KEV draft. playwright.config.ts turns THREAT_WATCH_ENABLED on.
 // Every API call is mocked; no real Supabase.
 
@@ -37,6 +38,28 @@ const card = {
   ],
   guidance: { fix: [{ text: "Run Windows Update on each server and restart it.", linkUrl: null }], afterPatch: [{ text: "Check the server's logs for unexpected new accounts.", linkUrl: null }] },
   sources: [{ kind: "vendor", url: "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748", title: "Microsoft security update guide", retrievedAt: null }],
+  checks: ["web_host", "service"],
+  yourStatus: { exposed: 0, possibly: 1, notSeen: 0, error: 0, fixed: 0, checkFailed: 0, updatedAt: "2026-12-14T06:00:00Z" },
+};
+
+const iisRow = {
+  id: "eeeeeeee-0000-4000-8000-000000000001",
+  asset: { kind: "web_host", kindLabel: "Website", label: "www.example.test" },
+  verdict: "possibly_exposed",
+  verdictLabel: "Possibly exposed",
+  confidence: "low",
+  confidenceLabel: "Low",
+  confidenceText: "Only the product name was visible in the website's response.",
+  reason: "version_unknown",
+  reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.",
+  caveat: null,
+  evidence: { source: "web_scan", observed: { product: "IIS", version: null }, ruleId: "web-iis", catalogueVersion: 1, observedAt: "2026-12-13T00:00:00Z" },
+  status: "open",
+  statusLabel: "Open",
+  firstSeenAt: "2026-12-13T00:00:00Z",
+  lastCheckedAt: "2026-12-14T06:00:00Z",
+  lastChangedAt: "2026-12-13T00:00:00Z",
+  checkError: null,
 };
 
 test.beforeEach(async ({ context }) => {
@@ -48,6 +71,7 @@ test("a Basic customer reaches a threat's fix steps by keyboard alone", async ({
   const api = await mockApi(page, {
     "GET /api/threats": { json: { threats: [card] } },
     "GET /api/threats/nemesiis": { json: { threat: card } },
+    "GET /api/threats/nemesiis/exposures": { status: 403, json: { error: "Per-host answers with evidence are on Pro and above.", code: "plan_required" } },
   });
 
   await page.goto("/dashboard/threats");
@@ -56,6 +80,8 @@ test("a Basic customer reaches a threat's fix steps by keyboard alone", async ({
   await expect(article).toBeVisible();
   await expect(article.getByText("Critical")).toBeVisible();
   await expect(article.getByText(/including in ransomware campaigns/)).toBeVisible();
+  await expect(article.getByText("Affects you")).toBeVisible();
+  await expect(article.getByText("Across your systems: 1 possibly exposed.")).toBeVisible();
   expect(api.to("GET", "/api/threats")[0].authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
 
   // Tab from the top of the page until the threat's link has focus, then follow it.
@@ -69,11 +95,37 @@ test("a Basic customer reaches a threat's fix steps by keyboard alone", async ({
   await expect(page.getByText("Run Windows Update on each server and restart it.")).toBeVisible();
   await expect(page.getByText(/Public exploit code: yes/)).toBeVisible();
   await expect(page.getByRole("link", { name: /Microsoft security update guide/ })).toHaveAttribute("target", "_blank");
+  // Basic: the counts, and a note that the per-asset table is on Pro.
+  await expect(page.getByText(/Per-host answers with evidence are on Pro and above/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Compare plans" })).toHaveAttribute("href", "/pricing");
   await expect(page.getByText(/\bsafe\b/i)).toHaveCount(0);
 
   await page.getByRole("link", { name: "All threats" }).focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/dashboard\/threats$/);
+});
+
+test("a Pro customer sees which of their assets a threat affects, and why", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "pro" }] });
+  const api = await mockApi(page, {
+    "GET /api/threats/nemesiis": { json: { threat: card } },
+    "GET /api/threats/nemesiis/exposures": { json: { exposures: [iisRow], nextCursor: null } },
+  });
+  await page.goto("/dashboard/threats/nemesiis");
+  const region = page.getByRole("table", { name: "Each of your assets and whether this threat affects it" });
+  await expect(region).toBeVisible();
+  await expect(region.getByText("www.example.test")).toBeVisible();
+  await expect(region.getByText("Possibly exposed")).toBeVisible();
+  await expect(region.getByText(/We can see IIS, but not which version/)).toBeVisible();
+  await expect(region.getByText(/Confidence: Low/)).toBeVisible();
+  expect(api.to("GET", "/api/threats/nemesiis/exposures")[0].authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
+
+  const evidence = page.getByRole("button", { name: "Evidence for www.example.test" });
+  await evidence.focus();
+  await page.keyboard.press("Enter");
+  await expect(evidence).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByText("Website scan")).toBeVisible();
+  await expect(page.getByText("web-iis")).toBeVisible();
 });
 
 test("the board says plainly when nothing is on it", async ({ page }) => {

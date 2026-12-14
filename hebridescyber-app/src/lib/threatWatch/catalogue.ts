@@ -134,9 +134,16 @@ export const matchRuleSchema = z
         version_in: z.array(versionRangeSchema).min(1).max(50).optional(),
         release_in: z.array(releaseRange).min(1).max(20).optional(),
         kb_missing_any: kbList.optional(),
+        // Phase 2: the product being there is all this source can ever show (an
+        // IIS banner never carries the .NET patch level), so presence gives
+        // Possibly exposed, never Exposed.
+        product_present: z.literal(true).optional(),
       })
       .strict()
-      .refine((v) => Boolean(v.version_in ?? v.release_in ?? v.kb_missing_any), "vulnerable_if needs version_in, release_in or kb_missing_any"),
+      .refine(
+        (v) => Boolean(v.version_in ?? v.release_in ?? v.kb_missing_any ?? v.product_present),
+        "vulnerable_if needs version_in, release_in, kb_missing_any or product_present"
+      ),
     fixed_if: z.object({ kb_present_any: kbList.optional() }).strict().optional(),
     requires: z
       .array(

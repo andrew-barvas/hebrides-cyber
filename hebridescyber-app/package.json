@@ -39,6 +39,7 @@
     "reports:send": "tsx src/scripts/send-scheduled-reports.ts",
     "uptime:sync": "tsx src/scripts/sync-uptime-monitors.ts",
     "threats:check": "tsx src/scripts/check-emerging-threats.ts",
+    "threats:watch": "tsx src/scripts/run-threat-watch.ts",
     "outreach:snapshot": "tsx src/scripts/outreach-snapshot.ts",
     "easm:discover": "tsx src/scripts/run-easm-discovery.ts",
     "cve:sync": "tsx src/scripts/sync-cve-index.ts",

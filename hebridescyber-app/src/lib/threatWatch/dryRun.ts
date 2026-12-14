@@ -1,47 +1,78 @@
 // Curator dry run (docs/THREAT-WATCH.md §4.1): "this version would make N
 // assets Exposed and M Possibly exposed across K accounts", counts only.
 //
-// Phase 1 stub: the exposure engine arrives in phase 2, so until then the
-// counts are E-68's existing matches for the threat's CVEs
-// (emerging_threat_alerts: "affected" counts as Exposed, "possibly_affected"
-// as Possibly exposed), skipping kit alerts the customer has since cleared.
-// Only E-68's window is covered, which the admin tab says.
+// Phase 2: the real engine. The saved draft's rules are evaluated, in memory,
+// against every asset the engine has recorded (threat_assets.facts: what each
+// asset looked like at its last good check). Nothing is written. Two limits,
+// which the admin tab states:
+//   - only assets the engine has already seen count (accounts it hasn't
+//     evaluated yet, and websites never scanned, don't);
+//   - a device whose software list was too long to store in full is
+//     evaluated on the stored part (`truncatedDevices`).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import type { AssetFacts, ObservedAsset } from "./assets";
+import type { MatchRule } from "./catalogue";
+import { evaluateThreat, SOURCE_ASSET_KIND } from "./engine";
+import type { AssetKind } from "./reasons";
 
-export type DryRunCounts = { exposed: number; possiblyExposed: number; accounts: number; matchedCves: string[]; engine: "e68_stub" };
+export type DryRunCounts = {
+  exposed: number;
+  possiblyExposed: number;
+  accounts: number;
+  assetsEvaluated: number;
+  truncatedDevices: number;
+  engine: "exposure_engine";
+};
 
-type AlertRow = { owner: string; target_host: string; cve_id: string; confidence: string };
+type StoredAssetRow = { owner: string; kind: AssetKind; asset_key: string; label: string; facts: AssetFacts | null; last_seen_at: string | null };
 
-/** Pure: one verdict per (account, asset), the strongest across the threat's CVEs. */
-export function summariseMatches(rows: AlertRow[]): DryRunCounts {
-  const best = new Map<string, "exposed" | "possibly">();
+const PAGE = 1000;
+/** The most assets one dry run reads. */
+export const DRY_RUN_MAX_ASSETS = 50_000;
+
+/** Pure: the counts for a set of rules against stored assets. */
+export function countDryRun(rules: MatchRule[], rows: StoredAssetRow[]): DryRunCounts {
+  const counts: DryRunCounts = { exposed: 0, possiblyExposed: 0, accounts: 0, assetsEvaluated: 0, truncatedDevices: 0, engine: "exposure_engine" };
   const owners = new Set<string>();
-  const cves = new Set<string>();
+  const byOwner = new Map<string, ObservedAsset[]>();
   for (const r of rows) {
-    const verdict = r.confidence === "affected" ? "exposed" : r.confidence === "possibly_affected" ? "possibly" : null;
-    if (!verdict) continue;
-    const key = `${r.owner}|${r.target_host}`;
-    if (best.get(key) !== "exposed") best.set(key, verdict);
-    owners.add(r.owner);
-    cves.add(r.cve_id);
+    const facts = r.facts && typeof r.facts === "object" ? r.facts : {};
+    if (facts.device?.softwareTruncated) counts.truncatedDevices++;
+    const asset: ObservedAsset = { kind: r.kind, key: r.asset_key, label: r.label, health: { state: "ok" }, observedAt: r.last_seen_at, facts };
+    byOwner.set(r.owner, [...(byOwner.get(r.owner) ?? []), asset]);
   }
-  let exposed = 0;
-  for (const v of best.values()) if (v === "exposed") exposed++;
-  return { exposed, possiblyExposed: best.size - exposed, accounts: owners.size, matchedCves: [...cves].sort(), engine: "e68_stub" };
+  for (const [owner, assets] of byOwner) {
+    for (const a of evaluateThreat({ version: 1, rules }, assets)) {
+      counts.assetsEvaluated++;
+      if (a.verdict === "exposed") counts.exposed++;
+      else if (a.verdict === "possibly_exposed") counts.possiblyExposed++;
+      else continue;
+      owners.add(owner);
+    }
+  }
+  counts.accounts = owners.size;
+  return counts;
 }
 
-export async function dryRunCounts(supabase: SupabaseClient, cveIds: string[]): Promise<{ ok: true; counts: DryRunCounts } | { ok: false; status: number; error: string }> {
-  if (cveIds.length === 0) return { ok: true, counts: summariseMatches([]) };
-  const { data, error } = await supabase
-    .from("emerging_threat_alerts")
-    .select("owner, target_host, cve_id, confidence")
-    .in("cve_id", cveIds)
-    .is("cleared_at", null)
-    .limit(10000);
-  if (error) {
-    if (isMissingSchemaError(error)) return { ok: true, counts: summariseMatches([]) };
-    return { ok: false, status: 500, error: error.message };
+export async function dryRunCounts(supabase: SupabaseClient, draft: { rules: MatchRule[] }): Promise<{ ok: true; counts: DryRunCounts } | { ok: false; status: number; error: string }> {
+  if (draft.rules.length === 0) return { ok: true, counts: countDryRun([], []) };
+  const kinds = [...new Set(draft.rules.map((r) => SOURCE_ASSET_KIND[r.source]))];
+  const rows: StoredAssetRow[] = [];
+  for (let from = 0; from < DRY_RUN_MAX_ASSETS; from += PAGE) {
+    const { data, error } = await supabase
+      .from("threat_assets")
+      .select("owner, kind, asset_key, label, facts, last_seen_at")
+      .in("kind", kinds)
+      .order("id")
+      .range(from, from + PAGE - 1);
+    if (error) {
+      if (isMissingSchemaError(error)) return { ok: true, counts: countDryRun([], []) };
+      return { ok: false, status: 500, error: error.message };
+    }
+    const page = (data ?? []) as StoredAssetRow[];
+    rows.push(...page);
+    if (page.length < PAGE) break;
   }
-  return { ok: true, counts: summariseMatches((data ?? []) as AlertRow[]) };
+  return { ok: true, counts: countDryRun(draft.rules, rows) };
 }

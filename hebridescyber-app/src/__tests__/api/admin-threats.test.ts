@@ -99,6 +99,20 @@ describe("admin threat routes", () => {
 });
 
 describe("/api/admin/threats", () => {
+  it("reports whether the exposure engine is running", async () => {
+    store.listThreatsForAdmin.mockResolvedValue({ ok: true, threats: [] });
+    const lastRun = new Date(Date.now() - 13 * 3_600_000).toISOString();
+    state.respond = (c) => (c.table === "threat_watch_runs" ? { data: { job: "engine", last_success_at: lastRun, last_started_at: lastRun, last_error: "job x: boom" } } : { data: [] });
+    const stale = json(await call(indexHandler, "GET"));
+    expect(stale.engine).toMatchObject({ stale: true, lastSuccessAt: lastRun, lastError: "job x: boom" });
+    expect(stale.engine.message).toMatch(/13 hours ago \(limit 12\)/);
+
+    state.respond = (c) => (c.table === "threat_watch_runs" ? { error: { message: "missing", code: "42P01" } } : { data: [] });
+    expect(json(await call(indexHandler, "GET")).engine).toBeNull();
+    state.respond = (c) => (c.table === "threat_watch_runs" ? { error: { message: "boom" } } : { data: [] });
+    expect(json(await call(indexHandler, "GET")).engine).toBeNull();
+  });
+
   it("lists threats with the switches", async () => {
     vi.stubEnv("THREAT_WATCH_ENABLED", "true");
     store.listThreatsForAdmin.mockResolvedValue({ ok: true, threats: [{ id: ID }] });
@@ -171,11 +185,11 @@ describe("publish, retire and dry run", () => {
     expect((await call(retireHandler, "POST", { reason: 1 }))._getStatusCode()).toBe(400);
   });
 
-  it("dry-runs the saved draft's CVEs", async () => {
+  it("dry-runs the saved draft's rules", async () => {
     store.loadThreatForAdmin.mockResolvedValue({ ok: true, row: { id: ID }, draft, cves: [], versions: [] });
-    dryMock.mockResolvedValue({ ok: true, counts: { exposed: 1, possiblyExposed: 0, accounts: 1, matchedCves: [], engine: "e68_stub" } });
+    dryMock.mockResolvedValue({ ok: true, counts: { exposed: 1, possiblyExposed: 0, accounts: 1, assetsEvaluated: 3, truncatedDevices: 0, engine: "exposure_engine" } });
     expect(json(await call(dryRunHandler, "GET")).counts.exposed).toBe(1);
-    expect(dryMock).toHaveBeenCalledWith(expect.anything(), draft.cves);
+    expect(dryMock).toHaveBeenCalledWith(expect.anything(), { rules: draft.rules });
     dryMock.mockResolvedValue({ ok: false, status: 500, error: "boom" });
     expect((await call(dryRunHandler, "GET"))._getStatusCode()).toBe(500);
     store.loadThreatForAdmin.mockResolvedValue({ ok: false, status: 404, error: "Threat not found" });

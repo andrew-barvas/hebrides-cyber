@@ -1,9 +1,11 @@
 "use client";
 
-// Threat Watch's customer pages (docs/THREAT-WATCH.md §3.1, §3.2 phase 1, §13):
-// the board of published threats and a read-only detail page. Every value is
-// rendered as text, never HTML. The exploit-code signal is yes/no only, and
-// nothing here says a customer is "safe".
+// Threat Watch's customer pages (docs/THREAT-WATCH.md §3.1, §3.2, §13): the
+// board of published threats, with the caller's own counts and the threats
+// that affect them pinned first (phase 2), and the detail page with "Am I
+// affected?" (ExposureTable.tsx). Every value is rendered as text, never
+// HTML. The exploit-code signal is yes/no only, and nothing here says a
+// customer is "safe".
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
@@ -15,6 +17,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { CveIntel, ThreatCard } from "@/lib/threatWatch/board";
+import { affectsYou } from "@/lib/threatWatch/reasons";
+import { AmIAffected, statusSentence } from "./ExposureTable";
 import type { ThreatSeverity } from "@/lib/threatWatch/catalogue";
 import { cn } from "@/lib/utils";
 
@@ -138,6 +142,17 @@ function LoadError({ message, retry }: { message: string; retry: () => void }) {
   );
 }
 
+/** The caller's counts on a board card: "Affects you" first, in words. */
+function YourStatusLine({ threat }: { threat: ThreatCard }) {
+  const affected = affectsYou(threat);
+  return (
+    <div className={cn("rounded-lg border px-3 py-2 text-sm", affected ? "border-danger/40 bg-danger/10" : "border-cyberborder")}>
+      <h3 className="font-mono text-xs uppercase tracking-wide text-cybermuted">{affected ? "Affects you" : "Your systems"}</h3>
+      <p className={affected ? "font-medium text-cybertext" : "text-cybermuted"}>{statusSentence(threat.yourStatus, threat.checks)}</p>
+    </div>
+  );
+}
+
 function ThreatSummaryCard({ threat }: { threat: ThreatCard }) {
   const headingId = `threat-${threat.slug}`;
   return (
@@ -154,6 +169,7 @@ function ThreatSummaryCard({ threat }: { threat: ThreatCard }) {
         <SeverityBadge severity={threat.severity} />
       </div>
       <p className="text-sm text-cybertext">{threat.summary}</p>
+      <YourStatusLine threat={threat} />
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <h3 className="font-mono text-xs uppercase tracking-wide text-cybermuted">Exploitation</h3>
@@ -196,7 +212,7 @@ export function ThreatBoard({ token }: { token: string }) {
     );
   }
   return (
-    <ul className="space-y-4" aria-label="Major threats, newest first">
+    <ul className="space-y-4" aria-label="Major threats, the ones affecting you first, then newest first">
       {threats.map((t) => (
         <li key={t.slug}>
           <ThreatSummaryCard threat={t} />
@@ -284,6 +300,8 @@ export function ThreatDetail({ token, slug }: { token: string; slug: string }) {
         <h3 className="pt-2 font-mono text-xs uppercase tracking-wide text-cybermuted">What&apos;s affected</h3>
         <p className="text-sm text-cybertext">{t.affectedText}</p>
       </Card>
+
+      <AmIAffected token={token} slug={t.slug} status={t.yourStatus} checks={t.checks} />
 
       <Card className="space-y-4">
         <CardTitle>Exploitation</CardTitle>
