@@ -414,6 +414,12 @@ export function buildThreatAlertEmail(items: AlertItem[], siteUrl: string): { su
 
 export type RunOptions = {
   dryRun?: boolean;
+  /**
+   * KEV look-back in days. Defaults to KEV_LOOKBACK_DAYS; the script widens it
+   * after a missed run (Threat Watch watermark, kevLookbackDays()), so a run
+   * GitHub skipped is covered by the next. The ledger keeps alerts unique.
+   */
+  lookbackDays?: number;
   now?: Date;
   nvdApiKey?: string;
   siteUrl?: string;
@@ -580,14 +586,15 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
 
   const kev = await loadKev(now.getTime());
   if (!kev) throw new Error("CISA KEV feed could not be read — nothing was checked");
-  const additions = recentKevAdditions(kev, now, KEV_LOOKBACK_DAYS);
+  const lookbackDays = opts.lookbackDays ?? KEV_LOOKBACK_DAYS;
+  const additions = recentKevAdditions(kev, now, lookbackDays);
   summary.kevAdditions = additions.length;
-  log(`KEV: ${additions.length} addition(s) in the last ${KEV_LOOKBACK_DAYS} days.`);
+  log(`KEV: ${additions.length} addition(s) in the last ${lookbackDays} days.`);
   if (additions.length === 0) return summary;
 
   const delay = opts.nvdApiKey ? NVD_DELAY_MS.withKey : NVD_DELAY_MS.withoutKey;
   // The oldest dateAdded still inside the window: a CVE added that day isn't checked again.
-  const lastChanceDay = new Date(now.getTime() - KEV_LOOKBACK_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const lastChanceDay = new Date(now.getTime() - lookbackDays * DAY_MS).toISOString().slice(0, 10);
   const evaluated: Array<{ kev: KevAddition; ranges: CveTechRanges; nvd: NvdCveRecord | null; osv: OsvVulnRecord[] }> = [];
   for (const [i, addition] of additions.entries()) {
     if (i > 0) await sleep(delay);
@@ -603,7 +610,7 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
       summary.lookupsToRetry.push(result.note);
       log(`  retry next run: ${result.note}`);
     } else {
-      summary.errors.push(`${result.note} (last check before it leaves the ${KEV_LOOKBACK_DAYS}-day window)`);
+      summary.errors.push(`${result.note} (last check before it leaves the ${lookbackDays}-day window)`);
       log(`  skipped: ${result.note}`);
     }
   }

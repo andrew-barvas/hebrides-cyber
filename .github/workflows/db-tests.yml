@@ -14,6 +14,7 @@ on:
       # Modules whose PostgREST query shapes only these tests can check.
       - "hebridescyber-app/src/lib/attackSurfaceMonitor.ts"
       - "hebridescyber-app/src/lib/findingsView.ts"
+      - "hebridescyber-app/src/lib/threatWatch/**"
       - ".github/workflows/db-tests.yml"
   push:
     branches: [master]
@@ -24,6 +25,7 @@ on:
       # Modules whose PostgREST query shapes only these tests can check.
       - "hebridescyber-app/src/lib/attackSurfaceMonitor.ts"
       - "hebridescyber-app/src/lib/findingsView.ts"
+      - "hebridescyber-app/src/lib/threatWatch/**"
       - ".github/workflows/db-tests.yml"
   workflow_dispatch: {}
 

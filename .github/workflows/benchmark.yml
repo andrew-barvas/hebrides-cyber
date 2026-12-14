@@ -17,12 +17,14 @@ on:
   pull_request:
     paths:
       - "hebridescyber-app/src/lib/scanners/**"
+      - "hebridescyber-app/src/lib/threatWatch/**"
       - "hebridescyber-app/bench/**"
       - ".github/workflows/benchmark.yml"
   push:
     branches: [master]
     paths:
       - "hebridescyber-app/src/lib/scanners/**"
+      - "hebridescyber-app/src/lib/threatWatch/**"
       - "hebridescyber-app/bench/**"
       - ".github/workflows/benchmark.yml"
   workflow_dispatch:

@@ -13,6 +13,12 @@
 //   researcher write-ups, not in KEV, NVD or Microsoft's advisory. A curator
 //   confirms it and publishes from the admin Threats tab.
 //
+// Rules: NemesIIS carries presence-only rules (IIS_PRESENCE_RULES below);
+// Java4Shell and IIS2Bleed have none yet, because what would settle them
+// (Java runtimes and CPU features, the HTTP.sys version) is device-agent
+// evidence that arrives in phase 4. Their pages say they can't be checked
+// automatically yet.
+//
 // The catalogue job adds each one once, by slug, when it is missing. A
 // curator's later edits, retirement or deletion are never overwritten.
 import type { ThreatDraftInput } from "./catalogue";
@@ -22,6 +28,20 @@ export type StarterThreat = { draft: ThreatDraftInput; publish: boolean };
 export const STARTER_NOTE = "Starter threat. Facts checked on 2026-12-14 against CISA KEV, NVD and the vendor advisory.";
 
 const CHECKED = "2026-12-14";
+
+/**
+ * Phase 2: what can be seen of NemesIIS from outside. An IIS banner or an
+ * ASP.NET header shows the platform, never the .NET Framework patch level,
+ * so these rules give Possibly exposed at most (product_present), with the
+ * reason in words. Confirming it needs the device agent's .NET facts (phase
+ * 4). Product names are fingerprint.ts's ("IIS", "ASP.NET") and nmap's
+ * ("Microsoft IIS httpd").
+ */
+export const IIS_PRESENCE_RULES: ThreatDraftInput["rules"] = [
+  { id: "web-iis", source: "web_tech", product: "IIS", vulnerable_if: { product_present: true }, verdict_when_vulnerable: "possibly", confidence: "medium" },
+  { id: "web-aspnet", source: "web_tech", product: "ASP.NET", vulnerable_if: { product_present: true }, verdict_when_vulnerable: "possibly", confidence: "medium" },
+  { id: "service-iis", source: "service", product: "Microsoft IIS", vulnerable_if: { product_present: true }, verdict_when_vulnerable: "possibly", confidence: "medium" },
+];
 
 export const STARTER_THREATS: readonly StarterThreat[] = [
   {
@@ -40,7 +60,7 @@ export const STARTER_THREATS: readonly StarterThreat[] = [
       blogSlug: null,
       disclosedAt: "2026-12-08",
       cves: ["CVE-2026-142748"],
-      rules: [],
+      rules: IIS_PRESENCE_RULES,
       safeChecks: [],
       guidance: [
         { kind: "fix", text: "Find the Windows servers that run websites or web apps on IIS. Your IT provider or hosting company can tell you which they are." },

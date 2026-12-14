@@ -16,7 +16,14 @@ import type { DryRunCounts } from "@/lib/threatWatch/dryRun";
 import { EMPTY_FORM, draftFromForm, formFromDraft, type EditorForm } from "@/lib/threatWatch/editorText";
 
 type Switch = { name: string; label: string; help: string; disabled: boolean };
-type ListResponse = { enabled: boolean; switches: Switch[]; switchesReadable: boolean; threats: ThreatListItem[] };
+type ListResponse = {
+  enabled: boolean;
+  switches: Switch[];
+  switchesReadable: boolean;
+  threats: ThreatListItem[];
+  /** The exposure engine's last run (null before migration 093). */
+  engine?: { stale: boolean; message: string; lastError: string | null } | null;
+};
 type Detail = { threat: ThreatRow; draft: ThreatDraft; cves: ThreatCveRow[]; versions: VersionRow[]; problems: string[]; safeCheckAllowlist: string[] };
 
 const STATUS_HEADINGS: Record<ThreatListItem["status"], string> = { draft: "Drafts", published: "Published", retired: "Retired" };
@@ -182,6 +189,12 @@ export default function ThreatsTab({ token }: { token: string }) {
           ))}
         </div>
         {list && !list.switchesReadable && <p className="mt-2 text-xs text-danger">The kill switches couldn&apos;t be read.</p>}
+        {list?.engine && (
+          <p role={list.engine.stale ? "alert" : undefined} className={`mt-2 text-xs ${list.engine.stale ? "text-danger" : "text-cybermuted"}`}>
+            {list.engine.message}
+            {list.engine.stale && list.engine.lastError ? ` Last error: ${list.engine.lastError}` : ""}
+          </p>
+        )}
       </div>
 
       {err && (
@@ -278,7 +291,7 @@ export default function ThreatsTab({ token }: { token: string }) {
             <Field label="Sources, one per line" hint="kind (vendor, cisa, ncsc, nvd, blog) | https://link | title | date checked (optional)">
               {(id) => <textarea id={id} className={`${inputClass} font-mono`} rows={4} value={form.sources} onChange={set("sources")} />}
             </Field>
-            <Field label="Match rules (JSON array)" hint="Stored now; the exposure engine reads them from phase 2.">
+            <Field label="Match rules (JSON array)" hint="The exposure engine reads these from the published version (rule shapes: docs/THREAT-WATCH.md §5.2).">
               {(id) => <textarea id={id} className={`${inputClass} font-mono`} rows={6} value={form.rules} onChange={set("rules")} spellCheck={false} />}
             </Field>
             <Field
@@ -303,7 +316,12 @@ export default function ThreatsTab({ token }: { token: string }) {
               <p role="status" className="text-sm text-cybertext">
                 This version would make {counts.exposed} asset{counts.exposed === 1 ? "" : "s"} Exposed and {counts.possiblyExposed} Possibly exposed across {counts.accounts} account
                 {counts.accounts === 1 ? "" : "s"}.{" "}
-                <span className="text-cybermuted">Counts come from E-68&apos;s existing KEV matches for these CVEs until the exposure engine lands.</span>
+                <span className="text-cybermuted">
+                  From the exposure engine: the saved draft&apos;s rules against the {counts.assetsEvaluated} asset{counts.assetsEvaluated === 1 ? "" : "s"} they apply to, as the engine last recorded them. Accounts
+                  the engine hasn&apos;t evaluated yet aren&apos;t counted.
+                  {counts.truncatedDevices > 0 &&
+                    ` ${counts.truncatedDevices} device${counts.truncatedDevices === 1 ? " has" : "s have"} a software list too long to store in full, so the counts may be low.`}
+                </span>
               </p>
             )}
 

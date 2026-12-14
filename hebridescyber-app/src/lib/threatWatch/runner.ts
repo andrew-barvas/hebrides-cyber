@@ -1,0 +1,376 @@
+// The Threat Watch engine run (docs/THREAT-WATCH.md §10.1–§10.3), called by
+// src/scripts/run-threat-watch.ts.
+//
+// 1. Catch-up: every account whose inputs changed since the last successful
+//    run (a scan finished, an agent reported, kit was edited), every newly
+//    published threat version, and once a day every account, is queued in
+//    threat_eval_jobs. The window starts at the watermark, so a run GitHub
+//    skipped is covered by the next.
+// 2. Drain: jobs are claimed with SKIP LOCKED and evaluated. An owner job
+//    loads that account's observations once and evaluates every published
+//    threat against them in memory (evaluateOwner).
+// 3. Writes only what changed (reconcile.ts), keeps per-owner summaries for
+//    the board, and moves the watermark only when nothing failed.
+//
+// A failed source is never "nothing found": its assets become Couldn't check,
+// and Exposed records keep their verdict (rule 7). A failed database write
+// fails the job, which is retried, and the run exits 1.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isMissingSchemaError } from "../dbErrors";
+import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
+import { compactFacts, sha256, stableJson, type ObservedAsset } from "./assets";
+import { readSnapshot, type ThreatSnapshot } from "./catalogue";
+import { threatWatchEnabled } from "./config";
+import { evaluateThreat } from "./engine";
+import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe";
+import { claimEvalJobs, enqueueEvalJobs, finishEvalJob, type EvalJob, type EvalJobInput } from "./queue";
+import { emptyCounts, planExposure, sameCounts, summarise, type EventDraft, type ExposurePatch, type ExposureRow, type SummaryCounts } from "./reconcile";
+import { catchUpSince, fullSweepDue, readRun, recordRun, RUN_JOBS, succeededRecently } from "./watermark";
+
+export type PublishedThreat = { id: string; slug: string; version: number; snapshot: ThreatSnapshot };
+
+/** Every published threat at its current version. A snapshot that can't be read is skipped. */
+export async function loadPublishedSnapshots(supabase: SupabaseClient): Promise<PublishedThreat[]> {
+  const { data, error } = await supabase.from("threats").select("id, slug, current_version").eq("status", "published").limit(500);
+  if (error) throw new Error(`Could not load published threats: ${error.message}`);
+  const rows = (data ?? []) as Array<{ id: string; slug: string; current_version: number }>;
+  if (rows.length === 0) return [];
+  const { data: versions, error: vError } = await supabase.from("threat_versions").select("threat_id, version, snapshot").in("threat_id", rows.map((r) => r.id));
+  if (vError) throw new Error(`Could not load threat versions: ${vError.message}`);
+  const byKey = new Map(((versions ?? []) as Array<{ threat_id: string; version: number; snapshot: unknown }>).map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
+  const out: PublishedThreat[] = [];
+  for (const r of rows) {
+    const snapshot = readSnapshot(byKey.get(`${r.id}:${r.current_version}`));
+    if (snapshot) out.push({ id: r.id, slug: r.slug, version: r.current_version, snapshot: { ...snapshot, rules: Array.isArray(snapshot.rules) ? snapshot.rules : [] } });
+  }
+  return out;
+}
+
+export const EXPOSURE_COLUMNS =
+  "id, threat_id, asset_id, verdict, confidence, reason, evidence, evidence_hash, catalogue_version, status, check_error, first_seen_at, last_checked_at, last_changed_at, verified_at";
+
+export type OwnerEvalResult = {
+  ownerId: string;
+  assets: number;
+  assessments: number;
+  inserted: number;
+  updated: number;
+  touched: number;
+  events: number;
+  removedAssets: number;
+  summariesWritten: number;
+  /** Sources that failed for this account (their assets are Couldn't check). */
+  sourceNotes: string[];
+  /** Final counts per threat id, for logs and dry runs. */
+  counts: Record<string, SummaryCounts>;
+};
+
+const chunks = <T>(items: T[], size: number): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+};
+
+/** What threat_assets should hold for an observed asset, or null when the stored row is still right. */
+export function assetWrite(asset: ObservedAsset, stored: StoredAsset | undefined): { label: string; facts: unknown; facts_hash: string; last_seen_at: string | null } | null {
+  if (asset.health.state !== "ok") {
+    // A source that failed or went stale keeps the last good facts.
+    return stored ? null : { label: asset.label, facts: {}, facts_hash: "", last_seen_at: null };
+  }
+  const facts = compactFacts(asset.facts);
+  const factsHash = sha256(stableJson(facts)).slice(0, 32);
+  const lastSeen = asset.observedAt ?? stored?.last_seen_at ?? null;
+  if (stored && stored.label === asset.label && stored.facts_hash === factsHash && stored.last_seen_at === lastSeen) return null;
+  return { label: asset.label, facts, facts_hash: factsHash, last_seen_at: lastSeen };
+}
+
+/**
+ * One account, every published threat. Throws when a read the engine can't
+ * do without, or a write, fails (the job is retried). dryRun reads and
+ * evaluates but writes nothing.
+ */
+export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContext, threats: PublishedThreat[], now: Date, opts: { dryRun?: boolean } = {}): Promise<OwnerEvalResult> {
+  const nowIso = now.toISOString();
+  const ownerId = owner.ownerId;
+  const result: OwnerEvalResult = { ownerId, assets: 0, assessments: 0, inserted: 0, updated: 0, touched: 0, events: 0, removedAssets: 0, summariesWritten: 0, sourceNotes: [], counts: {} };
+
+  const { data: storedData, error: storedError } = await supabase.from("threat_assets").select("id, kind, asset_key, label, facts, facts_hash, last_seen_at").eq("owner", ownerId).limit(5000);
+  if (storedError) throw new Error(`Could not load assets: ${storedError.message}`);
+  const stored = (storedData ?? []) as StoredAsset[];
+
+  const sources = await readOwnerSources(supabase, owner, now);
+  for (const s of [sources.web, sources.kit, sources.devices]) if (s && !s.ok) result.sourceNotes.push(s.note);
+  const merged = mergeObservations(sources, stored, now);
+  result.assets = merged.assets.length;
+
+  // ---- Assets ----
+  const storedByKey = new Map(stored.map((s) => [`${s.kind}|${s.asset_key}`, s]));
+  const idByKey = new Map(stored.map((s) => [`${s.kind}|${s.asset_key}`, s.id]));
+  const assetRows = merged.assets
+    .map((a) => ({ a, w: assetWrite(a, storedByKey.get(`${a.kind}|${a.key}`)) }))
+    .filter((x) => x.w !== null)
+    .map(({ a, w }) => ({ owner: ownerId, kind: a.kind, asset_key: a.key, ...w!, updated_at: nowIso }));
+  if (!opts.dryRun) {
+    for (const batch of chunks(assetRows, 200)) {
+      const { data, error } = await supabase.from("threat_assets").upsert(batch, { onConflict: "owner,kind,asset_key" }).select("id, kind, asset_key");
+      if (error) throw new Error(`Could not save assets: ${error.message}`);
+      for (const r of (data ?? []) as Array<{ id: string; kind: string; asset_key: string }>) idByKey.set(`${r.kind}|${r.asset_key}`, r.id);
+    }
+    if (merged.removed.length > 0) {
+      const { error } = await supabase.from("threat_assets").delete().in("id", merged.removed.map((r) => r.id));
+      if (error) throw new Error(`Could not remove assets: ${error.message}`);
+    }
+  } else {
+    for (const r of assetRows) if (!idByKey.has(`${r.kind}|${r.asset_key}`)) idByKey.set(`${r.kind}|${r.asset_key}`, `dry:${r.kind}|${r.asset_key}`);
+  }
+  result.removedAssets = merged.removed.length;
+  const removedIds = new Set(merged.removed.map((r) => r.id));
+
+  // ---- Exposures ----
+  const { data: exData, error: exError } = await supabase.from("threat_exposures").select(EXPOSURE_COLUMNS).eq("owner", ownerId).limit(50000);
+  if (exError) throw new Error(`Could not load exposures: ${exError.message}`);
+  const existing = new Map(((exData ?? []) as ExposureRow[]).map((r) => [`${r.threat_id}|${r.asset_id}`, r]));
+  // The state after this run, for the summaries.
+  const finalState = new Map<string, Pick<ExposureRow, "verdict" | "status" | "check_error" | "threat_id" | "asset_id">>();
+  for (const [k, r] of existing) if (!removedIds.has(r.asset_id)) finalState.set(k, r);
+
+  const inserts: Array<{ row: Record<string, unknown>; events: EventDraft[] }> = [];
+  const updates: Array<{ id: string; patch: ExposurePatch; events: EventDraft[] }> = [];
+  const touches: string[] = [];
+  for (const t of threats) {
+    for (const a of evaluateThreat(t.snapshot, merged.assets)) {
+      result.assessments++;
+      const assetId = idByKey.get(`${a.assetKind}|${a.assetKey}`);
+      if (!assetId) continue;
+      const key = `${t.id}|${assetId}`;
+      const prior = existing.get(key) ?? null;
+      const plan = planExposure(prior, a, nowIso);
+      if (plan.action === "insert") {
+        inserts.push({ row: { owner: ownerId, threat_id: t.id, asset_id: assetId, ...plan.row }, events: plan.events });
+        finalState.set(key, { threat_id: t.id, asset_id: assetId, verdict: plan.row.verdict, status: plan.row.status, check_error: null });
+      } else if (plan.action === "update") {
+        updates.push({ id: prior!.id, patch: plan.patch, events: plan.events });
+        finalState.set(key, { ...prior!, ...plan.patch });
+      } else {
+        touches.push(prior!.id);
+      }
+    }
+  }
+
+  if (!opts.dryRun) {
+    const events: Array<Record<string, unknown>> = [];
+    const toEvents = (exposureId: string, drafts: EventDraft[]) => drafts.forEach((e) => events.push({ exposure_id: exposureId, owner: ownerId, at: nowIso, ...e }));
+    for (const batch of chunks(inserts, 200)) {
+      const { data, error } = await supabase.from("threat_exposures").insert(batch.map((b) => b.row)).select("id, threat_id, asset_id");
+      if (error) throw new Error(`Could not save exposures: ${error.message}`);
+      const idFor = new Map(((data ?? []) as Array<{ id: string; threat_id: string; asset_id: string }>).map((r) => [`${r.threat_id}|${r.asset_id}`, r.id]));
+      for (const b of batch) {
+        const id = idFor.get(`${b.row.threat_id}|${b.row.asset_id}`);
+        if (id) toEvents(id, b.events);
+      }
+    }
+    for (const u of updates) {
+      const { error } = await supabase.from("threat_exposures").update({ ...u.patch, last_checked_at: nowIso }).eq("id", u.id);
+      if (error) throw new Error(`Could not update an exposure: ${error.message}`);
+      toEvents(u.id, u.events);
+    }
+    for (const batch of chunks(touches, 300)) {
+      const { error } = await supabase.from("threat_exposures").update({ last_checked_at: nowIso }).in("id", batch);
+      if (error) throw new Error(`Could not stamp exposures as checked: ${error.message}`);
+    }
+    for (const batch of chunks(events, 500)) {
+      const { error } = await supabase.from("threat_exposure_events").insert(batch);
+      if (error) throw new Error(`Could not log exposure events: ${error.message}`);
+    }
+    result.events = events.length;
+  } else {
+    result.events = inserts.reduce((n, i) => n + i.events.length, 0) + updates.reduce((n, u) => n + u.events.length, 0);
+  }
+  result.inserted = inserts.length;
+  result.updated = updates.length;
+  result.touched = touches.length;
+
+  // ---- Summaries ----
+  const rowsByThreat = new Map<string, Array<Pick<ExposureRow, "verdict" | "status" | "check_error">>>();
+  for (const r of finalState.values()) rowsByThreat.set(r.threat_id, [...(rowsByThreat.get(r.threat_id) ?? []), r]);
+  const { data: sumData, error: sumError } = await supabase.from("threat_owner_summaries").select("threat_id, exposed, possibly, not_seen, error, fixed, check_failed, catalogue_version").eq("owner", ownerId);
+  if (sumError) throw new Error(`Could not load summaries: ${sumError.message}`);
+  const prior = new Map(((sumData ?? []) as Array<SummaryCounts & { threat_id: string; catalogue_version: number }>).map((s) => [s.threat_id, s]));
+  const summaryRows: Array<Record<string, unknown>> = [];
+  for (const t of threats) {
+    const counts = summarise(rowsByThreat.get(t.id) ?? []);
+    result.counts[t.id] = counts;
+    const before = prior.get(t.id);
+    if (before ? sameCounts(before, counts) && before.catalogue_version === t.version : sameCounts(counts, emptyCounts())) continue;
+    summaryRows.push({ owner: ownerId, threat_id: t.id, ...counts, catalogue_version: t.version, updated_at: nowIso });
+  }
+  if (!opts.dryRun && summaryRows.length > 0) {
+    const { error } = await supabase.from("threat_owner_summaries").upsert(summaryRows, { onConflict: "owner,threat_id" });
+    if (error) throw new Error(`Could not save summaries: ${error.message}`);
+  }
+  result.summariesWritten = summaryRows.length;
+  return result;
+}
+
+// ---- The run ------------------------------------------------------------------------------------
+
+export type RunOptions = {
+  now?: Date;
+  dryRun?: boolean;
+  /** The scheduled backup run: stop if another succeeded within the last 2 hours and nothing is queued. */
+  skipIfRecent?: boolean;
+  worker?: string;
+  /** Jobs drained per run, so one run can't overrun its workflow timeout. */
+  maxJobs?: number;
+  log?: (line: string) => void;
+};
+
+export type ThreatWatchRunSummary = {
+  skipped: string | null;
+  migrationPending: boolean;
+  threats: number;
+  queued: number;
+  jobsDone: number;
+  jobsFailed: number;
+  owners: OwnerEvalResult[];
+  /** Sources that failed for some account: shown as Couldn't check, a warning not a failure. */
+  warnings: string[];
+  errors: string[];
+};
+
+/** Accounts whose inputs changed since `since`: scans finished, agents reported, kit edited. */
+async function changedOwners(supabase: SupabaseClient, since: string): Promise<Set<string>> {
+  const owners = new Set<string>();
+  const reads: Array<[string, PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>]> = [
+    ["scans", supabase.from("scans").select("owner").eq("status", "completed").gte("completed_at", since).limit(5000)],
+    ["agent_devices", supabase.from("agent_devices").select("owner").gte("last_seen_at", since).limit(5000)],
+    ["kit_items", supabase.from("kit_items").select("owner").gte("updated_at", since).limit(5000)],
+  ];
+  for (const [table, read] of reads) {
+    const { data, error } = await read;
+    if (error) {
+      if (isMissingSchemaError(error)) continue;
+      throw new Error(`Could not read changes in ${table}: ${error.message}`);
+    }
+    for (const r of (data ?? []) as Array<{ owner: string }>) owners.add(r.owner);
+  }
+  return owners;
+}
+
+async function versionsSince(supabase: SupabaseClient, since: string): Promise<Array<{ threat_id: string; version: number }>> {
+  const { data, error } = await supabase.from("threat_versions").select("threat_id, version").gte("published_at", since).limit(500);
+  if (error) throw new Error(`Could not read new threat versions: ${error.message}`);
+  return (data ?? []) as Array<{ threat_id: string; version: number }>;
+}
+
+export async function runThreatWatch(supabase: SupabaseClient, opts: RunOptions = {}): Promise<ThreatWatchRunSummary> {
+  const log = opts.log ?? (() => {});
+  const now = opts.now ?? new Date();
+  const nowIso = now.toISOString();
+  const summary: ThreatWatchRunSummary = { skipped: null, migrationPending: false, threats: 0, queued: 0, jobsDone: 0, jobsFailed: 0, owners: [], warnings: [], errors: [] };
+  if (!threatWatchEnabled()) return { ...summary, skipped: "THREAT_WATCH_ENABLED is not true" };
+
+  const engine = await readRun(supabase, RUN_JOBS.engine);
+  if (engine.migrationPending) return { ...summary, migrationPending: true, skipped: "migration 093 is not applied" };
+  const lastSuccess = engine.row?.last_success_at ?? null;
+
+  if (opts.skipIfRecent && succeededRecently(lastSuccess, now)) {
+    const { data: pending, error } = await supabase.from("threat_eval_jobs").select("id").eq("status", "pending").limit(1);
+    if (!error && (pending ?? []).length === 0) return { ...summary, skipped: `another run succeeded at ${lastSuccess}` };
+  }
+
+  const threats = await loadPublishedSnapshots(supabase);
+  summary.threats = threats.length;
+  const owners = new Map((await loadEligibleOwners(supabase)).map((o) => [o.ownerId, o]));
+  log(`Threat Watch: ${threats.length} published threat(s), ${owners.size} eligible account(s), last success ${lastSuccess ?? "never"}.`);
+
+  if (opts.dryRun) {
+    // Evaluate every account, write nothing.
+    for (const owner of owners.values()) {
+      try {
+        const r = await evaluateOwner(supabase, owner, threats, now, { dryRun: true });
+        summary.owners.push(r);
+        for (const n of r.sourceNotes) summary.warnings.push(`${owner.ownerId}: ${n}`);
+      } catch (err) {
+        summary.errors.push(`${owner.ownerId}: ${(err as Error).message}`);
+      }
+    }
+    return summary;
+  }
+
+  const startErr = await recordRun(supabase, RUN_JOBS.engine, { startedAt: nowIso });
+  if (startErr) summary.errors.push(startErr);
+
+  // ---- 1. Catch-up ----
+  const since = catchUpSince(lastSuccess, now);
+  const jobs: EvalJobInput[] = [];
+  // Keyed by this run, not the window: after a failed run the window doesn't
+  // move, and a change made since must still queue a fresh job.
+  for (const ownerId of await changedOwners(supabase, since)) if (owners.has(ownerId)) jobs.push({ kind: "owner", owner: ownerId, input: `run:${nowIso}` });
+  for (const v of await versionsSince(supabase, since)) jobs.push({ kind: "threat_version", threatId: v.threat_id, catalogueVersion: v.version });
+  const sweep = await readRun(supabase, RUN_JOBS.fullSweep);
+  const sweepDue = fullSweepDue(sweep.row?.last_success_at ?? null, now);
+  if (sweepDue) for (const ownerId of owners.keys()) jobs.push({ kind: "owner", owner: ownerId, input: `sweep:${nowIso.slice(0, 13)}` });
+  const queued = await enqueueEvalJobs(supabase, jobs);
+  if (!queued.ok) summary.errors.push(queued.error);
+  summary.queued = jobs.length;
+  log(`Queued ${jobs.length} job(s) for changes since ${since}${sweepDue ? ", including the daily full sweep" : ""}.`);
+
+  // ---- 2. Drain ----
+  const worker = opts.worker ?? `threat-watch-${process.pid}`;
+  const maxJobs = opts.maxJobs ?? 2000;
+  let processed = 0;
+  // One account queued by several triggers (a scan, the sweep, a new version) is evaluated once.
+  const evaluated = new Set<string>();
+  while (processed < maxJobs) {
+    let claimed: EvalJob[];
+    try {
+      claimed = await claimEvalJobs(supabase, worker, Math.min(20, maxJobs - processed));
+    } catch (err) {
+      summary.errors.push((err as Error).message);
+      break;
+    }
+    if (claimed.length === 0) break;
+    for (const job of claimed) {
+      processed++;
+      let failure: string | null = null;
+      try {
+        if (job.kind === "threat_version") {
+          const fan = await enqueueEvalJobs(
+            supabase,
+            [...owners.keys()].map((ownerId) => ({ kind: "owner" as const, owner: ownerId, input: `v:${job.threat_id}:${job.catalogue_version}` }))
+          );
+          if (!fan.ok) failure = fan.error;
+        } else if (job.owner && owners.has(job.owner) && !evaluated.has(job.owner)) {
+          const r = await evaluateOwner(supabase, owners.get(job.owner)!, threats, now);
+          evaluated.add(job.owner);
+          summary.owners.push(r);
+          for (const n of r.sourceNotes) summary.warnings.push(`${job.owner}: ${n}`);
+        }
+        // An owner no longer on a paid plan: nothing to do, the job is done.
+      } catch (err) {
+        failure = (err as Error).message;
+      }
+      const finishErr = await finishEvalJob(supabase, job, failure, new Date().toISOString());
+      if (finishErr) summary.errors.push(finishErr);
+      if (failure) {
+        summary.jobsFailed++;
+        summary.errors.push(`job ${job.id} (${job.kind}${job.owner ? ` ${job.owner}` : ""}): ${failure}`);
+      } else summary.jobsDone++;
+    }
+  }
+
+  // ---- 3. Watermark ----
+  if (summary.errors.length === 0) {
+    // The run's start, not its end: anything that changed while it ran is caught next time.
+    const err = await recordRun(supabase, RUN_JOBS.engine, { succeededAt: nowIso, error: null });
+    if (err) summary.errors.push(err);
+    if (sweepDue) {
+      const sweepErr = await recordRun(supabase, RUN_JOBS.fullSweep, { succeededAt: nowIso });
+      if (sweepErr) summary.errors.push(sweepErr);
+    }
+  } else {
+    await recordRun(supabase, RUN_JOBS.engine, { error: summary.errors[0] });
+  }
+  return summary;
+}

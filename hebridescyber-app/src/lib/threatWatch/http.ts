@@ -8,7 +8,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { supabaseAdmin, type ApiCaller } from "../apiAuth";
 import { respondInternalError } from "../apiError";
 import { planGate } from "../planAccess";
-import { THREAT_BOARD_TIER, readThreatSwitches, threatWatchEnabled } from "./config";
+import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER, readThreatSwitches, threatWatchEnabled } from "./config";
 
 export const BOARD_PAUSED = "The threat board is paused for a moment. Try again later.";
 
@@ -48,6 +48,24 @@ export async function threatBoardGate(res: NextApiResponse, route: string, calle
   const off = await readThreatSwitches(supabaseAdmin);
   if (off?.has("threat_watch.board")) {
     res.status(503).json({ error: BOARD_PAUSED, code: "paused" });
+    return false;
+  }
+  return true;
+}
+
+/**
+ * After threatBoardGate: the per-asset "Am I affected?" rows are Pro and up
+ * (§14). Basic sees the board and its own counts; this answers 403
+ * plan_required, which the page turns into an upgrade note.
+ */
+export async function threatExposuresGate(res: NextApiResponse, route: string, ownerId: string): Promise<boolean> {
+  const gate = await planGate(supabaseAdmin, ownerId, THREAT_EXPOSURES_TIER);
+  if (gate === "error") {
+    respondInternalError(res, route, { message: "plan lookup failed" }, { publicMessage: "Could not check your plan. Try again." });
+    return false;
+  }
+  if (gate === "denied") {
+    res.status(403).json({ error: "Per-host answers with evidence are on Pro and above.", code: "plan_required" });
     return false;
   }
   return true;

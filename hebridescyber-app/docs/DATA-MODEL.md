@@ -96,6 +96,21 @@ Design: [`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md). Rules in `src/lib/findingS
 
 All cascade from `auth.users` with the owner.
 
+## Threat Watch exposures (migrations 092, 093)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §4.2, §4.3, §10. Written only by `src/scripts/run-threat-watch.ts` (service role).
+
+| Table | What | Access |
+|---|---|---|
+| `threat_assets` | Anything the engine can assess for an account: `kind` (`web_host`/`service`/`device`/`kit_item`), `asset_key` (unique per owner and kind), `label`, the compact `facts` last evaluated and `facts_hash`, `last_seen_at` | The account and its team read (`caller_can_view_owner()`, `SECURITY DEFINER`). No client writes |
+| `threat_exposures` | One row per owner, threat and asset: `verdict` (set only by the engine), `confidence`, `reason`, `evidence`, `evidence_hash`, `catalogue_version`, `status` (null until first affected), `check_error` (the last failed check while the verdict was kept), timers for phase 5 | The account and its team read. No client writes |
+| `threat_exposure_events` | Append-only history: verdict and status changes, failed and recovered checks. An UPDATE raises | The account and its team read |
+| `threat_owner_summaries` | Per owner and threat: exposed, possibly, not_seen, error, fixed, check_failed counts for the board | The account and its team read |
+| `threat_eval_jobs` | The evaluation queue (`owner` and `threat_version` jobs, unique `job_key`), claimed by `claim_threat_eval_jobs()` | Service role only |
+| `threat_watch_runs` | When each scheduled job last succeeded: the catch-up and staleness watermark | Service role only |
+
+All cascade from `auth.users` (exposures also from `threats` and `threat_assets`). `cleanup-retention.ts` deletes finished jobs after 14 days and closed exposures (with their history) 12 months after closing.
+
 ## Entity-relationship (core)
 
 ```mermaid
