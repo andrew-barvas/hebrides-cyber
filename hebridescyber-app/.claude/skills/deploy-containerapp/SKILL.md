@@ -5,6 +5,13 @@ description: Stand up or push a new build to the Azure Container Apps deploy pat
 
 # Deploy to Azure Container Apps
 
+**Status (2026-12-12):** the Container App, its environment, its Log Analytics
+workspace and Azure Container Registry were deleted as unused. This path is
+the last-resort web host (docs/RUNBOOK.md 8.6), so start at "First-time
+provisioning". Images now go to GitHub's container registry
+(`ghcr.io/andrew-barvas/hebridescyber-app`), pushed with the workflow's own
+`GITHUB_TOKEN`; there is no registry to provision and no registry secret.
+
 This is the **alternate**, opt-in deploy path — see CLAUDE.md's Deployment
 section. It does not touch the live `deploy.yml`/Azure Static Web Apps
 path in any way; both can exist at once.
@@ -24,7 +31,6 @@ which (the container ones) are wanted. Always scope with `-target`:
 ```
 terraform plan \
   -target=data.azurerm_resource_group.existing \
-  -target=azurerm_container_registry.main \
   -target=azurerm_log_analytics_workspace.container_apps \
   -target=azurerm_container_app_environment.main \
   -target=azurerm_container_app.main
@@ -32,7 +38,7 @@ terraform plan \
 
 Review the plan output, then re-run the same command with `apply` in place
 of `plan` **only after the user explicitly confirms** — it provisions real,
-billed Azure resources (ACR + Container Apps Environment + Log Analytics
+billed Azure resources (Container Apps Environment + Log Analytics
 workspace + Container App) inside the real `rg-hebrides-cyber` group.
 
 1. Bootstrap remote state first (one-time, real but cheap Azure resources —
@@ -47,14 +53,15 @@ workspace + Container App) inside the real `rg-hebrides-cyber` group.
    `provider "azurerm" { subscription_id = ... }`) must also be set — this
    subscription's ID is `0efed950-a227-41af-b0a6-f76e9d4e41c6` ("Microsoft
    Azure Sponsorship"), confirmed via `az account show` on 2026-08-27.
-   `azurerm_container_registry.main`'s name (`hebridescyberacr`) was
-   confirmed globally available the same day.
 3. Run the `-target`-scoped `plan`/`apply` above from `azure/terraform/`.
-4. Set the GitHub Secrets `deploy-containerapp.yml`'s header comment
-   lists: `AZURE_CREDENTIALS`, `ACR_LOGIN_SERVER`, `ACR_USERNAME`,
-   `ACR_PASSWORD` (from the Terraform outputs / `az acr credential show`),
-   `AZURE_RESOURCE_GROUP`, `AZURE_CONTAINER_APP_NAME`, plus the same
-   `NEXT_PUBLIC_*` secrets `deploy.yml` already uses.
+4. Check the GitHub Secrets `deploy-containerapp.yml`'s header comment
+   lists: `AZURE_CREDENTIALS`, `AZURE_RESOURCE_GROUP`,
+   `AZURE_CONTAINER_APP_NAME`, plus the same `NEXT_PUBLIC_*` secrets
+   `deploy.yml` already uses.
+5. After the workflow's first push, make the `hebridescyber-app` package
+   public (GitHub > your profile > Packages > hebridescyber-app > Package
+   settings > Change visibility). The workflow stops before the Azure update
+   until it is, because the Container App pulls without credentials.
 
 ## Pushing a new build (infrastructure already exists)
 

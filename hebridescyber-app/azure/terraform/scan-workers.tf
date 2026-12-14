@@ -266,16 +266,8 @@ resource "azurerm_container_app_job" "scan_worker" {
     }
   }
 
-  registry {
-    server               = azurerm_container_registry.main.login_server
-    username             = azurerm_container_registry.main.admin_username
-    password_secret_name = "acr-password"
-  }
-
-  secret {
-    name  = "acr-password"
-    value = azurerm_container_registry.main.admin_password
-  }
+  # No registry block: the image is a public ghcr.io package (main.tf's
+  # var.container_image_prefix), pulled without credentials.
 
   secret {
     name  = "keda-postgres-connection"
@@ -306,7 +298,7 @@ resource "azurerm_container_app_job" "scan_worker" {
       name = "scan-worker"
       # Placeholder: deploy-scan-worker.yml sets the pushed tag (the git SHA)
       # with `az containerapp job update --image`; see ignore_changes below.
-      image  = "${azurerm_container_registry.main.login_server}/hebridescyber-scan-worker:latest"
+      image  = "${var.container_image_prefix}/hebridescyber-scan-worker:latest"
       cpu    = 2.5
       memory = "5Gi"
 

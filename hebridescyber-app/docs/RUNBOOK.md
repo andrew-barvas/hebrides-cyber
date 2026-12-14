@@ -658,7 +658,7 @@ Web App's application settings (**owner-held**).
 | `GH_PAT` | GH | GitHub → Developer settings → tokens | On-demand scans stop dispatching until updated |
 | `GH_APP_PRIVATE_KEY` / `GH_APP_ID` | GH | the GitHub App's settings → generate a new private key | Customer-repo features fail until updated |
 | `AZURE_STATIC_WEB_APPS_API_TOKEN` | GH | Azure portal → the SWA → reset deployment token | Deploys fail until updated |
-| `AZURE_CREDENTIALS`, `ACR_*` | GH | Azure (service principal, registry) | Only the Container Apps path uses them |
+| `AZURE_CREDENTIALS` | GH | Azure (service principal) | Only the Container Apps paths use it; images go to ghcr.io with the workflow's own token |
 | `AZURE_OPENAI_KEY`, `STRIX_LLM_API_KEY` | GH, Azure | the provider | AI features fail until updated |
 | `SENTRY_DSN` (and public DSN) | GH, Azure | Sentry → Client keys | A DSN is write-only; low risk, rotate if spammed |
 | `UPSTASH_REDIS_REST_TOKEN` | Azure | Upstash console | Rate limiting fails open until updated |
@@ -922,11 +922,13 @@ on (OT-08), and confirm the workflows run on schedule.
 
 A Container Apps deployment path exists (`Dockerfile`,
 `deploy-containerapp.yml`, manual only). It was built to get off the Free-tier
-Functions ceiling and **was never put into service or proven**. If Azure Static
-Web Apps is unavailable for long, it is a candidate, but expect to debug it:
-it needs the registry and resource-group secrets listed at the top of that
-workflow, and the Terraform for its resources sits in a scaffold that must not be
-applied whole (8.5, step 2).
+Functions ceiling and **was never put into service or proven**. Its Azure
+resources (the Container App, its environment and the registry) were deleted on
+2026-12-12 as unused. If Azure Static Web Apps is unavailable for long, it is a
+candidate, but expect to debug it: re-create the resources with the
+`/deploy-containerapp` skill's targeted apply (the Terraform sits in a scaffold
+that must not be applied whole, 8.5 step 2), set the secrets listed at the top of
+the workflow, and make its ghcr.io image package public after the first push.
 
 ### 8.7 GitHub lost or locked
 

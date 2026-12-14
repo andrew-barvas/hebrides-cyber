@@ -184,35 +184,24 @@ output "static_web_app_url" {
 # docs/ENHANCEMENTS.md for reconciling the rest of this file (importing the
 # real resources into state, or deleting the unapplied scaffold) — out of
 # scope for the container-deploy work itself.
+#
+# 2026-12-12: the Container App, its environment, its Log Analytics workspace
+# and Azure Container Registry were DELETED from Azure as unused (the live
+# site is the Static Web App; the registry was the only cost, about £4 a
+# month). These blocks stay as the last-resort web host (docs/RUNBOOK.md 8.6)
+# and for the scan workers (scan-workers.tf); a targeted apply re-creates
+# them. Images now live in GitHub's container registry (ghcr.io), free for a
+# public repository, as public packages pulled without credentials.
 
 data "azurerm_resource_group" "existing" {
   name = "rg-hebrides-cyber"
 }
 
-resource "azurerm_container_registry" "main" {
-  name                = "hebridescyberacr" # confirmed globally available via `az acr check-name` on 2026-08-27
-  resource_group_name = data.azurerm_resource_group.existing.name
-  location            = data.azurerm_resource_group.existing.location
-  sku                 = "Basic"
-  admin_enabled       = true
-  # checkov:skip=CKV_AZURE_137: admin credentials are the push credential
-  # for deploy-containerapp.yml, stored in the ACR_PASSWORD GitHub Secret
-  # the same way AZURE_STATIC_WEB_APPS_API_TOKEN already is for the SWA
-  # path above — a per-repo service principal + OIDC federated credential
-  # would remove this, but is disproportionate infra for one deploy
-  # pipeline at this scale. Revisit if a second consumer of this registry
-  # ever appears.
-  # checkov:skip=CKV_AZURE_163: image vulnerability scanning is Microsoft Defender for Containers, a paid per-image plan, not a registry setting — cost decision OT-37
-  # checkov:skip=CKV_AZURE_233: zone redundancy requires Premium SKU — overkill for a single-region hobby-scale registry
-  # The checks below all need the Premium SKU (roughly 10x Basic's monthly
-  # price). Basic stays until the owner decides otherwise: OT-37 in
-  # docs/OWNER-TODO.md. Each lists what Premium would buy.
-  # checkov:skip=CKV_AZURE_139: Basic SKU: disabling public network access needs Premium plus a private endpoint, and the Container App pulls over the public endpoint (no VNet) — owner decision OT-37
-  # checkov:skip=CKV_AZURE_167: Basic SKU: untagged-manifest retention policy needs Premium; deploy-containerapp.yml pushes tagged images only — owner decision OT-37
-  # checkov:skip=CKV_AZURE_165: Basic SKU: geo-replication needs Premium, and the Container App runs in one region — owner decision OT-37
-  # checkov:skip=CKV_AZURE_166: Basic SKU: image quarantine needs Premium plus a scanner to release images — owner decision OT-37
-  # checkov:skip=CKV_AZURE_237: Basic SKU: dedicated data endpoints need Premium and only matter behind a firewall, which this registry doesn't have — owner decision OT-37
-  # checkov:skip=CKV_AZURE_164: Basic SKU: content trust (signed images) needs Premium, and Microsoft is retiring Docker Content Trust in favour of Notation — owner decision OT-37
+# Where the deploy workflows push images: GitHub's container registry. The
+# packages are public, so Azure pulls them with no registry block or secret.
+variable "container_image_prefix" {
+  description = "Image name prefix, e.g. ghcr.io/<owner> (lower case)."
+  default     = "ghcr.io/andrew-barvas"
 }
 
 resource "azurerm_log_analytics_workspace" "container_apps" {
@@ -221,6 +210,10 @@ resource "azurerm_log_analytics_workspace" "container_apps" {
   location            = data.azurerm_resource_group.existing.location
   sku                 = "PerGB2018"
   retention_in_days   = 30
+  # Caps ingestion at about 4.5 GB a month, inside Log Analytics' 5 GB monthly
+  # free allowance, so a noisy scan can't run up a bill. Logs over the cap
+  # are dropped until the next day; Sentry still gets the errors.
+  daily_quota_gb = 0.15
 }
 
 resource "azurerm_container_app_environment" "main" {
@@ -255,17 +248,6 @@ resource "azurerm_container_app" "main" {
   container_app_environment_id = azurerm_container_app_environment.main.id
   revision_mode                = "Single"
 
-  registry {
-    server               = azurerm_container_registry.main.login_server
-    username             = azurerm_container_registry.main.admin_username
-    password_secret_name = "acr-password"
-  }
-
-  secret {
-    name  = "acr-password"
-    value = azurerm_container_registry.main.admin_password
-  }
-
   secret {
     name  = "supabase-service-role-key"
     value = var.supabase_service_role_key
@@ -288,7 +270,7 @@ resource "azurerm_container_app" "main" {
       # TODO: :latest is a placeholder — deploy-containerapp.yml pins this
       # to the actual pushed tag (git SHA) via `az containerapp update
       # --image` rather than relying on Terraform to track image versions.
-      image  = "${azurerm_container_registry.main.login_server}/hebridescyber-app:latest"
+      image  = "${var.container_image_prefix}/hebridescyber-app:latest"
       cpu    = 0.5
       memory = "1Gi"
 
