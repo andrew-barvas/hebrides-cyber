@@ -21,7 +21,10 @@ const FEED_DESCRIPTION = "Cybersecurity insights for small businesses and SaaS t
 /** Most-recent posts only — an RSS reader wants new items, not the full archive. */
 const MAX_ITEMS = 50;
 
-export const revalidate = 3600;
+// Rendered on every request. The old hourly cache (revalidate = 3600) was
+// never refreshed on Azure Static Web Apps, only replaced by the next deploy,
+// so the feed sat on 20 November 2026 for weeks while briefs kept publishing.
+export const dynamic = "force-dynamic";
 
 type FeedPost = {
   slug: string;
@@ -86,6 +89,8 @@ export async function GET(): Promise<Response> {
   return new Response(xml, {
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
+      // Readers may keep a copy for 15 minutes; nothing in between caches it.
+      "Cache-Control": "public, max-age=900",
     },
   });
 }

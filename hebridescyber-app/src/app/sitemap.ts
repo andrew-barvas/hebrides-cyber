@@ -33,7 +33,10 @@ const STATIC_PAGES: Array<{ path: string; changeFrequency: MetadataRoute.Sitemap
   { path: "/terms", changeFrequency: "yearly", priority: 0.2 },
 ];
 
-export const revalidate = 3600;
+// Rendered on every request. The old hourly cache (revalidate = 3600) was
+// never refreshed on Azure Static Web Apps, only replaced by the next deploy,
+// so the feed (and this sitemap) sat on 20 November 2026 for weeks while briefs kept publishing.
+export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticEntries: MetadataRoute.Sitemap = STATIC_PAGES.map((p) => ({

@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from "vitest";
 const { fromMock } = vi.hoisted(() => ({ fromMock: vi.fn() }));
 vi.mock("@/lib/supabaseClient", () => ({ supabase: { from: fromMock } }));
 
-import { buildFeedXml, escapeXml, GET } from "./route";
+import { buildFeedXml, dynamic, escapeXml, GET } from "./route";
 
 describe("escapeXml", () => {
   it("escapes &, < and >", () => {
@@ -91,6 +91,10 @@ describe("buildFeedXml", () => {
 });
 
 describe("GET", () => {
+  it("is rendered on every request, not served from a cache only a deploy refreshes", () => {
+    expect(dynamic).toBe("force-dynamic");
+  });
+
   it("queries only published posts, newest first, and returns an RSS content type", async () => {
     const limit = vi.fn().mockResolvedValue({
       data: [{ slug: "cyber-brief-2026-06-15", title: "Daily Brief", excerpt: "roundup", meta_description: null, published_at: "2026-06-15T07:00:00Z" }],
@@ -107,6 +111,7 @@ describe("GET", () => {
     const body = await res.text();
 
     expect(res.headers.get("Content-Type")).toBe("application/rss+xml; charset=utf-8");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=900");
     expect(body).toContain("Daily Brief");
     expect(chain.eq).toHaveBeenCalledWith("status", "published");
     expect(chain.not).toHaveBeenCalledWith("published_at", "is", null);

@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 
-export const revalidate = 3600;
+// Rendered on every request. The old hourly cache (revalidate = 3600) was
+// never refreshed on Azure Static Web Apps, only replaced by the next deploy,
+// so the feed (and this list) sat on 20 November 2026 for weeks while briefs kept publishing.
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Security Weekly — Hebrides Cyber",
   description: "Cybersecurity insights for small businesses and SaaS teams, grounded in real scan data.",

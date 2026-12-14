@@ -67,7 +67,7 @@ const CISA_KEV_URL =
  * network error, non-OK response, or malformed payload degrades to an
  * empty array rather than blocking generation.
  */
-export async function fetchRecentKevEntries(daysBack = 7): Promise<KevEntry[]> {
+export async function fetchRecentKevEntries(daysBack = 7, asOf: number = Date.now()): Promise<KevEntry[]> {
   try {
     const res = await fetch(CISA_KEV_URL, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return [];
@@ -84,13 +84,13 @@ export async function fetchRecentKevEntries(daysBack = 7): Promise<KevEntry[]> {
       }>;
     };
 
-    const cutoff = Date.now() - daysBack * 24 * 60 * 60 * 1000;
+    const cutoff = asOf - daysBack * 24 * 60 * 60 * 1000;
 
     return (json.vulnerabilities ?? [])
       .filter((v) => {
         if (!v.dateAdded) return false;
         const added = Date.parse(v.dateAdded);
-        return !Number.isNaN(added) && added >= cutoff;
+        return !Number.isNaN(added) && added >= cutoff && added <= asOf;
       })
       .map((v) => ({
         cveId: v.cveID ?? "Unknown CVE",
@@ -283,10 +283,12 @@ const NVD_QUERIES: Array<{ param: string; label: string }> = [
 // NVD_PAUSE_MS overrides the spacing (tests set 0); with an NVD API key it could be shortened.
 const nvdPauseMs = (): number => Number(process.env.NVD_PAUSE_MS ?? 6_500);
 
-export async function fetchRecentHighSeverityCves(daysBack = 2, options: { pauseMs?: number } = {}): Promise<NvdCve[]> {
+export async function fetchRecentHighSeverityCves(daysBack = 2, options: { pauseMs?: number; asOf?: number } = {}): Promise<NvdCve[]> {
   const pauseMs = options.pauseMs ?? nvdPauseMs();
-  const end = new Date();
-  const start = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000);
+  // asOf: a catch-up brief reads NVD as it stood at the end of the day it stands in for.
+  const asOf = options.asOf ?? Date.now();
+  const end = new Date(asOf);
+  const start = new Date(asOf - daysBack * 24 * 60 * 60 * 1000);
   const lists: NvdCve[][] = [];
 
   for (let i = 0; i < NVD_QUERIES.length; i++) {
@@ -440,9 +442,10 @@ function decodeXmlEntities(s: string): string {
  * queries; a malformed or unexpected item is simply skipped rather than
  * throwing. Atom was added for Google Cloud's status feed.
  */
-export function parseFeedItems(xml: string, sourceName: string, daysBack: number, kind: "news" | "status" = "news"): NewsArticle[] {
+/** asOf (catch-up briefs only): keep items from the daysBack days before it, and none after it. */
+export function parseFeedItems(xml: string, sourceName: string, daysBack: number, kind: "news" | "status" = "news", asOf?: number): NewsArticle[] {
   const items: NewsArticle[] = [];
-  const cutoff = Date.now() - daysBack * 24 * 60 * 60 * 1000;
+  const cutoff = (asOf ?? Date.now()) - daysBack * 24 * 60 * 60 * 1000;
   const itemRegex = /<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/g;
 
   let match: RegExpExecArray | null;
@@ -458,6 +461,7 @@ export function parseFeedItems(xml: string, sourceName: string, daysBack: number
 
     const published = Date.parse(rawDate);
     if (Number.isNaN(published) || published < cutoff) continue;
+    if (asOf !== undefined && published > asOf) continue;
 
     items.push({
       title: decodeXmlEntities(stripCdata(rawTitle)),
@@ -472,7 +476,7 @@ export function parseFeedItems(xml: string, sourceName: string, daysBack: number
   return items;
 }
 
-async function fetchOneFeed(name: string, url: string, daysBack: number, kind: "news" | "status"): Promise<NewsArticle[]> {
+async function fetchOneFeed(name: string, url: string, daysBack: number, kind: "news" | "status", asOf?: number): Promise<NewsArticle[]> {
   try {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(10_000),
@@ -480,7 +484,7 @@ async function fetchOneFeed(name: string, url: string, daysBack: number, kind: "
     });
     if (!res.ok) return [];
     const xml = await res.text();
-    return parseFeedItems(xml, name, daysBack, kind);
+    return parseFeedItems(xml, name, daysBack, kind, asOf);
   } catch {
     return [];
   }
@@ -547,14 +551,14 @@ export function rankNews(articles: NewsArticle[], cap: number, now: number = Dat
  * feeds, then keeps the ones that matter most (rankNews) rather than just the
  * newest. One dead feed never blocks the others — Promise.allSettled.
  */
-export async function fetchRecentSecurityNews(daysBack = 3, cap = 10): Promise<NewsArticle[]> {
+export async function fetchRecentSecurityNews(daysBack = 3, cap = 10, asOf?: number): Promise<NewsArticle[]> {
   const results = await Promise.allSettled([
-    ...SECURITY_NEWS_FEEDS.map((f) => fetchOneFeed(f.name, f.url, daysBack, "news")),
+    ...SECURITY_NEWS_FEEDS.map((f) => fetchOneFeed(f.name, f.url, daysBack, "news", asOf)),
     // Status feeds: at most three entries each, so a chatty feed can't flood the list.
-    ...CLOUD_STATUS_FEEDS.map((f) => fetchOneFeed(f.name, f.url, daysBack, "status").then((items) => items.slice(0, 3))),
+    ...CLOUD_STATUS_FEEDS.map((f) => fetchOneFeed(f.name, f.url, daysBack, "status", asOf).then((items) => items.slice(0, 3))),
   ]);
   const articles = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-  return rankNews(articles, cap);
+  return rankNews(articles, cap, asOf ?? Date.now());
 }
 
 // ---------------------------------------------------------------------------
@@ -562,13 +566,15 @@ export async function fetchRecentSecurityNews(daysBack = 3, cap = 10): Promise<N
 // ---------------------------------------------------------------------------
 
 /** Pulls the past 7 days of scan_results and tallies findings by severity/title. */
-async function collectRecentScanStats(supabaseAdmin: SupabaseClient): Promise<AggregateStats> {
-  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+async function collectRecentScanStats(supabaseAdmin: SupabaseClient, asOf?: number): Promise<AggregateStats> {
+  const since = new Date((asOf ?? Date.now()) - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const { data: rows } = await supabaseAdmin
+  let query = supabaseAdmin
     .from("scan_results")
     .select("results, created_at")
     .gte("created_at", since);
+  if (asOf !== undefined) query = query.lte("created_at", new Date(asOf).toISOString());
+  const { data: rows } = await query;
 
   const findingsBySeverity: Record<string, number> = {};
   const titleCounts = new Map<string, number>();
@@ -599,32 +605,79 @@ async function collectRecentScanStats(supabaseAdmin: SupabaseClient): Promise<Ag
  * CVEs, and any new KEV entries. Distinct from the weekly newsletter below,
  * not a replacement for it — narrower lookback window, day-by-day framing.
  */
-export async function generateDailyBlogPost(supabaseAdmin: SupabaseClient): Promise<NewsletterPost> {
+export async function generateDailyBlogPost(
+  supabaseAdmin: SupabaseClient,
+  options: { date?: string; catchUp?: boolean } = {}
+): Promise<NewsletterPost> {
+  // date: the day this brief is for (the script works it out once, so a run that crosses midnight
+  // can't check one day's slug and write the next). catchUp: that day has passed, so every source is
+  // read as it stood at the end of it, and the post says it was written later.
+  const dateLabel = options.date ?? new Date().toISOString().slice(0, 10);
+  const catchUpDate = options.catchUp ? dateLabel : undefined;
+  const asOf = catchUpDate ? Date.parse(`${catchUpDate}T23:59:59Z`) : undefined;
+
   const [stats, kevEntries, rankedCves, news] = await Promise.all([
-    collectRecentScanStats(supabaseAdmin),
-    fetchRecentKevEntries(7), // KEV entries are sparse day-to-day; keep a wider net so a real one isn't missed
+    collectRecentScanStats(supabaseAdmin, asOf),
+    fetchRecentKevEntries(7, asOf), // KEV entries are sparse day-to-day; keep a wider net so a real one isn't missed
     // Two days, not one: the run time drifts, and a one-day window left gaps a CVE could fall through.
-    fetchRecentHighSeverityCves(2),
-    fetchRecentSecurityNews(3, 10),
+    fetchRecentHighSeverityCves(2, { asOf }),
+    fetchRecentSecurityNews(3, 10, asOf),
   ]);
   const nvdCves = await attachCitedCves(rankedCves, news);
   const kevMatches = correlateKevWithFingerprint(kevEntries);
 
-  const dateLabel = new Date().toISOString().slice(0, 10);
-  const slug = `cyber-brief-${dateLabel}`;
+  const slug = dailyBriefSlug(dateLabel);
 
   const hasRealEventContent = kevMatches.length > 0 || nvdCves.length > 0 || news.length > 0;
-  const body = await draftBody(stats, kevMatches, nvdCves, news, "daily");
+  const drafted = await draftBody(stats, kevMatches, nvdCves, news, "daily", catchUpDate);
+  const body = catchUpDate ? `${catchUpNote(catchUpDate, new Date().toISOString().slice(0, 10))}\n\n${drafted}` : drafted;
   const title = hasRealEventContent
     ? `Cyber Security Brief — ${dateLabel}`
     : `Small Business Security Check-In — ${dateLabel}`;
 
   const leadStory = news[0]?.title ?? kevMatches[0]?.entry.vulnerabilityName ?? nvdCves[0]?.cveId;
+  const excerptLead = catchUpDate ? `Brief for ${dateLabel}` : "Today's brief";
   const excerpt = leadStory
-    ? `Today's brief: ${leadStory}${news.length + kevMatches.length + nvdCves.length > 1 ? ", plus more from the last few days." : "."}`
-    : `A quiet day for major security news — here's how our own customers' sites are doing instead.`;
+    ? `${excerptLead}: ${leadStory}${news.length + kevMatches.length + nvdCves.length > 1 ? ", plus more from the last few days." : "."}`
+    : catchUpDate
+      ? `Catch-up brief for ${dateLabel}: no new exploited or high-severity vulnerabilities that day.`
+      : `A quiet day for major security news — here's how our own customers' sites are doing instead.`;
 
   return { slug, title, excerpt, body };
+}
+
+export const dailyBriefSlug = (date: string): string => `cyber-brief-${date}`;
+
+/** The line a catch-up brief opens with, so a reader knows it was written after the day it covers. */
+export function catchUpNote(date: string, writtenOn: string): string {
+  return (
+    `*Catch-up brief: our scheduled run missed ${date}, so we wrote this on ${writtenOn} from the ` +
+    `vulnerability data as it stood at the end of ${date}. News feeds only keep a few days of stories, ` +
+    `so news from that day may be missing.*`
+  );
+}
+
+/** Catch-ups reach back at most this far: NVD and KEV keep their history, but older news is long gone. */
+export const MAX_CATCH_UP_DAYS = 60;
+
+/**
+ * Which day a daily-brief run is for. Empty input means today (UTC, as the slugs always have been).
+ * A date before today is a catch-up. Throws on a malformed, impossible, future or too-old date, so a
+ * typo in the workflow's input fails the run instead of publishing the wrong day.
+ */
+export function resolveBriefDate(input: string | undefined, now: Date): { date: string; catchUp: boolean } {
+  const today = now.toISOString().slice(0, 10);
+  const value = (input ?? "").trim();
+  if (!value) return { date: today, catchUp: false };
+  const parsed = Date.parse(`${value}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== value) {
+    throw new Error(`Not a date in YYYY-MM-DD form: "${value}"`);
+  }
+  if (value > today) throw new Error(`${value} is in the future`);
+  if (Date.parse(`${today}T00:00:00Z`) - parsed > MAX_CATCH_UP_DAYS * 24 * 60 * 60 * 1000) {
+    throw new Error(`${value} is more than ${MAX_CATCH_UP_DAYS} days ago`);
+  }
+  return { date: value, catchUp: value !== today };
 }
 
 /**
@@ -663,9 +716,10 @@ async function draftBody(
   kevMatches: KevMatch[],
   nvdCves: NvdCve[],
   news: NewsArticle[],
-  cadence: "daily" | "weekly"
+  cadence: "daily" | "weekly",
+  catchUpDate?: string
 ): Promise<string> {
-  const fallback = buildDeterministicPost(stats, kevMatches, nvdCves, news, cadence);
+  const fallback = buildDeterministicPost(stats, kevMatches, nvdCves, news, cadence, catchUpDate);
 
   const endpoint = process.env.AZURE_OPENAI_ENDPOINT;
   const apiKey = process.env.AZURE_OPENAI_KEY;
@@ -733,6 +787,11 @@ async function draftBody(
             {
               role: "user",
               content:
+                (catchUpDate
+                  ? `This is a catch-up brief for ${catchUpDate}, written later because the scheduled run was missed. ` +
+                    `Write it as the brief for ${catchUpDate}: never call anything "today", and never say there was no news, ` +
+                    "because news from then may be missing from the list.\n\n"
+                  : "") +
                 `Sources for ${cadence === "daily" ? "today's brief" : "this week's roundup"}:` +
                 newsContext +
                 nvdContext +
@@ -842,7 +901,8 @@ function buildDeterministicPost(
   kevMatches: KevMatch[],
   nvdCves: NvdCve[],
   news: NewsArticle[],
-  cadence: "daily" | "weekly"
+  cadence: "daily" | "weekly",
+  catchUpDate?: string
 ): string {
   const hasRealEventContent = kevMatches.length > 0 || nvdCves.length > 0 || news.length > 0;
   const lookbackLabel = cadence === "daily" ? "the last couple of days" : "the past week";
@@ -855,7 +915,9 @@ function buildDeterministicPost(
 
   const opening = hasRealEventContent
     ? `A roundup of what's actually happened in security over ${lookbackLabel} — real incidents and newly disclosed vulnerabilities, not filler.`
-    : `Nothing major broke in the news over ${lookbackLabel} — a good moment to check your own site's basics instead.`;
+    : catchUpDate
+      ? `We found no newly exploited or high-severity vulnerabilities around ${catchUpDate} — a good moment to check your own site's basics instead.`
+      : `Nothing major broke in the news over ${lookbackLabel} — a good moment to check your own site's basics instead.`;
 
   const statsHeading = cadence === "daily" ? "How our own customers' sites are doing" : "This week in our own scan data";
 

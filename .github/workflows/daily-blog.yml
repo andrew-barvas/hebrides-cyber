@@ -37,9 +37,26 @@ name: Daily Cyber Security Brief
 
 on:
   schedule:
-    # Every day at 07:00 UTC.
-    - cron: "0 7 * * *"
-  workflow_dispatch: {}
+    # Four tries a day, at an off-peak minute. GitHub ran the old single
+    # 07:00 schedule 9 to 17 hours late, and skipped 1 December 2026
+    # entirely. The script publishes once per day; later tries that day
+    # find the brief already there and do nothing.
+    - cron: "17 6,10,14,18 * * *"
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Catch up a missed day (YYYY-MM-DD, up to 60 days back). Leave empty for today."
+        required: false
+        default: ""
+      force:
+        description: "Replace a brief that is already published for that day"
+        type: boolean
+        default: false
+
+# Two late tries landing together must not both write the day's brief.
+concurrency:
+  group: daily-blog
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -62,4 +79,7 @@ jobs:
           AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
           AZURE_OPENAI_KEY: ${{ secrets.AZURE_OPENAI_KEY }}
           AZURE_OPENAI_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_DEPLOYMENT }}
+          # Passed as env, never spliced into the script; the script validates the date.
+          BRIEF_DATE: ${{ inputs.date }}
+          BRIEF_FORCE: ${{ inputs.force }}
         run: npm run newsletter:daily
