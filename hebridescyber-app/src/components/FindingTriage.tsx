@@ -42,11 +42,12 @@ export function viewTriageFrom(record: TriageRecord): ViewTriage {
 }
 
 type SnoozeChoice = `snooze-${(typeof SNOOZE_PRESET_DAYS)[number]}`;
-export type TriageChoice = "accepted_risk" | "false_positive" | SnoozeChoice;
+export type TriageChoice = "accepted_risk" | "false_positive" | "not_applicable" | SnoozeChoice;
 
 const CHOICES: ReadonlyArray<{ value: TriageChoice; label: string }> = [
   { value: "accepted_risk", label: TRIAGE_STATE_LABELS.accepted_risk },
   { value: "false_positive", label: TRIAGE_STATE_LABELS.false_positive },
+  { value: "not_applicable", label: TRIAGE_STATE_LABELS.not_applicable },
   ...SNOOZE_PRESET_DAYS.map((days) => ({ value: `snooze-${days}` as SnoozeChoice, label: `Snooze ${days} days` })),
 ];
 
@@ -56,6 +57,8 @@ const CHOICE_HINT: Record<TriageState, string> = {
   false_positive: "Not a real issue on this site. It leaves your open findings and SLA tracking, and from the next scan it no longer counts towards your score.",
   snoozed:
     "Hidden until the date below, then back in your open findings with its original SLA deadline. Still counts towards your score.",
+  not_applicable:
+    "Real, but it doesn't apply on this site. It leaves your open findings and SLA tracking, but still counts towards your score.",
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;

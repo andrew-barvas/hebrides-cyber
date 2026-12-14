@@ -534,7 +534,7 @@ curl -X PUT https://www.hebridescyber.co.uk/api/findings/triage \
   -d '{"items":[{"targetHost":"shop.example.com","checkId":"dns.dmarc-missing","state":"false_positive","reason":"Parked domain, no mail"}]}'
 ```
 
-- `state`: `accepted_risk`, `false_positive` or `snoozed`.
+- `state`: `accepted_risk`, `false_positive`, `not_applicable` or `snoozed`.
 - `reason`: 3–2000 characters, required.
 - `expiresAt`: ISO 8601, in the future and within a year. Required for
   `snoozed`, optional otherwise (no expiry = until you undo it).
@@ -574,6 +574,65 @@ curl -X PUT https://www.hebridescyber.co.uk/api/findings/assign \r
 - Writes are audited as `finding.assigned` / `finding.unassigned`. Anyone
   outside your account as `assigneeId`: `400`. Before migration 078, `PUT`
   answers `503` and `GET` returns `available: false`.
+
+### `PUT /api/findings/status`
+
+Move one finding to a status (design: [`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md)).
+Session or API key. Like triage, a finding is named by site and `check_id`.
+
+```bash
+curl -X PUT https://www.hebridescyber.co.uk/api/findings/status \
+  -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+  -d '{"targetHost":"shop.example.com","checkId":"headers.csp-absent","status":"awaiting_validation","from":"in_progress"}'
+```
+
+- `status`: `open`, `in_progress`, `mitigated`, `awaiting_validation`, or a
+  triage state (`accepted_risk`, `false_positive`, `not_applicable`,
+  `snoozed`), which needs `reason` (3–2000 characters); `snoozed` also needs
+  `expiresAt`. `resolved` belongs to the scanner and can't be set.
+- `from` (optional): the status you last saw. If the finding has moved since,
+  `409 { code: "stale", current }` and nothing changes.
+- `account` (session only): a team owner's id, for the admin and developer
+  roles.
+- Answers `{ item: { targetHost, checkId, status, since, stillDetected } }`.
+  `stillDetected` is true when a scan that started after a work status was
+  set still found the issue.
+- A refused move is `409` with `code` `resolved_by_scan`, `scanner_only` or
+  `unchanged`; a bad reason or expiry is `400` with `code` `reason` or
+  `expiry`. Audited as `finding.status_changed`. Before migration 091: `503`.
+- `GET /api/findings` rows carry `status`, `statusSince` and `stillDetected`,
+  and `?status=open|in_progress|mitigated|awaiting_validation` filters by work
+  status (`open` = none). The CSV export gains a last column, `status`.
+
+### `GET /POST /DELETE /api/findings/comments`
+
+Plain-text comments on one finding. Session or API key.
+
+```bash
+curl -X POST https://www.hebridescyber.co.uk/api/findings/comments \
+  -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" \
+  -d '{"targetHost":"shop.example.com","checkId":"headers.csp-absent","body":"Raised with the web team"}'
+```
+
+- `GET ?host=&checkId=` returns `{ available, canAct, items }`, oldest first
+  (the newest 200 at most). Each item has `id`, `body`, `createdAt`,
+  `authorEmail` and `mine`.
+- `POST { targetHost, checkId, body }`: 1–2000 characters after trimming.
+  `201 { item }`.
+- `DELETE ?id=<comment id>`: the author only (`403` for anyone else).
+- `account` (query or body, session only) works as for statuses: any team
+  member can read, the admin and developer roles can comment.
+- Audited as `finding.comment_added` / `finding.comment_deleted`. Before
+  migration 091 `GET` returns `available: false` and writes answer `503`.
+
+### `GET /api/findings/board`
+
+The board's data: every open finding in columns by status, plus what scans
+resolved in the last 30 days. Session or API key; `?account=` as above.
+Answers `{ available, workAvailable, canAct, truncated, resolvedWindowDays,
+columns: [{ id, label, total, cards }] }`, with column ids `open`,
+`in_progress`, `mitigated`, `awaiting_validation`, `closed` and `resolved`,
+and at most 100 cards per column (`total` counts them all).
 
 ### `GET /api/account/evidence-pack`
 

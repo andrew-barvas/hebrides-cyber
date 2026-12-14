@@ -13,6 +13,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Download, ShieldCheck } from "lucide-react";
 import { ExploitabilityChip, ExploitabilityPanel } from "@/components/ExploitabilityDetails";
+import { FindingWorkPanel, SeverityBadge, StatusBadge } from "@/components/FindingWorkflow";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -24,6 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SNOOZE_PRESET_DAYS, TRIAGE_BULK_MAX, TRIAGE_REASON_MAX, TRIAGE_REASON_MIN, TRIAGE_STATE_LABELS, reasonLength } from "@/lib/findingTriage";
 import type { Priority } from "@/lib/estatePriority";
 import type { Facets, FindingGroup, FindingRow, FindingSeverity } from "@/lib/findingsView";
+import { FINDING_STATUS_LABELS, WORK_STATUSES, isWorkStatus } from "@/lib/findingStatus";
 import { cn } from "@/lib/utils";
 
 export type ViewMode = "grouped" | "rows" | "priority";
@@ -36,6 +38,8 @@ type FindingsResponse = {
   /** A team member viewing the owner's account: no selection or bulk actions. */
   readOnly?: boolean;
   triageAvailable: boolean;
+  /** False before migration 091: no statuses or comments yet. */
+  workAvailable?: boolean;
   slaEnabled: boolean;
   detailComplete: boolean;
   truncated: boolean;
@@ -64,6 +68,8 @@ type Filters = {
   minAgeDays: string;
   /** "" = anyone, "unassigned", or a user id (migration 078). */
   assignee: string;
+  /** "" = any, "open" (no status) or a work status (migration 091). */
+  status: string;
 };
 
 /** "3 Nov 2026", or the raw value when it isn't a date (never "Invalid Date"). */
@@ -72,12 +78,19 @@ export function formatFirstSeen(iso: string): string {
   return Number.isNaN(t) ? iso : new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-const DEFAULT_FILTERS: Filters = { site: "", severity: "", kev: false, epssMin: "", category: "", triage: "open", sla: "", minAgeDays: "", assignee: "" };
+const DEFAULT_FILTERS: Filters = { site: "", severity: "", kev: false, epssMin: "", category: "", triage: "open", sla: "", minAgeDays: "", assignee: "", status: "" };
 
 type Assignee = { id: string; email: string | null; role: string };
 type Account = { ownerId: string; email: string | null; role: string; own: boolean };
 
 const ReadOnlyContext = createContext(false);
+
+/** What a finding's "Status and comments" panel needs from the Explorer. */
+const WorkflowContext = createContext<{ account: string; workAvailable: boolean; reload: (message: string) => void }>({
+  account: "",
+  workAvailable: false,
+  reload: () => {},
+});
 const assigneeLabel = (a: Assignee) => `${a.email ?? "Unknown user"}${a.role === "owner" ? " (you)" : ""}`;
 
 const SEVERITY_OPTIONS: ReadonlyArray<{ value: "" | FindingSeverity; label: string }> = [
@@ -89,21 +102,14 @@ const SEVERITY_OPTIONS: ReadonlyArray<{ value: "" | FindingSeverity; label: stri
   { value: "info", label: "Info" },
 ];
 
-const SEVERITY_CLASS: Record<FindingSeverity, string> = {
-  critical: "border-danger/40 text-danger",
-  high: "border-danger/40 text-danger",
-  medium: "border-warning/40 text-warning",
-  low: "border-cyberborder text-cybermuted",
-  info: "border-cyberborder text-cybermuted",
-};
-
 const SLA_LABEL = { breached: "SLA breached", due_soon: "SLA due soon", on_track: "On track" } as const;
 
-type BulkChoice = "accepted_risk" | "false_positive" | "snoozed";
+type BulkChoice = "accepted_risk" | "false_positive" | "not_applicable" | "snoozed";
 
 const BULK_ACTIONS: ReadonlyArray<{ value: BulkChoice; label: string }> = [
   { value: "accepted_risk", label: "Accept / authorise" },
   { value: "false_positive", label: "False positive" },
+  { value: "not_applicable", label: "Not applicable" },
   { value: "snoozed", label: "Snooze" },
 ];
 
@@ -124,6 +130,7 @@ function buildQuery(filters: Filters, view: ViewMode, page: number, format?: "cs
   if (filters.sla) p.set("sla", filters.sla);
   if (filters.minAgeDays) p.set("minAgeDays", filters.minAgeDays);
   if (filters.assignee) p.set("assignee", filters.assignee);
+  if (filters.status) p.set("status", filters.status);
   if (view === "priority") p.set("sort", "priority");
   if (format) {
     p.set("format", format);
@@ -162,12 +169,6 @@ function FilterSelect({
   );
 }
 
-function SeverityBadge({ severity }: { severity: FindingSeverity }) {
-  return (
-    <span className={cn("rounded-sm border px-1.5 py-0.5 font-mono text-[11px] uppercase", SEVERITY_CLASS[severity])}>{severity}</span>
-  );
-}
-
 function Flags({ row }: { row: Pick<FindingRow, "knownExploited" | "ransomware" | "epss"> }) {
   return (
     <>
@@ -198,7 +199,10 @@ function FindingLine({
 }) {
   const id = useId();
   const [whyOpen, setWhyOpen] = useState(false);
+  const [workOpen, setWorkOpen] = useState(false);
   const readOnly = useContext(ReadOnlyContext);
+  const workflow = useContext(WorkflowContext);
+  const status = row.status ?? "open";
   return (
     <li className="flex items-start gap-3 py-2">
       {!readOnly && (
@@ -231,8 +235,19 @@ function FindingLine({
           {row.triage && (
             <span className="rounded-sm border border-neon/30 px-1.5 py-0.5 text-[11px] text-neon">{TRIAGE_STATE_LABELS[row.triage.state]}</span>
           )}
+          {isWorkStatus(status) && <StatusBadge status={status} />}
+          {isWorkStatus(status) && row.stillDetected && (
+            <span className="rounded-sm border border-warning/40 px-1.5 py-0.5 text-[11px] text-warning">Still detected</span>
+          )}
           {row.assignee && (
             <span className="rounded-sm border border-cyberborder px-1.5 py-0.5 text-[11px] text-cybertext/80">Assigned to {row.assignee.email ?? "a team member"}</span>
+          )}
+          {workflow.workAvailable && (
+            <Button variant="ghost" size="sm" aria-expanded={workOpen} aria-controls={`${id}-work`} onClick={() => setWorkOpen((v) => !v)}>
+              {workOpen ? "Hide status and comments" : "Status and comments"}
+              {" "}
+              <span className="sr-only">for {row.title} on {row.host}</span>
+            </Button>
           )}
         </div>
         <p className="break-all text-xs text-cybermuted">
@@ -251,6 +266,18 @@ function FindingLine({
         {row.priority && <p className="text-xs text-cybertext/80">Why here: {row.priority.reason}</p>}
         {row.triage && <p className="text-xs text-cybermuted">Reason: {row.triage.reason}</p>}
         {whyOpen && row.scanId && <ExploitabilityPanel id={`${id}-why`} token={token} scanId={row.scanId} checkId={row.checkId} />}
+        {workOpen && (
+          <FindingWorkPanel
+            id={`${id}-work`}
+            token={token}
+            account={workflow.account || undefined}
+            finding={{ host: row.host, checkId: row.checkId, title: row.title, status }}
+            since={row.statusSince ?? null}
+            stillDetected={row.stillDetected === true}
+            canAct={!readOnly}
+            onMoved={(item) => workflow.reload(`${row.title} on ${row.host}: moved to ${FINDING_STATUS_LABELS[item.status]}.`)}
+          />
+        )}
       </div>
     </li>
   );
@@ -409,6 +436,7 @@ function BulkBar({
           <p className="text-xs text-cybermuted">
             {choice === "accepted_risk" && "Takes the selected findings out of your open list and SLAs. Use it to authorise a third-party script too. They still count towards the score."}
             {choice === "false_positive" && "Not a real issue. The findings leave your open list and SLAs, and stop counting towards the score from the next scan."}
+            {choice === "not_applicable" && "Real, but they don't apply here. The findings leave your open list and SLAs, but still count towards the score."}
             {choice === "snoozed" && "Hidden until the date, then back in your open list with their original SLA deadline."}
           </p>
           {choice === "snoozed" && (
@@ -472,6 +500,15 @@ export default function FindingsExplorer({
   const [bulk, setBulk] = useState<BulkStatus>({ kind: "idle" });
   const [exportError, setExportError] = useState<string | null>(null);
   const [reloads, setReloads] = useState(0);
+  // After a status change the finding may leave the filtered list, taking
+  // keyboard focus with it: then focus lands on the confirmation instead.
+  const focusAfterReload = useRef(false);
+  const announceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (loading || !focusAfterReload.current) return;
+    focusAfterReload.current = false;
+    if (!document.activeElement || document.activeElement === document.body) announceRef.current?.focus();
+  }, [loading, data]);
   // Keyed by account, so switching accounts never shows the last one's people.
   const [assigneesFor, setAssigneesFor] = useState<{ account: string; list: Assignee[] }>({ account: "", list: [] });
   const assignees = assigneesFor.account === account ? assigneesFor.list : [];
@@ -625,6 +662,19 @@ export default function FindingsExplorer({
   const filtersActive = JSON.stringify(filters) !== JSON.stringify(DEFAULT_FILTERS);
   const readOnly = Boolean(data?.readOnly);
   const viewing = account ? accounts.find((a) => a.ownerId === account) : null;
+  const workAvailable = data?.workAvailable === true;
+  const workflowValue = useMemo(
+    () => ({
+      account,
+      workAvailable,
+      reload: (message: string) => {
+        setBulk({ kind: "done", message });
+        focusAfterReload.current = true;
+        setReloads((n) => n + 1);
+      },
+    }),
+    [account, workAvailable]
+  );
 
   function switchAccount(value: string) {
     const own = accounts.find((a) => a.own);
@@ -639,6 +689,7 @@ export default function FindingsExplorer({
 
   return (
     <ReadOnlyContext.Provider value={readOnly}>
+    <WorkflowContext.Provider value={workflowValue}>
     <div className="space-y-4">
       {accounts.length > 1 && (
         <div className="max-w-md">
@@ -680,9 +731,22 @@ export default function FindingsExplorer({
               { value: "accepted_risk", label: TRIAGE_STATE_LABELS.accepted_risk },
               { value: "false_positive", label: TRIAGE_STATE_LABELS.false_positive },
               { value: "snoozed", label: TRIAGE_STATE_LABELS.snoozed },
+              { value: "not_applicable", label: TRIAGE_STATE_LABELS.not_applicable },
               { value: "all", label: "Everything" },
             ]}
           />
+          {data?.workAvailable && (
+            <FilterSelect
+              label="Work status"
+              value={filters.status}
+              onChange={(v) => updateFilter("status", v)}
+              options={[
+                { value: "", label: "Any" },
+                { value: "open", label: "Not started" },
+                ...WORK_STATUSES.map((s) => ({ value: s, label: FINDING_STATUS_LABELS[s] })),
+              ]}
+            />
+          )}
           <FilterSelect
             label="Exploit likelihood (EPSS)"
             value={filters.epssMin}
@@ -768,7 +832,9 @@ export default function FindingsExplorer({
       </section>
 
       {exportError && <Alert variant="danger">{exportError}</Alert>}
-      {bulk.kind === "done" && <Alert variant="success">{bulk.message}</Alert>}
+      <div ref={announceRef} tabIndex={-1} className="outline-hidden">
+        {bulk.kind === "done" && <Alert variant="success">{bulk.message}</Alert>}
+      </div>
       {data && !data.detailComplete && (
         <Alert variant="warning" title="Some detail is missing">
           Exploit data (KEV / EPSS) couldn&apos;t be read from your latest scans, so those filters may miss findings.
@@ -871,6 +937,7 @@ export default function FindingsExplorer({
         />
       )}
     </div>
+    </WorkflowContext.Provider>
     </ReadOnlyContext.Provider>
   );
 }

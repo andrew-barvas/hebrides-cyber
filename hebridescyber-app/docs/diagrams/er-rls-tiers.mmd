@@ -16,7 +16,7 @@ flowchart TB
         C[ticket_integrations, oncall, siem_integrations,<br/>cloud_credentials, target_auth_credentials,<br/>uptime_integrations, workspace_connections]:::t3
     end
     subgraph T4[Tier 4 - no client policy at all]
-        D[audit_logs, contact_enquiries, report_shares<br/>no public SELECT - token-match route only,<br/>finding_assignments, lookout_reports, lookout_report_items]:::t4
+        D[audit_logs, contact_enquiries, report_shares<br/>no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items]:::t4
     end
 
     NOTE1["Secrets at rest: Tier-3 secrets are sealed with AES-256-GCM on write;<br/>legacy plaintext rows are rewritten by encrypt-stored-secrets.yml. S-1/S-2 fixed in code"]:::t3

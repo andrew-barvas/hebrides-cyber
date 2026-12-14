@@ -65,6 +65,7 @@ const KEY_TABLES: TableSpec[] = [
   { table: "questionnaires", ownerCol: "owner", insert: "insert into questionnaires (owner, name, source_format, question_column) values ($1, 'new.csv', 'csv', 0)" },
   { table: "questionnaire_answers", ownerCol: "owner", insert: `insert into questionnaire_answers (questionnaire_id, owner, row_index, question) values ('${QN_A}', $1, 99, 'Is MFA enforced?')` },
   { table: "kit_items", ownerCol: "owner", insert: "insert into kit_items (owner, catalogue_id, version) values ($1, 'synology-dsm', '7.2.1')" },
+  { table: "finding_comments", ownerCol: "owner", insert: "insert into finding_comments (owner, target_host, check_id, author, body) values ($1, 'new.test', 'c.new', $1, 'a note')" },
 ];
 
 // Tables a logged-in user may only READ (the server writes with the service
@@ -76,7 +77,7 @@ const SERVICE_WRITE_ONLY = [
   "lookalike_domain_sweeps", "lookalike_domains", "cloud_credentials", "sla_policies",
   "dmarc_reports", "dmarc_ingest_tokens", "ce_self_assessment", "uptime_monitors", "custom_nuclei_templates", "m365_tenants",
   "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains", "exploit_simulations",
-  "questionnaires", "questionnaire_answers", "kit_items",
+  "questionnaires", "questionnaire_answers", "kit_items", "finding_comments",
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
@@ -112,6 +113,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     for (const [o, h] of [[A, "a.test"], [B, "b.test"]]) {
       await q("insert into finding_lifecycle (owner, target_host, check_id, severity, title, first_seen_at, last_seen_at) values ($1, $2, 'c.1', 'low', 't', now(), now())", [o, h]);
       await q("insert into finding_triage (owner, target_host, check_id, state, reason) values ($1, $2, 'c.1', 'false_positive', 'a sufficiently long reason')", [o, h]);
+      await q("insert into finding_comments (owner, target_host, check_id, author, body) values ($1, $2, 'c.1', $1, 'Raised with IT')", [o, h]);
       await q("insert into ticket_links (owner, provider, target_host, check_id, issue_key, issue_url) values ($1, 'jira', $2, 'c.1', 'K-1', 'https://j.test/K-1')", [o, h]);
       await q("insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product) values ($1, $2, 'CVE-2099-0', 'affected', 'p')", [o, h]);
       await q("insert into api_keys (owner, name, key_hash, key_prefix) values ($1, 'k', $2, $3)", [o, `hash-${h}`, `hc_${h}`]);
@@ -353,6 +355,45 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       expect(await count(anon, "select 1 from finding_assignments")).toBe(0);
       const ins = "insert into finding_assignments (owner, target_host, check_id, assignee) values (gen_random_uuid(), 'x', 'y', gen_random_uuid())";
       expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
+    });
+  });
+
+  describe("finding workflow (091)", () => {
+    it("keeps finding_work_status service-role-only: read and written through the API", async () => {
+      await asActor(db, service, async (c) => {
+        await c.query("insert into finding_work_status (owner, target_host, check_id, status, set_by) values ($1, 'a.test', 'c.1', 'in_progress', $1) on conflict do nothing", [A]);
+      });
+      for (const actor of [asA, asM, asB, anon]) expect(await count(actor, "select 1 from finding_work_status")).toBe(0);
+      const ins = "insert into finding_work_status (owner, target_host, check_id, status) values ($1, 'x.test', 'y', 'mitigated')";
+      expect((await asActor(db, asA, (c) => attempt(c, ins, [A]))).ok).toBe(false);
+      expect((await asActor(db, anon, (c) => attempt(c, ins, [A]))).ok).toBe(false);
+    });
+
+    it("refuses an unknown work status and an empty comment, even from the service role", async () => {
+      await asActor(db, service, async (c) => {
+        expect((await attempt(c, "insert into finding_work_status (owner, target_host, check_id, status) values ($1, 'z.test', 'z', 'fixed')", [A])).ok).toBe(false);
+        expect((await attempt(c, "insert into finding_comments (owner, target_host, check_id, body) values ($1, 'z.test', 'z', '   ')", [A])).ok).toBe(false);
+        expect((await attempt(c, "insert into finding_comments (owner, target_host, check_id, body) values ($1, 'z.test', 'z', repeat('x', 2001))", [A])).ok).toBe(false);
+      });
+    });
+
+    it("accepts not_applicable as a triage state", async () => {
+      await asActor(db, service, async (c) => {
+        const r = await attempt(c, "insert into finding_triage (owner, target_host, check_id, state, reason) values ($1, 'na.test', 'c.na', 'not_applicable', 'internal only')", [A]);
+        expect(r.ok, `insert failed: ${r.code}`).toBe(true);
+        expect((await attempt(c, "insert into finding_triage (owner, target_host, check_id, state, reason) values ($1, 'na.test', 'c.bad', 'mitigated', 'nope')", [A])).ok).toBe(false);
+      });
+    });
+
+    it("shows comments to the owner's team members read-only, and to no other account", async () => {
+      expect(await count(asM, "select 1 from finding_comments where owner = $1", [A])).toBeGreaterThan(0);
+      expect(await count(asM, "select 1 from finding_comments where owner = $1", [B])).toBe(0);
+      expect(await count(asB, "select 1 from finding_comments where owner = $1", [A])).toBe(0);
+      await asActor(db, asM, async (c) => {
+        expect((await attempt(c, "insert into finding_comments (owner, target_host, check_id, author, body) values ($1, 'a.test', 'c.1', $2, 'hi')", [A, M])).ok).toBe(false);
+        const del = await attempt(c, "delete from finding_comments where owner = $1", [A]);
+        expect(del.ok ? del.rowCount : 0).toBe(0);
+      });
     });
   });
 

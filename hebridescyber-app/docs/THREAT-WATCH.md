@@ -384,6 +384,10 @@ per edge:
   days ahead. A daily job reopens expired acceptances.
 - Status writes happen only through API routes, which call
   `transitionExposure()` and refuse invalid edges with `409`.
+- For display, filters and boards, these statuses map onto the scan-finding
+  vocabulary (E-81, [`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md) §8):
+  `patched_unverified` is "Awaiting validation", `not_affected` is "Not
+  applicable", and `verified_fixed` and `no_longer_seen` are "Resolved".
 
 ### 4.4 Supporting tables
 
@@ -1157,6 +1161,13 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The filtered list loads in under 300 ms at 5,000 exposures.
   - The filter bar and bulk select work by keyboard and on a phone.
 - **Depends on:** phases 3 and 5.
+- **Shared statuses:** scan findings gained statuses, comments and a board
+  in E-81 ([`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md) §8). Phase 7's status
+  filter, saved views and any board use that vocabulary and its columns
+  through `THREAT_EXPOSURE_STATUS_ALIGNMENT` (`findingStatus.ts`) rather than
+  a second set of labels. Two choices are left for this phase: whether an
+  exposure with an active mitigation shows as Mitigated, and where
+  `risk_requested` sits (Open for now).
 
 ### Phase 7b: reports, tickets and "not affected" statements (M)
 
