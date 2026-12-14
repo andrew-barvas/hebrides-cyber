@@ -1905,3 +1905,25 @@ plans, not a paid add-on, with the plan split in its §14 (owner, 2026-12-12).
 **Depends on**: Kit Watch (P-01) and E-79. Owner items OT-74 to OT-77.
 **Impact/effort**: high / large (eight PRs). **Category**: code.
 **Source**: owner request, 2026-12-12.
+
+## E-82 — Unified asset register
+
+**Status: design only (2026-12-14).** Design:
+[`ASSET-REGISTER.md`](ASSET-REGISTER.md). Extends E-40 (asset inventory).
+**Why**: assets live in five places (monitored sites, the scan and EASM
+inventory, the estate map, agent devices, Kit Watch items), each with its own
+key and access rules. Only monitored sites carry criticality and environment;
+nothing carries a responsible person, status or tags; and Threat Watch phase 2
+plans its own asset table, which would be a second list.
+**What**: a thin `assets` table keyed `(owner, kind, asset_key)` with the
+same kinds and keys as Threat Watch, linked to the source rows rather than
+replacing them, holding the responsible person, criticality, environment,
+internet-facing (derived and manual, with fresh scan evidence winning), status
+(active, retired, unknown) and tags from one account-wide vocabulary. It feeds
+`estatePriority.ts` and Fix First, adds asset filters to the Findings
+Explorer, becomes Threat Watch's asset table (E-80), and shares the status
+vocabulary of E-81 and one saved-view design with Threat Watch phase 7.
+Register page, detail, bulk edit and CSV export. Four phases.
+**Depends on**: owner decisions in OT-84; E-81 merged before phase 2.
+**Impact/effort**: high / large (four PRs). **Category**: code.
+**Source**: vulnerability-management gap analysis, 2026-12-14 (gap 1).
