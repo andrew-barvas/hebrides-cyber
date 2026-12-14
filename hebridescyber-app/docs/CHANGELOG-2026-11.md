@@ -240,3 +240,11 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   Essentials page. Computers reporting through the device agent are counted
   alongside. Migration 088 adds `kit_items` and patch-evidence columns on
   `emerging_threat_alerts`.
+- **Blog: fresh RSS feed and no more missing daily briefs.**
+  [#334](https://github.com/andrew-barvas/hebrides-cyber/pull/334)
+  The RSS feed, blog list and sitemap now load fresh on every visit; before,
+  the feed only changed when the site was redeployed and sat on 20 November
+  for weeks. The daily brief now tries four times a day and publishes once,
+  because GitHub ran the 07:00 schedule up to 17 hours late and skipped
+  1 December. A manual run with a date catches up a missed day from that
+  day's vulnerability data, and the post says it was written later.
