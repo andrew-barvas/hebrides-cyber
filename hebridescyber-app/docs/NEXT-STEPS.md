@@ -548,3 +548,4 @@ Lookout session owns (`DEFENSIVE-ASSESSMENT-PLAN.md`, `marketing/`,
 Exploit is **idea-stage and owner-gated**: no offensive product surface is built
 or marketed before OT-13 (PI insurance + solicitor-reviewed engagement contract)
 is signed off. See `EXPLOIT-PRODUCT-PLAN.md` for the full governance design.
+
