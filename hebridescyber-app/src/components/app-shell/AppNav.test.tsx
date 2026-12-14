@@ -4,7 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 const state = vi.hoisted(() => ({ pathname: "/dashboard" }));
 vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
 
-import { activeNavHref, AppMobileNav, AppSidebar } from "./AppNav";
+import { activeNavHref, AppMobileNav, AppSidebar, navItems } from "./AppNav";
 
 beforeEach(() => {
   state.pathname = "/dashboard";
@@ -76,5 +76,20 @@ describe("AppMobileNav", () => {
     const links = screen.getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual(["Overview", "Scans", "Trends", "Findings", "Assets", "SLAs", "Cyber Essentials", "Questionnaires", "Integrations", "Account"]);
     expect(screen.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
+  });
+});
+
+describe("navItems (Threat Watch)", () => {
+  it("adds Threats after Findings only while the flag is on", () => {
+    expect(navItems().some((i) => i.href === "/dashboard/threats")).toBe(false);
+    const labels = navItems(true).map((i) => i.label);
+    expect(labels.slice(labels.indexOf("Findings"), labels.indexOf("Findings") + 2)).toEqual(["Findings", "Threats"]);
+    expect(activeNavHref("/dashboard/threats/nemesiis", navItems(true))).toBe("/dashboard/threats");
+  });
+
+  it("shows the Threats link in the sidebar when enabled", () => {
+    state.pathname = "/dashboard/threats";
+    render(<AppSidebar threatWatch summary={{ plan: "basic", billingPlan: "basic", planStatus: "active" }} />);
+    expect(screen.getByRole("link", { name: "Threats" })).toHaveAttribute("aria-current", "page");
   });
 });

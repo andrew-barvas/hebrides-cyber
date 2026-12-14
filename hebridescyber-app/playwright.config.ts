@@ -56,6 +56,9 @@ export default defineConfig({
       // page.route() mock can't intercept. This preload answers that one
       // request for the fake project, and only for the test JWT — see
       // tests/e2e/helpers/supabase-auth-preload.cjs.
+      // Threat Watch's board, nav item and routes exist only with this on
+      // (tests/e2e/threats-auth.spec.ts).
+      THREAT_WATCH_ENABLED: "true",
       NODE_OPTIONS: `--require ${path.join(__dirname, "tests/e2e/helpers/supabase-auth-preload.cjs")}`,
     },
   },

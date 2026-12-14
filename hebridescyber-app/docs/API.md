@@ -962,6 +962,30 @@ decision). Before migration 088 `GET` answers `enabled: false` and writes `503`.
 - Admin: `GET /api/admin/kit-watch` lists free-text items; `PATCH { id, catalogueId }`
   maps one (audited as `kit_item.mapped`).
 
+## Threat Watch (`/api/threats/*`, `/api/admin/threats/*`)
+
+Phase 1 of [`THREAT-WATCH.md`](THREAT-WATCH.md). Session only (`403` with an
+API key), every paid plan (`planGate` "basic", `403 { code: "plan_required" }`).
+Answers `404` while `THREAT_WATCH_ENABLED` isn't `true`, and
+`503 { code: "paused" }` while the board's kill switch is off. Responses are
+`Cache-Control: private, no-store`.
+
+- `GET /api/threats` returns `{ threats }`: every published threat, newest
+  first, from its published snapshot, with live CVE intel (`kevDateAdded`,
+  `kevRansomware`, `epss`, `epssPercentile`, `publicExploit`: `yes`,
+  `no` or `unknown`).
+- `GET /api/threats/{slug}` returns `{ threat }`; `404` for a draft,
+  retired or unknown slug.
+- Admin (work whether or not the flag is on): `GET /POST /api/admin/threats`
+  (list with kill switches; create a draft), `GET /PUT /api/admin/threats/{id}`,
+  `POST /api/admin/threats/{id}/publish { changeNote? }` (`400` with the
+  reasons when not ready, `409` on a concurrent publish),
+  `POST /api/admin/threats/{id}/retire { reason? }`,
+  `GET /api/admin/threats/{id}/dry-run` (counts only) and
+  `PATCH /api/admin/threats/switches { name, disabled }`. Audited as
+  `threat.drafted`, `threat.published`, `threat.updated`, `threat.retired`,
+  and `admin.tool_disabled`/`admin.tool_enabled` for the switches.
+
 ## Phishing awareness (`/api/phishing/*`, `/api/admin/phishing/*`)
 
 Practice phishing emails for a customer's own staff

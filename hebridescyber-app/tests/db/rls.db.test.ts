@@ -687,6 +687,78 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("threat catalogue (090)", () => {
+    const PUB = "a5000000-0000-0000-0000-000000000001";
+    const DRAFT = "a5000000-0000-0000-0000-000000000002";
+    const RETIRED = "a5000000-0000-0000-0000-000000000003";
+    const CHILDREN = ["threat_cves", "threat_versions", "threat_guidance", "threat_sources"];
+    const SERVICE_ONLY_CHILDREN = ["threat_match_rules", "threat_safe_checks"];
+
+    beforeAll(async () => {
+      const c = db.pool;
+      await c.query(
+        "insert into threats (id, slug, name, status, current_version, published_at) values ($1, 'pub-threat', 'Published', 'published', 1, now()), ($2, 'draft-threat', 'Draft', 'draft', 0, null), ($3, 'old-threat', 'Retired', 'retired', 1, now())",
+        [PUB, DRAFT, RETIRED],
+      );
+      for (const t of [PUB, DRAFT, RETIRED]) {
+        await c.query("insert into threat_cves (threat_id, cve_id) values ($1, 'CVE-2099-1')", [t]);
+        await c.query("insert into threat_guidance (threat_id, kind, text) values ($1, 'fix', 'Install the update')", [t]);
+        await c.query("insert into threat_sources (threat_id, kind, url, title) values ($1, 'vendor', 'https://vendor.test/advisory', 'Advisory')", [t]);
+        await c.query("insert into threat_match_rules (threat_id, rule) values ($1, '{}'::jsonb)", [t]);
+        await c.query("insert into threat_safe_checks (threat_id, check_key) values ($1, 'http.banner')", [t]);
+      }
+      await c.query("insert into threat_versions (threat_id, version, snapshot) values ($1, 1, '{}'::jsonb), ($2, 1, '{}'::jsonb)", [PUB, RETIRED]);
+    });
+
+    it("shows signed-in users only published threats, never drafts or retired ones", async () => {
+      for (const actor of [asA, asB, asM]) {
+        const ids = await asActor(db, actor, async (c) => (await c.query("select id from threats")).rows.map((r) => r.id));
+        expect(ids).toEqual([PUB]);
+      }
+      expect(await count(anon, "select 1 from threats")).toBe(0);
+      expect(await count(service, "select 1 from threats")).toBe(3);
+    });
+
+    it.each(CHILDREN)("%s is readable only for published threats", async (table) => {
+      for (const actor of [asA, asB, asM]) {
+        const ids = await asActor(db, actor, async (c) => (await c.query(`select distinct threat_id from ${table}`)).rows.map((r) => r.threat_id));
+        expect(ids).toEqual([PUB]);
+      }
+      expect(await count(anon, `select 1 from ${table}`)).toBe(0);
+    });
+
+    it.each(SERVICE_ONLY_CHILDREN)("%s is service-role-only, even for a published threat", async (table) => {
+      for (const actor of [asA, asB, asM, anon]) expect(await count(actor, `select 1 from ${table}`)).toBe(0);
+      expect(await count(service, `select 1 from ${table}`)).toBe(3);
+    });
+
+    it("refuses every client write", async () => {
+      for (const actor of [asA, anon]) {
+        expect((await asActor(db, actor, (c) => attempt(c, "insert into threats (slug, name) values ('forged', 'Forged')"))).ok).toBe(false);
+        expect((await asActor(db, actor, (c) => attempt(c, "insert into threat_cves (threat_id, cve_id) values ($1, 'CVE-2099-2')", [PUB]))).ok).toBe(false);
+        expect((await asActor(db, actor, (c) => attempt(c, "insert into threat_versions (threat_id, version, snapshot) values ($1, 9, '{}')", [PUB]))).ok).toBe(false);
+        const upd = await asActor(db, actor, (c) => attempt(c, "update threats set status = 'published' where id = $1", [DRAFT]));
+        expect(upd.ok ? upd.rowCount : 0).toBe(0);
+        const del = await asActor(db, actor, (c) => attempt(c, "delete from threats where id = $1", [PUB]));
+        expect(del.ok ? del.rowCount : 0).toBe(0);
+      }
+      expect(await count(service, "select 1 from threats where status = 'draft'")).toBe(1);
+    });
+
+    it("keeps published versions immutable, unique per threat, and needs a version to publish", async () => {
+      const upd = await asActor(db, service, (c) => attempt(c, "update threat_versions set snapshot = '{\"x\":1}' where threat_id = $1", [PUB]));
+      expect(upd.ok).toBe(false);
+      const dup = await asActor(db, service, (c) => attempt(c, "insert into threat_versions (threat_id, version, snapshot) values ($1, 1, '{}')", [PUB]));
+      expect(dup.ok).toBe(false);
+      const noVersion = await asActor(db, service, (c) => attempt(c, "update threats set status = 'published' where id = $1", [DRAFT]));
+      expect(noVersion.ok).toBe(false);
+      const badCve = await asActor(db, service, (c) => attempt(c, "insert into threat_cves (threat_id, cve_id) values ($1, 'cve-1')", [DRAFT]));
+      expect(badCve.ok).toBe(false);
+      const httpSource = await asActor(db, service, (c) => attempt(c, "insert into threat_sources (threat_id, kind, url, title) values ($1, 'vendor', 'http://x.test', 't')", [DRAFT]));
+      expect(httpSource.ok).toBe(false);
+    });
+  });
+
   describe("public content", () => {
     it("exposes only published blog posts to anon", async () => {
       await db.pool.query("insert into blog_posts (slug, title, excerpt, body, status, published_at) values ('pub', 't', 'e', 'b', 'published', now()), ('draft', 't', 'e', 'b', 'draft', null)");

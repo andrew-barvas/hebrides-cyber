@@ -1881,8 +1881,12 @@ monitoring) is an owner step, already tracked as OT-17 in the private `hebrides-
 
 ## E-80 — Threat Watch: per-threat "am I affected?" dashboard
 
-**Status: designed, not built.** Full design and six-phase build plan:
-[`THREAT-WATCH.md`](THREAT-WATCH.md).
+**Status: phase 1 built (2026-12-14), behind `THREAT_WATCH_ENABLED` (off by
+default): the versioned threat catalogue auto-drafted from KEV, the admin
+Threats tab (edit, dry run, publish, retire) and a read-only board and detail
+page for every paid plan. Phases 2 to 7 are designed, not built.** Full
+design and build plan: [`THREAT-WATCH.md`](THREAT-WATCH.md) (§18 lists what
+phase 1 built).
 **Why**: NemesIIS, IIS2Bleed and Java4Shell (December 2026) showed the gap.
 The blog briefed all three within a day, but the product could only say "IIS
 seen" from outside, and had no single place to track a threat across hosts

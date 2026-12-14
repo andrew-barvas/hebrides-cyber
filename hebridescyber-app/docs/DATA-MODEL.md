@@ -70,6 +70,20 @@ Design: [`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md) §6.4. Ru
 
 All cascade from `auth.users`. `cleanup-retention.ts` deletes recipients (and so events) of campaigns that ended over 12 months ago, after storing the campaign summary, and training assignments closed over 12 months ago.
 
+## Threat Watch catalogue (migration 090)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §5. Code in `src/lib/threatWatch/`.
+
+| Table | What | Access |
+|---|---|---|
+| `threats` | One major threat: `slug`, `name`, `status` (`draft`/`published`/`retired`), `severity`, the plain-English text, `blog_slug`, `disclosed_at`, `published_at`, `retired_at`, `current_version` (a published threat must have one), `origin` (`kev_auto`/`curated`) | Signed-in users read published rows. Writes service role only |
+| `threat_cves` | A threat's CVEs (unique per threat) with the live intel the job refreshes: KEV date and ransomware flag, EPSS and percentile, `public_exploit_seen_at` | Readable while the threat is published (`threat_is_published()`, `SECURITY DEFINER`) |
+| `threat_versions` | The immutable snapshot customers see (`snapshot` jsonb, `change_note`, `published_by`). An UPDATE raises | Readable while the threat is published |
+| `threat_guidance` / `threat_sources` | Fix and after-patch steps; vendor, CISA, NCSC, NVD and blog sources (https only) | Readable while the threat is published |
+| `threat_match_rules` / `threat_safe_checks` | Rules for the phase 2 engine; allowlisted safe checks | Service role only |
+
+None of these hold customer data, so erasure doesn't touch them.
+
 ## Entity-relationship (core)
 
 ```mermaid

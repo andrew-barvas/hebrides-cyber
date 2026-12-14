@@ -15,6 +15,11 @@ name: Emerging Threat Alerts
 # re-checked against the whole KEV list through the CVE index, and against
 # endoflife.date. Before migration 088 that half is a quiet no-op.
 #
+# Then, when the THREAT_WATCH_ENABLED repository variable is "true", Threat
+# Watch's catalogue (migration 090, src/lib/threatWatch/job.ts): each KEV
+# addition not yet in the catalogue becomes a draft threat for a curator, and
+# the catalogue's KEV, EPSS and exploit-code intel is refreshed. Off by default.
+#
 # Requires:
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY - direct Supabase access
 #   RESEND_API_KEY                           - email delivery
@@ -62,5 +67,6 @@ jobs:
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
           CVE_INDEX_STORE: ${{ vars.CVE_INDEX_STORE }}
           AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: npm run threats:check -- $DRY_RUN

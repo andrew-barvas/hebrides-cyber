@@ -1,0 +1,172 @@
+import { test, expect, type Page } from "@playwright/test";
+import { signIn, ACCESS_TOKEN } from "./helpers/session";
+import { mockApi, mockSupabase } from "./helpers/mocks";
+import { SUBSCRIPTION } from "./helpers/fixtures";
+
+// Threat Watch phase 1 (docs/THREAT-WATCH.md): the customer board and a
+// threat's detail page, reached by keyboard alone, and the admin Threats tab
+// publishing a KEV draft. playwright.config.ts turns THREAT_WATCH_ENABLED on.
+// Every API call is mocked; no real Supabase.
+
+const THREAT_ID = "dddddddd-0000-4000-8000-000000000001";
+
+const card = {
+  slug: "nemesiis",
+  name: "NemesIIS",
+  severity: "critical",
+  summary: "A flaw in a part of Windows web servers that attackers are already using.",
+  affectedText: "Windows servers running .NET Framework 3.5 or 4.6.2 to 4.8.1.",
+  fixText: "Install Microsoft's December 2026 security updates.",
+  mitigationText: null,
+  blogPath: null,
+  disclosedAt: "2026-12-08",
+  publishedAt: "2026-12-10T09:00:00Z",
+  versionPublishedAt: "2026-12-10T09:00:00Z",
+  version: 1,
+  cves: [
+    {
+      cveId: "CVE-2026-142748",
+      kevDateAdded: "2026-12-09",
+      kevRansomware: true,
+      epss: 0.9999,
+      epssPercentile: 0.9998,
+      publicExploit: "yes",
+      publicExploitSeenAt: "2026-12-10T00:00:00Z",
+      intelRefreshedAt: "2026-12-14T06:00:00Z",
+    },
+  ],
+  guidance: { fix: [{ text: "Run Windows Update on each server and restart it.", linkUrl: null }], afterPatch: [{ text: "Check the server's logs for unexpected new accounts.", linkUrl: null }] },
+  sources: [{ kind: "vendor", url: "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748", title: "Microsoft security update guide", retrievedAt: null }],
+};
+
+test.beforeEach(async ({ context }) => {
+  await signIn(context);
+});
+
+test("a Basic customer reaches a threat's fix steps by keyboard alone", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "basic" }] });
+  const api = await mockApi(page, {
+    "GET /api/threats": { json: { threats: [card] } },
+    "GET /api/threats/nemesiis": { json: { threat: card } },
+  });
+
+  await page.goto("/dashboard/threats");
+  await expect(page.getByRole("heading", { level: 1, name: "Threat Watch" })).toBeVisible();
+  const article = page.getByRole("article", { name: "NemesIIS" });
+  await expect(article).toBeVisible();
+  await expect(article.getByText("Critical")).toBeVisible();
+  await expect(article.getByText(/including in ransomware campaigns/)).toBeVisible();
+  expect(api.to("GET", "/api/threats")[0].authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
+
+  // Tab from the top of the page until the threat's link has focus, then follow it.
+  const link = article.getByRole("link", { name: "NemesIIS", exact: true });
+  for (let i = 0; i < 60 && !(await link.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+  await expect(link).toBeFocused();
+  await page.keyboard.press("Enter");
+
+  await expect(page).toHaveURL(/\/dashboard\/threats\/nemesiis$/);
+  await expect(page.getByRole("heading", { level: 1, name: "NemesIIS" })).toBeVisible();
+  await expect(page.getByText("Run Windows Update on each server and restart it.")).toBeVisible();
+  await expect(page.getByText(/Public exploit code: yes/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /Microsoft security update guide/ })).toHaveAttribute("target", "_blank");
+  await expect(page.getByText(/\bsafe\b/i)).toHaveCount(0);
+
+  await page.getByRole("link", { name: "All threats" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/dashboard\/threats$/);
+});
+
+test("the board says plainly when nothing is on it", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "basic" }] });
+  await mockApi(page, { "GET /api/threats": { json: { threats: [] } } });
+  await page.goto("/dashboard/threats");
+  await expect(page.getByText("No major threats on the board")).toBeVisible();
+});
+
+test("a customer without a paid plan sees the plans prompt, not the board", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [] });
+  const api = await mockApi(page, {});
+  await page.goto("/dashboard/threats");
+  await expect(page.getByRole("heading", { level: 1, name: "Threat Watch" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View plans" })).toBeVisible();
+  expect(api.to("GET", "/api/threats")).toHaveLength(0);
+});
+
+test("the sidebar links to Threat Watch while it is enabled", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "basic" }] });
+  await mockApi(page, { "GET /api/threats": { json: { threats: [] } } });
+  await page.goto("/dashboard/threats");
+  await expect(page.getByRole("link", { name: "Threats", exact: true }).first()).toHaveAttribute("aria-current", "page");
+});
+
+async function openAdminTab(page: Page) {
+  let published = false;
+  let metricsCalls = 0;
+  const draft = {
+    slug: "kev-cve-2026-140097",
+    name: "CVE-2026-140097: Example product flaw",
+    severity: "high",
+    summary: "On CISA's list of vulnerabilities attackers are exploiting.",
+    affectedText: "Example product before 2.4.62.",
+    fixText: "Install the vendor's update.",
+    mitigationText: null,
+    blogSlug: null,
+    disclosedAt: null,
+    cves: ["CVE-2026-140097"],
+    rules: [],
+    safeChecks: [],
+    guidance: [],
+    sources: [{ kind: "cisa", url: "https://www.cisa.gov/known-exploited-vulnerabilities-catalog", title: "CISA KEV", retrievedAt: "2026-12-14" }],
+  };
+  const row = () => ({ id: THREAT_ID, slug: draft.slug, name: draft.name, status: published ? "published" : "draft", current_version: published ? 1 : 0 });
+  await mockSupabase(page, {});
+  const api = await mockApi(page, {
+    "GET /api/admin/metrics": () => (metricsCalls++ === 0 ? { json: {} } : { status: 503, json: { error: "metrics not mocked" } }),
+    "GET /api/admin/threats": () => ({
+      json: {
+        enabled: true,
+        switchesReadable: true,
+        switches: [
+          { name: "threat_watch.board", label: "Customer board", help: "Shows published threats to customers.", disabled: false },
+          { name: "threat_watch.kev_seed", label: "KEV auto-drafts", help: "Drafts a threat for each new KEV entry.", disabled: false },
+        ],
+        threats: [{ ...row(), severity: "high", origin: "kev_auto", published_at: null, retired_at: null, updated_at: "2026-12-14", created_at: "2026-12-14", cves: ["CVE-2026-140097"], kevDateAdded: "2026-12-11" }],
+      },
+    }),
+    [`GET /api/admin/threats/${THREAT_ID}`]: () => ({
+      json: {
+        threat: row(),
+        draft,
+        cves: [{ cve_id: "CVE-2026-140097", kev_date_added: "2026-12-11", kev_ransomware: false, epss: 0.4, epss_percentile: 0.9, public_exploit_seen_at: null, intel_refreshed_at: "2026-12-14T06:00:00Z" }],
+        versions: published ? [{ version: 1, published_at: "2026-12-14T10:00:00Z", change_note: "First version", published_by: "admin" }] : [],
+        problems: [],
+        safeCheckAllowlist: [],
+      },
+    }),
+    [`GET /api/admin/threats/${THREAT_ID}/dry-run`]: { json: { counts: { exposed: 3, possiblyExposed: 1, accounts: 2, matchedCves: ["CVE-2026-140097"], engine: "e68_stub" } } },
+    [`POST /api/admin/threats/${THREAT_ID}/publish`]: () => {
+      published = true;
+      return { json: { version: 1 } };
+    },
+  });
+  await page.goto("/admin");
+  await page.getByRole("button", { name: "Threats", exact: true }).click();
+  return api;
+}
+
+test("an admin dry-runs and publishes a KEV draft as version 1", async ({ page }) => {
+  const api = await openAdminTab(page);
+  await page.getByRole("navigation", { name: "Threats" }).getByRole("button", { name: /CVE-2026-140097: Example product flaw/ }).click();
+  const editor = page.getByRole("form", { name: "Threat editor" });
+  await expect(editor.getByLabel("Name")).toHaveValue("CVE-2026-140097: Example product flaw");
+
+  await editor.getByRole("button", { name: "Dry run" }).click();
+  await expect(editor.getByText(/would make 3 assets Exposed and 1 Possibly exposed across 2 accounts/)).toBeVisible();
+
+  await editor.getByLabel("Change note (optional, shown in the version history)").fill("First version");
+  await editor.getByRole("button", { name: "Publish saved draft" }).click();
+  await expect(page.getByText("Published as version 1.")).toBeVisible();
+  await expect(editor.getByText(/v1 · 2026-12-14 10:00/)).toBeVisible();
+  expect(api.to("POST", `/api/admin/threats/${THREAT_ID}/publish`)[0].body).toEqual({ changeNote: "First version" });
+  await expect(editor.getByRole("button", { name: "Retire" })).toBeVisible();
+});

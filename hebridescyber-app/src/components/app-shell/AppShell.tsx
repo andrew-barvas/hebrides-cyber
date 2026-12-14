@@ -57,7 +57,7 @@ export function effectivePlan(billingPlan: Plan, planStatus: string | null): Pla
   return planStatus === "active" ? billingPlan : "none";
 }
 
-export default function AppShell({ children }: { children: React.ReactNode }) {
+export default function AppShell({ children, threatWatch = false }: { children: React.ReactNode; threatWatch?: boolean }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/dashboard";
   const [status, setStatus] = useState<"loading" | "signed-out" | "ready">("loading");
@@ -119,9 +119,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="relative bg-cyberbg text-cybertext print:bg-white">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-20 print:hidden" aria-hidden="true" />
       <div className="relative mx-auto flex max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:py-10 print:block print:max-w-none print:p-0">
-        <AppSidebar summary={summary} className="hidden lg:block print:hidden" />
+        <AppSidebar summary={summary} threatWatch={threatWatch} className="hidden lg:block print:hidden" />
         <div className="min-w-0 flex-1">
-          <AppMobileNav className="mb-6 lg:hidden print:hidden" />
+          <AppMobileNav threatWatch={threatWatch} className="mb-6 lg:hidden print:hidden" />
           {status === "loading" && <ShellLoading />}
           {status === "signed-out" && (
             <EmptyState

@@ -440,6 +440,12 @@ export type RunSummary = {
   notified: number;
   migrationPending: boolean;
   errors: string[];
+  /**
+   * Every KEV addition in the window, with its NVD/OSV ranges (null while NVD
+   * hasn't analysed it or the lookup failed), for Threat Watch's KEV
+   * auto-drafts (src/lib/threatWatch/job.ts).
+   */
+  kevCandidates: Array<{ kev: KevAddition; ranges: CveTechRanges | null }>;
 };
 
 /** Which channels an owner gets: email on every paid plan; Slack/Teams on Pro/Agency (admins exempt). */
@@ -569,6 +575,7 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
     notified: 0,
     migrationPending: false,
     errors: [],
+    kevCandidates: [],
   };
 
   const kev = await loadKev(now.getTime());
@@ -585,6 +592,7 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
   for (const [i, addition] of additions.entries()) {
     if (i > 0) await sleep(delay);
     const result = await lookupCve(addition.cveId, opts.nvdApiKey, sleep);
+    summary.kevCandidates.push({ kev: addition, ranges: result.status === "ok" ? result.ranges : null });
     if (result.status === "ok") {
       evaluated.push({ kev: addition, ranges: result.ranges, nvd: result.nvd, osv: result.osv });
       summary.cvesEvaluated.push(addition.cveId);
