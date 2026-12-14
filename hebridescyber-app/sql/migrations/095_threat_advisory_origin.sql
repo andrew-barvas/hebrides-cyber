@@ -1,4 +1,4 @@
--- 093_threat_advisory_origin.sql
+-- 095_threat_advisory_origin.sql
 --
 -- Threat Watch early intake (docs/THREAT-WATCH.md §20, E-83): threats drafted
 -- automatically from vendor advisories (Microsoft's Security Update Guide,

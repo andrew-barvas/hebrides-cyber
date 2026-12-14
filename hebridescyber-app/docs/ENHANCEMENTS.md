@@ -1952,7 +1952,7 @@ Register page, detail, bulk edit and CSV export. Four phases.
 
 ## E-83 — Threat Watch: early drafts from vendor advisories, and a schedule watchdog
 
-**Status: built (2026-12-14), migration 093, behind `THREAT_WATCH_ENABLED`.**
+**Status: built (2026-12-14), migration 095, behind `THREAT_WATCH_ENABLED`.**
 Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §20.
 **Why**: KEV often lists a CVE days after the vendor's advisory and the
 press, so a threat in the news reached the catalogue late. Separately, GitHub
