@@ -1096,8 +1096,10 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     events), `queue.ts`, `watermark.ts`, `runner.ts`
     (`runThreatWatch()`, `evaluateOwner()`), `exposures.ts` (the summaries
     and the cursor-paginated per-asset page), `reasons.ts` (every reason in
-    plain words), `retention.ts`. `dryRun.ts` now runs the real engine over
-    the stored assets.
+    plain words), `retention.ts`, `scanAssess.ts` (`assessScanHost()`: one
+    scan result against the published threats, pure, for a point-in-time view
+    stored with a scan). `dryRun.ts` now runs the real engine over the stored
+    assets.
   - `src/scripts/run-threat-watch.ts` (`npm run threats:watch`, `--dry-run`,
     `--skip-if-recent`) runs after the KEV check in `emerging-threats.yml` and
     hourly in `device-inventory-match.yml`, both only while the
@@ -1147,8 +1149,9 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     - The curator's dry run counts the assets the engine has stored, so an
       account it hasn't evaluated yet doesn't count.
     - Phase 4 contract: the agent sends `inventory.facts.{dotnet, java,
-      http_sys, iis, cpu}` (`readDeviceFacts()` in `assets.ts`); until then
-      rules that need them answer Couldn't check.
+      http_sys, iis, cpu}` (`readDeviceFacts()` in `assets.ts`), and adds
+      `facts` to `deviceAgent/inventorySchema.ts`, which drops unknown keys
+      today. Until then rules that need them answer Couldn't check.
   - Not yet: alerts (phase 3), SLA timers and `due_at` (phase 5), people's
     status changes through the API (phase 5; the state machine is built).
 
