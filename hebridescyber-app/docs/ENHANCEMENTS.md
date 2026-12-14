@@ -1906,6 +1906,26 @@ plans, not a paid add-on, with the plan split in its §14 (owner, 2026-12-12).
 **Impact/effort**: high / large (eight PRs). **Category**: code.
 **Source**: owner request, 2026-12-12.
 
+## E-81 — Finding statuses, comments and a findings board
+
+**Status: built (2026-12-14), migration 091.** Design:
+[`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md).
+**Why**: triage could only close a finding (accepted risk, false positive,
+snoozed). There was no way to say "someone is on it", "a control is in
+place" or "fixed, waiting for a scan", no place to discuss a finding, and no
+view of the work by status.
+**What**: three work statuses (in progress, mitigated, awaiting validation)
+and a fourth triage state (not applicable) in one vocabulary with allowed
+moves decided in one pure function; a scan still resolves a finding, and a
+manual status is kept (and flagged "still detected") rather than lost when a
+scan sees the issue again. Plain-text comments per finding, visible to the
+account and its team, deletable by their author. A board at
+`/dashboard/findings/board` with columns by status and a "Move to…" control
+on every card (drag is an optional mouse shortcut). Every plan, like triage.
+The status vocabulary is the one Threat Watch phase 7 (E-80) is to share.
+**Impact/effort**: medium / medium (one PR). **Category**: code.
+**Source**: vulnerability-management gap analysis, 2026-12-14 (gap 2).
+
 ## E-82 — Unified asset register
 
 **Status: design only (2026-12-14).** Design:

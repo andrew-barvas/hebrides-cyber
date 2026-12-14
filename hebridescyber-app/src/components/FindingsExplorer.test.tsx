@@ -99,6 +99,42 @@ describe("FindingsExplorer", () => {
     expect(screen.getByText("4 findings")).toBeInTheDocument();
   });
 
+  it("opens a finding's status and comments, moves it, announces the move and filters by work status", async () => {
+    const rows = [row({ status: "awaiting_validation", statusSince: "2026-12-10T00:00:00Z", stillDetected: true }), ROWS[2]];
+    listBody = () => ({ ...body({ view: "rows", rows }), workAvailable: true });
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string }) => {
+      if (url.startsWith("/api/findings/comments")) return json(200, { available: true, canAct: true, items: [] });
+      if (url.startsWith("/api/findings/status")) return json(200, { item: { status: "mitigated", since: "t", stillDetected: false } });
+      if (init?.method) return json(200, {});
+      return json(200, listBody());
+    });
+    render(<FindingsExplorer token="tok" initialView="rows" />);
+    const list = await screen.findByRole("list", { name: "Open findings" });
+    expect(within(list).getByText("Awaiting validation")).toBeInTheDocument();
+    expect(within(list).getByText("Still detected")).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "Status and comments for Missing HSTS on a.example" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByText("No comments yet.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Move to…/ }));
+    fireEvent.change(screen.getByLabelText("Move to"), { target: { value: "mitigated" } });
+    const before = listCalls().length;
+    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    expect(await screen.findByText("Missing HSTS on a.example: moved to Mitigated.")).toBeInTheDocument();
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
+
+    fireEvent.change(screen.getByLabelText("Work status"), { target: { value: "in_progress" } });
+    await waitFor(() => expect(lastList()).toContain("status=in_progress"));
+  });
+
+  it("hides status and comments before migration 091", async () => {
+    render(<FindingsExplorer token="tok" initialView="rows" />);
+    await screen.findByText("Missing HSTS");
+    expect(screen.queryByRole("button", { name: /^Status and comments/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Work status")).not.toBeInTheDocument();
+  });
+
   it("sends every filter to the API and can reset them", async () => {
     listBody = () => body({ slaEnabled: true });
     render(<FindingsExplorer token="tok" />);

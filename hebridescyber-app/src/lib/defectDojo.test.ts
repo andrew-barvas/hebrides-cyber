@@ -60,6 +60,9 @@ describe("buildDefectDojoReport", () => {
     const t = (state: "false_positive" | "accepted_risk" | "snoozed") => ({ state, reason: "why", expiresAt: null, triagedAt: "2026-11-01" });
     const fs = buildDefectDojoReport({ targetUrl: "https://e.com", scanId: "s", findings: [{ ...base, triage: t("false_positive") }, { ...base, triage: t("accepted_risk") }, { ...base, triage: t("snoozed") }] }).findings;
     expect(fs.map((f) => [f.active, f.false_p, f.risk_accepted])).toEqual([[false, true, false], [false, false, true], [true, false, false]]);
+    const na = buildDefectDojoReport({ targetUrl: "https://e.com", scanId: "s", findings: [{ ...base, triage: { state: "not_applicable", reason: "why", expiresAt: null, triagedAt: "2026-11-01" } }] }).findings[0];
+    expect([na.active, na.false_p, na.risk_accepted, na.out_of_scope]).toEqual([false, false, false, true]);
+    expect(fs[0].out_of_scope).toBeUndefined();
     expect(fs[0].description).toContain("Owner's triage note: why");
   });
 });

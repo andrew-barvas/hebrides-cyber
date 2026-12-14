@@ -190,6 +190,14 @@ describe("applyFilters", () => {
     expect(keys({ triage: "false_positive" })).toEqual([]);
     expect(keys({ triage: "all" })).toHaveLength(4);
   });
+  it("filters by work status, treating a row without one as open", () => {
+    const withStatus = [...rows.slice(0, 1), { ...rows[1], status: "in_progress" as const }];
+    const by = (status: FindingFilters["status"]) => applyFilters(withStatus, { ...DEFAULT_FILTERS, status }).map((r) => r.key);
+    expect(by("in_progress")).toEqual(["2"]);
+    expect(by("open")).toEqual(["1"]);
+    expect(by("mitigated")).toEqual([]);
+    expect(by(null)).toEqual(["1", "2"]);
+  });
 });
 
 describe("parseFindingsQuery", () => {
@@ -199,10 +207,10 @@ describe("parseFindingsQuery", () => {
   it("reads every parameter", () => {
     const q = parseFindingsQuery({
       site: " Shop.Example ", severity: "High,critical,bogus,high", kev: "1", epssMin: "0.25", category: "DNS", triage: "snoozed",
-      sla: "due_soon", minAgeDays: "30", view: "rows", page: "3", pageSize: "20", format: "csv",
+      sla: "due_soon", minAgeDays: "30", view: "rows", page: "3", pageSize: "20", format: "csv", status: "mitigated",
     });
     expect(q).toEqual({
-      filters: { site: "shop.example", severities: ["high", "critical"], kev: true, epssMin: 0.25, category: "dns", triage: "snoozed", sla: "due_soon", minAgeDays: 30 },
+      filters: { site: "shop.example", severities: ["high", "critical"], kev: true, epssMin: 0.25, category: "dns", triage: "snoozed", sla: "due_soon", minAgeDays: 30, status: "mitigated" },
       sort: "severity", view: "rows", page: 3, pageSize: 20, format: "csv",
     });
   });
@@ -212,7 +220,7 @@ describe("parseFindingsQuery", () => {
     expect(parseFindingsQuery({ sort: "random" })).toMatchObject({ sort: "severity", view: "grouped" });
   });
   it("takes the first of repeated parameters and falls back on junk", () => {
-    const q = parseFindingsQuery({ kev: "no", epssMin: "7", triage: "nope", sla: "x", minAgeDays: "-1", page: "0", pageSize: "0", severity: "" });
+    const q = parseFindingsQuery({ kev: "no", epssMin: "7", triage: "nope", status: "resolved", sla: "x", minAgeDays: "-1", page: "0", pageSize: "0", severity: "" });
     expect(q.filters).toEqual(DEFAULT_FILTERS);
     expect(q.page).toBe(1);
     expect(q.pageSize).toBe(50);
@@ -303,7 +311,7 @@ describe("findingsToCsv", () => {
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe(CSV_HEADER.join(","));
     expect(lines[1]).toBe(
-      `a.example,medium,Missing HSTS,headers.hsts,headers,${daysAgo(10)},10,breached,2026-10-01T00:00:00Z,yes,0.5,CVE-1 CVE-2,snoozed,"later, ok",2026-11-01T00:00:00Z`
+      `a.example,medium,Missing HSTS,headers.hsts,headers,${daysAgo(10)},10,breached,2026-10-01T00:00:00Z,yes,0.5,CVE-1 CVE-2,snoozed,"later, ok",2026-11-01T00:00:00Z,open`
     );
     expect(lines[2]).toContain('"Has ""quotes"""');
     expect(lines[2]).toContain(",no,,,,,");
@@ -328,13 +336,13 @@ describe("findingsToCsv", () => {
 
 type Res = { data: unknown; error: { code?: string; message: string } | null };
 type Tables = {
-  lifecycle: Res; triage: Res; policy: Res; scans: Res; results: Res;
+  lifecycle: Res; triage: Res; policy: Res; scans: Res; results: Res; work?: Res;
 };
 
 function fakeClient(t: Tables): SupabaseClient {
   const from = (table: string) => {
     const res = (): Res =>
-      ({ finding_lifecycle: t.lifecycle, finding_triage: t.triage, sla_policies: t.policy, scans: t.scans, scan_results: t.results })[table] as Res;
+      ({ finding_lifecycle: t.lifecycle, finding_triage: t.triage, sla_policies: t.policy, scans: t.scans, scan_results: t.results, finding_work_status: t.work ?? ok([]) })[table] as Res;
     const b: Record<string, unknown> = {};
     for (const m of ["select", "eq", "is", "order", "limit", "in"]) b[m] = () => b;
     b.maybeSingle = () => Promise.resolve(res());
@@ -385,6 +393,27 @@ describe("loadFindingsView", () => {
     vi.mocked(hasSlaAccess).mockRejectedValue(new Error("down"));
     const failed = await loadFindingsView(fakeClient(tables()), "o", NOW);
     expect(failed.ok && failed.data.slaEnabled).toBe(false);
+  });
+
+  it("attaches each finding's status, and fails on a real work-status error", async () => {
+    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    const work = ok([
+      { owner: "o", target_host: "a.example", check_id: "nuclei.cve-1", status: "awaiting_validation", set_by: "o", set_at: daysAgo(3) },
+      { owner: "o", target_host: "b.example", check_id: "headers.hsts", status: "in_progress", set_by: "o", set_at: daysAgo(3) },
+    ]);
+    const result = await loadFindingsView(fakeClient(tables({ work })), "o", NOW);
+    expect(result.ok && result.data.workAvailable).toBe(true);
+    if (!result.ok) return;
+    const [a, b] = result.data.rows;
+    // last_seen_at is today, after the status was set: the scan still sees it.
+    expect(a).toMatchObject({ status: "awaiting_validation", statusSince: daysAgo(3), stillDetected: true });
+    // Triage outranks a work status.
+    expect(b).toMatchObject({ status: "false_positive", stillDetected: false });
+    const missing = await loadFindingsView(fakeClient(tables({ work: { data: null, error: { code: "42P01", message: "x" } } })), "o", NOW);
+    expect(missing.ok && missing.data.workAvailable).toBe(false);
+    expect(missing.ok && missing.data.rows[0].status).toBe("open");
+    const broken = await loadFindingsView(fakeClient(tables({ work: { data: null, error: { code: "XX", message: "boom" } } })), "o", NOW);
+    expect(broken).toEqual({ ok: false, error: "Could not load findings" });
   });
 
   it("reports unavailable before migration 043", async () => {

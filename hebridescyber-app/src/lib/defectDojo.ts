@@ -11,8 +11,9 @@
 //   - unique_id_from_tool is the finding's stable checkId, the key our own
 //     findingsDiff matches on, so re-imports line up with earlier ones.
 //   - Triage carries over: false positives and accepted risk become DefectDojo's
-//     false_p and risk_accepted, and are marked inactive. Snoozed findings stay
-//     active, since a snooze is a reminder, not a decision.
+//     false_p and risk_accepted, and not applicable becomes out_of_scope; all
+//     three are marked inactive. Snoozed findings stay active, since a snooze
+//     is a reminder, not a decision.
 //   - Nothing here changes a finding's severity or text.
 import type { Finding } from "./scanners";
 import type { FindingTriage } from "./findingTriage";
@@ -37,6 +38,7 @@ export type DefectDojoFinding = {
   active: boolean;
   false_p: boolean;
   risk_accepted: boolean;
+  out_of_scope?: boolean;
   known_exploited?: boolean;
   epss_score?: number;
   dynamic_finding: boolean;
@@ -65,14 +67,16 @@ function toDefectDojoFinding(f: Finding & { triage?: FindingTriage | null }, tar
   const cwe = (f.cwe ?? getCweIds(f.checkId)).map((c) => Number(String(c).replace(/^CWE-/i, ""))).find((n) => Number.isInteger(n) && n > 0);
   const falsePositive = f.triage?.state === "false_positive";
   const accepted = f.triage?.state === "accepted_risk";
+  const notApplicable = f.triage?.state === "not_applicable";
 
   const out: DefectDojoFinding = {
     title: f.title.length > TITLE_MAX ? `${f.title.slice(0, TITLE_MAX - 1)}…` : f.title,
     severity: SEVERITY[f.severity] ?? "Info",
     description: [f.detail, evidence ? `Evidence: ${evidence}` : "", f.triage?.reason ? `Owner's triage note: ${f.triage.reason}` : ""].filter(Boolean).join("\n\n") || f.title,
-    active: !falsePositive && !accepted,
+    active: !falsePositive && !accepted && !notApplicable,
     false_p: falsePositive,
     risk_accepted: accepted,
+    ...(notApplicable ? { out_of_scope: true } : {}),
     dynamic_finding: true,
     endpoints: [targetUrl],
     tags: ["hebrides-cyber", ...(f.checkId ? [f.checkId.split(".")[0]] : [])],
