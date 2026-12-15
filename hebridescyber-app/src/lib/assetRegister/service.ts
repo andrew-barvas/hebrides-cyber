@@ -294,7 +294,7 @@ export async function editAsset(
     if (eventError) console.error("[assetRegister] history write failed:", eventError.message);
   }
   for (const a of plan.audits) {
-    await logAuditEvent(sb, { actorId: input.actorId, action: a.action, resourceType: "asset", resourceId: asset.id, metadata: { ...a.metadata, owner: input.ownerId } });
+    await logAuditEvent(sb, { actorId: input.actorId, ownerId: input.ownerId, action: a.action, resourceType: "asset", resourceId: asset.id, metadata: { ...a.metadata, owner: input.ownerId } });
   }
 
   if (plan.mirror) {

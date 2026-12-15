@@ -94,7 +94,7 @@ async function main() {
   console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s) and ${threats.deliveriesDeleted} old webhook deliver(ies).`);
   if (threats.errors.length > 0) hadError = true;
 
-  // Asset register history (migration 094). Before the migration there is nothing to delete.
+  // Asset register history (migration 095). Before the migration there is nothing to delete.
   const { data: deletedEvents, error: eventsError } = await supabaseAdmin
     .from("asset_events")
     .delete()

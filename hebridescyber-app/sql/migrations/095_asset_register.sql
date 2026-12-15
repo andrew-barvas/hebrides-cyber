@@ -1,4 +1,4 @@
--- Migration 094: the asset register, phase 1 (docs/ASSET-REGISTER.md §5.1, E-82).
+-- Migration 095: the asset register, phase 1 (docs/ASSET-REGISTER.md §5.1, E-82).
 --
 -- One list of everything an account owns that we can see or that the
 -- customer told us about. A thin register over the existing sources, never a

@@ -126,7 +126,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 
 `cleanup-retention.ts` deletes deliveries after 30 days. A resolved exposure's ledger rows are deleted by the alert job.
 
-## Asset register (migration 094)
+## Asset register (migration 095)
 
 Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRegister/`. Built behind `ASSET_REGISTER_ENABLED` (off); the sync and nightly reconcile fill these tables either way.
 
@@ -263,7 +263,7 @@ flowchart TB
 > high` (default `normal`) and `production | staging | development | test` (or
 > null). They weight the estate "fix this first" rank (`estatePriority.ts`).
 > Owner-writable under 026's UPDATE policy like `scan_profile`; team members
-> can read but not change them. Since 094 the dashboard writes them through
+> can read but not change them. Since 095 the dashboard writes them through
 > `PUT /api/asset-register/site` (owner or team admin), which records them on
 > the host's `assets` row and mirrors them back here, so both always agree.
 

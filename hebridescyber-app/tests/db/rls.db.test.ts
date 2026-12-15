@@ -163,7 +163,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       const wh = o === A ? WH_A : WH_B;
       await q("insert into webhooks (id, owner, url, secret) values ($1, $2, 'https://hooks.test/x', 'enc:s')", [wh, o]);
       await q("insert into webhook_deliveries (owner, webhook_id, event_id, event_type, payload) values ($1, $2, 'evt_0123456789ab', 'scan.completed', '{}')", [o, wh]);
-      // The asset register (094): a web host and a device per owner, each with a source and an event.
+      // The asset register (095): a web host and a device per owner, each with a source and an event.
       for (const [kind, key, source] of [["web_host", h, "monitored_target"], ["device", `device:${o}`, "agent_device"]]) {
         const asset = await q("insert into assets (owner, kind, asset_key, label) values ($1, $2, $3, $3) returning id", [o, kind, key]);
         await q("insert into asset_sources (asset_id, owner, source, source_id) values ($1, $2, $3, $4)", [asset.rows[0].id, o, source, key]);
@@ -645,7 +645,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
-  describe("asset register (094)", () => {
+  describe("asset register (095)", () => {
     const T = "eeeeeeee-0000-0000-0000-000000000005"; // admin on A's team
     const asT: Actor = { role: "authenticated", uid: T };
     const TABLES = ["assets", "asset_sources", "asset_events"];
