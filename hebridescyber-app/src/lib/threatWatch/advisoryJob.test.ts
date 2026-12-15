@@ -161,7 +161,7 @@ describe("failures are errors, never nothing new", () => {
     expect(out.errors).toContain("CVE-2026-142748: could not draft: down");
   });
 
-  it("does nothing, quietly, before migration 095 (the origin CHECK refuses advisory_auto)", async () => {
+  it("does nothing, quietly, before migration 096 (the origin CHECK refuses advisory_auto)", async () => {
     const sb = db((c) => (c.table === "threats" && c.op === "upsert" ? { error: { code: "23514", message: "violates check constraint" } } : undefined));
     const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW });
     expect(out.migrationPending).toBe(true);

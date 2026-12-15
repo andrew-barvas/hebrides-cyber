@@ -1530,7 +1530,7 @@ them after seeing the first month of drafts (OT-87).
 
 | Field | Value |
 |---|---|
-| `origin` | `advisory_auto`. Migration `095_threat_advisory_origin.sql` widens the CHECK (092 and 093 are phase 2's, 094 is E-79's) |
+| `origin` | `advisory_auto`. Migration `096_threat_advisory_origin.sql` widens the CHECK (092 to 095 are taken by phases 2 and 3 and the asset register) |
 | `slug` | `adv-<cve>` (for example `adv-cve-2026-142748`), or `ncsc-<last part of the NCSC link>` for an alert without a CVE |
 | `name` | The vendor's title, as plain text (markup and control characters removed, 120 characters at most) |
 | `severity` | `critical` for a score of 9.0 or more (or Microsoft "Critical" and exploited, or an NCSC alert that says critical); otherwise `high` |
@@ -1596,8 +1596,8 @@ The admin Threats tab lists advisory drafts with the KEV drafts, marked
   carry on.
 - A readable feed with nothing that qualifies is "0 new", which is fine.
 - An Oracle advisory page with no CSAF link is an error for that advisory.
-- Before migration 095, the insert fails its CHECK (23514). The run says
-  "migration 095 is not applied" and does nothing, like the other consumers.
+- Before migration 096, the insert fails its CHECK (23514). The run says
+  "migration 096 is not applied" and does nothing, like the other consumers.
 - **Switches.** The intake is off while `THREAT_WATCH_ENABLED` isn't `true`.
   It also stops when the admin kill switch `threat_watch.advisory_seed` is
   off, which is separate from `threat_watch.kev_seed`.

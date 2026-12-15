@@ -34,7 +34,7 @@ async function main() {
     if (s.deferred[f] > 0) console.log(`::warning::${FEED_LABELS[f]}: ${s.deferred[f]} more qualifying advisory CVE(s) wait for the next run (cap per run).`);
   }
   if (s.skipped) console.log(`  skipped: ${s.skipped}`);
-  if (s.migrationPending) console.log("Migration 095 is not applied — vendor-advisory drafts did nothing.");
+  if (s.migrationPending) console.log("Migration 096 is not applied — vendor-advisory drafts did nothing.");
   for (const n of s.notices) console.log(`::notice::${logSafe(n, 240)}`);
   for (const err of s.errors) console.error(`  - ${logSafe(err, 240)}`);
   if (s.errors.length > 0) process.exit(1);

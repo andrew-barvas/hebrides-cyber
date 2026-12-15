@@ -30,7 +30,7 @@ name: Emerging Threat Alerts
 # Then, in its own step with the same flag (E-83, docs/THREAT-WATCH.md §20),
 # Microsoft's, Oracle's and NCSC's advisory feeds are read and each
 # critical or likely-exploited CVE not yet in the catalogue becomes a draft
-# threat (migration 095), before KEV lists it. A feed that can't be read fails
+# threat (migration 096), before KEV lists it. A feed that can't be read fails
 # the step; it runs even when the KEV check failed, and vice versa.
 #
 # GitHub delivers this repository's scheduled runs only 1-2 times a day
