@@ -78,6 +78,28 @@ const detail = (asset: Record<string, unknown>, over: Record<string, unknown> = 
 
 const laptop = listRow({ id: LAPTOP_ID, kind: "device", asset_key: `device:${LAPTOP_ID}`, label: "Reception PC", status: "unknown", status_reason: "source_removed", seen_by: [], internet_facing: unknownFacing });
 
+const estateMap = {
+  domains: [
+    {
+      domain: "shop.example",
+      hosts: [
+        {
+          host: "shop.example",
+          kind: "domain",
+          firstSeenAt: "2026-11-01T00:00:00Z",
+          lastSeenAt: "2026-12-12T00:00:00Z",
+          web: { statusCode: 200, title: "Shop", webserver: "nginx", url: "https://shop.example" },
+          certificate: null,
+          exposedPorts: [],
+          openFindings: { critical: 0, high: 2, medium: 1, low: 0, info: 0 },
+          scanId: null,
+        },
+      ],
+    },
+  ],
+  totals: { hosts: 1, live: 1, certificatesExpiringSoon: 0, withCriticalOrHigh: 1 },
+};
+
 function watchCsp(page: Page): string[] {
   const violations: string[] = [];
   page.on("console", (m) => {
@@ -101,7 +123,8 @@ test("an owner reaches an asset from the Assets page and changes its criticality
   let criticality = "normal";
   const api = await mockApi(page, {
     "GET /api/findings/accounts": { json: { accounts: [{ ownerId: "me", email: null, role: "owner", own: true }] } },
-    "GET /api/estate/map": { json: { domains: [{ domain: "shop.example", hosts: [{ host: "shop.example", openFindings: { high: 2, medium: 1 } }] }] } },
+    // The real /api/estate/map shape: the Assets page's estate map reads it too.
+    "GET /api/estate/map": { json: estateMap },
     "GET /api/asset-register": () => ({ json: list([listRow({ criticality }), laptop]) }),
     [`GET /api/asset-register/${SHOP_ID}`]: () => ({ json: detail({ criticality }) }),
     [`PATCH /api/asset-register/${SHOP_ID}`]: (call) => {
