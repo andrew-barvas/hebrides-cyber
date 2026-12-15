@@ -407,3 +407,35 @@ describe("generateDailyBlogPost (catch-up)", () => {
     expect(catchUpNote("2026-12-11", "2026-12-14")).toContain("missed 2026-12-11, so we wrote this on 2026-12-14");
   });
 });
+
+describe("generateDailyBlogPost (what our scan stats may say in public)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("never names a customer's site, a scanning tool or scanner noise, and has no developer note", async () => {
+    vi.stubEnv("NVD_PAUSE_MS", "0");
+    delete process.env.AZURE_OPENAI_ENDPOINT;
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ vulnerabilities: [] }))));
+    const findings = [
+      { severity: "info", title: "[ZAP] User Agent Fuzzer" },
+      { severity: "info", title: "Subdomain: www.example-church.org" },
+      { severity: "medium", title: "[ZAP] Missing Anti-clickjacking Header" },
+      { severity: "low", title: "DNSSEC not detected" },
+    ];
+    const rows = [{ results: { findings } }, { results: { findings } }];
+    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: rows }) }) }) };
+
+    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-14" });
+
+    expect(post.body).not.toContain("example-church");
+    expect(post.body).not.toContain("[ZAP]");
+    expect(post.body).not.toContain("User Agent Fuzzer");
+    expect(post.body).not.toContain("AZURE_OPENAI");
+    expect(post.body).toContain("Missing Anti-clickjacking Header (seen 2x)");
+    expect(post.body).toContain("DNSSEC not detected (seen 2x)");
+    // Severity totals still count every finding.
+    expect(post.body).toContain("**info**: 4");
+  });
+});

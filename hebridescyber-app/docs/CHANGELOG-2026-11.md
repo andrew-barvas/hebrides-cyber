@@ -248,3 +248,12 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   because GitHub ran the 07:00 schedule up to 17 hours late and skipped
   1 December. A manual run with a date catches up a missed day from that
   day's vulnerability data, and the post says it was written later.
+- **Blog: no customer sites, tool names or developer notes in public posts.**
+  [#337](https://github.com/andrew-barvas/hebrides-cyber/pull/337)
+  The "most common issues" list in the daily brief and weekly newsletter
+  copied scan finding titles, so one customer's domain appeared in 17 posts
+  and nearly every post led with a scanning tool's background noise. Titles
+  naming a site, address, email or IP, per-site findings and noise are now
+  left out, and tool names come off the rest. The note about configuring the
+  AI write-up is gone. A manual Blog Cleanup job (dry run first) applies the
+  same rule to posts already published.
