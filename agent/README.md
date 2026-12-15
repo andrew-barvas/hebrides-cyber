@@ -46,6 +46,13 @@ The file holds the server origin and the device token, written `0600`. Run
 Exit codes: `0` sent, `1` failed (network, server error, bad config), `2` usage
 error, `3` the server rejected the token (revoked or unknown: issue a new one).
 
+## Supported systems
+
+Built with Go 1.27, so it runs on Windows 10 / Server 2016 and later, and macOS 13
+(Ventura) and later. CI builds with the newest Go patch release, because Go's
+security fixes reach the agent only when it's rebuilt. Move `go.mod` to a newer Go
+before the current one loses support (about a year after its release).
+
 ## Where the data comes from
 
 | OS | OS version | Software | Pending updates |

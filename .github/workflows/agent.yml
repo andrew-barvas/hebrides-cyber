@@ -31,6 +31,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: agent/go.mod
+          # Always the newest patch release: Go's security fixes ship in the standard
+          # library, so they only reach the agent when it's rebuilt.
+          check-latest: true
           cache-dependency-path: agent/go.mod
       - name: gofmt
         if: matrix.os == 'ubuntu-latest'
@@ -52,6 +55,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: agent/go.mod
+          # Always the newest patch release: Go's security fixes ship in the standard
+          # library, so they only reach the agent when it's rebuilt.
+          check-latest: true
           cache-dependency-path: agent/go.mod
       - name: Cross-compile (unsigned)
         run: ./build.sh "0.1.0-${GITHUB_SHA::7}"
