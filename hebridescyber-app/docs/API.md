@@ -38,6 +38,30 @@ GitHub-hosted runners don't have stable IPs, so an allowlisted key suits
 self-hosted runners or a fixed-egress proxy. The allowlist applies only to
 API keys; signing in to the dashboard is never IP-restricted.
 
+### Scopes
+
+Each key carries scopes, chosen when you create it and changeable later under
+**Dashboard → Integrations → API keys → Scopes**:
+
+| Scope | Allows |
+|---|---|
+| `scans:read` | `GET /api/v1/scans`, `GET /api/v1/scans/{id}` and its sub-resources, `GET /api/v1/targets/{host}/trend`, `POST /api/v1/dependency-diff` |
+| `scans:write` | `POST /api/v1/scans` |
+| `findings:read` | `GET /api/v1/findings` |
+| `threats:read` | `GET /api/v1/threats` and its sub-resources (Agency and Lookout Assured) |
+| `threats:write` | `PATCH /api/v1/threats/{slug}/exposures/{id}` (opt-in, never a default) |
+
+A new key gets `scans:read`, `scans:write`, `findings:read` and `threats:read`
+unless you choose otherwise; keys made before scopes existed were given the
+same four. Routes outside `/api/v1` that accept a key need all three of
+`scans:read`, `scans:write` and `findings:read`.
+
+A key without the scope a Threat Watch route needs gets `403
+{ "code": "insufficient_scope" }`. On the older `/api/v1` scan, finding and
+dependency routes a missing scope answers `401`, the same as an invalid key,
+as those routes have always done. Changing a key's scopes is audited as
+`api_key.scopes_changed`.
+
 ## Scanning requires a verified domain
 
 The API only scans domains already verified for your account. There's no
@@ -762,8 +786,8 @@ reports back with `GET /api/dmarc/reports` (session or API key).
 
 ## Webhooks
 
-Get a signed `POST` when a scan completes, instead of polling
-`GET /api/v1/scans/{id}`. Register one from **Dashboard → Integrations → Webhooks** — this is
+Get a signed `POST` when a scan completes, or when a Threat Watch exposure
+opens, changes or resolves, instead of polling. Register one from **Dashboard → Integrations → Webhooks** — this is
 the one part of the API that isn't itself an API-key-authenticated endpoint,
 since minting a webhook is a write to your account, gated to a logged-in
 session the same way creating an API key is.
@@ -779,8 +803,60 @@ session the same way creating an API key is.
 ```
 
 `data` is a full scan report — same fields, same `new`/`unchanged`/`null`
-finding-status semantics documented above. One event type exists today:
-`scan.completed`.
+finding-status semantics documented above.
+
+### Events
+
+Each webhook subscribes to one or more events, set when you add it and
+changeable per webhook (`PATCH /api/webhooks { id, events }`, audited as
+`webhook.events_changed`). Existing webhooks are subscribed to
+`scan.completed` only.
+
+| Event | When | Plan |
+|---|---|---|
+| `scan.completed` | A scan finishes | Any plan with webhooks |
+| `threat.exposure.opened` | Threat Watch finds an asset Exposed or Possibly exposed | Pro and up |
+| `threat.exposure.changed` | Its verdict or status changes (an upgrade from Possibly exposed to Exposed, assigned work, a recorded patch) | Pro and up |
+| `threat.exposure.resolved` | It is verified fixed or no longer seen | Pro and up |
+
+A Threat Watch event looks like this. It carries no exploit or payload
+detail, only what the dashboard shows:
+
+```json
+{
+  "id": "evt_3f1a9c0e5b7d2a4c6e8f0a1b3c5d7e9f",
+  "event": "threat.exposure.changed",
+  "created_at": "2026-12-15T09:12:44.000Z",
+  "sent_at": "2026-12-15T09:13:02.000Z",
+  "data": {
+    "threat": { "slug": "nemesiis", "name": "NemesIIS", "severity": "critical", "kev": true, "cves": ["CVE-2026-0001"] },
+    "exposure": {
+      "id": "6b0e…",
+      "asset": { "kind": "web_host", "label": "shop.example.com" },
+      "verdict": "exposed",
+      "confidence": "high",
+      "reason": "version_in_range",
+      "reason_text": "Exposed: we saw Microsoft IIS 10.0, a version the fix doesn't cover.",
+      "status": "open",
+      "previous_verdict": "possibly_exposed",
+      "first_seen_at": "2026-12-14T08:00:00.000Z",
+      "last_changed_at": "2026-12-15T09:12:44.000Z"
+    },
+    "links": { "exposure": "https://www.hebridescyber.co.uk/dashboard/threats/nemesiis" }
+  }
+}
+```
+
+`previous_verdict` and `previous_status` appear on `changed` events only.
+
+### Headers
+
+| Header | Value |
+|---|---|
+| `hc-signature` | `t=…,v1=…`, verified below |
+| `hc-event` | The event name |
+| `hc-event-id` | The event: the same for every endpoint and every attempt. **Deduplicate on this.** |
+| `hc-delivery-id` | This delivery to this endpoint: the same across its retries and a manual Redeliver |
 
 ### Verifying the signature
 
@@ -843,13 +919,27 @@ anything older than a few minutes.
 ### Delivery and failure handling
 
 - Your endpoint must be `https://` and return a `2xx` status within 8 seconds.
-- On failure, one retry follows after ~2 seconds. There is no queue behind
-  this — a delivery either succeeds within that single retry or it's recorded
-  as failed and the scan request that triggered it moves on regardless.
+  Redirects are not followed, and the address is re-checked against private
+  and metadata ranges on every attempt.
+- `scan.completed` is sent as the scan finishes: on failure, one retry follows
+  after ~2 seconds, then it's recorded as failed.
+- Threat Watch events are queued. A worker sends due deliveries every 10
+  minutes; a failed attempt is retried after 1, 5, 30, 120 and 720 minutes,
+  and after the sixth failed attempt the delivery is marked dead (audited as
+  `webhook_delivery.dead`). A queued event goes to each endpoint once:
+  in rare cases (a worker stopped between sending and recording the result)
+  it can arrive twice with the same `hc-event-id`, so deduplicate on it.
+- **Dashboard → Integrations → Webhooks → Deliveries** lists the last 30 days
+  of queued deliveries, with a failed-only filter. **Redeliver** sends one
+  again now (audited as `webhook_delivery.redelivered`), keeping its
+  `hc-delivery-id` and `hc-event-id`. From a session:
+  `GET /api/webhooks/deliveries?webhook_id=&status=pending|succeeded|dead`
+  returns `{ deliveries }` (at most 100, newest first), and
+  `POST /api/webhooks/deliveries { id }` answers `202`.
 - After 20 consecutive failed deliveries, the webhook is automatically
   disabled (visible in **Dashboard → Integrations → Webhooks**) rather than retried forever
-  against a dead or mistyped endpoint. Re-registering with a working URL
-  starts the failure count fresh.
+  against a dead or mistyped endpoint. Its queued deliveries are then marked
+  dead. Re-registering with a working URL starts the failure count fresh.
 
 ---
 
@@ -910,7 +1000,7 @@ template on `/docs/ci`.
 | `400` | Missing/invalid `target_url`, or it failed the SSRF check |
 | `401` | Missing, malformed, revoked, or unknown API key, or a key used from an address outside its IP allowlist |
 | `402` | Free-tier scan limit used up — `{ "code": "free_tier_exhausted" }`. Subscribe to a plan to run more; admin accounts are exempt |
-| `403` | Domain not verified for this account, or scan belongs to someone else |
+| `403` | Domain not verified for this account, or scan belongs to someone else; `{ "code": "insufficient_scope" }` for a key without the scope a Threat Watch route needs; `{ "code": "plan_required" }` when the account's plan doesn't include the route |
 | `404` | Scan not found |
 | `429` | Rate limit exceeded — see the `Retry-After` header |
 | `500` | Could not queue the scan (e.g. a transient database error) — nothing was created, retry the `POST` |
@@ -1044,6 +1134,65 @@ Answers `404` while `THREAT_WATCH_ENABLED` isn't `true`, and
   `PATCH /api/admin/threats/switches { name, disabled }`. Audited as
   `threat.drafted`, `threat.published`, `threat.updated`, `threat.retired`,
   and `admin.tool_disabled`/`admin.tool_enabled` for the switches.
+
+### `/api/v1/threats` (API keys)
+
+Phase 3. An API key with the `threats:read` scope (`threats:write` for the
+`PATCH`), on the Agency or Lookout Assured plan. `403 { "code":
+"insufficient_scope" }` without the scope, `403 { "code": "plan_required" }`
+below Agency, `404` while Threat Watch is off, `503 { "code": "paused" }`
+while the board is paused, and 600 requests an hour per account (`429` with
+`Retry-After`). Only the caller's own account is ever returned.
+
+- `GET /api/v1/threats?status=affects_me&limit=1..100&cursor=` returns
+  `{ threats, next_cursor }`. Each threat: `slug`, `name`, `severity`,
+  `summary`, `kev`, `cves` (ids), `version`, `published_at`,
+  `version_published_at`, `checks`, `your_status` (`exposed`,
+  `possibly_exposed`, `not_seen`, `couldnt_check`, `fixed`, `check_failed`,
+  `updated_at`, or `null` before the first check) and `affects_you`.
+  `status=affects_me` keeps threats with an Exposed or Possibly exposed asset.
+  "Couldn't check" is never counted as clean.
+- `GET /api/v1/threats/{slug}` returns `{ threat }`: the summary plus
+  `affected`, `fix`, `mitigation`, `disclosed_at`, `cves` with KEV and EPSS
+  intel (`kev_date_added`, `kev_ransomware`, `epss`, `epss_percentile`,
+  `public_exploit`), `guidance` (`fix`, `after_patch`) and `sources`.
+- `GET /api/v1/threats/{slug}/exposures?verdict=&status=&asset_kind=&limit=&cursor=`
+  returns `{ exposures, next_cursor }`, newest change first. Each exposure:
+  `id`, `asset` (`kind`, `label`), `verdict` (`exposed`, `possibly_exposed`,
+  `not_seen`, `error`), `confidence`, `reason`, `reason_text`,
+  `confidence_text`, `caveat`, `evidence` (`source`, `observed`, `rule_id`,
+  `catalogue_version`, `observed_at`), `status`, `first_seen_at`,
+  `last_checked_at`, `last_changed_at`, `check_error`.
+- `PATCH /api/v1/threats/{slug}/exposures/{id}` with any of
+  `{ "status": "open" | "in_progress" | "patched_unverified", "assignee": uuid | null, "patched_at": ISO time | null }`
+  returns `{ exposure }`. The assignee must be the account owner or a team
+  member (`400 { "code": "invalid_assignee" }`); a move the status rules
+  refuse, or a concurrent change, is `409` with a `code`; another account's
+  exposure is `404`. Accepting a risk stays in the dashboard. Audited as
+  `threat_exposure.status_changed` and `threat_exposure.assigned`.
+
+### Alert routes and the audit export (sessions)
+
+- `GET /PUT /api/threats/alert-routes` (account owner, every paid plan, `404`
+  while Threat Watch is off). `GET` returns `{ routing, defaults,
+  extra_recipients, escalate_first_hours, escalate_second_hours, team, plan }`.
+  `PUT { channels?, extra_recipients?, escalate_first_hours?,
+  escalate_second_hours? }`: `channels` is `{ urgent | exposed | possibly:
+  { email?, slack?, teams?, webhooks?, siem? } }`, and extra recipients must
+  be team members (`400 { "code": "invalid_recipient" }`). A channel the plan
+  doesn't include is kept but never sent: email on every paid plan, Slack,
+  Teams, webhooks and escalation on Pro and up, SIEM on Agency and up.
+  Audited as `threat_alert_route.updated`.
+- `GET /api/account/audit-export?prefix=threat|webhook|api_key&format=csv|json&from=&to=&account=`
+  exports the account's own audit events for that area: `threat*`
+  (`threat_alert.sent`, `threat_alert.failed`, `threat_alert.escalated`, `threat_exposure.*`,
+  `threat_alert_route.updated`), `webhook*` (`webhook.*`,
+  `webhook_delivery.*`) or `api_key*`. At most 90 days a request (default
+  the last 30) and 5,000 rows (`truncated` in JSON); 20 an hour. The account
+  owner, or an admin of its team with `?account=<owner id>` (anyone else gets
+  `404`). CSV cells that start with `=`, `+`, `-` or `@` are prefixed so a
+  spreadsheet won't run them. Audited as `audit_log.exported`. Events
+  recorded before this export existed carry no account and aren't included.
 
 ## Phishing awareness (`/api/phishing/*`, `/api/admin/phishing/*`)
 

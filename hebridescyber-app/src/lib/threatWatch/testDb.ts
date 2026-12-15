@@ -29,6 +29,8 @@ function logicFilter(expr: string): Filter {
   terms.push(expr.slice(start));
   const parsed = terms.map((t): Filter => {
     if (t.startsWith("and(") && t.endsWith(")")) return andOf(t.slice(4, -1));
+    const isNull = /^([a-z_]+)\.is\.null$/.exec(t);
+    if (isNull) return (r) => (r[isNull[1]] ?? null) === null;
     const m = /^([a-z_]+)\.(eq|lt|lte|gt|gte)\.(.*)$/.exec(t);
     if (!m) throw new Error(`testDb: unsupported filter ${t}`);
     const [, col, op, raw] = m;
@@ -55,12 +57,16 @@ const UNIQUE: Record<string, string[][]> = {
   threat_owner_summaries: [["owner", "threat_id"]],
   threat_eval_jobs: [["job_key"]],
   threat_watch_runs: [["job"]],
+  threat_alerts: [["owner", "threat_id", "asset_id", "verdict_rank"]],
+  webhook_deliveries: [["webhook_id", "event_id"]],
 };
 
 const DEFAULTS: Record<string, () => Row> = {
   threat_eval_jobs: () => ({ status: "pending", attempts: 0, claimed_by: null, claimed_at: null, finished_at: null, last_error: null }),
   threat_watch_runs: () => ({ last_success_at: null, last_started_at: null, last_error: null }),
   threat_exposures: () => ({ check_error: null, verified_at: null }),
+  threat_alerts: () => ({ channels_sent: [], attempts: 0, last_error: null, notified_at: null, gave_up_at: null, escalated_first_at: null, escalated_second_at: null }),
+  webhook_deliveries: () => ({ status: "pending", attempt: 0, response_code: null, error: null, duration_ms: null, claimed_by: null, claimed_at: null, delivered_at: null, redelivered_at: null }),
 };
 
 export type MemoryDb = {
@@ -83,7 +89,8 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
   let seq = 0;
   let now = "2026-12-14T00:00:00.000Z";
   const table = (name: string) => (tables[name] ??= []);
-  const newId = (name: string) => `${name}-${++seq}`;
+  // threat_exposure_events.id is a bigint identity: numeric, and only grows.
+  const newId = (name: string): string | number => (name === "threat_exposure_events" ? ++seq : `${name}-${++seq}`);
 
   const failure = (t: string, op: string) => {
     const i = failures.findIndex((f) => f.table === t && (f.op === op || f.op === "*"));
@@ -189,11 +196,18 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       delete: () => ((op = "delete"), b),
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), b),
+      like: (c: string, pattern: string) => {
+        const re = new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/%/g, ".*").replace(/_/g, ".")}$`);
+        filters.push((r) => typeof r[c] === "string" && re.test(r[c] as string));
+        return b;
+      },
       or: (expr: string) => (filters.push(logicFilter(expr)), b),
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
       gte: (c: string, v: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as string) >= v), b),
       lt: (c: string, v: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as string) < v), b),
+      gt: (c: string, v: string | number) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as number) > (v as number)), b),
+      lte: (c: string, v: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as string) <= v), b),
       order: (c: string, o: { ascending?: boolean } = {}) => (order.push({ col: c, asc: o.ascending !== false }), b),
       limit: (n: number) => ((limit = n), b),
       range: (a: number, z: number) => ((range = [a, z]), b),
@@ -206,9 +220,18 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
 
   /** claim_threat_eval_jobs(p_worker, p_limit): migration 093. */
   const rpc = (fn: string, args: { p_worker: string; p_limit: number }) => {
-    if (fn !== "claim_threat_eval_jobs") return Promise.resolve({ data: null, error: { message: `unknown function ${fn}`, code: "42883" } });
     const err = failure("rpc", fn);
     if (err) return Promise.resolve({ data: null, error: err });
+    if (fn === "claim_webhook_deliveries") {
+      // Migration 094: due pending rows, and rows left delivering for 10 minutes.
+      const stale = new Date(Date.parse(now) - 10 * 60_000).toISOString();
+      const claimable = table("webhook_deliveries")
+        .filter((d) => (d.status === "pending" && (d.next_attempt_at ?? now) <= now) || (d.status === "delivering" && typeof d.claimed_at === "string" && d.claimed_at < stale))
+        .slice(0, Math.max(1, Math.min(200, args.p_limit)));
+      for (const d of claimable) Object.assign(d, { status: "delivering", claimed_by: args.p_worker, claimed_at: now });
+      return Promise.resolve({ data: claimable.map((d) => structuredClone(d)), error: null });
+    }
+    if (fn !== "claim_threat_eval_jobs") return Promise.resolve({ data: null, error: { message: `unknown function ${fn}`, code: "42883" } });
     const stale = new Date(Date.parse(now) - 30 * 60_000).toISOString();
     const limit = Math.max(1, Math.min(500, args.p_limit));
     const claimable = table("threat_eval_jobs")

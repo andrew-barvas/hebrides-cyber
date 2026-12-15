@@ -32,7 +32,8 @@ npm run queue:run-worker               # Claim + run one batch of queued scan_jo
 npm run newsletter:daily               # Daily blog generation script (no HTTP hop)
 npm run newsletter:weekly              # Weekly newsletter generation script
 npm run threats:check -- --dry-run     # Emerging-threat alerts, no writes/sends
-npm run threats:watch -- --dry-run     # Threat Watch exposure engine, no writes (needs THREAT_WATCH_ENABLED=true)
+npm run threats:watch -- --dry-run     # Threat Watch exposure engine and alerts, no writes or sends (needs THREAT_WATCH_ENABLED=true)
+npm run webhooks:deliver               # Send due queued webhook deliveries (Threat Watch events)
 ```
 
 The `/verify` skill runs the full pre-deploy gate in `deploy.yml`'s order.

@@ -23,7 +23,7 @@ type ScanCandidate = {
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
-  const caller = await authenticateApiRequest(req);
+  const caller = await authenticateApiRequest(req, "scans:read");
   if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
 
   const hostParam = req.query.host;

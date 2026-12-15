@@ -24,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const caller = await authenticateApiRequest(req);
+  const caller = await authenticateApiRequest(req, "scans:read");
   if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
 
   const targetKey = typeof req.query.target === "string" ? req.query.target.toLowerCase() : undefined;

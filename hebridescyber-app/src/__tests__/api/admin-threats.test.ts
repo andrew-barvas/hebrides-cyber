@@ -125,6 +125,8 @@ describe("/api/admin/threats", () => {
       switches: [
         { name: "threat_watch.board", disabled: false },
         { name: "threat_watch.kev_seed", disabled: true },
+        { name: "threat_watch.alerts", disabled: false },
+        { name: "threat_watch.webhooks", disabled: false },
       ],
     });
     state.respond = () => ({ error: { message: "x" } });

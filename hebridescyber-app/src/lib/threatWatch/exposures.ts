@@ -56,7 +56,7 @@ export type ExposureView = {
   checkError: { text: string; at: string } | null;
 };
 
-type ExposureDbRow = {
+export type ExposureDbRow = {
   id: string;
   asset_id: string;
   verdict: Verdict;
@@ -123,13 +123,27 @@ export const EXPOSURE_PAGE_MAX = 100;
 
 export type ExposurePage = { ok: true; exposures: ExposureView[]; nextCursor: string | null } | { ok: false; status: 400 | 500 | 503; error: string };
 
-export async function loadExposurePage(supabase: SupabaseClient, ownerId: string, threatId: string, opts: { cursor?: string | null; limit?: number } = {}): Promise<ExposurePage> {
+/** The public API's filters (§7.2). Each is optional; together they AND. */
+export type ExposureFilters = { verdict?: Verdict; status?: ExposureStatus; assetKind?: AssetKind };
+
+export async function loadExposurePage(supabase: SupabaseClient, ownerId: string, threatId: string, opts: { cursor?: string | null; limit?: number; filters?: ExposureFilters } = {}): Promise<ExposurePage> {
   const limit = Math.max(1, Math.min(EXPOSURE_PAGE_MAX, Math.floor(opts.limit ?? 50)));
   let query = supabase
     .from("threat_exposures")
     .select("id, asset_id, verdict, confidence, reason, evidence, status, check_error, first_seen_at, last_checked_at, last_changed_at")
     .eq("owner", ownerId)
     .eq("threat_id", threatId);
+  const f = opts.filters ?? {};
+  if (f.verdict) query = query.eq("verdict", f.verdict);
+  if (f.status) query = query.eq("status", f.status);
+  if (f.assetKind) {
+    // The kind lives on the asset: narrow to this account's assets of that kind.
+    const { data: kindAssets, error: kindError } = await supabase.from("threat_assets").select("id").eq("owner", ownerId).eq("kind", f.assetKind).limit(5000);
+    if (kindError) return isMissingSchemaError(kindError) ? { ok: false, status: 503, error: "not migrated" } : { ok: false, status: 500, error: kindError.message };
+    const ids = ((kindAssets ?? []) as Array<{ id: string }>).map((a) => a.id);
+    if (ids.length === 0) return { ok: true, exposures: [], nextCursor: null };
+    query = query.in("asset_id", ids);
+  }
   if (opts.cursor) {
     const c = decodeCursor(opts.cursor);
     if (!c) return { ok: false, status: 400, error: "That page link isn't valid. Reload the page." };

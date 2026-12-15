@@ -4,20 +4,22 @@
 //   - closed exposures (Fixed, or No longer seen): 365 days after closing,
 //     with their history (threat_exposure_events cascade). An asset that is
 //     still there is simply re-assessed as a quiet Not seen baseline.
+//   - webhook_deliveries: 30 days (migration 094, §7.3).
 // Open exposures and their history stay while the asset exists. Before
-// migrations 092/093 this is a no-op.
+// migrations 092/093/094 this is a no-op.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { deleteOldDeliveries } from "../webhookQueue";
 import { CLOSED_STATUSES } from "./transitions";
 
 export const EVAL_JOB_RETENTION_DAYS = 14;
 export const CLOSED_EXPOSURE_RETENTION_DAYS = 365;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type ThreatWatchRetention = { jobsDeleted: number; exposuresDeleted: number; errors: string[] };
+export type ThreatWatchRetention = { jobsDeleted: number; exposuresDeleted: number; deliveriesDeleted: number; errors: string[] };
 
 export async function applyThreatWatchRetention(supabase: SupabaseClient, now: Date = new Date()): Promise<ThreatWatchRetention> {
-  const out: ThreatWatchRetention = { jobsDeleted: 0, exposuresDeleted: 0, errors: [] };
+  const out: ThreatWatchRetention = { jobsDeleted: 0, exposuresDeleted: 0, deliveriesDeleted: 0, errors: [] };
   const before = (days: number) => new Date(now.getTime() - days * DAY_MS).toISOString();
 
   const jobs = await supabase.from("threat_eval_jobs").delete().in("status", ["done", "failed"]).lt("finished_at", before(EVAL_JOB_RETENTION_DAYS)).select("id");
@@ -29,6 +31,11 @@ export async function applyThreatWatchRetention(supabase: SupabaseClient, now: D
   if (closed.error) {
     if (!isMissingSchemaError(closed.error)) out.errors.push(`threat_exposures cleanup failed: ${closed.error.message}`);
   } else out.exposuresDeleted = (closed.data ?? []).length;
+
+  const deliveries = await deleteOldDeliveries(supabase, now);
+  if (deliveries.error) {
+    if (!/webhook_deliveries|does not exist|schema cache/i.test(deliveries.error)) out.errors.push(`webhook_deliveries cleanup failed: ${deliveries.error}`);
+  } else out.deliveriesDeleted = deliveries.deleted;
 
   return out;
 }

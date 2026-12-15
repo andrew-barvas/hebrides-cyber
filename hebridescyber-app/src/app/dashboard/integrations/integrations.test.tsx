@@ -18,6 +18,7 @@ for (const name of [
   "NotificationPrefsSection",
   "OncallIntegrationConfig",
   "ScheduledReportsConfig",
+  "ThreatAlertRoutes",
   "TicketIntegration",
   "UptimeMonitoringConfig",
   "Webhooks",

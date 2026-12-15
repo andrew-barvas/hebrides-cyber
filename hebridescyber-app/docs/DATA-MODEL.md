@@ -111,6 +111,21 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §4.2, §4.3, §10. Written only by
 
 All cascade from `auth.users` (exposures also from `threats` and `threat_assets`). `cleanup-retention.ts` deletes finished jobs after 14 days and closed exposures (with their history) 12 months after closing.
 
+## Threat Watch alerting (migration 094)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the service role only.
+
+| Table / column | What | Access |
+|---|---|---|
+| `threat_alert_routes` | One row per account: channels per route (`urgent`, `exposed`, `possibly`), extra email recipients from the team, escalation hours. No row means the defaults | The owner reads. No client writes |
+| `threat_alerts` | The dedupe ledger: unique per owner, threat, asset and verdict level (1 Possibly exposed, 2 Exposed), with the channels delivered, attempts, `notified_at`, `gave_up_at` and the escalation stamps | The owner reads. No client writes |
+| `webhook_deliveries` | Queued webhook events: unique per webhook and `event_id`, `status` (`pending`/`delivering`/`succeeded`/`dead`), attempt, next attempt, last response. Claimed by `claim_webhook_deliveries()` | The owner reads. No client writes |
+| `webhooks.events` | The events a webhook gets (default `scan.completed`) | As `webhooks` |
+| `api_keys.scopes` | The key's scopes (`src/lib/apiScopes.ts`) | As `api_keys` |
+| `audit_logs.owner` | The account an audit event belongs to, for the account's export. Null on older rows | Service role only |
+
+`cleanup-retention.ts` deletes deliveries after 30 days. A resolved exposure's ledger rows are deleted by the alert job.
+
 ## Entity-relationship (core)
 
 ```mermaid

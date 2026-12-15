@@ -72,7 +72,7 @@ describe("authenticateApiRequest", () => {
 
   it("resolves an unrestricted key and records last_used_at", async () => {
     state.row = keyRow({ allowed_cidrs: [] });
-    expect(await authenticateApiRequest(request(KEY))).toEqual({ ownerId: "owner-1", via: "key" });
+    expect(await authenticateApiRequest(request(KEY))).toEqual({ ownerId: "owner-1", via: "key", scopes: ["scans:read", "scans:write", "findings:read", "threats:read"] });
     await flush();
     // Regression: this write was `void builder` and never ran.
     const touch = state.updates.find((u) => "last_used_at" in u.values);
@@ -82,7 +82,7 @@ describe("authenticateApiRequest", () => {
   // Before migration 042 the row has no allowed_cidrs at all.
   it("treats a row without the allowlist column as unrestricted", async () => {
     state.row = keyRow();
-    expect(await authenticateApiRequest(request(KEY))).toEqual({ ownerId: "owner-1", via: "key" });
+    expect(await authenticateApiRequest(request(KEY))).toEqual({ ownerId: "owner-1", via: "key", scopes: ["scans:read", "scans:write", "findings:read", "threats:read"] });
   });
 
   it("rejects a revoked key", async () => {
@@ -92,7 +92,7 @@ describe("authenticateApiRequest", () => {
 
   it("accepts a key from an allowed address", async () => {
     state.row = keyRow({ allowed_cidrs: ["203.0.113.0/24"] });
-    expect(await authenticateApiRequest(request(KEY, "203.0.113.7"))).toEqual({ ownerId: "owner-1", via: "key" });
+    expect(await authenticateApiRequest(request(KEY, "203.0.113.7"))).toEqual({ ownerId: "owner-1", via: "key", scopes: ["scans:read", "scans:write", "findings:read", "threats:read"] });
     expect(state.updates.some((u) => "last_blocked_ip" in u.values)).toBe(false);
   });
 

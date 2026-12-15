@@ -56,12 +56,16 @@ jobs:
       # Threat Watch (migrations 092/093): hourly, re-check published threats
       # for every account whose scans, devices or kit changed since the last
       # run, and drain the evaluation queue. Off unless THREAT_WATCH_ENABLED.
-      - name: Run the Threat Watch exposure engine
+      - name: Run the Threat Watch exposure engine and alerts
         if: ${{ !cancelled() && vars.THREAT_WATCH_ENABLED == 'true' }}
         working-directory: hebridescyber-app
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          # Alerts and webhook deliveries (phase 3) run after the engine.
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
+          NEXT_PUBLIC_SITE_URL: https://www.hebridescyber.co.uk
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: npx tsx src/scripts/run-threat-watch.ts $([ "$DRY_RUN" = "true" ] && echo --dry-run)

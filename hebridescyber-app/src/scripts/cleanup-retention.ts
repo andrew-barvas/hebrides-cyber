@@ -83,11 +83,12 @@ async function main() {
   );
   if (!phishing.ok) hadError = true;
 
-  // Threat Watch (migrations 092/093): finished evaluation jobs after 14
-  // days, closed exposures and their history after 12 months.
+  // Threat Watch (migrations 092/093/094): finished evaluation jobs after 14
+  // days, closed exposures and their history after 12 months, webhook
+  // deliveries after 30 days.
   const threats = await applyThreatWatchRetention(supabaseAdmin);
   for (const e of threats.errors) console.error("[retention] threat watch:", e);
-  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s) and ${threats.exposuresDeleted} closed exposure(s).`);
+  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s) and ${threats.deliveriesDeleted} old webhook deliver(ies).`);
   if (threats.errors.length > 0) hadError = true;
 
   if (hadError) process.exit(1);

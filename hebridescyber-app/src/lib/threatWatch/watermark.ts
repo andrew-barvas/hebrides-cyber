@@ -12,7 +12,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 /** threat_watch_runs.job names. */
-export const RUN_JOBS = { engine: "engine", fullSweep: "engine_full_sweep", emergingThreats: "emerging_threats" } as const;
+export const RUN_JOBS = { engine: "engine", fullSweep: "engine_full_sweep", emergingThreats: "emerging_threats", alerts: "alerts" } as const;
 export type RunJob = (typeof RUN_JOBS)[keyof typeof RUN_JOBS];
 
 /** The run that hasn't succeeded for this long is reported to the admin. */

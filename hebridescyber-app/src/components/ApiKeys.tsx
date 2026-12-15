@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
+import { API_SCOPES, DEFAULT_KEY_SCOPES, SCOPE_LABELS, type ApiScope } from "@/lib/apiScopes";
 
 type ApiKey = {
   id: string;
@@ -16,7 +17,61 @@ type ApiKey = {
   allowed_cidrs: string[];
   last_blocked_ip: string | null;
   last_blocked_at: string | null;
+  /** What the key may do (migration 094). */
+  scopes?: ApiScope[];
 };
+
+function ScopeChecks({ value, onChange }: { value: ApiScope[]; onChange: (next: ApiScope[]) => void }) {
+  return (
+    <fieldset className="flex w-full flex-wrap gap-3" aria-label="What this key can do">
+      {API_SCOPES.map((scope) => (
+        <label key={scope} className="flex items-center gap-1 text-xs text-cybertext/70" title={SCOPE_LABELS[scope].help}>
+          <input
+            type="checkbox"
+            checked={value.includes(scope)}
+            onChange={(e) => onChange(e.target.checked ? [...value, scope] : value.filter((s) => s !== scope))}
+          />
+          {SCOPE_LABELS[scope].label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function ScopeEditor({ apiKey, token, onSaved }: { apiKey: ApiKey; token: string; onSaved: () => Promise<void> }) {
+  const [draft, setDraft] = useState<ApiScope[]>(apiKey.scopes ?? [...DEFAULT_KEY_SCOPES]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/keys", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id: apiKey.id, scopes: draft }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Could not save the scopes");
+      await onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 w-full space-y-2 rounded-md border border-cyberborder bg-cyberbg p-3">
+      <ScopeChecks value={draft} onChange={setDraft} />
+      {error && <p className="text-xs text-danger" role="alert">{error}</p>}
+      <Button size="sm" onClick={save} disabled={saving || draft.length === 0}>
+        {saving ? "Saving…" : "Save scopes"}
+      </Button>
+    </div>
+  );
+}
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB");
@@ -125,6 +180,8 @@ export default function ApiKeys({ token }: { token: string }) {
   const [freshKey, setFreshKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [scopesId, setScopesId] = useState<string | null>(null);
+  const [newScopes, setNewScopes] = useState<ApiScope[]>([...DEFAULT_KEY_SCOPES]);
 
   const load = useCallback(async () => {
     try {
@@ -151,7 +208,7 @@ export default function ApiKeys({ token }: { token: string }) {
       const res = await fetch("/api/keys", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, scopes: newScopes }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not create key");
@@ -249,6 +306,7 @@ export default function ApiKeys({ token }: { token: string }) {
         >
           {creating ? "Creating…" : "Create key"}
         </button>
+        <ScopeChecks value={newScopes} onChange={setNewScopes} />
       </form>
 
       {loading ? (
@@ -270,6 +328,9 @@ export default function ApiKeys({ token }: { token: string }) {
                     ? "Usable from any IP address"
                     : `Only from ${k.allowed_cidrs.slice(0, 3).join(", ")}${k.allowed_cidrs.length > 3 ? ` +${k.allowed_cidrs.length - 3} more` : ""}`}
                 </p>
+                <p className="mt-0.5 font-mono text-xs text-cybermuted break-all">
+                  {(k.scopes ?? DEFAULT_KEY_SCOPES).join(" · ")}
+                </p>
                 {k.last_blocked_at && k.last_blocked_ip && (
                   <p className="mt-0.5 text-xs text-warning break-all">
                     Refused a request from {k.last_blocked_ip} on {formatDate(k.last_blocked_at)} (not on the allowlist)
@@ -285,12 +346,29 @@ export default function ApiKeys({ token }: { token: string }) {
                   IP allowlist
                 </button>
                 <button
+                  onClick={() => setScopesId(scopesId === k.id ? null : k.id)}
+                  aria-expanded={scopesId === k.id}
+                  className="text-xs text-cybermuted hover:text-neon transition-colors"
+                >
+                  Scopes
+                </button>
+                <button
                   onClick={() => revoke(k.id)}
                   className="text-xs text-cybermuted hover:text-red-400 transition-colors"
                 >
                   Revoke
                 </button>
               </div>
+              {scopesId === k.id && (
+                <ScopeEditor
+                  apiKey={k}
+                  token={token}
+                  onSaved={async () => {
+                    setScopesId(null);
+                    await load();
+                  }}
+                />
+              )}
               {editingId === k.id && (
                 <AllowlistEditor
                   apiKey={k}

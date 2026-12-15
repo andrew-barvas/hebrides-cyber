@@ -170,3 +170,33 @@ export async function resolveOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
     console.error(`[oncallAlerts] resolveOncallAlerts threw for scan ${report.scan_id}:`, (err as Error).message);
   }
 }
+
+/** A page that isn't a scan finding: Threat Watch escalations (docs/THREAT-WATCH.md §8.4). */
+export type OncallNotice = { dedupKey: string; summary: string; description: string; severity: string; detailsUrl: string };
+
+/**
+ * Opens one PagerDuty incident / Opsgenie alert per on-call integration the
+ * owner has. Never throws: it reports how many were accepted and what failed,
+ * so the caller can stamp only what was delivered.
+ */
+export async function triggerOncallNotice(supabaseAdmin: SupabaseClient, ownerId: string, notice: OncallNotice): Promise<{ sent: number; errors: string[] }> {
+  const out = { sent: 0, errors: [] as string[] };
+  try {
+    const integrations = await fetchOncallIntegrations(supabaseAdmin, ownerId);
+    for (const integration of integrations) {
+      const result = integration.provider === "pagerduty"
+        ? integration.pagerduty_routing_key
+          ? await createPagerDutyIncident(integration.pagerduty_routing_key, { dedupKey: notice.dedupKey, summary: notice.summary, severity: notice.severity, sourceUrl: notice.detailsUrl, detailsUrl: notice.detailsUrl })
+          : null
+        : integration.opsgenie_api_key
+          ? await createOpsgenieAlert(integration.opsgenie_api_key, integration.region ?? "us", { alias: notice.dedupKey, message: notice.summary, description: notice.description, priority: notice.severity, sourceUrl: notice.detailsUrl })
+          : null;
+      if (!result) continue;
+      if (result.ok) out.sent++;
+      else out.errors.push(`${integration.provider}: ${result.error}`);
+    }
+  } catch (err) {
+    out.errors.push(`on-call: ${(err as Error).message}`);
+  }
+  return out;
+}

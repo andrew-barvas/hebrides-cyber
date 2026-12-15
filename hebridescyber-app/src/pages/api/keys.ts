@@ -1,5 +1,8 @@
-// API key management — GET (list), POST (create), PATCH (set a key's IP
-// allowlist), DELETE (revoke).
+// API key management — GET (list), POST (create, optionally with scopes),
+// PATCH (set a key's IP allowlist or its scopes), DELETE (revoke).
+//
+// Scopes (migration 094, docs/THREAT-WATCH.md §7.1): a key made without
+// `scopes` gets DEFAULT_KEY_SCOPES; threats:write is opt-in.
 //
 // Deliberately session-only: authenticating here with an API key is rejected.
 // A key that can mint further keys turns one leaked CI secret into permanent
@@ -9,14 +12,23 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { mintApiKey } from "@/lib/apiKeys";
+import { API_SCOPES, DEFAULT_KEY_SCOPES, normaliseScopes, readScopes } from "@/lib/apiScopes";
 import { logAuditEvent } from "@/lib/audit";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { validateAllowlist } from "@/lib/ipAllowlist";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 
+const scopesSchema = z.array(z.enum(API_SCOPES)).min(1, "choose at least one scope").max(API_SCOPES.length);
+
 const createSchema = z.object({
   name: z.string().min(1, "name is required").max(60, "name must be 60 characters or fewer"),
+  scopes: scopesSchema.optional(),
+});
+
+const scopesUpdateSchema = z.object({
+  id: z.string().min(1, "id is required"),
+  scopes: scopesSchema,
 });
 
 const deleteSchema = z.object({
@@ -39,6 +51,7 @@ type ApiKeyRow = {
   allowed_cidrs?: string[];
   last_blocked_ip?: string | null;
   last_blocked_at?: string | null;
+  scopes?: string[];
 };
 
 /** The client-facing shape — never key_hash. The allowlist columns arrive
@@ -54,6 +67,7 @@ function toClientKey(row: ApiKeyRow) {
     allowed_cidrs: Array.isArray(row.allowed_cidrs) ? row.allowed_cidrs : [],
     last_blocked_ip: row.last_blocked_ip ?? null,
     last_blocked_at: row.last_blocked_at ?? null,
+    scopes: readScopes(row.scopes),
   };
 }
 
@@ -76,6 +90,36 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (error) return respondInternalError(res, "keys", error);
     return res.status(200).json({ keys: ((data ?? []) as ApiKeyRow[]).map(toClientKey) });
+  }
+
+  if (req.method === "PATCH" && req.body && typeof req.body === "object" && "scopes" in req.body) {
+    const parsed = parseBody(scopesUpdateSchema, req.body, res);
+    if (!parsed) return;
+    const scopes = normaliseScopes(parsed.scopes);
+    const { data: before, error: readError } = await supabaseAdmin
+      .from("api_keys")
+      .select("id, scopes")
+      .eq("id", parsed.id)
+      .eq("owner", caller.ownerId)
+      .is("revoked_at", null)
+      .maybeSingle();
+    if (readError) {
+      if (isMissingSchemaError(readError)) return res.status(503).json({ error: "Key scopes aren't enabled on this server yet (database migration 094 pending)." });
+      return respondInternalError(res, "keys", readError);
+    }
+    if (!before) return res.status(404).json({ error: "Key not found" });
+    const { error } = await supabaseAdmin.from("api_keys").update({ scopes }).eq("id", parsed.id).eq("owner", caller.ownerId);
+    if (error) return respondInternalError(res, "keys", error);
+
+    await logAuditEvent(supabaseAdmin, {
+      actorId: caller.ownerId,
+      ownerId: caller.ownerId,
+      action: "api_key.scopes_changed",
+      resourceType: "api_key",
+      resourceId: parsed.id,
+      metadata: { from: readScopes((before as { scopes?: unknown }).scopes), to: scopes },
+    });
+    return res.status(200).json({ id: parsed.id, scopes });
   }
 
   if (req.method === "PATCH") {
@@ -128,6 +172,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: "Key limit reached (20 active). Revoke an unused key first." });
     }
 
+    const scopes = normaliseScopes(parsed.scopes ?? DEFAULT_KEY_SCOPES);
     const minted = mintApiKey();
     const { data, error } = await supabaseAdmin
       .from("api_keys")
@@ -136,6 +181,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         name: keyName,
         key_hash: minted.key_hash,
         key_prefix: minted.key_prefix,
+        scopes,
       })
       .select("id, name, key_prefix, created_at")
       .single();
@@ -147,12 +193,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       action: "api_key.created",
       resourceType: "api_key",
       resourceId: data.id,
-      metadata: { name: keyName, key_prefix: data.key_prefix },
+      ownerId: caller.ownerId,
+      metadata: { name: keyName, key_prefix: data.key_prefix, scopes },
     });
 
     // The only time the plaintext is ever returned. It is not stored, so it
     // cannot be shown again — the UI must make that clear to the user.
-    return res.status(201).json({ ...data, key: minted.plaintext });
+    return res.status(201).json({ ...data, scopes, key: minted.plaintext });
   }
 
   if (req.method === "DELETE") {
@@ -172,6 +219,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "api_key.revoked",
       resourceType: "api_key",
       resourceId: id,
