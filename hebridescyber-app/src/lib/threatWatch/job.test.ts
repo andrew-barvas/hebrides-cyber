@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase, type FakeCall, type FakeResult } from "../kitWatch/testFixtures";
 import type { KevAddition } from "../emergingThreats";
 import { intelUpdate, runThreatCatalogue, type IntelSources, type KevCandidate } from "./job";
-import { STARTER_THREATS } from "./starters";
+import { IIS_PRESENCE_RULES, STARTER_THREATS } from "./starters";
 
 const { auditMock } = vi.hoisted(() => ({ auditMock: vi.fn() }));
 vi.mock("../audit", () => ({ logAuditEvent: auditMock }));
@@ -149,6 +149,89 @@ describe("starter threats", () => {
     expect(out.startersAdded).toEqual(["java4shell", "iis2bleed"]);
     expect(out.errors).toEqual([]);
     expect(versions).toBe(1);
+  });
+});
+
+describe("starter rule upgrades", () => {
+  type Stored = { id: string; slug: string; status: string; rules: unknown[]; updatedAt?: string; publishedAt?: string | null };
+  const PUBLISHED_AT = "2026-12-14T00:00:00.000Z";
+  const stored = (slug: string, status: string, rules: unknown[], over: Partial<Stored> = {}): Stored => ({ id: `id-${slug}`, slug, status, rules, updatedAt: PUBLISHED_AT, publishedAt: status === "draft" ? null : PUBLISHED_AT, ...over });
+
+  /** A database holding these starters: every load answers from them, every write succeeds. */
+  function starterDb(threats: Stored[]) {
+    const idOf = (c: FakeCall) => (c.filters.find((f) => f[1] === "id" || f[1] === "threat_id")?.[2] as string | undefined) ?? "";
+    const byId = (c: FakeCall) => threats.find((t) => t.id === idOf(c));
+    return fakeSupabase((c) => {
+      if (c.table === "tool_kill_switches") return { data: [] };
+      if (c.table === "threats" && c.op === "select" && c.columns === "slug") return { data: threats.map((t) => ({ slug: t.slug })) };
+      if (c.table === "threats" && c.op === "select" && c.columns === "id, slug, status") return { data: threats.map(({ id, slug, status }) => ({ id, slug, status })) };
+      if (c.table === "threats" && c.op === "select") {
+        const t = byId(c);
+        if (!t) return { data: null };
+        return {
+          data: {
+            id: t.id, slug: t.slug, name: t.slug, status: t.status, severity: "critical", summary: "s", affected_text: "a", fix_text: "f", mitigation_text: null, blog_slug: null,
+            disclosed_at: null, published_at: t.publishedAt, retired_at: null, current_version: t.publishedAt ? 1 : 0, origin: "curated", created_by: null, created_at: "x", updated_at: t.updatedAt,
+          },
+        };
+      }
+      if (c.table === "threat_match_rules" && c.op === "select") return { data: (byId(c)?.rules ?? []).map((rule, position) => ({ rule, position })) };
+      if (c.table === "threat_versions" && c.op === "select") {
+        const t = byId(c);
+        return { data: t?.publishedAt ? [{ version: 1, published_at: t.publishedAt, change_note: null, published_by: null }] : [] };
+      }
+      if (c.table === "threat_cves" && c.op === "select") return { data: c.filters.some((f) => f[1] === "threat_id") ? [{ cve_id: "CVE-2026-142748" }] : [] };
+      if (c.table === "threat_sources" && c.op === "select") return { data: [{ kind: "nvd", url: "https://nvd.nist.gov/x", title: "NVD", retrieved_at: null }] };
+      if (c.table === "threats" && c.op === "update") return { data: [{ id: idOf(c) }] };
+      return { data: [] };
+    });
+  }
+  const rulesWritten = (sb: ReturnType<typeof starterDb>) =>
+    sb.calls.filter((c) => c.table === "threat_match_rules" && c.op === "insert").map((c) => (c.values as Array<{ threat_id: string; rule: { id: string } }>).map((r) => `${r.threat_id}:${r.rule.id}`));
+  const versionsWritten = (sb: ReturnType<typeof starterDb>) => sb.calls.filter((c) => c.table === "threat_versions" && c.op === "insert").length;
+
+  it("brings untouched starters up to date: republishes the published ones, saves the draft", async () => {
+    const sb = starterDb([stored("nemesiis", "published", IIS_PRESENCE_RULES), stored("java4shell", "published", []), stored("iis2bleed", "draft", [])]);
+    const out = await run(sb, []);
+    expect(out.errors).toEqual([]);
+    expect(out.startersUpdated).toEqual(["nemesiis", "java4shell", "iis2bleed"]);
+    const written = rulesWritten(sb);
+    expect(written[0]).toEqual(["id-nemesiis:web-iis", "id-nemesiis:web-aspnet", "id-nemesiis:service-iis", "id-nemesiis:agent-dotnet-kb"]);
+    expect(written[1]).toEqual(["id-java4shell:agent-java-runtime"]);
+    expect(written[2]).toEqual(["id-iis2bleed:agent-http-sys-iis", "id-iis2bleed:agent-http-sys"]);
+    expect(versionsWritten(sb)).toBe(2);
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "threat.updated", metadata: expect.objectContaining({ source: "starter" }) }));
+  });
+
+  it("never touches a curator's rules, a retired starter, or one already up to date", async () => {
+    const curated = [{ id: "mine", source: "web_tech", product: "IIS", vulnerable_if: { product_present: true }, verdict_when_vulnerable: "possibly", confidence: "low" }];
+    const current = STARTER_THREATS.find((s) => s.draft.slug === "iis2bleed")!.draft.rules;
+    const sb = starterDb([stored("nemesiis", "published", curated), stored("java4shell", "retired", []), stored("iis2bleed", "draft", current)]);
+    const out = await run(sb, []);
+    expect(out.startersUpdated).toEqual([]);
+    expect(out.errors).toEqual([]);
+    expect(rulesWritten(sb)).toEqual([]);
+  });
+
+  it("holds a published starter with unpublished edits, and a dry run writes nothing", async () => {
+    const held = await run(starterDb([stored("java4shell", "published", [], { updatedAt: "2026-12-14T09:00:00.000Z" })]), []);
+    expect(held.startersUpdated).toEqual([]);
+    expect(held.startersHeld).toEqual([expect.stringMatching(/^java4shell: it has unpublished edits/)]);
+
+    const sb = starterDb([stored("nemesiis", "published", IIS_PRESENCE_RULES)]);
+    const dry = await run(sb, [], noIntel, true);
+    expect(dry.startersUpdated).toEqual(["nemesiis"]);
+    expect(sb.calls.some((c) => c.op !== "select")).toBe(false);
+  });
+
+  it("is idempotent: a second run finds the rules current", async () => {
+    const threats = [stored("java4shell", "published", [])];
+    const sb = starterDb(threats);
+    await run(sb, []);
+    threats[0].rules = STARTER_THREATS.find((s) => s.draft.slug === "java4shell")!.draft.rules;
+    const again = starterDb(threats);
+    expect((await run(again, [])).startersUpdated).toEqual([]);
+    expect(rulesWritten(again)).toEqual([]);
   });
 });
 

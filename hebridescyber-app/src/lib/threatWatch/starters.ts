@@ -13,17 +13,28 @@
 //   researcher write-ups, not in KEV, NVD or Microsoft's advisory. A curator
 //   confirms it and publishes from the admin Threats tab.
 //
-// Rules: NemesIIS carries presence-only rules (IIS_PRESENCE_RULES below);
-// Java4Shell and IIS2Bleed have none yet, because what would settle them
-// (Java runtimes and CPU features, the HTTP.sys version) is device-agent
-// evidence that arrives in phase 4. Their pages say they can't be checked
-// automatically yet.
+// Rules. NemesIIS carries presence-only rules for what can be seen from
+// outside (IIS_PRESENCE_RULES) and, from phase 4, a device-agent rule on the
+// .NET Framework updates. Java4Shell and IIS2Bleed have device-agent rules
+// only (Java runtimes and CPU features; the HTTP.sys version). The versions
+// and KB numbers were read on 2026-12-14/15: Microsoft's Security Update
+// Guide API (affected products, KBs and fixed builds), Red Hat's security
+// data API and NVD (Java). Oracle's alert page refused automated reads, so
+// the Java fixed versions are Red Hat's and NVD's.
 //
 // The catalogue job adds each one once, by slug, when it is missing. A
-// curator's later edits, retirement or deletion are never overwritten.
+// curator's later edits, retirement or deletion are never overwritten. When
+// a stored starter still has exactly the rules an earlier release of this
+// file gave it (`previousRules`), the job brings its rules up to date and
+// publishes that as a new version (job.ts, upgradeStarterRules).
 import type { ThreatDraftInput } from "./catalogue";
 
-export type StarterThreat = { draft: ThreatDraftInput; publish: boolean };
+export type StarterThreat = {
+  draft: ThreatDraftInput;
+  publish: boolean;
+  /** The rule sets earlier releases shipped: a stored starter with one of these hasn't had its rules edited by a curator. */
+  previousRules?: ThreatDraftInput["rules"][];
+};
 
 export const STARTER_NOTE = "Starter threat. Facts checked on 2026-12-14 against CISA KEV, NVD and the vendor advisory.";
 
@@ -43,9 +54,141 @@ export const IIS_PRESENCE_RULES: ThreatDraftInput["rules"] = [
   { id: "service-iis", source: "service", product: "Microsoft IIS", vulnerable_if: { product_present: true }, verdict_when_vulnerable: "possibly", confidence: "medium" },
 ];
 
+/**
+ * NemesIIS's .NET Framework updates (Microsoft's Security Update Guide,
+ * CVE-2026-142748): one per Windows version and .NET Framework release.
+ * A device with any of them installed has the fix for its own combination.
+ * Cumulative updates published later contain the fix too: a curator adds
+ * their KBs to fixed_if as Microsoft supersedes these, or a machine that
+ * skipped December's update reads as Exposed.
+ */
+export const NEMESIIS_KBS = [
+  "KB5134786",
+  "KB5137282",
+  "KB5137284",
+  "KB5137285",
+  "KB5137287",
+  "KB5137288",
+  "KB5137289",
+  "KB5137290",
+  "KB5137295",
+  "KB5137297",
+  "KB5137299",
+  "KB5138063",
+];
+
+/**
+ * Phase 4: the device agent reads the .NET Framework releases and the .NET
+ * updates installed, so NemesIIS can be confirmed on a server. It applies
+ * where IIS is installed (the flaw is in ASP.NET's compilation pipeline, run
+ * by IIS); a Windows machine without IIS is not applicable. Microsoft lists
+ * .NET Framework 3.5 and 4.6.2 to 4.8.1.
+ */
+export const NEMESIIS_AGENT_RULES: ThreatDraftInput["rules"] = [
+  {
+    id: "agent-dotnet-kb",
+    source: "agent_dotnet_update",
+    product: "dotnet_framework",
+    applies_if: { os_family: "windows", iis_installed: true },
+    vulnerable_if: { release_in: [{ gte: "3.5", lt: "3.6" }, { gte: "4.6.2", lt: "4.9" }], kb_missing_any: NEMESIIS_KBS },
+    fixed_if: { kb_present_any: NEMESIIS_KBS },
+    verdict_when_vulnerable: "exposed",
+    confidence: "high",
+  },
+];
+
+/**
+ * Java4Shell (CVE-2026-114938). Red Hat: OpenJDK 17.0.6 and later on x86-64
+ * CPUs with avx512f, avx512bw, avx512vbmi and bmi2; Java 8 and 11 are not
+ * affected. Fixed in 17.0.21.1, 21.0.13.1 and 25.0.5.1 (Red Hat's builds,
+ * matching NVD's ranges); Corretto's 27.0.1.1.4 is NVD's only fix for 27, and
+ * Oracle's last affected 27 is 27.0.1.0.3, so 27.0.1.1 is the bound. The
+ * releases between the long-term ones (18 to 20, 22 to 24, 26) are past
+ * their support and never got a fix. The agent's Java versions are padded
+ * to four parts (assets.ts javaVersion), so "17.0.21" sits below 17.0.21.1.
+ * A CPU without the features gives Possibly exposed (the machine, or the VM
+ * host it moves to, could have them later); an unknown CPU gives Possibly
+ * exposed too.
+ */
+export const JAVA4SHELL_AGENT_RULES: ThreatDraftInput["rules"] = [
+  {
+    id: "agent-java-runtime",
+    source: "agent_java_runtime",
+    product: "java",
+    vulnerable_if: {
+      version_in: [
+        { startIncluding: "17.0.6", endExcluding: "17.0.21.1" },
+        { startIncluding: "18", endExcluding: "21" },
+        { startIncluding: "21", endExcluding: "21.0.13.1" },
+        { startIncluding: "22", endExcluding: "25" },
+        { startIncluding: "25", endExcluding: "25.0.5.1" },
+        { startIncluding: "26", endExcluding: "27" },
+        { startIncluding: "27", endExcluding: "27.0.1.1" },
+      ],
+    },
+    requires: [
+      { cpu_feature: "avx512vbmi", unknown_means: "possibly" },
+      { cpu_feature: "avx512bw", unknown_means: "possibly" },
+      { cpu_feature: "avx512f", unknown_means: "possibly" },
+      { cpu_feature: "bmi2", unknown_means: "possibly" },
+    ],
+    verdict_when_vulnerable: "exposed",
+    confidence: "high",
+  },
+];
+
+/**
+ * IIS2Bleed (CVE-2026-145705): the HTTP.sys driver's file version against
+ * the build in December 2026's cumulative update (Microsoft's fixed build
+ * numbers), per Windows release line. A changed system file carries the
+ * update's build number. Microsoft lists two fixed builds for some lines
+ * (a cumulative update and a hotpatch); the range ends at the cumulative
+ * update's, and the hotpatch KBs count as the fix through fixed_if. Build
+ * 26100 is shared by Windows 11 24H2 and Windows Server 2025, whose fixed
+ * builds differ (10248 and 34029): the range ends at the higher, so a
+ * Windows 11 machine between the two reads as fixed only through its KB.
+ * A machine running IIS is Exposed; one without IIS is Possibly exposed (the
+ * driver is there, but nothing may be listening through it).
+ */
+export const IIS2BLEED_KBS = ["KB5133464", "KB5134633", "KB5134635", "KB5134640", "KB5134642", "KB5135564", "KB5135566", "KB5135659"];
+const HTTP_SYS_VULNERABLE = [
+  { startIncluding: "10.0.17763.0", endExcluding: "10.0.17763.9623" },
+  { startIncluding: "10.0.19041.0", endExcluding: "10.0.19041.7940" },
+  { startIncluding: "10.0.19044.0", endExcluding: "10.0.19044.7940" },
+  { startIncluding: "10.0.19045.0", endExcluding: "10.0.19045.7940" },
+  { startIncluding: "10.0.20348.0", endExcluding: "10.0.20348.6016" },
+  { startIncluding: "10.0.26100.0", endExcluding: "10.0.26100.34029" },
+  { startIncluding: "10.0.26200.0", endExcluding: "10.0.26200.10248" },
+  { startIncluding: "10.0.26300.0", endExcluding: "10.0.26300.10248" },
+  { startIncluding: "10.0.28000.0", endExcluding: "10.0.28000.3779" },
+];
+export const IIS2BLEED_AGENT_RULES: ThreatDraftInput["rules"] = [
+  {
+    id: "agent-http-sys-iis",
+    source: "agent_http_sys",
+    product: "HTTP.sys",
+    applies_if: { os_family: "windows", iis_installed: true },
+    vulnerable_if: { version_in: HTTP_SYS_VULNERABLE },
+    fixed_if: { kb_present_any: IIS2BLEED_KBS },
+    verdict_when_vulnerable: "exposed",
+    confidence: "high",
+  },
+  {
+    id: "agent-http-sys",
+    source: "agent_http_sys",
+    product: "HTTP.sys",
+    applies_if: { os_family: "windows", iis_installed: false },
+    vulnerable_if: { version_in: HTTP_SYS_VULNERABLE },
+    fixed_if: { kb_present_any: IIS2BLEED_KBS },
+    verdict_when_vulnerable: "possibly",
+    confidence: "high",
+  },
+];
+
 export const STARTER_THREATS: readonly StarterThreat[] = [
   {
     publish: true,
+    previousRules: [[], IIS_PRESENCE_RULES],
     draft: {
       slug: "nemesiis",
       name: "NemesIIS",
@@ -60,7 +203,7 @@ export const STARTER_THREATS: readonly StarterThreat[] = [
       blogSlug: null,
       disclosedAt: "2026-12-08",
       cves: ["CVE-2026-142748"],
-      rules: IIS_PRESENCE_RULES,
+      rules: [...IIS_PRESENCE_RULES, ...NEMESIIS_AGENT_RULES],
       safeChecks: [],
       guidance: [
         { kind: "fix", text: "Find the Windows servers that run websites or web apps on IIS. Your IT provider or hosting company can tell you which they are." },
@@ -85,6 +228,7 @@ export const STARTER_THREATS: readonly StarterThreat[] = [
   },
   {
     publish: true,
+    previousRules: [[]],
     draft: {
       slug: "java4shell",
       name: "Java4Shell",
@@ -99,7 +243,7 @@ export const STARTER_THREATS: readonly StarterThreat[] = [
       blogSlug: null,
       disclosedAt: "2026-11-17",
       cves: ["CVE-2026-114938"],
-      rules: [],
+      rules: JAVA4SHELL_AGENT_RULES,
       safeChecks: [],
       guidance: [
         { kind: "fix", text: "List the machines and applications that run Java 17 or later, including applications that bundle their own copy of Java." },
@@ -129,6 +273,7 @@ export const STARTER_THREATS: readonly StarterThreat[] = [
   },
   {
     publish: false,
+    previousRules: [[]],
     draft: {
       slug: "iis2bleed",
       name: "IIS2Bleed",
@@ -141,7 +286,7 @@ export const STARTER_THREATS: readonly StarterThreat[] = [
       blogSlug: null,
       disclosedAt: "2026-12-08",
       cves: ["CVE-2026-145705"],
-      rules: [],
+      rules: IIS2BLEED_AGENT_RULES,
       safeChecks: [],
       guidance: [
         {

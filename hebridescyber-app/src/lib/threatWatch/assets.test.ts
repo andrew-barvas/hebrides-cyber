@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactFacts, isOrderable, observeDevice, observeHost, observeKitItem, readDeviceFacts, stableJson, unobservedAsset, type HostScanRow } from "./assets";
+import { compactFacts, isOrderable, javaVersion, observeDevice, observeHost, observeKitItem, readDeviceFacts, stableJson, unobservedAsset, type HostScanRow } from "./assets";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 const fingerprint = (names: Array<[string, string | null]>) => ({
@@ -60,6 +60,21 @@ describe("observeKitItem", () => {
   });
 });
 
+describe("javaVersion", () => {
+  it("pads a JDK version to four parts so a fix in 17.0.21.1 can be placed", () => {
+    expect(javaVersion("17.0.21")).toBe("17.0.21.0");
+    expect(javaVersion("21")).toBe("21.0.0.0");
+    expect(javaVersion("17.0.21.1")).toBe("17.0.21.1");
+    expect(javaVersion("27.0.1.1.4")).toBe("27.0.1.1.4");
+  });
+
+  it("reads Java 8's form and leaves anything else alone", () => {
+    expect(javaVersion("1.8.0_392")).toBe("1.8.0.392");
+    expect(javaVersion("1.8.0")).toBe("1.8.0");
+    expect(javaVersion("17-ea")).toBe("17-ea");
+  });
+});
+
 describe("readDeviceFacts", () => {
   it("reads the agent inventory and phase 4's optional facts", () => {
     const facts = readDeviceFacts({
@@ -84,11 +99,15 @@ describe("readDeviceFacts", () => {
       software: [{ name: "7-Zip", version: "23.01" }],
       hotfixes: ["KB5000001", "KB5000002"],
       dotnet: { checked: true, releases: ["4.8.1"], updates: ["KB5042222"] },
-      java: { checked: true, runtimes: [{ version: "17.0.10", vendor: "Adoptium" }] },
+      java: { checked: true, runtimes: [{ version: "17.0.10.0", vendor: "Adoptium" }] },
       httpSys: { checked: true, version: "10.0.26100.1" },
       iis: { checked: true, installed: true },
-      cpu: { checked: true, features: ["avx2", "avx512vbmi"] },
+      cpu: { checked: true, features: ["avx2", "avx512vbmi"], virtualMachine: null },
     });
+  });
+
+  it("reads the VM flag the agent sends", () => {
+    expect(readDeviceFacts({ os: { family: "linux" }, facts: { cpu: { checked: true, features: [], virtual_machine: true } } })!.cpu).toEqual({ checked: true, features: [], virtualMachine: true });
   });
 
   it("leaves phase 4 facts out until the agent sends them, and refuses an unreadable inventory", () => {
