@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "agent_version": "0.1.0",
   "collected_at": "2026-11-20T09:00:00Z",
   "hostname": "test-host",
@@ -68,6 +68,59 @@
       "description": "Update"
     }
   ],
+  "facts": {
+    "dotnet": {
+      "checked": true,
+      "releases": [
+        "3.5",
+        "4.8.1"
+      ],
+      "updates": [
+        "KB5131234",
+        "KB5137282"
+      ],
+      "runtimes": []
+    },
+    "java": {
+      "checked": true,
+      "runtimes": [
+        {
+          "version": "17.0.9",
+          "vendor": "Eclipse Adoptium",
+          "build": "17.0.9+9",
+          "path": "C:\\Program Files\\Eclipse Adoptium\\jdk-17.0.9.9-hotspot"
+        }
+      ]
+    },
+    "http_sys": {
+      "checked": true,
+      "version": "10.0.22621.3447"
+    },
+    "iis": {
+      "checked": true,
+      "installed": true,
+      "version": "10.0"
+    },
+    "cpu": {
+      "checked": true,
+      "features": [
+        "pclmulqdq",
+        "sse4_2",
+        "aes",
+        "avx",
+        "bmi1",
+        "avx2",
+        "bmi2",
+        "avx512f",
+        "avx512dq",
+        "avx512bw",
+        "avx512vl",
+        "avx512vbmi"
+      ],
+      "virtual_machine": true,
+      "hypervisor": "KVMKVMKVM"
+    }
+  },
   "truncated": false,
   "errors": []
 }

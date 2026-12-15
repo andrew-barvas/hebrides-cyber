@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "agent_version": "0.1.0",
   "collected_at": "2026-11-20T09:00:00Z",
   "hostname": "test-host",
@@ -61,6 +61,31 @@
   ],
   "pending_updates_checked": true,
   "hotfixes": [],
+  "facts": {
+    "dotnet": {
+      "checked": true,
+      "releases": [],
+      "updates": [],
+      "runtimes": []
+    },
+    "java": {
+      "checked": true,
+      "runtimes": []
+    },
+    "http_sys": {
+      "checked": true,
+      "version": ""
+    },
+    "iis": {
+      "checked": true,
+      "installed": false
+    },
+    "cpu": {
+      "checked": true,
+      "features": [],
+      "virtual_machine": false
+    }
+  },
   "truncated": false,
   "errors": []
 }

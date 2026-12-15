@@ -57,3 +57,34 @@ func TestNormaliseMakesNilListsEmpty(t *testing.T) {
 		t.Error("nothing was cut")
 	}
 }
+
+func TestNormaliseCapsFacts(t *testing.T) {
+	inv := Inventory{}
+	for i := 0; i < MaxJavaRuntimes+3; i++ {
+		inv.Facts.Java.Runtimes = append(inv.Facts.Java.Runtimes, JavaRuntime{Version: "17.0.9", Path: strings.Repeat("p", 1000)})
+	}
+	for i := 0; i < MaxDotnetUpdates+1; i++ {
+		inv.Facts.Dotnet.Updates = append(inv.Facts.Dotnet.Updates, "KB5000000")
+	}
+	for i := 0; i < MaxCPUFeatures+1; i++ {
+		inv.Facts.CPU.Features = append(inv.Facts.CPU.Features, strings.Repeat("f", 40))
+	}
+	inv.Normalise()
+	if len(inv.Facts.Java.Runtimes) != MaxJavaRuntimes || len(inv.Facts.Dotnet.Updates) != MaxDotnetUpdates || len(inv.Facts.CPU.Features) != MaxCPUFeatures {
+		t.Fatal("fact lists not trimmed")
+	}
+	if !inv.Truncated || len(inv.Facts.Java.Runtimes[0].Path) != MaxPathString || len(inv.Facts.CPU.Features[0]) != 32 {
+		t.Error("fact strings not trimmed, or Truncated not set")
+	}
+}
+
+func TestNormaliseFactsSerialiseAsEmptyLists(t *testing.T) {
+	inv := Inventory{}
+	inv.Normalise()
+	b, _ := json.Marshal(inv)
+	for _, k := range []string{`"releases":[]`, `"updates":[]`, `"runtimes":[]`, `"features":[]`, `"virtual_machine":null`, `"http_sys":{"checked":false,"version":""}`} {
+		if !strings.Contains(string(b), k) {
+			t.Errorf("want %s in %s", k, b)
+		}
+	}
+}
