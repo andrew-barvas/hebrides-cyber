@@ -23,7 +23,7 @@ import { loadTargetContexts } from "../../src/lib/estatePriority";
 
 const enabled = DB_TESTS_ENABLED && !!POSTGREST_BIN;
 
-const PORT = 3995; // PostgREST; supabase-js talks to a /rest/v1 proxy on PORT + 1
+const PORT = 3997; // PostgREST; supabase-js talks to a /rest/v1 proxy on PORT + 1. Files run in parallel, so each needs its own pair
 const BIG = "aaaaaaaa-0000-0000-0000-00000000000a"; // 10,000 assets
 const SMALL = "bbbbbbbb-0000-0000-0000-00000000000b"; // 237 assets, for exhaustive paging
 const SRC = "cccccccc-0000-0000-0000-00000000000c"; // real source rows, for the back-fill
