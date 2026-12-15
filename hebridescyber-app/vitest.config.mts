@@ -43,10 +43,10 @@ export default defineConfig({
       // the sibling WorldCup2026Predictions project's CLAUDE.md for the
       // same convention this mirrors.
       thresholds: {
-        statements: 86.97,
-        branches: 80.57,
-        functions: 87.62,
-        lines: 88.66,
+        statements: 87.36,
+        branches: 80.83,
+        functions: 88.24,
+        lines: 89.22,
       },
     },
   },
