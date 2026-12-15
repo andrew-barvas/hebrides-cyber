@@ -534,6 +534,39 @@ re-evaluates, and the result lands as an event. Until E-79 merges, phase 5
 ships the button disabled with "Rechecks arrive with same-day KEV
 rechecking", or the phase waits. The owner chooses (§18).
 
+### 5.6 Per-scan snapshot in the scan report
+
+Every completed scan is also tested against the published threats, and the
+answer is kept with the scan as `scan_results.results.threat_watch`
+(`src/lib/threatWatch/scanSnapshot.ts`, taken by `scanSnapshotLoad.ts` in
+`executeScan()` right before the result is stored).
+
+- It runs `assessScanHost()` (§5.3's engine on that one scan's fingerprint,
+  web-app and nmap results) against `loadPublishedSnapshots()`. Only threats
+  with a `web_tech` or `service` rule apply; device and kit sources aren't
+  in a scan.
+- It is a **point-in-time record**: a report keeps saying what was true when
+  the scan ran. The board and "Am I affected?" stay the source of truth for
+  what is open now, and the hourly engine stays the only writer of
+  `threat_exposures`.
+- A match is **not a finding** and doesn't change the score: the same CVE can
+  already be a finding from the scan's own CVE checks. The section names
+  those findings instead (`relatedFindingIds()`, by shared CVE).
+- Exposed, Possibly exposed and Couldn't check are listed (at most 50
+  threats, 20 assets each); Not seen is counted with its caveat, never
+  called safe. A failed service scan is shown as "Couldn't check services".
+- Status `off` (THREAT_WATCH_ENABLED off, or the `threat_watch.board` kill
+  switch), `not_on_plan` (below `THREAT_EXPOSURES_TIER`, Pro), `error` (the
+  plan or catalogue couldn't be read: "Couldn't check", never "nothing
+  matched") or `checked`. It never throws and never fails a scan.
+- Shown in the scan page (`ScanThreatWatchSection`), the PDF
+  (`renderThreatWatchHtml()`, Pro and up), and as `threat_watch` on
+  `GET /api/v1/scans/{id}`, the scan-completed webhook and the share link
+  (`docs/API.md`). Scans from before it have no snapshot and show nothing.
+- The scan workers read `THREAT_WATCH_ENABLED`: the Actions worker steps pass
+  the repository variable, and the Container Apps Job takes it in
+  `scan_worker_settings`.
+
 ## 6. Multi-tenancy and roles
 
 ### 6.1 Tenancy key
@@ -1154,6 +1187,12 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
       today. Until then rules that need them answer Couldn't check.
   - Not yet: alerts (phase 3, built), SLA timers and `due_at` (phase 5),
     people's status changes through the API (built in phase 3).
+
+### Phase 2b: Threat Watch in the scan report (S)
+
+- **Built** (E-84): §5.6. Each scan stores a point-in-time snapshot of the
+  published threats its evidence matched, shown on the scan page, in the PDF
+  and on the API and webhook. No migration and no new dependency.
 
 ### Phase 3: alerting, audit and API (M–L)
 

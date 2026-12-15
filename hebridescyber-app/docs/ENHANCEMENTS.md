@@ -1947,3 +1947,20 @@ Register page, detail, bulk edit and CSV export. Four phases.
 **Depends on**: owner decisions in OT-84; E-81 merged before phase 2.
 **Impact/effort**: high / large (four PRs). **Category**: code.
 **Source**: vulnerability-management gap analysis, 2026-12-14 (gap 1).
+
+## E-84 — Threat Watch in the scan report
+
+**Status: built (2026-12-15).** Design: `THREAT-WATCH.md` §5.6, phase 2b.
+**Why**: scans already check CVEs (the service CVE index, NVD/WPScan, OSV,
+KEV/EPSS), but a scan report didn't say which Threat Watch threats its own
+evidence matched; that was only on the live board, an hour later.
+**What**: each completed scan is tested against the published threats with
+phase 2's engine (`assessScanHost()`), and the answer is stored with the scan
+as a point-in-time snapshot. It is shown on the scan page, in the PDF (Pro and
+up), and as `threat_watch` on the scan API, webhook and share link. Matches
+are not findings and don't change the score; findings with the same CVE are
+named. Never "safe": Not seen carries its caveat, a failure says "Couldn't
+check". The scan workers now read `THREAT_WATCH_ENABLED`.
+**Depends on**: E-80 phase 2.
+**Impact/effort**: medium / small (one PR). **Category**: code.
+**Source**: owner request, 2026-12-14.
