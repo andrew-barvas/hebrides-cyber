@@ -58,8 +58,8 @@ export function publicFindingTitle(title: string): string | null {
   return t;
 }
 
-/** The note the templated post used to end with, telling the reader how to configure our AI write-up. */
-const DEV_NOTE = /\s*Set\s+AZURE_OPENAI_ENDPOINT\/KEY\/DEPLOYMENT[\s\S]*?see src\/lib\/newsletter\.ts\./;
+/** The note the templated post used to end with, telling the reader how to configure our AI write-up. The first newsletters wrapped the line after "see". */
+const DEV_NOTE = /\s*Set\s+AZURE_OPENAI_ENDPOINT\/KEY\/DEPLOYMENT[\s\S]*?see\s+src\/lib\/newsletter\.ts\./;
 const ISSUE_LINE = /^(\s*)\d+\.\s+(.+?)\s+\(seen (\d+)x\)\s*$/;
 const NO_ISSUES = "Nothing stood out — most sites checked out clean.";
 

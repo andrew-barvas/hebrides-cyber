@@ -87,6 +87,13 @@ describe("scrubBlogBody", () => {
     expect(result.body).toContain("Nothing stood out — most sites checked out clean.");
   });
 
+  it("removes the developer note in the first newsletters' wording, wrapped after \"see\"", () => {
+    const body = "*This newsletter is generated automatically from real (anonymised)\nHebrides Cyber scan data. Set AZURE_OPENAI_ENDPOINT/KEY/DEPLOYMENT for a\nnarrative AI write-up instead of this templated summary — see\nsrc/lib/newsletter.ts.*";
+    const result = scrubBlogBody(body);
+    expect(result.removedDevNote).toBe(true);
+    expect(result.body).toBe("*This newsletter is generated automatically from real (anonymised)\nHebrides Cyber scan data.*");
+  });
+
   it("leaves a clean post exactly as it is, and keeps Windows line endings", () => {
     const clean = post("Most common issues:\n\n1. DNSSEC not detected (seen 9x)", false);
     expect(scrubBlogBody(clean)).toEqual({ body: clean, removedLines: 0, renamedLines: 0, removedDevNote: false });
