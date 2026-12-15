@@ -97,7 +97,7 @@ describe("your status on the board", () => {
       ["nemesiis", 2],
       ["other", 0],
     ]);
-    expect(r.ok && r.threats[0].checks).toEqual(["web_host", "service"]);
+    expect(r.ok && r.threats[0].checks).toEqual(["web_host", "service", "device"]);
   });
 
   it("is null for a threat the engine hasn't assessed, and absent without an owner", async () => {

@@ -225,10 +225,10 @@ describe("starter rule upgrades", () => {
   });
 
   it("is idempotent: a second run finds the rules current", async () => {
-    const threats = [stored("java4shell", "published", [])];
+    const threats = [stored("nemesiis", "published", IIS_PRESENCE_RULES), stored("java4shell", "published", []), stored("iis2bleed", "draft", [])];
     const sb = starterDb(threats);
-    await run(sb, []);
-    threats[0].rules = STARTER_THREATS.find((s) => s.draft.slug === "java4shell")!.draft.rules;
+    expect((await run(sb, [])).startersUpdated).toHaveLength(3);
+    for (const t of threats) t.rules = STARTER_THREATS.find((s) => s.draft.slug === t.slug)!.draft.rules;
     const again = starterDb(threats);
     expect((await run(again, [])).startersUpdated).toEqual([]);
     expect(rulesWritten(again)).toEqual([]);
