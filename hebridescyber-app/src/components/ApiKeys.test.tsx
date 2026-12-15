@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import ApiKeys from "./ApiKeys";
 
 const fetchMock = vi.fn();
@@ -91,5 +91,67 @@ describe("ApiKeys IP allowlist", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save allowlist" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("office");
     expect(screen.getByLabelText(/Allowed IP addresses/)).toBeInTheDocument();
+  });
+});
+
+describe("ApiKeys scopes, create and revoke", () => {
+  const withScopes = { ...baseKey, scopes: ["scans:read", "threats:read"] };
+  const route = (handlers: { POST?: () => unknown; PATCH?: () => unknown; DELETE?: () => unknown }) =>
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/client-ip") return ok({ ip: "203.0.113.7" });
+      const m = init?.method as "POST" | "PATCH" | "DELETE" | undefined;
+      if (m && handlers[m]) return handlers[m]!();
+      return ok({ keys: [withScopes] });
+    });
+  const sent = (method: string) => JSON.parse(String((fetchMock.mock.calls.find(([, i]) => (i as RequestInit | undefined)?.method === method)![1] as RequestInit).body));
+
+  it("shows each key's scopes and changes them", async () => {
+    route({ PATCH: () => ok({ id: "k1", scopes: ["scans:read", "threats:read", "threats:write"] }) });
+    render(<ApiKeys token="tok" />);
+    expect(await screen.findByText("scans:read · threats:read")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Scopes" }));
+    const editor = screen.getAllByRole("group", { name: "What this key can do" }).at(-1)!;
+    fireEvent.click(within(editor).getByLabelText("Update Threat Watch"));
+    fireEvent.click(screen.getByRole("button", { name: "Save scopes" }));
+    await waitFor(() => expect(sent("PATCH")).toEqual({ id: "k1", scopes: ["scans:read", "threats:read", "threats:write"] }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save scopes" })).toBeNull());
+  });
+
+  it("keeps the scope editor open with the server's error, and won't save no scopes", async () => {
+    route({ PATCH: () => ({ ok: false, status: 503, json: async () => ({ error: "Key scopes aren't enabled on this server yet." }) }) });
+    render(<ApiKeys token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Scopes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save scopes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Key scopes aren't enabled");
+    const editor = screen.getAllByRole("group", { name: "What this key can do" }).at(-1)!;
+    fireEvent.click(within(editor).getByLabelText("Read scans"));
+    fireEvent.click(within(editor).getByLabelText("Read Threat Watch"));
+    expect(screen.getByRole("button", { name: "Save scopes" })).toBeDisabled();
+  });
+
+  it("creates a key with the chosen scopes and shows it once", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    route({ POST: () => ({ ok: true, status: 201, json: async () => ({ id: "k2", key: "hc_live_fresh", scopes: ["threats:read"] }) }) });
+    render(<ApiKeys token="tok" />);
+    await screen.findByText("scans:read · threats:read");
+    fireEvent.change(screen.getByPlaceholderText(/Key name/), { target: { value: "Threat bot" } });
+    const form = screen.getAllByRole("group", { name: "What this key can do" })[0];
+    for (const label of ["Read scans", "Run scans", "Read findings"]) fireEvent.click(within(form).getByLabelText(label));
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }));
+    expect(await screen.findByText("hc_live_fresh")).toBeInTheDocument();
+    expect(sent("POST")).toEqual({ name: "Threat bot", scopes: ["threats:read"] });
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("hc_live_fresh"));
+    fireEvent.click(screen.getByRole("button", { name: /dismiss/ }));
+    expect(screen.queryByText("hc_live_fresh")).toBeNull();
+  });
+
+  it("revokes a key, and shows a refused one", async () => {
+    route({ DELETE: () => ({ ok: false, status: 500, json: async () => ({ error: "Could not revoke key" }) }) });
+    render(<ApiKeys token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Revoke" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not revoke key");
+    expect(sent("DELETE")).toEqual({ id: "k1" });
   });
 });

@@ -6,8 +6,10 @@ import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { hashApiKey, mintApiKey } from "@/lib/apiKeys";
 import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
+import { buildSnapshot, threatDraftSchema } from "@/lib/threatWatch/catalogue";
+import { STARTER_THREATS } from "@/lib/threatWatch/starters";
 
-const { holder } = vi.hoisted(() => ({ holder: { db: null as MemoryDb | null } }));
+const { holder, rateMock } = vi.hoisted(() => ({ holder: { db: null as MemoryDb | null }, rateMock: vi.fn() }));
 
 vi.mock("@/lib/supabaseAdmin", () => {
   const client = new Proxy(
@@ -23,6 +25,7 @@ vi.mock("@/lib/supabaseAdmin", () => {
   return { getSupabaseAdmin: () => client, supabaseAdmin: client };
 });
 vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
 
 import listHandler from "@/pages/api/v1/threats/index";
 import oneHandler from "@/pages/api/v1/threats/[slug]/index";
@@ -83,6 +86,7 @@ function call(handler: (req: NextApiRequest, res: NextApiResponse) => unknown, k
 
 beforeEach(() => {
   process.env.THREAT_WATCH_ENABLED = "true";
+  rateMock.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
   seed();
 });
 afterEach(() => {
@@ -200,4 +204,73 @@ describe("PATCH /api/v1/threats/{slug}/exposures/{id}", () => {
 
 it("a key's hash is what the lookup matches (sanity)", () => {
   expect(hashApiKey(readKey.plaintext)).toBe(readKey.key_hash);
+});
+
+// A published NemesIIS with a real snapshot, so the board and detail routes
+// return cards.
+function publish() {
+  const draft = threatDraftSchema.parse(STARTER_THREATS.find((t) => t.draft.slug === "nemesiis")!.draft);
+  const snapshot = buildSnapshot(draft, { version: 1, publishedAt: "2026-12-12T00:00:00.000Z" });
+  const db = holder.db!;
+  db.rows("threat_versions").push({ threat_id: THREAT, version: 1, snapshot });
+  db.rows("threat_cves").push({ threat_id: THREAT, cve_id: snapshot.cves[0] ?? "CVE-2026-0001", kev_date_added: "2026-12-10", kev_ransomware: false, epss: 0.5, epss_percentile: 0.9, public_exploit_seen_at: null, intel_refreshed_at: null });
+  db.rows("threat_owner_summaries").push({ owner: OWNER, threat_id: THREAT, exposed: 1, possibly: 0, not_seen: 0, error: 0, fixed: 0, check_failed: 0, updated_at: "2026-12-14T00:00:00.000Z" });
+}
+
+describe("GET /api/v1/threats with published threats", () => {
+  it("lists them with the caller's counts, filters to what affects them, and pages", async () => {
+    publish();
+    const res = await call(listHandler, readKey.plaintext);
+    expect(res._getStatusCode()).toBe(200);
+    const [t] = json(res).threats;
+    expect(t).toMatchObject({ slug: "nemesiis", name: "NemesIIS", kev: true, affects_you: true, your_status: { exposed: 1, possibly_exposed: 0, couldnt_check: 0 } });
+    expect(json(await call(listHandler, readKey.plaintext, { query: { status: "affects_me" } })).threats).toHaveLength(1);
+    expect((await call(listHandler, readKey.plaintext, { query: { status: "everything" } }))._getStatusCode()).toBe(400);
+
+    // Another account sees the threat without counts.
+    const theirs = json(await call(listHandler, otherKey.plaintext)).threats[0];
+    expect([theirs.your_status, theirs.affects_you]).toEqual([null, false]);
+    expect(json(await call(listHandler, otherKey.plaintext, { query: { status: "affects_me" } })).threats).toEqual([]);
+  });
+
+  it("pages with an opaque cursor", async () => {
+    publish();
+    const db = holder.db!;
+    const second = "66666666-6666-4666-8666-666666666666";
+    db.rows("threats").push({ id: second, slug: "nemesiis-two", status: "published", published_at: "2026-12-11T00:00:00.000Z", current_version: 1 });
+    db.rows("threat_versions").push({ ...db.rows("threat_versions")[0], threat_id: second });
+    const first = json(await call(listHandler, readKey.plaintext, { query: { limit: "1" } }));
+    expect(first.threats).toHaveLength(1);
+    expect(first.next_cursor).toEqual(expect.any(String));
+    const rest = json(await call(listHandler, readKey.plaintext, { query: { limit: "1", cursor: first.next_cursor } }));
+    expect(rest.threats).toHaveLength(1);
+    expect(rest.threats[0].slug).not.toBe(first.threats[0].slug);
+    expect(rest.next_cursor).toBeNull();
+  });
+
+  it("returns one threat's detail, and 404 for an unknown or malformed slug", async () => {
+    publish();
+    const res = await call(oneHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
+    expect(res._getStatusCode()).toBe(200);
+    const { threat } = json(res);
+    expect(threat).toMatchObject({ slug: "nemesiis", affects_you: true });
+    expect(threat.cves[0]).toMatchObject({ kev_date_added: "2026-12-10", epss: 0.5, public_exploit: "unknown" });
+    expect(threat.guidance).toEqual({ fix: expect.any(Array), after_patch: expect.any(Array) });
+    expect(Array.isArray(threat.sources)).toBe(true);
+    expect((await call(oneHandler, readKey.plaintext, { query: { slug: "unknown-threat" } }))._getStatusCode()).toBe(404);
+    expect((await call(oneHandler, readKey.plaintext, { query: { slug: "Not A Slug" } }))._getStatusCode()).toBe(404);
+  });
+
+  it("answers 429 over the rate limit, 503 while the board is paused, and 405 for other methods", async () => {
+    rateMock.mockResolvedValue({ allowed: false, retryAfterSeconds: 120 });
+    const limited = await call(listHandler, readKey.plaintext);
+    expect([limited._getStatusCode(), json(limited).code, limited._getHeaders()["retry-after"]]).toEqual([429, "rate_limited", "120"]);
+    rateMock.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+
+    holder.db!.rows("tool_kill_switches").push({ tool_name: "threat_watch.board", disabled: true });
+    expect((await call(oneHandler, readKey.plaintext, { query: { slug: "nemesiis" } }))._getStatusCode()).toBe(503);
+
+    const post = await call(listHandler, readKey.plaintext, { method: "POST" });
+    expect([post._getStatusCode(), post._getHeaders().allow]).toEqual([405, "GET"]);
+  });
 });
