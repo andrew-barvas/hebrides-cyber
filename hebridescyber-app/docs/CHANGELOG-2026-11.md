@@ -265,7 +265,8 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   the newest Go patch release. That raises the agent's minimum to macOS 13. Next.js
   goes to 16.5.1 with 16 other npm updates (from #320), and the Checkov and
   setup-node actions are updated (#314, #313).
-- **Deploy fix: the npm updates in #344 are held back.** #PRNUM#
+- **Deploy fix: the npm updates in #344 are held back.**
+  [#346](https://github.com/andrew-barvas/hebrides-cyber/pull/346)
   #344 failed twice at "Failed to deploy the Azure Functions", the same way #310 did,
   so it never reached the live site. The likely cause is the 250 MB app limit again:
   write-excel-file 4.1.10 adds about 30 packages and Next.js 16.5.1 is bigger. The
