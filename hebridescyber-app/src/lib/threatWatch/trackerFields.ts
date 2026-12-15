@@ -5,7 +5,7 @@
 import type { Evidence } from "./engine";
 import type { DeviceFacts } from "./assets";
 import type { ExposurePatch, ExposureRow, EventDraft } from "./reconcile";
-import { dueAt, tightenedDueAt, type DeadlinePolicy } from "./timeline";
+import { DAY_MS, dueAt, GONE_WINDOW_DAYS, tightenedDueAt, type DeadlinePolicy } from "./timeline";
 import { CLOSED_STATUSES, type ExposureStatus } from "./transitions";
 
 export type TrackerThreat = { severity: "critical" | "high" | "medium"; kevDateAdded: string | null };
@@ -22,12 +22,12 @@ export function agentPatchedDate(evidence: Evidence | Record<string, unknown> | 
 }
 
 /**
- * Might a KEV listing since it opened bring this exposure's deadline forward?
- * A cheap first look, so the opening time is read from the event log only for
- * the few rows where it matters.
+ * Does this exposure's deadline depend on when it opened: it has none yet
+ * (from before phase 5), or a KEV listing might bring it forward? A cheap
+ * first look, so the event log is read only for the few rows where it matters.
  */
-export const mayTighten = (row: ExposureRow, threat: TrackerThreat): boolean =>
-  isActive(row.status) && Boolean(threat.kevDateAdded) && tightenedDueAt(threat.kevDateAdded, row.due_at ?? null, row.first_seen_at) !== null;
+export const needsOpenedAt = (row: ExposureRow, threat: TrackerThreat): boolean =>
+  isActive(row.status) && (!row.due_at || tightenedDueAt(threat.kevDateAdded, row.due_at, row.first_seen_at) !== null);
 
 /** What a new row starts with. */
 export const trackerInsert = (status: ExposureStatus | null, threat: TrackerThreat, now: string, policy: DeadlinePolicy) => ({
@@ -42,7 +42,11 @@ export function trackerPatch(
 ): { patch: ExposurePatch; events: EventDraft[] } {
   const next = planned.status;
   if (next === "open") {
-    // Opened for the first time, or back again: a new episode, a new deadline.
+    // Out of sight for a while, never confirmed fixed: the same problem, so
+    // the deadline it had stands. Being back proves any patch date wrong.
+    const sameProblem = prior.status === "no_longer_seen" && Date.parse(ctx.now) - Date.parse(prior.last_changed_at) <= GONE_WINDOW_DAYS * DAY_MS;
+    if (sameProblem && prior.due_at) return { patch: { verified_at: null, patched_at: null, accepted_until: null }, events: [] };
+    // Opened for the first time, or back after a fix: a new episode, a new deadline.
     return { patch: { due_at: dueAt(ctx.threat, ctx.now, ctx.policy), sla_breached_at: null, verified_at: null, patched_at: null, accepted_until: null }, events: [] };
   }
   if (next && CLOSED_STATUSES.has(next)) {
@@ -53,8 +57,9 @@ export function trackerPatch(
     return { patch: { ...patch, patched_at: installed }, events: [{ kind: "patched_recorded", from_value: null, to_value: null, detail: { patched_at: installed, source: "device_agent" } }] };
   }
   if (!isActive(prior.status)) return { patch: {}, events: [] };
-  // Rows from before phase 5 have no deadline yet.
-  if (!prior.due_at) return { patch: { due_at: dueAt(ctx.threat, prior.first_seen_at, ctx.policy) }, events: [] };
+  // Rows from before phase 5 have no deadline yet. Not first_seen_at if we
+  // can help it: that can be an old Not seen.
+  if (!prior.due_at) return { patch: { due_at: dueAt(ctx.threat, ctx.openedAt ?? prior.first_seen_at, ctx.policy) }, events: [] };
   const tightened = ctx.openedAt ? tightenedDueAt(ctx.threat.kevDateAdded, prior.due_at, ctx.openedAt) : null;
   return { patch: tightened ? { due_at: tightened } : {}, events: [] };
 }

@@ -10,6 +10,7 @@
 // exact same hostname-matching logic rather than a second, drifting copy.
 import { supabase } from "./supabaseClient";
 import type { Finding } from "./scanners";
+import { recentRecheckRuns } from "./threatWatch/recheckRuns";
 import type { ScorePoint } from "@/components/ScoreTrend";
 import { getComplianceRefs, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceFramework } from "./scanners/compliance";
 import { categoryOf } from "@/components/ComplianceTrend";
@@ -51,6 +52,7 @@ export async function findPreviousFindingsClient(
     .order("created_at", { ascending: false })
     .limit(100);
 
+  const rechecks = (await recentRecheckRuns(supabase)).scanIds;
   for (const c of (candidates ?? []) as Array<{
     id: string;
     target_url: string;
@@ -62,7 +64,7 @@ export async function findPreviousFindingsClient(
     } catch {
       continue;
     }
-    if (candidateHost !== hostname) continue;
+    if (candidateHost !== hostname || rechecks.has(c.id)) continue;
     const prevFindings = c.scan_results?.[0]?.results?.findings;
     if (prevFindings) return prevFindings;
   }

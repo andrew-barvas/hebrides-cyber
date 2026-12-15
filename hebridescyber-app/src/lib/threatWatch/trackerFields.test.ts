@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compactFacts, readDeviceFacts } from "./assets";
 import type { ExposureRow } from "./reconcile";
-import { agentPatchedDate, mayTighten, trackerInsert, trackerPatch } from "./trackerFields";
+import { agentPatchedDate, needsOpenedAt, trackerInsert, trackerPatch } from "./trackerFields";
 
 const NOW = "2026-12-15T06:00:00.000Z";
 const POLICY = { critical: 15, high: 30, medium: 90 };
@@ -30,6 +30,13 @@ describe("trackerPatch", () => {
     expect(patch).toEqual({ due_at: "2026-12-29T06:00:00.000Z", sla_breached_at: null, verified_at: null, patched_at: null, accepted_until: null });
   });
 
+  it("one that was only out of sight keeps the deadline it had", () => {
+    const back = (closedAt: string) => prior({ status: "no_longer_seen", last_changed_at: closedAt, patched_at: "2026-12-11T00:00:00.000Z", sla_breached_at: "2026-12-12T00:00:00.000Z" });
+    // No due_at or sla_breached_at in the patch: both stand. The patch date was wrong.
+    expect(trackerPatch(back("2026-12-13T00:00:00.000Z"), { status: "open" }, { threat: KEV, policy: POLICY, now: NOW }).patch).toEqual({ verified_at: null, patched_at: null, accepted_until: null });
+    expect(trackerPatch(back("2026-10-01T00:00:00.000Z"), { status: "open" }, { threat: KEV, policy: POLICY, now: NOW }).patch).toMatchObject({ due_at: "2026-12-29T06:00:00.000Z", sla_breached_at: null });
+  });
+
   it("takes the patched date from the agent when the check confirms the fix", () => {
     const { patch, events } = trackerPatch(prior(), { status: "verified_fixed", evidence }, { threat: KEV, policy: POLICY, now: NOW, device });
     expect(patch).toEqual({ patched_at: "2026-12-12T00:00:00.000Z" });
@@ -49,19 +56,23 @@ describe("trackerPatch", () => {
     expect(trackerPatch(prior({ status: "risk_accepted", accepted_until: NOW }), { status: "no_longer_seen" }, { threat: KEV, policy: POLICY, now: NOW }).patch).toEqual({ accepted_until: null });
   });
 
-  it("gives rows from before the tracker a deadline from when they were first seen", () => {
+  it("gives rows from before the tracker a deadline from when they opened, else from when they were first seen", () => {
+    expect(needsOpenedAt(prior({ due_at: null }), CURATED)).toBe(true);
+    expect(trackerPatch(prior({ due_at: null }), {}, { threat: KEV, policy: POLICY, now: NOW, openedAt: "2026-12-14T00:00:00.000Z" }).patch).toEqual({ due_at: "2026-12-28T00:00:00.000Z" });
     expect(trackerPatch(prior({ due_at: null }), {}, { threat: KEV, policy: POLICY, now: NOW }).patch).toEqual({ due_at: "2026-12-24T00:00:00.000Z" });
     expect(trackerPatch(prior({ due_at: null, status: null }), {}, { threat: KEV, policy: POLICY, now: NOW }).patch).toEqual({});
   });
 
   it("brings the deadline forward when the threat joins KEV, unless it opened since", () => {
     const row = prior({ first_seen_at: "2026-11-25T00:00:00.000Z", due_at: "2026-12-25T00:00:00.000Z" });
-    expect(mayTighten(row, KEV)).toBe(true);
+    expect(needsOpenedAt(row, KEV)).toBe(true);
     expect(trackerPatch(row, {}, { threat: KEV, policy: POLICY, now: NOW, openedAt: row.first_seen_at }).patch).toEqual({ due_at: "2026-12-15T00:00:00.000Z" });
     expect(trackerPatch(row, {}, { threat: KEV, policy: POLICY, now: NOW, openedAt: "2026-12-11T00:00:00.000Z" }).patch).toEqual({});
     expect(trackerPatch(row, {}, { threat: KEV, policy: POLICY, now: NOW }).patch).toEqual({});
-    expect(mayTighten(row, CURATED)).toBe(false);
-    expect(mayTighten({ ...row, status: "verified_fixed" }, KEV)).toBe(false);
+    // It opened after the listing: 14 days from then is as late as it gets.
+    expect(trackerPatch({ ...row, due_at: "2027-01-10T00:00:00.000Z" }, {}, { threat: KEV, policy: POLICY, now: NOW, openedAt: "2026-12-11T00:00:00.000Z" }).patch).toEqual({ due_at: "2026-12-25T00:00:00.000Z" });
+    expect(needsOpenedAt(row, CURATED)).toBe(false);
+    expect(needsOpenedAt({ ...row, status: "verified_fixed" }, KEV)).toBe(false);
   });
 });
 

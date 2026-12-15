@@ -24,6 +24,10 @@ export type ThreatFixEvidence = {
   gone: number;
 };
 
+/** The counts, or "unread" when the record couldn't be read: never the same as having none. */
+export type ThreatFixInput = ThreatFixEvidence | "unread";
+const UNREAD_GAP = "We couldn't read your Threat Watch record, so this doesn't take major threats into account. Try again later";
+
 /**
  * Cyber Essentials' 14 days cover critical and high-risk fixes. A threat being
  * exploited (on KEV) counts whatever we rated it.
@@ -63,7 +67,8 @@ const isAre = (n: number) => (n === 1 ? "is" : "are");
 const wasWere = (n: number) => (n === 1 ? "was" : "were");
 
 /** The "Security update management" lines, and how they move its status. */
-export function threatWatchCeLines(e: ThreatFixEvidence): { evidence: string[]; gaps: string[]; status: "fail" | "partial" | null } {
+export function threatWatchCeLines(e: ThreatFixInput): { evidence: string[]; gaps: string[]; status: "fail" | "partial" | null } {
+  if (e === "unread") return { evidence: [], gaps: [UNREAD_GAP], status: "partial" };
   const evidence: string[] = [];
   const gaps: string[] = [];
   const D = CE_WINDOW_DAYS;

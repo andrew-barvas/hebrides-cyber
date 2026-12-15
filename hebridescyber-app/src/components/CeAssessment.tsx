@@ -16,7 +16,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
 import type { KitWatchEvidence } from "@/lib/kitWatch/patchEvidence";
-import type { ThreatFixEvidence } from "@/lib/threatWatch/fixEvidence";
+import type { ThreatFixInput } from "@/lib/threatWatch/fixEvidence";
 import {
   CE_QUESTIONS,
   combineReadiness,
@@ -51,8 +51,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
   // Kit Watch's patch evidence (Pro and up): merged into "Security update management".
   const [kitWatch, setKitWatch] = useState<KitWatchEvidence | null>(null);
   // Threat Watch's 14-day fix record (Pro and up), merged into the same control.
-  const [threatWatch, setThreatWatch] = useState<ThreatFixEvidence | null>(null);
-  const [threatWatchFailed, setThreatWatchFailed] = useState(false);
+  const [threatWatch, setThreatWatch] = useState<ThreatFixInput | null>(null);
   const [answers, setAnswers] = useState<Map<string, CeAnswer>>(new Map());
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState(true);
@@ -94,10 +93,10 @@ export default function CeAssessment({ token }: { token: string | null }) {
     if (!token) return;
     try {
       const res = await fetch("/api/threats/ce-evidence", { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) setThreatWatch(((await res.json()) as { evidence?: ThreatFixEvidence | null }).evidence ?? null);
-      else setThreatWatchFailed(res.status === 500);
+      if (res.ok) setThreatWatch(((await res.json()) as { evidence?: ThreatFixInput | null }).evidence ?? null);
+      else if (res.status === 500) setThreatWatch("unread");
     } catch {
-      setThreatWatchFailed(true);
+      setThreatWatch("unread");
     }
   }, [token]);
   const scanReport = useMemo(() => (scanFindings ? assessCeReadiness(scanFindings, { kitWatch, threatWatch }) : null), [scanFindings, kitWatch, threatWatch]);
@@ -199,7 +198,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
         </p>
       </Card>
 
-      {threatWatchFailed && <Alert variant="warning">We couldn&apos;t read your Threat Watch fixes, so they aren&apos;t counted below. Reload the page to try again.</Alert>}
+      {threatWatch === "unread" && <Alert variant="warning">We couldn&apos;t read your Threat Watch fixes, so they aren&apos;t counted below. Reload the page to try again.</Alert>}
       {saveState === "error" && <Alert variant="danger">Couldn&apos;t save your last answer. Change it again to retry.</Alert>}
 
       {/* Per-control questionnaire + merged status */}

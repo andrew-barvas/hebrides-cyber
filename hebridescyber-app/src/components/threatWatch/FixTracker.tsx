@@ -46,11 +46,12 @@ export function eventText(e: TrackerEvent, name: (id: string | null) => string):
     case "closed":
       return "No longer seen, not confirmed fixed";
     case "status_changed":
+      if (e.detail.still_exposed) return "A check still found the problem, so it moved back to In progress";
       return `Moved from ${statusWord(e.from)} to ${statusWord(e.to)}`;
     case "assigned":
       return e.to ? `Assigned to ${name(e.to)}` : "Unassigned";
     case "patched_recorded":
-      return typeof e.detail.patched_at === "string" ? `Patched date set to ${day(e.detail.patched_at)}${e.detail.source === "device_agent" ? ", from the device agent" : ""}` : "Patched date removed";
+      return typeof e.detail.patched_at === "string" ? `Patched date set to ${day(e.detail.patched_at)}${e.detail.source === "device_agent" ? ", from the device agent" : ""}` : e.detail.still_exposed ? "Patched date removed: a later check still found the problem" : "Patched date removed";
     case "risk_requested":
       return "Asked to accept the risk";
     case "risk_accepted":
@@ -187,7 +188,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus }: { 
     ["Disclosed", t.disclosedAt, "Date not given"],
     ["On CISA's exploited list", t.kevDateAdded, "Not listed"],
     ["Found on this asset", t.openedAt, ""],
-    ["We alerted you", t.alertedAt, "No alert sent"],
+    ["We alerted you", t.alertedAt, t.firstAlertedAt ? "Alerted, time not recorded" : "No alert sent"],
     ["You patched", t.patchedAt, "Not recorded"],
     ["Confirmed fixed", t.verifiedAt, "Not confirmed"],
   ];

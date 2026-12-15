@@ -98,15 +98,17 @@ export async function requestRiskAcceptance(
   const t = transitionExposure(exposure.status, { type: "request_risk", actor: args.actorId });
   if (!t.ok) return { ok: false, status: 409, error: t.message, code: t.code };
 
-  // Prove the table is there before moving anything, and clear a request left
-  // undecided when the exposure last closed by itself.
-  const stale = await supabase.from("threat_risk_acceptances").update({ decision: "superseded", decided_at: nowIso }).eq("exposure_id", exposure.id).is("decision", null);
-  if (stale.error) return dbFailure(stale.error);
+  // Prove the table is there before moving anything.
+  const ready = await supabase.from("threat_risk_acceptances").select("id").eq("exposure_id", exposure.id).limit(1);
+  if (ready.error) return dbFailure(ready.error);
 
-  // The status moves first: it is what decides between two people asking at once.
+  // The status moves first: it is what decides between two people asking at
+  // once. Only the winner may clear a request left undecided when the exposure
+  // last closed by itself, so nobody can clear the winner's.
   const moved = await moveStatus(supabase, exposure, "risk_requested", {}, nowIso);
   if (moved !== true) return moved === false ? CONFLICT : moved;
-  const { error } = await supabase
+  const stale = await supabase.from("threat_risk_acceptances").update({ decision: "superseded", decided_at: nowIso }).eq("exposure_id", exposure.id).is("decision", null);
+  const { error } = stale.error ? stale : await supabase
     .from("threat_risk_acceptances")
     .insert({ owner: exposure.owner, exposure_id: exposure.id, requester: args.actorId, reason: args.reason, requested_at: nowIso, requested_until: new Date(until).toISOString() });
   if (error) {
@@ -176,11 +178,12 @@ export async function decideRiskAcceptance(
       .from("threat_risk_acceptances")
       .update({ decision: args.approve ? "approved" : "rejected", approver: args.actorId, decided_at: nowIso, decision_note: args.note || null, self_approved: self, expires_at: until })
       .eq("id", request.id)
-      .is("decision", null);
-    if (decided.error) {
+      .is("decision", null)
+      .select("id");
+    if (decided.error || ((decided.data ?? []) as unknown[]).length === 0) {
       // No accepted risk without its record: put the request back.
       await moveStatus(supabase, { ...exposure, status: t.status }, "risk_requested", { accepted_until: null }, nowIso);
-      return dbFailure(decided.error);
+      return decided.error ? dbFailure(decided.error) : CONFLICT;
     }
   }
   await record(

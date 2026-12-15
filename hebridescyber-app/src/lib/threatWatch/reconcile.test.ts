@@ -89,6 +89,43 @@ describe("planExposure", () => {
     expect(planExposure(broken.row, republished, T1)).toEqual({ action: "update", patch: { catalogue_version: 4 }, events: [] });
   });
 
+  it("a failing check keeps the day it started failing, whatever the reason becomes", () => {
+    const first = apply(null, assess("2.4.58"), T0).row;
+    const broken = apply(first, failed(), T1).row;
+    expect(apply(broken, failed("another note"), "2026-12-18T00:00:00.000Z").row.check_error).toEqual({ reason: "source_failed", note: "another note", at: T1 });
+    const unread = apply(null, failed(), T0).row;
+    expect(apply(unread, failed("another note"), T1).row.last_changed_at).toBe(T0);
+  });
+
+  it("an error page can't close an open exposure, but can show a fixed version", () => {
+    const onErrorPage = (version: string | null, tech = "nginx"): Assessment =>
+      evaluateThreat({ version: 1, rules: [APACHE] }, [{ ...webHost([{ tech, version }]), inconclusive: "h answered the last scan with an error page (403)" }])[0];
+    const first = apply(null, assess("2.4.58"), T0).row;
+    const blocked = apply(first, onErrorPage(null), T1);
+    expect(blocked.row).toMatchObject({ verdict: "exposed", status: "open", check_error: { reason: "source_failed", note: "h answered the last scan with an error page (403)" } });
+    expect(blocked.events).toEqual(["check_failed"]);
+    expect(apply(first, onErrorPage("2.4.62", "Apache"), T1).row.status).toBe("verified_fixed");
+    // With nothing open there's nothing to hold open.
+    expect(apply(null, onErrorPage(null), T0).row).toMatchObject({ verdict: "not_seen", status: null });
+  });
+
+  it("newer evidence that still shows it Exposed undoes a claimed patch", () => {
+    const seen = (observedAt: string): Assessment => {
+      const a = assess("2.4.58");
+      return { ...a, evidence: { ...a.evidence, observedAt } };
+    };
+    const patched: ExposureRow = { ...apply(null, assess("2.4.58"), T0).row, status: "patched_unverified", patched_at: T0, last_changed_at: T0 };
+    // Collected before they patched it: says nothing.
+    expect(planExposure(patched, seen("2026-12-13T00:00:00.000Z"), T1)).toEqual({ action: "touch" });
+    const undone = apply(patched, seen("2026-12-14T03:00:00.000Z"), T1);
+    expect(undone.row).toMatchObject({ status: "in_progress", patched_at: null, last_changed_at: T1 });
+    expect(undone.events).toEqual(["status_changed", "patched_recorded"]);
+    // A date on one that's still open goes too, without moving it.
+    const open = apply({ ...patched, status: "open" }, seen("2026-12-14T03:00:00.000Z"), T1);
+    expect(open.row).toMatchObject({ status: "open", patched_at: null });
+    expect(open.events).toEqual(["patched_recorded"]);
+  });
+
   it("verifies a device fix from the update list and reopens when it is exposed again", () => {
     const sw = [{ name: "Microsoft Exchange Server", version: "15.2" }];
     const missing = evaluateThreat({ version: 1, rules: [KB] }, [device(windowsDevice({ software: sw }))])[0];

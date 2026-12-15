@@ -27,8 +27,8 @@ import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe
 import { claimEvalJobs, enqueueEvalJobs, finishEvalJob, type EvalJob, type EvalJobInput } from "./queue";
 import { emptyCounts, planExposure, sameCounts, summarise, type EventDraft, type ExposurePatch, type ExposureRow, type SummaryCounts } from "./reconcile";
 import { policyFromRow, type SlaPolicyRow } from "../slaMonitoring";
-import type { DeadlinePolicy } from "./timeline";
-import { mayTighten, trackerInsert, trackerPatch } from "./trackerFields";
+import { episodeStart, EPISODE_KINDS, type DeadlinePolicy, type TimelineEvent } from "./timeline";
+import { needsOpenedAt, trackerInsert, trackerPatch } from "./trackerFields";
 import { catchUpSince, fullSweepDue, readRun, recordRun, RUN_JOBS, succeededRecently } from "./watermark";
 
 export type PublishedThreat = {
@@ -74,13 +74,18 @@ async function readDeadlinePolicy(supabase: SupabaseClient, ownerId: string): Pr
   return policyFromRow(error ? null : (data as SlaPolicyRow | null)).days;
 }
 
-/** When each of these exposures last opened, from its event log. */
+/** When each of these exposures opened (episodeStart()), from its event log. */
 async function readOpenedAt(supabase: SupabaseClient, rows: ExposureRow[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
+  const events = new Map<string, TimelineEvent[]>();
   for (const batch of chunks(rows, 200)) {
-    const { data, error } = await supabase.from("threat_exposure_events").select("exposure_id, at").in("exposure_id", batch.map((r) => r.id)).in("kind", ["opened", "reopened"]).order("id", { ascending: true }).limit(1000);
+    const { data, error } = await supabase.from("threat_exposure_events").select("exposure_id, at, kind, from_value").in("exposure_id", batch.map((r) => r.id)).in("kind", EPISODE_KINDS).order("id", { ascending: false }).limit(1000);
     if (error) throw new Error(`Could not read when exposures opened: ${error.message}`);
-    for (const e of (data ?? []) as Array<{ exposure_id: string; at: string }>) out.set(e.exposure_id, e.at);
+    for (const e of (data ?? []) as Array<TimelineEvent & { exposure_id: string }>) events.set(e.exposure_id, [...(events.get(e.exposure_id) ?? []), e]);
+  }
+  const out = new Map<string, string>();
+  for (const [id, list] of events) {
+    const start = episodeStart(list);
+    if (start) out.set(id, start);
   }
   return out;
 }
@@ -95,6 +100,10 @@ export type OwnerEvalResult = {
   events: number;
   removedAssets: number;
   summariesWritten: number;
+  /** Exposures someone else changed while we evaluated, left for a second pass. */
+  conflicts: number;
+  /** The scan each website was judged on: host to scan id. */
+  scansUsed: Record<string, string>;
   /** Sources that failed for this account (their assets are Couldn't check). */
   sourceNotes: string[];
   /** Final counts per threat id, for logs and dry runs. */
@@ -125,16 +134,23 @@ export function assetWrite(asset: ObservedAsset, stored: StoredAsset | undefined
  * do without, or a write, fails (the job is retried). dryRun reads and
  * evaluates but writes nothing.
  */
-export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContext, threats: PublishedThreat[], now: Date, opts: { dryRun?: boolean } = {}): Promise<OwnerEvalResult> {
+export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContext, threats: PublishedThreat[], now: Date, opts: { dryRun?: boolean; /** This is the second pass after a conflict. */ again?: boolean } = {}): Promise<OwnerEvalResult> {
   const nowIso = now.toISOString();
   const ownerId = owner.ownerId;
-  const result: OwnerEvalResult = { ownerId, assets: 0, assessments: 0, inserted: 0, updated: 0, touched: 0, events: 0, removedAssets: 0, summariesWritten: 0, sourceNotes: [], counts: {} };
+  const result: OwnerEvalResult = { ownerId, assets: 0, assessments: 0, inserted: 0, updated: 0, touched: 0, events: 0, removedAssets: 0, summariesWritten: 0, conflicts: 0, scansUsed: {}, sourceNotes: [], counts: {} };
 
   const { data: storedData, error: storedError } = await supabase.from("threat_assets").select("id, kind, asset_key, label, facts, facts_hash, last_seen_at").eq("owner", ownerId).limit(5000);
   if (storedError) throw new Error(`Could not load assets: ${storedError.message}`);
   const stored = (storedData ?? []) as StoredAsset[];
 
+  // Read before the evidence, so an exposure is never paired with evidence
+  // older than its status: if it changes while we work, the guarded update
+  // below leaves it alone. (A recheck's worker and the hourly run can overlap.)
+  const { data: exData, error: exError } = await supabase.from("threat_exposures").select(EXPOSURE_COLUMNS).eq("owner", ownerId).limit(50000);
+  if (exError) throw new Error(`Could not load exposures: ${exError.message}`);
+
   const sources = await readOwnerSources(supabase, owner, now);
+  if (sources.web.ok) for (const s of sources.web.value) result.scansUsed[s.host] = s.scanId;
   for (const s of [sources.web, sources.kit, sources.devices]) if (s && !s.ok) result.sourceNotes.push(s.note);
   const merged = mergeObservations(sources, stored, now);
   result.assets = merged.assets.length;
@@ -163,8 +179,6 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const removedIds = new Set(merged.removed.map((r) => r.id));
 
   // ---- Exposures ----
-  const { data: exData, error: exError } = await supabase.from("threat_exposures").select(EXPOSURE_COLUMNS).eq("owner", ownerId).limit(50000);
-  if (exError) throw new Error(`Could not load exposures: ${exError.message}`);
   const existing = new Map(((exData ?? []) as ExposureRow[]).map((r) => [`${r.threat_id}|${r.asset_id}`, r]));
   // The state after this run, for the summaries.
   const finalState = new Map<string, Pick<ExposureRow, "verdict" | "status" | "check_error" | "threat_id" | "asset_id">>();
@@ -173,9 +187,9 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const policy = await readDeadlinePolicy(supabase, ownerId);
   const deviceFacts = new Map(merged.assets.filter((a) => a.kind === "device").map((a) => [a.key, a.facts.device]));
   const threatById = new Map(threats.map((t) => [t.id, { severity: t.snapshot.severity, kevDateAdded: t.kevDateAdded ?? null }]));
-  const opened = await readOpenedAt(supabase, [...existing.values()].filter((r) => threatById.has(r.threat_id) && mayTighten(r, threatById.get(r.threat_id)!)));
+  const opened = await readOpenedAt(supabase, [...existing.values()].filter((r) => threatById.has(r.threat_id) && needsOpenedAt(r, threatById.get(r.threat_id)!)));
   const inserts: Array<{ row: Record<string, unknown>; events: EventDraft[] }> = [];
-  const updates: Array<{ id: string; patch: ExposurePatch; events: EventDraft[] }> = [];
+  const updates: Array<{ prior: ExposureRow; patch: ExposurePatch; events: EventDraft[] }> = [];
   const touches: string[] = [];
   for (const t of threats) {
     const threat = threatById.get(t.id)!;
@@ -195,7 +209,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
       const tracker = trackerPatch(prior!, planned.patch, { threat, policy, now: nowIso, device: deviceFacts.get(a.assetKey), openedAt: opened.get(prior!.id) ?? null });
       const patch = { ...planned.patch, ...tracker.patch };
       if (Object.keys(patch).length > 0) {
-        updates.push({ id: prior!.id, patch, events: [...planned.events, ...tracker.events] });
+        updates.push({ prior: prior!, patch, events: [...planned.events, ...tracker.events] });
         finalState.set(key, { ...prior!, ...patch });
       } else {
         touches.push(prior!.id);
@@ -216,12 +230,18 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
       }
     }
     for (const u of updates) {
-      const { error } = await supabase.from("threat_exposures").update({ ...u.patch, last_checked_at: nowIso }).eq("id", u.id);
+      let write = supabase.from("threat_exposures").update({ ...u.patch, last_checked_at: nowIso }).eq("id", u.prior.id).eq("last_changed_at", u.prior.last_changed_at);
+      write = u.prior.status === null ? write.is("status", null) : write.eq("status", u.prior.status);
+      const { data, error } = await write.select("id");
       if (error) throw new Error(`Could not update an exposure: ${error.message}`);
-      toEvents(u.id, u.events);
+      if (((data ?? []) as unknown[]).length === 0) {
+        result.conflicts++;
+        continue;
+      }
+      toEvents(u.prior.id, u.events);
       const verified = u.events.find((e) => e.kind === "verified");
       if (verified) {
-        await logAuditEvent(supabase, { actorId: null, ownerId, action: "threat_exposure.verified", resourceType: "threat_exposure", resourceId: u.id, metadata: { from: verified.from_value, source: "threat-watch" } });
+        await logAuditEvent(supabase, { actorId: null, ownerId, action: "threat_exposure.verified", resourceType: "threat_exposure", resourceId: u.prior.id, metadata: { from: verified.from_value, source: "threat-watch" } });
       }
     }
     for (const batch of chunks(touches, 300)) {
@@ -259,6 +279,10 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
     if (error) throw new Error(`Could not save summaries: ${error.message}`);
   }
   result.summariesWritten = summaryRows.length;
+  if (result.conflicts > 0 && !opts.again) {
+    const second = await evaluateOwner(supabase, owner, threats, now, { ...opts, again: true });
+    return { ...second, inserted: result.inserted + second.inserted, updated: result.updated + second.updated, events: result.events + second.events, removedAssets: result.removedAssets + second.removedAssets };
+  }
   return result;
 }
 

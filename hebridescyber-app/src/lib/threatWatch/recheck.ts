@@ -92,6 +92,14 @@ async function targetUrlFor(supabase: SupabaseClient, ownerId: string, host: str
 }
 
 const failed = (status: RecheckFailure["status"], error: string, code?: string): RecheckFailure => ({ ok: false, status, error, ...(code ? { code } : {}) });
+const hostOfUrl = (url: string): string => {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+};
+
 const NOT_READY = "Rechecks aren't available on this server yet.";
 
 export async function requestRecheck(
@@ -262,9 +270,9 @@ export async function settleRecheck(supabase: SupabaseClient, recheck: RecheckRo
   const finish = async (result: { outcome: RecheckOutcome; note: string | null }, scanId: string | null): Promise<Settled> =>
     (await settle(supabase, recheck, result, scanId, now)) ? { recheckId: recheck.id, outcome: result.outcome } : null;
 
-  const { data, error } = await supabase.from("scan_jobs").select("id, status, scan_id").eq("id", recheck.scan_job_id).maybeSingle();
+  const { data, error } = await supabase.from("scan_jobs").select("id, status, scan_id, target_url").eq("id", recheck.scan_job_id).maybeSingle();
   if (error) throw new Error(`Could not read a recheck's job: ${error.message}`);
-  const job = data as { id: string; status: string; scan_id: string | null } | null;
+  const job = data as { id: string; status: string; scan_id: string | null; target_url: string } | null;
   const overdue = now.getTime() - Date.parse(recheck.requested_at) >= RECHECK_TIMEOUT_HOURS * HOUR_MS;
   if (!job || job.status === "failed") {
     // A job row is written a moment after its recheck: give it that moment.
@@ -275,16 +283,25 @@ export async function settleRecheck(supabase: SupabaseClient, recheck: RecheckRo
     return overdue ? finish({ outcome: "couldnt_check", note: "The check waited too long to run. Try again." }, job.scan_id) : null;
   }
 
-  const { data: resultRow, error: resultError } = await supabase.from("scan_results").select("results").eq("scan_id", job.scan_id).order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (resultError) throw new Error(`Could not read a recheck's result: ${resultError.message}`);
-  const unread = unreadReason(recheck.checks, (resultRow as { results: StoredScanResults } | null)?.results ?? null);
+  const unreadIn = async (scanId: string): Promise<string | null> => {
+    const { data: row, error: e } = await supabase.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    if (e) throw new Error(`Could not read a recheck's result: ${e.message}`);
+    return unreadReason(recheck.checks, (row as { results: StoredScanResults } | null)?.results ?? null);
+  };
+  const unread = await unreadIn(job.scan_id);
 
   // The engine looks at the new evidence either way: a failed read is stamped
   // on the exposure as Couldn't check, and its verdict stands.
   const owner = (await loadEligibleOwners(supabase)).find((o) => o.ownerId === recheck.owner);
   if (!owner) return finish({ outcome: "couldnt_check", note: "Threat Watch isn't active on this account." }, job.scan_id);
-  await evaluateOwner(supabase, owner, await loadPublishedSnapshots(supabase), now);
+  const { scansUsed } = await evaluateOwner(supabase, owner, await loadPublishedSnapshots(supabase), now);
   if (unread) return finish({ outcome: "couldnt_check", note: unread }, job.scan_id);
+  // The engine reads each site's newest scan. If another finished after this
+  // one, it only answers for this asset if it ran the same checks.
+  const used = scansUsed[hostOfUrl(job.target_url)];
+  if (used !== job.scan_id && (!used || (await unreadIn(used)))) {
+    return finish({ outcome: "couldnt_check", note: "Another scan of this site finished at the same time. Ask again in an hour." }, job.scan_id);
+  }
 
   const { data: after, error: afterError } = await supabase.from("threat_exposures").select("verdict, status, check_error").eq("id", recheck.exposure_id).maybeSingle();
   if (afterError) throw new Error(`Could not read the exposure after a recheck: ${afterError.message}`);

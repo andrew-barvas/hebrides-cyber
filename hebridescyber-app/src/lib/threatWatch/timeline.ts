@@ -5,9 +5,11 @@
 //
 // The times of "found" and "confirmed" come from the exposure's event log
 // (threat_exposure_events), not from columns that a later reopen overwrites:
-// an exposure that came back starts a new episode at its `reopened` event, and
-// only what happened since then counts. So the numbers always match the history
-// the customer can read.
+// an exposure that came back after a confirmed fix starts a new episode at its
+// `reopened` event, and only what happened since then counts. One that only
+// dropped out of sight for a while was never fixed, so its clock runs on
+// (episodeStart()). So the numbers always match the history the customer can
+// read.
 //
 // Measured history only (OT-75): nothing here is a promise about next time.
 import type { ExposureStatus } from "./transitions";
@@ -24,7 +26,27 @@ export type TimelineRow = {
   patched_at: string | null;
   verified_at?: string | null;
 };
-export type TimelineEvent = { kind: string; at: string; to_value?: string | null };
+export type TimelineEvent = { kind: string; at: string; from_value?: string | null; to_value?: string | null };
+
+/** No longer seen, then back within this long: the same problem, still open since it was first found. */
+export const GONE_WINDOW_DAYS = 30;
+/** The events episodeStart() reads. */
+export const EPISODE_KINDS = ["opened", "reopened", "closed"];
+
+/** When the problem we're tracking now was found. Null with no opening in the log. */
+export function episodeStart(events: readonly TimelineEvent[]): string | null {
+  let start: string | null = null;
+  let closedAt: number | null = null;
+  for (const e of [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    if (e.kind === "closed") closedAt = Date.parse(e.at);
+    else if (e.kind === "opened") start = e.at;
+    else if (e.kind === "reopened") {
+      const neverFixed = e.from_value === "no_longer_seen" && (closedAt === null || Date.parse(e.at) - closedAt <= GONE_WINDOW_DAYS * DAY_MS);
+      if (start === null || !neverFixed) start = e.at;
+    }
+  }
+  return start;
+}
 
 /**
  * Where a fix stands, for reports. `patched` is the customer's word until a
@@ -75,7 +97,7 @@ export function fixState(status: ExposureStatus | null): FixState {
 export function exposureTimeline(row: TimelineRow, events: readonly TimelineEvent[], now: Date): ExposureTimeline {
   const sorted = [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const last = (kinds: string[], from = Number.NEGATIVE_INFINITY) => sorted.filter((e) => kinds.includes(e.kind) && (ms(e.at) ?? 0) >= from).at(-1)?.at ?? null;
-  const openedAt = last(["opened", "reopened"]) ?? row.first_seen_at;
+  const openedAt = episodeStart(events) ?? row.first_seen_at;
   const opened = ms(openedAt) ?? 0;
   const state = fixState(row.status);
   const verifiedAt = state === "fixed" ? (last(["verified"], opened) ?? row.verified_at ?? null) : null;
@@ -196,15 +218,16 @@ export function dueAt(threat: { severity: "critical" | "high" | "medium"; kevDat
 }
 
 /**
- * A threat that joins KEV after the exposure opened brings its deadline
- * forward to 14 days from the listing. Null when the deadline stands: already
- * on KEV when it opened, or due sooner anyway.
+ * A threat that joins KEV brings the deadline forward to 14 days from the
+ * listing, or from when the exposure opened if that was later (KEV gives a
+ * day, not a time, and we can learn of a listing a day late). Null when the
+ * deadline is already that soon.
  */
 export function tightenedDueAt(kevDateAdded: string | null, currentDueAt: string | null, openedAt: string): string | null {
   const kev = ms(kevDateAdded);
   const due = ms(currentDueAt);
   const opened = ms(openedAt);
   if (kev === null || due === null || opened === null) return null;
-  const tightened = kev + CE_WINDOW_DAYS * DAY_MS;
-  return kev > opened && tightened < due ? new Date(tightened).toISOString() : null;
+  const tightened = Math.max(kev, opened) + CE_WINDOW_DAYS * DAY_MS;
+  return tightened < due ? new Date(tightened).toISOString() : null;
 }

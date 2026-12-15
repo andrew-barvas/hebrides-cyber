@@ -378,6 +378,8 @@ per edge:
   confirmed fixed".
 - `error` never changes the status and never closes anything. It only stamps
   `last_checked_at` with the failure in the event log (rule 7).
+- `patched_unverified` goes back to `in_progress` when evidence collected
+  after it was set still shows Exposed: the patch didn't work.
 - If a verified or closed record turns Exposed again, it reopens to `open`
   with a `reopened` event and alerts again.
 - `risk_accepted` needs an approver (§6.3) and an `accepted_until` at most 90
@@ -1389,8 +1391,25 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     incomplete scan is Couldn't check. One per asset per hour and ten per
     account per hour, verified domains only, off with the
     `threat_watch.safe_checks` switch.
+    If another scan of the site finishes first and didn't run the same
+    checks, the answer is Couldn't check.
+  - A recheck isn't the site's scan: it doesn't count as the scheduled scan,
+    other scans aren't compared with it (`recheckRuns.ts`), and its results
+    send no emails, webhooks or pages. Its worker run has its own concurrency
+    group, so it can't push out the nightly one.
+  - What can't close an exposure: an error page (400 or above) or a service
+    scan that found no open port at all. Both can still show a fixed version.
+    The exposure stays open with a failed check, dated from when checks
+    started failing.
+  - A patch we can disprove: evidence collected after "I've patched it" that
+    still shows it Exposed moves it back to In progress and removes the
+    patched date, so a later confirmed fix can't be dated by it.
+  - The engine only writes to an exposure that is as it read it. If someone
+    changed it meanwhile, it leaves it and evaluates the account once more.
   - Deadlines: `due_at` is the account's SLA policy counted from when the
-    exposure opened, tightened if the CVE joins KEV later. The sweep
+    exposure opened, tightened if the CVE joins KEV later. One that was only
+    out of sight (No longer seen) for up to 30 days keeps its first opening
+    date and deadline; after a confirmed fix, or longer, it starts again. The sweep
     (`sweep.ts`, in `npm run threats:watch`) stamps `sla_breached_at`, reopens
     expired risks and settles rechecks the worker didn't.
   - Timeline and metrics (`timeline.ts`): computed from the event log, on the
@@ -1400,7 +1419,9 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     assessment page and in the evidence pack. Open or accepted past 14 days
     fails the control; inside 14 days, possibly exposed, or patched but not
     confirmed makes it partial. An accepted risk is always a gap. The insurer
-    patching answer follows the same rule.
+    patching answer follows the same rule. If the record can't be read, the
+    control is at best partial and the insurer answer isn't evidenced, whatever
+    was declared.
   - Reports (`fixReport.ts`): "Major threats and how they were fixed" in the
     evidence pack (the last year) and the Lookout report (its period), on the
     page, in HTML and in PDF, with no browser. If the record can't be read the

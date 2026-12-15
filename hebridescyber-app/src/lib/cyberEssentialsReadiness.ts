@@ -1,13 +1,13 @@
 import type { Finding } from "./scanners";
 import { kitWatchCeLines, type KitWatchEvidence } from "./kitWatch/patchEvidence";
-import { threatWatchCeLines, type ThreatFixEvidence } from "./threatWatch/fixEvidence";
+import { threatWatchCeLines, type ThreatFixInput } from "./threatWatch/fixEvidence";
 
 /** Evidence from outside the scan, merged into the controls it belongs to. */
 export type CeExtraEvidence = {
   /** Kit Watch's declared office kit: KEV alerts, days-to-patch and end of life (security update management). */
   kitWatch?: KitWatchEvidence | null;
   /** Threat Watch's major threats: 14-day outcomes, with an accepted risk always a gap (security update management). */
-  threatWatch?: ThreatFixEvidence | null;
+  threatWatch?: ThreatFixInput | null;
 };
 
 export type CeControl =

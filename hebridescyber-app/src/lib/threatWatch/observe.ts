@@ -107,7 +107,8 @@ export type MergedObservations = {
  * This run's observations plus the stored assets it didn't see:
  *   - a source that failed: its stored assets are Couldn't check (error)
  *   - a website not scanned within the look-back, or its services: stale
- *   - a port the latest service scan found closed: observed with no service (Not seen)
+ *   - a port the latest service scan found closed: observed with no service (Not seen),
+ *     unless it found no open port at all, which can't close anything
  *   - a service whose latest scan ran no service detection: left alone
  *   - a kit item or device that no longer exists: removed (its records go with it)
  *   - a source this plan doesn't include: left alone
@@ -126,12 +127,14 @@ export function mergeObservations(sources: OwnerSources, stored: StoredAsset[], 
   const scannedHosts = new Set<string>();
   const serviceScannedHosts = new Set<string>();
   const serviceFailedHosts = new Set<string>();
+  const noPortHosts = new Set<string>();
   if (sources.web.ok) {
     for (const row of sources.web.value) {
       scannedHosts.add(row.host);
       const obs = observeHost(row);
       if (row.results?.extended?.nmap?.status === "completed") serviceScannedHosts.add(row.host);
       for (const h of obs.serviceScanFailed) serviceFailedHosts.add(h);
+      if (obs.noOpenPorts) noPortHosts.add(row.host);
       obs.assets.forEach(add);
     }
   }
@@ -156,7 +159,7 @@ export function mergeObservations(sources: OwnerSources, stored: StoredAsset[], 
         const host = hostOfServiceKey(s.asset_key);
         if (!sources.web.ok) add(unobservedAsset(s, sources.web.note, "error"));
         else if (serviceFailedHosts.has(host)) add(unobservedAsset(s, `the last service scan of ${host} failed`, "error"));
-        else if (serviceScannedHosts.has(host)) add({ kind: "service", key: s.asset_key, label: s.label, health: { state: "ok" }, observedAt: null, facts: {} });
+        else if (serviceScannedHosts.has(host)) add({ kind: "service", key: s.asset_key, label: s.label, health: { state: "ok" }, observedAt: null, facts: {}, ...(noPortHosts.has(host) ? { inconclusive: `the last service scan of ${host} found no open ports at all` } : {}) });
         else if (!scannedHosts.has(host)) add(unobservedAsset(s, `we haven't scanned ${host} in the last ${SCAN_LOOKBACK_DAYS} days`));
         break;
       }

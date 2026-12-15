@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueAt, durationText, exposureTimeline, fixState, threatMetrics, tightenedDueAt, timeToAlertMs, type TimelineEvent, type TimelineRow } from "./timeline";
+import { dueAt, durationText, exposureTimeline, fixState, episodeStart, threatMetrics, tightenedDueAt, timeToAlertMs, type TimelineEvent, type TimelineRow } from "./timeline";
 
 const day = (n: number, h = 0) => new Date(Date.UTC(2026, 10, 1 + n, h)).toISOString();
 const at = (n: number) => new Date(day(n));
@@ -7,7 +7,7 @@ const DAY = 86_400_000;
 const POLICY = { critical: 15, high: 30, medium: 90 };
 
 const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({ status: "open", first_seen_at: day(0), first_alerted_at: day(0, 2), patched_at: null, verified_at: null, ...over });
-const ev = (kind: string, n: number): TimelineEvent => ({ kind, at: day(n) });
+const ev = (kind: string, n: number, from: string | null = null): TimelineEvent => ({ kind, at: day(n), from_value: from });
 
 describe("exposureTimeline", () => {
   it("runs from the alert to the confirmed fix", () => {
@@ -45,6 +45,19 @@ describe("exposureTimeline", () => {
     expect(open).toMatchObject({ openedAt: day(40), verifiedAt: null, alertedAt: null, firstAlertedAt: day(0, 2), within14: "pending", timeToFixMs: null });
     const fixed = exposureTimeline(row({ status: "verified_fixed", verified_at: day(43) }), [...events, ev("verified", 43)], at(44));
     expect(fixed).toMatchObject({ verifiedAt: day(43), within14: "yes", timeToFixMs: 3 * DAY });
+  });
+
+  it("one that only dropped out of sight keeps its clock", () => {
+    const blip = [ev("opened", 0), ev("closed", 10), ev("reopened", 12, "no_longer_seen")];
+    expect(episodeStart(blip)).toBe(day(0));
+    // Found on day 0, fixed on day 20: 20 days, not 8.
+    expect(exposureTimeline(row({ status: "verified_fixed", verified_at: day(20) }), [...blip, ev("verified", 20)], at(21))).toMatchObject({ openedAt: day(0), within14: "no" });
+    // Gone for longer than the window, or back after a confirmed fix: a new start.
+    expect(episodeStart([ev("opened", 0), ev("closed", 10), ev("reopened", 50, "no_longer_seen")])).toBe(day(50));
+    expect(episodeStart([ev("opened", 0), ev("verified", 5), ev("reopened", 6, "verified_fixed")])).toBe(day(6));
+    // Two blips after a fix go back to where that episode started.
+    expect(episodeStart([ev("reopened", 12, "no_longer_seen"), ev("closed", 11), ev("reopened", 6, "verified_fixed"), ev("opened", 0)])).toBe(day(6));
+    expect(episodeStart([])).toBeNull();
   });
 
   it("without alerts there's no time to fix, and without events it falls back to the row", () => {
@@ -100,7 +113,9 @@ describe("deadlines", () => {
   it("a KEV listing after the exposure opened brings the deadline forward, once", () => {
     expect(tightenedDueAt(day(5), day(30), day(0))).toBe(day(19));
     expect(tightenedDueAt(day(5), day(19), day(0))).toBeNull();
-    // Already on KEV when it opened, or listed too late to matter: the deadline stands.
+    // Already on KEV when it opened but we only learned later: 14 days from opening.
+    expect(tightenedDueAt(day(-5), day(30), day(0))).toBe(day(14));
+    // Already that soon, or listed too late to matter: the deadline stands.
     expect(tightenedDueAt(day(-5), day(14), day(0))).toBeNull();
     expect(tightenedDueAt(day(20), day(30), day(0))).toBeNull();
     expect(tightenedDueAt(null, day(30), day(0))).toBeNull();

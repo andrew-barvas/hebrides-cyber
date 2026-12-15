@@ -55,7 +55,10 @@ on:
         default: false
 
 concurrency:
-  group: scheduled-scans
+  # Recheck runs get their own group. GitHub keeps one waiting run per group
+  # and drops the older, so in a shared group a recheck could drop the nightly
+  # run. Both can run at once: jobs are claimed with SKIP LOCKED.
+  group: scheduled-scans${{ inputs.skip_enqueue && '-recheck' || '' }}
   cancel-in-progress: false # don't cancel an in-flight scan run
 
 jobs:

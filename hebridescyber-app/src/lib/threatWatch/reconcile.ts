@@ -11,7 +11,7 @@
 // working look, becomes Couldn't check.
 import type { Assessment, Evidence } from "./engine";
 import type { Confidence, Reason, Verdict } from "./reasons";
-import { transitionExposure, type ExposureStatus } from "./transitions";
+import { CLOSED_STATUSES, transitionExposure, type ExposureStatus } from "./transitions";
 
 export type CheckError = { reason: Reason; note: string | null; at: string };
 
@@ -53,7 +53,26 @@ export type ExposurePlan =
 
 const noteOf = (a: Assessment): string | null => (typeof a.evidence.observed.note === "string" ? a.evidence.observed.note : null);
 
-export function planExposure(existing: ExposureRow | null, a: Assessment, now: string): ExposurePlan {
+/**
+ * An error page, or a host that showed no open port at all, can't show that
+ * something is gone. It can't close an open exposure: it counts as a failed
+ * check of it.
+ */
+function withheld(existing: ExposureRow | null, a: Assessment): Assessment {
+  const open = existing?.status && !CLOSED_STATUSES.has(existing.status);
+  if (!open || !a.inconclusive) return a;
+  return { ...a, verdict: "error", reason: "source_failed", evidence: { ...a.evidence, observed: { note: a.inconclusive } } };
+}
+
+/** Evidence collected after the row last changed (so after "I've patched it") still shows it Exposed. */
+function patchDisproved(existing: ExposureRow, a: Assessment): boolean {
+  if (a.verdict !== "exposed" || !existing.status || CLOSED_STATUSES.has(existing.status)) return false;
+  if (existing.status !== "patched_unverified" && !existing.patched_at) return false;
+  return a.evidence.observedAt !== null && Date.parse(a.evidence.observedAt) > Date.parse(existing.last_changed_at);
+}
+
+export function planExposure(existing: ExposureRow | null, assessment: Assessment, now: string): ExposurePlan {
+  const a = withheld(existing, assessment);
   const version = a.evidence.catalogueVersion;
   const fresh = { verdict: a.verdict, confidence: a.confidence, reason: a.reason, evidence: a.evidence, evidence_hash: a.evidenceHash, catalogue_version: version };
 
@@ -71,7 +90,8 @@ export function planExposure(existing: ExposureRow | null, a: Assessment, now: s
   }
 
   if (a.verdict === "error") {
-    const checkError: CheckError = { reason: a.reason, note: noteOf(a), at: now };
+    // `at` is when checks started failing, so it survives a change of reason.
+    const checkError: CheckError = { reason: a.reason, note: noteOf(a), at: existing.check_error?.at ?? now };
     if (existing.verdict === "exposed" || existing.verdict === "possibly_exposed") {
       // Keep the last good verdict and evidence; record the failed check once.
       if (existing.check_error?.reason === a.reason && existing.check_error.note === checkError.note) return { action: "touch" };
@@ -82,26 +102,29 @@ export function planExposure(existing: ExposureRow | null, a: Assessment, now: s
     const changed = existing.verdict !== "error";
     return {
       action: "update",
-      patch: { ...fresh, check_error: null, last_changed_at: now },
+      // Still failing, for another reason: last_changed_at stays the day it started.
+      patch: { ...fresh, check_error: null, ...(changed ? { last_changed_at: now } : {}) },
       events: [{ kind: changed ? "verdict_changed" : "evidence_changed", from_value: existing.verdict, to_value: "error", detail: { reason: a.reason, note: checkError.note } }],
     };
   }
 
-  const t = transitionExposure(existing.status, { type: "assessment", verdict: a.verdict, fixEvidence: a.fixEvidence });
+  const disproved = patchDisproved(existing, a);
+  const t = transitionExposure(existing.status, { type: "assessment", verdict: a.verdict, fixEvidence: a.fixEvidence, patchDisproved: disproved });
   const nextStatus = t.ok ? t.status : existing.status;
   const verdictChanged = existing.verdict !== a.verdict;
   const hashChanged = existing.evidence_hash !== a.evidenceHash;
   const statusChanged = nextStatus !== existing.status;
   const recovered = existing.check_error !== null;
 
-  if (!verdictChanged && !hashChanged && !statusChanged && !recovered) {
+  if (!verdictChanged && !hashChanged && !statusChanged && !recovered && !disproved) {
     return existing.catalogue_version === version ? { action: "touch" } : { action: "update", patch: { catalogue_version: version }, events: [] };
   }
 
   const events: EventDraft[] = [];
   if (verdictChanged) events.push({ kind: "verdict_changed", from_value: existing.verdict, to_value: a.verdict, detail: { reason: a.reason } });
   else if (hashChanged) events.push({ kind: "evidence_changed", from_value: existing.verdict, to_value: a.verdict, detail: { reason: a.reason } });
-  if (t.ok && t.event) events.push({ kind: t.event.kind, from_value: t.event.from, to_value: t.event.to, detail: {} });
+  if (t.ok && t.event) events.push({ kind: t.event.kind, from_value: t.event.from, to_value: t.event.to, detail: disproved ? { still_exposed: true } : {} });
+  if (disproved && existing.patched_at) events.push({ kind: "patched_recorded", from_value: null, to_value: null, detail: { patched_at: null, still_exposed: true } });
   if (recovered && !verdictChanged && !hashChanged) events.push({ kind: "check_recovered", from_value: null, to_value: a.verdict, detail: {} });
 
   const patch: ExposurePatch = { check_error: null };
@@ -112,6 +135,8 @@ export function planExposure(existing: ExposureRow | null, a: Assessment, now: s
     patch.last_changed_at = now;
     if (nextStatus === "verified_fixed") patch.verified_at = now;
   }
+  // The date they gave can't have been the fix.
+  if (disproved && existing.patched_at) Object.assign(patch, { patched_at: null, last_changed_at: now });
   return { action: "update", patch, events };
 }
 

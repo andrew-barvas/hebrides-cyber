@@ -114,6 +114,32 @@ describe("two-person risk acceptance", () => {
     expect(events()).toEqual(["risk_requested"]);
   });
 
+  it("someone who loses the race can't clear the winner's request", async () => {
+    // The winner's request lands after the loser read the exposure as open.
+    db.rows("threat_risk_acceptances").push({ id: "r1", exposure_id: "e1", owner: "o1", requester: "other", reason: REASON, decision: null });
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, "from").mockImplementation(((table: string) => {
+      if (table === "threat_risk_acceptances") exposure().status = "risk_requested";
+      return from(table);
+    }) as never);
+    expect(await request()).toMatchObject({ ok: false, status: 409 });
+    expect(db.rows("threat_risk_acceptances")).toMatchObject([{ id: "r1", decision: null }]);
+  });
+
+  it("no accepted risk without a decided request", async () => {
+    await request();
+    // The request is superseded between reading it and deciding it.
+    const from = db.client.from.bind(db.client);
+    let reads = 0;
+    vi.spyOn(db.client, "from").mockImplementation(((table: string) => {
+      if (table === "threat_risk_acceptances" && ++reads === 2) db.rows(table)[0].decision = "superseded";
+      return from(table);
+    }) as never);
+    expect(await decide()).toMatchObject({ ok: false, status: 409 });
+    expect(exposure()).toMatchObject({ status: "risk_requested", accepted_until: null });
+    expect(events()).toEqual(["risk_requested"]);
+  });
+
   it("says it isn't ready before migration 098", async () => {
     db.fail({ table: "threat_risk_acceptances", op: "*", message: "no table", code: "42P01" });
     expect(await request()).toMatchObject({ ok: false, status: 503 });

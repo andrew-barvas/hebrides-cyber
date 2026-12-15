@@ -50,7 +50,7 @@ export const SELF_APPROVE_PHRASE = "ACCEPT THE RISK";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type TransitionInput =
-  | { type: "assessment"; verdict: Verdict; fixEvidence: boolean }
+  | { type: "assessment"; verdict: Verdict; fixEvidence: boolean; /** Evidence newer than the customer's "patched" still shows it Exposed. */ patchDisproved?: boolean }
   | { type: "set_status"; to: "open" | "in_progress" | "patched_unverified"; actor: string }
   | { type: "request_risk"; actor: string }
   | { type: "decide_risk"; approve: boolean; actor: string; requester: string; acceptedUntil?: string | null; now: string; selfApproval?: { soleUser: boolean; confirmed: boolean } }
@@ -82,7 +82,7 @@ export function transitionExposure(current: ExposureStatus | null, input: Transi
       if (current === null) return affected ? move(null, "open", "opened") : stay(null);
       if (current === "verified_fixed") return verdict === "exposed" ? move(current, "open", "reopened") : stay(current);
       if (current === "no_longer_seen") return affected ? move(current, "open", "reopened") : stay(current);
-      if (affected) return stay(current);
+      if (affected) return current === "patched_unverified" && input.patchDisproved ? move(current, "in_progress", "status_changed") : stay(current);
       // Not seen on an open record: closes, and only fix evidence verifies it.
       return input.fixEvidence ? move(current, "verified_fixed", "verified") : move(current, "no_longer_seen", "closed");
     }

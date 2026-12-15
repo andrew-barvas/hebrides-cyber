@@ -15,7 +15,7 @@ import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "./reasons";
 import { OUTCOME_LABELS, RECHECK_COLUMNS, recheckKind, type RecheckKind, type RecheckOutcome, type RecheckRow } from "./recheck";
 import { ACCEPTANCE_COLUMNS, canApproveRisk, type AcceptanceRow } from "./riskAcceptance";
 import { checksForAsset } from "./safeChecks";
-import { exposureTimeline, threatMetrics, type ExposureTimeline, type ThreatDates, type ThreatMetrics, type TimelineEvent } from "./timeline";
+import { EPISODE_KINDS, exposureTimeline, threatMetrics, type ExposureTimeline, type ThreatDates, type ThreatMetrics, type TimelineEvent } from "./timeline";
 import { CLOSED_STATUSES, STATUS_LABELS, transitionExposure, type ExposureStatus } from "./transitions";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -226,7 +226,7 @@ export type ThreatReport = { ok: true; threats: ThreatReportItem[] } | { ok: fal
 
 const MAX_REPORT_ROWS = 5000;
 const SEVERITY_RANK: Record<ThreatSeverity, number> = { critical: 0, high: 1, medium: 2 };
-const TIMELINE_KINDS = ["opened", "reopened", "verified"];
+const TIMELINE_KINDS = [...EPISODE_KINDS, "verified"];
 
 /**
  * Every threat that has ever affected this account, with each affected asset.
@@ -251,7 +251,7 @@ export async function loadThreatReport(supabase: SupabaseClient, ownerId: string
     const batch = rows.slice(i, i + 200);
     const [a, e] = await Promise.all([
       supabase.from("threat_assets").select("id, kind, label").in("id", [...new Set(batch.map((r) => r.asset_id))]),
-      supabase.from("threat_exposure_events").select("exposure_id, at, kind, to_value").in("exposure_id", batch.map((r) => r.id)).in("kind", TIMELINE_KINDS).order("id", { ascending: false }).limit(1000),
+      supabase.from("threat_exposure_events").select("exposure_id, at, kind, from_value, to_value").in("exposure_id", batch.map((r) => r.id)).in("kind", TIMELINE_KINDS).order("id", { ascending: false }).limit(1000),
     ]);
     if (a.error ?? e.error) return { ok: false, error: (a.error ?? e.error)!.message };
     for (const x of (a.data ?? []) as Array<{ id: string; kind: AssetKind; label: string }>) assets.set(x.id, x);

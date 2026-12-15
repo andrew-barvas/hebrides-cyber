@@ -181,6 +181,23 @@ describe("settling a recheck", () => {
     expect(exposureOf("web_host").status).toBe("open");
   });
 
+  it("a page that blocked the check can't clear a site", async () => {
+    await ask();
+    const blocked = results(null);
+    expect(await settleThreatRecheckForJob(db.client, ranWith({ ...blocked, fingerprint: { ...blocked.fingerprint, httpStatus: 403 } }), at(2))).toMatchObject({ outcome: "couldnt_check" });
+    expect(exposureOf("web_host")).toMatchObject({ status: "open", verdict: "exposed" });
+  });
+
+  it("another scan that finished since only answers if it ran the same check", async () => {
+    await ask("service");
+    const jobId = ranWith(results(null, "9.9"));
+    // An on-demand scan, without the port tools, finished a minute later.
+    db.rows("scans").push({ id: "s9", owner: "o1", target_url: "https://www.example.test/", status: "completed", created_at: iso(2.5), completed_at: iso(2.5) });
+    db.rows("scan_results").push({ scan_id: "s9", results: results("2.4.58"), created_at: iso(2.5) });
+    expect(await settleThreatRecheckForJob(db.client, jobId, at(3))).toMatchObject({ outcome: "couldnt_check" });
+    expect(db.rows("threat_rechecks")[0].note).toContain("Another scan of this site");
+  });
+
   it("a worker without the port tools can't clear a service", async () => {
     await ask("service");
     expect(await settleThreatRecheckForJob(db.client, ranWith(results("2.4.62")), at(2))).toMatchObject({ outcome: "couldnt_check" });

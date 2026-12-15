@@ -42,13 +42,16 @@ describe("mergeObservations", () => {
 
   it("handles services by what the latest service scan did", () => {
     const sources: OwnerSources = {
-      web: ok([scanRow("a", { status: "completed", ports: [] }), scanRow("b", { status: "error" }), scanRow("c", { status: "skipped" })]),
+      web: ok([scanRow("a", { status: "completed", ports: [] }), scanRow("b", { status: "error" }), scanRow("c", { status: "skipped" }), scanRow("e", { status: "completed", ports: [{ port: 443, protocol: "tcp", state: "open", service: "https" }] })]),
       kit: null,
       devices: null,
     };
-    const { assets } = mergeObservations(sources, [stored("service", "a:22/tcp"), stored("service", "b:22/tcp"), stored("service", "c:22/tcp"), stored("service", "d:22/tcp"), stored("web_host", "d")], NOW);
+    const { assets } = mergeObservations(sources, [stored("service", "a:22/tcp"), stored("service", "b:22/tcp"), stored("service", "c:22/tcp"), stored("service", "d:22/tcp"), stored("service", "e:22/tcp"), stored("web_host", "d")], NOW);
     const byKey = new Map(assets.map((x) => [x.key, x]));
-    expect(byKey.get("a:22/tcp")).toMatchObject({ health: { state: "ok" }, facts: {} }); // closed now
+    expect(byKey.get("e:22/tcp")).toMatchObject({ health: { state: "ok" }, facts: {} }); // closed now
+    expect(byKey.get("e:22/tcp")!.inconclusive).toBeUndefined();
+    // Nothing open at all is as likely a filtered or sleeping host.
+    expect(byKey.get("a:22/tcp")!.inconclusive).toBe("the last service scan of a found no open ports at all");
     expect(byKey.get("b:22/tcp")!.health).toEqual({ state: "error", note: "the last service scan of b failed" });
     expect(byKey.has("c:22/tcp")).toBe(false); // no service detection this time: left alone
     expect(byKey.get("d:22/tcp")!.health.state).toBe("stale");

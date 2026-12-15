@@ -223,6 +223,9 @@ describe("accepting a risk", () => {
 
 describe("eventText", () => {
   it("has plain words for every kind of event", () => {
+    const still = { detail: { still_exposed: true } };
+    expect(eventText({ at: "", kind: "status_changed", from: "patched_unverified", to: "in_progress", actor: null, ...still }, () => "us")).toBe("A check still found the problem, so it moved back to In progress");
+    expect(eventText({ at: "", kind: "patched_recorded", from: null, to: null, actor: null, ...still }, () => "us")).toContain("a later check still found the problem");
     const e = (kind: string, over = {}) => eventText({ at: "", kind, from: null, to: null, actor: null, detail: {}, ...over }, (id) => id ?? "us");
     expect(e("status_changed", { from: "open", to: "in_progress" })).toBe("Moved from Open to In progress");
     expect(e("closed")).toBe("No longer seen, not confirmed fixed");

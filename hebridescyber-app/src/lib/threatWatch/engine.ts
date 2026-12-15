@@ -60,6 +60,8 @@ export type Assessment = {
   /** Positive evidence of a fixed version or build (§4.3: what verified_fixed needs). */
   fixEvidence: boolean;
   evidence: Evidence;
+  /** Why a Not seen here can't show that something is gone (see ObservedAsset). */
+  inconclusive?: string;
   /** Hash of the verdict-bearing evidence, without times: equal inputs, equal hash. */
   evidenceHash: string;
 };
@@ -299,7 +301,7 @@ function assemble(asset: ObservedAsset, outcome: Outcome, catalogueVersion: numb
   // The hash leaves out times and the catalogue version: a rescan that saw the
   // same thing, or a republish with the same rules, is not a change.
   const evidenceHash = sha256(stableJson({ v: outcome.verdict, r: outcome.reason, c: outcome.confidence, f: outcome.fixEvidence, rule: outcome.ruleId, o: outcome.observed })).slice(0, 32);
-  return { assetKind: asset.kind, assetKey: asset.key, verdict: outcome.verdict, confidence: outcome.confidence, reason: outcome.reason, fixEvidence: outcome.fixEvidence, evidence, evidenceHash };
+  return { assetKind: asset.kind, assetKey: asset.key, verdict: outcome.verdict, confidence: outcome.confidence, reason: outcome.reason, fixEvidence: outcome.fixEvidence, evidence, evidenceHash, ...(asset.inconclusive && outcome.verdict === "not_seen" && !outcome.fixEvidence ? { inconclusive: asset.inconclusive } : {}) };
 }
 
 /**

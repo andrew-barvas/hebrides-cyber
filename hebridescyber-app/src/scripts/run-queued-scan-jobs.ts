@@ -358,6 +358,7 @@ async function runOne(
   const outcome = await executeScan(supabaseAdmin, scanId, job.owner, job.target_url, {
     profile: scanConfig.profile,
     toolOverrides: scanConfig.toolOverrides,
+    quiet: threatRecheck !== null,
   });
   if (!outcome.ok) {
     await failJob(outcome.error, true);

@@ -17,7 +17,7 @@ import { escapeHtml, REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { loadFindingsView, type FindingRow } from "./findingsView";
 import { loadAwarenessEvidence, trainingAnswer, type AwarenessEvidence } from "./phishing/awarenessEvidence";
 import type { Finding } from "./scanners";
-import { summariseThreatFixes, threatWatchCeLines, type FixReport, type ThreatFixEvidence } from "./threatWatch/fixEvidence";
+import { summariseThreatFixes, threatWatchCeLines, type FixReport, type ThreatFixInput } from "./threatWatch/fixEvidence";
 import { loadFixReport, threatFixSectionHtml } from "./threatWatch/fixReport";
 
 export type AnswerSource = "evidenced" | "gap" | "declared" | "not_evidenced";
@@ -35,7 +35,7 @@ export type EvidenceInputs = {
   /** Phishing awareness training and campaigns (src/lib/phishing/awarenessEvidence.ts), when there are any. */
   awareness?: AwarenessEvidence | null;
   /** Threat Watch's 14-day fix record (src/lib/threatWatch/fixEvidence.ts), when there is one. */
-  threats?: ThreatFixEvidence | null;
+  threats?: ThreatFixInput | null;
 };
 
 const has = (rows: FindingRow[], test: (checkId: string) => boolean) => rows.filter((r) => test(r.checkId));
@@ -109,9 +109,11 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
           answer: exploited.length ? "No: actively exploited vulnerabilities are unpatched" : "Partly: outdated software found",
           detail: [...titles(exploited.length ? exploited : patching), ...threatGaps],
         }
-      : threatGaps.length
-        ? { source: "gap", answer: "Partly: a major threat isn't confirmed fixed", detail: threatGaps }
-      : declaredOr(answers, "updates.patch-window", scanned ? { source: "evidenced", answer: "Yes, on internet-facing systems", detail: ["No known-vulnerable or unsupported software was found on your scanned sites. Internal devices aren't visible to us."] } : NOT_EVIDENCED("Patching")),
+      : input.threats === "unread"
+        ? { ...NOT_EVIDENCED("Patching"), detail: threatGaps }
+        : threatGaps.length
+          ? { source: "gap", answer: "Partly: a major threat isn't confirmed fixed", detail: threatGaps }
+          : declaredOr(answers, "updates.patch-window", scanned ? { source: "evidenced", answer: "Yes, on internet-facing systems", detail: ["No known-vulnerable or unsupported software was found on your scanned sites. Internal devices aren't visible to us."] } : NOT_EVIDENCED("Patching")),
   );
 
   const tls = has(rows, (c) => /^tls\.(no-https|cert-expired|cert-untrusted|self-signed|weak-protocol|weak-cipher)/.test(c));
@@ -137,7 +139,7 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
 }
 
 /** Pure: Cyber Essentials readiness from open findings plus the customer's answers. */
-export function ceReadinessFromRows(rows: FindingRow[], answers: CeAnswer[], threatWatch: ThreatFixEvidence | null = null): CombinedCeReport {
+export function ceReadinessFromRows(rows: FindingRow[], answers: CeAnswer[], threatWatch: ThreatFixInput | null = null): CombinedCeReport {
   const findings = rows.map((r) => ({ checkId: r.checkId, severity: r.severity, title: r.title, detail: r.detail ?? "" })) as unknown as Finding[];
   return combineReadiness(rows.length || answers.length || threatWatch ? assessCeReadiness(findings, { threatWatch }) : null, answers);
 }
@@ -250,7 +252,7 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
   const m365Checked = ((m365.data as { last_checked_at?: string | null } | null)?.last_checked_at) ?? null;
   const workspaceChecked = ((workspace.data as { last_checked_at?: string | null } | null)?.last_checked_at) ?? null;
 
-  const fixes = threats?.ok && threats.threats.length > 0 ? summariseThreatFixes(threats.threats) : null;
+  const fixes: ThreatFixInput | null = !threats ? null : !threats.ok ? "unread" : threats.threats.length > 0 ? summariseThreatFixes(threats.threats) : null;
 
   return {
     company: ((user.data as { company_name?: string | null } | null)?.company_name) ?? null,

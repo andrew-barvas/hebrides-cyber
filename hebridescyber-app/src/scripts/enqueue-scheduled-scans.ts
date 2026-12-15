@@ -17,6 +17,7 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { isScanDue, type Plan } from "../lib/scanCadence";
 import { isWithinScanWindow } from "../lib/scanWindows";
+import { recentRecheckRuns, type RecheckRuns } from "../lib/threatWatch/recheckRuns";
 
 async function main() {
   const supabaseAdmin = createScriptSupabase();
@@ -51,6 +52,15 @@ async function main() {
     process.exit(1);
   }
 
+  // A Threat Watch recheck is a narrowed look at one asset: neither a queued
+  // one nor a finished one stands in for the site's own scan.
+  const recheckRuns = new Map<string, RecheckRuns>();
+  const rechecksOf = async (owner: string): Promise<RecheckRuns> => {
+    const runs = recheckRuns.get(owner) ?? (await recentRecheckRuns(supabaseAdmin, owner));
+    recheckRuns.set(owner, runs);
+    return runs;
+  };
+
   let enqueued = 0;
   let skippedUnverified = 0;
   let skippedAlreadyQueued = 0;
@@ -72,15 +82,16 @@ async function main() {
       continue;
     }
 
+    const rechecks = await rechecksOf(target.owner);
     const { data: existing } = await supabaseAdmin
       .from("scan_jobs")
       .select("id")
       .eq("owner", target.owner)
       .eq("target_url", target.target_url)
       .in("status", ["pending", "running"])
-      .maybeSingle();
+      .limit(50);
 
-    if (existing) {
+    if ((existing ?? []).some((j) => !rechecks.jobIds.has(j.id))) {
       skippedAlreadyQueued++;
       continue;
     }
@@ -91,15 +102,15 @@ async function main() {
     // (owner, target_url) pair.
     const plan = ownerPlans.get(target.owner);
     if (plan) {
-      const { data: lastScan } = await supabaseAdmin
+      const { data: lastScans } = await supabaseAdmin
         .from("scans")
-        .select("created_at")
+        .select("id, created_at")
         .eq("owner", target.owner)
         .eq("target_url", target.target_url)
         .eq("status", "completed")
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+        .limit(50);
+      const lastScan = (lastScans ?? []).find((s) => !rechecks.scanIds.has(s.id));
 
       if (!isScanDue(plan, lastScan?.created_at ?? null, new Date())) {
         skippedTooRecent++;
