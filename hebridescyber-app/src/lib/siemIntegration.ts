@@ -11,7 +11,8 @@ const REQUEST_TIMEOUT_MS = 10_000;
 
 export type SiemEventType = "scan.completed" | "scan.failed" | "finding.new" | "finding.fixed" |
   "user.login" | "user.logout" | "api_key.created" | "api_key.revoked" |
-  "team.member_added" | "team.member_removed" | "settings.changed";
+  "team.member_added" | "team.member_removed" | "settings.changed" |
+  "threat.exposure.opened" | "threat.exposure.changed" | "threat.exposure.resolved";
 
 export type SiemPayload = {
   eventType: SiemEventType | string;

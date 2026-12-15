@@ -1,0 +1,276 @@
+// Threat Watch alerts (docs/THREAT-WATCH.md §8, §18 phase 3 acceptance) run
+// against the in-memory database, with the senders stubbed.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { foldEvents, planLedger, runThreatAlerts, takeLease, MAX_SEND_ATTEMPTS, type AlertDeps } from "./alerts";
+import { memoryDb, type MemoryDb } from "./testDb";
+
+const OWNER = "owner-1";
+const T1 = "threat-1";
+const NOW = new Date("2026-12-15T12:00:00.000Z");
+const at = (h: number) => new Date(NOW.getTime() + h * 3600_000);
+
+type Row = Record<string, unknown>;
+
+function exposure(id: string, asset: string, verdict: string, status: string | null, extra: Row = {}): Row {
+  return {
+    id, owner: OWNER, threat_id: T1, asset_id: asset, verdict, confidence: "medium", reason: verdict === "exposed" ? "version_in_range" : "patch_level_unknown",
+    evidence: { source: "web_tech", observed: { product: "Microsoft IIS", version: "10.0" }, ruleId: "r1", catalogueVersion: 1, observedAt: NOW.toISOString() },
+    status, check_error: null, assignee: null, first_alerted_at: null,
+    first_seen_at: NOW.toISOString(), last_checked_at: NOW.toISOString(), last_changed_at: NOW.toISOString(), ...extra,
+  };
+}
+
+let seq = 0;
+const event = (exposureId: string, kind: string, from: string | null = null, to: string | null = null): Row => ({
+  id: ++seq, exposure_id: exposureId, owner: OWNER, kind, from_value: from, to_value: to, at: NOW.toISOString(), detail: {},
+});
+
+function seed(opts: { plan?: string; kev?: boolean; severity?: string; exposures?: Row[]; events?: Row[]; extra?: Record<string, Row[]> } = {}): MemoryDb {
+  const db = memoryDb({
+    subscriptions: [{ owner: OWNER, plan: opts.plan ?? "pro", status: "active", slack_webhook_url: "https://hooks.slack.com/services/T/B/x", ms_teams_webhook_url: null }],
+    users: [{ id: OWNER, email: "owner@example.test", is_admin: false }],
+    threats: [{ id: T1, slug: "nemesiis", name: "NemesIIS", severity: opts.severity ?? "high", status: "published" }],
+    threat_cves: [{ threat_id: T1, cve_id: "CVE-2026-0001", kev_date_added: opts.kev === false ? null : "2026-12-01" }],
+    threat_assets: [
+      { id: "a1", owner: OWNER, kind: "web_host", label: "shop.example" },
+      { id: "a2", owner: OWNER, kind: "web_host", label: "www.example" },
+    ],
+    threat_exposures: opts.exposures ?? [],
+    threat_exposure_events: opts.events ?? [],
+    webhooks: [{ id: "wh1", owner: OWNER, url: "https://hooks.example.test/hc", secret: "whsec_x", failure_count: 0, disabled_at: null, events: ["scan.completed", "threat.exposure.opened", "threat.exposure.changed", "threat.exposure.resolved"] }],
+    ...(opts.extra ?? {}),
+  });
+  db.setNow(NOW.toISOString());
+  return db;
+}
+
+function stubDeps(over: Partial<AlertDeps> = {}) {
+  return {
+    sendEmail: vi.fn(async () => ({ ok: true })),
+    sendSlack: vi.fn(async () => {}),
+    sendTeams: vi.fn(async () => {}),
+    forwardSiem: vi.fn(async () => {}),
+    triggerOncall: vi.fn(async () => ({ sent: 0, errors: [] as string[] })),
+    ...over,
+  };
+}
+
+const subjects = (m: unknown) => (m as ReturnType<typeof vi.fn>).mock.calls.map((c) => (c[0] as { subject: string }).subject);
+
+beforeEach(() => {
+  process.env.THREAT_WATCH_ENABLED = "true";
+  seq = 0;
+});
+afterEach(() => {
+  delete process.env.THREAT_WATCH_ENABLED;
+});
+
+describe("planLedger (pure)", () => {
+  const ex = { id: "e1", owner: OWNER, threat_id: T1, asset_id: "a1" };
+  const change = (...kinds: string[]) => ({ exposureId: "e1", maxEventId: 9, kinds: new Set(kinds), firstFrom: { verdict: null, status: null } });
+
+  it("opens a Possibly exposed alert at level 1", () => {
+    const p = planLedger({ ...ex, verdict: "possibly_exposed", status: "open" }, change("first_assessed", "opened"), [], { severity: "high", kev: false });
+    expect(p.insert).toEqual([expect.objectContaining({ verdict_rank: 1, route: "possibly" })]);
+    expect(p.machine).toEqual({ type: "threat.exposure.opened", route: "possibly" });
+  });
+
+  it("adds a level 2 row on an upgrade, and calls it a change", () => {
+    const p = planLedger({ ...ex, verdict: "exposed", status: "open" }, change("verdict_changed"), [{ verdict_rank: 1, route: "possibly" }], { severity: "high", kev: true });
+    expect(p.insert).toEqual([expect.objectContaining({ verdict_rank: 2, route: "urgent" })]);
+    expect(p.machine).toEqual({ type: "threat.exposure.changed", route: "urgent" });
+  });
+
+  it("adds nothing on a downgrade or new evidence", () => {
+    const both = [{ verdict_rank: 1 as const, route: "possibly" as const }, { verdict_rank: 2 as const, route: "exposed" as const }];
+    expect(planLedger({ ...ex, verdict: "possibly_exposed", status: "open" }, change("verdict_changed"), both, { severity: "high", kev: false }).insert).toEqual([]);
+    const quiet = planLedger({ ...ex, verdict: "exposed", status: "open" }, change("evidence_changed"), both, { severity: "high", kev: false });
+    expect(quiet).toEqual({ insert: [], clearExposure: false, machine: null });
+  });
+
+  it("clears the rows and resolves when the exposure closes", () => {
+    const p = planLedger({ ...ex, verdict: "not_seen", status: "no_longer_seen" }, change("verdict_changed", "closed"), [{ verdict_rank: 2, route: "exposed" }], { severity: "high", kev: false });
+    expect(p).toEqual({ insert: [], clearExposure: true, machine: { type: "threat.exposure.resolved", route: "exposed" } });
+  });
+
+  it("starts afresh on a reopen", () => {
+    const p = planLedger({ ...ex, verdict: "exposed", status: "open" }, change("verdict_changed", "reopened"), [{ verdict_rank: 2, route: "exposed" }], { severity: "high", kev: false });
+    expect(p.clearExposure).toBe(true);
+    expect(p.insert).toHaveLength(1);
+    expect(p.machine?.type).toBe("threat.exposure.opened");
+  });
+
+  it("folds events per exposure", () => {
+    const f = foldEvents([
+      { id: 1, exposure_id: "e1", owner: OWNER, kind: "verdict_changed", from_value: "possibly_exposed", to_value: "exposed" },
+      { id: 4, exposure_id: "e1", owner: OWNER, kind: "verdict_changed", from_value: "exposed", to_value: "not_seen" },
+    ]);
+    expect(f.get("e1")).toMatchObject({ maxEventId: 4, firstFrom: { verdict: "possibly_exposed" } });
+  });
+});
+
+describe("runThreatAlerts", () => {
+  it("alerts once per asset per verdict level, as one digest per threat", async () => {
+    const db = seed({
+      exposures: [exposure("e1", "a1", "possibly_exposed", "open"), exposure("e2", "a2", "possibly_exposed", "open")],
+      events: [event("e1", "first_assessed", null, "possibly_exposed"), event("e1", "opened", null, "open"), event("e2", "first_assessed", null, "possibly_exposed"), event("e2", "opened", null, "open")],
+    });
+    const deps = stubDeps();
+    const s = await runThreatAlerts(db.client, { now: NOW, deps, siteUrl: "https://www.example.test" });
+    expect(s.errors).toEqual([]);
+    expect(subjects(deps.sendEmail)).toEqual(["Possibly exposed: NemesIIS (2 assets)"]);
+    expect(deps.sendSlack).toHaveBeenCalledTimes(1);
+    expect(db.rows("threat_alerts")).toHaveLength(2);
+    expect(db.rows("threat_alerts").every((r) => r.notified_at === NOW.toISOString())).toBe(true);
+    expect(db.rows("threat_exposures").every((r) => r.first_alerted_at === NOW.toISOString())).toBe(true);
+    // Possibly exposed doesn't go to webhooks by default (§8.2).
+    expect(db.rows("webhook_deliveries")).toEqual([]);
+    expect(db.rows("audit_logs")).toEqual([expect.objectContaining({ action: "threat_alert.sent", owner: OWNER })]);
+
+    // New evidence, and a run with nothing new: no second alert.
+    db.rows("threat_exposure_events").push(event("e1", "evidence_changed", "possibly_exposed", "possibly_exposed"));
+    await runThreatAlerts(db.client, { now: at(1), deps });
+    await runThreatAlerts(db.client, { now: at(2), deps });
+    expect(deps.sendEmail).toHaveBeenCalledTimes(1);
+    expect(db.rows("threat_alerts")).toHaveLength(2);
+    expect(db.rows("threat_watch_runs")).toEqual([expect.objectContaining({ job: "alerts", watermark_id: 5, last_started_at: null })]);
+  });
+
+  it("re-alerts on a Possibly → Exposed upgrade, urgently for a KEV threat, and sends the webhook event", async () => {
+    const db = seed({ exposures: [exposure("e1", "a1", "possibly_exposed", "open")], events: [event("e1", "first_assessed", null, "possibly_exposed"), event("e1", "opened", null, "open")] });
+    const deps = stubDeps();
+    await runThreatAlerts(db.client, { now: NOW, deps });
+
+    Object.assign(db.rows("threat_exposures")[0], { verdict: "exposed", reason: "version_in_range" });
+    db.rows("threat_exposure_events").push(event("e1", "verdict_changed", "possibly_exposed", "exposed"));
+    const s = await runThreatAlerts(db.client, { now: at(1), deps });
+    expect(s.errors).toEqual([]);
+    expect(subjects(deps.sendEmail)).toEqual(["Possibly exposed: NemesIIS (1 asset)", "Urgent: Exposed: NemesIIS (1 asset)"]);
+    expect(db.rows("threat_alerts").map((r) => [r.verdict_rank, r.route])).toEqual([[1, "possibly"], [2, "urgent"]]);
+
+    const [delivery] = db.rows("webhook_deliveries");
+    expect(delivery).toMatchObject({ webhook_id: "wh1", event_type: "threat.exposure.changed", status: "pending" });
+    const payload = delivery.payload as { id: string; data: { exposure: Record<string, unknown>; threat: Record<string, unknown> } };
+    expect(payload.id).toBe(delivery.event_id);
+    expect(payload.data.threat).toMatchObject({ slug: "nemesiis", kev: true, cves: ["CVE-2026-0001"] });
+    expect(payload.data.exposure).toMatchObject({ verdict: "exposed", previous_verdict: "possibly_exposed", asset: { kind: "web_host", label: "shop.example" } });
+    expect(payload.data.exposure).not.toHaveProperty("evidence");
+    // SIEM is Agency and up: not on Pro.
+    expect(deps.forwardSiem).not.toHaveBeenCalled();
+  });
+
+  it("retries a failed channel on the next run and never repeats one that delivered", async () => {
+    const db = seed({ exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "first_assessed", null, "exposed"), event("e1", "opened", null, "open")] });
+    const sendEmail = vi.fn().mockResolvedValueOnce({ ok: false, error: "provider down" }).mockResolvedValue({ ok: true });
+    const deps = stubDeps({ sendEmail });
+    const first = await runThreatAlerts(db.client, { now: NOW, deps });
+    expect(first.errors.join(" ")).toContain("provider down");
+    expect(db.rows("threat_alerts")[0]).toMatchObject({ notified_at: null, channels_sent: ["slack"], attempts: 1 });
+
+    await runThreatAlerts(db.client, { now: at(1), deps });
+    await runThreatAlerts(db.client, { now: at(2), deps });
+    expect(sendEmail).toHaveBeenCalledTimes(2);
+    expect(deps.sendSlack).toHaveBeenCalledTimes(1);
+    expect(db.rows("threat_alerts")[0]).toMatchObject({ notified_at: at(1).toISOString(), channels_sent: ["slack", "email"] });
+    // The opened webhook event was queued once, whatever the retries did.
+    expect(db.rows("webhook_deliveries").map((d) => d.event_type)).toEqual(["threat.exposure.opened"]);
+  });
+
+  it("gives up after too many failed attempts, and audits it", async () => {
+    const db = seed({ plan: "basic", exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened", null, "open")] });
+    const deps = stubDeps({ sendEmail: vi.fn(async () => ({ ok: false, error: "bounced" })) });
+    for (let i = 0; i < MAX_SEND_ATTEMPTS + 2; i++) await runThreatAlerts(db.client, { now: at(i), deps });
+    expect(deps.sendEmail).toHaveBeenCalledTimes(MAX_SEND_ATTEMPTS);
+    // Basic: email only, whatever is set up.
+    expect(deps.sendSlack).not.toHaveBeenCalled();
+    expect(db.rows("threat_alerts")[0].gave_up_at).toBe(at(MAX_SEND_ATTEMPTS - 1).toISOString());
+    expect(db.rows("audit_logs").map((a) => a.action)).toContain("threat_alert.failed");
+  });
+
+  it("alerts again after a fix is reopened, and sends resolved in between", async () => {
+    const db = seed({ exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened", null, "open")] });
+    const deps = stubDeps();
+    await runThreatAlerts(db.client, { now: NOW, deps });
+
+    Object.assign(db.rows("threat_exposures")[0], { verdict: "not_seen", status: "no_longer_seen" });
+    db.rows("threat_exposure_events").push(event("e1", "verdict_changed", "exposed", "not_seen"), event("e1", "closed", "open", "no_longer_seen"));
+    await runThreatAlerts(db.client, { now: at(1), deps });
+    expect(db.rows("threat_alerts")).toEqual([]);
+
+    Object.assign(db.rows("threat_exposures")[0], { verdict: "exposed", status: "open" });
+    db.rows("threat_exposure_events").push(event("e1", "verdict_changed", "not_seen", "exposed"), event("e1", "reopened", "no_longer_seen", "open"));
+    await runThreatAlerts(db.client, { now: at(2), deps });
+    expect(subjects(deps.sendEmail)).toEqual(["Urgent: Exposed: NemesIIS (1 asset)", "Urgent: Exposed: NemesIIS (1 asset)"]);
+    expect(db.rows("webhook_deliveries").map((d) => d.event_type)).toEqual(["threat.exposure.opened", "threat.exposure.resolved", "threat.exposure.opened"]);
+  });
+
+  it("escalates an urgent exposure left open and unassigned, once per level", async () => {
+    const db = seed({
+      exposures: [exposure("e1", "a1", "exposed", "open")],
+      extra: {
+        threat_alerts: [{ id: "al1", owner: OWNER, threat_id: T1, asset_id: "a1", exposure_id: "e1", verdict_rank: 2, route: "urgent", channels_sent: ["email"], attempts: 1, created_at: at(-30).toISOString(), notified_at: at(-25).toISOString(), gave_up_at: null, escalated_first_at: null, escalated_second_at: null }],
+        threat_watch_runs: [{ job: "alerts", watermark_id: 0, last_started_at: null }],
+      },
+    });
+    const deps = stubDeps();
+    const s = await runThreatAlerts(db.client, { now: NOW, deps });
+    expect(s.escalations).toBe(1);
+    expect(subjects(deps.sendEmail)).toEqual(["Not picked up yet: NemesIIS (1 asset)"]);
+    expect(deps.triggerOncall).toHaveBeenCalledWith(db.client, OWNER, expect.objectContaining({ severity: "critical" }));
+    await runThreatAlerts(db.client, { now: at(1), deps });
+    expect(deps.sendEmail).toHaveBeenCalledTimes(1);
+
+    // Still open a week after the alert: escalate again, even though it's assigned now.
+    db.rows("threat_exposures")[0].assignee = OWNER;
+    await runThreatAlerts(db.client, { now: at(150), deps });
+    expect(subjects(deps.sendEmail)[1]).toBe("Still open: NemesIIS (1 asset)");
+    expect(db.rows("threat_alerts")[0].escalated_second_at).toBe(at(150).toISOString());
+    expect(db.rows("audit_logs").filter((a) => a.action === "threat_alert.escalated")).toHaveLength(2);
+  });
+
+  it("doesn't escalate on Basic, or an assigned exposure before the second step", async () => {
+    const row = { id: "al1", owner: OWNER, threat_id: T1, asset_id: "a1", exposure_id: "e1", verdict_rank: 2, route: "urgent", channels_sent: ["email"], attempts: 1, created_at: at(-30).toISOString(), notified_at: at(-25).toISOString(), gave_up_at: null, escalated_first_at: null, escalated_second_at: null };
+    const basic = seed({ plan: "basic", exposures: [exposure("e1", "a1", "exposed", "open")], extra: { threat_alerts: [{ ...row }] } });
+    const deps = stubDeps();
+    await runThreatAlerts(basic.client, { now: NOW, deps });
+    const assigned = seed({ exposures: [exposure("e1", "a1", "exposed", "open", { assignee: OWNER })], extra: { threat_alerts: [{ ...row }] } });
+    await runThreatAlerts(assigned.client, { now: NOW, deps });
+    expect(deps.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing while another run holds the lease, or the switch is off", async () => {
+    const held = seed({ exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened")], extra: { threat_watch_runs: [{ job: "alerts", watermark_id: null, last_started_at: at(-0.1).toISOString() }] } });
+    const deps = stubDeps();
+    expect((await runThreatAlerts(held.client, { now: NOW, deps })).skipped).toBe("another alert run is in progress");
+    // A lease left by a run that died is taken over.
+    expect(await takeLease(held.client, at(1))).toBe(true);
+
+    const off = seed({ exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened")], extra: { tool_kill_switches: [{ tool_name: "threat_watch.alerts", disabled: true }] } });
+    expect((await runThreatAlerts(off.client, { now: NOW, deps })).skipped).toBe("the threat_watch.alerts switch is off");
+    expect(deps.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("doesn't move the watermark when the ledger write fails, so the next run tries again", async () => {
+    const db = seed({ exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened")] });
+    db.fail({ table: "threat_alerts", op: "upsert", message: "boom", once: true });
+    const deps = stubDeps();
+    const s = await runThreatAlerts(db.client, { now: NOW, deps });
+    expect(s.errors.join(" ")).toContain("boom");
+    expect(db.rows("threat_watch_runs")[0].watermark_id ?? null).toBeNull();
+    await runThreatAlerts(db.client, { now: at(1), deps });
+    expect(deps.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to SIEM on Agency, with the event id", async () => {
+    const db = seed({ plan: "agency", exposures: [exposure("e1", "a1", "exposed", "open")], events: [event("e1", "opened")] });
+    const deps = stubDeps();
+    await runThreatAlerts(db.client, { now: NOW, deps });
+    expect(deps.forwardSiem).toHaveBeenCalledWith(db.client, OWNER, expect.objectContaining({ eventType: "threat.exposure.opened", severity: "critical", metadata: expect.objectContaining({ event_id: expect.stringMatching(/^evt_/) }) }));
+  });
+
+  it("does nothing while Threat Watch is off", async () => {
+    delete process.env.THREAT_WATCH_ENABLED;
+    const db = seed();
+    expect((await runThreatAlerts(db.client, { now: NOW, deps: stubDeps() })).skipped).toBe("THREAT_WATCH_ENABLED is not true");
+  });
+});

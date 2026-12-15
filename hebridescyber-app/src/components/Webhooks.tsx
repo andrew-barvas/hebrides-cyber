@@ -1,11 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import WebhookDeliveries from "./WebhookDeliveries";
+
+// The events a webhook can receive (migration 094). Threat Watch events are Pro and up.
+const EVENTS: Array<{ id: string; label: string }> = [
+  { id: "scan.completed", label: "Scan completed" },
+  { id: "threat.exposure.opened", label: "Threat Watch: newly exposed" },
+  { id: "threat.exposure.changed", label: "Threat Watch: exposure changed" },
+  { id: "threat.exposure.resolved", label: "Threat Watch: exposure resolved" },
+];
 
 type Webhook = {
   id: string;
   name: string | null;
   url: string;
+  events?: string[];
   failure_count: number;
   last_success_at: string | null;
   last_failure_at: string | null;
@@ -24,6 +34,8 @@ export default function Webhooks({ token }: { token: string }) {
   // it again after creation, so it's shown once and lost on navigation.
   const [freshSecret, setFreshSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [events, setEvents] = useState<string[]>(["scan.completed"]);
+  const [openDeliveries, setOpenDeliveries] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -50,7 +62,7 @@ export default function Webhooks({ token }: { token: string }) {
       const res = await fetch("/api/webhooks", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ url, name }),
+        body: JSON.stringify({ url, name, events }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not create webhook");
@@ -62,6 +74,23 @@ export default function Webhooks({ token }: { token: string }) {
       setError((err as Error).message);
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function setWebhookEvents(id: string, next: string[]) {
+    if (next.length === 0) return;
+    setError(null);
+    try {
+      const res = await fetch("/api/webhooks", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ id, events: next }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "Could not change the events");
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
     }
   }
 
@@ -96,6 +125,8 @@ export default function Webhooks({ token }: { token: string }) {
         Get a signed POST when a scan completes, instead of polling{" "}
         <code className="font-mono text-neon/70">GET /api/v1/scans/{"{id}"}</code>. Payloads are
         signed with the secret below via an <code className="font-mono text-neon/70">hc-signature</code> header.
+        Threat Watch events are queued and retried, and carry <code className="font-mono text-neon/70">hc-delivery-id</code> and{" "}
+        <code className="font-mono text-neon/70">hc-event-id</code> headers so you can ignore repeats.
       </p>
 
       {freshSecret && (
@@ -149,6 +180,18 @@ export default function Webhooks({ token }: { token: string }) {
         >
           {creating ? "Creating…" : "Add webhook"}
         </button>
+        <fieldset className="flex w-full flex-wrap gap-3" aria-label="Events to send">
+          {EVENTS.map((ev) => (
+            <label key={ev.id} className="flex items-center gap-1 text-xs text-cybertext/70">
+              <input
+                type="checkbox"
+                checked={events.includes(ev.id)}
+                onChange={(e) => setEvents((cur) => (e.target.checked ? [...cur, ev.id] : cur.filter((x) => x !== ev.id)))}
+              />
+              {ev.label}
+            </label>
+          ))}
+        </fieldset>
       </form>
 
       {loading ? (
@@ -179,13 +222,43 @@ export default function Webhooks({ token }: { token: string }) {
                     "not yet triggered"
                   )}
                 </p>
+                <div className="mt-1 flex flex-wrap gap-3">
+                  {EVENTS.map((ev) => {
+                    const current = w.events ?? ["scan.completed"];
+                    const on = current.includes(ev.id);
+                    return (
+                      <label key={ev.id} className="flex items-center gap-1 text-xs text-cybermuted">
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={on && current.length === 1}
+                          onChange={() => setWebhookEvents(w.id, on ? current.filter((x) => x !== ev.id) : [...current, ev.id])}
+                        />
+                        {ev.label}
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
-              <button
-                onClick={() => remove(w.id)}
-                className="text-xs text-cybermuted hover:text-red-400 transition-colors"
-              >
-                Remove
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => setOpenDeliveries(openDeliveries === w.id ? null : w.id)}
+                  className="text-xs text-cybermuted hover:text-neon transition-colors"
+                >
+                  {openDeliveries === w.id ? "Hide deliveries" : "Deliveries"}
+                </button>
+                <button
+                  onClick={() => remove(w.id)}
+                  className="text-xs text-cybermuted hover:text-red-400 transition-colors"
+                >
+                  Remove
+                </button>
+              </div>
+              {openDeliveries === w.id && (
+                <div className="w-full">
+                  <WebhookDeliveries token={token} webhookId={w.id} />
+                </div>
+              )}
             </li>
           ))}
         </ul>

@@ -16,7 +16,7 @@ vi.mock("./oncallIntegrations", () => ({
   resolveOpsgenieAlert: resolveOpsgenieAlertMock,
 }));
 
-import { computeOncallDedupKey, triggerOncallAlerts, resolveOncallAlerts } from "./oncallAlerts";
+import { computeOncallDedupKey, triggerOncallAlerts, resolveOncallAlerts, triggerOncallNotice } from "./oncallAlerts";
 import { sealSecrets } from "./credentialEncryption";
 
 let integrationRows: Array<Record<string, unknown>> = [];
@@ -274,5 +274,35 @@ describe("on-call keys stored encrypted", () => {
     await triggerOncallAlerts(makeSupabase(), "owner-1", critical);
     expect(createPagerDutyIncidentMock).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining("Could not decrypt the pagerduty key"));
+  });
+});
+
+describe("triggerOncallNotice", () => {
+  const notice = { dedupKey: "tw:esc1:a1", summary: "Still open: NemesIIS", description: "1 asset", severity: "critical", detailsUrl: "https://www.example.test/dashboard/threats/nemesiis" };
+
+  beforeEach(() => {
+    createPagerDutyIncidentMock.mockReset();
+    createOpsgenieAlertMock.mockReset();
+  });
+
+  it("opens one incident per on-call integration and counts what was accepted", async () => {
+    integrationRows = [
+      { provider: "pagerduty", pagerduty_routing_key: "rk", opsgenie_api_key: null, region: null },
+      { provider: "opsgenie", pagerduty_routing_key: null, opsgenie_api_key: "og", region: "eu" },
+      { provider: "pagerduty", pagerduty_routing_key: null, opsgenie_api_key: null, region: null },
+    ];
+    createPagerDutyIncidentMock.mockResolvedValue({ ok: true });
+    createOpsgenieAlertMock.mockResolvedValue({ ok: false, error: "HTTP 401" });
+    const out = await triggerOncallNotice(makeSupabase(), "owner-1", notice);
+    expect(out).toEqual({ sent: 1, errors: ["opsgenie: HTTP 401"] });
+    expect(createPagerDutyIncidentMock).toHaveBeenCalledWith("rk", expect.objectContaining({ dedupKey: "tw:esc1:a1", severity: "critical" }));
+    expect(createOpsgenieAlertMock).toHaveBeenCalledWith("og", "eu", expect.objectContaining({ alias: "tw:esc1:a1", message: "Still open: NemesIIS" }));
+  });
+
+  it("never throws: a failed lookup is reported", async () => {
+    const broken = { from: () => { throw new Error("db down"); } } as unknown as SupabaseClient;
+    const out = await triggerOncallNotice(broken, "owner-1", notice);
+    expect(out.sent).toBe(0);
+    expect(out.errors[0]).toMatch(/^on-call: /);
   });
 });

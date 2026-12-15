@@ -12,7 +12,7 @@
 // The caller already waited for the whole scan to run: a few more seconds
 // for webhook fan-out is acceptable, an unbounded retry loop blocking the
 // response is not.
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanReport } from "./scanReport";
 import { validateNoSsrf } from "./ownership";
@@ -65,13 +65,23 @@ export type WebhookRow = {
   url: string;
   secret: string;
   failure_count: number;
+  /** Subscribed events (migration 094); absent before it, meaning scan.completed only. */
+  events?: string[] | null;
 };
 
-async function attemptDelivery(url: string, body: string, signatureHeader: string): Promise<boolean> {
+async function attemptDelivery(url: string, body: string, signatureHeader: string, ids: { deliveryId: string; eventId: string }): Promise<boolean> {
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "content-type": "application/json", "hc-signature": signatureHeader },
+      // The same identifying headers the queued Threat Watch events carry
+      // (webhookQueue.ts): hc-delivery-id per endpoint, hc-event-id per event.
+      headers: {
+        "content-type": "application/json",
+        "hc-signature": signatureHeader,
+        "hc-delivery-id": ids.deliveryId,
+        "hc-event-id": ids.eventId,
+        "hc-event": "scan.completed",
+      },
       body,
       signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
     });
@@ -90,8 +100,9 @@ function sleep(ms: number): Promise<void> {
  * the outcome. Never throws — a delivery failure is data (failure_count),
  * not an exception the caller needs to handle.
  */
-async function deliverOne(supabaseAdmin: SupabaseClient, webhook: WebhookRow, body: string): Promise<void> {
+async function deliverOne(supabaseAdmin: SupabaseClient, webhook: WebhookRow, body: string, eventId: string): Promise<void> {
   const timestamp = Math.floor(Date.now() / 1000);
+  const ids = { deliveryId: randomUUID(), eventId };
   const signature = buildSignatureHeader(webhook.secret, body, timestamp);
 
   // Re-validated on every delivery, not just at registration (src/pages/api/
@@ -106,10 +117,10 @@ async function deliverOne(supabaseAdmin: SupabaseClient, webhook: WebhookRow, bo
   let ok: boolean;
   try {
     await validateNoSsrf(webhook.url);
-    ok = await attemptDelivery(webhook.url, body, signature);
+    ok = await attemptDelivery(webhook.url, body, signature, ids);
     if (!ok) {
       await sleep(RETRY_DELAY_MS);
-      ok = await attemptDelivery(webhook.url, body, signature);
+      ok = await attemptDelivery(webhook.url, body, signature, ids);
     }
   } catch (err) {
     console.error(`[webhooks] refusing to deliver to webhook ${webhook.id}:`, (err as Error).message);
@@ -157,11 +168,13 @@ export async function dispatchScanCompletedWebhooks(
   try {
     const { data: webhooks } = await supabaseAdmin
       .from("webhooks")
-      .select("id, url, secret, failure_count")
+      .select("*")
       .eq("owner", ownerId)
       .is("disabled_at", null);
 
-    if (!webhooks || webhooks.length === 0) return;
+    // A webhook subscribed only to Threat Watch events doesn't get this one.
+    const subscribed = ((webhooks ?? []) as WebhookRow[]).filter((w) => !Array.isArray(w.events) || w.events.includes("scan.completed"));
+    if (subscribed.length === 0) return;
 
     const body = JSON.stringify({
       event: "scan.completed",
@@ -169,9 +182,8 @@ export async function dispatchScanCompletedWebhooks(
       data: report,
     });
 
-    await Promise.allSettled(
-      (webhooks as WebhookRow[]).map((webhook) => deliverOne(supabaseAdmin, webhook, body))
-    );
+    const eventId = `evt_${createHmac("sha256", "scan.completed").update(report.scan_id).digest("hex").slice(0, 32)}`;
+    await Promise.allSettled(subscribed.map((webhook) => deliverOne(supabaseAdmin, webhook, body, eventId)));
   } catch (err) {
     console.error("[webhooks] dispatch failed:", (err as Error).message);
   }

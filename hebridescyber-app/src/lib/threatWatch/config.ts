@@ -22,7 +22,7 @@ export function threatWatchEnabled(env: Record<string, string | undefined> = pro
   return env.THREAT_WATCH_ENABLED === "true";
 }
 
-export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed"] as const;
+export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks"] as const;
 export type ThreatSwitch = (typeof THREAT_SWITCHES)[number];
 
 export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: string }> = {
@@ -33,6 +33,14 @@ export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: s
   "threat_watch.kev_seed": {
     label: "KEV auto-drafts and intel refresh",
     help: "Off: the 6-hourly run stops drafting threats from new KEV entries and stops refreshing KEV, EPSS and exploit-code intel.",
+  },
+  "threat_watch.alerts": {
+    label: "Customer alerts",
+    help: "Off: no Threat Watch emails, Slack or Teams messages, escalations, or webhook and SIEM events are created. They catch up when it's back on.",
+  },
+  "threat_watch.webhooks": {
+    label: "Webhook deliveries",
+    help: "Off: queued Threat Watch webhooks stay in the queue and aren't sent until it's back on.",
   },
 };
 

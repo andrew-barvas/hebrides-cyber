@@ -13,6 +13,8 @@ const ENG_A = "a2000000-0000-0000-0000-000000000001";
 const ENG_B = "b2000000-0000-0000-0000-000000000002";
 const QN_A = "a3000000-0000-0000-0000-000000000001";
 const QN_B = "b3000000-0000-0000-0000-000000000002";
+const WH_A = "a4000000-0000-0000-0000-000000000001";
+const WH_B = "b4000000-0000-0000-0000-000000000002";
 
 const asA: Actor = { role: "authenticated", uid: A };
 const asB: Actor = { role: "authenticated", uid: B };
@@ -66,6 +68,8 @@ const KEY_TABLES: TableSpec[] = [
   { table: "questionnaire_answers", ownerCol: "owner", insert: `insert into questionnaire_answers (questionnaire_id, owner, row_index, question) values ('${QN_A}', $1, 99, 'Is MFA enforced?')` },
   { table: "kit_items", ownerCol: "owner", insert: "insert into kit_items (owner, catalogue_id, version) values ($1, 'synology-dsm', '7.2.1')" },
   { table: "finding_comments", ownerCol: "owner", insert: "insert into finding_comments (owner, target_host, check_id, author, body) values ($1, 'new.test', 'c.new', $1, 'a note')" },
+  { table: "threat_alert_routes", ownerCol: "owner", insert: "insert into threat_alert_routes (owner) values ($1)" },
+  { table: "webhook_deliveries", ownerCol: "owner", insert: `insert into webhook_deliveries (owner, webhook_id, event_id, event_type, payload) values ($1, '${WH_A}', 'evt_new0new0new0', 'scan.completed', '{}')` },
 ];
 
 // Tables a logged-in user may only READ (the server writes with the service
@@ -78,6 +82,7 @@ const SERVICE_WRITE_ONLY = [
   "dmarc_reports", "dmarc_ingest_tokens", "ce_self_assessment", "uptime_monitors", "custom_nuclei_templates", "m365_tenants",
   "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains", "exploit_simulations",
   "questionnaires", "questionnaire_answers", "kit_items", "finding_comments",
+  "threat_alert_routes", "webhook_deliveries",
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
@@ -148,6 +153,10 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into questionnaire_answers (questionnaire_id, owner, row_index, question, status) values ($1, $2, 0, 'Do you enforce MFA?', 'accepted')", [qn, o]);
       const kit = await q("insert into kit_items (owner, catalogue_id, model, version) values ($1, 'draytek-vigor', '2865', '4.4.5') returning id", [o]);
       await q("insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product, kit_item_id) values ($1, $2, 'CVE-2099-8', 'affected', 'DrayTek Vigor', $3)", [o, `kit:${kit.rows[0].id}`, kit.rows[0].id]);
+      await q("insert into threat_alert_routes (owner) values ($1)", [o]);
+      const wh = o === A ? WH_A : WH_B;
+      await q("insert into webhooks (id, owner, url, secret) values ($1, $2, 'https://hooks.test/x', 'enc:s')", [wh, o]);
+      await q("insert into webhook_deliveries (owner, webhook_id, event_id, event_type, payload) values ($1, $2, 'evt_0123456789ab', 'scan.completed', '{}')", [o, wh]);
     }
     await q("insert into audit_logs (actor, action) values ($1, 'scan.started')", [A]);
     await q("insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', 'm')");

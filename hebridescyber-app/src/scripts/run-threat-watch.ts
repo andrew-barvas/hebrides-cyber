@@ -18,6 +18,8 @@
 // the next run covers the same window). A source that failed for an account
 // is a warning: its assets show Couldn't check, never Not seen.
 import { createScriptSupabase } from "../lib/scriptSupabase";
+import { runThreatAlerts } from "../lib/threatWatch/alerts";
+import { runWebhookDeliveries } from "../lib/threatWatch/deliveries";
 import { runThreatWatch } from "../lib/threatWatch/runner";
 
 async function main() {
@@ -46,7 +48,20 @@ async function main() {
   }
   for (const w of summary.warnings) console.log(`::warning::${w}`);
   for (const e of summary.errors) console.error(`  - ${e}`);
-  if (summary.errors.length > 0) process.exit(1);
+
+  // Alerts (phase 3) run even when the engine had an error for some account:
+  // they read the events the engine did write, and their own watermark.
+  const alerts = await runThreatAlerts(supabase, { dryRun, log: (line) => console.log(line) });
+  if (alerts.skipped) console.log(`Threat Watch alerts: skipped (${alerts.skipped}).`);
+  for (const e of alerts.errors) console.error(`  - alerts: ${e}`);
+  let deliveryErrors = 0;
+  if (!dryRun) {
+    const deliveries = await runWebhookDeliveries(supabase, { worker: `threat-watch-${process.env.GITHUB_RUN_ID ?? "local"}` });
+    if (!deliveries.skipped) console.log(`Webhook deliveries: ${deliveries.claimed} claimed, ${deliveries.succeeded} delivered, ${deliveries.retrying} to retry, ${deliveries.dead} given up.`);
+    for (const e of deliveries.errors) console.error(`  - webhooks: ${e}`);
+    deliveryErrors = deliveries.errors.length;
+  }
+  if (summary.errors.length > 0 || alerts.errors.length > 0 || deliveryErrors > 0) process.exit(1);
 }
 
 main().catch((err) => {

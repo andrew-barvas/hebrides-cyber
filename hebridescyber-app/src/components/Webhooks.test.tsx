@@ -1,0 +1,137 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import Webhooks from "./Webhooks";
+
+const fetchMock = vi.fn();
+const reply = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body });
+
+const hook = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  name: null,
+  url: `https://hooks.example.test/${id}`,
+  events: ["scan.completed"],
+  failure_count: 0,
+  last_success_at: null,
+  last_failure_at: null,
+  disabled_at: null,
+  created_at: "2026-12-01T00:00:00Z",
+  ...over,
+});
+
+type Handler = (url: string, init?: RequestInit) => ReturnType<typeof reply>;
+function serve(hooks: unknown[], on: Partial<Record<"POST" | "PATCH" | "DELETE", Handler>> = {}) {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const method = (init?.method ?? "GET") as "GET" | "POST" | "PATCH" | "DELETE";
+    if (url === "/api/webhooks" && method !== "GET") return on[method]?.(url, init) ?? reply(200, { ok: true });
+    if (url.startsWith("/api/webhooks/deliveries")) return reply(200, { deliveries: [] });
+    return reply(200, { webhooks: hooks });
+  });
+}
+
+const bodyOf = (method: string) => {
+  const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === method)!;
+  return JSON.parse(String((call[1] as RequestInit).body));
+};
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("Webhooks", () => {
+  it("says when there are none", async () => {
+    serve([]);
+    render(<Webhooks token="tok" />);
+    expect(await screen.findByText("No webhooks configured.")).toBeInTheDocument();
+  });
+
+  it("shows each webhook's state", async () => {
+    serve([
+      hook("a", { name: "SOC", last_success_at: "2026-12-10T00:00:00Z" }),
+      hook("b", { disabled_at: "2026-12-11T00:00:00Z", failure_count: 20 }),
+      hook("c", { last_failure_at: "2026-12-12T00:00:00Z" }),
+      hook("d"),
+    ]);
+    render(<Webhooks token="tok" />);
+    expect(await screen.findByText(/SOC — https:\/\/hooks\.example\.test\/a/)).toBeInTheDocument();
+    expect(screen.getByText(/last delivered/)).toBeInTheDocument();
+    expect(screen.getByText("disabled after 20 failed deliveries")).toBeInTheDocument();
+    expect(screen.getByText(/last delivery failed/)).toBeInTheDocument();
+    expect(screen.getByText("not yet triggered")).toBeInTheDocument();
+  });
+
+  it("creates a webhook with the chosen events and shows its secret once", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.assign(navigator, { clipboard: { writeText } });
+    serve([], { POST: () => reply(201, { id: "new", secret: "whsec_fresh" }) });
+    render(<Webhooks token="tok" />);
+    await screen.findByText("No webhooks configured.");
+
+    fireEvent.change(screen.getByPlaceholderText(/your-server/), { target: { value: "https://hooks.example.test/new" } });
+    fireEvent.change(screen.getByPlaceholderText("Label (optional)"), { target: { value: "SOC" } });
+    const form = screen.getByRole("group", { name: "Events to send" });
+    fireEvent.click(within(form).getByLabelText("Threat Watch: newly exposed"));
+    fireEvent.click(within(form).getByLabelText("Scan completed"));
+    fireEvent.click(screen.getByRole("button", { name: "Add webhook" }));
+
+    expect(await screen.findByText("whsec_fresh")).toBeInTheDocument();
+    expect(bodyOf("POST")).toEqual({ url: "https://hooks.example.test/new", name: "SOC", events: ["threat.exposure.opened"] });
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("whsec_fresh"));
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /dismiss/ }));
+    expect(screen.queryByText("whsec_fresh")).toBeNull();
+  });
+
+  it("shows a refused create", async () => {
+    serve([], { POST: () => reply(403, { error: "Threat Watch webhook events are on the Pro plan and above." }) });
+    render(<Webhooks token="tok" />);
+    await screen.findByText("No webhooks configured.");
+    fireEvent.change(screen.getByPlaceholderText(/your-server/), { target: { value: "https://hooks.example.test/new" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add webhook" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Pro plan and above");
+  });
+
+  it("changes a webhook's events, but never to none", async () => {
+    serve([hook("a")], { PATCH: () => reply(200, { id: "a", events: ["scan.completed", "threat.exposure.changed"] }) });
+    render(<Webhooks token="tok" />);
+    await screen.findByText(/hooks\.example\.test\/a/);
+    const item = screen.getByText(/hooks\.example\.test\/a/).closest("li")!;
+    expect(within(item).getByLabelText("Scan completed")).toBeDisabled();
+    fireEvent.click(within(item).getByLabelText("Threat Watch: exposure changed"));
+    await waitFor(() => expect(bodyOf("PATCH")).toEqual({ id: "a", events: ["scan.completed", "threat.exposure.changed"] }));
+  });
+
+  it("shows a refused event change", async () => {
+    serve([hook("a", { events: ["scan.completed", "threat.exposure.opened"] })], { PATCH: () => reply(403, { error: "Not on your plan." }) });
+    render(<Webhooks token="tok" />);
+    await screen.findByText(/hooks\.example\.test\/a/);
+    const item = screen.getByText(/hooks\.example\.test\/a/).closest("li")!;
+    fireEvent.click(within(item).getByLabelText("Threat Watch: newly exposed"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not on your plan.");
+    expect(bodyOf("PATCH")).toEqual({ id: "a", events: ["scan.completed"] });
+  });
+
+  it("opens the deliveries and removes a webhook", async () => {
+    serve([hook("a")], { DELETE: () => reply(500, { error: "Could not remove webhook" }) });
+    render(<Webhooks token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Deliveries" }));
+    expect(await screen.findByText("No deliveries.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Hide deliveries" }));
+    expect(screen.queryByText("No deliveries.")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not remove webhook");
+    expect(bodyOf("DELETE")).toEqual({ id: "a" });
+  });
+
+  it("shows a load error", async () => {
+    fetchMock.mockResolvedValue(reply(500, { error: "Could not load webhooks." }));
+    render(<Webhooks token="tok" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load webhooks.");
+  });
+});

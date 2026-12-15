@@ -21,7 +21,7 @@ vi.mock("node:dns/promises", () => {
   return { ...exports, default: exports };
 });
 
-import { dispatchScanCompletedWebhooks } from "./webhooks";
+import { dispatchScanCompletedWebhooks, verifySignatureHeader } from "./webhooks";
 
 function report(): ScanReport {
   return {
@@ -73,6 +73,43 @@ describe("dispatchScanCompletedWebhooks", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("https://example.com/hook", expect.any(Object));
     expect(updateCalls[0]).toMatchObject({ failure_count: 0 });
+  });
+
+  it("sends hc-delivery-id per endpoint and one hc-event-id per scan, signed as documented", async () => {
+    resolve4Mock.mockResolvedValue(["93.184.216.34"]);
+    resolve6Mock.mockRejectedValue(new Error("ENODATA"));
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    global.fetch = fetchMock;
+    const { supabase } = makeSupabase([
+      { id: "wh-1", url: "https://example.com/a", secret: "whsec_x", failure_count: 0 },
+      { id: "wh-2", url: "https://example.com/b", secret: "whsec_y", failure_count: 0, events: ["scan.completed", "threat.exposure.opened"] },
+    ]);
+
+    await dispatchScanCompletedWebhooks(supabase, "owner-1", report());
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const sent = fetchMock.mock.calls.map(([, init]) => init as { headers: Record<string, string>; body: string });
+    for (const s of sent) {
+      expect(s.headers["hc-delivery-id"]).toMatch(/^[0-9a-f-]{36}$/);
+      expect(s.headers["hc-event-id"]).toMatch(/^evt_[0-9a-f]{32}$/);
+      expect(s.headers["hc-event"]).toBe("scan.completed");
+    }
+    expect(sent[0].headers["hc-delivery-id"]).not.toBe(sent[1].headers["hc-delivery-id"]);
+    expect(sent[0].headers["hc-event-id"]).toBe(sent[1].headers["hc-event-id"]);
+    expect(verifySignatureHeader("whsec_x", sent[0].body, sent[0].headers["hc-signature"])).toBe(true);
+  });
+
+  it("skips a webhook subscribed only to Threat Watch events", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    global.fetch = fetchMock;
+    const { supabase, updateCalls } = makeSupabase([
+      { id: "wh-1", url: "https://example.com/a", secret: "whsec_x", failure_count: 0, events: ["threat.exposure.opened"] },
+    ]);
+
+    await dispatchScanCompletedWebhooks(supabase, "owner-1", report());
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(updateCalls).toEqual([]);
   });
 
   // Regression guard: this is the real SSRF fix for the generic

@@ -12,7 +12,8 @@
 // leaked key doesn't confirm to whoever holds it that it's real. The refusal
 // is recorded on the key (last_blocked_ip/at) for its owner to see instead.
 // Session JWTs are never IP-restricted: the allowlist is a property of a key.
-import type { NextApiRequest } from "next";
+import type { NextApiRequest, NextApiResponse } from "next";
+import { keyAllows, LEGACY_SCOPES, type ApiScope, type RequiredScope } from "./apiScopes";
 import { looksLikeApiKey, recordBlockedApiKeyUse, resolveApiKey } from "./apiKeys";
 import { isIpAllowed } from "./ipAllowlist";
 import { getClientIp } from "./rateLimit";
@@ -24,9 +25,49 @@ export type ApiCaller = {
   ownerId: string;
   /** How the caller authenticated — used to gate key management to sessions. */
   via: "key" | "session";
+  /** The key's scopes; absent for a session, which may do anything its account can. */
+  scopes?: readonly ApiScope[] | null;
 };
 
-export async function authenticateApiRequest(req: NextApiRequest): Promise<ApiCaller | null> {
+export type ScopedAuth =
+  | { ok: true; caller: ApiCaller }
+  | { ok: false; status: 401 }
+  | { ok: false; status: 403; code: "insufficient_scope"; scope: RequiredScope };
+
+/**
+ * Resolves the caller and checks an API key holds `scope` (docs/THREAT-WATCH.md
+ * §7.1). A bad credential is 401; a real key without the scope is 403
+ * insufficient_scope. Sessions are never scope-limited.
+ */
+export async function authenticateApiScope(req: NextApiRequest, scope: RequiredScope): Promise<ScopedAuth> {
+  const caller = await resolveCaller(req);
+  if (!caller) return { ok: false, status: 401 };
+  if (caller.scopes && !keyAllows(caller.scopes, scope)) return { ok: false, status: 403, code: "insufficient_scope", scope };
+  return { ok: true, caller };
+}
+
+/** Answers a failed authenticateApiScope(). */
+export function respondAuthFailure(res: NextApiResponse, auth: Exclude<ScopedAuth, { ok: true }>): void {
+  if (auth.status === 401) {
+    res.status(401).json({ error: "Missing or invalid Authorization header. Use: Authorization: Bearer <api-key>" });
+    return;
+  }
+  const needed = auth.scope === "legacy" ? LEGACY_SCOPES.join(", ") : auth.scope;
+  res.status(403).json({ error: `This API key doesn't have the ${needed} scope. Add it to the key under Integrations, API keys.`, code: "insufficient_scope" });
+}
+
+/**
+ * The caller, or null when unauthenticated. `scope` defaults to "legacy":
+ * routes that predate scopes need a key with every legacy scope, so a key
+ * narrowed to (say) threats:read gets the same 401 here as an unknown key.
+ * Routes that must answer 403 for a missing scope use authenticateApiScope.
+ */
+export async function authenticateApiRequest(req: NextApiRequest, scope: RequiredScope = "legacy"): Promise<ApiCaller | null> {
+  const auth = await authenticateApiScope(req, scope);
+  return auth.ok ? auth.caller : null;
+}
+
+async function resolveCaller(req: NextApiRequest): Promise<ApiCaller | null> {
   const auth = req.headers.authorization;
   if (!auth?.startsWith("Bearer ")) return null;
   const token = auth.slice(7).trim();
@@ -46,7 +87,7 @@ export async function authenticateApiRequest(req: NextApiRequest): Promise<ApiCa
           return null;
         }
       }
-      return { ownerId: resolved.ownerId, via: "key" };
+      return { ownerId: resolved.ownerId, via: "key", scopes: resolved.scopes };
     }
 
     const { data, error } = await getSupabaseAdmin().auth.getUser(token);

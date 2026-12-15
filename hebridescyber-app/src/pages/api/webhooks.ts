@@ -1,4 +1,9 @@
-// Webhook management — GET (list), POST (create), DELETE (remove).
+// Webhook management — GET (list), POST (create), PATCH (change the events a
+// webhook receives), DELETE (remove).
+//
+// Events (migration 094): scan.completed, and Threat Watch's
+// threat.exposure.opened / .changed / .resolved (Pro and up, docs/THREAT-WATCH.md
+// §7.3, §14). A webhook created without `events` gets scan.completed only.
 //
 // Deliberately session-only, mirroring src/pages/api/keys.ts: a webhook can't
 // read account data the way an API key can, but a forged completion event
@@ -12,11 +17,36 @@ import { logAuditEvent } from "@/lib/audit";
 import { validateNoSsrf } from "@/lib/ownership";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
+import { planGate } from "@/lib/planAccess";
+import { THREAT_EVENT_TYPES, WEBHOOK_EVENT_TYPES } from "@/lib/threatWatch/alertRouting";
+
+const eventsSchema = z.array(z.enum(WEBHOOK_EVENT_TYPES)).min(1, "choose at least one event").max(10);
 
 const createSchema = z.object({
   url: z.string().url("url must be a valid URL"),
   name: z.string().max(60).optional(),
+  events: eventsSchema.optional(),
 });
+
+const updateEventsSchema = z.object({
+  id: z.string().uuid("id must be a webhook id"),
+  events: eventsSchema,
+});
+
+/** Threat Watch events are Pro and up (§14); scan.completed stays on every plan with webhooks. */
+async function threatEventsAllowed(res: NextApiResponse, ownerId: string, events: readonly string[]): Promise<boolean> {
+  if (!events.some((e) => (THREAT_EVENT_TYPES as readonly string[]).includes(e))) return true;
+  const gate = await planGate(supabaseAdmin, ownerId, "pro");
+  if (gate === "error") {
+    respondInternalError(res, "webhooks", { message: "plan lookup failed" }, { publicMessage: "Could not check your plan. Try again." });
+    return false;
+  }
+  if (gate === "denied") {
+    res.status(403).json({ error: "Threat Watch webhook events are on the Pro plan and above.", code: "plan_required" });
+    return false;
+  }
+  return true;
+}
 
 const deleteWebhookSchema = z.object({
   id: z.string().min(1, "id is required"),
@@ -35,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // server-side, to sign outgoing deliveries.
     const { data, error } = await supabaseAdmin
       .from("webhooks")
-      .select("id, name, url, failure_count, last_success_at, last_failure_at, disabled_at, created_at")
+      .select("id, name, url, events, failure_count, last_success_at, last_failure_at, disabled_at, created_at")
       .eq("owner", caller.ownerId)
       .order("created_at", { ascending: false });
 
@@ -47,6 +77,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const body = parseBody(createSchema, req.body, res);
     if (!body) return;
     const { url, name } = body;
+    const events = [...new Set(body.events ?? ["scan.completed"])];
+    if (!(await threatEventsAllowed(res, caller.ownerId, events))) return;
 
     let parsed: URL;
     try {
@@ -86,18 +118,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const secret = generateWebhookSecret();
     const { data, error } = await supabaseAdmin
       .from("webhooks")
-      .insert({ owner: caller.ownerId, url, name: label, secret })
-      .select("id, name, url, created_at")
+      .insert({ owner: caller.ownerId, url, name: label, secret, events })
+      .select("id, name, url, events, created_at")
       .single();
 
     if (error) return respondInternalError(res, "webhooks", error);
 
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "webhook.created",
       resourceType: "webhook",
       resourceId: data.id,
-      metadata: { url, name: label },
+      metadata: { url, name: label, events },
     });
 
     // The only time the plaintext secret is ever returned. Unlike an API key,
@@ -105,6 +138,32 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // for why), but the UI should still treat this as the one moment to
     // copy it down, rather than adding a "reveal" affordance later.
     return res.status(201).json({ ...data, secret });
+  }
+
+  if (req.method === "PATCH") {
+    const body = parseBody(updateEventsSchema, req.body, res);
+    if (!body) return;
+    const events = [...new Set(body.events)];
+    if (!(await threatEventsAllowed(res, caller.ownerId, events))) return;
+    const { data, error } = await supabaseAdmin
+      .from("webhooks")
+      .update({ events })
+      .eq("id", body.id)
+      .eq("owner", caller.ownerId)
+      .select("id, events")
+      .maybeSingle();
+    if (error) return respondInternalError(res, "webhooks", error);
+    if (!data) return res.status(404).json({ error: "Webhook not found" });
+
+    await logAuditEvent(supabaseAdmin, {
+      actorId: caller.ownerId,
+      ownerId: caller.ownerId,
+      action: "webhook.events_changed",
+      resourceType: "webhook",
+      resourceId: body.id,
+      metadata: { events },
+    });
+    return res.status(200).json(data);
   }
 
   if (req.method === "DELETE") {
@@ -122,6 +181,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "webhook.removed",
       resourceType: "webhook",
       resourceId: id,

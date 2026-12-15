@@ -1152,8 +1152,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
       http_sys, iis, cpu}` (`readDeviceFacts()` in `assets.ts`), and adds
       `facts` to `deviceAgent/inventorySchema.ts`, which drops unknown keys
       today. Until then rules that need them answer Couldn't check.
-  - Not yet: alerts (phase 3), SLA timers and `due_at` (phase 5), people's
-    status changes through the API (phase 5; the state machine is built).
+  - Not yet: alerts (phase 3, built), SLA timers and `due_at` (phase 5),
+    people's status changes through the API (built in phase 3).
 
 ### Phase 3: alerting, audit and API (M–L)
 
@@ -1171,6 +1171,74 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - A key without `threats:read` gets `403`.
   - The export contains only the caller's account.
 - **Depends on:** phase 2.
+- **Built** (migration 094; all six acceptance points are tested):
+  - Migration `094_threat_alerting.sql`: `threat_alert_routes` (one row per
+    account, absent means the §8.2 defaults), the `threat_alerts` ledger
+    (unique per account, threat, asset and verdict level, with
+    `channels_sent`, `attempts`, `notified_at`, `gave_up_at` and the two
+    escalation stamps), `webhooks.events`, `webhook_deliveries` (unique per
+    webhook and event) with `claim_webhook_deliveries()` (SKIP LOCKED, a
+    stuck delivery is reclaimed after 10 minutes, service role only),
+    `api_keys.scopes`, `audit_logs.owner` and `threat_watch_runs.watermark_id`.
+    The three new tables are read by their owner only, written by the service
+    role. `tests/db/threatAlerting.db.test.ts` and `rls.db.test.ts` cover them.
+  - Alerts (`src/lib/threatWatch/alerts.ts`, routing in `alertRouting.ts`)
+    run after the engine in `npm run threats:watch`. They read the exposure
+    events after an id watermark, keep the ledger, queue webhook and SIEM
+    events, then send unsent rows grouped per account, threat and route: one
+    message for several assets, and one digest per threat for Possibly
+    exposed. A channel that delivered is recorded and never resent; a failed
+    one is retried by the next run, given up after 5 attempts or 14 days
+    (`threat_alert.failed`). A resolved exposure's rows are removed, so a
+    reopen alerts again. `threat_exposures.first_alerted_at` is stamped.
+    Escalation (§8.4) applies to the urgent route: still open and unassigned
+    at `escalate_first_hours` (default 24) goes to the owner, team admins and
+    the on-call integration; still open at `escalate_second_hours` (default
+    168), again (`threat_alert.escalated`). Plan channels follow §14.
+  - Routing UI: **Integrations → Threat Watch alerts** (account owner):
+    route × channel, extra recipients from the team, escalation hours, and
+    the audit export buttons. `GET /PUT /api/threats/alert-routes`.
+  - Webhooks: per-webhook events (`threat.exposure.opened`, `.changed`,
+    `.resolved`, Pro and up). Threat events are queued
+    (`src/lib/webhookQueue.ts`) and sent by `webhook-deliveries.yml` every 10
+    minutes (`npm run webhooks:deliver`) as well as after each engine run:
+    backoff 1, 5, 30, 120 and 720 minutes, dead after the sixth failure
+    (`webhook_delivery.dead`), redirects refused and the SSRF check on every
+    attempt. Every webhook, `scan.completed` included, carries `hc-signature`,
+    `hc-event`, `hc-event-id` and `hc-delivery-id`. **Integrations → Webhooks
+    → Deliveries** lists the last 30 days with a failed-only filter and
+    Redeliver (`webhook_delivery.redelivered`). Deliveries are deleted after
+    30 days by the retention job.
+  - SIEM: the three events go to the account's SIEM integration on Agency and
+    up.
+  - API: scopes (`src/lib/apiScopes.ts`) on every key, chosen at creation and
+    editable; `/api/v1/threats`, `/{slug}`, `/{slug}/exposures` and
+    `PATCH /{slug}/exposures/{id}` (§7.2), Agency and up, 600 an hour.
+  - Audit: `threat_alert.sent`/`.failed`/`.escalated`,
+    `threat_exposure.status_changed`/`.assigned`, `threat_alert_route.updated`,
+    `webhook.events_changed`, `webhook_delivery.redelivered`/`.dead`,
+    `api_key.scopes_changed`, `audit_log.exported`.
+    `GET /api/account/audit-export` (CSV or JSON, at most 90 days) for the
+    owner or a team admin.
+  - Kill switches `threat_watch.alerts` and `threat_watch.webhooks` on the
+    admin Threats tab.
+  - Deviations:
+    - `audit_logs` gained an `owner` column: engine events have no actor, and
+      the export filters on it. Rows from before 094 have none and aren't
+      exported (no backfill).
+    - A key without the scope gets `403 insufficient_scope` on the Threat
+      Watch routes; the older `/api/v1` routes answer `401` for a missing
+      scope, as they do for a bad key.
+    - `PATCH /api/v1/threats/{slug}/exposures/{id}` (`threats:write`, opt-in)
+      came forward from phase 5; risk acceptance stays in the dashboard.
+    - Alert runs hold a 20-minute lease on the `alerts` run row, so the two
+      workflows that run the engine never send the same alert twice.
+    - The first run (no watermark) alerts on events from the last 7 days.
+    - A delivery sent whose result couldn't be recorded is resent after 10
+      minutes with the same `hc-event-id`; receivers deduplicate on it. A
+      SIEM event can repeat in the same rare case (best effort, as today).
+    - Weekly-email inclusion (Couldn't check for 48 hours or more, escalated
+      items) moves to phase 5 with the weekly fix email.
 
 ### Phase 4: device-agent collectors (M)
 

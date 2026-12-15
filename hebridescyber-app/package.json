@@ -40,6 +40,7 @@
     "uptime:sync": "tsx src/scripts/sync-uptime-monitors.ts",
     "threats:check": "tsx src/scripts/check-emerging-threats.ts",
     "threats:watch": "tsx src/scripts/run-threat-watch.ts",
+    "webhooks:deliver": "tsx src/scripts/deliver-webhooks.ts",
     "outreach:snapshot": "tsx src/scripts/outreach-snapshot.ts",
     "easm:discover": "tsx src/scripts/run-easm-discovery.ts",
     "cve:sync": "tsx src/scripts/sync-cve-index.ts",
