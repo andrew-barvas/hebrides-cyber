@@ -17,6 +17,9 @@ vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi
 
 import handler from "@/pages/api/webhooks";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as any;
+
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const HOOK = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -48,7 +51,7 @@ async function call(method: RequestMethod, body?: unknown) {
 describe("/api/webhooks events", () => {
   it("lists the caller's webhooks with their events, never the secret", async () => {
     const res = await call("GET");
-    const hooks = res._getJSONData().webhooks as Array<Record<string, unknown>>;
+    const hooks = json(res).webhooks as Array<Record<string, unknown>>;
     expect(hooks.map((h) => [h.id, h.events])).toEqual([[HOOK, ["scan.completed"]]]);
     expect(JSON.stringify(hooks)).not.toContain("whsec_");
   });
@@ -56,15 +59,15 @@ describe("/api/webhooks events", () => {
   it("creates a webhook for scan.completed by default, or the events chosen", async () => {
     const plain = await call("POST", { url: "https://hooks.example.test/new" });
     expect(plain._getStatusCode()).toBe(201);
-    expect(plain._getJSONData()).toMatchObject({ events: ["scan.completed"], secret: expect.stringMatching(/^whsec_/) });
+    expect(json(plain)).toMatchObject({ events: ["scan.completed"], secret: expect.stringMatching(/^whsec_/) });
     const threats = await call("POST", { url: "https://hooks.example.test/threats", name: " SOC ", events: ["threat.exposure.opened", "threat.exposure.opened", "threat.exposure.resolved"] });
-    expect(threats._getJSONData()).toMatchObject({ name: "SOC", events: ["threat.exposure.opened", "threat.exposure.resolved"] });
+    expect(json(threats)).toMatchObject({ name: "SOC", events: ["threat.exposure.opened", "threat.exposure.resolved"] });
     expect(holder.db!.rows("audit_logs").map((r) => [r.action, r.owner])).toEqual([["webhook.created", OWNER], ["webhook.created", OWNER]]);
   });
 
   it("changes a webhook's events and audits it", async () => {
     const res = await call("PATCH", { id: HOOK, events: ["scan.completed", "threat.exposure.changed"] });
-    expect(res._getJSONData()).toEqual({ id: HOOK, events: ["scan.completed", "threat.exposure.changed"] });
+    expect(json(res)).toEqual({ id: HOOK, events: ["scan.completed", "threat.exposure.changed"] });
     expect(holder.db!.rows("audit_logs")[0]).toMatchObject({ action: "webhook.events_changed", owner: OWNER });
     expect((await call("PATCH", { id: THEIRS, events: ["scan.completed"] }))._getStatusCode()).toBe(404);
     expect((await call("PATCH", { id: HOOK, events: ["scan.deleted"] }))._getStatusCode()).toBe(400);
@@ -74,7 +77,7 @@ describe("/api/webhooks events", () => {
   it("keeps Threat Watch events to Pro and up", async () => {
     seed("basic");
     const create = await call("POST", { url: "https://hooks.example.test/x", events: ["threat.exposure.opened"] });
-    expect([create._getStatusCode(), create._getJSONData().code]).toEqual([403, "plan_required"]);
+    expect([create._getStatusCode(), json(create).code]).toEqual([403, "plan_required"]);
     const change = await call("PATCH", { id: HOOK, events: ["threat.exposure.opened"] });
     expect(change._getStatusCode()).toBe(403);
     // scan.completed stays available.
@@ -92,6 +95,6 @@ describe("/api/webhooks events", () => {
     holder.db!.fail({ table: "webhooks", op: "update", message: "update exploded" });
     const res = await call("PATCH", { id: HOOK, events: ["scan.completed"] });
     expect(res._getStatusCode()).toBe(500);
-    expect(JSON.stringify(res._getJSONData())).not.toContain("exploded");
+    expect(JSON.stringify(json(res))).not.toContain("exploded");
   });
 });

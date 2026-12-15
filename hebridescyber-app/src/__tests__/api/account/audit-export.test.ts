@@ -17,6 +17,9 @@ vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi
 
 import handler from "@/pages/api/account/audit-export";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as any;
+
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const ADMIN = "33333333-3333-4333-8333-333333333333";
@@ -49,7 +52,7 @@ describe("GET /api/account/audit-export", () => {
   it("returns only the caller's account's threat events (JSON)", async () => {
     const res = await call({ prefix: "threat", format: "json" });
     expect(res._getStatusCode()).toBe(200);
-    const body = res._getJSONData() as { events: Array<{ resource_id: string }>; account: string };
+    const body = json(res) as { events: Array<{ resource_id: string }>; account: string };
     expect(body.account).toBe(OWNER);
     expect(body.events.map((e) => e.resource_id).sort()).toEqual(["e1", "t1"]);
     expect(JSON.stringify(body)).not.toContain("theirs");
@@ -69,7 +72,7 @@ describe("GET /api/account/audit-export", () => {
     authMock.mockResolvedValue({ ownerId: ADMIN, via: "session" });
     const ok = await call({ prefix: "threat", format: "json", account: OWNER });
     expect(ok._getStatusCode()).toBe(200);
-    expect((ok._getJSONData() as { events: unknown[] }).events).toHaveLength(2);
+    expect((json(ok) as { events: unknown[] }).events).toHaveLength(2);
     authMock.mockResolvedValue({ ownerId: OTHER, via: "session" });
     expect((await call({ prefix: "threat", account: OWNER }))._getStatusCode()).toBe(404);
   });

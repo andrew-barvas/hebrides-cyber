@@ -20,6 +20,9 @@ vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi
 
 import handler from "@/pages/api/webhooks/deliveries";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as any;
+
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const WH = "aaaaaaaa-1111-4111-8111-111111111111";
@@ -55,12 +58,12 @@ describe("GET /api/webhooks/deliveries", () => {
   it("lists only the caller's deliveries from the last 30 days", async () => {
     const res = await call("GET");
     expect(res._getStatusCode()).toBe(200);
-    expect((res._getJSONData().deliveries as Array<{ id: string }>).map((d) => d.id).sort()).toEqual([D_DEAD, D_OK, D_BUSY].sort());
+    expect((json(res).deliveries as Array<{ id: string }>).map((d) => d.id).sort()).toEqual([D_DEAD, D_OK, D_BUSY].sort());
   });
 
   it("filters by webhook and status, and checks both", async () => {
     const res = await call("GET", { query: { webhook_id: WH, status: "dead" } });
-    expect((res._getJSONData().deliveries as Array<{ id: string }>).map((d) => d.id)).toEqual([D_DEAD]);
+    expect((json(res).deliveries as Array<{ id: string }>).map((d) => d.id)).toEqual([D_DEAD]);
     expect((await call("GET", { query: { webhook_id: "nope" } }))._getStatusCode()).toBe(400);
     expect((await call("GET", { query: { status: "lost" } }))._getStatusCode()).toBe(400);
   });
@@ -69,7 +72,7 @@ describe("GET /api/webhooks/deliveries", () => {
     holder.db!.fail({ table: "webhook_deliveries", op: "select", message: "relation exploded" });
     const res = await call("GET");
     expect(res._getStatusCode()).toBe(500);
-    expect(JSON.stringify(res._getJSONData())).not.toContain("exploded");
+    expect(JSON.stringify(json(res))).not.toContain("exploded");
   });
 });
 
@@ -97,7 +100,7 @@ describe("POST /api/webhooks/deliveries", () => {
     holder.db!.fail({ table: "webhook_deliveries", op: "update", message: "write exploded" });
     const res = await call("POST", { body: { id: D_OK } });
     expect(res._getStatusCode()).toBe(500);
-    expect(JSON.stringify(res._getJSONData())).not.toContain("exploded");
+    expect(JSON.stringify(json(res))).not.toContain("exploded");
   });
 });
 

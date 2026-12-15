@@ -16,6 +16,9 @@ vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi
 
 import handler from "@/pages/api/threats/alert-routes";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as any;
+
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const MEMBER = "33333333-3333-4333-8333-333333333333";
 const STRANGER = "44444444-4444-4444-8444-444444444444";
@@ -50,7 +53,7 @@ describe("/api/threats/alert-routes", () => {
   it("returns the defaults, the team and the plan's channels when nothing is saved", async () => {
     const res = await call("GET");
     expect(res._getStatusCode()).toBe(200);
-    expect(res._getJSONData()).toEqual({
+    expect(json(res)).toEqual({
       routing: DEFAULT_ROUTING,
       defaults: DEFAULT_ROUTING,
       extra_recipients: [],
@@ -64,7 +67,7 @@ describe("/api/threats/alert-routes", () => {
   it("saves overrides, recipients and timings, and audits the change", async () => {
     const res = await call("PUT", { channels: { possibly: { slack: false } }, extra_recipients: [MEMBER, MEMBER], escalate_first_hours: 12, escalate_second_hours: 48 });
     expect(res._getStatusCode()).toBe(200);
-    const body = res._getJSONData();
+    const body = json(res);
     expect(body.routing.possibly.slack).toBe(false);
     expect(body.routing.urgent).toEqual(DEFAULT_ROUTING.urgent);
     expect(body).toMatchObject({ extra_recipients: [MEMBER], escalate_first_hours: 12, escalate_second_hours: 48 });
@@ -72,13 +75,13 @@ describe("/api/threats/alert-routes", () => {
 
     // A later change keeps what it doesn't mention.
     const again = await call("PUT", { escalate_second_hours: 72 });
-    expect(again._getJSONData()).toMatchObject({ extra_recipients: [MEMBER], escalate_first_hours: 12, escalate_second_hours: 72 });
-    expect(again._getJSONData().routing.possibly.slack).toBe(false);
+    expect(json(again)).toMatchObject({ extra_recipients: [MEMBER], escalate_first_hours: 12, escalate_second_hours: 72 });
+    expect(json(again).routing.possibly.slack).toBe(false);
   });
 
   it("refuses recipients outside the team, and a second escalation before the first", async () => {
     const stranger = await call("PUT", { extra_recipients: [STRANGER] });
-    expect([stranger._getStatusCode(), stranger._getJSONData().code]).toEqual([400, "invalid_recipient"]);
+    expect([stranger._getStatusCode(), json(stranger).code]).toEqual([400, "invalid_recipient"]);
     const order = await call("PUT", { escalate_first_hours: 48, escalate_second_hours: 24 });
     expect(order._getStatusCode()).toBe(400);
     const bad = await call("PUT", { channels: { urgent: { pager: true } } });
@@ -89,13 +92,13 @@ describe("/api/threats/alert-routes", () => {
   it("shows Basic its email-only channels", async () => {
     seed("basic");
     const res = await call("GET");
-    expect(res._getJSONData().plan).toEqual({ email: true, chat: false, webhooks: false, siem: false, escalation: false });
+    expect(json(res).plan).toEqual({ email: true, chat: false, webhooks: false, siem: false, escalation: false });
   });
 
   it("is closed to accounts without a plan, API keys, strangers and other methods, and hidden while off", async () => {
     seed("none");
     holder.db = memoryDb({ subscriptions: [], users: [{ id: OWNER, is_admin: false }] });
-    expect((await call("GET"))._getJSONData().code).toBe("plan_required");
+    expect(json((await call("GET"))).code).toBe("plan_required");
 
     authMock.mockResolvedValue({ ownerId: OWNER, via: "key" });
     expect((await call("GET"))._getStatusCode()).toBe(403);
@@ -114,6 +117,6 @@ describe("/api/threats/alert-routes", () => {
     holder.db!.fail({ table: "threat_alert_routes", op: "select", message: "boom" });
     const res = await call("PUT", { escalate_first_hours: 2 });
     expect(res._getStatusCode()).toBe(500);
-    expect(JSON.stringify(res._getJSONData())).not.toContain("boom");
+    expect(JSON.stringify(json(res))).not.toContain("boom");
   });
 });

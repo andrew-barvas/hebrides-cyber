@@ -15,6 +15,9 @@ vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi
 
 import handler from "@/pages/api/keys";
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as any;
+
 const OWNER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 
@@ -41,7 +44,7 @@ const audits = () => holder.db!.rows("audit_logs").map((r) => [r.action, r.owner
 describe("/api/keys scopes", () => {
   it("lists the caller's keys with their scopes, defaulting a key from before scopes, never the hash", async () => {
     const res = await call("GET");
-    const keys = res._getJSONData().keys as Array<Record<string, unknown>>;
+    const keys = json(res).keys as Array<Record<string, unknown>>;
     expect(keys.map((k) => k.id).sort()).toEqual(["k-old", "k1"]);
     expect(keys.find((k) => k.id === "k-old")!.scopes).toEqual(["scans:read", "scans:write", "findings:read", "threats:read"]);
     expect(JSON.stringify(keys)).not.toContain("h1");
@@ -50,11 +53,11 @@ describe("/api/keys scopes", () => {
   it("creates a key with the default scopes, or the ones chosen", async () => {
     const plain = await call("POST", { name: "Default" });
     expect(plain._getStatusCode()).toBe(201);
-    expect(plain._getJSONData().scopes).toEqual(["scans:read", "scans:write", "findings:read", "threats:read"]);
-    expect(plain._getJSONData().key).toMatch(/^hc_live_/);
+    expect(json(plain).scopes).toEqual(["scans:read", "scans:write", "findings:read", "threats:read"]);
+    expect(json(plain).key).toMatch(/^hc_live_/);
 
     const chosen = await call("POST", { name: "Threats bot", scopes: ["threats:write", "threats:read", "threats:read"] });
-    expect(chosen._getJSONData().scopes).toEqual(["threats:read", "threats:write"]);
+    expect(json(chosen).scopes).toEqual(["threats:read", "threats:write"]);
     expect(holder.db!.rows("api_keys").find((k) => k.name === "Threats bot")!.scopes).toEqual(["threats:read", "threats:write"]);
     expect(audits()).toEqual([["api_key.created", OWNER], ["api_key.created", OWNER]]);
 
@@ -64,7 +67,7 @@ describe("/api/keys scopes", () => {
 
   it("changes a key's scopes and audits from and to", async () => {
     const res = await call("PATCH", { id: "k1", scopes: ["threats:read"] });
-    expect(res._getJSONData()).toEqual({ id: "k1", scopes: ["threats:read"] });
+    expect(json(res)).toEqual({ id: "k1", scopes: ["threats:read"] });
     expect(holder.db!.rows("api_keys").find((k) => k.id === "k1")!.scopes).toEqual(["threats:read"]);
     expect(holder.db!.rows("audit_logs")[0]).toMatchObject({ action: "api_key.scopes_changed", owner: OWNER, metadata: { from: ["scans:read", "scans:write", "findings:read", "threats:read"], to: ["threats:read"] } });
   });
@@ -80,7 +83,7 @@ describe("/api/keys scopes", () => {
 describe("/api/keys allowlist, revoke and access", () => {
   it("sets an allowlist on the caller's key, refuses a bad entry and another account's key", async () => {
     const ok = await call("PATCH", { id: "k1", allowed_cidrs: ["203.0.113.0/24"] });
-    expect(ok._getJSONData()).toEqual({ id: "k1", allowed_cidrs: ["203.0.113.0/24"] });
+    expect(json(ok)).toEqual({ id: "k1", allowed_cidrs: ["203.0.113.0/24"] });
     expect((await call("PATCH", { id: "k1", allowed_cidrs: ["not an address"] }))._getStatusCode()).toBe(400);
     expect((await call("PATCH", { id: "k9", allowed_cidrs: [] }))._getStatusCode()).toBe(404);
   });
