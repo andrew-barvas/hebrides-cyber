@@ -111,6 +111,18 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §4.2, §4.3, §10. Written only by
 
 All cascade from `auth.users` (exposures also from `threats` and `threat_assets`). `cleanup-retention.ts` deletes finished jobs after 14 days and closed exposures (with their history) 12 months after closing.
 
+## Threat Watch fix tracker (migration 098)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written by the service role only.
+
+| Table | What | Access |
+|---|---|---|
+| `threat_risk_acceptances` | Requests to accept a risk: who asked, why and until when; who decided; `self_approved`; `expires_at` (90 days at most). One undecided request per exposure. Rows stay after the acceptance ends | The account and its team read. No client writes |
+| `threat_checklist_progress` | "After you patch" steps ticked for an exposure, with the step's wording, who and when | The account and its team read. No client writes |
+| `threat_rechecks` | "Check it's fixed" requests: the asset, its allowlisted `checks`, the `scan_job_id` that runs them and the `outcome` (`fixed`, `still_affected`, `not_seen`, `couldnt_check`). One open per asset | The account and its team read. No client writes |
+
+All cascade from `threat_exposures`.
+
 ## Threat Watch alerting (migration 094)
 
 Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the service role only.

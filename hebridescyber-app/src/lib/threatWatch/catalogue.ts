@@ -14,6 +14,7 @@
 // and a source or guidance link may not point at an exploit archive.
 import { z } from "zod";
 import type { CveTechRanges, KevAddition, VersionRange } from "../emergingThreats";
+import { SAFE_CHECK_KEYS } from "./safeChecks";
 
 export const THREAT_STATUSES = ["draft", "published", "retired"] as const;
 export type ThreatStatus = (typeof THREAT_STATUSES)[number];
@@ -38,11 +39,10 @@ export const RULE_SOURCES = [
 ] as const;
 
 /**
- * Non-intrusive checks a threat may name (§5.4). Empty until phase 2 adds the
- * first, each passing the nuclei exposure-mode filter. A key not listed here
- * is refused on write.
+ * Non-intrusive checks a threat may name (§5.4): the keys in safeChecks.ts. A
+ * key not listed there is refused on write.
  */
-export const SAFE_CHECK_ALLOWLIST: readonly string[] = [];
+export const SAFE_CHECK_ALLOWLIST: readonly string[] = SAFE_CHECK_KEYS;
 
 /** Hosts of exploit archives. A source or guidance link may never point at exploit code (§2.1). */
 const EXPLOIT_ARCHIVE_HOSTS = ["exploit-db.com", "packetstormsecurity.com", "0day.today", "sploitus.com", "vulners.com"];

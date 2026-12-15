@@ -15,6 +15,11 @@ const QN_A = "a3000000-0000-0000-0000-000000000001";
 const QN_B = "b3000000-0000-0000-0000-000000000002";
 const WH_A = "a4000000-0000-0000-0000-000000000001";
 const WH_B = "b4000000-0000-0000-0000-000000000002";
+const THREAT_T = "a6000000-0000-0000-0000-000000000001";
+const ASSET_A = "a6000000-0000-0000-0000-0000000000a1";
+const ASSET_B = "b6000000-0000-0000-0000-0000000000b2";
+const EXP_A = "a7000000-0000-0000-0000-000000000001";
+const EXP_B = "b7000000-0000-0000-0000-000000000002";
 
 const asA: Actor = { role: "authenticated", uid: A };
 const asB: Actor = { role: "authenticated", uid: B };
@@ -70,6 +75,10 @@ const KEY_TABLES: TableSpec[] = [
   { table: "finding_comments", ownerCol: "owner", insert: "insert into finding_comments (owner, target_host, check_id, author, body) values ($1, 'new.test', 'c.new', $1, 'a note')" },
   { table: "threat_alert_routes", ownerCol: "owner", insert: "insert into threat_alert_routes (owner) values ($1)" },
   { table: "webhook_deliveries", ownerCol: "owner", insert: `insert into webhook_deliveries (owner, webhook_id, event_id, event_type, payload) values ($1, '${WH_A}', 'evt_new0new0new0', 'scan.completed', '{}')` },
+  // Migration 098. The team reads these too: threatFixTracker.db.test.ts.
+  { table: "threat_risk_acceptances", ownerCol: "owner", insert: `insert into threat_risk_acceptances (owner, exposure_id, reason, requested_until) values ($1, '${EXP_A}', 'Waiting on the vendor', now() + interval '30 days')` },
+  { table: "threat_checklist_progress", ownerCol: "owner", insert: `insert into threat_checklist_progress (owner, exposure_id, item_position, item_text) values ($1, '${EXP_A}', 99, 'Rotate the keys')` },
+  { table: "threat_rechecks", ownerCol: "owner", insert: `insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id) values ($1, '${EXP_A}', '${ASSET_A}', '{http.banner}', gen_random_uuid())` },
 ];
 
 // Tables a logged-in user may only READ (the server writes with the service
@@ -83,6 +92,7 @@ const SERVICE_WRITE_ONLY = [
   "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains", "exploit_simulations",
   "questionnaires", "questionnaire_answers", "kit_items", "finding_comments",
   "threat_alert_routes", "webhook_deliveries",
+  "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks",
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
@@ -157,6 +167,15 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       const wh = o === A ? WH_A : WH_B;
       await q("insert into webhooks (id, owner, url, secret) values ($1, $2, 'https://hooks.test/x', 'enc:s')", [wh, o]);
       await q("insert into webhook_deliveries (owner, webhook_id, event_id, event_type, payload) values ($1, $2, 'evt_0123456789ab', 'scan.completed', '{}')", [o, wh]);
+    }
+    await q("insert into threats (id, slug, name) values ($1, 'rls-threat', 'RLS threat')", [THREAT_T]);
+    for (const [o, asset, exposure] of [[A, ASSET_A, EXP_A], [B, ASSET_B, EXP_B]]) {
+      await q("insert into threat_assets (id, owner, kind, asset_key, label) values ($1, $2, 'web_host', 'www.x.test', 'www.x.test')", [asset, o]);
+      await q("insert into threat_exposures (id, owner, threat_id, asset_id, verdict, confidence, reason, evidence_hash, catalogue_version, status) values ($1, $2, $3, $4, 'exposed', 'high', 'version_in_range', 'h', 1, 'open')", [exposure, o, THREAT_T, asset]);
+      // Decided and settled, so the one-open-per-exposure rules leave room for KEY_TABLES' inserts.
+      await q("insert into threat_risk_acceptances (owner, exposure_id, reason, requested_until, decision, decided_at) values ($1, $2, 'Waiting on the vendor', now(), 'rejected', now())", [o, exposure]);
+      await q("insert into threat_checklist_progress (owner, exposure_id, item_position, item_text) values ($1, $2, 0, 'Rotate the keys')", [o, exposure]);
+      await q("insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id, status, outcome, settled_at) values ($1, $2, $3, '{http.banner}', gen_random_uuid(), 'settled', 'fixed', now())", [o, exposure, asset]);
     }
     await q("insert into audit_logs (actor, action) values ($1, 'scan.started')", [A]);
     await q("insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', 'm')");

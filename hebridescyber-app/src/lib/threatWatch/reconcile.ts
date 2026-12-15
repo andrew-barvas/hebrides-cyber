@@ -32,6 +32,11 @@ export type ExposureRow = {
   last_checked_at: string;
   last_changed_at: string;
   verified_at: string | null;
+  // The fix tracker's columns (trackerFields.ts).
+  patched_at?: string | null;
+  due_at?: string | null;
+  sla_breached_at?: string | null;
+  accepted_until?: string | null;
 };
 
 export type ExposurePatch = Partial<Omit<ExposureRow, "id" | "threat_id" | "asset_id">>;

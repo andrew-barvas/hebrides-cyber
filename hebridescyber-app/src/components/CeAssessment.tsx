@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
 import type { KitWatchEvidence } from "@/lib/kitWatch/patchEvidence";
+import type { ThreatFixEvidence } from "@/lib/threatWatch/fixEvidence";
 import {
   CE_QUESTIONS,
   combineReadiness,
@@ -49,6 +50,9 @@ export default function CeAssessment({ token }: { token: string | null }) {
   const [scanFindings, setScanFindings] = useState<Finding[] | null>(null);
   // Kit Watch's patch evidence (Pro and up): merged into "Security update management".
   const [kitWatch, setKitWatch] = useState<KitWatchEvidence | null>(null);
+  // Threat Watch's 14-day fix record (Pro and up), merged into the same control.
+  const [threatWatch, setThreatWatch] = useState<ThreatFixEvidence | null>(null);
+  const [threatWatchFailed, setThreatWatchFailed] = useState(false);
   const [answers, setAnswers] = useState<Map<string, CeAnswer>>(new Map());
   const [loading, setLoading] = useState(true);
   const [available, setAvailable] = useState(true);
@@ -83,7 +87,20 @@ export default function CeAssessment({ token }: { token: string | null }) {
       // Not part of the page's own load: ignore.
     }
   }, [token]);
-  const scanReport = useMemo(() => (scanFindings ? assessCeReadiness(scanFindings, { kitWatch }) : null), [scanFindings, kitWatch]);
+  // (d) Threat Watch fixes. A plan without it (403) or a server with it
+  // switched off (404, 503) leaves it out; a failed read says so, because
+  // leaving out an open threat would make this control look better than it is.
+  const loadThreatWatch = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await fetch("/api/threats/ce-evidence", { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setThreatWatch(((await res.json()) as { evidence?: ThreatFixEvidence | null }).evidence ?? null);
+      else setThreatWatchFailed(res.status === 500);
+    } catch {
+      setThreatWatchFailed(true);
+    }
+  }, [token]);
+  const scanReport = useMemo(() => (scanFindings ? assessCeReadiness(scanFindings, { kitWatch, threatWatch }) : null), [scanFindings, kitWatch, threatWatch]);
 
   // (b) Saved answers from the API.
   const loadAnswers = useCallback(async () => {
@@ -100,6 +117,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
     setLoading(true);
     setLoadError(null);
     void loadKitWatch();
+    void loadThreatWatch();
     Promise.all([loadScan(), loadAnswers()])
       .catch((err: Error) => {
         if (!cancelled) setLoadError(err.message);
@@ -110,7 +128,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
     return () => {
       cancelled = true;
     };
-  }, [loadScan, loadAnswers, loadKitWatch]);
+  }, [loadScan, loadAnswers, loadKitWatch, loadThreatWatch]);
 
   const combined = useMemo(() => combineReadiness(scanReport, [...answers.values()]), [scanReport, answers]);
 
@@ -181,6 +199,7 @@ export default function CeAssessment({ token }: { token: string | null }) {
         </p>
       </Card>
 
+      {threatWatchFailed && <Alert variant="warning">We couldn&apos;t read your Threat Watch fixes, so they aren&apos;t counted below. Reload the page to try again.</Alert>}
       {saveState === "error" && <Alert variant="danger">Couldn&apos;t save your last answer. Change it again to retry.</Alert>}
 
       {/* Per-control questionnaire + merged status */}

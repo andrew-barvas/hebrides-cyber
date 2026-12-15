@@ -1135,6 +1135,37 @@ Answers `404` while `THREAT_WATCH_ENABLED` isn't `true`, and
   `threat.drafted`, `threat.published`, `threat.updated`, `threat.retired`,
   and `admin.tool_disabled`/`admin.tool_enabled` for the switches.
 
+### Fix tracker (sessions)
+
+Phase 5. Session only, Pro and up on the plan of the account that owns the
+exposure (`403 { code: "plan_required" }`). An exposure the caller can't see is
+`404`. Anyone on the account can read; the owner, a team admin or a developer
+can change things (`403` otherwise).
+
+- `GET /api/threats/exposures/{id}` returns `{ tracker }`: status and the moves
+  allowed next, assignee, dates, deadline, timeline, history, risk, checklist
+  and the latest recheck.
+- `PATCH /api/threats/exposures/{id}` with any of `{ status, assignee,
+  patched_at }` returns `{ tracker }`. A move the status rules refuse, or a
+  concurrent change, is `409`.
+- `POST /api/threats/exposures/{id}/risk`: `{ action: "request", reason, until }`,
+  `{ action: "approve", confirmation? }` or `{ action: "reject", note? }`, returning
+  `{ status }`. Approving takes the owner or a team admin who didn't ask; an
+  account with no team types the confirmation. 90 days at most. An accepted
+  risk never counts as fixed.
+- `PUT /api/threats/exposures/{id}/checklist { position, done }` returns
+  `{ checklist }`. `409` when the asset was never Exposed.
+- `POST /api/threats/exposures/{id}/recheck` returns `202 { recheck, message }`:
+  one non-intrusive scan of the asset's site. One per asset and ten per
+  account an hour (`429` with `Retry-After`); `409` for a device or office kit,
+  an unverified domain or a check under way; `503` while the switch is off.
+- `GET /api/threats/{slug}/timeline` returns `{ report }`, each asset's dates and
+  the times between them, or `null` if it never affected the account.
+- `GET /api/threats/ce-evidence` returns `{ evidence }`, the caller's 14-day
+  counts for the Cyber Essentials page, or `null`.
+- `GET /api/threats`, `/{slug}`, `/{slug}/exposures` and `/{slug}/timeline` take
+  `?account=<owner id>` for a team the caller belongs to.
+
 ### `/api/v1/threats` (API keys)
 
 Phase 3. An API key with the `threats:read` scope (`threats:write` for the

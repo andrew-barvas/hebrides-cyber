@@ -11,6 +11,8 @@ import type { ReportBreaches } from "./lookoutBreaches";
 import { emailResponseSteps } from "./lookalikeResponse";
 import { formatChange, renderTrendSvg, type ReportTrends } from "./reportTrends";
 import { awarenessSectionHtml, type AwarenessEvidence } from "./phishing/awarenessEvidence";
+import type { FixReport } from "./threatWatch/fixEvidence";
+import { threatFixSectionHtml } from "./threatWatch/fixReport";
 
 export const GALLERY_MAX = 12;
 const GALLERY_SCANS = 5;
@@ -35,6 +37,8 @@ export type LookoutPdfInput = {
   trends?: ReportTrends;
   /** Phishing awareness totals (src/lib/phishing/awarenessEvidence.ts); the section is left out when null. */
   awareness?: AwarenessEvidence | null;
+  /** Major threats open in the period and how they were fixed; left out when null or empty. */
+  threats?: FixReport;
   now?: Date;
 };
 
@@ -154,6 +158,8 @@ export function renderLookoutReportHtml(input: LookoutPdfInput): string {
 
   <h2>What to fix, in order</h2>
   ${rows || '<p class="muted">Nothing needs fixing from this period.</p>'}
+
+  ${threatFixSectionHtml(input.threats ?? null)}
 
   ${lookalikeHtml}
 

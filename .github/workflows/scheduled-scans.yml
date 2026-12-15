@@ -44,7 +44,15 @@ on:
     # targets is simpler and more robust than maintaining separate
     # per-plan crons.
     - cron: "0 3 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      skip_enqueue:
+        # Set by emerging-threats.yml after it queues E-79 KEV rechecks: work
+        # the queue now (the rechecks need this job's port tools) without
+        # enqueuing the day's scheduled scans early.
+        description: "Only work the queue; don't enqueue scheduled scans"
+        type: boolean
+        default: false
 
 concurrency:
   group: scheduled-scans
@@ -65,6 +73,7 @@ jobs:
         working-directory: hebridescyber-app
         run: npm ci
       - name: Enqueue scan jobs for active, verified monitored targets
+        if: ${{ !inputs.skip_enqueue }}
         working-directory: hebridescyber-app
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

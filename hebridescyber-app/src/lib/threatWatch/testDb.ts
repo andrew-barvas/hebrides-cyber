@@ -59,6 +59,14 @@ const UNIQUE: Record<string, string[][]> = {
   threat_watch_runs: [["job"]],
   threat_alerts: [["owner", "threat_id", "asset_id", "verdict_rank"]],
   webhook_deliveries: [["webhook_id", "event_id"]],
+  threat_checklist_progress: [["exposure_id", "item_position"]],
+  threat_rechecks: [["scan_job_id"]],
+};
+
+/** Migration 098's partial unique indexes: one open row per key. */
+const ONE_OPEN: Record<string, { key: string; open: (r: Row) => boolean }> = {
+  threat_risk_acceptances: { key: "exposure_id", open: (r) => (r.decision ?? null) === null },
+  threat_rechecks: { key: "asset_id", open: (r) => r.status === "queued" },
 };
 
 const DEFAULTS: Record<string, () => Row> = {
@@ -66,6 +74,8 @@ const DEFAULTS: Record<string, () => Row> = {
   threat_watch_runs: () => ({ last_success_at: null, last_started_at: null, last_error: null }),
   threat_exposures: () => ({ check_error: null, verified_at: null }),
   threat_alerts: () => ({ channels_sent: [], attempts: 0, last_error: null, notified_at: null, gave_up_at: null, escalated_first_at: null, escalated_second_at: null }),
+  threat_risk_acceptances: () => ({ decision: null, approver: null, decided_at: null, decision_note: null, self_approved: false, expires_at: null, expired_at: null }),
+  threat_rechecks: () => ({ status: "queued", scan_id: null, outcome: null, note: null, settled_at: null }),
   webhook_deliveries: () => ({ status: "pending", attempt: 0, response_code: null, error: null, duration_ms: null, claimed_by: null, claimed_at: null, delivered_at: null, redelivered_at: null }),
 };
 
@@ -107,6 +117,8 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       const found = table(name).find((x) => x !== except && keyOf(cols, x) === keyOf(cols, r));
       if (found) return found;
     }
+    const partial = ONE_OPEN[name];
+    if (partial?.open(r)) return table(name).find((x) => x !== except && partial.open(x) && x[partial.key] === r[partial.key]);
     return undefined;
   };
 
@@ -202,6 +214,11 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
         return b;
       },
       or: (expr: string) => (filters.push(logicFilter(expr)), b),
+      not: (c: string, op: string, v: unknown) => {
+        if (op !== "is" || v !== null) throw new Error(`testDb: not(${op}) isn't supported`);
+        filters.push((r) => (r[c] ?? null) !== null);
+        return b;
+      },
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
       gte: (c: string, v: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as string) >= v), b),

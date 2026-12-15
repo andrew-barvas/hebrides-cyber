@@ -45,6 +45,8 @@ export const STATUS_LABELS: Record<ExposureStatus, string> = {
 export const CLOSED_STATUSES: ReadonlySet<ExposureStatus> = new Set(["verified_fixed", "no_longer_seen"]);
 
 export const MAX_ACCEPTANCE_DAYS = 90;
+/** What a sole user types to approve their own request (§6.3). */
+export const SELF_APPROVE_PHRASE = "ACCEPT THE RISK";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type TransitionInput =

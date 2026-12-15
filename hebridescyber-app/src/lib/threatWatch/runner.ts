@@ -16,6 +16,7 @@
 // and Exposed records keep their verdict (rule 7). A failed database write
 // fails the job, which is retried, and the run exits 1.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
 import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
 import { compactFacts, sha256, stableJson, type ObservedAsset } from "./assets";
@@ -25,9 +26,19 @@ import { evaluateThreat } from "./engine";
 import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe";
 import { claimEvalJobs, enqueueEvalJobs, finishEvalJob, type EvalJob, type EvalJobInput } from "./queue";
 import { emptyCounts, planExposure, sameCounts, summarise, type EventDraft, type ExposurePatch, type ExposureRow, type SummaryCounts } from "./reconcile";
+import { policyFromRow, type SlaPolicyRow } from "../slaMonitoring";
+import type { DeadlinePolicy } from "./timeline";
+import { mayTighten, trackerInsert, trackerPatch } from "./trackerFields";
 import { catchUpSince, fullSweepDue, readRun, recordRun, RUN_JOBS, succeededRecently } from "./watermark";
 
-export type PublishedThreat = { id: string; slug: string; version: number; snapshot: ThreatSnapshot };
+export type PublishedThreat = {
+  id: string;
+  slug: string;
+  version: number;
+  snapshot: ThreatSnapshot;
+  /** The earliest KEV listing among its CVEs, which sets the 14-day deadline. Null or absent: not on KEV. */
+  kevDateAdded?: string | null;
+};
 
 /** Every published threat at its current version. A snapshot that can't be read is skipped. */
 export async function loadPublishedSnapshots(supabase: SupabaseClient): Promise<PublishedThreat[]> {
@@ -37,17 +48,42 @@ export async function loadPublishedSnapshots(supabase: SupabaseClient): Promise<
   if (rows.length === 0) return [];
   const { data: versions, error: vError } = await supabase.from("threat_versions").select("threat_id, version, snapshot").in("threat_id", rows.map((r) => r.id));
   if (vError) throw new Error(`Could not load threat versions: ${vError.message}`);
+  // Fatal when it can't be read: a deadline set without it would be too late.
+  const { data: kevRows, error: kevError } = await supabase.from("threat_cves").select("threat_id, kev_date_added").in("threat_id", rows.map((r) => r.id));
+  if (kevError) throw new Error(`Could not load KEV dates: ${kevError.message}`);
+  const kev = new Map<string, string>();
+  for (const c of (kevRows ?? []) as Array<{ threat_id: string; kev_date_added: string | null }>) {
+    const known = kev.get(c.threat_id);
+    if (c.kev_date_added && (!known || c.kev_date_added < known)) kev.set(c.threat_id, c.kev_date_added);
+  }
   const byKey = new Map(((versions ?? []) as Array<{ threat_id: string; version: number; snapshot: unknown }>).map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
   const out: PublishedThreat[] = [];
   for (const r of rows) {
     const snapshot = readSnapshot(byKey.get(`${r.id}:${r.current_version}`));
-    if (snapshot) out.push({ id: r.id, slug: r.slug, version: r.current_version, snapshot: { ...snapshot, rules: Array.isArray(snapshot.rules) ? snapshot.rules : [] } });
+    if (snapshot) out.push({ id: r.id, slug: r.slug, version: r.current_version, snapshot: { ...snapshot, rules: Array.isArray(snapshot.rules) ? snapshot.rules : [] }, kevDateAdded: kev.get(r.id) ?? null });
   }
   return out;
 }
 
 export const EXPOSURE_COLUMNS =
-  "id, threat_id, asset_id, verdict, confidence, reason, evidence, evidence_hash, catalogue_version, status, check_error, first_seen_at, last_checked_at, last_changed_at, verified_at";
+  "id, threat_id, asset_id, verdict, confidence, reason, evidence, evidence_hash, catalogue_version, status, check_error, first_seen_at, last_checked_at, last_changed_at, verified_at, patched_at, due_at, sla_breached_at, accepted_until";
+
+/** The account's own deadlines, for threats the 14-day rule doesn't cover. The defaults when it set none, or they can't be read. */
+async function readDeadlinePolicy(supabase: SupabaseClient, ownerId: string): Promise<DeadlinePolicy> {
+  const { data, error } = await supabase.from("sla_policies").select("critical_days, high_days, medium_days, low_days, warn_days, alerts_enabled").eq("owner", ownerId).maybeSingle();
+  return policyFromRow(error ? null : (data as SlaPolicyRow | null)).days;
+}
+
+/** When each of these exposures last opened, from its event log. */
+async function readOpenedAt(supabase: SupabaseClient, rows: ExposureRow[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const batch of chunks(rows, 200)) {
+    const { data, error } = await supabase.from("threat_exposure_events").select("exposure_id, at").in("exposure_id", batch.map((r) => r.id)).in("kind", ["opened", "reopened"]).order("id", { ascending: true }).limit(1000);
+    if (error) throw new Error(`Could not read when exposures opened: ${error.message}`);
+    for (const e of (data ?? []) as Array<{ exposure_id: string; at: string }>) out.set(e.exposure_id, e.at);
+  }
+  return out;
+}
 
 export type OwnerEvalResult = {
   ownerId: string;
@@ -134,10 +170,15 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const finalState = new Map<string, Pick<ExposureRow, "verdict" | "status" | "check_error" | "threat_id" | "asset_id">>();
   for (const [k, r] of existing) if (!removedIds.has(r.asset_id)) finalState.set(k, r);
 
+  const policy = await readDeadlinePolicy(supabase, ownerId);
+  const deviceFacts = new Map(merged.assets.filter((a) => a.kind === "device").map((a) => [a.key, a.facts.device]));
+  const threatById = new Map(threats.map((t) => [t.id, { severity: t.snapshot.severity, kevDateAdded: t.kevDateAdded ?? null }]));
+  const opened = await readOpenedAt(supabase, [...existing.values()].filter((r) => threatById.has(r.threat_id) && mayTighten(r, threatById.get(r.threat_id)!)));
   const inserts: Array<{ row: Record<string, unknown>; events: EventDraft[] }> = [];
   const updates: Array<{ id: string; patch: ExposurePatch; events: EventDraft[] }> = [];
   const touches: string[] = [];
   for (const t of threats) {
+    const threat = threatById.get(t.id)!;
     for (const a of evaluateThreat(t.snapshot, merged.assets)) {
       result.assessments++;
       const assetId = idByKey.get(`${a.assetKind}|${a.assetKey}`);
@@ -146,11 +187,16 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
       const prior = existing.get(key) ?? null;
       const plan = planExposure(prior, a, nowIso);
       if (plan.action === "insert") {
-        inserts.push({ row: { owner: ownerId, threat_id: t.id, asset_id: assetId, ...plan.row }, events: plan.events });
+        inserts.push({ row: { owner: ownerId, threat_id: t.id, asset_id: assetId, ...plan.row, ...trackerInsert(plan.row.status, threat, nowIso, policy) }, events: plan.events });
         finalState.set(key, { threat_id: t.id, asset_id: assetId, verdict: plan.row.verdict, status: plan.row.status, check_error: null });
-      } else if (plan.action === "update") {
-        updates.push({ id: prior!.id, patch: plan.patch, events: plan.events });
-        finalState.set(key, { ...prior!, ...plan.patch });
+        continue;
+      }
+      const planned = plan.action === "update" ? plan : { patch: {}, events: [] };
+      const tracker = trackerPatch(prior!, planned.patch, { threat, policy, now: nowIso, device: deviceFacts.get(a.assetKey), openedAt: opened.get(prior!.id) ?? null });
+      const patch = { ...planned.patch, ...tracker.patch };
+      if (Object.keys(patch).length > 0) {
+        updates.push({ id: prior!.id, patch, events: [...planned.events, ...tracker.events] });
+        finalState.set(key, { ...prior!, ...patch });
       } else {
         touches.push(prior!.id);
       }
@@ -173,6 +219,10 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
       const { error } = await supabase.from("threat_exposures").update({ ...u.patch, last_checked_at: nowIso }).eq("id", u.id);
       if (error) throw new Error(`Could not update an exposure: ${error.message}`);
       toEvents(u.id, u.events);
+      const verified = u.events.find((e) => e.kind === "verified");
+      if (verified) {
+        await logAuditEvent(supabase, { actorId: null, ownerId, action: "threat_exposure.verified", resourceType: "threat_exposure", resourceId: u.id, metadata: { from: verified.from_value, source: "threat-watch" } });
+      }
     }
     for (const batch of chunks(touches, 300)) {
       const { error } = await supabase.from("threat_exposures").update({ last_checked_at: nowIso }).in("id", batch);

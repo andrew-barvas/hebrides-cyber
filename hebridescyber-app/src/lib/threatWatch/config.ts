@@ -7,22 +7,21 @@
 //
 // The kill switches reuse tool_kill_switches (migration 055): a row named
 // below with disabled=true stops that part without a deploy. An absent row
-// means "on", as for the scan tools. Later phases add threat_watch.alerts,
-// threat_watch.safe_checks and threat_watch.webhooks.
+// means "on", as for the scan tools.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PlanTier } from "../planAccess";
 
 /** The threat board is on every paid plan (§14, OT-74 decided 2026-12-12). */
 export const THREAT_BOARD_TIER: PlanTier = "basic";
 
-/** "Am I affected?" per host, with evidence, is Pro and up (§14). */
+/** "Am I affected?" per host, with evidence, the fix tracker, timeline and "Check it's fixed" are Pro and up (§14). */
 export const THREAT_EXPOSURES_TIER: PlanTier = "pro";
 
 export function threatWatchEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return env.THREAT_WATCH_ENABLED === "true";
 }
 
-export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks"] as const;
+export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks", "threat_watch.safe_checks"] as const;
 export type ThreatSwitch = (typeof THREAT_SWITCHES)[number];
 
 export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: string }> = {
@@ -41,6 +40,10 @@ export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: s
   "threat_watch.webhooks": {
     label: "Webhook deliveries",
     help: "Off: queued Threat Watch webhooks stay in the queue and aren't sent until it's back on.",
+  },
+  "threat_watch.safe_checks": {
+    label: "Check it's fixed",
+    help: "Off: customers can't ask for a recheck, and rechecks already queued end as Couldn't check. Regular scans aren't affected.",
   },
 };
 
