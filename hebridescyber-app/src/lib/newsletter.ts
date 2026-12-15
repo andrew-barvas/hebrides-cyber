@@ -17,6 +17,7 @@
 // contract: any failure degrades to an empty result, never a thrown error,
 // so one dead source can't block publishing.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { publicFindingTitle } from "./blogSafety";
 import { DETECTABLE_TECHNOLOGIES } from "./scanners/fingerprint";
 import { escapeHtml } from "./email";
 
@@ -583,7 +584,9 @@ async function collectRecentScanStats(supabaseAdmin: SupabaseClient, asOf?: numb
     const findings = (row.results as { findings?: Array<{ severity: string; title: string }> })?.findings ?? [];
     for (const f of findings) {
       findingsBySeverity[f.severity] = (findingsBySeverity[f.severity] ?? 0) + 1;
-      titleCounts.set(f.title, (titleCounts.get(f.title) ?? 0) + 1);
+      // Only titles a public post may show: none naming a customer's site, no tool names, no noise.
+      const title = publicFindingTitle(f.title ?? "");
+      if (title) titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
     }
   }
 
@@ -941,7 +944,5 @@ Security Score scan](/dashboard) to see where your own site stands.
 
 *This ${cadence === "daily" ? "brief is generated daily" : "roundup is generated weekly"} from CISA's KEV
 catalog, NIST's NVD, a small set of established security news feeds, and
-Hebrides Cyber's own (anonymised) scan data. Set
-AZURE_OPENAI_ENDPOINT/KEY/DEPLOYMENT for a narrative AI write-up instead of
-this templated summary — see src/lib/newsletter.ts.*`;
+Hebrides Cyber's own (anonymised) scan data.*`;
 }

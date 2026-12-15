@@ -64,7 +64,8 @@ or comment on a GitHub issue; that is noted per row.
 
 | Workflow | Trigger | What it does | Secrets / variables | A failure means |
 |---|---|---|---|---|
-| `daily-blog.yml` (Daily Cyber Security Brief) | daily 07:00; manual | Publishes the daily post from KEV, NVD and security news; AI write-up if Azure OpenAI is set, otherwise a templated post | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AZURE_OPENAI_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` (optional) | No post today |
+| `daily-blog.yml` (Daily Cyber Security Brief) | four tries a day (06:17, 10:17, 14:17, 18:17 UTC); manual with optional `date` (catch-up) and `force` | Publishes the daily post from KEV, NVD and security news; AI write-up if Azure OpenAI is set, otherwise a templated post. The first try that finds no brief for the day publishes; later tries do nothing. A `date` up to 60 days back writes a catch-up brief from that day's data | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AZURE_OPENAI_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` (optional) | No post today |
+| `blog-cleanup.yml` (Blog Cleanup) — **new, #337** | manual only; `dry_run` defaults to **true** | Cleans published posts with `src/lib/blogSafety.ts`: removes "most common issues" lines naming a customer's site or scanner noise, takes tool names off the rest, removes the old developer note. Logs counts per post, never the removed text | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | A post failed to save; rerun, already-clean posts are skipped |
 | `weekly-newsletter.yml` (Weekly Newsletter) | Mondays 07:00; manual | Publishes the weekly roundup post | Same as the daily blog | No newsletter this week |
 | `publish-scheduled-posts.yml` | hourly at :12; manual | Flips blog posts with status `scheduled` to `published` once their date passes | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | A scheduled post is late |
 
@@ -92,6 +93,8 @@ or comment on a GitHub issue; that is noted per row.
 |---|---|
 | `weekly-fix-email.yml` added | #255 |
 | `repo-link-reminders.yml` added | #267 |
+| `daily-blog.yml` tries four times a day, publishes once, and can catch up a missed day | #334 |
+| `blog-cleanup.yml` added | #337 |
 | `db-size-guard.yml` and `cve-index-export.yml` added; `cve-index-sync.yml` gains `CVE_INDEX_STORE`, `AZURE_STORAGE_CONNECTION_STRING` and a larger Node heap for a full rebuild; `tool-integration.yml` builds the prowler environment with the system Python | #268 |
 | `scanner-tool-updates.yml` opens an issue when an update push fails | #259 |
 | `scheduled-scans.yml` `work` job and `tool-integration.yml` pinned to `ubuntu-24.04` | #277 |
