@@ -1190,6 +1190,88 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Old agents (schema 1) keep working.
 - **Depends on:** phase 2. Distribution of the signed binaries needs OT-70
   and OT-71, but the merge doesn't.
+- **Built (2026-12-15):**
+  - Agent (`agent/internal/collect/facts.go`, `cpu.go`): payload
+    `schema_version` 2 adds `facts.{dotnet, java, http_sys, iis, cpu}`, each
+    with its own `checked`. Windows: the .NET Framework release key and
+    v3.5, the .NET updates (Windows Update history titles that name .NET,
+    plus the legacy `HKLM\SOFTWARE\Microsoft\Updates` keys), IIS (the
+    `W3SVC` service, version from `InetStp`) and the `http.sys` file
+    version, each its own read-only PowerShell call. Every OS: .NET runtimes
+    from the `dotnet/shared/<framework>/<version>` folders, Java runtimes from
+    the `release` file in JAVA_HOME, PATH's `bin` folders, the registry
+    (Windows) and the standard and bundled install folders (`jre`, `jbr`,
+    app bundles), never running `java`; CPU features and VM detection. Off
+    Windows, `dotnet`, `iis` and `http_sys` are a definite "none"
+    (`checked: true`, empty). A failed collector leaves its block unchecked
+    and records the error, so the rules that need it answer Couldn't check.
+  - Server: `inventorySchema.ts` accepts schema 1 and 2 and caps every fact
+    list (20 releases, 500 updates, 100 .NET runtimes, 100 Java runtimes, 64
+    CPU features, 400-character paths). `readDeviceFacts()` pads Java
+    versions to four parts (`javaVersion()`: "17.0.21" is 17.0.21.0, so it
+    sits below a fix in 17.0.21.1; "1.8.0_392" becomes 1.8.0.392) and reads
+    the VM flag. No new table: the facts live in
+    `agent_inventories.inventory`, and the engine only ever reads each
+    device's latest report, so migration `agent_device_facts` wasn't needed.
+  - Starter rules (`starters.ts`, from Microsoft's Security Update Guide API,
+    Red Hat's security data API and NVD, read 2026-12-14/15):
+    - NemesIIS `agent-dotnet-kb` (`agent_dotnet_update`): Windows with IIS,
+      .NET Framework 3.5 or 4.6.2–4.8.1, Exposed while none of Microsoft's
+      twelve December KBs is installed, Not seen with fix evidence once one
+      is (from Get-HotFix or the .NET update list). A Windows machine without
+      IIS isn't applicable.
+    - Java4Shell `agent-java-runtime` (`agent_java_runtime`): 17.0.6 up to
+      17.0.21.1, 21 to 21.0.13.1, 25 to 25.0.5.1, 27 to 27.0.1.1, and the
+      unsupported 18–20, 22–24 and 26; it requires avx512vbmi, avx512bw,
+      avx512f and bmi2, so a CPU without them gives Possibly exposed
+      (`condition_not_met_now`) and an unknown CPU Possibly exposed
+      (`condition_unknown`).
+    - IIS2Bleed `agent-http-sys-iis` and `agent-http-sys`
+      (`agent_http_sys`): the `http.sys` file version below December's
+      fixed build per Windows line, Exposed with IIS and Possibly exposed
+      without it; the hotpatch KBs count as the fix. It stays a draft for a
+      curator to confirm and publish.
+  - `upgradeStarterRules()` (`job.ts`): production's starters were seeded by
+    earlier releases, and the seeder only adds missing ones. While a stored
+    starter's rules are still exactly a set an earlier release shipped
+    (`StarterThreat.previousRules`), the catalogue job replaces them with the
+    current set and republishes (a draft is only saved). A curator's own
+    rules, a retired starter and a published one with unpublished edits are
+    left alone (the last is reported in `startersHeld`).
+  - Tests: `agent/internal/collect/facts_test.go` (each parser, the
+    Windows, Linux and bundled Java searches, CPUID decoding with and without
+    OS support, Hyper-V's root partition, every collector failure reading as
+    unchecked) and the golden payloads, which `inventorySchema.test.ts`
+    validates; `src/lib/threatWatch/deviceFacts.test.ts` runs each
+    acceptance item through the real path (schema → stored inventory →
+    `observeDevice` → the shipped starter rules → `planExposure`).
+  - Deviations from §3.3:
+    - CPU features come from CPUID on every x86-64 OS (not `/proc/cpuinfo`
+      or `sysctl`), with XGETBV so a feature the OS hasn't enabled isn't
+      reported. The agent can't know the published rules, so it keeps a
+      fixed, code-reviewed list of 18 features rather than "only those named
+      in published rules". An ARM machine reports none, with
+      `virtual_machine: null`. A VM is CPUID's hypervisor bit, except
+      Windows' own OS on Hyper-V (the root partition).
+    - A facts block that doesn't validate is dropped (read as not sent:
+      Couldn't check), never the whole report, so a bad collector can't stop
+      a device's patch status.
+    - If the Windows Update history can't be read, the whole `dotnet` block
+      is unchecked: a short update list could otherwise read as Exposed or
+      hide a fix.
+    - .NET (Core) runtimes are collected and stored; no rule reads them yet
+      (NemesIIS doesn't affect .NET 5 and later).
+    - A device's facts reach the engine through the hourly run's window; the
+      inventory route doesn't queue an owner job.
+  - Limits, for curators: Microsoft supersedes cumulative updates monthly,
+    so NemesIIS's and IIS2Bleed's `fixed_if` lists need each later update's
+    KB, or a machine that skipped December's reads as Exposed. Build 26100
+    is shared by Windows 11 24H2 (fixed at .10248) and Server 2025 (fixed at
+    .34029): the range ends at the higher, so a Windows 11 machine between
+    the two reads as fixed only through its KB. Oracle's alert page refused
+    automated reads, so the Java fixed versions are Red Hat's and NVD's.
+  - Old agents (schema 1) keep reporting as before. Their devices answer
+    Couldn't check for the three starters until they run a schema 2 agent.
 
 ### Phase 5: fix tracker, "check it's fixed", checklist, timeline and reports (L)
 

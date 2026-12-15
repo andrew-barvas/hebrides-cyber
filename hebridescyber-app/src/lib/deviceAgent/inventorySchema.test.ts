@@ -36,7 +36,54 @@ describe("inventorySchema", () => {
   });
 
   it("refuses another schema version", () => {
-    expect(issueOf({ ...ubuntuInventory(), schema_version: 2 })).toMatch(/^schema_version:/);
+    expect(issueOf({ ...ubuntuInventory(), schema_version: 3 })).toMatch(/^schema_version:/);
+    expect(issueOf({ ...ubuntuInventory(), schema_version: 0 })).toMatch(/^schema_version:/);
+  });
+
+  describe("Threat Watch facts (schema 2)", () => {
+    const facts = () => ({
+      dotnet: { checked: true, releases: ["3.5", "4.8.1"], updates: ["KB5137282"], runtimes: [{ name: "Microsoft.NETCore.App", version: "8.0.11" }] },
+      java: { checked: true, runtimes: [{ version: "17.0.9", vendor: "Eclipse Adoptium", build: "17.0.9+9", path: "C:\\Program Files\\Java\\jdk-17" }] },
+      http_sys: { checked: true, version: "10.0.20348.2340" },
+      iis: { checked: true, installed: true, version: "10.0" },
+      cpu: { checked: true, features: ["avx2", "avx512vbmi"], virtual_machine: true, hypervisor: "KVMKVMKVM" },
+    });
+
+    it("keeps an old (schema 1) agent's report working, with no facts", () => {
+      const r = inventorySchema.parse(ubuntuInventory());
+      expect(r.schema_version).toBe(1);
+      expect(r.facts).toBeUndefined();
+    });
+
+    it("keeps the facts a schema 2 agent sends, and the Go agent's golden facts", () => {
+      const r = inventorySchema.parse({ ...ubuntuInventory(), schema_version: 2, facts: facts() });
+      expect(r.facts?.dotnet?.updates).toEqual(["KB5137282"]);
+      expect(r.facts?.java?.runtimes[0].vendor).toBe("Eclipse Adoptium");
+      expect(r.facts?.cpu?.features).toContain("avx512vbmi");
+      const win = inventorySchema.parse(golden("windows"));
+      expect(win.schema_version).toBe(2);
+      expect(win.facts?.iis).toEqual({ checked: true, installed: true, version: "10.0" });
+      expect(win.facts?.http_sys?.version).toMatch(/^10\.0\./);
+    });
+
+    it("drops a facts block that doesn't validate, never the whole report", () => {
+      const bad = { ...facts(), dotnet: { checked: true, updates: ["not a kb"] }, cpu: { checked: true, features: Array.from({ length: LIMITS.cpuFeatures + 1 }, () => "avx") } };
+      const r = inventorySchema.safeParse({ ...ubuntuInventory(), schema_version: 2, facts: bad });
+      expect(r.success).toBe(true);
+      expect(r.data?.facts?.dotnet).toBeUndefined();
+      expect(r.data?.facts?.cpu).toBeUndefined();
+      expect(r.data?.facts?.java?.checked).toBe(true);
+      expect(inventorySchema.parse({ ...ubuntuInventory(), schema_version: 2, facts: "junk" }).facts).toBeUndefined();
+    });
+
+    it("caps fact lists and strips unknown fact keys", () => {
+      const f = facts();
+      const many = Array.from({ length: LIMITS.javaRuntimes + 1 }, () => f.java.runtimes[0]);
+      const r = inventorySchema.parse({ ...ubuntuInventory(), schema_version: 2, facts: { ...f, java: { checked: true, runtimes: many }, extra: 1, iis: { ...f.iis, secret: "x" } } });
+      expect(r.facts?.java).toBeUndefined();
+      expect(r.facts).not.toHaveProperty("extra");
+      expect(r.facts?.iis).not.toHaveProperty("secret");
+    });
   });
 
   it("refuses oversized lists and strings", () => {

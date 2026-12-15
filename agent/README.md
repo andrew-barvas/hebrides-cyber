@@ -1,7 +1,8 @@
 # hebrides-agent: device patch-audit agent
 
 A small Go program that reports a device's **OS version, installed software
-and pending updates** to HebridesCyber, so the dashboard can show which
+and pending updates** (and, for Threat Watch, the .NET, Java, IIS, HTTP.sys
+and CPU facts below) to HebridesCyber, so the dashboard can show which
 devices miss the Cyber Essentials rule that high and critical security updates
 are installed within 14 days. (Gap analysis item P1-5.)
 
@@ -60,6 +61,24 @@ enough evidence", never as up to date.
 Windows Update searches can be slow: one took 20 minutes on a Windows 11 test
 machine while another search was running. Each command has a 30-minute limit;
 a timeout is recorded as "pending updates unknown".
+
+### Threat Watch facts (payload version 2)
+
+`facts` answers the questions Threat Watch's rules ask about a machine. Each
+block has its own `checked`: a collector that fails leaves it `false`, and the
+dashboard shows "Couldn't check" for the threats that depend on it.
+
+| Block | Windows | macOS and Linux |
+|---|---|---|
+| `dotnet` | .NET Framework release (`NDP\v4\Full` Release, `NDP\v3.5`), .NET updates (Windows Update history titles naming .NET, and the `Microsoft\Updates` keys), .NET runtimes from `Program Files\dotnet\shared` | none (`checked: true`), .NET runtimes from the `dotnet/shared` folders |
+| `java` | the `release` file of every JDK/JRE in JAVA_HOME, PATH, the registry (JavaSoft and vendor keys) and Program Files, bundled `jre`/`jbr` copies included | the same, from `/usr/lib/jvm`, `/opt`, `/Library/Java/JavaVirtualMachines` and app bundles |
+| `iis` | whether the `W3SVC` service exists, version from `InetStp` | none (`checked: true`) |
+| `http_sys` | `System32\drivers\http.sys` file version | none (`checked: true`) |
+| `cpu` | CPUID: a fixed list of 18 instruction-set features the OS has enabled, and whether a hypervisor runs the machine as a guest | the same on x86-64; ARM reports none, VM unknown |
+
+These are read-only queries (registry values, file versions, `release` files);
+`java` and `dotnet` are never started. The
+server still accepts version 1 payloads, which have no `facts`.
 
 ## Running it daily
 

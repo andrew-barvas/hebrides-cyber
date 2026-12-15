@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +67,75 @@ func fakeEnv(t *testing.T, goos string, cmds map[string]fakeCmd, files map[strin
 		Now:      func() time.Time { return time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC) },
 		GOOS:     goos,
 		GOARCH:   "amd64",
+		Glob:     fakeGlob(files),
+		CPUID:    fakeCPU(cpuRegs{}),
 	}, &calls
+}
+
+// fakeGlob matches patterns against the fake files, with either separator.
+func fakeGlob(files map[string][]byte) func(string) ([]string, error) {
+	return func(pattern string) ([]string, error) {
+		var out []string
+		for p := range files {
+			ok, err := path.Match(strings.ReplaceAll(pattern, `\`, "/"), strings.ReplaceAll(p, `\`, "/"))
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				out = append(out, p)
+			}
+		}
+		sort.Strings(out)
+		return out, nil
+	}
+}
+
+// cpuRegs are the CPUID answers a fake CPU gives.
+type cpuRegs struct {
+	ecx1, ebx7, ecx7, xcr0 uint32
+	hypervisor             string
+	rootPartition          bool
+}
+
+func fakeCPU(r cpuRegs) *CPUID {
+	vendor := func(s string) (uint32, uint32, uint32) {
+		var b [12]byte
+		copy(b[:], s)
+		word := func(i int) uint32 {
+			return uint32(b[i]) | uint32(b[i+1])<<8 | uint32(b[i+2])<<16 | uint32(b[i+3])<<24
+		}
+		return word(0), word(4), word(8)
+	}
+	return &CPUID{
+		Query: func(leaf, _ uint32) (uint32, uint32, uint32, uint32) {
+			switch leaf {
+			case 0:
+				return 0xd, 0, 0, 0
+			case 1:
+				return 0, 0, r.ecx1, 0
+			case 7:
+				return 0, r.ebx7, r.ecx7, 0
+			case 0x40000000:
+				b, c, d := vendor(r.hypervisor)
+				return 0x40000006, b, c, d
+			case 0x40000003:
+				if r.rootPartition {
+					return 0, 1, 0, 0
+				}
+			}
+			return 0, 0, 0, 0
+		},
+		XGetBV: func() (uint32, uint32) { return r.xcr0, 0 },
+	}
+}
+
+// A server CPU in a KVM guest: AVX-512 with VBMI, enabled by the OS.
+var vbmiGuest = cpuRegs{
+	ecx1:       1<<1 | 1<<20 | 1<<25 | 1<<27 | 1<<28 | 1<<31,
+	ebx7:       1<<3 | 1<<5 | 1<<8 | 1<<16 | 1<<17 | 1<<30 | 1<<31,
+	ecx7:       1 << 1,
+	xcr0:       0xe7,
+	hypervisor: "KVMKVMKVM",
 }
 
 // ---- Linux ------------------------------------------------------------------
@@ -430,6 +500,8 @@ func TestCollectWindows(t *testing.T) {
 			return Result{Stdout: fixture(t, "ps-hotfix.json")}, nil
 		case PSPendingUpdates:
 			return Result{ExitCode: 1, Stderr: []byte("Exception from HRESULT: 0x8024402C\r\nmore")}, nil
+		case PSDotnetFramework, PSIIS, PSHTTPSys, PSJavaHomes:
+			return Result{ExitCode: 1, Stderr: []byte("access denied")}, nil
 		}
 		return Result{}, errors.New("unexpected script")
 	}
@@ -444,8 +516,19 @@ func TestCollectWindows(t *testing.T) {
 	if !strings.Contains(joined, "0x8024402C") || strings.Contains(joined, "more") {
 		t.Errorf("error should carry the first stderr line only: %q", joined)
 	}
-	if len(scripts) != 4 {
-		t.Errorf("want 4 PowerShell calls, got %d", len(scripts))
+	if len(scripts) != 8 {
+		t.Errorf("want 8 PowerShell calls, got %d", len(scripts))
+	}
+	// Every fact collector failed: none may read as checked (Couldn't check,
+	// never Not seen).
+	f := inv.Facts
+	if f.Dotnet.Checked || f.IIS.Checked || f.HTTPSys.Checked || f.Java.Checked {
+		t.Errorf("failed fact collectors must not read as checked: %#v", f)
+	}
+	for _, want := range []string{".NET Framework", "IIS", "HTTP.sys version", "Java runtimes (registry)"} {
+		if !strings.Contains(joined, want+": ") {
+			t.Errorf("no error recorded for %s: %q", want, joined)
+		}
 	}
 	for _, s := range scripts {
 		if !strings.HasPrefix(s, psPrelude) {
@@ -513,7 +596,10 @@ func goldenEnvs(t *testing.T) map[string]Env {
 		"uname -r":      {stdout: "5.15.0-101-generic\n"},
 		"dpkg-query -W": {stdout: string(fixture(t, "dpkg-query.txt"))},
 		"apt-get -s":    {stdout: string(fixture(t, "apt-get-simulate.txt"))},
-	}, map[string][]byte{"/etc/os-release": fixture(t, "os-release-ubuntu.txt")})
+	}, map[string][]byte{
+		"/etc/os-release": fixture(t, "os-release-ubuntu.txt"),
+		"/usr/lib/jvm/java-17-openjdk-amd64/release": fixture(t, "java-release-ubuntu.txt"),
+	})
 	macos, _ := fakeEnv(t, "darwin", map[string]fakeCmd{
 		"sw_vers":               {stdout: string(fixture(t, "sw_vers.txt"))},
 		"uname -r":              {stdout: "23.4.0\n"},
@@ -533,9 +619,24 @@ func goldenEnvs(t *testing.T) map[string]Env {
 			return Result{Stdout: fixture(t, "ps-hotfix.json")}, nil
 		case PSPendingUpdates:
 			return Result{Stdout: fixture(t, "ps-windows-updates.json")}, nil
+		case PSDotnetFramework:
+			return Result{Stdout: fixture(t, "ps-dotnet.json")}, nil
+		case PSIIS:
+			return Result{Stdout: fixture(t, "ps-iis.json")}, nil
+		case PSHTTPSys:
+			return Result{Stdout: fixture(t, "ps-httpsys.txt")}, nil
+		case PSJavaHomes:
+			return Result{Stdout: fixture(t, "ps-javahomes.json")}, nil
 		}
 		return Result{}, errors.New("unexpected")
 	}
+	windows.ReadFile = func(p string) ([]byte, error) {
+		if p == `C:\Program Files\Eclipse Adoptium\jdk-17.0.9.9-hotspot\release` {
+			return fixture(t, "java-release-adoptium.txt"), nil
+		}
+		return nil, os.ErrNotExist
+	}
+	windows.CPUID = fakeCPU(vbmiGuest)
 	return map[string]Env{"linux": linux, "macos": macos, "windows": windows}
 }
 
@@ -563,7 +664,7 @@ func TestGoldenInventories(t *testing.T) {
 			t.Fatalf("%s: %v (run with UPDATE_GOLDEN=1)", name, err)
 		}
 		if !bytes.Equal(bytes.ReplaceAll(want, []byte("\r\n"), []byte("\n")), got) {
-			t.Errorf("%s payload changed; if intended, regenerate with UPDATE_GOLDEN=1 and check the server schema", name)
+			t.Errorf("%s payload changed; if intended, regenerate with UPDATE_GOLDEN=1 and check the server schema. Got:\n%s", name, got)
 		}
 	}
 }

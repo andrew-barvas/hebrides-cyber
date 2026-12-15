@@ -7,8 +7,9 @@ package inventory
 
 import "unicode/utf8"
 
-// SchemaVersion is the payload version the server checks first.
-const SchemaVersion = 1
+// SchemaVersion is the payload version the server checks first. Version 2
+// added Facts (Threat Watch's device facts); the server still accepts 1.
+const SchemaVersion = 2
 
 // Limits mirror the server's. The agent trims to them before sending so an
 // unusually large machine still reports (with Truncated set) instead of
@@ -21,6 +22,13 @@ const (
 	MaxShortString    = 100 // versions, ids, dates, arch
 	MaxNameString     = 200 // names, titles, publishers
 	MaxErrorString    = 300
+	MaxPathString     = 400 // install folders
+	// Threat Watch facts (version 2).
+	MaxDotnetReleases = 20
+	MaxDotnetUpdates  = 500
+	MaxDotnetRuntimes = 100
+	MaxJavaRuntimes   = 100
+	MaxCPUFeatures    = 64
 	// MaxBodyBytes is the server's request body limit.
 	MaxBodyBytes = 2 * 1024 * 1024
 )
@@ -102,10 +110,87 @@ type Inventory struct {
 	// up to date.
 	PendingUpdatesChecked bool     `json:"pending_updates_checked"`
 	Hotfixes              []Hotfix `json:"hotfixes"`
+	// Facts are the Threat Watch collectors' answers (schema version 2).
+	Facts Facts `json:"facts"`
 	// Truncated is true when a list was cut to its limit.
 	Truncated bool `json:"truncated"`
 	// Errors are short per-collector failure notes.
 	Errors []string `json:"errors"`
+}
+
+// Facts are the device facts Threat Watch's rules read (docs/THREAT-WATCH.md
+// §3.3). Each block says separately whether it could be read: a block with
+// Checked false gives "Couldn't check" for the threats that depend on it,
+// never "Not seen".
+type Facts struct {
+	Dotnet  DotnetFacts  `json:"dotnet"`
+	Java    JavaFacts    `json:"java"`
+	HTTPSys HTTPSysFacts `json:"http_sys"`
+	IIS     IISFacts     `json:"iis"`
+	CPU     CPUFacts     `json:"cpu"`
+}
+
+// DotnetFacts are the installed .NET Framework releases, the .NET updates
+// installed, and the .NET (Core) runtimes found in the install folders.
+type DotnetFacts struct {
+	Checked bool `json:"checked"`
+	// Releases are .NET Framework releases: "3.5", "4.8.1".
+	Releases []string `json:"releases"`
+	// Updates are installed .NET Framework updates, as KB numbers.
+	Updates  []string        `json:"updates"`
+	Runtimes []DotnetRuntime `json:"runtimes"`
+}
+
+// DotnetRuntime is one shared runtime folder, as dotnet --list-runtimes
+// would list it (read from disk; nothing is run).
+type DotnetRuntime struct {
+	// Name is the framework: Microsoft.NETCore.App, Microsoft.AspNetCore.App.
+	Name    string `json:"name"`
+	Version string `json:"version"`
+}
+
+// JavaFacts are the Java runtimes found on disk, bundled ones included.
+type JavaFacts struct {
+	Checked  bool          `json:"checked"`
+	Runtimes []JavaRuntime `json:"runtimes"`
+}
+
+// JavaRuntime is read from a JDK or JRE's release file. Java is never run.
+type JavaRuntime struct {
+	// Version is JAVA_VERSION: "17.0.9", "21", "1.8.0_392".
+	Version string `json:"version"`
+	// Vendor is IMPLEMENTOR: "Eclipse Adoptium", "Oracle Corporation".
+	Vendor string `json:"vendor,omitempty"`
+	// Build is JAVA_RUNTIME_VERSION: "17.0.9+9".
+	Build string `json:"build,omitempty"`
+	// Path is the runtime's folder.
+	Path string `json:"path"`
+}
+
+// HTTPSysFacts is the HTTP.sys driver's file version (Windows only).
+type HTTPSysFacts struct {
+	Checked bool `json:"checked"`
+	// Version is "10.0.20348.2340", or "" where there is no HTTP.sys.
+	Version string `json:"version"`
+}
+
+// IISFacts says whether the IIS web server (W3SVC) is installed.
+type IISFacts struct {
+	Checked   bool   `json:"checked"`
+	Installed bool   `json:"installed"`
+	Version   string `json:"version,omitempty"`
+}
+
+// CPUFacts are the instruction-set features the CPU reports and the OS
+// enables, from a fixed list (cpu.go), and whether the machine is a guest of
+// a hypervisor.
+type CPUFacts struct {
+	Checked  bool     `json:"checked"`
+	Features []string `json:"features"`
+	// VirtualMachine is null when it can't be told (not an x86-64 CPU).
+	VirtualMachine *bool `json:"virtual_machine"`
+	// Hypervisor is the hypervisor's CPUID vendor: "KVMKVMKVM", "Microsoft Hv".
+	Hypervisor string `json:"hypervisor,omitempty"`
 }
 
 // Clip cuts s to at most n bytes on a rune boundary.
@@ -180,6 +265,7 @@ func (inv *Inventory) Normalise() {
 	for i := range inv.Errors {
 		inv.Errors[i] = Clip(inv.Errors[i], MaxErrorString)
 	}
+	inv.Facts.normalise(inv)
 	if inv.Software == nil {
 		inv.Software = []Software{}
 	}
@@ -192,4 +278,56 @@ func (inv *Inventory) Normalise() {
 	if inv.Errors == nil {
 		inv.Errors = []string{}
 	}
+}
+
+func clipList(list []string, max, each int, inv *Inventory) []string {
+	if len(list) > max {
+		list = list[:max]
+		inv.Truncated = true
+	}
+	for i := range list {
+		list[i] = Clip(list[i], each)
+	}
+	if list == nil {
+		list = []string{}
+	}
+	return list
+}
+
+func (f *Facts) normalise(inv *Inventory) {
+	d := &f.Dotnet
+	d.Releases = clipList(d.Releases, MaxDotnetReleases, MaxShortString, inv)
+	d.Updates = clipList(d.Updates, MaxDotnetUpdates, MaxShortString, inv)
+	if len(d.Runtimes) > MaxDotnetRuntimes {
+		d.Runtimes = d.Runtimes[:MaxDotnetRuntimes]
+		inv.Truncated = true
+	}
+	for i := range d.Runtimes {
+		d.Runtimes[i].Name = Clip(d.Runtimes[i].Name, MaxNameString)
+		d.Runtimes[i].Version = Clip(d.Runtimes[i].Version, MaxShortString)
+	}
+	if d.Runtimes == nil {
+		d.Runtimes = []DotnetRuntime{}
+	}
+
+	j := &f.Java
+	if len(j.Runtimes) > MaxJavaRuntimes {
+		j.Runtimes = j.Runtimes[:MaxJavaRuntimes]
+		inv.Truncated = true
+	}
+	for i := range j.Runtimes {
+		r := &j.Runtimes[i]
+		r.Version = Clip(r.Version, MaxShortString)
+		r.Vendor = Clip(r.Vendor, MaxNameString)
+		r.Build = Clip(r.Build, MaxShortString)
+		r.Path = Clip(r.Path, MaxPathString)
+	}
+	if j.Runtimes == nil {
+		j.Runtimes = []JavaRuntime{}
+	}
+
+	f.HTTPSys.Version = Clip(f.HTTPSys.Version, MaxShortString)
+	f.IIS.Version = Clip(f.IIS.Version, MaxShortString)
+	f.CPU.Features = clipList(f.CPU.Features, MaxCPUFeatures, 32, inv)
+	f.CPU.Hypervisor = Clip(f.CPU.Hypervisor, MaxShortString)
 }

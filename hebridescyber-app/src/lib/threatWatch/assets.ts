@@ -52,8 +52,8 @@ export type DeviceFacts = {
   /** HTTP.sys driver version. */
   httpSys?: { checked: boolean; version: string | null };
   iis?: { checked: boolean; installed: boolean };
-  /** CPU feature flags, lower case ("avx512vbmi"). */
-  cpu?: { checked: boolean; features: string[] };
+  /** CPU feature flags, lower case ("avx512vbmi"), and whether the machine is a VM (null: can't tell). */
+  cpu?: { checked: boolean; features: string[]; virtualMachine?: boolean | null };
 };
 
 export type AssetFacts = { web?: WebFact[]; service?: ServiceFact; kit?: KitFact; device?: DeviceFacts };
@@ -167,6 +167,20 @@ const asKb = (raw: unknown): string | null => {
 };
 const strings = (value: unknown, max: number, limit = 200): string[] =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0).map((v) => v.slice(0, max)).slice(0, limit) : [];
+/**
+ * A Java release file's JAVA_VERSION as a comparable version. The JDK drops
+ * trailing zeros ("17.0.21" is 17.0.21.0, "21" is 21.0.0.0), so it is padded
+ * to four parts: otherwise "17.0.21" couldn't be placed against a fix in
+ * "17.0.21.1". Java 8's "1.8.0_392" becomes "1.8.0.392".
+ */
+export function javaVersion(raw: string): string {
+  const v = raw.trim().replace(/^1\.(\d+)\.(\d+)_(\d+)$/, "1.$1.$2.$3");
+  if (!/^\d+(\.\d+)*$/.test(v)) return v;
+  const parts = v.split(".");
+  if (Number(parts[0]) < 9) return v;
+  while (parts.length < 4) parts.push("0");
+  return parts.join(".");
+}
 const obj = (value: unknown): Record<string, unknown> | null => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
 /**
@@ -206,7 +220,7 @@ export function readDeviceFacts(inventory: unknown): DeviceFacts | null {
     const runtimes = (Array.isArray(java.runtimes) ? java.runtimes : [])
       .map(obj)
       .filter((r): r is Record<string, unknown> => r !== null && typeof r.version === "string")
-      .map((r) => ({ version: clip(r.version, 60), vendor: clip(r.vendor, 80) }))
+      .map((r) => ({ version: javaVersion(clip(r.version, 60)), vendor: clip(r.vendor, 80) }))
       .slice(0, 100);
     facts.java = { checked: java.checked === true, runtimes };
   }
@@ -215,7 +229,10 @@ export function readDeviceFacts(inventory: unknown): DeviceFacts | null {
   const iis = obj(extra?.iis);
   if (iis) facts.iis = { checked: iis.checked === true, installed: iis.installed === true };
   const cpu = obj(extra?.cpu);
-  if (cpu) facts.cpu = { checked: cpu.checked === true, features: strings(cpu.features, 32, 300).map((f) => f.toLowerCase()) };
+  if (cpu) {
+    const vm = typeof cpu.virtual_machine === "boolean" ? cpu.virtual_machine : null;
+    facts.cpu = { checked: cpu.checked === true, features: strings(cpu.features, 32, 300).map((f) => f.toLowerCase()), virtualMachine: vm };
+  }
   return facts;
 }
 
