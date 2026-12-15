@@ -61,7 +61,15 @@ export function isIsoDate(value: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
-/** True when the link points at an exploit archive (or a GitHub repository that isn't an advisory). */
+/**
+ * A project's own security advisory page on GitHub: `/<owner>/<repo>/security/advisories`
+ * or that plus one GHSA id, and nothing deeper. Many vendors (Vite, for one) publish
+ * their only advisory there, so refusing it left curators citing only NVD.
+ */
+const GITHUB_REPO_ADVISORY_RE =
+  /^\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+\/security\/advisories(?:\/GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})?\/?$/i;
+
+/** True when the link points at an exploit archive (or GitHub content that isn't an advisory). */
 export function isExploitLink(url: string): boolean {
   let parsed: URL;
   try {
@@ -71,9 +79,11 @@ export function isExploitLink(url: string): boolean {
   }
   const host = parsed.hostname.toLowerCase();
   if (EXPLOIT_ARCHIVE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return true;
-  // GitHub hosts advisories, and also proof-of-concept repositories: only the advisory database is allowed.
+  // GitHub hosts advisories, and also proof-of-concept repositories: only the advisory
+  // database and a repository's own advisory pages are allowed.
   if (host === "github.com" || host === "raw.githubusercontent.com" || host === "gist.github.com") {
-    return !(host === "github.com" && parsed.pathname.startsWith("/advisories/"));
+    if (host !== "github.com") return true;
+    return !(parsed.pathname.startsWith("/advisories/") || GITHUB_REPO_ADVISORY_RE.test(parsed.pathname));
   }
   return false;
 }
