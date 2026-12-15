@@ -785,7 +785,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect(ids).toEqual([PUB]);
       }
       expect(await count(anon, "select 1 from threats")).toBe(0);
-      expect(await count(service, "select 1 from threats")).toBe(3);
+      // Not the threat the tracker rows above hang from.
+      expect(await count(service, `select 1 from threats where id <> '${THREAT_T}'`)).toBe(3);
     });
 
     it.each(CHILDREN)("%s is readable only for published threats", async (table) => {
@@ -811,7 +812,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         const del = await asActor(db, actor, (c) => attempt(c, "delete from threats where id = $1", [PUB]));
         expect(del.ok ? del.rowCount : 0).toBe(0);
       }
-      expect(await count(service, "select 1 from threats where status = 'draft'")).toBe(1);
+      expect(await count(service, `select 1 from threats where status = 'draft' and id <> '${THREAT_T}'`)).toBe(1);
     });
 
     it("keeps published versions immutable, unique per threat, and needs a version to publish", async () => {
