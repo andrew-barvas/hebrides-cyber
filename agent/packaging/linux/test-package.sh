@@ -33,6 +33,14 @@ ok() { echo "ok: $*"; }
 mode() { stat -c '%a %U:%G' "$1"; }
 unit_link=/etc/systemd/system/timers.target.wants/hebrides-agent.timer
 enabled() { [ -L "$unit_link" ]; }
+# An rpm can't turn the timer on in a container image without systemctl.
+check_enabled() {
+  if [ "$kind" = rpm ] && ! command -v systemctl >/dev/null; then
+    ok "no systemctl in this image, so the timer can't be turned on here"
+  else
+    enabled || fail "timer not enabled $1"
+  fi
+}
 config=/etc/hebrides-agent/agent.json
 # Right shape, never issued. `enrol` saves it without contacting the server.
 token="hcd_$(printf 'x%.0s' $(seq 43))"
@@ -43,7 +51,10 @@ check_installed() {
   for u in service timer; do
     [ "$(mode /usr/lib/systemd/system/hebrides-agent.$u)" = "644 root:root" ] || fail "hebrides-agent.$u missing or wrong mode"
   done
-  [ -s /usr/share/doc/hebrides-agent/THIRD-PARTY-LICENSES ] || fail "third-party licences missing"
+  # Ubuntu's container images tell dpkg to leave out documentation.
+  if ! grep -qs '^path-exclude=/usr/share/doc' /etc/dpkg/dpkg.cfg.d/*; then
+    [ -s /usr/share/doc/hebrides-agent/THIRD-PARTY-LICENSES ] || fail "third-party licences missing"
+  fi
 }
 check_version() {
   local got; got="$(hebrides-agent version)"
@@ -60,7 +71,7 @@ echo "== first install"
 install_pkg "$new"
 check_installed
 check_version
-enabled || fail "timer not enabled on first install"
+check_enabled "on first install"
 [ ! -e "$config" ] || fail "package shipped a config file"
 # Captured first: `grep -q` closing the pipe early would fail the writer.
 inventory="$(hebrides-agent inventory)"
@@ -83,11 +94,11 @@ ok "nothing left"
 
 echo "== upgrade keeps the token and a timer the administrator turned off"
 install_pkg "$old"
-enabled || fail "timer not enabled on reinstall"
+check_enabled "on reinstall"
 hebrides-agent enrol --token "$token"
 [ "$(mode "$config")" = "600 root:root" ] || fail "agent.json mode $(mode "$config")"
 # Debian's container images have no systemctl; this is what `disable` does.
-if command -v systemctl >/dev/null; then systemctl disable hebrides-agent.timer; else rm "$unit_link"; fi
+if command -v systemctl >/dev/null; then systemctl disable hebrides-agent.timer; else rm -f "$unit_link"; fi
 [ "$systemd" = no ] || systemctl stop hebrides-agent.timer
 install_pkg "$new"
 check_installed
