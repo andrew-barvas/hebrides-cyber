@@ -77,6 +77,23 @@ describe("AppMobileNav", () => {
     expect(links.map((l) => l.textContent)).toEqual(["Overview", "Scans", "Trends", "Findings", "Assets", "SLAs", "Cyber Essentials", "Questionnaires", "Integrations", "Account"]);
     expect(screen.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
   });
+
+  it("scrolls its own row to centre the current page, and stays put when no item matches", () => {
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return (this.tagName === "NAV" ? { left: 0, width: 360 } : { left: 700, width: 100 }) as DOMRect;
+    });
+    try {
+      state.pathname = "/dashboard/integrations";
+      const { unmount } = render(<AppMobileNav />);
+      expect(screen.getByRole("navigation").scrollLeft).toBe(570);
+      unmount();
+      state.pathname = "/elsewhere";
+      render(<AppMobileNav />);
+      expect(screen.getByRole("navigation").scrollLeft).toBe(0);
+    } finally {
+      rect.mockRestore();
+    }
+  });
 });
 
 describe("navItems (Threat Watch)", () => {
