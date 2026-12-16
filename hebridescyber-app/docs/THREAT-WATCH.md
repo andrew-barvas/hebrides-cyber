@@ -1361,8 +1361,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The PDFs render without Chromium.
 - **Depends on:** phases 2 and 3; E-79 merged (or ship the button disabled,
   the owner's choice).
-- **Built** (migration 095; all six acceptance points are tested):
-  - Migration `095_threat_fix_tracker.sql`: `threat_risk_acceptances` (one
+- **Built** (migration 096; all six acceptance points are tested):
+  - Migration `096_threat_fix_tracker.sql`: `threat_risk_acceptances` (one
     undecided request per exposure, 90 days at most),
     `threat_checklist_progress` (the step's wording is kept with the tick, so
     a reworded step isn't ticked) and `threat_rechecks` (one open per asset,

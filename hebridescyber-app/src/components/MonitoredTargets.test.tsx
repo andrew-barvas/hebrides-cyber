@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import MonitoredTargets from "./MonitoredTargets";
 import { getSession } from "@/lib/auth";
@@ -282,21 +282,52 @@ describe("MonitoredTargets criticality (067)", () => {
     });
   });
 
-  it("shows the current setting and saves a new one", async () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset().mockResolvedValue({ status: 200, ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the current setting and saves a new one through the register's one write path", async () => {
+    vi.mocked(getSession).mockResolvedValueOnce({ access_token: "tok" } as Awaited<ReturnType<typeof getSession>>);
     render(<MonitoredTargets />);
     fireEvent.click(await screen.findByRole("button", { name: /High · Staging\s*criticality/ }));
     fireEvent.change(screen.getByLabelText(/Criticality/), { target: { value: "low" } });
     fireEvent.change(screen.getByLabelText(/Environment/), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(updateMock).toHaveBeenCalledWith({ criticality: "low", environment: null }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/asset-register/site", expect.objectContaining({ method: "PUT" })));
+    const [, init] = fetchMock.mock.calls.find(([url, i]) => url === "/api/asset-register/site" && i.method === "PUT")!;
+    expect(JSON.parse(init.body)).toEqual({ monitoredTargetId: "t1", criticality: "low", environment: null });
+    expect(updateMock).not.toHaveBeenCalled();
   });
 
-  it("explains a save that matched no row (a team member, not the owner)", async () => {
-    updateMock.mockImplementation(() => ({ eq: () => ({ select: () => Promise.resolve({ data: [], error: null }) }) }));
+  it("explains a refusal for a team member who isn't an admin", async () => {
+    fetchMock.mockResolvedValue({ status: 403, ok: false, json: async () => ({}) });
     render(<MonitoredTargets />);
     fireEvent.click(await screen.findByRole("button", { name: /criticality/ }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Only the account owner can change this.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Only the account owner or a team admin can change this.");
+  });
+
+  it("says so when the save fails", async () => {
+    fetchMock.mockRejectedValue(new Error("offline"));
+    render(<MonitoredTargets />);
+    fireEvent.click(await screen.findByRole("button", { name: /criticality/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save. Please try again.");
+  });
+
+  it("tells the register when a site is added or removed", async () => {
+    vi.mocked(getSession).mockResolvedValue({ access_token: "tok" } as Awaited<ReturnType<typeof getSession>>);
+    state.cap = 5;
+    render(<MonitoredTargets />);
+    fireEvent.change(await screen.findByPlaceholderText("https://client-site.com"), { target: { value: "https://new.example" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add site" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, i]) => url === "/api/asset-register/site" && i.method === "POST" && JSON.parse(i.body).targetUrl === "https://new.example")).toBe(true));
+    vi.mocked(getSession).mockResolvedValue(null);
   });
 
   it("hides the control before the migration, but still lists the site", async () => {

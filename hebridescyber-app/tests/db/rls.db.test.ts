@@ -75,10 +75,14 @@ const KEY_TABLES: TableSpec[] = [
   { table: "finding_comments", ownerCol: "owner", insert: "insert into finding_comments (owner, target_host, check_id, author, body) values ($1, 'new.test', 'c.new', $1, 'a note')" },
   { table: "threat_alert_routes", ownerCol: "owner", insert: "insert into threat_alert_routes (owner) values ($1)" },
   { table: "webhook_deliveries", ownerCol: "owner", insert: `insert into webhook_deliveries (owner, webhook_id, event_id, event_type, payload) values ($1, '${WH_A}', 'evt_new0new0new0', 'scan.completed', '{}')` },
-  // Migration 095. The team reads these too: threatFixTracker.db.test.ts.
+  // Migration 096. The team reads these too: threatFixTracker.db.test.ts.
   { table: "threat_risk_acceptances", ownerCol: "owner", insert: `insert into threat_risk_acceptances (owner, exposure_id, reason, requested_until) values ($1, '${EXP_A}', 'Waiting on the vendor', now() + interval '30 days')` },
   { table: "threat_checklist_progress", ownerCol: "owner", insert: `insert into threat_checklist_progress (owner, exposure_id, item_position, item_text) values ($1, '${EXP_A}', 99, 'Rotate the keys')` },
   { table: "threat_rechecks", ownerCol: "owner", insert: `insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id) values ($1, '${EXP_A}', '${ASSET_A}', '{http.banner}', gen_random_uuid())` },
+  { table: "assets", ownerCol: "owner", insert: "insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new.test', 'new.test')" },
+  // The children need an asset first; a client can't create one, so the first insert already fails RLS.
+  { table: "asset_sources", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-src.test', 'new-src.test') returning id) insert into asset_sources (asset_id, owner, source, source_id) select id, $1, 'monitored_target', 'https://new-src.test' from a" },
+  { table: "asset_events", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-evt.test', 'new-evt.test') returning id) insert into asset_events (asset_id, owner, kind) select id, $1, 'first_seen' from a" },
 ];
 
 // Tables a logged-in user may only READ (the server writes with the service
@@ -93,16 +97,18 @@ const SERVICE_WRITE_ONLY = [
   "questionnaires", "questionnaire_answers", "kit_items", "finding_comments",
   "threat_alert_routes", "webhook_deliveries",
   "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks",
+  "assets", "asset_sources", "asset_events",
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   audit_logs: { sql: "insert into audit_logs (actor, action) values ($1, 'x.y')", param: A },
   contact_enquiries: { sql: "insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', $1::text)", param: "m" },
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
+  asset_sync_runs: { sql: "insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", param: A },
 };
 
 describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
@@ -167,6 +173,13 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       const wh = o === A ? WH_A : WH_B;
       await q("insert into webhooks (id, owner, url, secret) values ($1, $2, 'https://hooks.test/x', 'enc:s')", [wh, o]);
       await q("insert into webhook_deliveries (owner, webhook_id, event_id, event_type, payload) values ($1, $2, 'evt_0123456789ab', 'scan.completed', '{}')", [o, wh]);
+      // The asset register (095): a web host and a device per owner, each with a source and an event.
+      for (const [kind, key, source] of [["web_host", h, "monitored_target"], ["device", `device:${o}`, "agent_device"]]) {
+        const asset = await q("insert into assets (owner, kind, asset_key, label) values ($1, $2, $3, $3) returning id", [o, kind, key]);
+        await q("insert into asset_sources (asset_id, owner, source, source_id) values ($1, $2, $3, $4)", [asset.rows[0].id, o, source, key]);
+        await q("insert into asset_events (asset_id, owner, kind) values ($1, $2, 'first_seen')", [asset.rows[0].id, o]);
+      }
+      await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'monitored_target', now())", [o]);
     }
     await q("insert into threats (id, slug, name) values ($1, 'rls-threat', 'RLS threat')", [THREAT_T]);
     for (const [o, asset, exposure] of [[A, ASSET_A, EXP_A], [B, ASSET_B, EXP_B]]) {
@@ -648,6 +661,73 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect((await attempt(c, "delete from scans where owner = $1", [A])).rowCount).toBe(0);
         expect((await attempt(c, "insert into scans (owner, target_url) values ($1, 'https://x.test')", [A])).ok).toBe(false);
       });
+    });
+  });
+
+  describe("asset register (095)", () => {
+    const T = "eeeeeeee-0000-0000-0000-000000000005"; // admin on A's team
+    const asT: Actor = { role: "authenticated", uid: T };
+    const TABLES = ["assets", "asset_sources", "asset_events"];
+    const deviceOf = (table: string) =>
+      table === "assets" ? "select 1 from assets where owner = $1 and kind = 'device'" : `select 1 from ${table} t join assets a on a.id = t.asset_id where t.owner = $1 and a.kind = 'device'`;
+
+    beforeAll(async () => {
+      await db.pool.query("insert into auth.users (id, email) values ($1, 't@x.test')", [T]);
+      await db.pool.query("insert into team_members (team_id, user_id, role) values ('dddddddd-0000-0000-0000-000000000004', $1, 'admin')", [T]);
+    });
+
+    it("lets the owner read their own device rows", async () => {
+      for (const table of TABLES) expect(await count(asA, deviceOf(table), [A])).toBe(1);
+    });
+
+    it.each([
+      ["a team member", asM],
+      ["a team admin", asT],
+    ])("shows %s the owner's web hosts but never their devices", async (_who, actor) => {
+      for (const table of TABLES) {
+        expect(await count(actor, `select 1 from ${table} where owner = $1`, [A])).toBe(1);
+        expect(await count(actor, deviceOf(table), [A])).toBe(0);
+        expect(await count(actor, `select 1 from ${table} where owner = $1`, [B])).toBe(0);
+      }
+    });
+
+    it("doesn't leak a device through the helper function", async () => {
+      const { rows } = await db.pool.query("select id from assets where owner = $1 and kind = 'device'", [A]);
+      const web = await db.pool.query("select id from assets where owner = $1 and kind = 'web_host'", [A]);
+      const can = (actor: Actor, id: string) => asActor(db, actor, async (c) => (await c.query("select public.caller_can_view_asset($1) as ok", [id])).rows[0].ok);
+      expect(await can(asA, rows[0].id)).toBe(true);
+      expect(await can(asM, rows[0].id)).toBe(false);
+      expect(await can(asM, web.rows[0].id)).toBe(true);
+      expect(await can(asB, web.rows[0].id)).toBe(false);
+    });
+
+    it("lets no client write, not even a team admin (edits go through the API)", async () => {
+      for (const actor of [asA, asM, asT]) {
+        await asActor(db, actor, async (c) => {
+          const upd = await attempt(c, "update assets set criticality = 'high' where owner = $1", [A]);
+          expect(upd.ok ? upd.rowCount : 0).toBe(0);
+          const del = await attempt(c, "delete from asset_events where owner = $1", [A]);
+          expect(del.ok ? del.rowCount : 0).toBe(0);
+          expect((await attempt(c, "insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'forged.test', 'forged.test')", [A])).ok).toBe(false);
+        });
+      }
+      const { rows } = await db.pool.query("select count(*)::int n from assets where owner = $1 and criticality = 'high'", [A]);
+      expect(rows[0].n).toBe(0);
+    });
+
+    it("leaves nothing behind when the account is erased", async () => {
+      const owner = randomUUID();
+      const q = (sql: string, p: unknown[] = []) => db.pool.query(sql, p);
+      await q("insert into auth.users (id, email) values ($1, $2)", [owner, `${owner}@x.test`]);
+      const asset = await q("insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'gone.test', 'gone.test') returning id", [owner]);
+      await q("insert into asset_sources (asset_id, owner, source, source_id) values ($1, $2, 'easm', 'gone.test')", [asset.rows[0].id, owner]);
+      await q("insert into asset_events (asset_id, owner, kind) values ($1, $2, 'first_seen')", [asset.rows[0].id, owner]);
+      await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", [owner]);
+      await q("delete from auth.users where id = $1", [owner]);
+      for (const table of [...TABLES, "asset_sync_runs"]) {
+        const { rows } = await q(`select count(*)::int n from ${table} where owner = $1`, [owner]);
+        expect(rows[0].n, table).toBe(0);
+      }
     });
   });
 

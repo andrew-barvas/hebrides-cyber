@@ -1225,6 +1225,44 @@ while the board is paused, and 600 requests an hour per account (`429` with
   spreadsheet won't run them. Audited as `audit_log.exported`. Events
   recorded before this export existed carry no account and aren't included.
 
+## Asset register (`/api/asset-register/*`)
+
+Phase 1 of [`ASSET-REGISTER.md`](ASSET-REGISTER.md). Session only (`403` with
+an API key), every paid plan; device and office kit rows need Pro and above.
+The list and detail routes answer `404` while `ASSET_REGISTER_ENABLED` isn't
+`true`. `?account=<owner id>` works on a team's register: device rows are the
+owner's alone (`404` to anyone else), and members and auditors are read-only.
+Reads are limited to 600 an hour, edits to 120.
+
+- `GET /api/asset-register` returns `{ assets, nextCursor, summary, kinds, role, readOnly, kindsComplete }`.
+  Filters: `kind`, `status` (default active and unknown), `criticality`,
+  `environment` (or `none`), `internet_facing` (`yes`/`no`/`unknown`),
+  `responsible` (`me`, `unassigned` or a user id), `seen_by` (a source kind),
+  `last_seen_before` (a date), `q` (name prefix), `sort` (`name`,
+  `criticality`, `last_seen`) and `cursor`. 50 rows a page. Each asset has
+  its context, `status_reason`, `reappeared_at`, `responsible_label`,
+  `seen_by` (live sources) and the effective `internet_facing`
+  (`{ value, basis, conflict, evidenceAt }`). `summary` counts by kind and
+  the unknown, unassigned and no-criticality-set assets (null if a count
+  failed). `kindsComplete: false` means the plan check for devices and kit
+  failed and those rows were left out.
+- `GET /api/asset-register/{id}` returns `{ asset, internet_facing, responsible_label, sources, events, editable, people, known, role }`:
+  the asset, where it was seen, its newest 100 events, the fields the caller
+  may change, the team people it can be assigned to, and what its source
+  knows now (the estate map host, the device or the kit item).
+- `PATCH /api/asset-register/{id} { criticality?, environment?, internet_facing_manual?, internet_facing_note?, status?: "retired" | "active", responsible_user?, responsible_name?, display_name?, notes? }`
+  changes only the fields sent (`null` or `""` clears one). The owner and
+  team admins may change everything; developers only the responsible person,
+  display name and notes (`403` otherwise). Criticality and environment are
+  mirrored onto the host's monitored sites. Audited as
+  `asset.context_changed`, `asset.responsible_changed`, `asset.retired` and
+  `asset.reactivated`.
+- `PUT /api/asset-register/site { monitoredTargetId, criticality, environment }`
+  is the monitored-sites card's save: the same write as the register, so the
+  two always agree. Works with the flag off; owner or team admin.
+  `POST /api/asset-register/site { targetUrl }` tells the register a site was
+  added or removed.
+
 ## Phishing awareness (`/api/phishing/*`, `/api/admin/phishing/*`)
 
 Practice phishing emails for a customer's own staff

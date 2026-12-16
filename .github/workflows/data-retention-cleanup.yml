@@ -19,6 +19,8 @@ name: Data Retention Cleanup
 #   AZURE_STORAGE_CONNECTION_STRING           - optional, PDF report cleanup
 #                                                is skipped (logged, not
 #                                                failed) if unset
+#   SENTRY_DSN                                - optional, the asset register
+#                                                reconcile's failure alerts
 
 on:
   schedule:
@@ -46,3 +48,15 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
         run: npm run retention:cleanup
+      # The asset register's daily reconcile (docs/ASSET-REGISTER.md §7.2):
+      # links new source rows, marks removed ones, applies the staleness
+      # windows, and back-fills on its first run. A failed source read
+      # changes nothing. Runs even if the cleanup above failed.
+      - name: Reconcile the asset register
+        if: always()
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+        run: npm run assets:reconcile

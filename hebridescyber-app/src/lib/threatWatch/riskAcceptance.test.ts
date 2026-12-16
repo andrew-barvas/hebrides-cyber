@@ -140,7 +140,7 @@ describe("two-person risk acceptance", () => {
     expect(events()).toEqual(["risk_requested"]);
   });
 
-  it("says it isn't ready before migration 095", async () => {
+  it("says it isn't ready before migration 096", async () => {
     db.fail({ table: "threat_risk_acceptances", op: "*", message: "no table", code: "42P01" });
     expect(await request()).toMatchObject({ ok: false, status: 503 });
     expect(exposure().status).toBe("open");

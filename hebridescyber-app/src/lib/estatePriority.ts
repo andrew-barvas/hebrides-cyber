@@ -310,18 +310,55 @@ export type TargetContextResult = {
   contexts: Map<string, TargetContext>;
 };
 
+/** A web-host asset's context from the register (docs/ASSET-REGISTER.md §6.1). */
+export type RegisterContextRow = { asset_key: string; criticality?: unknown; environment?: unknown; context_updated_at?: string | null };
+
+/**
+ * The asset register is the source of truth for criticality and environment
+ * (§4.2), so subdomains and EASM-found hosts carry their own context. Only
+ * context a person has set (context_updated_at) is read: until then the
+ * register holds the back-fill of the same monitored-target values, so every
+ * existing rank stays exactly as it was until someone edits. A register value
+ * replaces the monitored targets' for its host; the scan profile always
+ * comes from the monitored target (a scan setting, not asset context).
+ */
+export function mergeRegisterContexts(
+  fromTargets: ReadonlyMap<string, TargetContext>,
+  registerRows: readonly RegisterContextRow[]
+): Map<string, TargetContext> {
+  const contexts = new Map(fromTargets);
+  for (const r of registerRows) {
+    if (!r.context_updated_at || !r.asset_key) continue;
+    const prev = contexts.get(r.asset_key);
+    const next: TargetContext = { criticality: asCriticality(r.criticality), environment: asEnvironment(r.environment) };
+    contexts.set(r.asset_key, prev?.profiles ? { ...next, profiles: prev.profiles } : next);
+  }
+  return contexts;
+}
+
 /** The only I/O here. A failed read degrades to "every site normal" with
- *  complete: false, so the list still shows but is marked partial. */
+ *  complete: false, so the list still shows but is marked partial. Before the
+ *  asset register's migration, monitored targets alone are used, as before. */
 export async function loadTargetContexts(supabaseAdmin: SupabaseClient, ownerId: string): Promise<TargetContextResult> {
-  const { data, error } = await supabaseAdmin
-    .from("monitored_targets")
-    .select("target_url, criticality, environment, scan_profile")
-    .eq("owner", ownerId);
+  const [targets, register] = await Promise.all([
+    supabaseAdmin.from("monitored_targets").select("target_url, criticality, environment, scan_profile").eq("owner", ownerId),
+    supabaseAdmin
+      .from("assets")
+      .select("asset_key, criticality, environment, context_updated_at")
+      .eq("owner", ownerId)
+      .eq("kind", "web_host")
+      .not("context_updated_at", "is", null),
+  ]);
+  const { data, error } = targets;
   if (error) {
     if (isMissingSchemaError(error)) return { available: false, complete: true, contexts: new Map() };
     return { available: true, complete: false, contexts: new Map() };
   }
-  return { available: true, complete: true, contexts: buildTargetContexts((data ?? []) as Array<{ target_url: string }>) };
+  const fromTargets = buildTargetContexts((data ?? []) as Array<{ target_url: string }>);
+  if (register.error) {
+    return { available: true, complete: isMissingSchemaError(register.error), contexts: fromTargets };
+  }
+  return { available: true, complete: true, contexts: mergeRegisterContexts(fromTargets, (register.data ?? []) as RegisterContextRow[]) };
 }
 
 export type FixFirstList = {

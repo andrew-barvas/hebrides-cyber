@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { getSession } from "@/lib/auth";
 import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
-import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
+import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
 import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
 type Target = { id: string; target_url: string; created_at: string; scan_profile: string };
@@ -19,6 +19,25 @@ type Importance = { criticality: Criticality; environment: Environment | null };
  * connection, means no badges rather than a guessed status; the Integrations
  * card is where uptime errors are explained.
  */
+/**
+ * Tells the asset register a site was added or removed (POST
+ * /api/asset-register/site). Fire-and-forget: the daily reconcile job picks up
+ * anything this misses, so a failure here never blocks the site list.
+ */
+async function notifyRegister(targetUrl: string): Promise<void> {
+  try {
+    const session = await getSession();
+    if (!session) return;
+    await fetch("/api/asset-register/site", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ targetUrl }),
+    });
+  } catch {
+    // best effort
+  }
+}
+
 async function loadUptimeBadges(): Promise<Record<string, UptimeLabel>> {
   try {
     const session = await getSession();
@@ -135,6 +154,7 @@ export default function MonitoredTargets() {
       );
       return;
     }
+    void notifyRegister(newUrl);
     setNewUrl("");
     await load();
   }
@@ -142,7 +162,9 @@ export default function MonitoredTargets() {
   const atCap = cap !== null && targets.length >= cap;
 
   async function removeTarget(id: string) {
+    const removed = targets.find((t) => t.id === id);
     await supabase.from("monitored_targets").delete().eq("id", id);
+    if (removed) void notifyRegister(removed.target_url);
     await load();
   }
 
@@ -561,8 +583,11 @@ const ENVIRONMENT_LABEL: Record<Environment, string> = { production: "Production
 /**
  * Per-target criticality and environment (migration 067), which weight this
  * site's findings in the estate "fix this first" ranking (estatePriority.ts).
- * Owner-only under 026's UPDATE policy; a team member's save matches no row.
- * Collapsed by default, same pattern as ScanProfileConfig above.
+ * Saved through PUT /api/asset-register/site, the same write as the asset
+ * register's own edit: it updates the host's asset and every monitored target
+ * for that host, so both places show the same value. The account owner and
+ * team admins may change it. Collapsed by default, same pattern as
+ * ScanProfileConfig above.
  */
 function CriticalityConfig({
   monitoredTargetId,
@@ -584,14 +609,21 @@ function CriticalityConfig({
   async function save() {
     setBusy(true);
     setError(null);
-    const { data, error: updateError } = await supabase
-      .from("monitored_targets")
-      .update({ criticality, environment: environment || null })
-      .eq("id", monitoredTargetId)
-      .select("id");
+    let status = 0;
+    try {
+      const session = await getSession();
+      const res = await fetch("/api/asset-register/site", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}) },
+        body: JSON.stringify({ monitoredTargetId, criticality, environment: environment || null }),
+      });
+      status = res.status;
+    } catch {
+      status = 0;
+    }
     setBusy(false);
-    if (updateError || !data || data.length === 0) {
-      setError(updateError ? "Couldn't save. Please try again." : "Only the account owner can change this.");
+    if (status !== 200) {
+      setError(status === 403 ? "Only the account owner or a team admin can change this." : "Couldn't save. Please try again.");
       return;
     }
     setOpen(false);

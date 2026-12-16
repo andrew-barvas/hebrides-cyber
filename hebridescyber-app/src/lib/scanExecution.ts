@@ -62,6 +62,7 @@ import { resolveToolConfig, isNonIntrusiveProfile, EXTENDED_TOOL_NAMES, type Sca
 import { parseDisabledTools, applyKillSwitch, type KillSwitchRow } from "./toolKillSwitch";
 import { getCmsType } from "./scanners/fingerprint";
 import { syncAssetInventory } from "./assetInventory";
+import { registerScanHosts } from "./assetRegister/hooks";
 import { runEstateScreenshots } from "./estateScreenshots";
 import { sendAttackSurfaceAlerts, monitoredDomain } from "./attackSurfaceMonitor";
 import { runEasmDiscovery } from "./easmDiscovery";
@@ -1348,6 +1349,8 @@ export async function executeScan(
     // errors internally (see its header), so this can never flip a
     // completed scan back to failed.
     await syncAssetInventory(supabaseAdmin, ownerId, targetUrl, results, extended);
+    // Asset register (docs/ASSET-REGISTER.md §7.1): the same hosts, best-effort, never throws.
+    await registerScanHosts(supabaseAdmin, ownerId, targetUrl, results, extended);
 
     // Estate screenshots of the live hosts httpx found (estateScreenshots.ts).
     // Best-effort, post-completion, never touches findings or the score.

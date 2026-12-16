@@ -26,6 +26,7 @@ import { inventorySchema } from "@/lib/deviceAgent/inventorySchema";
 import { evaluatePatchRule } from "@/lib/deviceAgent/patchRule";
 import { asDeviceMatch, carryMatchForward } from "@/lib/deviceAgent/matching";
 import { deviceAgentGate } from "@/lib/deviceAgent/access";
+import { syncDevice } from "@/lib/assetRegister/store";
 
 // A literal: Next reads route config statically. Matches LIMITS.bodyBytes.
 export const config = { api: { bodyParser: { sizeLimit: "2mb" } } };
@@ -123,6 +124,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (updateError) return respondInternalError(res, ROUTE, updateError);
 
   await trimOldInventories(device.id);
+  // Asset register (best-effort, never fails the report).
+  await syncDevice(supabaseAdmin, device.owner, { id: device.id, name: device.name, last_seen_at: now.toISOString(), revoked_at: null });
 
   return res.status(200).json({ device_id: device.id, patch_status: evaluation.status, summary: evaluation.summary });
 }
