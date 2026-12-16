@@ -78,14 +78,19 @@ dashboard shows "Couldn't check" for the threats that depend on it.
 | Block | Windows | macOS and Linux |
 |---|---|---|
 | `dotnet` | .NET Framework release (`NDP\v4\Full` Release, `NDP\v3.5`), .NET updates (Windows Update history titles naming .NET, and the `Microsoft\Updates` keys), .NET runtimes from `Program Files\dotnet\shared` | none (`checked: true`), .NET runtimes from the `dotnet/shared` folders |
-| `java` | the `release` file of every JDK/JRE in JAVA_HOME, PATH, the registry (JavaSoft and vendor keys) and Program Files, bundled `jre`/`jbr` copies included | the same, from `/usr/lib/jvm`, `/opt`, `/Library/Java/JavaVirtualMachines` and app bundles |
+| `java` | the `release` file of every JDK/JRE in JAVA_HOME, PATH, the registry (JavaSoft and vendor keys), Program Files and people's profiles (JetBrains tools, `.jdks`, Gradle, VS Code and others), bundled `jre`/`jbr` copies included | the same, from `/usr/lib/jvm`, `/opt`, `/Library/Java/JavaVirtualMachines`, app bundles and home folders |
 | `iis` | whether the `W3SVC` service exists, version from `InetStp` | none (`checked: true`) |
 | `http_sys` | `System32\drivers\http.sys` file version | none (`checked: true`) |
 | `cpu` | CPUID: a fixed list of 18 instruction-set features the OS has enabled, and whether a hypervisor runs the machine as a guest | the same on x86-64; ARM reports none, VM unknown |
 
 These are read-only queries (registry values, file versions, `release` files);
-`java` and `dotnet` are never started. The
-server still accepts version 1 payloads, which have no `facts`.
+`java` and `dotnet` are never started. The server still accepts version 1
+payloads, which have no `facts`.
+
+A Java path inside someone's home folder is sent with the folder name replaced
+by `*` (`C:\Users\*\.jdks\temurin-17`), so it carries no account name. Java
+unpacked in any other folder isn't found, and a run without Administrator or
+root can't see other people's folders.
 
 ## Running it daily
 

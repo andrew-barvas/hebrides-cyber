@@ -15,17 +15,20 @@
 //      Stripe Dashboard. Pass --keep-stripe-subscription to leave billing
 //      untouched (for example when it was already handled by hand).
 //   2. Deletes report PDFs from the "reports" Blob Storage container.
-//   3. Deletes the auth user; ON DELETE CASCADE removes public.users, scans,
+//   3. Clears the person from the audit log: what happened and when is kept,
+//      who they were is not (migration 099's clear_audit_identity()).
+//   4. Deletes the auth user; ON DELETE CASCADE removes public.users, scans,
 //      scan_results, monitored_targets, subscriptions and every other table
 //      keyed to the user.
-//   4. Marks the pending deletion request completed.
+//   5. Marks the pending deletion request completed.
+// If it stops part-way, fix the cause and run the same command again.
 //
 // Run with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... [STRIPE_SECRET_KEY=...] [AZURE_STORAGE_CONNECTION_STRING=...] \
 //     npm run account:erase -- <email or user id> [--confirm] [--keep-stripe-subscription]
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
-import { eraseAccount, findAccount, planErasure } from "../lib/accountErasure";
+import { cancelSubscriptionOnce, eraseAccount, findAccount, planErasure } from "../lib/accountErasure";
 import { getStripe } from "../lib/stripeClient";
 import { deleteOwnerDocumentFiles } from "../lib/trustDocuments";
 
@@ -51,6 +54,7 @@ async function main() {
   const plan = await planErasure(supabaseAdmin, account);
   console.log(`User: ${account.email ?? "(no email)"} (${account.id})`);
   console.log(`Scans to remove: ${plan.scanIds.length}`);
+  console.log(`Audit log entries to clear of this person: ${plan.auditEntries}`);
   if (plan.pendingRequest) {
     console.log(`Deletion requested ${plan.pendingRequest.requestedAt}, due by ${plan.pendingRequest.dueAt}.`);
   }
@@ -74,9 +78,7 @@ async function main() {
   const result = await eraseAccount(supabaseAdmin, plan, {
     cancelStripeSubscription: keepStripe
       ? undefined
-      : async (id) => {
-          await getStripe().subscriptions.cancel(id);
-        },
+      : (id) => cancelSubscriptionOnce(getStripe(), id),
     deleteReportBlobs,
     deleteTrustDocuments: (ownerId) => deleteOwnerDocumentFiles(supabaseAdmin, ownerId),
   });
@@ -85,8 +87,10 @@ async function main() {
   console.log(`Deleted ${result.reportsDeleted} report PDF(s)${result.reportsSkipped ? " (Blob Storage not configured — skipped)" : ""}.`);
   if (result.trustDocumentsDeleted) console.log(`Deleted ${result.trustDocumentsDeleted} profile document file(s).`);
   console.log(`Deleted auth user ${account.id} — cascading deletes removed all related rows.`);
-  if (result.ledgerWarning) {
-    console.error(result.ledgerWarning);
+  console.log(`Cleared ${result.auditEntriesCleared} audit log entr${result.auditEntriesCleared === 1 ? "y" : "ies"} of this person.`);
+  const warnings = [result.auditWarning, result.ledgerWarning].filter(Boolean);
+  if (warnings.length) {
+    for (const w of warnings) console.error(w);
     process.exit(1);
   }
 }

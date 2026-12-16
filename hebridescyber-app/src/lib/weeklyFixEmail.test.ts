@@ -2,12 +2,14 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PrioritisedFinding } from "./estatePriority";
 
-const { loadViewMock, targetsMock, rankMock, sendEmailMock } = vi.hoisted(() => ({
+const { loadViewMock, targetsMock, rankMock, sendEmailMock, nudgeMock } = vi.hoisted(() => ({
+  nudgeMock: vi.fn(),
   loadViewMock: vi.fn(),
   targetsMock: vi.fn(),
   rankMock: vi.fn(),
   sendEmailMock: vi.fn(),
 }));
+vi.mock("./threatWatch/fixReport", () => ({ loadThreatNudge: nudgeMock }));
 vi.mock("./findingsView", async (orig) => ({ ...(await orig<typeof import("./findingsView")>()), loadFindingsView: loadViewMock }));
 vi.mock("./estatePriority", async (orig) => ({ ...(await orig<typeof import("./estatePriority")>()), loadTargetContexts: targetsMock, rankFindings: rankMock }));
 vi.mock("./email", async (orig) => ({ ...(await orig<typeof import("./email")>()), sendEmail: sendEmailMock }));
@@ -104,6 +106,36 @@ describe("buildWeeklyFixEmail", () => {
   });
 });
 
+describe("Threat Watch in the weekly email", () => {
+  const now = new Date("2026-12-15T08:00:00Z");
+  const open = { name: "Big <one>", slug: "big-one", assets: 2, since: "2026-12-01T08:00:00Z" };
+  const unchecked = { name: "Other", slug: "other", assets: 1, since: "2026-12-12T08:00:00Z" };
+  const base = { remediation: null, openCount: 1, last: null, siteUrl: "https://www.hebridescyber.co.uk", now };
+
+  it("puts a threat still open above this week's fix, and a failed check below it", () => {
+    const { subject, html } = buildWeeklyFixEmail({ ...base, finding: finding(), threats: { stillOpen: [open], uncheckable: [unchecked] } });
+    expect(subject).toBe("Still open: Big <one>");
+    const at = (text: string) => html.indexOf(text);
+    expect(at("still open on 2 of your systems, 14 days after we first alerted you")).toBeGreaterThan(0);
+    expect(at("Major threat still open")).toBeLessThan(at("One thing to fix this week"));
+    expect(at("One thing to fix this week")).toBeLessThan(at("been able to check 1 of your systems for 3 days"));
+    expect(html).toContain("Big &lt;one&gt;");
+    expect(html).toContain("/dashboard/threats/big-one");
+  });
+
+  it("a failed check is never the headline while there's a finding to fix", () => {
+    expect(buildWeeklyFixEmail({ ...base, finding: finding(), threats: { stillOpen: [], uncheckable: [unchecked] } }).subject).toBe("One thing to fix this week: Certificate expires in 9 days");
+  });
+
+  it("can be the whole email", () => {
+    const only = buildWeeklyFixEmail({ ...base, finding: null, threats: { stillOpen: [], uncheckable: [unchecked] } });
+    expect(only.subject).toBe("Threat Watch couldn't check some of your systems");
+    expect(only.html).not.toContain("One thing to fix");
+    expect(only.html).toContain("Notification preferences");
+    expect(buildWeeklyFixEmail({ ...base, finding: null, threats: { stillOpen: [open, unchecked], uncheckable: [] } }).subject).toBe("Still open: Big <one> and 1 more");
+  });
+});
+
 describe("sendWeeklyFixEmails", () => {
   type Sub = Record<string, unknown>;
   let subs: Sub[];
@@ -132,6 +164,7 @@ describe("sendWeeklyFixEmails", () => {
     targetsMock.mockReset().mockResolvedValue({ contexts: new Map() });
     rankMock.mockReset().mockReturnValue([finding()]);
     sendEmailMock.mockReset().mockResolvedValue({ ok: true });
+    nudgeMock.mockReset().mockResolvedValue({ ok: true, nudge: { stillOpen: [], uncheckable: [] } });
   });
 
   it("sends one email, says last week's is fixed, and remembers this week's", async () => {
@@ -152,6 +185,17 @@ describe("sendWeeklyFixEmails", () => {
     rankMock.mockReturnValue([]);
     expect(await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") })).toEqual({ sent: 0, skipped: 1, errors: [] });
     expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("sends for a threat alone, and still sends the fix when the threats can't be read", async () => {
+    rankMock.mockReturnValue([]);
+    nudgeMock.mockResolvedValue({ ok: true, nudge: { stillOpen: [{ name: "Big one", slug: "big-one", assets: 1, since: "2026-11-01T00:00:00Z" }], uncheckable: [] } });
+    expect(await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") })).toMatchObject({ sent: 1, errors: [] });
+    expect(sendEmailMock.mock.calls[0][0].subject).toBe("Still open: Big one");
+    expect(updates[0]).toMatchObject({ weekly_fix_host: null, weekly_fix_check_id: null });
+    rankMock.mockReturnValue([finding()]);
+    nudgeMock.mockResolvedValue({ ok: false, error: "boom" });
+    expect(await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") })).toEqual({ sent: 1, skipped: 0, errors: ["o1: Threat Watch items left out: boom"] });
   });
 
   it("adds the rating line from the site's latest score and open findings", async () => {

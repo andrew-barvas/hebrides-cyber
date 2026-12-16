@@ -2,7 +2,8 @@
 // src/scripts/cleanup-retention.ts:
 //   - threat_eval_jobs: 14 days after they finished (done or failed);
 //   - closed exposures (Fixed, or No longer seen): 365 days after closing,
-//     with their history (threat_exposure_events cascade). An asset that is
+//     with their history, risk acceptances, checklist and rechecks (all
+//     cascade from the exposure). An asset that is
 //     still there is simply re-assessed as a quiet Not seen baseline.
 //   - webhook_deliveries: 30 days (migration 094, §7.3).
 // Open exposures and their history stay while the asset exists. Before

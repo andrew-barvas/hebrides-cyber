@@ -155,6 +155,14 @@ describe("executeScan wiring", () => {
     ]);
   });
 
+  it("a quiet scan announces no results, only what the records it updates would lose", async () => {
+    const { client, resultInserts } = fakeSupabase();
+    expect(await executeScan(client, "scan-1", "owner-1", "https://shop.example", { quiet: true })).toMatchObject({ ok: true });
+    // A recheck's own report keeps its Threat Watch section, like any scan's.
+    expect(resultInserts[0].results.threat_watch).toMatchObject({ schema: 1 });
+    expect(calls.slice(calls.indexOf("audit:scan.completed"))).toEqual(["audit:scan.completed", "syncAssetInventory", "runEasmDiscovery", "syncFindingLifecycle", "sendAttackSurfaceAlerts", "sendLookalikeDomainAlerts"]);
+  });
+
   it("keeps the scan completed even if the attack-surface alerts throw", async () => {
     attackSurfaceMock.mockRejectedValue(new Error("boom"));
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -181,6 +189,29 @@ describe("executeScan wiring", () => {
     expect(attackSurfaceMock).not.toHaveBeenCalled();
     expect(lookalikeMock).not.toHaveBeenCalled();
     expect(calls).not.toContain("syncAssetInventory");
+  });
+});
+
+describe("executeScan Threat Watch snapshot", () => {
+  it("stores the snapshot with the result, off while Threat Watch is off, without touching the score", async () => {
+    const { client, resultInserts } = fakeSupabase();
+    const result = await executeScan(client, "scan-tw", "owner-1", "https://shop.example");
+    expect(result).toMatchObject({ ok: true, score: 88 });
+    expect(resultInserts[0].results.threat_watch).toMatchObject({ schema: 1, status: "off", items: [] });
+  });
+
+  it("tests the scan when Threat Watch is on (here the owner's plan doesn't include it)", async () => {
+    const before = process.env.THREAT_WATCH_ENABLED;
+    process.env.THREAT_WATCH_ENABLED = "true";
+    try {
+      const { client, resultInserts } = fakeSupabase();
+      const result = await executeScan(client, "scan-tw2", "owner-1", "https://shop.example");
+      expect(result).toMatchObject({ ok: true, score: 88 });
+      expect(resultInserts[0].results.threat_watch).toMatchObject({ status: "not_on_plan" });
+    } finally {
+      if (before === undefined) delete process.env.THREAT_WATCH_ENABLED;
+      else process.env.THREAT_WATCH_ENABLED = before;
+    }
   });
 });
 

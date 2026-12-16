@@ -6,7 +6,7 @@ import { SUBSCRIPTION } from "./helpers/fixtures";
 // Threat Watch phases 1 and 2 (docs/THREAT-WATCH.md): the customer board and
 // a threat's detail page, reached by keyboard alone, "Am I affected?" (Pro's
 // per-asset table, Basic's upgrade note), and the admin Threats tab
-// publishing a KEV draft. playwright.config.ts turns THREAT_WATCH_ENABLED on.
+// publishing a KEV draft, and phase 5's fix tracker. playwright.config.ts turns THREAT_WATCH_ENABLED on.
 // Every API call is mocked; no real Supabase.
 
 const THREAT_ID = "dddddddd-0000-4000-8000-000000000001";
@@ -126,6 +126,74 @@ test("a Pro customer sees which of their assets a threat affects, and why", asyn
   await expect(evidence).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByText("Website scan")).toBeVisible();
   await expect(page.getByText("web-iis")).toBeVisible();
+});
+
+test("a Pro customer works a fix and asks for a recheck, by keyboard", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "pro" }] });
+  let status = "open";
+  let checking = false;
+  const opened = "2026-12-13T00:00:00Z";
+  const LABELS: Record<string, string> = { open: "Open", in_progress: "In progress" };
+  const timeline = () => ({ disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", openedAt: opened, alertedAt: null, firstAlertedAt: null, patchedAt: null, verifiedAt: null, state: "open", within14: "pending", timeToFixMs: null });
+  const tracker = () => ({
+    tracker: {
+      id: iisRow.id,
+      ownerId: "o1",
+      status,
+      statusLabel: LABELS[status],
+      nextStatuses: status === "open" ? ["in_progress", "patched_unverified"] : ["open", "patched_unverified"],
+      assignee: null,
+      patchedAt: null,
+      dueAt: "2026-12-27T00:00:00Z",
+      overdue: false,
+      timeline: timeline(),
+      history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }],
+      risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
+      checklist: [],
+      recheck: {
+        kind: "scan",
+        available: true,
+        description: "Reads the version your web server reports.",
+        nextReportAt: null,
+        latest: checking ? { id: "r1", status: "queued", requestedAt: "2026-12-14T06:00:00Z", outcome: null, outcomeLabel: null, note: null, settledAt: null } : null,
+      },
+      people: [],
+      canAct: true,
+    },
+  });
+  const path = `/api/threats/exposures/${iisRow.id}`;
+  const api = await mockApi(page, {
+    "GET /api/findings/accounts": { json: { accounts: [] } },
+    "GET /api/threats/nemesiis": { json: { threat: card } },
+    "GET /api/threats/nemesiis/exposures": { json: { exposures: [iisRow], nextCursor: null } },
+    "GET /api/threats/nemesiis/timeline": { json: { report: null } },
+    [`GET ${path}`]: () => ({ json: tracker() }),
+    [`PATCH ${path}`]: (call) => {
+      status = (call.body as { status: string }).status;
+      return { json: tracker() };
+    },
+    [`POST ${path}/recheck`]: () => {
+      checking = true;
+      return { status: 202, json: { recheck: { id: "r1", status: "queued", requestedAt: "2026-12-14T06:00:00Z" }, message: "The check is queued." } };
+    },
+  });
+  await page.goto("/dashboard/threats/nemesiis");
+  const toggle = page.getByRole("button", { name: "Fix tracker for www.example.test" });
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  const panel = page.getByRole("region", { name: "Fix tracker for www.example.test" });
+  await expect(panel).toBeVisible();
+
+  await panel.getByRole("button", { name: "Start work" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByText("Moved to In progress.")).toBeVisible();
+  expect(api.to("PATCH", path)[0]).toMatchObject({ body: { status: "in_progress" }, authorization: `Bearer ${ACCESS_TOKEN}` });
+
+  await panel.getByRole("button", { name: "Check it's fixed on www.example.test" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("button", { name: "Checking www.example.test" })).toBeDisabled();
+  expect(api.to("POST", `${path}/recheck`)).toHaveLength(1);
+  await expect(page.getByText(/\bsafe\b/i)).toHaveCount(0);
 });
 
 test("the board says plainly when nothing is on it", async ({ page }) => {

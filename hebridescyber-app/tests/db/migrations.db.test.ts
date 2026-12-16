@@ -112,6 +112,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("migrations (real Postgres)", () => {
       "lookalike_domain_sweeps", "lookalike_domains", "tool_kill_switches", "email_events",
       "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains", "exploit_simulations",
       "threat_assets", "threat_exposures", "threat_exposure_events", "threat_owner_summaries", "threat_eval_jobs", "threat_watch_runs",
+      "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks",
     ]) {
       expect(have.has(t), `missing table ${t}`).toBe(true);
     }

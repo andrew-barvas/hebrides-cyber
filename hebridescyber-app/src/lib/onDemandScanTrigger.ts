@@ -11,6 +11,34 @@
 // generate-fix-pr.ts's githubRepo.
 const OWN_GITHUB_REPO = "andrew-barvas/hebrides-cyber";
 
+async function dispatch(workflow: string, inputs?: Record<string, string>): Promise<boolean> {
+  const pat = process.env.GITHUB_PAT;
+  if (!pat) {
+    console.warn(`[onDemandScanTrigger] GITHUB_PAT not set — the queued scan will wait for the next scheduled-scans.yml cron (${workflow} not dispatched).`);
+    return false;
+  }
+  try {
+    const res = await fetch(`https://api.github.com/repos/${OWN_GITHUB_REPO}/actions/workflows/${workflow}/dispatches`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${pat}`,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ ref: "master", ...(inputs ? { inputs } : {}) }),
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) {
+      console.warn(`[onDemandScanTrigger] ${workflow} dispatch failed (${res.status}) — falling back to the daily cron.`);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.warn(`[onDemandScanTrigger] ${workflow} dispatch threw — falling back to the daily cron:`, (err as Error).message);
+    return false;
+  }
+}
+
 /**
  * Best-effort trigger for the on-demand-scan.yml workflow, so a queued job
  * gets picked up in roughly a minute instead of waiting for
@@ -23,32 +51,14 @@ const OWN_GITHUB_REPO = "andrew-barvas/hebrides-cyber";
  * use this to surface better feedback to the user about expected wait time.
  */
 export async function triggerOnDemandWorkflow(): Promise<boolean> {
-  const pat = process.env.GITHUB_PAT;
-  if (!pat) {
-    console.warn("[onDemandScanTrigger] GITHUB_PAT not set — queued scan will wait for the next scheduled-scans.yml cron.");
-    return false;
-  }
-  try {
-    const res = await fetch(
-      `https://api.github.com/repos/${OWN_GITHUB_REPO}/actions/workflows/on-demand-scan.yml/dispatches`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${pat}`,
-          Accept: "application/vnd.github+json",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ ref: "master" }),
-        signal: AbortSignal.timeout(6_000),
-      }
-    );
-    if (!res.ok) {
-      console.warn(`[onDemandScanTrigger] on-demand-scan.yml dispatch failed (${res.status}) — falling back to the daily cron.`);
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.warn("[onDemandScanTrigger] on-demand-scan.yml dispatch threw — falling back to the daily cron:", (err as Error).message);
-    return false;
-  }
+  return dispatch("on-demand-scan.yml");
+}
+
+/**
+ * The same, for a job that needs the port tools (nmap, naabu), which only
+ * scheduled-scans.yml installs: work the queue now, without enqueuing the
+ * day's scheduled scans early (its skip_enqueue input).
+ */
+export async function triggerPortToolsWorkflow(): Promise<boolean> {
+  return dispatch("scheduled-scans.yml", { skip_enqueue: "true" });
 }

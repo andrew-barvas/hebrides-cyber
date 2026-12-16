@@ -21,6 +21,7 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { runThreatAlerts } from "../lib/threatWatch/alerts";
 import { runWebhookDeliveries } from "../lib/threatWatch/deliveries";
 import { runThreatWatch } from "../lib/threatWatch/runner";
+import { runFixTrackerSweep } from "../lib/threatWatch/sweep";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -49,6 +50,16 @@ async function main() {
   for (const w of summary.warnings) console.log(`::warning::${w}`);
   for (const e of summary.errors) console.error(`  - ${e}`);
 
+  // The fix tracker (phase 5): settle rechecks, reopen expired accepted risks
+  // and stamp missed deadlines, before the alerts read the events.
+  let sweepErrors = 0;
+  if (!dryRun) {
+    const sweep = await runFixTrackerSweep(supabase);
+    console.log(`Fix tracker: ${sweep.rechecksSettled} recheck(s) settled, ${sweep.risksExpired} accepted risk(s) expired, ${sweep.breachesStamped} deadline(s) missed.`);
+    for (const e of sweep.errors) console.error(`  - fix tracker: ${e}`);
+    sweepErrors = sweep.errors.length;
+  }
+
   // Alerts (phase 3) run even when the engine had an error for some account:
   // they read the events the engine did write, and their own watermark.
   const alerts = await runThreatAlerts(supabase, { dryRun, log: (line) => console.log(line) });
@@ -61,7 +72,7 @@ async function main() {
     for (const e of deliveries.errors) console.error(`  - webhooks: ${e}`);
     deliveryErrors = deliveries.errors.length;
   }
-  if (summary.errors.length > 0 || alerts.errors.length > 0 || deliveryErrors > 0) process.exit(1);
+  if (summary.errors.length > 0 || sweepErrors > 0 || alerts.errors.length > 0 || deliveryErrors > 0) process.exit(1);
 }
 
 main().catch((err) => {

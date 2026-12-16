@@ -34,6 +34,29 @@ export async function callerCanActFor(
   return Boolean(membership && ACTING_ROLES.has(membership.role as string));
 }
 
+/**
+ * The caller's role on an account: "owner" for their own, their team role on
+ * one they're a member of, or null for neither. Throws when it can't be read,
+ * so a lookup that failed never passes for "not a member" or the reverse.
+ */
+export async function accountRole(supabaseAdmin: SupabaseClient, callerId: string, ownerId: string): Promise<string | null> {
+  if (callerId === ownerId) return "owner";
+  const { data: team, error } = await supabaseAdmin.from("teams").select("id").eq("owner_id", ownerId).maybeSingle();
+  if (error) throw new Error(`Could not read the team: ${error.message}`);
+  if (!team) return null;
+  const { data: membership, error: memberError } = await supabaseAdmin
+    .from("team_members")
+    .select("role")
+    .eq("team_id", (team as { id: string }).id)
+    .eq("user_id", callerId)
+    .maybeSingle();
+  if (memberError) throw new Error(`Could not read the team: ${memberError.message}`);
+  return (membership as { role: string } | null)?.role ?? null;
+}
+
+/** Roles that may act on the account's behalf, the owner included. */
+export const roleCanAct = (role: string | null): boolean => role === "owner" || (role !== null && ACTING_ROLES.has(role));
+
 export type ViewableAccount = { ownerId: string; email: string | null; role: string };
 
 /**

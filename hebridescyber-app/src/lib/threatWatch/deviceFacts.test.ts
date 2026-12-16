@@ -146,6 +146,23 @@ describe("IIS2Bleed (agent HTTP.sys version)", () => {
     expect(assess(rules, windowsReport(facts(http("10.0.26100.10185")), ["KB5135659"]))).toMatchObject({ verdict: "not_seen", reason: "fixed_evidence", fixEvidence: true });
   });
 
+  // Read from a real Windows 11 26H2 PC on 2026-12-16: build 26300.10253 (the
+  // 11 December out-of-band update), whose http.sys still says 26100 and whose
+  // hotfix list has the later KB, not December's.
+  it("a Windows 11 PC on a later update than December's is Not seen, without any of the listed KBs", () => {
+    const report = windowsReport(facts({ ...http("10.0.26100.10248"), iis: { checked: true, installed: false } }), ["KB5143899", "KB5135565"]);
+    expect(assess(rules, report)).toMatchObject({ verdict: "not_seen", reason: "version_outside_range", fixEvidence: true });
+  });
+
+  it("tells Windows 11 and Server 2025 apart on build 26100", () => {
+    for (const vulnerable of ["10.0.26100.7462", "10.0.26100.10247", "10.0.26100.32230", "10.0.26100.34028"]) {
+      expect(assess(rules, windowsReport(facts(http(vulnerable)))), vulnerable).toMatchObject({ verdict: "exposed", reason: "version_in_range" });
+    }
+    for (const fixed of ["10.0.26100.10248", "10.0.26100.10253", "10.0.26100.34029", "10.0.26100.34034"]) {
+      expect(assess(rules, windowsReport(facts(http(fixed)))), fixed).toMatchObject({ verdict: "not_seen", reason: "version_outside_range", fixEvidence: true });
+    }
+  });
+
   it("a failed HTTP.sys read is Couldn't check; a Linux machine isn't applicable", () => {
     expect(assess(rules, windowsReport(facts({ http_sys: { checked: false, version: "" } })))).toMatchObject({ verdict: "error", reason: "inventory_incomplete" });
     expect(assess(rules, { ...ubuntuInventory(), schema_version: 2, facts: facts() })).toMatchObject({ verdict: "not_seen", reason: "not_applicable" });

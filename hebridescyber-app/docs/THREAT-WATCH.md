@@ -1,10 +1,8 @@
 # Threat Watch: design and phased build plan
 
-**Status: phases 1 and 2 built (2026-12-14), behind `THREAT_WATCH_ENABLED`
-(off by default); phases 3 to 7 are design only.** Phase 1 is the catalogue,
-the admin Threats tab and the read-only board; phase 2 is the exposure engine
-and "Am I affected?": see §18 "Phase 1" and "Phase 2" for exactly what
-exists. No page, email, pricing or marketing copy may describe a part of
+**Status: phases 1 to 5 built (2026-12-15), behind `THREAT_WATCH_ENABLED`
+(off by default); phases 6 and 7 are design only.** The "Built" note under
+each phase in §18 says exactly what exists. No page, email, pricing or marketing copy may describe a part of
 Threat Watch until the phase that builds it has merged and deployed. Owner decisions are tracked as
 OT items in the private repo's `docs/OWNER-TODO.md` (see §17).
 
@@ -157,7 +155,8 @@ Per asset and threat:
 - **"Check it's fixed":** enqueues an E-79 same-day recheck of that one asset
   (§5.5) and shows its progress. For a device, it asks the agent to report
   early on its next check-in. If the agent can't be asked, the button explains
-  when the next report is due.
+  when the next report is due. (Built: the agent can't be asked yet, so it
+  always explains.)
 - **Cyber Essentials evidence:** patch dates and 14-day outcomes feed the
   "Security update management" control in `cyberEssentialsReadiness.ts`, the
   same way Kit Watch's `kitWatchCeLines` does.
@@ -381,6 +380,8 @@ per edge:
   confirmed fixed".
 - `error` never changes the status and never closes anything. It only stamps
   `last_checked_at` with the failure in the event log (rule 7).
+- `patched_unverified` goes back to `in_progress` when evidence collected
+  after it was set still shows Exposed: the patch didn't work.
 - If a verified or closed record turns Exposed again, it reopens to `open`
   with a `reopened` event and alerts again.
 - `risk_accepted` needs an approver (§6.3) and an `accepted_until` at most 90
@@ -402,9 +403,10 @@ per edge:
   `{scan.completed}` so existing webhooks are unchanged), and
   `api_keys.scopes text[]` (§7.1).
 - Migration `threat_fix_tracker`: `threat_risk_acceptances` (requester,
-  approver, reason, `requested_at`, `decided_at`, `expires_at`, decision) and
-  `threat_checklist_progress` (`exposure_id`, `item_position`,
-  `completed_by`, `completed_at`).
+  approver, reason, `requested_at`, `decided_at`, `expires_at`, decision),
+  `threat_checklist_progress` (`exposure_id`, `item_position`, `item_text`,
+  `completed_by`, `completed_at`) and `threat_rechecks` (the asset, its
+  checks, the scan job, the outcome).
 - Migration `threat_eval_jobs`: the evaluation queue and the job watermark
   (§10.1). It may fold into `threat_exposures` if the implementer prefers
   fewer migrations.
@@ -532,9 +534,78 @@ The button calls `POST /api/threats/exposures/{id}/recheck`, which enqueues
 an E-79 same-day recheck job for that host with `profile: exposure` plus the
 threat's allowlisted checks only. It is rate limited to one per asset per
 hour and ten per account per hour. The worker runs it, the engine
-re-evaluates, and the result lands as an event. Until E-79 merges, phase 5
-ships the button disabled with "Rechecks arrive with same-day KEV
-rechecking", or the phase waits. The owner chooses (§18).
+re-evaluates, and the result lands as an event. Phase 5 shipped before E-79,
+with its own `threat_rechecks` table (§18 "Phase 5"). E-79 has since shipped
+with `exposure_rechecks` (migration 098). The two stay separate: a
+`threat_rechecks` row is one asset, asked for by a person; an
+`exposure_rechecks` row is one host, queued by a KEV addition. Both run
+quietly and are left out of scan history and scheduling (`recheckRuns.ts`).
+
+### 5.6 Per-scan snapshot in the scan report
+
+Every completed scan is also tested against the published threats, and the
+answer is kept with the scan as `scan_results.results.threat_watch`
+(`src/lib/threatWatch/scanSnapshot.ts`, taken by `scanSnapshotLoad.ts` in
+`executeScan()` right before the result is stored).
+
+- It runs `assessScanHost()` (§5.3's engine on that one scan's fingerprint,
+  web-app and nmap results) against `loadPublishedSnapshots()`. Only threats
+  with a `web_tech` or `service` rule apply; device and kit sources aren't
+  in a scan.
+- It is a **point-in-time record**: a report keeps saying what was true when
+  the scan ran. The board and "Am I affected?" stay the source of truth for
+  what is open now, and the hourly engine stays the only writer of
+  `threat_exposures`.
+- A match is **not a finding** and doesn't change the score: the same CVE can
+  already be a finding from the scan's own CVE checks. The section names
+  those findings instead (`relatedFindingIds()`, by shared CVE).
+- Exposed, Possibly exposed and Couldn't check are listed (at most 50
+  threats, 20 assets each); Not seen is counted with its caveat, never
+  called safe. A failed service scan is shown as "Couldn't check services".
+- Status `off` (THREAT_WATCH_ENABLED off, or the `threat_watch.board` kill
+  switch), `not_on_plan` (below `THREAT_EXPOSURES_TIER`, Pro), `error` (the
+  plan or catalogue couldn't be read: "Couldn't check", never "nothing
+  matched") or `checked`. It never throws and never fails a scan.
+- Shown in the scan page (`ScanThreatWatchSection`), the PDF
+  (`renderThreatWatchHtml()`, Pro and up), and as `threat_watch` on
+  `GET /api/v1/scans/{id}`, the scan-completed webhook and the share link
+  (`docs/API.md`). Scans from before it have no snapshot and show nothing.
+- The scan workers read `THREAT_WATCH_ENABLED`: the Actions worker steps pass
+  the repository variable, and the Container Apps Job takes it in
+  `scan_worker_settings`.
+
+### 5.6 Per-scan snapshot in the scan report
+
+Every completed scan is also tested against the published threats, and the
+answer is kept with the scan as `scan_results.results.threat_watch`
+(`src/lib/threatWatch/scanSnapshot.ts`, taken by `scanSnapshotLoad.ts` in
+`executeScan()` right before the result is stored).
+
+- It runs `assessScanHost()` (§5.3's engine on that one scan's fingerprint,
+  web-app and nmap results) against `loadPublishedSnapshots()`. Only threats
+  with a `web_tech` or `service` rule apply; device and kit sources aren't
+  in a scan.
+- It is a **point-in-time record**: a report keeps saying what was true when
+  the scan ran. The board and "Am I affected?" stay the source of truth for
+  what is open now, and the hourly engine stays the only writer of
+  `threat_exposures`.
+- A match is **not a finding** and doesn't change the score: the same CVE can
+  already be a finding from the scan's own CVE checks. The section names
+  those findings instead (`relatedFindingIds()`, by shared CVE).
+- Exposed, Possibly exposed and Couldn't check are listed (at most 50
+  threats, 20 assets each); Not seen is counted with its caveat, never
+  called safe. A failed service scan is shown as "Couldn't check services".
+- Status `off` (THREAT_WATCH_ENABLED off, or the `threat_watch.board` kill
+  switch), `not_on_plan` (below `THREAT_EXPOSURES_TIER`, Pro), `error` (the
+  plan or catalogue couldn't be read: "Couldn't check", never "nothing
+  matched") or `checked`. It never throws and never fails a scan.
+- Shown in the scan page (`ScanThreatWatchSection`), the PDF
+  (`renderThreatWatchHtml()`, Pro and up), and as `threat_watch` on
+  `GET /api/v1/scans/{id}`, the scan-completed webhook and the share link
+  (`docs/API.md`). Scans from before it have no snapshot and show nothing.
+- The scan workers read `THREAT_WATCH_ENABLED`: the Actions worker steps pass
+  the repository variable, and the Container Apps Job takes it in
+  `scan_worker_settings`.
 
 ## 6. Multi-tenancy and roles
 
@@ -580,8 +651,8 @@ rejecting and expiring are all audited.
 ### 6.4 RLS summary
 
 - `threat_exposures`, `threat_assets`, `threat_exposure_events`,
-  `threat_owner_summaries`, `threat_risk_acceptances` and
-  `threat_checklist_progress`: `SELECT` where
+  `threat_owner_summaries`, `threat_risk_acceptances`,
+  `threat_checklist_progress` and `threat_rechecks`: `SELECT` where
   `caller_can_view_owner(owner)`. No client write policies: writes go
   through API routes with the service role.
 - `threat_alert_routes`, `threat_alerts` and `webhook_deliveries`: owner
@@ -708,7 +779,8 @@ form:
 | `threat_exposure.assigned` | Assignee set or cleared |
 | `threat_exposure.recheck_requested` / `threat_exposure.verified` | "Check it's fixed" and its outcome |
 | `threat_risk.requested` / `threat_risk.approved` / `threat_risk.rejected` / `threat_risk.expired` | Risk acceptance |
-| `threat_checklist.item_completed` | Checklist tick |
+| `threat_exposure.rechecked` | A recheck finished, with its result |
+| `threat_checklist.item_completed` / `threat_checklist.item_reopened` | Checklist tick and untick |
 | `threat_alert.sent` / `threat_alert.failed` / `threat_alert.escalated` | Alerts |
 | `webhook_delivery.redelivered` / `webhook_delivery.dead` | Webhooks |
 | `threat_alert_route.updated` / `api_key.scopes_changed` | Settings |
@@ -796,7 +868,7 @@ workflows can be skipped or delayed without warning. So:
 | Closed exposures and `threat_exposure_events` | 365 days after closing, matching `SCAN_RESULTS_RETENTION_DAYS` |
 | `webhook_deliveries` | 30 days |
 | `threat_eval_jobs` | 14 days after completion |
-| Audit log | Existing audit retention, unchanged |
+| Audit log | 12 months, like the rest of the audit log (`src/lib/auditRetention.ts`) |
 
 These are added to `cleanup-retention.ts`. Account erasure (`erase-user-data.ts`)
 deletes everything by `owner` cascade. The privacy notice wording is OT-76.
@@ -869,8 +941,13 @@ Also:
   24×24 px. Live regions announce recheck progress. Expanders for evidence
   are real buttons with `aria-expanded`.
 - **Mobile:** the exposure table uses the existing mobile table pattern
-  (`ARCHITECTURE-NOTES.md`): cards under `md`, with verdict and asset on the
-  first line.
+  (`ARCHITECTURE-NOTES.md`): cards on a phone, asset first, then verdict.
+  Controls are at least 44 px tall under `md`, not only WCAG's 24. The threat
+  page runs in the order someone acts: what it is, am I affected, the fix,
+  after you update, then history, exploitation detail and sources. A board
+  card shows one CVE on a phone, the worst, and points to the rest.
+  `tests/e2e/threats.mobile.spec.ts` checks all this at 360 px; new Threat
+  Watch screens add themselves there.
 - **States:** a skeleton while loading. Empty states:
   - "No major threats are on the board right now. We publish one when a
     serious flaw affects the kind of software small businesses run."
@@ -1160,6 +1237,12 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Not yet: alerts (phase 3, built), SLA timers and `due_at` (phase 5),
     people's status changes through the API (built in phase 3).
 
+### Phase 2b: Threat Watch in the scan report (S)
+
+- **Built** (E-84): §5.6. Each scan stores a point-in-time snapshot of the
+  published threats its evidence matched, shown on the scan page, in the PDF
+  and on the API and webhook. No migration and no new dependency.
+
 ### Phase 3: alerting, audit and API (M–L)
 
 - **Scope:** migration `threat_alerting` (routes, ledger,
@@ -1339,12 +1422,19 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     - A device's facts reach the engine through the hourly run's window; the
       inventory route doesn't queue an owner job.
   - Limits, for curators: Microsoft supersedes cumulative updates monthly,
-    so NemesIIS's and IIS2Bleed's `fixed_if` lists need each later update's
-    KB, or a machine that skipped December's reads as Exposed. Build 26100
-    is shared by Windows 11 24H2 (fixed at .10248) and Server 2025 (fixed at
-    .34029): the range ends at the higher, so a Windows 11 machine between
-    the two reads as fixed only through its KB. Oracle's alert page refused
-    automated reads, so the Java fixed versions are Red Hat's and NVD's.
+    so NemesIIS's `fixed_if` list needs each later update's KB, or a
+    machine that skipped December's reads as Exposed. IIS2Bleed doesn't: a
+    later update leaves `http.sys` at or above the fixed version. Oracle's
+    alert page refused automated reads, so the Java fixed versions are Red
+    Hat's and NVD's.
+  - Corrected 2026-12-16, after the first run on a real PC: `http.sys` on
+    Windows 11 26H2 (build 26300) still reports 26100, and that PC's later
+    update (KB5143899) had replaced December's KB, so IIS2Bleed read a
+    patched machine as Possibly exposed. Build 26100 now has two ranges, for
+    Windows 11 (fixed at .10248) and Server 2025 (revisions from .32230 since
+    January 2026, fixed at .34029). The same run missed two bundled Java
+    runtimes in a user profile and answered Not seen; the agent now looks in
+    home folders too, and sends their paths without the account name.
   - Old agents (schema 1) keep reporting as before. Their devices answer
     Couldn't check for the three starters until they run a schema 2 agent.
 
@@ -1366,6 +1456,94 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The PDFs render without Chromium.
 - **Depends on:** phases 2 and 3; E-79 merged (or ship the button disabled,
   the owner's choice).
+- **Built** (migration 097; all six acceptance points are tested):
+  - Migration `097_threat_fix_tracker.sql`: `threat_risk_acceptances` (one
+    undecided request per exposure, 90 days at most),
+    `threat_checklist_progress` (the step's wording is kept with the tick, so
+    a reworded step isn't ticked) and `threat_rechecks` (one open per asset,
+    unique per scan job). The account and its team read them; only the
+    service role writes. `tests/db/threatFixTracker.db.test.ts` and
+    `rls.db.test.ts` cover them.
+  - Fix tracker (`src/lib/threatWatch/tracker.ts`, UI in
+    `src/components/threatWatch/FixTracker.tsx`): opens from each row of "Am I
+    affected?" with the status, who's fixing it, the patched date, the
+    deadline, the risk, the checklist, the recheck and the history. Routes
+    under `/api/threats/exposures/{id}` (`docs/API.md`), roles as §6.2, Pro
+    and up on the plan of the account that owns the exposure. Team members
+    reach an account's threats with `?account=`, from a picker on the board.
+  - Every status change, by a person, the engine, an expiry or a recheck,
+    goes through `transitionExposure()`; a refused move or a concurrent change
+    is `409`. Moving to Patched stamps the date if none was given.
+  - Risk (`riskAcceptance.ts`): request, approve, reject and expire, each
+    audited. The approver is the owner or a team admin and never the
+    requester; an account with no team types a confirmation and the row says
+    `self_approved`. If the team can't be read, nobody can self-approve.
+  - "Check it's fixed" (`safeChecks.ts`, `recheck.ts`): queues one scan job for
+    the asset's site with the `exposure` profile and every tool off except
+    those the asset's version probe needs. The worker looks the checks up
+    again and filters them through the allowlist, so an edited row can't widen
+    a scan. Only the engine's positive fix evidence gives Fixed; a failed or
+    incomplete scan is Couldn't check. One per asset per hour and ten per
+    account per hour, verified domains only, off with the
+    `threat_watch.safe_checks` switch.
+    If another scan of the site finishes first and didn't run the same
+    checks, the answer is Couldn't check.
+  - A recheck isn't the site's scan: it doesn't count as the scheduled scan,
+    other scans aren't compared with it (`recheckRuns.ts`), and its results
+    send no emails, webhooks or pages. Its worker run has its own concurrency
+    group, so it can't push out the nightly one.
+  - What can't close an exposure: an error page (400 or above) or a service
+    scan that found no open port at all. Both can still show a fixed version.
+    The exposure stays open with a failed check, dated from when checks
+    started failing. The scan report's section (§5.6) treats an error page the
+    same way: Couldn't check, not "nothing matched".
+  - A patch we can disprove: evidence collected after "I've patched it" that
+    still shows it Exposed moves it back to In progress and removes the
+    patched date, so a later confirmed fix can't be dated by it.
+  - The engine only writes to an exposure that is as it read it. If someone
+    changed it meanwhile, it leaves it and evaluates the account once more.
+  - Deadlines: `due_at` is the account's SLA policy counted from when the
+    exposure opened, tightened if the CVE joins KEV later. One that was only
+    out of sight (No longer seen) for up to 30 days keeps its first opening
+    date and deadline; after a confirmed fix, or longer, it starts again. The sweep
+    (`sweep.ts`, in `npm run threats:watch`) stamps `sla_breached_at`, reopens
+    expired risks and settles rechecks the worker didn't.
+  - Timeline and metrics (`timeline.ts`): computed from the event log, on the
+    threat page and in the reports, as measured history only (OT-75).
+  - Cyber Essentials (`fixEvidence.ts`, `cyberEssentialsReadiness.ts`):
+    critical, high and KEV threats feed "Security update management" on the
+    assessment page and in the evidence pack. Open or accepted past 14 days
+    fails the control; inside 14 days, possibly exposed, or patched but not
+    confirmed makes it partial. An accepted risk is always a gap. The insurer
+    patching answer follows the same rule. If the record can't be read, the
+    control is at best partial and the insurer answer isn't evidenced, whatever
+    was declared.
+  - Reports (`fixReport.ts`): "Major threats and how they were fixed" in the
+    evidence pack (the last year) and the Lookout report (its period), on the
+    page, in HTML and in PDF, with no browser. If the record can't be read the
+    section says so; with nothing to show it's left out.
+  - Weekly fix email: threats still open after the second escalation come
+    first; checks failing for 48 hours or more come last. Either is enough to
+    send the email. `weekly-fix-email.yml` passes `THREAT_WATCH_ENABLED`.
+  - Deviations:
+    - E-79 (PR 333) hadn't merged, so rechecks have their own table and don't
+      use its path. They share its approach, and its `skip_enqueue` input on
+      `scheduled-scans.yml`, which a recheck of a network service needs for
+      the port tools.
+    - The allowlist holds two built-in version probes (website and network
+      service) and no nuclei template, so there is no template to bench.
+    - A device can't be asked to report early: the agent has no such channel,
+      so the tracker says when its next report is due. Office kit is
+      confirmed by updating its version in Kit Watch.
+    - "Within 14 days" counts from the day we found it. Cyber Essentials
+      counts from the vendor's release, and every place that shows it says so.
+    - Extra audit actions: `threat_exposure.rechecked` (a recheck's result),
+      `threat_checklist.item_reopened` (a step unticked).
+  - Not built: the Agency portfolio view of the metrics (phase 6), and
+    missed threat deadlines on `/dashboard/sla` and in its alerts.
+  - Known gap: if an on-demand scan worker, which has no port tools, claims a
+    network-service recheck first, it ends as Couldn't check. Asking again an
+    hour later is the way round it.
 
 ### Phase 6: multi-client view for MSPs and Agency (M)
 

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { CircleUser, ClipboardList, LayoutDashboard, ListChecks, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -119,8 +120,19 @@ export function AppSidebar({ summary, className, threatWatch = false }: { summar
 export function AppMobileNav({ className, threatWatch = false }: { className?: string; threatWatch?: boolean }) {
   const items = navItems(threatWatch);
   const active = activeNavHref(usePathname() ?? "", items);
+  const row = useRef<HTMLElement>(null);
+  // Bring the current page's pill into view: later items start off-screen.
+  // Only this row scrolls, never the page.
+  useEffect(() => {
+    const nav = row.current;
+    const pill = nav?.querySelector("[aria-current=page]");
+    if (!nav || !pill) return;
+    const n = nav.getBoundingClientRect();
+    const p = pill.getBoundingClientRect();
+    nav.scrollLeft += p.left - n.left - (n.width - p.width) / 2;
+  }, [active]);
   return (
-    <nav aria-label="Dashboard" className={cn("-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
+    <nav ref={row} aria-label="Dashboard" className={cn("-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
       <ul className="flex gap-2 pb-1">
         {items.map(({ href, label, icon: Icon }) => (
           <li key={href} className="shrink-0">

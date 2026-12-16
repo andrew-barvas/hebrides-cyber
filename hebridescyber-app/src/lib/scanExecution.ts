@@ -91,6 +91,9 @@ import { runWorkspacePostureChecks } from "./scanners/workspacePosture";
 import { runStrix } from "../worker/tools/strix";
 import { runCairn } from "../worker/tools/cairn";
 import { checkApiSpecInjection } from "./scanners/apiSpec";
+import { snapshotScanThreatWatch } from "./threatWatch/scanSnapshotLoad";
+import type { StoredScanResults } from "./threatWatch/assets";
+import type { ScanThreatWatch } from "./threatWatch/scanSnapshot";
 
 export type ScanProgress = {
   phase: "base" | "extended" | "enrichment" | "complete";
@@ -143,6 +146,12 @@ export type ExecuteScanOptions = {
    * `DISABLE_PROOF_OF_EXPLOIT=1` turns it off everywhere. See proofOfExploit.ts.
    */
   confirmExploits?: boolean;
+  /**
+   * Don't announce the results: no webhooks, Slack/Teams, email, on-call or
+   * ticket changes. For a recheck (Threat Watch or E-79), which runs a few
+   * checks on one asset. The result is stored and the finding history updated as usual.
+   */
+  quiet?: boolean;
 };
 
 /** Best-effort: never fails a scan, and a failed or skipped check leaves a finding unconfirmed (never "disproved"). */
@@ -981,6 +990,7 @@ export async function executeScan(
   let summary: string;
   let findings: Finding[];
   let extended: Record<string, unknown> | undefined;
+  let threatWatch: ScanThreatWatch | undefined;
   // The base checks' own results, so finding lifecycle can tell which of
   // them actually ran (an errored check's silence is not a fix).
   let baseResults: Record<string, unknown> | undefined;
@@ -1301,12 +1311,23 @@ export async function executeScan(
     // reader that asks for "the result" (.maybeSingle → "JSON object
     // requested, multiple (or no) rows returned"). Delete-then-insert works
     // whether or not migration 044's unique index on scan_id is applied.
+    // Threat Watch (docs/THREAT-WATCH.md §5.6): what this scan saw, tested
+    // against the published threats now, kept with the scan for its report.
+    // Never throws and never changes findings or the score; a failure is
+    // stored as "Couldn't check".
+    threatWatch = await snapshotScanThreatWatch(supabaseAdmin, {
+      ownerId,
+      scanId,
+      targetUrl,
+      results: { fingerprint: results.fingerprint, webapp: results.webapp, extended } as StoredScanResults,
+    });
+
     const { error: clearError } = await supabaseAdmin.from("scan_results").delete().eq("scan_id", scanId);
     if (clearError) throw new Error(clearError.message);
 
     const { error: resultsError } = await supabaseAdmin.from("scan_results").insert({
       scan_id: scanId,
-      results: extended ? { ...results, extended, findings } : { ...results, findings },
+      results: extended ? { ...results, extended, findings, threat_watch: threatWatch } : { ...results, findings, threat_watch: threatWatch },
       summary,
       score,
     });
@@ -1398,7 +1419,7 @@ export async function executeScan(
   // without new/fixed-finding comparison, same as a genuine first-ever scan.
   const completedAt = new Date().toISOString();
   const scanRow = { id: scanId, owner: ownerId, target_url: targetUrl, status: "completed", created_at: completedAt };
-  const resultRow = { results: { findings }, summary, score, created_at: completedAt };
+  const resultRow = { results: { findings, threat_watch: threatWatch }, summary, score, created_at: completedAt };
   let report: ScanReport;
   try {
     const previous = await findPreviousFindings(supabaseAdmin, ownerId, scanId, targetUrl, completedAt);
@@ -1424,30 +1445,39 @@ export async function executeScan(
   });
   if (syncedHost) await sendSlaAlerts(supabaseAdmin, ownerId, syncedHost);
 
+  // A Threat Watch recheck is one narrowed look at one asset, answered on its
+  // fix tracker: it isn't this site's scan, so its results aren't announced.
+  // The next full scan compares with the last full one, so nothing is lost. The
+  // two alerts at the end still run: they report what Phase 1 just recorded,
+  // and the next scan would find it already known.
+  const quiet = options.quiet === true;
+
   // Phase 2: notifications. dispatchScanCompletedWebhooks and the Slack
   // alert both already swallow their own errors internally, but wrapping
   // the whole phase keeps it that way even if that ever changes.
   try {
-    await dispatchScanCompletedWebhooks(supabaseAdmin, ownerId, report);
-    await sendChangeAlertIfDue(supabaseAdmin, ownerId, report, findings);
-    await sendCriticalAlertEmail(supabaseAdmin, ownerId, report);
-    await sendScanCompletionEmail(supabaseAdmin, ownerId, report);
-    // Opt-in and off by default — no-ops entirely unless the owner enabled
-    // auto-close on their Jira/Linear integration.
-    await autoCloseFixedFindingTickets(supabaseAdmin, ownerId, report);
-    // E-54: page on-call via PagerDuty/Opsgenie for new critical findings,
-    // and resolve those incidents/alerts once a later scan confirms fixed.
-    await triggerOncallAlerts(supabaseAdmin, ownerId, report);
-    await resolveOncallAlerts(supabaseAdmin, ownerId, report);
-    await forwardToSiem(supabaseAdmin, ownerId, {
-      eventType: "scan.completed",
-      timestamp: new Date().toISOString(),
-      actorId: ownerId,
-      resourceType: "scan",
-      resourceId: scanId,
-      severity: score !== undefined && score < 50 ? "high" : "info",
-      metadata: { targetUrl, score, findingsCount: findings.length },
-    });
+    if (!quiet) {
+      await dispatchScanCompletedWebhooks(supabaseAdmin, ownerId, report);
+      await sendChangeAlertIfDue(supabaseAdmin, ownerId, report, findings);
+      await sendCriticalAlertEmail(supabaseAdmin, ownerId, report);
+      await sendScanCompletionEmail(supabaseAdmin, ownerId, report);
+      // Opt-in and off by default — no-ops entirely unless the owner enabled
+      // auto-close on their Jira/Linear integration.
+      await autoCloseFixedFindingTickets(supabaseAdmin, ownerId, report);
+      // E-54: page on-call via PagerDuty/Opsgenie for new critical findings,
+      // and resolve those incidents/alerts once a later scan confirms fixed.
+      await triggerOncallAlerts(supabaseAdmin, ownerId, report);
+      await resolveOncallAlerts(supabaseAdmin, ownerId, report);
+      await forwardToSiem(supabaseAdmin, ownerId, {
+        eventType: "scan.completed",
+        timestamp: new Date().toISOString(),
+        actorId: ownerId,
+        resourceType: "scan",
+        resourceId: scanId,
+        severity: score !== undefined && score < 50 ? "high" : "info",
+        metadata: { targetUrl, score, findingsCount: findings.length },
+      });
+    }
     // New hostnames and NS/MX/SPF/DMARC changes since the previous scan; reads
     // what syncAssetInventory recorded in Phase 1. Never throws, and last, so
     // its DNS lookups can't hold up the alerts above.

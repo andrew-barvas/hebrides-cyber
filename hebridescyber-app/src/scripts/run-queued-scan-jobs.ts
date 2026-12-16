@@ -28,6 +28,12 @@ import { hasActiveOffensiveAuthorization } from "../lib/offensiveAuthorization";
 import { logAuditEvent } from "../lib/audit";
 import { enablesOffensiveTools } from "../lib/scanProfiles";
 import type { ScanProfile, ExtendedToolName } from "../lib/scanProfiles";
+import { findThreatRecheckForJob, rechecksPaused, settleThreatRecheckForJob } from "../lib/threatWatch/recheck";
+import { recheckScanConfig as threatRecheckScanConfig } from "../lib/threatWatch/safeChecks";
+import { recheckScanConfig } from "../lib/kevRecheck/plan";
+import { findRecheckForJob, linkRecheckScan, settleRecheckForJob } from "../lib/kevRecheck/service";
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
 // With a "full"/"api"/"cms"/"osint" scan profile, a single job can take up to ~3.5 minutes
 // (sqlmap's own 180s timeout is the long pole, run in parallel with the
@@ -95,6 +101,30 @@ async function main() {
     }
     if (ok) succeeded++;
     else failed++;
+
+    // Threat Watch "Check it's fixed": if this job was a recheck, evaluate the
+    // new evidence now. Best-effort: the hourly run settles what this misses.
+    try {
+      const settled = job.scan_profile === "exposure" ? await settleThreatRecheckForJob(supabaseAdmin, job.id) : null;
+      if (settled) console.log(`${logPrefix(job)} Threat Watch recheck settled: ${settled.outcome}`);
+    } catch (err) {
+      console.warn(`${logPrefix(job)} Threat Watch recheck could not be settled (the hourly run retries): ${(err as Error).message}`);
+    }
+
+    // E-79: if this job was a KEV recheck, settle it now (re-match, then the
+    // one alert per account per CVE) rather than at the next 6-hourly sweep.
+    // Best-effort: a failure here is retried by that sweep.
+    try {
+      const settled = await settleRecheckForJob(supabaseAdmin, job.id, { now: new Date(), siteUrl: SITE_URL });
+      if (settled) {
+        console.log(
+          `${logPrefix(job)} KEV recheck settled — ${settled.confirmed} still affected, ${settled.cleared} cleared, ${settled.unverified} unverified, ${settled.alertsSent} alert(s) sent`
+        );
+        for (const e of settled.errors) console.warn(`${logPrefix(job)} KEV recheck: ${e}`);
+      }
+    } catch (err) {
+      console.warn(`${logPrefix(job)} KEV recheck could not be settled (the 6-hourly sweep retries): ${(err as Error).message}`);
+    }
   }
 
   console.log(`[${workerId}] done — processed ${processed}, succeeded ${succeeded}, failed ${failed}.`);
@@ -118,12 +148,17 @@ type ScanConfig = { profile: ScanProfile; toolOverrides?: Partial<Record<Extende
  *      unconditional-extended-tools behaviour for a scheduled job with no
  *      target row, which shouldn't normally happen but is the safe default
  *      if it does).
+ *   0. Before all of these: a job that runs an E-79 recheck
+ *      (exposure_rechecks, src/lib/kevRecheck/) always gets the narrowed,
+ *      non-intrusive recheck config — version and banner reads only.
  */
 export function decideScanConfig(
   job: { scan_id: string | null; scan_profile: string | null },
   target: { scan_profile: string; scan_bundle_id: string | null } | null,
-  bundle: { base_profile: string; tool_overrides: Record<string, boolean> } | null
+  bundle: { base_profile: string; tool_overrides: Record<string, boolean> } | null,
+  recheck: { id: string; reason: string } | null = null
 ): ScanConfig {
+  if (recheck) return recheckScanConfig();
   if (job.scan_profile) return { profile: job.scan_profile as ScanProfile };
   if (job.scan_id) return { profile: "safe" };
   if (target?.scan_bundle_id && bundle) {
@@ -161,7 +196,8 @@ function jobContext(job: { id: string; scan_id: string | null; target_url: strin
   return { workerId, jobId: job.id, scanId: job.scan_id, targetUrl: job.target_url };
 }
 
-async function runOne(
+/** Exported for tests. */
+export async function runOne(
   supabaseAdmin: SupabaseClient,
   job: { id: string; owner: string; target_url: string; scan_id: string | null; scan_profile: string | null },
   workerId: string = "local"
@@ -224,7 +260,22 @@ async function runOne(
     }
   }
 
-  let scanConfig = await resolveScanConfig(supabaseAdmin, job);
+  // A Threat Watch recheck runs only its allowlisted checks, whatever the
+  // target's own profile says (safeChecks.ts, docs/THREAT-WATCH.md §5.4). Its
+  // job always carries the exposure profile, so no other job needs the lookup.
+  const threatRecheck = job.scan_profile === "exposure" ? await findThreatRecheckForJob(supabaseAdmin, job.id) : null;
+  if (threatRecheck && (await rechecksPaused(supabaseAdmin))) {
+    await failJob("Rechecks are switched off.");
+    return false;
+  }
+  // An E-79 recheck job runs only the recheck config (decideScanConfig step 0),
+  // and quietly: its one alert comes from settleRecheckForJob.
+  const kevRecheck = job.scan_profile === "exposure" && !threatRecheck ? await findRecheckForJob(supabaseAdmin, job.id) : null;
+  let scanConfig: ScanConfig = threatRecheck
+    ? threatRecheckScanConfig(threatRecheck.checks)
+    : kevRecheck
+      ? decideScanConfig(job, null, null, kevRecheck)
+      : await resolveScanConfig(supabaseAdmin, job);
 
   // Authoritative gate for any configuration that would run the offensive-only
   // tools (brute-force / real attack). The UI and the DB CHECK constraint let
@@ -329,6 +380,17 @@ async function runOne(
     return false;
   }
 
+  if (kevRecheck) {
+    try {
+      await linkRecheckScan(supabaseAdmin, kevRecheck.id, scanId);
+    } catch (err) {
+      const message = (err as Error).message;
+      await supabaseAdmin.from("scans").update({ status: "failed", error_detail: message.slice(0, 2000) }).eq("id", scanId);
+      await failJob(message, true);
+      return false;
+    }
+  }
+
   // Transition the scan to "running" now that a worker has actually claimed
   // it — run-scan.ts only sets "queued" at enqueue time, since a queued scan
   // may sit for hours if the on-demand dispatch fails and the daily cron is
@@ -339,6 +401,7 @@ async function runOne(
   const outcome = await executeScan(supabaseAdmin, scanId, job.owner, job.target_url, {
     profile: scanConfig.profile,
     toolOverrides: scanConfig.toolOverrides,
+    quiet: threatRecheck !== null || kevRecheck !== null,
   });
   if (!outcome.ok) {
     await failJob(outcome.error, true);

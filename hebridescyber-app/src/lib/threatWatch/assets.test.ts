@@ -128,7 +128,7 @@ describe("observeDevice", () => {
 
   it("is ok for a recent report, stale after 7 days, and an error when unreadable", () => {
     expect(observeDevice(device, inv, NOW)).toMatchObject({ kind: "device", key: "device:d1", label: "FILESERVER", health: { state: "ok" } });
-    expect(observeDevice({ ...device, last_seen_at: "2026-12-01T00:00:00.000Z" }, inv, NOW)!.health).toEqual({ state: "stale", note: "the agent on FILESERVER hasn't reported for 13 days" });
+    expect(observeDevice({ ...device, last_seen_at: "2026-12-01T00:00:00.000Z" }, inv, NOW)!.health).toEqual({ state: "stale", note: "the agent on FILESERVER hasn't reported since 2026-12-01" });
     expect(observeDevice(device, null, NOW)!.health).toEqual({ state: "error", note: "we couldn't read the last report from the agent on FILESERVER" });
     expect(observeDevice({ ...device, name: "" }, inv, NOW)!.label).toBe("fs01");
   });

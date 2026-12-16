@@ -176,7 +176,7 @@ describe("runThreatWatch", () => {
     await runThreatWatch(db.client, { now: T0 });
     // A scan finishes at +3h with IIS gone; the +6h run never happens (GitHub skipped it).
     db.rows("scans").push({ id: "s3", owner: "o1", target_url: "https://www.example.test", status: "completed", created_at: iso(3), completed_at: iso(3) });
-    db.rows("scan_results").push({ scan_id: "s3", results: scanResults([{ name: "nginx", version: "1.24.0" }], { status: "completed", ports: [] }) });
+    db.rows("scan_results").push({ scan_id: "s3", results: scanResults([{ name: "nginx", version: "1.24.0" }], { status: "completed", ports: [{ port: 22, protocol: "tcp", state: "open", service: "ssh", product: "OpenSSH", productVersion: "9.9" }] }) });
     // The agent goes quiet, so only the scan can queue o1.
     db.rows("agent_devices")[0].last_seen_at = iso(-30);
     db.setNow(iso(12));
@@ -187,6 +187,29 @@ describe("runThreatWatch", () => {
     // The port closed in a completed service scan: Not seen too.
     expect(exposure(db, "t-iis", "service")).toMatchObject({ verdict: "not_seen", status: "no_longer_seen" });
     expect(db.rows("threat_watch_runs").find((r) => r.job === "engine")!.last_success_at).toBe(iso(12));
+  });
+
+  it("leaves an exposure someone changed while it was evaluating, and looks again", async () => {
+    const db = seed();
+    await runThreatWatch(db.client, { now: T0 });
+    db.rows("scans").push({ id: "s3", owner: "o1", target_url: "https://www.example.test", status: "completed", created_at: iso(3), completed_at: iso(3) });
+    db.rows("scan_results").push({ scan_id: "s3", results: scanResults([{ name: "nginx", version: "1.24.0" }]) });
+    // Someone starts work after the engine read the exposure and before it writes.
+    const from = db.client.from.bind(db.client);
+    let raced = false;
+    vi.spyOn(db.client, "from").mockImplementation(((table: string) => {
+      if (table === "scans" && !raced) {
+        raced = true;
+        Object.assign(exposure(db, "t-iis", "web_host")!, { status: "in_progress", last_changed_at: iso(4) });
+      }
+      return from(table);
+    }) as never);
+    const r = await evaluateOwner(db.client, { ownerId: "o1", plan: "pro", status: "active", isAdmin: false, slackWebhookUrl: null, teamsWebhookUrl: null } as never, await loadPublishedSnapshots(db.client), at(6));
+    expect(raced).toBe(true);
+    expect(r.conflicts).toBe(0);
+    expect(exposure(db, "t-iis", "web_host")).toMatchObject({ status: "no_longer_seen" });
+    const closed = db.rows("threat_exposure_events").filter((e) => e.kind === "closed" && e.exposure_id === exposure(db, "t-iis", "web_host")!.id);
+    expect(closed).toMatchObject([{ from_value: "in_progress", to_value: "no_longer_seen" }]);
   });
 
   it("verifies a fix from the agent's update list", async () => {
@@ -303,6 +326,15 @@ describe("evaluateOwner", () => {
 });
 
 describe("loadPublishedSnapshots", () => {
+  it("fails without the KEV dates that set deadlines, unless the caller sets none", async () => {
+    const db = seed();
+    db.fail({ table: "threat_cves", op: "select", message: "timeout" });
+    await expect(loadPublishedSnapshots(db.client)).rejects.toThrow("Could not load KEV dates: timeout");
+    const threats = await loadPublishedSnapshots(db.client, { kevDates: false });
+    expect(threats.length).toBeGreaterThan(0);
+    expect(threats.every((t) => !("kevDateAdded" in t))).toBe(true);
+  });
+
   it("skips drafts and unreadable snapshots", async () => {
     const db = seed();
     db.rows("threat_versions")[0].snapshot = { schema: 99 };
