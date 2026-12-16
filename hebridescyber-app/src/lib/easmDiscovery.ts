@@ -25,6 +25,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchCrtSh } from "./scanners/recon";
+import { registerEasmHosts } from "./assetRegister/hooks";
 
 export type DiscoveredAsset = {
   hostname: string;
@@ -210,6 +211,7 @@ export async function runEasmDiscovery(
 
     const assets: DiscoveredAsset[] = [];
     let newCount = 0;
+    const registered = new Map<string, "crt.sh" | "dns-brute">();
 
     for (const [hostname, source] of allHosts) {
       const isNew = !existingHosts.has(hostname);
@@ -240,8 +242,12 @@ export async function runEasmDiscovery(
           },
           { onConflict: "owner,hostname" }
         );
+        if (source !== "existing") registered.set(hostname, source);
       }
     }
+
+    // Asset register (docs/ASSET-REGISTER.md §7.1): best-effort, never throws.
+    await registerEasmHosts(supabaseAdmin, ownerId, registered);
 
     return {
       domain,

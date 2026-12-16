@@ -126,6 +126,19 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 
 `cleanup-retention.ts` deletes deliveries after 30 days. A resolved exposure's ledger rows are deleted by the alert job.
 
+## Asset register (migration 095)
+
+Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRegister/`. Built behind `ASSET_REGISTER_ENABLED` (off); the sync and nightly reconcile fill these tables either way.
+
+| Table | What | Access |
+|---|---|---|
+| `assets` | One asset per (`owner`, `kind`, `asset_key`): `kind` (`web_host`, `device`, `kit_item`; `service` reserved for phase 3), `label`, `display_name`, `criticality` (+ generated `criticality_rank`), `environment`, `internet_facing_derived` / `_derived_at` / `_manual` / `_note`, `status` (`active`/`unknown`/`retired`) with `status_reason` and `reappeared_at`, `responsible_user` or `responsible_name`, `notes`, `first_seen_at`, `last_seen_at`, and `context_updated_at` / `_by` (set only when a person changes criticality or environment) | Owner reads; team members read the owner's, except `device` rows, which are the owner's alone. Writes service role only, through `/api/asset-register` and the sync |
+| `asset_sources` | Provenance: which source saw the asset (`monitored_target`, `scan_inventory`, `easm`, `scan_finding`, `agent_device`, `kit_item`) and its id there, `discovered_via`, `first_linked_at`, `last_seen_at`, `removed_at` + `removed_reason` (both or neither) | Readable when the asset is (`caller_can_view_asset()`, `SECURITY DEFINER`). Writes service role only |
+| `asset_events` | History: `first_seen`, `source_linked`, `source_removed`, `status_changed`, `context_changed`, `reappeared` (and phase 2/3 kinds), with `from_value`/`to_value` (≤ 200 chars), `actor` (null for the sync) and `detail` | Same as `asset_sources` |
+| `asset_sync_runs` | Per (owner, source): `last_ok_at`, `last_error_at`, `error_count`, so the reconcile job alerts on the third failure in a row | Service role only (RLS on, no policies) |
+
+All cascade from `auth.users`, so account erasure removes them. `cleanup-retention.ts` deletes `asset_events` older than 13 months. Criticality and environment edited on the register are mirrored onto every `monitored_targets` row for the host.
+
 ## Entity-relationship (core)
 
 ```mermaid
@@ -250,7 +263,9 @@ flowchart TB
 > high` (default `normal`) and `production | staging | development | test` (or
 > null). They weight the estate "fix this first" rank (`estatePriority.ts`).
 > Owner-writable under 026's UPDATE policy like `scan_profile`; team members
-> can read but not change them.
+> can read but not change them. Since 095 the dashboard writes them through
+> `PUT /api/asset-register/site` (owner or team admin), which records them on
+> the host's `assets` row and mirrors them back here, so both always agree.
 
 > **Review findings referenced:** S-1/S-2 (plaintext credentials-at-rest, since
 > fixed in code: see "Secrets at rest" in `ARCHITECTURE-NOTES.md`) and the

@@ -10,6 +10,7 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
+import { syncKitItem, syncKitItemDeleted } from "@/lib/assetRegister/store";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { parseBody } from "@/lib/validate";
 import { catalogueEntry } from "@/lib/kitWatch/catalogue";
@@ -59,6 +60,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (!data) return res.status(404).json({ error: "Item not found" });
     await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "kit_item.deleted", resourceType: "kit_item", resourceId: id.data });
+    // The register keeps the asset, unknown with Retire offered (best-effort).
+    await syncKitItemDeleted(supabaseAdmin, caller.ownerId, id.data);
     return res.status(200).json({ ok: true });
   }
 
@@ -94,6 +97,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     resourceId: id.data,
     metadata: { fields: sent },
   });
+  await syncKitItem(supabaseAdmin, caller.ownerId, saved);
 
   const recheck = ["catalogue_id", "model", "version"].some((c) => c in update && update[c] !== current[c as keyof KitItemRow]);
   if (recheck || saved.check_status === "pending") {

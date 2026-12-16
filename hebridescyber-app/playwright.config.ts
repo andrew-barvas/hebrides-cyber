@@ -59,6 +59,9 @@ export default defineConfig({
       // Threat Watch's board, nav item and routes exist only with this on
       // (tests/e2e/threats-auth.spec.ts).
       THREAT_WATCH_ENABLED: "true",
+      // The asset register's pages, tab and list/detail routes exist only with this on
+      // (tests/e2e/asset-register-auth.spec.ts).
+      ASSET_REGISTER_ENABLED: "true",
       NODE_OPTIONS: `--require ${path.join(__dirname, "tests/e2e/helpers/supabase-auth-preload.cjs")}`,
     },
   },
