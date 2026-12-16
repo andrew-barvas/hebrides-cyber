@@ -272,3 +272,9 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   write-excel-file 4.1.10 adds about 30 packages and Next.js 16.5.1 is bigger. The
   npm packages from #320 go back to the last set that deployed. The Vite and Go
   patches and the updated actions stay.
+- **Deploys are far smaller, and a PR that's too big fails before merging.**
+  [#352](https://github.com/andrew-barvas/hebrides-cyber/pull/352)
+  Azure refuses a site over 250 MB, which stopped deploys after #310 and #344.
+  The site now goes up as 129 MB instead of about 790 MB, with only the files it
+  uses. Every PR runs the browser tests on that same package, checks its size and
+  checks that each library in it loads.
