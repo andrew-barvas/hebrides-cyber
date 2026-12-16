@@ -288,20 +288,20 @@ jobs:
           path: pkg/older
       - name: Debian and Ubuntu containers
         run: |
-          # The official images, from Amazon's mirror: Docker Hub refuses shared
-          # runners that have pulled too much.
           for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
-            image="public.ecr.aws/docker/library/$image"
             echo "::group::$image"
-            docker run --rm -v "$PWD:/w:ro" "$image" /w/agent/packaging/linux/test-package.sh \
+            agent/packaging/linux/pull-image.sh under-test \
+              "public.ecr.aws/docker/library/$image" "mirror.gcr.io/library/$image" "docker.io/library/$image"
+            docker run --rm -v "$PWD:/w:ro" under-test /w/agent/packaging/linux/test-package.sh \
               "$VERSION" "/w/pkg/new/${DEB/VERSION/$VERSION}" "/w/pkg/older/${DEB/VERSION/0.0.0}"
             echo "::endgroup::"
           done
       - name: Alma and Fedora containers
         run: |
-          for image in quay.io/almalinuxorg/almalinux:9 quay.io/almalinuxorg/almalinux:10 quay.io/fedora/fedora:latest; do
+          for image in almalinuxorg/almalinux:9 almalinuxorg/almalinux:10 fedora/fedora:latest; do
             echo "::group::$image"
-            docker run --rm -v "$PWD:/w:ro" "$image" /w/agent/packaging/linux/test-package.sh \
+            agent/packaging/linux/pull-image.sh under-test "quay.io/$image"
+            docker run --rm -v "$PWD:/w:ro" under-test /w/agent/packaging/linux/test-package.sh \
               "$VERSION" "/w/pkg/new/${RPM/VERSION/$VERSION}" "/w/pkg/older/${RPM/VERSION/0.0.0}"
             echo "::endgroup::"
           done
@@ -309,8 +309,9 @@ jobs:
       # enabled, never started. These two start it for real.
       - name: RPM with systemd running
         run: |
+          agent/packaging/linux/pull-image.sh systemd-rpm registry.access.redhat.com/ubi9/ubi-init:latest
           docker run -d --name systemd --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp \
-            -v "$PWD:/w:ro" registry.access.redhat.com/ubi9/ubi-init /sbin/init
+            -v "$PWD:/w:ro" systemd-rpm /sbin/init
           for _ in $(seq 30); do
             docker exec systemd test -S /run/systemd/private && break
             sleep 1
