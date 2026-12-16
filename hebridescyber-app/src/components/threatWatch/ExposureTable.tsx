@@ -276,7 +276,7 @@ export function AmIAffected({ token, slug, status, checks, account }: { token: s
                 ))}
             </tbody>
           </table>
-          <Link href={`/dashboard/threats/exposures?${new URLSearchParams({ threat: slug, ...(account ? { account } : {}) })}`} className="inline-flex min-h-6 items-center text-sm font-medium text-neon hover:underline">
+          <Link href={`/dashboard/threats/exposures?${new URLSearchParams({ threat: slug, ...(account ? { account } : {}) })}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
             Filter, assign or tag these
           </Link>
           {page.nextCursor && (

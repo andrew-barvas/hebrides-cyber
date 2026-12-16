@@ -68,7 +68,7 @@ export function CoveragePanel({ token, account }: { token: string; account?: str
                   </ul>
                   {g.total > g.items.length && <p className="mt-1 text-xs text-cybermuted">And {g.total - g.items.length} more.</p>}
                   {(g.kind === "errors" || !account) && (
-                    <Link href={g.kind === "errors" && account ? `${copy.href}&account=${encodeURIComponent(account)}` : copy.href} className="mt-2 inline-flex min-h-6 items-center font-medium text-neon hover:underline">
+                    <Link href={g.kind === "errors" && account ? `${copy.href}&account=${encodeURIComponent(account)}` : copy.href} className="mt-2 inline-flex min-h-6 items-center max-md:min-h-11 font-medium text-neon hover:underline">
                       {copy.action}
                     </Link>
                   )}

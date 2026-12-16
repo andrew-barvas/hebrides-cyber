@@ -24,7 +24,7 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "sh
 export const shortDate = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? dateFormat.format(new Date(iso)) : "unknown");
 
 const CELL =
-  "block px-3 py-1.5 align-top text-sm text-cybertext sm:table-cell sm:py-2 before:mb-0.5 before:block before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
+  "block py-1.5 align-top text-sm text-cybertext wrap-anywhere sm:table-cell sm:px-3 sm:py-2 before:mb-0.5 before:block before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
 const LINK_BUTTON = "inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-sm text-sm max-md:min-h-11 font-medium text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon";
 
 export type Selection = ReadonlyMap<string, ListedExposure>;
@@ -184,8 +184,8 @@ function Row({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
   };
   return (
     <>
-      <tr className="block border-b border-cyberborder py-2 sm:table-row sm:py-0">
-        <td className="block px-3 pt-2 align-top sm:table-cell">
+      <tr className="flex flex-col border-b border-cyberborder py-3 sm:table-row sm:py-0">
+        <td className="block align-top sm:table-cell sm:px-3 sm:pt-2">
           <label className="inline-flex min-h-6 items-center gap-2 max-md:min-h-11 text-xs text-cybermuted">
             <input type="checkbox" aria-label={`Select ${name}`} checked={ctx.selection.has(row.id)} onChange={(e) => ctx.onSelect([row], e.target.checked)} className="size-5 accent-neon" />
             <span aria-hidden="true" className="sm:hidden">
@@ -194,7 +194,7 @@ function Row({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
           </label>
         </td>
         <td className={CELL} data-label="Asset">
-          <span className="block break-words font-medium">{row.asset.label}</span>
+          <span className="block font-medium">{row.asset.label}</span>
           {!ctx.columns.includes("asset_kind") && <span className="text-xs text-cybermuted">{row.asset.kindLabel}</span>}
         </td>
         {ctx.columns.map((c) => (
@@ -202,7 +202,7 @@ function Row({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
             <Cell column={c} row={row} personName={personName} />
           </td>
         ))}
-        <td className="block px-3 py-1.5 align-top sm:table-cell sm:py-2">
+        <td className="block py-1.5 align-top sm:table-cell sm:px-3 sm:py-2">
           <button type="button" aria-expanded={open} aria-controls={panelId} aria-label={`Details: ${name}`} onClick={() => setOpen((o) => !o)} className={LINK_BUTTON}>
             Details
             <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden="true" />
@@ -211,7 +211,7 @@ function Row({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
       </tr>
       {open && (
         <tr id={panelId} className="block border-b border-cyberborder bg-cyberbg/50 sm:table-row">
-          <td colSpan={ctx.columns.length + 3} className="block space-y-5 px-3 py-4 sm:table-cell">
+          <td colSpan={ctx.columns.length + 3} className="block space-y-5 py-4 sm:table-cell sm:px-3">
             <div className="space-y-1 text-sm">
               <p className="text-cybertext">{row.reasonText}</p>
               {row.caveat && row.reason !== "not_seen" && row.reason !== "not_applicable" && <p className="text-xs text-cybermuted">{row.caveat}</p>}

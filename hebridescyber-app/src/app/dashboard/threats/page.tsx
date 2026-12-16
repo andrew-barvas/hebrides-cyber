@@ -23,7 +23,7 @@ function Board() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <AccountPicker token={accessToken} account={account} path={BOARD_PATH} />
         {allowed && (
-          <Link href={`${BOARD_PATH}/exposures${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center text-sm font-medium text-neon hover:underline">
+          <Link href={`${BOARD_PATH}/exposures${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
             See every exposure
           </Link>
         )}

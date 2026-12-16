@@ -36,6 +36,7 @@ const tracker = {
     history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }, { at: opened, kind: "assigned", from: null, to: "u2", actor: "u2", detail: {} }],
     risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
     checklist: [{ position: 0, text: "Rotate the ASP.NET machine keys on every affected server.", linkUrl: "https://learn.microsoft.com/", done: null }],
+    mitigations: { available: true, canEdit: true, active: [{ id: "m1", description: `Blocked from the internet at the firewall for ${HOST}`, by: "u2", at: opened }] },
     recheck: { kind: "scan", available: true, description: "Reads the version your web server reports.", nextReportAt: null, latest: null },
     people: [{ id: "u2", email: LONG_EMAIL, role: "admin" }], canAct: true,
   },
@@ -45,6 +46,18 @@ const report = {
   metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, medianTimeToFixMs: 172_800_000 },
   assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kind: "web_host", timeline })),
 };
+// The exposures page (§3.8): the same rows with what only it shows.
+const listed = (n: number, label: string) => ({
+  ...row(n, label, "exposed", "Exposed"), assetId: `a${n}`, threat: { slug: "nemesiis", name: "NemesIIS", severity: "critical", kev: true, epss: 0.99 },
+  priority: { score: 87, reason: "Critical severity, KEV listed and used in ransomware, on an internet-facing service (port 443), on a high-criticality site" },
+  workStatus: "open", workStatusLabel: "Open", awaitingApproval: false, mitigated: false, assignee: "u2", dueAt: "2026-12-12T00:00:00Z", overdue: true,
+  context: { criticality: "high", environment: "production", tags: [{ id: "t1", name: "Accounts department, Glasgow office" }] },
+});
+const options = {
+  threats: [{ slug: "nemesiis", name: "NemesIIS" }], tags: [{ id: "t1", name: "Accounts department, Glasgow office" }, { id: "t2", name: "Warehouse" }],
+  people: [{ id: "u2", email: LONG_EMAIL, role: "admin" }], viewerId: "u2", rights: { act: true, tag: true, manageTags: true, context: true, devices: true },
+};
+const coverage = { complete: true, gaps: [{ kind: "sites", total: 1, items: [{ label: HOST, lastSeenAt: null }] }, ...["devices", "kit", "errors"].map((kind) => ({ kind, total: 0, items: [] }))] };
 const on = { email: true, slack: true, teams: false, webhooks: true, siem: false };
 
 async function setUp(page: Page) {
@@ -55,6 +68,11 @@ async function setUp(page: Page) {
     "GET /api/threats": { json: { threats: [card] } },
     "GET /api/threats/nemesiis": { json: { threat: card } },
     "GET /api/threats/nemesiis/exposures": { json: { exposures: [row(1, HOST, "exposed", "Exposed"), row(2, "www.example.test", "possibly_exposed", "Possibly exposed")], nextCursor: "n" } },
+    "GET /api/threats/coverage": { json: coverage },
+    "GET /api/threats/views": { json: { views: [] } },
+    "GET /api/threats/exposures/options": { json: options },
+    "GET /api/threats/exposures": { json: { exposures: [listed(1, HOST), listed(2, "www.example.test")], nextCursor: "n", total: 2, groups: null } },
+    "POST /api/threats/exposures/bulk": { json: { results: [{ id: ID, ok: false, error: "That person isn't on the account." }], changed: 0, failed: 1 } },
     "GET /api/threats/nemesiis/timeline": { json: { report } },
     [`GET /api/threats/exposures/${ID}`]: { json: tracker },
     "GET /api/threats/alert-routes": { json: { routing: { urgent: on, exposed: on, possibly: on }, defaults: {}, extra_recipients: [], escalate_first_hours: 24, escalate_second_hours: 168, team: [{ user_id: "u2", email: LONG_EMAIL, role: "admin" }], plan: { email: true, chat: true, webhooks: true, siem: false, escalation: true } } },
@@ -113,6 +131,34 @@ test("a threat's page puts the fix before its history, and the fix tracker is us
   await panel.getByRole("button", { name: /Ask to accept the risk/ }).click();
   await panel.getByText("History", { exact: true }).click();
   await shot(page, "tracker-360");
+  expect(await phoneProblems(page, "main")).toEqual([]);
+});
+
+test("the exposures page filters, opens a row and acts on a selection by thumb", async ({ page }) => {
+  await page.goto("/dashboard/threats/exposures");
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByText("2 exposures")).toBeVisible();
+  await shot(page, "exposures-360");
+  expect(await phoneProblems(page, "main")).toEqual([]);
+
+  await page.getByRole("button", { name: "Filters" }).click();
+  const form = page.getByRole("form", { name: "Filters" });
+  await form.getByText("Possibly exposed", { exact: true }).click();
+  await shot(page, "exposures-filters-360");
+  expect(await phoneProblems(page, "main")).toEqual([]);
+  const asked = page.waitForRequest((r) => r.url().includes("verdict=possibly_exposed"));
+  await form.getByRole("button", { name: "Apply filters" }).click();
+  await asked;
+
+  await page.getByRole("button", { name: `Details: NemesIIS on ${HOST}` }).click();
+  await expect(page.getByRole("region", { name: `Fix tracker for ${HOST}` })).toBeVisible();
+  await page.getByRole("checkbox", { name: `Select NemesIIS on ${HOST}` }).check();
+  const bar = page.getByRole("region", { name: "Bulk actions" });
+  await expect(bar).toBeInViewport();
+  await bar.getByRole("button", { name: "Assign" }).click();
+  await bar.getByRole("button", { name: "Unassign 1" }).click();
+  await expect(bar.getByText("That person isn't on the account.")).toBeVisible();
+  await shot(page, "exposures-bulk-360");
   expect(await phoneProblems(page, "main")).toEqual([]);
 });
 

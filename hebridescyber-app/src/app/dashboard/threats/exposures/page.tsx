@@ -26,7 +26,7 @@ function Exposures() {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href={board} className="inline-flex min-h-6 items-center gap-1.5 text-sm text-neon hover:underline">
+        <Link href={board} className="inline-flex min-h-6 items-center max-md:min-h-11 gap-1.5 text-sm text-neon hover:underline">
           <ArrowLeft className="size-4" aria-hidden="true" />
           All threats
         </Link>
