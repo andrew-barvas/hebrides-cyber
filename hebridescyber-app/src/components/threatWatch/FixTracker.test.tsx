@@ -116,7 +116,8 @@ describe("FixTracker", () => {
   });
 
   it("a viewer sees it all and can change nothing", async () => {
-    await open(view({ canAct: false, nextStatuses: [], assignee: "gone", risk: { ...base.risk, canRequest: false }, recheck: { ...base.recheck, available: false } }));
+    await open(view({ canAct: false, nextStatuses: [], assignee: "gone", risk: { ...base.risk, canRequest: false }, recheck: { ...base.recheck, available: false }, mitigations: { available: true, canEdit: false, active: [{ id: "m1", description: "Blocked at the firewall", by: null, at: "2026-12-12T09:00:00Z" }] } }));
+    expect(screen.getByText("Blocked at the firewall")).toBeInTheDocument();
     expect(screen.getByText("With: someone no longer on the account")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("checkbox")).toBeDisabled();

@@ -60,7 +60,10 @@ export function specFromQuery(search: string): { spec: ViewSpec; problem: string
   if (rawColumns === null && [...params.keys()].length === 0) return null;
   const chosen = (rawColumns ?? "").split(",");
   const columns = EXPOSURE_COLUMNS_ALL.filter((c) => chosen.includes(c));
-  const parsed = parseExposureQuery(Object.fromEntries([...new Set(params.keys())].map((k) => [k, params.getAll(k)])));
+  const parsed = parseExposureQuery(
+    // As Next hands a route its query: one value is a string, repeats are a list.
+    Object.fromEntries([...new Set(params.keys())].map((k) => [k, params.getAll(k).length > 1 ? params.getAll(k) : (params.get(k) ?? "")]))
+  );
   // A link we can't read shows everything and says so, never a filter quietly dropped.
   if (!parsed.ok) return { spec: PLAIN, problem: parsed.error };
   return { spec: { filters: parsed.filters, sort: parsed.sort, group: parsed.group, columns: columns.length > 0 ? columns : DEFAULT_COLUMNS }, problem: null };
@@ -239,7 +242,7 @@ export function ExposureExplorer({ token, account, initialQuery }: { token: stri
 
       {panel === "filters" && (
         <FilterPanel
-          key={listKey}
+          key={`panel|${listKey}`}
           filters={spec.filters}
           options={options}
           onClose={() => setPanel(null)}
@@ -290,9 +293,9 @@ export function ExposureExplorer({ token, account, initialQuery }: { token: stri
       </p>
 
       {spec.group ? (
-        <Groups key={`${listKey}|${spec.group}`} spec={spec} group={spec.group} ctx={ctx} names={names} reloadKey={reloadKey} onTotal={setTotal} />
+        <Groups key={`groups|${listKey}|${spec.group}`} spec={spec} group={spec.group} ctx={ctx} names={names} reloadKey={reloadKey} onTotal={setTotal} />
       ) : (
-        <ExposureRows key={listKey} filters={spec.filters} sort={spec.sort} ctx={ctx} reloadKey={reloadKey} label="Your exposures" onTotal={setTotal} />
+        <ExposureRows key={`rows|${listKey}`} filters={spec.filters} sort={spec.sort} ctx={ctx} reloadKey={reloadKey} label="Your exposures" onTotal={setTotal} />
       )}
 
       {options && (
