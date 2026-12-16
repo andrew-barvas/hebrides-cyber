@@ -535,7 +535,11 @@ an E-79 same-day recheck job for that host with `profile: exposure` plus the
 threat's allowlisted checks only. It is rate limited to one per asset per
 hour and ten per account per hour. The worker runs it, the engine
 re-evaluates, and the result lands as an event. Phase 5 shipped before E-79,
-with its own `threat_rechecks` table (§18 "Phase 5").
+with its own `threat_rechecks` table (§18 "Phase 5"). E-79 has since shipped
+with `exposure_rechecks` (migration 098). The two stay separate: a
+`threat_rechecks` row is one asset, asked for by a person; an
+`exposure_rechecks` row is one host, queued by a KEV addition. Both run
+quietly and are left out of scan history and scheduling (`recheckRuns.ts`).
 
 ### 5.6 Per-scan snapshot in the scan report
 

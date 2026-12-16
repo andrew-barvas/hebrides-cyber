@@ -151,7 +151,7 @@ afterEach(() => {
   resetThreatIntelCache();
 });
 
-const run = (opts: Parameters<typeof runEmergingThreatCheck>[1] = {}) => runEmergingThreatCheck(makeClient(), { now: NOW, sleep: noSleep, siteUrl: "https://www.hebridescyber.co.uk", ...opts });
+const run = (opts: Parameters<typeof runEmergingThreatCheck>[1] = {}) => runEmergingThreatCheck(makeClient(), { now: NOW, sleep: noSleep, siteUrl: "https://www.hebridescyber.co.uk", recheckSites: false, ...opts });
 const slackCalls = () => fetchMock.mock.calls.filter((c) => String(c[0]).startsWith("https://hooks.slack.com/"));
 
 describe("runEmergingThreatCheck", () => {

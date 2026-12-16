@@ -21,11 +21,18 @@
 // §10.3). --skip-if-recent (the workflow's backup cron line) stops when
 // another run succeeded in the last 2 hours.
 //
+// E-79 (src/lib/kevRecheck/): a website or service match queues a same-day,
+// version-and-banner-only recheck of the host instead of an alert on the old
+// scan, and the run ends with the recheck sweep (settle finished rechecks,
+// alert on overdue ones, retry undelivered alerts). KEV_RECHECK_ENABLED=false
+// switches that off and alerts the E-68 way.
+//
 // --dry-run prints the matches and writes/sends nothing.
 // Exit code 1 when the KEV feed can't be read, a write or send failed, or a
 // lookup failed on a CVE's last day in the KEV window. A failed lookup is
 // never treated as "not affected": earlier in the window it is a warning and
 // the next run (6 hours later) checks the CVE again.
+import { appendFileSync } from "node:fs";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { runEmergingThreatCheck } from "../lib/emergingThreatAlerts";
 import { runKitWatchCheck } from "../lib/kitWatch/job";
@@ -35,6 +42,7 @@ import { loadEpss, loadExploitDb, loadKev, loadPocIndex } from "../lib/scanners/
 import { threatWatchEnabled } from "../lib/threatWatch/config";
 import { runThreatCatalogue } from "../lib/threatWatch/job";
 import { kevLookbackDays, readRun, recordRun, RUN_JOBS, succeededRecently } from "../lib/threatWatch/watermark";
+import { sweepKevRechecks } from "../lib/kevRecheck/service";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -57,9 +65,13 @@ async function main() {
   }
   const lookbackDays = watermarkReadable ? kevLookbackDays(lastSuccess, startedAt) : undefined;
 
+  // E-79 kill switch: KEV_RECHECK_ENABLED=false goes back to alerting on the
+  // last scan straight away, without a same-day recheck.
+  const recheckSites = process.env.KEV_RECHECK_ENABLED !== "false";
   const summary = await runEmergingThreatCheck(supabaseAdmin, {
     dryRun,
     lookbackDays,
+    recheckSites,
     nvdApiKey: process.env.NVD_API_KEY || undefined,
     log: (line) => console.log(line),
   });
@@ -68,7 +80,7 @@ async function main() {
     `Emerging threats${dryRun ? " (dry run)" : ""}: ${summary.kevAdditions} KEV addition(s), ` +
       `${summary.cvesEvaluated.length} evaluated, ${summary.cvesPending.length} awaiting NVD analysis, ` +
       `${summary.ownersChecked} owner(s), ${summary.hostsChecked} site(s), ${summary.matches.length} match(es), ` +
-      `${summary.notified} notified, ${summary.lookupsToRetry.length} lookup(s) to retry, ${summary.errors.length} error(s).`
+      `${summary.notified} notified, ${summary.rechecksQueued} host recheck(s) queued, ${summary.lookupsToRetry.length} lookup(s) to retry, ${summary.errors.length} error(s).`
   );
   for (const m of summary.matches) {
     console.log(
@@ -76,6 +88,8 @@ async function main() {
     );
   }
   if (summary.migrationPending) console.log("Migration 045 is not applied — nothing was recorded or sent.");
+  // emerging-threats.yml starts scheduled-scans.yml's queue worker when this is non-zero (E-79).
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `rechecks_queued=${summary.rechecksQueued}\n`);
   for (const note of summary.lookupsToRetry) console.log(`::warning::${note} (checked again next run)`);
   for (const err of summary.errors) console.error(`  - ${err}`);
 
@@ -118,7 +132,21 @@ async function main() {
     console.log("Threat Watch catalogue: off (THREAT_WATCH_ENABLED is not true).");
   }
 
-  const failures = summary.errors.length + kit.errors.length + catalogueErrors;
+  // E-79 sweep: settle rechecks the worker finished but didn't settle, alert on
+  // the last scan for rechecks that failed or ran out of time, and retry
+  // undelivered KEV alerts. Runs every time, KEV additions or not.
+  let sweepErrors = 0;
+  if (recheckSites && !dryRun) {
+    const sweep = await sweepKevRechecks(supabaseAdmin, { now: new Date(), siteUrl: process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk" });
+    console.log(
+      `KEV rechecks: ${sweep.settled} settled, ${sweep.overdue} overdue or failed (alerted on the last scan), ${sweep.alertsSent} alert(s) sent, ${sweep.errors.length} error(s).`
+    );
+    if (sweep.migrationPending) console.log("Migration 098 is not applied — the KEV recheck sweep did nothing.");
+    for (const err of sweep.errors) console.error(`  - ${err}`);
+    sweepErrors = sweep.errors.length;
+  }
+
+  const failures = summary.errors.length + kit.errors.length + catalogueErrors + sweepErrors;
   if (failures > 0) {
     // The watermark stays put, so the next run's window still covers this one.
     if (!dryRun && watermarkReadable) await recordRun(supabaseAdmin, RUN_JOBS.emergingThreats, { error: `${failures} error(s)` });

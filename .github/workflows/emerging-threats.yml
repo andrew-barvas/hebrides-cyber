@@ -42,6 +42,9 @@ name: Emerging Threat Alerts
 #   RESEND_API_KEY                           - email delivery
 #   NVD_API_KEY                              - optional; raises NVD's rate limit
 #   NEXT_PUBLIC_SITE_URL                     - optional, for report links
+#   KEV_RECHECK_ENABLED (repository variable) - optional; "false" turns off
+#                                             E-79's same-day recheck and goes
+#                                             back to alerting on the last scan
 #   CVE_INDEX_STORE / AZURE_STORAGE_CONNECTION_STRING - only if the CVE index
 #                                             lives in Azure Blob (Kit Watch)
 
@@ -66,6 +69,10 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      # To start scheduled-scans.yml's queue worker when KEV rechecks are queued.
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -77,6 +84,7 @@ jobs:
         working-directory: hebridescyber-app
         run: npm ci
       - name: Check emerging threats
+        id: check
         working-directory: hebridescyber-app
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -87,6 +95,7 @@ jobs:
           CVE_INDEX_STORE: ${{ vars.CVE_INDEX_STORE }}
           AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          KEV_RECHECK_ENABLED: ${{ vars.KEV_RECHECK_ENABLED }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
           SKIP_IF_RECENT: ${{ github.event.schedule == '40 1-23/6 * * *' && '--skip-if-recent' || '' }}
         run: npm run threats:check -- $DRY_RUN $SKIP_IF_RECENT
@@ -113,3 +122,13 @@ jobs:
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: npm run threats:advisories -- $DRY_RUN
+      # E-79: rechecks need the port and service tools, which only
+      # scheduled-scans.yml's worker installs (the Azure scan-worker job, once
+      # applied, also starts on its own from the pending rows). Queue only, so
+      # no scheduled scan is enqueued early. Runs even when the check step
+      # reported an error, as long as it queued something.
+      - name: Start the queue worker for KEV rechecks
+        if: ${{ !cancelled() && steps.check.outputs.rechecks_queued != '' && steps.check.outputs.rechecks_queued != '0' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run scheduled-scans.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f skip_enqueue=true
