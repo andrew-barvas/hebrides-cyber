@@ -290,3 +290,7 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   from 0 to 100 with its reasons, on the same scale as "fix this first". You can
   record a mitigation, which lowers the priority but never counts as a fix. The
   threat board also lists what we can't see. The list is on the API for Agency.
+- **A half-loaded asset list says so.** On a threat's page, if "Show more"
+  failed, nothing said the list was incomplete. It now does. Browser tests also
+  cover Threat Watch's main journeys, and check that the server turns away
+  anyone who shouldn't see it.
