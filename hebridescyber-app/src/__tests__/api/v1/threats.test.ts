@@ -30,6 +30,7 @@ vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
 import listHandler from "@/pages/api/v1/threats/index";
 import oneHandler from "@/pages/api/v1/threats/[slug]/index";
 import exposuresHandler from "@/pages/api/v1/threats/[slug]/exposures/index";
+import allExposuresHandler from "@/pages/api/v1/threats/exposures/index";
 import patchHandler from "@/pages/api/v1/threats/[slug]/exposures/[id]";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -110,6 +111,7 @@ describe("/api/v1/threats scopes and gates", () => {
       [listHandler, {}],
       [oneHandler, { slug: "nemesiis" }],
       [exposuresHandler, { slug: "nemesiis" }],
+      [allExposuresHandler, {}],
     ] as const) {
       const res = await call(handler, noThreatsKey.plaintext, { query });
       expect(res._getStatusCode()).toBe(403);
@@ -272,5 +274,39 @@ describe("GET /api/v1/threats with published threats", () => {
 
     const post = await call(listHandler, readKey.plaintext, { method: "POST" });
     expect([post._getStatusCode(), post._getHeaders().allow]).toEqual([405, "GET"]);
+  });
+});
+
+describe("GET /api/v1/threats/exposures", () => {
+  const row = {
+    id: EXPOSURE, sort_key: "72", threat_slug: "nemesiis", threat_name: "NemesIIS", threat_severity: "critical", threat_kev: true, threat_epss: "0.5",
+    asset_id: "a1", asset_kind: "web_host", asset_label: "shop.example", register_asset_id: null, criticality: "high", environment: null, tags: [{ id: "t1", name: "Finance" }], mitigated: true,
+    verdict: "exposed", confidence: "high", reason: "version_in_range", evidence: null, status: "open", check_error: null, assignee: null, priority: 72, priority_reason: "Critical severity",
+    due_at: "2026-01-01T00:00:00Z", first_seen_at: "2025-12-18T00:00:00Z", last_checked_at: "2026-12-14T00:00:00Z", last_changed_at: "2026-12-14T00:00:00Z",
+  };
+
+  it("takes the page's filters, for the key's own account", async () => {
+    let asked: Record<string, unknown> = {};
+    holder.db!.functions.threat_exposure_page = (a) => ((asked = a), [row, { ...row, id: OTHER_EXPOSURE, sort_key: "70" }]);
+    const res = await call(allExposuresHandler, readKey.plaintext, { query: { status: "mitigated", assignee: "me", kev: "yes", sort: "priority", limit: "1" } });
+    expect(res._getStatusCode()).toBe(200);
+    expect(asked).toMatchObject({ p_owner: OWNER, p_filters: { status: ["open+mitigated"], assignee: OWNER, kev: true }, p_sort: "priority", p_limit: 2 });
+    expect(json(res).exposures).toHaveLength(1);
+    expect(json(res).exposures[0]).toMatchObject({ id: EXPOSURE, threat: { slug: "nemesiis" }, status: "open", workflow_status: "mitigated", mitigated: true, priority: 72, overdue: true, criticality: "high", tags: ["Finance"] });
+    const cursor = json(res).next_cursor as string;
+    await call(allExposuresHandler, readKey.plaintext, { query: { cursor } });
+    expect(asked).toMatchObject({ p_after: { k: "72", id: EXPOSURE } });
+  });
+
+  it("refuses what it doesn't know", async () => {
+    for (const query of [{ colour: "red" }, { group: "tag" }, { status: "verified_fixed" }, { limit: "0" }, { cursor: "nope" }, { account: OTHER }] as Record<string, string>[]) {
+      const res = await call(allExposuresHandler, readKey.plaintext, { query });
+      expect([query, res._getStatusCode()]).toEqual([query, 400]);
+    }
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    holder.db!.fail({ table: "rpc", op: "threat_exposure_page", message: "secret_table broke" });
+    const res = await call(allExposuresHandler, readKey.plaintext);
+    expect(res._getStatusCode()).toBe(500);
+    expect(JSON.stringify(json(res))).not.toContain("secret_table");
   });
 });
