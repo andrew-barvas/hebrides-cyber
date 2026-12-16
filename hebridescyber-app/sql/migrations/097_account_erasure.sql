@@ -10,10 +10,14 @@
 --   ip_allowlist.created_by (037)
 -- tests/db/accountErasure.db.test.ts fails if a new link has no rule.
 --
+-- An approved phishing template (089) also had to name its approver, which
+-- refused to erase them. The approval date, set with the approver, now counts.
+--
 -- clear_audit_identity() then removes the person from the audit entries that
 -- stay. Called by src/lib/accountErasure.ts with the service role only.
 --
--- Idempotent: a link that already has a rule is left alone.
+-- Idempotent: a link that already has a rule is left alone, and the check is
+-- dropped by name and re-added.
 
 do $$
 declare
@@ -38,6 +42,12 @@ begin
                    fk.tbl, fk.conname, fk.attname);
   end loop;
 end $$;
+
+alter table public.phishing_templates drop constraint if exists phishing_templates_approved_has_approver;
+alter table public.phishing_templates
+  add constraint phishing_templates_approved_has_approver check (
+    status <> 'approved' or approved_by is not null or approved_at is not null or sole_approver
+  );
 
 -- Removes one person from audit_logs and returns how many entries name them.
 -- With p_apply false it only counts.

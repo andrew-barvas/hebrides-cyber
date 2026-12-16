@@ -22,7 +22,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
     await db?.drop();
   });
   beforeEach(async () => {
-    await q("truncate audit_logs, blog_posts, organizations, teams cascade");
+    await q("truncate audit_logs, blog_posts, organizations, teams, phishing_templates cascade");
     await q("delete from auth.users");
     for (const [id, email] of [[ANN, ANN_EMAIL], [BOB, "bob@example.test"], [STAFF, "staff@example.test"]]) {
       await q("insert into auth.users (id, email) values ($1, $2)", [id, email]); // 059's trigger adds public.users
