@@ -1339,12 +1339,17 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     - A device's facts reach the engine through the hourly run's window; the
       inventory route doesn't queue an owner job.
   - Limits, for curators: Microsoft supersedes cumulative updates monthly,
-    so NemesIIS's and IIS2Bleed's `fixed_if` lists need each later update's
-    KB, or a machine that skipped December's reads as Exposed. Build 26100
-    is shared by Windows 11 24H2 (fixed at .10248) and Server 2025 (fixed at
-    .34029): the range ends at the higher, so a Windows 11 machine between
-    the two reads as fixed only through its KB. Oracle's alert page refused
-    automated reads, so the Java fixed versions are Red Hat's and NVD's.
+    so NemesIIS's `fixed_if` list needs each later update's KB, or a
+    machine that skipped December's reads as Exposed. IIS2Bleed doesn't: a
+    later update leaves `http.sys` at or above the fixed version. Oracle's
+    alert page refused automated reads, so the Java fixed versions are Red
+    Hat's and NVD's.
+  - Corrected 2026-12-16, after the first run on a real PC: `http.sys` on
+    Windows 11 26H2 (build 26300) still reports 26100, and that PC's later
+    update (KB5143899) had replaced December's KB, so IIS2Bleed read a
+    patched machine as Possibly exposed. Build 26100 now has two ranges, for
+    Windows 11 (fixed at .10248) and Server 2025 (revisions from .32230 since
+    January 2026, fixed at .34029).
   - Old agents (schema 1) keep reporting as before. Their devices answer
     Couldn't check for the three starters until they run a schema 2 agent.
 
