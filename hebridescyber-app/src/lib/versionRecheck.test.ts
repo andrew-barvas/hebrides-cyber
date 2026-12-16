@@ -98,6 +98,14 @@ describe("executeVersionRecheck", () => {
     }
   });
 
+  // networkExposure.test.ts checks which tools versionsOnly leaves out.
+  it("asks the port check for versions only", async () => {
+    site({ "/": DRUPAL });
+    const d = db();
+    await executeVersionRecheck(d.client, "s1", "o1", SITE, { profile: "exposure", toolOverrides: SERVICE.toolOverrides });
+    expect(exposureMock).toHaveBeenCalledWith(SITE, expect.objectContaining({ versionsOnly: true }));
+  });
+
   it("leaves out a port tool an admin has switched off, so the answer is Couldn't check", async () => {
     site({ "/": DRUPAL });
     const d = db({ tool_kill_switches: [{ tool_name: "nmap", disabled: true }] });

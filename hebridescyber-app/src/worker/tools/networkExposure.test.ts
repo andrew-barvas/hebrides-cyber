@@ -24,6 +24,7 @@ vi.mock("node:util", () => ({
 }));
 
 import { parseNaabuJson, classifyPort, runNetworkExposure } from "./networkExposure";
+import { SSH_ALGORITHM_CHECK, SSH_CVE_CHECK, TLS_CERT_CHECK, ZONE_TRANSFER_CHECK } from "./exposureHelpers";
 import { createCveIndex, memoryCveIndexStore } from "../../lib/cveIndex";
 
 // Real naabu `-json` output: one object per line, plus a progress line on
@@ -209,6 +210,36 @@ describe("runNetworkExposure", () => {
   it("rejects an invalid URL", async () => {
     const result = await runNetworkExposure("not a url");
     expect(result.status).toBe("error");
+  });
+});
+
+describe("runNetworkExposure reading versions only (a recheck)", () => {
+  const SSH_AND_TLS = `<nmaprun><host><ports>
+<port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH" version="8.9p1"/></port>
+<port protocol="tcp" portid="8443"><state state="open"/><service name="https" product="nginx" version="1.24.0"/></port>
+</ports></host></nmaprun>`;
+  const commands = () => execFileMock.mock.calls.map(([cmd]) => cmd);
+  beforeEach(() => {
+    execFileMock.mockClear();
+  });
+
+  it("finds the open ports and reads each service's version, and runs nothing else", async () => {
+    toolMock.mockResolvedValueOnce({ stdout: '{"port":22}\n{"port":8443}', stderr: "" }).mockResolvedValueOnce({ stdout: SSH_AND_TLS, stderr: "" });
+    const result = await runNetworkExposure("https://example.com", { versionsOnly: true, fetchEol: async () => null });
+    expect(commands()).toEqual(["cdncheck", "naabu", "nmap"]);
+    expect(result).toMatchObject({ status: "completed", ports: [{ port: 22, version: expect.stringContaining("8.9p1") }, { port: 8443 }], findings: [] });
+    // What was skipped is unevaluated, never clean.
+    expect((result as { incompleteChecks: string[] }).incompleteChecks).toEqual(
+      expect.arrayContaining([ZONE_TRANSFER_CHECK, SSH_ALGORITHM_CHECK, SSH_CVE_CHECK, TLS_CERT_CHECK])
+    );
+  });
+
+  it("asks for no zone transfer when nothing is open or the host is behind a CDN", async () => {
+    toolMock.mockResolvedValueOnce({ stdout: "", stderr: "" });
+    expect(await runNetworkExposure("https://example.com", { versionsOnly: true })).toMatchObject({ status: "completed", ports: [] });
+    helperMock.mockResolvedValue({ stdout: '{"input":"example.com","cdn":true,"cdn_name":"cloudflare"}', stderr: "" });
+    expect(await runNetworkExposure("https://example.com", { versionsOnly: true })).toMatchObject({ status: "not_applicable" });
+    expect(commands()).toEqual(["cdncheck", "naabu", "cdncheck"]);
   });
 });
 

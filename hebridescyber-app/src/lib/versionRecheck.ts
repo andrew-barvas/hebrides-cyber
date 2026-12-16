@@ -62,7 +62,7 @@ export async function executeVersionRecheck(supabase: SupabaseClient, scanId: st
       readWeb(targetUrl),
       tools.nmap ? orError(runNmap(targetUrl)) : null,
       tools.networkExposure
-        ? orError(cveIndexObjectStore(supabase).then((store) => runNetworkExposure(targetUrl, { cveIndex: createCveIndex(objectCveIndexStore(store)) })))
+        ? orError(cveIndexObjectStore(supabase).then((store) => runNetworkExposure(targetUrl, { cveIndex: createCveIndex(objectCveIndexStore(store)), versionsOnly: true })))
         : null,
     ]);
     const extended = { ...(nmap ? { nmap } : {}), ...(networkExposure ? { networkExposure } : {}) };
