@@ -15,7 +15,10 @@ test.beforeEach(async ({ context }) => {
 });
 
 async function hasNoHorizontalOverflow(page: import("@playwright/test").Page) {
-  return page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+  // Not window.innerWidth: a phone browser widens that to fit whatever
+  // overflows, so the check could never fail.
+  const width = page.viewportSize()!.width;
+  return page.evaluate((w) => document.documentElement.scrollWidth <= w + 1, width);
 }
 
 test("scans list stacks into cards on a phone, with every column still readable", async ({ page }) => {
