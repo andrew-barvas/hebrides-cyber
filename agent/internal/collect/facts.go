@@ -320,8 +320,86 @@ func collectHTTPSys(ctx context.Context, env Env, inv *inventory.Inventory) {
 const PSJavaHomes = psPrelude + `ConvertTo-Json -Compress -InputObject @(foreach($r in 'HKLM:\SOFTWARE\JavaSoft','HKLM:\SOFTWARE\WOW6432Node\JavaSoft','HKLM:\SOFTWARE\Eclipse Adoptium','HKLM:\SOFTWARE\Azul Systems','HKLM:\SOFTWARE\Microsoft\JDK','HKLM:\SOFTWARE\Amazon Corretto'){` +
 	`if(Test-Path -LiteralPath $r){Get-ChildItem -LiteralPath $r -Recurse -ErrorAction SilentlyContinue|ForEach-Object{foreach($n in 'JavaHome','Path','InstallationPath'){$h=$_.GetValue($n);if($h){[string]$h}}}}})`
 
-// javaReleasePatterns are where JDKs and JREs are installed, including the
-// copies applications bundle (jre, jbr and runtime folders).
+// usersDir is the folder that holds every person's home folder. The agent
+// runs as SYSTEM or root, so its own home says nothing about theirs.
+func usersDir(env Env) string {
+	switch env.GOOS {
+	case "windows":
+		if parent, _ := splitDir("windows", getenv(env, "PUBLIC")); parent != "" {
+			return parent
+		}
+		return `C:\Users`
+	case "darwin":
+		return "/Users"
+	default:
+		return "/home"
+	}
+}
+
+// maskUser replaces the person's folder name in a path with "*". Account
+// names are often people's names, and the version is what matters.
+func maskUser(env Env, p string) string {
+	root := usersDir(env) + pathSep(env.GOOS)
+	if len(p) <= len(root) || !strings.EqualFold(p[:len(root)], root) {
+		return p
+	}
+	rest := p[len(root):]
+	cut := strings.IndexAny(rest, `/\`)
+	if cut < 0 {
+		return p
+	}
+	return root + "*" + rest[cut:]
+}
+
+// javaUserPatterns are where JDKs and JREs sit in people's home folders:
+// per-user installs, the copies JetBrains tools and VS Code bring, and the
+// ones Gradle, SDKMAN and Scoop download.
+func javaUserPatterns(env Env) []string {
+	homes := []string{joinPath(env.GOOS, usersDir(env), "*")}
+	rests := []string{
+		".jdks/*/release",
+		".gradle/jdks/*/release",
+		".sdkman/candidates/java/*/release",
+		".vscode/extensions/*/jre/*/release",
+	}
+	switch env.GOOS {
+	case "windows":
+		rests = append(rests,
+			"AppData/Local/Programs/*/release",
+			"AppData/Local/Programs/*/*/release",
+			"AppData/Local/Programs/*/jbr/release",
+			"AppData/Local/Programs/*/jre/release",
+			"AppData/Local/JetBrains/*/*/jbr/release",
+			"AppData/Local/JetBrains/Toolbox/apps/*/jbr/release",
+			"AppData/Local/JetBrains/Toolbox/apps/*/*/*/jbr/release",
+			"AppData/Roaming/JetBrains/*/jbr*/release",
+			"scoop/apps/*/*/release",
+		)
+	case "darwin":
+		rests = append(rests,
+			"Library/Java/JavaVirtualMachines/*/Contents/Home/release",
+			".gradle/jdks/*/*/Contents/Home/release",
+			"Applications/*.app/Contents/jbr/Contents/Home/release",
+		)
+	default:
+		homes = append(homes, "/root")
+		rests = append(rests,
+			".local/share/JetBrains/Toolbox/apps/*/jbr/release",
+			".local/share/JetBrains/Toolbox/apps/*/*/*/jbr/release",
+		)
+	}
+	var out []string
+	for _, h := range homes {
+		for _, rest := range rests {
+			out = append(out, joinPath(env.GOOS, append([]string{h}, strings.Split(rest, "/")...)...))
+		}
+	}
+	return out
+}
+
+// javaReleasePatterns are where JDKs and JREs are installed for the whole
+// machine, including the copies applications bundle (jre, jbr and runtime
+// folders).
 func javaReleasePatterns(env Env) []string {
 	switch env.GOOS {
 	case "windows":
@@ -424,7 +502,7 @@ func collectJava(ctx context.Context, env Env, inv *inventory.Inventory) {
 	for _, h := range homes {
 		files = append(files, joinPath(env.GOOS, h, "release"))
 	}
-	for _, p := range javaReleasePatterns(env) {
+	for _, p := range append(javaReleasePatterns(env), javaUserPatterns(env)...) {
 		files = append(files, glob(env, p)...)
 	}
 
@@ -445,10 +523,10 @@ func collectJava(ctx context.Context, env Env, inv *inventory.Inventory) {
 			continue
 		}
 		if rt, ok := ParseJavaRelease(data); ok {
-			rt.Path = home
+			rt.Path = maskUser(env, home)
 			runtimes = append(runtimes, rt)
 		}
 	}
-	sort.Slice(runtimes, func(i, j int) bool { return runtimes[i].Path < runtimes[j].Path })
+	sort.SliceStable(runtimes, func(i, j int) bool { return runtimes[i].Path < runtimes[j].Path })
 	inv.Facts.Java = inventory.JavaFacts{Checked: checked, Runtimes: runtimes}
 }

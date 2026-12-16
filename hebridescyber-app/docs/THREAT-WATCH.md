@@ -1349,7 +1349,9 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     update (KB5143899) had replaced December's KB, so IIS2Bleed read a
     patched machine as Possibly exposed. Build 26100 now has two ranges, for
     Windows 11 (fixed at .10248) and Server 2025 (revisions from .32230 since
-    January 2026, fixed at .34029).
+    January 2026, fixed at .34029). The same run missed two bundled Java
+    runtimes in a user profile and answered Not seen; the agent now looks in
+    home folders too, and sends their paths without the account name.
   - Old agents (schema 1) keep reporting as before. Their devices answer
     Couldn't check for the three starters until they run a schema 2 agent.
 
