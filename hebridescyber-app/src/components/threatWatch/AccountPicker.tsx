@@ -32,7 +32,7 @@ export function AccountPicker({ token, account, path }: { token: string; account
   }, [token]);
   if (teams.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
       <Label htmlFor={id}>Account</Label>
       <select
         id={id}

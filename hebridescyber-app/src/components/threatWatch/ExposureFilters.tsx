@@ -49,7 +49,7 @@ function CheckGroup({ legend, items, value, onChange, unread }: { legend: string
       {unread ? (
         <p className="mt-1 text-xs text-warning">{unread}</p>
       ) : (
-        <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto pr-1">
+        <ul className="mt-1 max-h-48 space-y-1 overflow-y-auto pr-1 max-md:max-h-72">
           {items.map((item, i) => (
             <li key={item.value} className="flex min-h-7 items-center gap-2 max-md:min-h-11">
               <input
@@ -59,7 +59,7 @@ function CheckGroup({ legend, items, value, onChange, unread }: { legend: string
                 checked={value.includes(item.value)}
                 onChange={(e) => onChange(e.target.checked ? [...value, item.value] : value.filter((v) => v !== item.value))}
               />
-              <label htmlFor={`${ids}-${i}`} className="min-w-0 break-words py-0.5 text-sm text-cybertext">
+              <label htmlFor={`${ids}-${i}`} className="flex min-w-0 grow items-center py-0.5 text-sm wrap-anywhere text-cybertext max-md:min-h-11">
                 {item.label}
               </label>
             </li>

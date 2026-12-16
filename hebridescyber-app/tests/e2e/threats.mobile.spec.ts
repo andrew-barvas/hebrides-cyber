@@ -139,13 +139,13 @@ test("the exposures page filters, opens a row and acts on a selection by thumb",
   await page.getByRole("button", { name: "Decline" }).click();
   await expect(page.getByText("2 exposures")).toBeVisible();
   await shot(page, "exposures-360");
-  expect(await phoneProblems(page, "main")).toEqual([]);
+  expect.soft(await phoneProblems(page, "main")).toEqual([]);
 
   await page.getByRole("button", { name: "Filters" }).click();
   const form = page.getByRole("form", { name: "Filters" });
   await form.getByText("Possibly exposed", { exact: true }).click();
   await shot(page, "exposures-filters-360");
-  expect(await phoneProblems(page, "main")).toEqual([]);
+  expect.soft(await phoneProblems(page, "main")).toEqual([]);
   const asked = page.waitForRequest((r) => r.url().includes("verdict=possibly_exposed"));
   await form.getByRole("button", { name: "Apply filters" }).click();
   await asked;
@@ -159,7 +159,7 @@ test("the exposures page filters, opens a row and acts on a selection by thumb",
   await bar.getByRole("button", { name: "Unassign 1" }).click();
   await expect(bar.getByText("That person isn't on the account.")).toBeVisible();
   await shot(page, "exposures-bulk-360");
-  expect(await phoneProblems(page, "main")).toEqual([]);
+  expect.soft(await phoneProblems(page, "main")).toEqual([]);
 });
 
 test("the alert settings stack on a phone, with the whole line as the target", async ({ page }) => {

@@ -60,7 +60,7 @@ export function CoveragePanel({ token, account }: { token: string; account?: str
                   <summary className="min-h-6 max-md:min-h-11 cursor-pointer font-medium text-cybertext">{copy.title(g.total)}</summary>
                   <ul className="mt-2 space-y-1 text-cybermuted">
                     {g.items.map((i, n) => (
-                      <li key={`${i.label}-${n}`} className="break-words">
+                      <li key={`${i.label}-${n}`} className="wrap-anywhere">
                         {i.label}
                         {(g.kind === "sites" || g.kind === "devices") && <span className="text-xs"> · {i.lastSeenAt ? `last seen ${shortDate(i.lastSeenAt)}` : "never seen"}</span>}
                       </li>

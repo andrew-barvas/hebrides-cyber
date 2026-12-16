@@ -161,7 +161,7 @@ export function BulkBar({ token, account, options, selection, onKeep, onDone }: 
           <div className="flex flex-wrap items-end gap-2">
             <div>
               <Label htmlFor={`${ids}-until`}>Until ({MAX_ACCEPTANCE_DAYS} days at most)</Label>
-              <Input id={`${ids}-until`} type="date" value={until} min={bounds.min} max={bounds.max} required onChange={(e) => setUntil(e.target.value)} className="mt-1 h-9 max-w-48" />
+              <Input id={`${ids}-until`} type="date" value={until} min={bounds.min} max={bounds.max} required onChange={(e) => setUntil(e.target.value)} className="mt-1 h-9 max-md:h-11 max-w-48" />
             </div>
             <Button type="submit" size="sm" disabled={off || reason.trim().length < 10 || !until}>
               Ask for approval
