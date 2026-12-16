@@ -139,6 +139,8 @@ figures rather than changing policy first:
   deletion — same script, skipped (not failed) when
   `AZURE_STORAGE_CONNECTION_STRING` is unset.
 - Contact enquiries: **12 months**, then deletion — same script.
+- Audit log entries: **12 months**, then deletion — same script
+  (`AUDIT_LOG_RETENTION_DAYS` in `src/lib/auditRetention.ts`).
 - Customer-initiated erasure (GDPR "right to erasure", `/privacy` §7's
   30-day response commitment): `/account`'s "danger zone" section calls
   `src/pages/api/account/request-deletion.ts`, which logs to `audit_logs`

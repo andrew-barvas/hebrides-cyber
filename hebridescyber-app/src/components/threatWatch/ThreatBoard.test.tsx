@@ -70,6 +70,28 @@ describe("ThreatBoard", () => {
     expect(within(card).getByRole("link", { name: "NemesIIS" })).toHaveFocus();
   });
 
+  it("puts the CVE being exploited now first, then the likeliest to be, and says how many more a phone hides", async () => {
+    const [known] = threat().cves;
+    const cve = (cveId: string, over: Partial<typeof known>) => ({ ...known, cveId, ...over });
+    respond(200, {
+      threats: [
+        threat({
+          cves: [
+            cve("CVE-2026-100001", { kevDateAdded: null, epss: null }),
+            cve("CVE-2026-100002", { kevDateAdded: null, epss: 0.9 }),
+            cve("CVE-2026-100003", { epss: 0.1 }),
+          ],
+        }),
+        threat({ slug: "two", name: "Two", cves: [cve("CVE-2026-100004", {}), cve("CVE-2026-100005", {})] }),
+      ],
+    });
+    render(<ThreatBoard token="t" />);
+    const three = await screen.findByRole("article", { name: "NemesIIS" });
+    expect(within(three).getAllByText(/^CVE-2026-\d+$/).map((e) => e.textContent)).toEqual(["CVE-2026-100003", "CVE-2026-100002", "CVE-2026-100001"]);
+    expect(within(three).getByText("The other 2 CVEs are on the details page.")).toBeInTheDocument();
+    expect(within(screen.getByRole("article", { name: "Two" })).getByText("The other CVE is on the details page.")).toBeInTheDocument();
+  });
+
   it("shows the caller's own status on each card, and flags the ones that affect them", async () => {
     const counts = { exposed: 0, possibly: 2, notSeen: 0, error: 0, fixed: 0, checkFailed: 0, updatedAt: "2026-12-14T00:00:00Z" };
     respond(200, { threats: [threat({ yourStatus: counts }), threat({ slug: "other", name: "Other", yourStatus: null }), threat({ slug: "manual", name: "Manual", checks: [] })] });
@@ -104,6 +126,32 @@ describe("ThreatBoard", () => {
     expect(await screen.findByText(/Not on CISA's list/)).toBeInTheDocument();
     expect(screen.getByText(/none seen in the public indexes/)).toBeInTheDocument();
     expect(screen.getByText("No EPSS score yet.")).toBeInTheDocument();
+  });
+});
+
+describe("what a CVE's facts say when little is known", () => {
+  it("says the lists haven't been checked yet, rather than that nothing was found", async () => {
+    respond(200, { threats: [threat({ cves: [{ ...threat().cves[0], kevDateAdded: null, publicExploit: "unknown", publicExploitSeenAt: null, intelRefreshedAt: null }] })] });
+    render(<ThreatBoard token="t" />);
+    expect(await screen.findByText("CISA's list hasn't been checked yet.")).toBeInTheDocument();
+    expect(screen.getByText("Public exploit code: not checked yet.")).toBeInTheDocument();
+  });
+
+  it("leaves out ransomware and the EPSS ranking when there is none", async () => {
+    respond(200, { threats: [threat({ cves: [{ ...threat().cves[0], kevRansomware: false, epss: 0.2, epssPercentile: null }] })] });
+    render(<ThreatBoard token="t" />);
+    expect(await screen.findByText("On CISA's list of vulnerabilities attackers are exploiting, since 9 December 2026.")).toBeInTheDocument();
+    expect(screen.getByText("EPSS 20%: the estimated chance of exploitation in the next 30 days.")).toBeInTheDocument();
+  });
+
+  it("still explains a failure when the server sends no message", async () => {
+    respond(500, {});
+    const { unmount } = render(<ThreatBoard token="t" />);
+    expect(await screen.findByText(/Something went wrong\./)).toBeInTheDocument();
+    unmount();
+    respond(503, { code: "paused" });
+    render(<ThreatBoard token="t" />);
+    expect(await screen.findByText("The threat board is paused.")).toBeInTheDocument();
   });
 });
 
