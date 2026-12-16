@@ -8,7 +8,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, CircleHelp, EyeOff, OctagonAlert, TriangleAlert } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -17,26 +17,11 @@ import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "@/lib/threatWatch/reasons";
 import { cn } from "@/lib/utils";
 import { FixTracker } from "./FixTracker";
+import { VerdictBadge } from "./badges";
 
-const VERDICT_STYLE: Record<Verdict, { icon: typeof OctagonAlert; className: string }> = {
-  exposed: { icon: OctagonAlert, className: "border-danger/40 bg-danger/10 text-danger" },
-  possibly_exposed: { icon: TriangleAlert, className: "border-warning/40 bg-warning/10 text-warning" },
-  not_seen: { icon: EyeOff, className: "border-cyberborder bg-cyberbg text-cybertext" },
-  error: { icon: CircleHelp, className: "border-cyberborder bg-cyberbg text-cybermuted" },
-};
+export { VerdictBadge };
 
 const VERDICT_ORDER: Record<Verdict, number> = { exposed: 0, possibly_exposed: 1, error: 2, not_seen: 3 };
-
-export function VerdictBadge({ verdict, label }: { verdict: Verdict; label: string }) {
-  const s = VERDICT_STYLE[verdict];
-  const Icon = s.icon;
-  return (
-    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold", s.className)}>
-      <Icon className="size-3.5" aria-hidden="true" />
-      {label}
-    </span>
-  );
-}
 
 /** "3 hours ago", "2 days ago", "just now". */
 export function timeAgo(iso: string, now: number = Date.now()): string {

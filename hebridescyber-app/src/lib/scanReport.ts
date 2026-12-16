@@ -10,6 +10,9 @@ import type { Finding } from "./scanners";
 import { confirmedProof } from "./proofEvidence";
 import { recentRecheckRuns } from "./threatWatch/recheckRuns";
 import { readEvidence, type FindingEvidence } from "./findingEvidence";
+import { readScanThreatWatch, toApiThreatWatch, type ApiThreatWatch } from "./threatWatch/scanSnapshot";
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
 /** A finding's active triage (findingTriage.ts) as the API reports it. */
 export type ApiFindingTriage = { state: TriageState; reason: string; expires_at: string | null; triaged_at: string };
@@ -73,6 +76,14 @@ export type ScanReport = {
    * this is always present, defaulting to [].
    */
   critical_paths: CriticalPath[];
+  /**
+   * Threat Watch (docs/THREAT-WATCH.md §5.6): the published threats this
+   * scan's evidence matched when it finished, a point-in-time record. Omitted
+   * for scans from before it, and while Threat Watch is switched off. Matches
+   * are not findings and don't change the score; `related_finding_check_ids`
+   * links one to a finding with the same CVE.
+   */
+  threat_watch?: ApiThreatWatch;
 };
 
 /**
@@ -203,7 +214,13 @@ export function buildScanReport(
       ? diff.fixed.map((f) => ({ check_id: f.checkId ?? null, severity: f.severity, title: f.title }))
       : [],
     critical_paths: computeCriticalPaths(findings),
+    ...threatWatchBlock(result.results?.threat_watch, findings),
   };
+}
+
+function threatWatchBlock(value: unknown, findings: Finding[]): { threat_watch?: ApiThreatWatch } {
+  const tw = readScanThreatWatch(value);
+  return tw && tw.status !== "off" ? { threat_watch: toApiThreatWatch(tw, findings, SITE_URL) } : {};
 }
 
 /** The minimal shape returned when a scan has no scan_results row yet. */

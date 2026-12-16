@@ -18,7 +18,8 @@ import { respondInternalError } from "@/lib/apiError";
 import { subscriptionGrants } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { renderExecutiveReportHtml } from "@/lib/executiveReport";
-import { hasProAccess } from "@/lib/planAccess";
+import { hasPlanAccess, hasProAccess } from "@/lib/planAccess";
+import { THREAT_EXPOSURES_TIER } from "@/lib/threatWatch/config";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
 import { loadTriageIndexForTarget } from "@/lib/findingTriage";
 import type { Finding } from "@/lib/scanners";
@@ -81,6 +82,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const results = (scanResult.results ?? null) as Record<string, unknown> | null;
 
   const showExploitability = await hasProAccess(supabaseAdmin, owner as string).catch(() => false);
+  // Threat Watch per-host answers follow their own tier (threatWatch/config.ts).
+  const showThreatWatch = await hasPlanAccess(supabaseAdmin, owner as string, THREAT_EXPOSURES_TIER).catch(() => false);
   const html = renderExecutiveReportHtml({
     targetUrl,
     scannedAt: (scanResult.scans as { created_at?: string } | null)?.created_at ?? scanResult.created_at ?? null,
@@ -90,6 +93,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     results,
     triage,
     showExploitability,
+    showThreatWatch,
     branding,
   });
 

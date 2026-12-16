@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, ExternalLink, OctagonAlert, ShieldAlert, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ExternalLink, ShieldAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -22,6 +22,9 @@ import { AmIAffected, statusSentence } from "./ExposureTable";
 import { ThreatTimeline } from "./ThreatTimeline";
 import type { ThreatSeverity } from "@/lib/threatWatch/catalogue";
 import { cn } from "@/lib/utils";
+import { SeverityBadge } from "./badges";
+
+export { SeverityBadge };
 
 export const BOARD_PATH = "/dashboard/threats";
 
@@ -68,27 +71,6 @@ export function formatEpss(epss: number): string {
   const pct = epss * 100;
   if (pct >= 99.95) return ">99.9%";
   return `${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%`;
-}
-
-const SEVERITY: Record<ThreatSeverity, { label: string; icon: typeof ShieldAlert; className: string }> = {
-  critical: { label: "Critical", icon: OctagonAlert, className: "border-danger/40 bg-danger/10 text-danger" },
-  high: { label: "High", icon: TriangleAlert, className: "border-warning/40 bg-warning/10 text-warning" },
-  medium: { label: "Medium", icon: ShieldAlert, className: "border-cyberborder bg-cyberbg text-cybertext" },
-};
-
-/** Severity as an icon plus a word, never colour alone (WCAG 1.4.1). */
-export function SeverityBadge({ severity }: { severity: ThreatSeverity }) {
-  const s = SEVERITY[severity];
-  const Icon = s.icon;
-  return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold", s.className)}>
-      <Icon className="size-3.5" aria-hidden="true" />
-      <span>
-        <span className="sr-only">Severity: </span>
-        {s.label}
-      </span>
-    </span>
-  );
 }
 
 function kevLine(c: CveIntel): string {

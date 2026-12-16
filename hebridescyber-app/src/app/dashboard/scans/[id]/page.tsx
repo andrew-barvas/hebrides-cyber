@@ -27,6 +27,8 @@ import { checkBreakdown } from "@/lib/checkBreakdown";
 import { fetchExecutiveReport } from "@/lib/executiveReportClient";
 import { signedInCrawlStatus } from "@/lib/signedInCrawlStatus";
 import { pickRepoForTarget, type RepoConnectionRow } from "@/lib/repoTargets";
+import { useAppSession } from "@/components/app-shell/AppShell";
+import { ScanThreatWatchSection } from "@/components/threatWatch/ScanThreatWatchSection";
 import type { DnsResult, ExposureResult, HeadersResult, ScriptInventoryResult, TlsResult } from "@/lib/scanners";
 
 type Finding = ViewFinding;
@@ -212,6 +214,8 @@ type ScanResult = {
     /** Only the fields the report reads (playwright.ts). */
     playwright?: { finalUrl?: string; screenshot?: unknown };
     findings?: Finding[];
+    /** Threat Watch snapshot (threatWatch/scanSnapshot.ts); read with readScanThreatWatch. */
+    threat_watch?: unknown;
   };
   summary: string | null;
   score: number | null;
@@ -465,6 +469,7 @@ export default function ScanDetailPage() {
   // holding an expired token after a few hours idle, which silently 401'd the
   // share-link and AI-fix buttons while the page still looked signed in.
   const sessionToken = useSessionToken();
+  const { plan } = useAppSession();
 
   // ?wizard=1 opens the Fix Wizard directly — read via window.location
   // rather than next/navigation's useSearchParams() to avoid that hook's
@@ -778,6 +783,9 @@ export default function ScanDetailPage() {
 
           {/* Attack chains */}
           <CriticalPaths findings={realOrdered} />
+
+          {/* Threat Watch: published threats this scan's evidence matched */}
+          <ScanThreatWatchSection value={result.results?.threat_watch} plan={plan} findings={realOrdered} />
 
           {/* Check breakdown */}
           <div>
