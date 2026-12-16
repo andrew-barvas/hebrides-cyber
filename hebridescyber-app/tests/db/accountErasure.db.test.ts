@@ -87,7 +87,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
     });
 
     const threat = async (publishedBy: string | null = null) => {
-      const { rows: [t] } = await q("insert into threats (slug, name, status, current_version, published_at) values ('t', 'T', 'published', 1, now()) returning id");
+      const { rows: [t] } = await q("insert into threats (slug, name, status, current_version, published_at) values ('test-threat', 'Test threat', 'published', 1, now()) returning id");
       await q("insert into threat_versions (threat_id, version, snapshot, published_by) values ($1, 1, '{}', $2)", [t.id, publishedBy]);
       return t.id as string;
     };
