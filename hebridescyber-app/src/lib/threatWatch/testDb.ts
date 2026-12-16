@@ -72,7 +72,8 @@ const ONE_OPEN: Record<string, { key: string; open: (r: Row) => boolean }> = {
 const DEFAULTS: Record<string, () => Row> = {
   threat_eval_jobs: () => ({ status: "pending", attempts: 0, claimed_by: null, claimed_at: null, finished_at: null, last_error: null }),
   threat_watch_runs: () => ({ last_success_at: null, last_started_at: null, last_error: null }),
-  threat_exposures: () => ({ check_error: null, verified_at: null }),
+  threat_exposures: () => ({ check_error: null, verified_at: null, priority: 0, priority_reason: "" }),
+  threat_exposure_mitigations: () => ({ removed_at: null, removed_by: null }),
   threat_alerts: () => ({ channels_sent: [], attempts: 0, last_error: null, notified_at: null, gave_up_at: null, escalated_first_at: null, escalated_second_at: null }),
   threat_risk_acceptances: () => ({ decision: null, approver: null, decided_at: null, decision_note: null, self_approved: false, expires_at: null, expired_at: null }),
   threat_rechecks: () => ({ status: "queued", scan_id: null, outcome: null, note: null, settled_at: null }),
