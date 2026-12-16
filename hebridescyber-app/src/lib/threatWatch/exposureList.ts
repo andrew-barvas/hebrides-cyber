@@ -2,7 +2,7 @@
 // behind /dashboard/threats/exposures, a saved view and
 // GET /api/v1/threats/exposures. Each parses its filters with filters.ts and
 // calls this, so all three answer alike. The filtering, sorting and paging
-// are SQL's (threat_exposure_page(), migration 098).
+// are SQL's (threat_exposure_page(), migration 099).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import type { FindingStatus } from "../findingStatus";
