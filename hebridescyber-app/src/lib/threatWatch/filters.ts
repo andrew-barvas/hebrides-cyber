@@ -1,7 +1,7 @@
 // The one filter schema for Threat Watch exposures (docs/THREAT-WATCH.md
 // §3.8, §7.2, §11). The exposures page, saved views and the public API all
 // parse with it, and all run the same SQL (threat_exposure_matches(),
-// migration 099), so a filter can't mean two things. Pure and free of server
+// migration 100), so a filter can't mean two things. Pure and free of server
 // imports, so the dashboard uses it as well.
 //
 // Every filter maps onto an indexed or per-account column. An unknown filter

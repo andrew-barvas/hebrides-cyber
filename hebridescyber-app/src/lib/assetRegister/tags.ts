@@ -1,5 +1,5 @@
 // The account's tag vocabulary and which assets carry which tags
-// (docs/ASSET-REGISTER.md §4.5, §5.2, §10.2, §11; migration 099). Threat Watch
+// (docs/ASSET-REGISTER.md §4.5, §5.2, §10.2, §11; migration 100). Threat Watch
 // phase 7a is its first user; the register's own pages can use it as it is.
 //
 //   - the account owner and team admins create and delete tags;

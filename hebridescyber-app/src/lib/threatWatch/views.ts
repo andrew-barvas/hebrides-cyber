@@ -1,5 +1,5 @@
 // Saved views of the exposures list (docs/THREAT-WATCH.md §3.8, §4.5;
-// migration 099's saved_views, scope threat_exposures).
+// migration 100's saved_views, scope threat_exposures).
 //
 //   - Anyone on the account can save views for themselves: a view only
 //     remembers filters, and shows its reader nothing new.

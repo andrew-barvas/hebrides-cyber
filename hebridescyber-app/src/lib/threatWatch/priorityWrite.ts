@@ -1,5 +1,5 @@
 // Writes threat_exposures.priority and priority_reason (docs/THREAT-WATCH.md
-// §3.8, migration 099). One function for every writer: the engine, for the
+// §3.8, migration 100). One function for every writer: the engine, for the
 // whole account at the end of each evaluation, and the routes that change an
 // input (a mitigation, an asset's criticality or environment, a risk
 // decision), for the rows they touched.

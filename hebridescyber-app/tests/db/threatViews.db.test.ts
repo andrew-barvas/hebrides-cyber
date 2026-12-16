@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Threat Watch phase 7a against real Postgres (migration 099):
+// Threat Watch phase 7a against real Postgres (migration 100):
 //   - RLS: tags, mitigations and shared views are read by the account and its
 //     team; a personal view by its maker only; none is written by a client;
 //   - the limits on tags hold whoever writes;
