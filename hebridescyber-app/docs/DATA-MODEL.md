@@ -54,6 +54,16 @@ Both cascade from `auth.users` (and answers from their questionnaire), so accoun
 
 `kit_items` cascades from `auth.users`, and its alerts from the item, so account erasure removes them.
 
+## KEV-speed rechecks (migration 098, E-79)
+
+| Table | What | Access |
+|---|---|---|
+| `exposure_rechecks` | One same-day recheck of one host: owner, `target_url`, `target_host`, `reason` (`kev`; `threat_check` is allowed but unused), `status` (`queued`/`completed`/`failed`), `scan_job_id` (unique, set null if the job is deleted), its `scan_id` (set before the scan runs), `note`, `requested_at`, `completed_at`. At most one `queued` row per (owner, host, reason) | Owner reads; team members read their owner's. Writes service role only (the 6-hourly job and the scan worker) |
+| `kev_alerts` | The out-of-band alert ledger, unique per (owner, CVE): the `hosts` named, CISA's `vulnerability_name`, `kev_date_added`, `ransomware`, `claimed_at` (the one sender's claim) and `notified_at` (stamped after delivery) | Owner reads; team members read their owner's. Writes service role only |
+| `emerging_threat_alerts` (045, extended again) | Gains `recheck_id`, `recheck_status` (`queued`/`confirmed`/`cleared`/`unverified`), `rechecked_at`, and the match the recheck re-evaluates: `match_tech`, `match_reason`, `match_ranges` (jsonb) | Unchanged |
+
+Both new tables cascade from `auth.users`, so account erasure removes them.
+
 ## Phishing awareness (migration 089)
 
 Design: [`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md) §6.4. Rules in `src/lib/phishing/`.

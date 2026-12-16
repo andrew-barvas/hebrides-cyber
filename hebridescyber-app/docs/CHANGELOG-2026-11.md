@@ -278,3 +278,8 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   The site now goes up as 129 MB instead of about 790 MB, with only the files it
   uses. Every PR runs the browser tests on that same package, checks its size and
   checks that each library in it loads.
+- **Threat Watch is easier to use on a phone.** The fix steps come before the
+  history, buttons and tick boxes are thumb-sized, the alert settings stack
+  instead of running off the side, and long names and emails wrap. Across the
+  app, the menu shows which page you're on and iPhones no longer zoom in on
+  form fields.

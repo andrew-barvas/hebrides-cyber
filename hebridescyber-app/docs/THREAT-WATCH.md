@@ -535,7 +535,11 @@ an E-79 same-day recheck job for that host with `profile: exposure` plus the
 threat's allowlisted checks only. It is rate limited to one per asset per
 hour and ten per account per hour. The worker runs it, the engine
 re-evaluates, and the result lands as an event. Phase 5 shipped before E-79,
-with its own `threat_rechecks` table (§18 "Phase 5").
+with its own `threat_rechecks` table (§18 "Phase 5"). E-79 has since shipped
+with `exposure_rechecks` (migration 098). The two stay separate: a
+`threat_rechecks` row is one asset, asked for by a person; an
+`exposure_rechecks` row is one host, queued by a KEV addition. Both run
+quietly and are left out of scan history and scheduling (`recheckRuns.ts`).
 
 ### 5.6 Per-scan snapshot in the scan report
 
@@ -937,8 +941,13 @@ Also:
   24×24 px. Live regions announce recheck progress. Expanders for evidence
   are real buttons with `aria-expanded`.
 - **Mobile:** the exposure table uses the existing mobile table pattern
-  (`ARCHITECTURE-NOTES.md`): cards under `md`, with verdict and asset on the
-  first line.
+  (`ARCHITECTURE-NOTES.md`): cards on a phone, asset first, then verdict.
+  Controls are at least 44 px tall under `md`, not only WCAG's 24. The threat
+  page runs in the order someone acts: what it is, am I affected, the fix,
+  after you update, then history, exploitation detail and sources. A board
+  card shows one CVE on a phone, the worst, and points to the rest.
+  `tests/e2e/threats.mobile.spec.ts` checks all this at 360 px; new Threat
+  Watch screens add themselves there.
 - **States:** a skeleton while loading. Empty states:
   - "No major threats are on the board right now. We publish one when a
     serious flaw affects the kind of software small businesses run."

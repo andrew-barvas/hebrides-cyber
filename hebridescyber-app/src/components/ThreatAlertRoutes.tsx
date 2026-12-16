@@ -130,9 +130,9 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
         <p className="font-mono text-xs text-cybermuted">// loading…</p>
       ) : (
         <div className="space-y-4">
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
+          <div>
+            <table className="block w-full text-xs max-sm:text-sm sm:table">
+              <thead className="hidden sm:table-header-group">
                 <tr className="text-left text-cybermuted">
                   <th className="py-1 pr-3 font-normal">Alert</th>
                   {ALERT_CHANNELS.map((c) => (
@@ -143,19 +143,29 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="block sm:table-row-group">
                 {ALERT_ROUTES.map((r) => (
-                  <tr key={r} className="border-t border-cyberborder">
-                    <td className="py-2 pr-3 text-cybertext/80" title={ROUTE_LABELS[r].help}>{ROUTE_LABELS[r].label}</td>
+                  <tr key={r} className="block border-t border-cyberborder py-2 sm:table-row sm:py-0">
+                    <td className="block py-2 text-cybertext sm:table-cell sm:max-w-52 sm:pr-3">
+                      <span className="font-medium">{ROUTE_LABELS[r].label}</span>
+                      <span className="block text-xs text-cybermuted">{ROUTE_LABELS[r].help}</span>
+                    </td>
                     {ALERT_CHANNELS.map((c) => (
-                      <td key={c} className="py-2 pr-3">
+                      <td key={c} className="block sm:table-cell sm:py-2 sm:pr-3">
+                        {/* On a phone the label carries the channel's name, so the whole line is the target. */}
+                        <label
+                          data-label={`${CHANNEL_LABELS[c]}${planAllows(settings.plan, c) ? "" : ` (${PLAN_NOTE[c]})`}`}
+                          className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-cybertext before:content-[attr(data-label)] sm:inline-flex sm:min-h-6 sm:min-w-6 sm:before:hidden"
+                        >
                         <input
                           type="checkbox"
+                          className="size-5 accent-neon sm:size-4"
                           aria-label={`${ROUTE_LABELS[r].label}: ${CHANNEL_LABELS[c]}`}
                           checked={draft[r][c]}
                           disabled={!planAllows(settings.plan, c)}
                           onChange={(e) => toggle(r, c, e.target.checked)}
                         />
+                        </label>
                       </td>
                     ))}
                   </tr>
@@ -169,13 +179,16 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
               <legend className="text-xs text-cybermuted">Also email these team members</legend>
               <div className="flex flex-wrap gap-3">
                 {settings.team.map((m) => (
-                  <label key={m.user_id} className="flex items-center gap-1 text-xs text-cybertext/70">
+                  <label key={m.user_id} className="flex min-w-0 items-center gap-2 text-xs text-cybertext/70 max-md:min-h-11 max-md:text-sm">
                     <input
                       type="checkbox"
+                      className="size-5 shrink-0 accent-neon sm:size-4"
                       checked={extra.includes(m.user_id)}
                       onChange={(e) => setExtra((cur) => (e.target.checked ? [...cur, m.user_id] : cur.filter((x) => x !== m.user_id)))}
                     />
-                    {m.email ?? m.user_id} ({m.role})
+                    <span className="min-w-0 wrap-anywhere">
+                      {m.email ?? m.user_id} ({m.role})
+                    </span>
                   </label>
                 ))}
               </div>
@@ -186,11 +199,11 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
             <div className="flex flex-wrap items-end gap-4 text-xs text-cybertext/70">
               <label className="flex flex-col gap-1">
                 Escalate if still open and unassigned after (hours)
-                <input type="number" min={1} max={720} value={first} onChange={(e) => setFirst(Number(e.target.value))} className="w-24 rounded-md border border-cyberborder bg-cyberbg px-2 py-1 text-cybertext" />
+                <input type="number" min={1} max={720} value={first} onChange={(e) => setFirst(Number(e.target.value))} className="w-24 rounded-md border border-cyberborder bg-cyberbg px-2 py-1 text-cybertext max-md:h-11" />
               </label>
               <label className="flex flex-col gap-1">
                 Escalate again if still open after (hours)
-                <input type="number" min={2} max={2160} value={second} onChange={(e) => setSecond(Number(e.target.value))} className="w-24 rounded-md border border-cyberborder bg-cyberbg px-2 py-1 text-cybertext" />
+                <input type="number" min={2} max={2160} value={second} onChange={(e) => setSecond(Number(e.target.value))} className="w-24 rounded-md border border-cyberborder bg-cyberbg px-2 py-1 text-cybertext max-md:h-11" />
               </label>
               <p className="w-full text-cybermuted">Escalations go to the owner, team admins and your on-call integration, for urgent exposures only.</p>
             </div>
@@ -201,10 +214,10 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
               {saving ? "Saving…" : "Save alert routes"}
             </Button>
             {message && <span className="text-xs text-cybermuted">{message}</span>}
-            <span className="ml-auto flex items-center gap-2 text-xs text-cybermuted">
-              Threat Watch audit log, last 30 days:
-              <button onClick={() => exportAudit("csv")} className="hover:text-neon transition-colors">CSV</button>
-              <button onClick={() => exportAudit("json")} className="hover:text-neon transition-colors">JSON</button>
+            <span className="flex flex-wrap items-center gap-x-4 text-xs text-cybermuted sm:ml-auto sm:gap-x-2">
+              <span className="max-sm:w-full">Threat Watch audit log, last 30 days:</span>
+              <button onClick={() => exportAudit("csv")} className="text-neon hover:underline max-md:min-w-11">CSV</button>
+              <button onClick={() => exportAudit("json")} className="text-neon hover:underline max-md:min-w-11">JSON</button>
             </span>
           </div>
         </div>

@@ -199,7 +199,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
   ];
 
   return (
-    <section aria-label={`Fix tracker for ${assetLabel}`} className="space-y-5">
+    <section aria-label={`Fix tracker for ${assetLabel}`} className="space-y-5 wrap-anywhere">
       <div className="space-y-3">
         <p className="text-sm text-cybertext">
           <span className="font-semibold">{tracker.statusLabel ?? "Nothing to fix"}</span>
@@ -221,7 +221,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
                 value={tracker.assignee ?? ""}
                 disabled={busy}
                 onChange={(e) => void act("", "PATCH", { assignee: e.target.value || null }, e.target.value ? `Assigned to ${name(e.target.value)}.` : "Unassigned.")}
-                className="mt-1 flex h-8 w-full max-w-xs rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
+                className="mt-1 flex h-8 w-full max-w-xs rounded-md max-md:h-11 border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
               >
                 <option value="">Nobody yet</option>
                 {tracker.people.map((p) => (
@@ -277,7 +277,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
           <p className="text-xs text-cybermuted">This asset was exposed, and patching doesn&apos;t undo anything that happened before. This list is guidance, not proof that the system is clean.</p>
           <ul className="space-y-2">
             {tracker.checklist.map((item) => (
-              <li key={item.position} className="flex items-start gap-2 text-sm">
+              <li key={item.position} className="flex items-start gap-3 text-sm">
                 <input
                   id={`${ids}-step-${item.position}`}
                   type="checkbox"
@@ -287,7 +287,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
                   className="mt-0.5 size-6 shrink-0 accent-neon"
                 />
                 <div>
-                  <label htmlFor={`${ids}-step-${item.position}`} className="text-cybertext">
+                  <label htmlFor={`${ids}-step-${item.position}`} className="text-cybertext max-md:inline-block max-md:min-h-11">
                     {item.text}
                   </label>
                   {item.linkUrl && (
@@ -312,7 +312,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
 
       <div className="space-y-2">
         <h3 className="text-sm font-semibold text-cybertext">Timeline</h3>
-        <ol className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           {steps.map(([label, at, missing]) => (
             <li key={label} className={cn("rounded-md border px-3 py-2", at ? "border-neon/40" : "border-dashed border-cyberborder")}>
               <span className="block text-xs text-cybermuted">{label}</span>
@@ -328,7 +328,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
 
       {tracker.history.length > 0 && (
         <details className="text-sm">
-          <summary className="min-h-6 cursor-pointer text-neon">History</summary>
+          <summary className="min-h-6 cursor-pointer text-neon max-md:py-3">History</summary>
           <ul className="mt-2 space-y-1">
             {tracker.history.map((e, i) => (
               <li key={i} className="text-cybertext">
@@ -358,7 +358,7 @@ function PatchedForm({ ids, busy, onSave, onCancel }: { ids: string; busy: boole
     >
       <div>
         <Label htmlFor={`${ids}-patched`}>Patched on</Label>
-        <Input id={`${ids}-patched`} type="date" value={date} max={today} required onChange={(e) => setDate(e.target.value)} className="mt-1 h-8" />
+        <Input id={`${ids}-patched`} type="date" value={date} max={today} required onChange={(e) => setDate(e.target.value)} className="mt-1 h-8 max-md:h-11" />
       </div>
       <Button type="submit" size="sm" disabled={busy || !date}>
         Save
@@ -459,7 +459,7 @@ function Risk({ tracker, slug, ids, busy, name, open, onOpen, act }: {
                 <div>
                   <p id={`${ids}-self`}>Nobody else is on this account to approve it, so you can approve your own request. The record will say self-approved.</p>
                   <Label htmlFor={`${ids}-phrase`}>Type {SELF_APPROVE_PHRASE}</Label>
-                  <Input id={`${ids}-phrase`} aria-describedby={`${ids}-self`} value={phrase} autoComplete="off" onChange={(e) => setPhrase(e.target.value)} className="mt-1 max-w-xs" />
+                  <Input id={`${ids}-phrase`} aria-describedby={`${ids}-self`} value={phrase} autoComplete="off" onChange={(e) => setPhrase(e.target.value)} className="mt-1 max-w-xs max-md:h-11" />
                 </div>
               )}
               <div className="flex flex-wrap gap-2">
@@ -507,7 +507,7 @@ function Risk({ tracker, slug, ids, busy, name, open, onOpen, act }: {
           </div>
           <div>
             <Label htmlFor={`${ids}-until`}>Until ({MAX_ACCEPTANCE_DAYS} days at most)</Label>
-            <Input id={`${ids}-until`} type="date" value={until} min={bounds.min} max={bounds.max} required onChange={(e) => setUntil(e.target.value)} className="mt-1 h-8 max-w-48" />
+            <Input id={`${ids}-until`} type="date" value={until} min={bounds.min} max={bounds.max} required onChange={(e) => setUntil(e.target.value)} className="mt-1 h-8 max-w-48 max-md:h-11" />
           </div>
           <div className="flex gap-2">
             <Button type="submit" size="sm" disabled={busy || reason.trim().length < 10 || !until}>

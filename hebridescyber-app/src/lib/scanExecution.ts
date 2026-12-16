@@ -148,8 +148,8 @@ export type ExecuteScanOptions = {
   confirmExploits?: boolean;
   /**
    * Don't announce the results: no webhooks, Slack/Teams, email, on-call or
-   * ticket changes. For a Threat Watch recheck, which runs a few checks on one
-   * asset. The result is stored and the finding history updated as usual.
+   * ticket changes. For a recheck (Threat Watch or E-79), which runs a few
+   * checks on one asset. The result is stored and the finding history updated as usual.
    */
   quiet?: boolean;
 };
