@@ -1,8 +1,9 @@
 # Asset register: design and phased build plan
 
-**Status: design only (2026-12-14). Nothing here is built.** No page, email,
-pricing or marketing copy may describe any part of the register until the
-phase that builds it has merged and deployed. The owner's decisions are listed
+**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off by default),
+2026-12-14; phases 2 to 4 are design only.** No page, email, pricing or
+marketing copy may describe any part of the register until the phase that
+builds it has merged, deployed and the owner has switched the flag on. The owner's decisions are listed
 in §17 and tracked as OT-84 in the private repo's `docs/OWNER-TODO.md`.
 Backlog entry: E-82 (`ENHANCEMENTS.md`).
 
@@ -944,6 +945,17 @@ These are tracked together as OT-84 in the private repo's
 `docs/OWNER-TODO.md`. Phase 1 can start once questions 1, 2 and 4 are
 answered; the rest can be decided before the phase that needs them.
 
+**Decisions (owner, 2026-12-14):** Q1 hybrid confirmed. Q2 Threat Watch
+phase 2 goes first; the register absorbs `threat_assets` in register phase 3
+(§6.4). Q4 the account owner and team admins may change criticality and
+environment; viewers may not. Q3 and Q5 to Q10 are still open, and phase 1
+uses this document's recommended defaults for them: every paid plan gets the
+register and single edits (Q3), devices stay owner-only (Q5), fresh scan
+evidence beats a manual "no" with the conflict shown (Q6), free-text
+responsible names are allowed (Q7), no new kinds (Q8), no manual assets (Q9),
+and a retired asset seen again is flagged on the register only, with no email
+(Q10).
+
 1. **Model.** Confirm the hybrid (§3.4): a register table that links to the
    sources rather than replacing them or being a view.
 2. **Order with Threat Watch.** Build register phase 1 before Threat Watch
@@ -1007,6 +1019,30 @@ owner step, raised as its own OT item when phase 1 is built.
   - Register list p95 under 300 ms at 10,000 assets.
   - No new dependencies.
 - **Depends on:** answers to §17 questions 1, 2 and 4.
+- **Status (2026-12-14): built, behind the flag.** What landed:
+  - Migration `asset_register` (`assets`, `asset_sources`, `asset_events`,
+    `asset_sync_runs`, `caller_can_view_asset()`), reusing Threat Watch's
+    `caller_can_view_owner()`.
+  - `src/lib/assetRegister/`: `keys`, `sync` (`planAssetSync()`),
+    `internetFacing`, `access`, `filters`, `labels`, `edit` (`planAssetEdit()`),
+    `observe`, `store`, `hooks`, `service`, `http`.
+  - Hooks in the scan's asset-inventory sync, EASM discovery, the device agent
+    (enrol, inventory, revoke) and Kit Watch (add, edit, delete); the
+    monitored-sites card notifies the register when a site is added or removed.
+  - `npm run assets:reconcile` runs nightly in `data-retention-cleanup.yml`;
+    its first run is the back-fill. A source that fails three runs in a row
+    goes to Sentry.
+  - `context_updated_at` is set only when a person changes criticality or
+    environment. `loadTargetContexts()` lets the register override
+    `monitored_targets` only where it is set, so Fix First ranks are unchanged
+    until someone edits (`fixFirstParity.test.ts`).
+  - The monitored-sites criticality card now saves through
+    `PUT /api/asset-register/site`, the same write path as the register, so
+    both always agree. It works with the flag off.
+  - Pages `/dashboard/assets/register` and `/dashboard/assets/register/[id]`,
+    and an Assets tab strip, all hidden while the flag is off.
+  - Not in phase 1: sorting by open findings (the list shows the count, read
+    from the estate map, for your own account only).
 
 ### Phase 2: tags, bulk edit, export and asset filters (M)
 

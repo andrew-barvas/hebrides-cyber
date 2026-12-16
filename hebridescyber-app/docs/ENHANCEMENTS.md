@@ -1928,7 +1928,9 @@ The status vocabulary is the one Threat Watch phase 7 (E-80) is to share.
 
 ## E-82 — Unified asset register
 
-**Status: design only (2026-12-14).** Design:
+**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off), 2026-12-14;
+phases 2 to 4 design only.** OT-84 Q1, Q2 and Q4 decided 2026-12-14 (hybrid;
+Threat Watch phase 2 first; owner and team admins edit context). Design:
 [`ASSET-REGISTER.md`](ASSET-REGISTER.md). Extends E-40 (asset inventory).
 **Why**: assets live in five places (monitored sites, the scan and EASM
 inventory, the estate map, agent devices, Kit Watch items), each with its own

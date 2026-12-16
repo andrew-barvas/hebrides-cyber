@@ -13,6 +13,7 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
+import { syncKitItem } from "@/lib/assetRegister/store";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
@@ -105,6 +106,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     resourceId: (data as KitItemRow).id,
     metadata: { catalogue_id: body.catalogueId ?? null },
   });
+  // Asset register (best-effort, never fails the save).
+  await syncKitItem(supabaseAdmin, caller.ownerId, data as KitItemRow);
 
   // Saved either way: a check that can't run now is left "pending" for the job.
   const checked = await checkItemNow(supabaseAdmin, data as KitItemRow, await requestDeps(supabaseAdmin, now));
