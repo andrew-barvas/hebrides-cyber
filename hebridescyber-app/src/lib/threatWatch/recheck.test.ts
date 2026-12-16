@@ -141,7 +141,7 @@ describe("requestRecheck", () => {
     expect(["web_host", "service", "device", "kit_item"].map((k) => recheckKind(k as never))).toEqual(["scan", "scan", "agent", "kit"]);
   });
 
-  it("leaves nothing behind when the job can't be queued, and waits for migration 098", async () => {
+  it("leaves nothing behind when the job can't be queued, and waits for migration 095", async () => {
     db.fail({ table: "scan_jobs", op: "insert", message: "boom", once: true });
     expect(await ask()).toMatchObject({ status: 500 });
     expect(db.rows("threat_rechecks")).toHaveLength(0);
@@ -333,7 +333,7 @@ describe("loadTracker", () => {
     expect(r.ok && r.tracker.checklist).toBeNull();
   });
 
-  it("still loads before migration 098, without the parts that need it", async () => {
+  it("still loads before migration 095, without the parts that need it", async () => {
     for (const table of ["threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks"]) db.fail({ table, op: "select", message: "none", code: "42P01" });
     const r = await track();
     expect(r.ok && r.tracker).toMatchObject({ checklist: null, risk: { available: false, canRequest: false }, recheck: { available: false, latest: null }, nextStatuses: ["in_progress", "patched_unverified"] });

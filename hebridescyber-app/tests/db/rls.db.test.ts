@@ -75,7 +75,7 @@ const KEY_TABLES: TableSpec[] = [
   { table: "finding_comments", ownerCol: "owner", insert: "insert into finding_comments (owner, target_host, check_id, author, body) values ($1, 'new.test', 'c.new', $1, 'a note')" },
   { table: "threat_alert_routes", ownerCol: "owner", insert: "insert into threat_alert_routes (owner) values ($1)" },
   { table: "webhook_deliveries", ownerCol: "owner", insert: `insert into webhook_deliveries (owner, webhook_id, event_id, event_type, payload) values ($1, '${WH_A}', 'evt_new0new0new0', 'scan.completed', '{}')` },
-  // Migration 098. The team reads these too: threatFixTracker.db.test.ts.
+  // Migration 095. The team reads these too: threatFixTracker.db.test.ts.
   { table: "threat_risk_acceptances", ownerCol: "owner", insert: `insert into threat_risk_acceptances (owner, exposure_id, reason, requested_until) values ($1, '${EXP_A}', 'Waiting on the vendor', now() + interval '30 days')` },
   { table: "threat_checklist_progress", ownerCol: "owner", insert: `insert into threat_checklist_progress (owner, exposure_id, item_position, item_text) values ($1, '${EXP_A}', 99, 'Rotate the keys')` },
   { table: "threat_rechecks", ownerCol: "owner", insert: `insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id) values ($1, '${EXP_A}', '${ASSET_A}', '{http.banner}', gen_random_uuid())` },

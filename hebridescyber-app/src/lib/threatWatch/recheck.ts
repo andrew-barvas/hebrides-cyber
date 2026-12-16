@@ -198,7 +198,7 @@ export async function requestRecheck(
 
 // ---- The worker's side ----------------------------------------------------------------
 
-/** The recheck a claimed job runs, or null for an ordinary job (and before migration 098). */
+/** The recheck a claimed job runs, or null for an ordinary job (and before migration 095). */
 export async function findThreatRecheckForJob(supabase: SupabaseClient, jobId: string): Promise<RecheckRow | null> {
   const { data, error } = await supabase.from("threat_rechecks").select(RECHECK_COLUMNS).eq("scan_job_id", jobId).maybeSingle();
   if (error) {

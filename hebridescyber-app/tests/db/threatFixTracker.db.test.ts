@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Threat Watch phase 5 against real Postgres (migration 098):
+// Threat Watch phase 5 against real Postgres (migration 095):
 //   - RLS: risk acceptances, checklist ticks and rechecks are read by the
 //     account and its team, and written only by the service role;
 //   - one undecided request per exposure, 90 days (plus a day) at most;
