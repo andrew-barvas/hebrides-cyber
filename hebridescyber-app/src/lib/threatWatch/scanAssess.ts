@@ -8,9 +8,12 @@
 //
 // A service scan that failed this time gives no service assets here (there is
 // nothing stored to fall back on), so the caller shows `serviceScanFailed` as
-// "Couldn't check services", never as "not affected".
+// "Couldn't check services", never as "not affected". An error page can't show
+// that something isn't there either, so a Not seen from one is Couldn't check:
+// the report must not say "nothing matched" while the fix tracker says we
+// couldn't look (reconcile.ts).
 import { observeHost, type HostScanRow } from "./assets";
-import { evaluateThreat, type Assessment } from "./engine";
+import { asFailedCheck, evaluateThreat, type Assessment } from "./engine";
 import type { ThreatSnapshot } from "./catalogue";
 
 export type ScanThreatInput = { id: string; slug: string; version: number; snapshot: Pick<ThreatSnapshot, "version" | "rules"> };
@@ -28,7 +31,7 @@ export function assessScanHost(row: HostScanRow, threats: ScanThreatInput[]): Sc
   const out: ScanThreatView = { threats: [], serviceScanFailed: observed.serviceScanFailed.length > 0 };
   for (const t of threats) {
     if (!t.snapshot.rules.some((r) => SCAN_SOURCES.has(r.source))) continue;
-    out.threats.push({ threatId: t.id, slug: t.slug, version: t.version, assessments: evaluateThreat(t.snapshot, observed.assets) });
+    out.threats.push({ threatId: t.id, slug: t.slug, version: t.version, assessments: evaluateThreat(t.snapshot, observed.assets).map(asFailedCheck) });
   }
   return out;
 }

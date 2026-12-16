@@ -52,7 +52,7 @@ export async function snapshotScanThreatWatch(
     if (gate === "denied") return emptyScanThreatWatch("not_on_plan", evaluatedAt);
     if (gate === "error") return emptyScanThreatWatch("error", evaluatedAt);
 
-    const threats = await loadPublishedSnapshots(supabase);
+    const threats = await loadPublishedSnapshots(supabase, { kevDates: false });
     const view = assessScanHost({ host, scanId: input.scanId, scannedAt: evaluatedAt, results: input.results }, threats);
     const meta = new Map<string, ScanThreatMeta>(
       threats.map((t) => [t.id, { name: t.snapshot.name, severity: t.snapshot.severity, cves: Array.isArray(t.snapshot.cves) ? t.snapshot.cves : [] }])

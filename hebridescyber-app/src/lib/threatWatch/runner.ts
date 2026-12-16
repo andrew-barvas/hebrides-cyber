@@ -40,29 +40,39 @@ export type PublishedThreat = {
   kevDateAdded?: string | null;
 };
 
-/** Every published threat at its current version. A snapshot that can't be read is skipped. */
-export async function loadPublishedSnapshots(supabase: SupabaseClient): Promise<PublishedThreat[]> {
+/**
+ * Every published threat at its current version. A snapshot that can't be read
+ * is skipped. `kevDates: false` is for a caller that sets no deadlines (the
+ * scan report's snapshot): it leaves `kevDateAdded` out, and a failed KEV read
+ * can't cost it the matches.
+ */
+export async function loadPublishedSnapshots(supabase: SupabaseClient, opts: { kevDates?: boolean } = {}): Promise<PublishedThreat[]> {
   const { data, error } = await supabase.from("threats").select("id, slug, current_version").eq("status", "published").limit(500);
   if (error) throw new Error(`Could not load published threats: ${error.message}`);
   const rows = (data ?? []) as Array<{ id: string; slug: string; current_version: number }>;
   if (rows.length === 0) return [];
   const { data: versions, error: vError } = await supabase.from("threat_versions").select("threat_id, version, snapshot").in("threat_id", rows.map((r) => r.id));
   if (vError) throw new Error(`Could not load threat versions: ${vError.message}`);
-  // Fatal when it can't be read: a deadline set without it would be too late.
-  const { data: kevRows, error: kevError } = await supabase.from("threat_cves").select("threat_id, kev_date_added").in("threat_id", rows.map((r) => r.id));
-  if (kevError) throw new Error(`Could not load KEV dates: ${kevError.message}`);
-  const kev = new Map<string, string>();
-  for (const c of (kevRows ?? []) as Array<{ threat_id: string; kev_date_added: string | null }>) {
-    const known = kev.get(c.threat_id);
-    if (c.kev_date_added && (!known || c.kev_date_added < known)) kev.set(c.threat_id, c.kev_date_added);
-  }
+  const kev = opts.kevDates === false ? null : await loadKevDates(supabase, rows.map((r) => r.id));
   const byKey = new Map(((versions ?? []) as Array<{ threat_id: string; version: number; snapshot: unknown }>).map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
   const out: PublishedThreat[] = [];
   for (const r of rows) {
     const snapshot = readSnapshot(byKey.get(`${r.id}:${r.current_version}`));
-    if (snapshot) out.push({ id: r.id, slug: r.slug, version: r.current_version, snapshot: { ...snapshot, rules: Array.isArray(snapshot.rules) ? snapshot.rules : [] }, kevDateAdded: kev.get(r.id) ?? null });
+    if (snapshot) out.push({ id: r.id, slug: r.slug, version: r.current_version, snapshot: { ...snapshot, rules: Array.isArray(snapshot.rules) ? snapshot.rules : [] }, ...(kev ? { kevDateAdded: kev.get(r.id) ?? null } : {}) });
   }
   return out;
+}
+
+/** Each threat's earliest KEV listing. Throws when it can't be read: a deadline set without it would be too late. */
+async function loadKevDates(supabase: SupabaseClient, threatIds: string[]): Promise<Map<string, string>> {
+  const { data, error } = await supabase.from("threat_cves").select("threat_id, kev_date_added").in("threat_id", threatIds);
+  if (error) throw new Error(`Could not load KEV dates: ${error.message}`);
+  const kev = new Map<string, string>();
+  for (const c of (data ?? []) as Array<{ threat_id: string; kev_date_added: string | null }>) {
+    const known = kev.get(c.threat_id);
+    if (c.kev_date_added && (!known || c.kev_date_added < known)) kev.set(c.threat_id, c.kev_date_added);
+  }
+  return kev;
 }
 
 export const EXPOSURE_COLUMNS =

@@ -66,6 +66,12 @@ export type Assessment = {
   evidenceHash: string;
 };
 
+/** An inconclusive Not seen, read as the failed check it is. Anything else is returned as it was. */
+export function asFailedCheck(a: Assessment): Assessment {
+  if (!a.inconclusive) return a;
+  return { ...a, verdict: "error", reason: "source_failed", evidence: { ...a.evidence, observed: { note: a.inconclusive } } };
+}
+
 type Outcome = { verdict: Verdict; reason: Reason; confidence: Confidence; observed: Observed; fixEvidence: boolean; ruleId: string | null };
 
 const SOURCE_NAME: Record<AssetKind, string> = { web_host: "web_scan", service: "service_scan", kit_item: "kit_watch", device: "device_agent" };

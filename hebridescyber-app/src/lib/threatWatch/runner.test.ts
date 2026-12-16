@@ -326,6 +326,15 @@ describe("evaluateOwner", () => {
 });
 
 describe("loadPublishedSnapshots", () => {
+  it("fails without the KEV dates that set deadlines, unless the caller sets none", async () => {
+    const db = seed();
+    db.fail({ table: "threat_cves", op: "select", message: "timeout" });
+    await expect(loadPublishedSnapshots(db.client)).rejects.toThrow("Could not load KEV dates: timeout");
+    const threats = await loadPublishedSnapshots(db.client, { kevDates: false });
+    expect(threats.length).toBeGreaterThan(0);
+    expect(threats.every((t) => !("kevDateAdded" in t))).toBe(true);
+  });
+
   it("skips drafts and unreadable snapshots", async () => {
     const db = seed();
     db.rows("threat_versions")[0].snapshot = { schema: 99 };

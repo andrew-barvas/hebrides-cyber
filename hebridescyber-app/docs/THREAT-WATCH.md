@@ -1439,7 +1439,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - What can't close an exposure: an error page (400 or above) or a service
     scan that found no open port at all. Both can still show a fixed version.
     The exposure stays open with a failed check, dated from when checks
-    started failing.
+    started failing. The scan report's section (§5.6) treats an error page the
+    same way: Couldn't check, not "nothing matched".
   - A patch we can disprove: evidence collected after "I've patched it" that
     still shows it Exposed moves it back to In progress and removes the
     patched date, so a later confirmed fix can't be dated by it.

@@ -9,7 +9,7 @@
 // (rule 7): an Exposed or Possibly exposed record keeps its verdict and
 // evidence and gains check_error; only a Not seen record, which claimed a
 // working look, becomes Couldn't check.
-import type { Assessment, Evidence } from "./engine";
+import { asFailedCheck, type Assessment, type Evidence } from "./engine";
 import type { Confidence, Reason, Verdict } from "./reasons";
 import { CLOSED_STATUSES, transitionExposure, type ExposureStatus } from "./transitions";
 
@@ -60,8 +60,7 @@ const noteOf = (a: Assessment): string | null => (typeof a.evidence.observed.not
  */
 function withheld(existing: ExposureRow | null, a: Assessment): Assessment {
   const open = existing?.status && !CLOSED_STATUSES.has(existing.status);
-  if (!open || !a.inconclusive) return a;
-  return { ...a, verdict: "error", reason: "source_failed", evidence: { ...a.evidence, observed: { note: a.inconclusive } } };
+  return open ? asFailedCheck(a) : a;
 }
 
 /** Evidence collected after the row last changed (so after "I've patched it") still shows it Exposed. */
