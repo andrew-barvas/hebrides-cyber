@@ -950,8 +950,13 @@ Also:
   24×24 px. Live regions announce recheck progress. Expanders for evidence
   are real buttons with `aria-expanded`.
 - **Mobile:** the exposure table uses the existing mobile table pattern
-  (`ARCHITECTURE-NOTES.md`): cards under `md`, with verdict and asset on the
-  first line.
+  (`ARCHITECTURE-NOTES.md`): cards on a phone, asset first, then verdict.
+  Controls are at least 44 px tall under `md`, not only WCAG's 24. The threat
+  page runs in the order someone acts: what it is, am I affected, the fix,
+  after you update, then history, exploitation detail and sources. A board
+  card shows one CVE on a phone, the worst, and points to the rest.
+  `tests/e2e/threats.mobile.spec.ts` checks all this at 360 px; new Threat
+  Watch screens add themselves there.
 - **States:** a skeleton while loading. Empty states:
   - "No major threats are on the board right now. We publish one when a
     serious flaw affects the kind of software small businesses run."
