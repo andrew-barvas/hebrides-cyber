@@ -115,7 +115,7 @@ func TestCollectJavaLinux(t *testing.T) {
 	for _, r := range j.Runtimes {
 		got = append(got, r.Path+"="+r.Version)
 	}
-	want := "/home/dev/jdk-22=22,/opt/app/jre=1.8.0_392,/opt/corretto-21=21.0.1,/usr/lib/jvm/java-17-openjdk-amd64=17.0.9"
+	want := "/home/*/jdk-22=22,/opt/app/jre=1.8.0_392,/opt/corretto-21=21.0.1,/usr/lib/jvm/java-17-openjdk-amd64=17.0.9"
 	if strings.Join(got, ",") != want {
 		t.Errorf("got %s", strings.Join(got, ","))
 	}
@@ -165,6 +165,77 @@ func TestCollectJavaWindowsFindsProgramFilesAndBundled(t *testing.T) {
 	// The other Windows collectors failed in this test: unchecked.
 	if inv.Facts.Dotnet.Checked || inv.Facts.IIS.Checked || inv.Facts.HTTPSys.Checked {
 		t.Errorf("failed collectors read as checked: %#v", inv.Facts)
+	}
+}
+
+// The first run on a real PC missed two runtimes in JetBrains folders under
+// the user's profile and answered "checked, none found".
+func TestCollectJavaInUserProfiles(t *testing.T) {
+	for _, tc := range []struct {
+		goos  string
+		files map[string]string
+		want  string
+	}{
+		{"windows", map[string]string{
+			`D:\Users\sam\AppData\Local\JetBrains\Installations\Rider231\jbr\release`:                      "17.0.7",
+			`D:\Users\sam\AppData\Roaming\JetBrains\jetbrains-ai-lsp\jbr_21.0.7_b992.24\release`:           "21.0.7",
+			`D:\Users\kit\.jdks\temurin-17\release`:                                                        "17.0.9",
+			`D:\Users\kit\AppData\Local\Programs\Eclipse Adoptium\jdk-25\release`:                          "25.0.1",
+			`D:\Users\kit\.vscode\extensions\redhat.java-1.50.0-win32-x64\jre\21.0.9-win32-x86_64\release`: "21.0.9",
+		}, `D:\Users\*\.jdks\temurin-17=17.0.9,` +
+			`D:\Users\*\.vscode\extensions\redhat.java-1.50.0-win32-x64\jre\21.0.9-win32-x86_64=21.0.9,` +
+			`D:\Users\*\AppData\Local\JetBrains\Installations\Rider231\jbr=17.0.7,` +
+			`D:\Users\*\AppData\Local\Programs\Eclipse Adoptium\jdk-25=25.0.1,` +
+			`D:\Users\*\AppData\Roaming\JetBrains\jetbrains-ai-lsp\jbr_21.0.7_b992.24=21.0.7`},
+		{"darwin", map[string]string{
+			"/Users/sam/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/release": "21.0.4",
+		}, "/Users/*/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home=21.0.4"},
+		{"linux", map[string]string{
+			"/home/sam/.sdkman/candidates/java/21.0.4-tem/release": "21.0.4",
+			"/root/.sdkman/candidates/java/17.0.8-tem/release":     "17.0.8",
+		}, "/home/*/.sdkman/candidates/java/21.0.4-tem=21.0.4,/root/.sdkman/candidates/java/17.0.8-tem=17.0.8"},
+	} {
+		files := map[string][]byte{}
+		for p, v := range tc.files {
+			files[p] = []byte("JAVA_VERSION=\"" + v + "\"\n")
+		}
+		env, _ := fakeEnv(t, tc.goos, nil, files)
+		env.Getenv = func(k string) string {
+			if k == "PUBLIC" && tc.goos == "windows" {
+				return `D:\Users\Public`
+			}
+			return ""
+		}
+		if tc.goos == "windows" {
+			env.Run = func(_ context.Context, _ string, args ...string) (Result, error) {
+				if args[len(args)-1] == PSJavaHomes {
+					return Result{Stdout: []byte("[]")}, nil
+				}
+				return Result{}, errors.New("not in this test")
+			}
+		}
+		j := Collect(context.Background(), env, "1.0.0").Facts.Java
+		got := []string{}
+		for _, r := range j.Runtimes {
+			got = append(got, r.Path+"="+r.Version)
+		}
+		if !j.Checked || strings.Join(got, ",") != tc.want {
+			t.Errorf("%s: checked=%v\n got %s\nwant %s", tc.goos, j.Checked, strings.Join(got, ","), tc.want)
+		}
+	}
+}
+
+func TestMaskUser(t *testing.T) {
+	env := Env{GOOS: "windows"}
+	for in, want := range map[string]string{
+		`c:\users\sam\jdk`:             `C:\Users\*\jdk`,
+		`C:\Users\sam`:                 `C:\Users\sam`,
+		`C:\Program Files\Java\jdk-21`: `C:\Program Files\Java\jdk-21`,
+		`C:\UsersOld\sam\jdk`:          `C:\UsersOld\sam\jdk`,
+	} {
+		if got := maskUser(env, in); got != want {
+			t.Errorf("maskUser(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 

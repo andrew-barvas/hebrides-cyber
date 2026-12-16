@@ -145,30 +145,33 @@ export const JAVA4SHELL_AGENT_RULES: ThreatDraftInput["rules"] = [
  * (a cumulative update and a hotpatch); the range ends at the cumulative
  * update's, and the hotpatch KBs count as the fix through fixed_if. Build
  * 26100 is shared by Windows 11 24H2 and Windows Server 2025, whose fixed
- * builds differ (10248 and 34029): the range ends at the higher, so a
- * Windows 11 machine between the two reads as fixed only through its KB.
+ * builds differ (10248 and 34029), so it has two ranges: Server's revisions
+ * jumped from 7462 to 32230 in January 2026 and Windows 11's are still near
+ * 10250 (Microsoft's release tables, 2026-12-16). Windows 11 25H2 and 26H2 are the same
+ * files under another build number: their http.sys says 26100 too (read from
+ * a 26300.10253 PC), so those machines are also placed by the 26100 ranges.
  * A machine running IIS is Exposed; one without IIS is Possibly exposed (the
  * driver is there, but nothing may be listening through it).
  */
 export const IIS2BLEED_KBS = ["KB5133464", "KB5134633", "KB5134635", "KB5134640", "KB5134642", "KB5135564", "KB5135566", "KB5135659"];
-const HTTP_SYS_VULNERABLE = [
+const httpSysVulnerable = (build26100: { startIncluding: string; endExcluding: string }[]) => [
   { startIncluding: "10.0.17763.0", endExcluding: "10.0.17763.9623" },
   { startIncluding: "10.0.19041.0", endExcluding: "10.0.19041.7940" },
   { startIncluding: "10.0.19044.0", endExcluding: "10.0.19044.7940" },
   { startIncluding: "10.0.19045.0", endExcluding: "10.0.19045.7940" },
   { startIncluding: "10.0.20348.0", endExcluding: "10.0.20348.6016" },
-  { startIncluding: "10.0.26100.0", endExcluding: "10.0.26100.34029" },
+  ...build26100,
   { startIncluding: "10.0.26200.0", endExcluding: "10.0.26200.10248" },
   { startIncluding: "10.0.26300.0", endExcluding: "10.0.26300.10248" },
   { startIncluding: "10.0.28000.0", endExcluding: "10.0.28000.3779" },
 ];
-export const IIS2BLEED_AGENT_RULES: ThreatDraftInput["rules"] = [
+const iis2bleedRules = (versions: ReturnType<typeof httpSysVulnerable>): ThreatDraftInput["rules"] => [
   {
     id: "agent-http-sys-iis",
     source: "agent_http_sys",
     product: "HTTP.sys",
     applies_if: { os_family: "windows", iis_installed: true },
-    vulnerable_if: { version_in: HTTP_SYS_VULNERABLE },
+    vulnerable_if: { version_in: versions },
     fixed_if: { kb_present_any: IIS2BLEED_KBS },
     verdict_when_vulnerable: "exposed",
     confidence: "high",
@@ -178,12 +181,20 @@ export const IIS2BLEED_AGENT_RULES: ThreatDraftInput["rules"] = [
     source: "agent_http_sys",
     product: "HTTP.sys",
     applies_if: { os_family: "windows", iis_installed: false },
-    vulnerable_if: { version_in: HTTP_SYS_VULNERABLE },
+    vulnerable_if: { version_in: versions },
     fixed_if: { kb_present_any: IIS2BLEED_KBS },
     verdict_when_vulnerable: "possibly",
     confidence: "high",
   },
 ];
+export const IIS2BLEED_AGENT_RULES = iis2bleedRules(
+  httpSysVulnerable([
+    { startIncluding: "10.0.26100.0", endExcluding: "10.0.26100.10248" },
+    { startIncluding: "10.0.26100.30000", endExcluding: "10.0.26100.34029" },
+  ]),
+);
+/** As first shipped (#338): one 26100 range, which read a patched Windows 11 PC as vulnerable once a later update replaced December's KB. */
+export const IIS2BLEED_AGENT_RULES_V1 = iis2bleedRules(httpSysVulnerable([{ startIncluding: "10.0.26100.0", endExcluding: "10.0.26100.34029" }]));
 
 export const STARTER_THREATS: readonly StarterThreat[] = [
   {
@@ -273,7 +284,7 @@ export const STARTER_THREATS: readonly StarterThreat[] = [
   },
   {
     publish: false,
-    previousRules: [[]],
+    previousRules: [[], IIS2BLEED_AGENT_RULES_V1],
     draft: {
       slug: "iis2bleed",
       name: "IIS2Bleed",
