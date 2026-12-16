@@ -105,6 +105,11 @@ function CveFacts({ cve, compact = false }: { cve: CveIntel; compact?: boolean }
   );
 }
 
+/** Being exploited now, then most likely to be. A phone's board card shows only the first. */
+function worstFirst(cves: CveIntel[]): CveIntel[] {
+  return [...cves].sort((a, b) => Number(Boolean(b.kevDateAdded)) - Number(Boolean(a.kevDateAdded)) || (b.epss ?? -1) - (a.epss ?? -1));
+}
+
 function BoardSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-label="Loading threats">
@@ -160,21 +165,28 @@ function ThreatSummaryCard({ threat, account }: { threat: ThreatCard; account?: 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <h3 className="font-mono text-xs uppercase tracking-wide text-cybermuted">Exploitation</h3>
-          {threat.cves.map((c) => (
-            <CveFacts key={c.cveId} cve={c} compact />
+          {worstFirst(threat.cves).map((c, i) => (
+            <div key={c.cveId} className={cn(i > 0 && "max-sm:hidden")}>
+              <CveFacts cve={c} compact />
+            </div>
           ))}
+          {threat.cves.length > 1 && (
+            <p className="text-sm text-cybermuted sm:hidden">
+              {threat.cves.length === 2 ? "The other CVE is" : `The other ${threat.cves.length - 1} CVEs are`} on the details page.
+            </p>
+          )}
         </div>
-        <div className="space-y-2">
+        <div className="space-y-2 max-md:order-first">
           <h3 className="font-mono text-xs uppercase tracking-wide text-cybermuted">The fix</h3>
           <p className="text-sm text-cybertext">{threat.fixText}</p>
         </div>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-        <Link href={href} className="inline-flex min-h-6 items-center font-medium text-neon hover:underline" aria-label={`Details for ${threat.name}`}>
+        <Link href={href} className="inline-flex min-h-6 items-center font-medium max-md:min-h-11 text-neon hover:underline" aria-label={`Details for ${threat.name}`}>
           Details and fix steps
         </Link>
         {threat.blogPath && (
-          <Link href={threat.blogPath} className="inline-flex min-h-6 items-center font-medium text-neon hover:underline" aria-label={`Our briefing on ${threat.name}`}>
+          <Link href={threat.blogPath} className="inline-flex min-h-6 items-center font-medium max-md:min-h-11 text-neon hover:underline" aria-label={`Our briefing on ${threat.name}`}>
             Our briefing
           </Link>
         )}
@@ -237,7 +249,7 @@ const SOURCE_KIND: Record<string, string> = { vendor: "Vendor advisory", cisa: "
 export function ThreatDetail({ token, slug, account }: { token: string; slug: string; account?: string }) {
   const { load, retry } = useThreatApi<{ threat: ThreatCard }>(`/api/threats/${encodeURIComponent(slug)}${forAccount(account)}`, token);
   const back = (
-    <Link href={`${BOARD_PATH}${forAccount(account)}`} className="inline-flex min-h-6 items-center gap-1.5 text-sm text-neon hover:underline">
+    <Link href={`${BOARD_PATH}${forAccount(account)}`} className="inline-flex min-h-6 items-center gap-1.5 text-sm text-neon max-md:min-h-11 hover:underline">
       <ArrowLeft className="size-4" aria-hidden="true" />
       All threats
     </Link>
@@ -290,19 +302,6 @@ export function ThreatDetail({ token, slug, account }: { token: string; slug: st
 
       <AmIAffected token={token} slug={t.slug} status={t.yourStatus} checks={t.checks} account={account} />
 
-      {t.yourStatus && <ThreatTimeline token={token} slug={t.slug} account={account} />}
-
-      <Card className="space-y-4">
-        <CardTitle>Exploitation</CardTitle>
-        <ul className="grid gap-4 md:grid-cols-2">
-          {t.cves.map((c) => (
-            <li key={c.cveId}>
-              <CveFacts cve={c} />
-            </li>
-          ))}
-        </ul>
-      </Card>
-
       <Card className="space-y-3">
         <CardTitle>The fix</CardTitle>
         <p className="text-sm text-cybertext">{t.fixText}</p>
@@ -322,6 +321,19 @@ export function ThreatDetail({ token, slug, account }: { token: string; slug: st
           <Steps steps={t.guidance.afterPatch} ordered={false} />
         </Card>
       )}
+
+      {t.yourStatus && <ThreatTimeline token={token} slug={t.slug} account={account} />}
+
+      <Card className="space-y-4">
+        <CardTitle>Exploitation</CardTitle>
+        <ul className="grid gap-4 md:grid-cols-2">
+          {t.cves.map((c) => (
+            <li key={c.cveId}>
+              <CveFacts cve={c} />
+            </li>
+          ))}
+        </ul>
+      </Card>
 
       <Card className="space-y-3">
         <CardTitle>Sources</CardTitle>

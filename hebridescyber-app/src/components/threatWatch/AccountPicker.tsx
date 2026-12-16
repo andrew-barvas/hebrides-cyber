@@ -38,7 +38,7 @@ export function AccountPicker({ token, account, path }: { token: string; account
         id={id}
         value={account}
         onChange={(e) => router.push(e.target.value ? `${path}?account=${encodeURIComponent(e.target.value)}` : path)}
-        className="h-8 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
+        className="h-8 min-w-0 max-w-full rounded-md max-md:h-11 border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
       >
         <option value="">Yours</option>
         {teams.map((a) => (
