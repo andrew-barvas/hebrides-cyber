@@ -53,6 +53,25 @@ describe("CeAssessment", () => {
     expect(await screen.findByText("Self-assessment not enabled yet")).toBeInTheDocument();
   });
 
+  it("counts Threat Watch fixes, with an accepted risk as a gap, and says when it couldn't read them", async () => {
+    scanState.findings = [];
+    const none = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 0, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 0, acceptedLate: 0, gone: 0 };
+    const threats = (reply: unknown) =>
+      fetchMock.mockImplementation(async (url: string) => (String(url).startsWith("/api/threats/ce-evidence") ? reply : ok({ available: true, answers: [] })));
+    threats(ok({ evidence: { ...none, accepted: 1 } }));
+    const view = render(<CeAssessment token="tok" />);
+    expect(await screen.findByText(/Accepting a risk doesn't meet the 14-day requirement/)).toBeInTheDocument();
+    view.unmount();
+    threats({ ok: false, status: 403, json: async () => ({}) });
+    const free = render(<CeAssessment token="tok" />);
+    await screen.findByText("Combined readiness");
+    expect(screen.queryByText(/couldn't read your Threat Watch/)).not.toBeInTheDocument();
+    free.unmount();
+    threats({ ok: false, status: 500, json: async () => ({}) });
+    render(<CeAssessment token="tok" />);
+    expect(await screen.findByText(/couldn't read your Threat Watch fixes/)).toBeInTheDocument();
+  });
+
   it("saves an answer via PUT when a choice is clicked", async () => {
     render(<CeAssessment token="tok" />);
     await waitFor(() => expect(screen.getByText("Combined readiness")).toBeInTheDocument());

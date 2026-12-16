@@ -44,6 +44,8 @@ export type DeviceFacts = {
   softwareTruncated?: boolean;
   /** Installed Windows updates (KB numbers, upper case). */
   hotfixes: string[];
+  /** The day each was installed (YYYY-MM-DD), where Windows says. Read for the fix tracker, never stored on the asset. */
+  hotfixDates?: Record<string, string>;
   // ---- Phase 4 collectors (§3.3). Absent until the agent reports them. ----
   /** Installed .NET Framework releases ("4.8.1") and .NET updates (KB numbers). */
   dotnet?: { checked: boolean; releases: string[]; updates: string[] };
@@ -69,6 +71,12 @@ export type ObservedAsset = {
   /** When the evidence was collected (scan time, agent report time, kit edit). */
   observedAt: string | null;
   facts: AssetFacts;
+  /**
+   * We got an answer, but one that can show what is there and not what isn't:
+   * an error page, or a host with no open port at all. Not finding something
+   * then never closes an open exposure (reconcile.ts).
+   */
+  inconclusive?: string;
 };
 
 export const OK: SourceHealth = { state: "ok" };
@@ -94,6 +102,8 @@ export type HostObservations = {
   assets: ObservedAsset[];
   /** Hosts whose service detection failed this time: their known services are Couldn't check. */
   serviceScanFailed: string[];
+  /** The service scan ended normally but found no open port: filtered or down, as likely as closed. */
+  noOpenPorts: boolean;
 };
 
 /** A host's web asset and its open services, from one stored scan result. */
@@ -108,6 +118,7 @@ export function observeHost(row: HostScanRow): HostObservations {
     health: fp?.status === "checked" ? OK : { state: "error", note: `the last scan of ${row.host} couldn't read what the site runs` },
     observedAt: row.scannedAt,
     facts: { web },
+    ...(fp?.status === "checked" && fp.httpStatus ? { inconclusive: `${row.host} answered the last scan with an error page (${fp.httpStatus})` } : {}),
   });
 
   const nmap = row.results?.extended?.nmap;
@@ -135,7 +146,7 @@ export function observeHost(row: HostScanRow): HostObservations {
   } else if (nmap?.status === "error") {
     serviceScanFailed.push(row.host);
   }
-  return { assets, serviceScanFailed };
+  return { assets, serviceScanFailed, noOpenPorts: nmap?.status === "completed" && !assets.some((a) => a.kind === "service") };
 }
 
 // ---- Kit Watch ---------------------------------------------------------------------
@@ -203,6 +214,12 @@ export function readDeviceFacts(inventory: unknown): DeviceFacts | null {
     if (row && typeof row.name === "string" && row.name) software.push({ name: row.name.slice(0, 200), version: clip(row.version, 100) });
   }
   const hotfixes = [...new Set((Array.isArray(inv.hotfixes) ? inv.hotfixes : []).map((h) => asKb(obj(h)?.id)).filter((k): k is string => k !== null))];
+  const hotfixDates: Record<string, string> = {};
+  for (const h of Array.isArray(inv.hotfixes) ? inv.hotfixes : []) {
+    const row = obj(h);
+    const kb = asKb(row?.id);
+    if (kb && typeof row?.installed_on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.installed_on)) hotfixDates[kb] = row.installed_on;
+  }
   const facts: DeviceFacts = {
     osFamily: family,
     osName: clip(os.name, 200),
@@ -211,6 +228,7 @@ export function readDeviceFacts(inventory: unknown): DeviceFacts | null {
     softwareChecked: inv.software_checked === true,
     software,
     hotfixes,
+    ...(Object.keys(hotfixDates).length > 0 ? { hotfixDates } : {}),
   };
   const extra = obj(inv.facts);
   const dotnet = obj(extra?.dotnet);
@@ -246,7 +264,7 @@ export function observeDevice(device: DeviceRow, inventory: { inventory: unknown
   const facts = inventory ? readDeviceFacts(inventory.inventory) : null;
   if (!facts) return { ...base, health: { state: "error", note: `we couldn't read the last report from the agent on ${label}` }, facts: {} };
   const days = Math.floor((now.getTime() - Date.parse(device.last_seen_at)) / DAY_MS);
-  if (days > DEVICE_STALE_DAYS) return { ...base, health: { state: "stale", note: `the agent on ${label} hasn't reported for ${days} days` }, facts: { device: facts } };
+  if (days > DEVICE_STALE_DAYS) return { ...base, health: { state: "stale", note: `the agent on ${label} hasn't reported since ${device.last_seen_at.slice(0, 10)}` }, facts: { device: facts } };
   return { ...base, health: OK, facts: { device: facts } };
 }
 
@@ -273,7 +291,9 @@ export function compactFacts(facts: AssetFacts): AssetFacts {
     }
     software.push(s);
   }
-  return { ...facts, device: { ...facts.device, software, ...(truncated ? { softwareTruncated: true } : {}) } };
+  const device = { ...facts.device, software, ...(truncated ? { softwareTruncated: true } : {}) };
+  delete device.hotfixDates;
+  return { ...facts, device };
 }
 
 /** Stable JSON: object keys sorted, so equal facts always hash the same. */

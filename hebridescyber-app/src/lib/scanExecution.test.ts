@@ -155,6 +155,14 @@ describe("executeScan wiring", () => {
     ]);
   });
 
+  it("a quiet scan announces no results, only what the records it updates would lose", async () => {
+    const { client, resultInserts } = fakeSupabase();
+    expect(await executeScan(client, "scan-1", "owner-1", "https://shop.example", { quiet: true })).toMatchObject({ ok: true });
+    // A recheck's own report keeps its Threat Watch section, like any scan's.
+    expect(resultInserts[0].results.threat_watch).toMatchObject({ schema: 1 });
+    expect(calls.slice(calls.indexOf("audit:scan.completed"))).toEqual(["audit:scan.completed", "syncAssetInventory", "runEasmDiscovery", "syncFindingLifecycle", "sendAttackSurfaceAlerts", "sendLookalikeDomainAlerts"]);
+  });
+
   it("keeps the scan completed even if the attack-surface alerts throw", async () => {
     attackSurfaceMock.mockRejectedValue(new Error("boom"));
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});

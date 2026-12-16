@@ -28,6 +28,8 @@ import { hasActiveOffensiveAuthorization } from "../lib/offensiveAuthorization";
 import { logAuditEvent } from "../lib/audit";
 import { enablesOffensiveTools } from "../lib/scanProfiles";
 import type { ScanProfile, ExtendedToolName } from "../lib/scanProfiles";
+import { findThreatRecheckForJob, rechecksPaused, settleThreatRecheckForJob } from "../lib/threatWatch/recheck";
+import { recheckScanConfig } from "../lib/threatWatch/safeChecks";
 
 // With a "full"/"api"/"cms"/"osint" scan profile, a single job can take up to ~3.5 minutes
 // (sqlmap's own 180s timeout is the long pole, run in parallel with the
@@ -95,6 +97,15 @@ async function main() {
     }
     if (ok) succeeded++;
     else failed++;
+
+    // Threat Watch "Check it's fixed": if this job was a recheck, evaluate the
+    // new evidence now. Best-effort: the hourly run settles what this misses.
+    try {
+      const settled = job.scan_profile === "exposure" ? await settleThreatRecheckForJob(supabaseAdmin, job.id) : null;
+      if (settled) console.log(`${logPrefix(job)} Threat Watch recheck settled: ${settled.outcome}`);
+    } catch (err) {
+      console.warn(`${logPrefix(job)} Threat Watch recheck could not be settled (the hourly run retries): ${(err as Error).message}`);
+    }
   }
 
   console.log(`[${workerId}] done — processed ${processed}, succeeded ${succeeded}, failed ${failed}.`);
@@ -224,7 +235,15 @@ async function runOne(
     }
   }
 
-  let scanConfig = await resolveScanConfig(supabaseAdmin, job);
+  // A Threat Watch recheck runs only its allowlisted checks, whatever the
+  // target's own profile says (safeChecks.ts, docs/THREAT-WATCH.md §5.4). Its
+  // job always carries the exposure profile, so no other job needs the lookup.
+  const threatRecheck = job.scan_profile === "exposure" ? await findThreatRecheckForJob(supabaseAdmin, job.id) : null;
+  if (threatRecheck && (await rechecksPaused(supabaseAdmin))) {
+    await failJob("Rechecks are switched off.");
+    return false;
+  }
+  let scanConfig: ScanConfig = threatRecheck ? recheckScanConfig(threatRecheck.checks) : await resolveScanConfig(supabaseAdmin, job);
 
   // Authoritative gate for any configuration that would run the offensive-only
   // tools (brute-force / real attack). The UI and the DB CHECK constraint let
@@ -339,6 +358,7 @@ async function runOne(
   const outcome = await executeScan(supabaseAdmin, scanId, job.owner, job.target_url, {
     profile: scanConfig.profile,
     toolOverrides: scanConfig.toolOverrides,
+    quiet: threatRecheck !== null,
   });
   if (!outcome.ok) {
     await failJob(outcome.error, true);

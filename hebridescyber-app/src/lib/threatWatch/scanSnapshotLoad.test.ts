@@ -56,6 +56,13 @@ function seed(plan = "pro", status = "active"): MemoryDb {
 const input = (results: unknown = iisResults) => ({ ownerId: "o1", scanId: "s1", targetUrl: "https://shop.example.test/", results: results as never });
 
 describe("snapshotScanThreatWatch", () => {
+  it("a site that answered with an error page is listed as Couldn't check, not as nothing matched", async () => {
+    const results = { fingerprint: { status: "checked", httpStatus: 503, technologies: [], riskySoftware: [] } };
+    const out = await snapshotScanThreatWatch(seed().client, input(results), { env: ON, now: NOW });
+    expect(out).toMatchObject({ status: "checked", items: [{ slug: "nemesiis", verdict: "error", assets: [{ verdict: "error", reason: "source_failed" }] }] });
+    expect(out.items[0].assets[0].note).toContain("error page (503)");
+  });
+
   it("tests the scan against published threats and keeps what matched, with KEV", async () => {
     const db = seed();
     const tw = await snapshotScanThreatWatch(db.client, input(), { env: ON, now: NOW });

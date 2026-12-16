@@ -1,10 +1,13 @@
 import type { Finding } from "./scanners";
 import { kitWatchCeLines, type KitWatchEvidence } from "./kitWatch/patchEvidence";
+import { threatWatchCeLines, type ThreatFixInput } from "./threatWatch/fixEvidence";
 
 /** Evidence from outside the scan, merged into the controls it belongs to. */
 export type CeExtraEvidence = {
   /** Kit Watch's declared office kit: KEV alerts, days-to-patch and end of life (security update management). */
   kitWatch?: KitWatchEvidence | null;
+  /** Threat Watch's major threats: 14-day outcomes, with an accepted risk always a gap (security update management). */
+  threatWatch?: ThreatFixInput | null;
 };
 
 export type CeControl =
@@ -248,15 +251,16 @@ export function assessCeReadiness(findings: Finding[], extra: CeExtraEvidence = 
     );
 
     const { evidence, gaps } = assessEvidence(findings);
-    const kit = control === "Security update management" && extra.kitWatch ? kitWatchCeLines(extra.kitWatch) : null;
-    if (kit) {
-      // The scan-only "up to date" line can't stand next to a kit gap.
-      if (kit.gaps.length > 0) {
+    const updates = control === "Security update management";
+    const extras = [updates && extra.kitWatch && kitWatchCeLines(extra.kitWatch), updates && extra.threatWatch && threatWatchCeLines(extra.threatWatch)].filter((x) => x !== null && x !== undefined && x !== false);
+    for (const lines of extras) {
+      // The scan-only "up to date" line can't stand next to a kit or threat gap.
+      if (lines.gaps.length > 0) {
         const i = evidence.indexOf("Software components are up to date with no known vulnerabilities");
         if (i >= 0) evidence.splice(i, 1);
       }
-      evidence.push(...kit.evidence);
-      gaps.push(...kit.gaps);
+      evidence.push(...lines.evidence);
+      gaps.push(...lines.gaps);
     }
 
     const criticalGaps = relevant.filter((f) => f.severity === "critical" || f.severity === "high");
@@ -270,8 +274,8 @@ export function assessCeReadiness(findings: Finding[], extra: CeExtraEvidence = 
     } else {
       status = "pass";
     }
-    if (kit?.status === "fail") status = "fail";
-    else if (kit?.status === "partial" && status === "pass") status = "partial";
+    if (extras.some((x) => x.status === "fail")) status = "fail";
+    else if (extras.some((x) => x.status === "partial") && status === "pass") status = "partial";
 
     return { control, status, findings: relevant, evidence, gaps };
   });

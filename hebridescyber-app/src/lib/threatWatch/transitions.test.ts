@@ -7,6 +7,13 @@ const NOW = "2026-12-14T00:00:00.000Z";
 const days = (n: number) => new Date(Date.parse(NOW) + n * 86_400_000).toISOString();
 
 describe("transitionExposure: engine edges", () => {
+  it("newer evidence that disproves a patch moves only a patched exposure back", () => {
+    const still = (status: "open" | "patched_unverified") => transitionExposure(status, { type: "assessment", verdict: "exposed", fixEvidence: false, patchDisproved: true });
+    expect(still("patched_unverified")).toMatchObject({ ok: true, status: "in_progress", event: { kind: "status_changed", from: "patched_unverified", to: "in_progress" } });
+    expect(still("open")).toMatchObject({ ok: true, status: "open", event: null });
+    expect(transitionExposure("patched_unverified", { type: "assessment", verdict: "exposed", fixEvidence: false })).toMatchObject({ status: "patched_unverified" });
+  });
+
   it("opens a never-affected record on Exposed or Possibly exposed", () => {
     for (const v of ["exposed", "possibly_exposed"] as const) {
       expect(transitionExposure(null, assess(v))).toEqual({ ok: true, status: "open", event: { kind: "opened", from: null, to: "open" } });

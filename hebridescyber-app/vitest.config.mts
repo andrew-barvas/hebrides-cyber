@@ -44,9 +44,9 @@ export default defineConfig({
       // same convention this mirrors.
       thresholds: {
         statements: 87.41,
-        branches: 80.87,
-        functions: 88.3,
-        lines: 89.27,
+        branches: 80.95,
+        functions: 88.44,
+        lines: 89.29,
       },
     },
   },

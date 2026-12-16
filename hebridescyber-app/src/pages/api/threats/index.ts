@@ -4,20 +4,22 @@
 //         from its published snapshot (src/lib/threatWatch/board.ts), each
 //         with the caller's yourStatus counts (phase 2) and the threats that
 //         affect them pinned first
+//   ?account=<owner id>: a team's board, for anyone on that team
 // 503 { code: "paused" } while the board's kill switch is off.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { loadBoard } from "@/lib/threatWatch/board";
-import { threatBoardGate, threatBoardOpen } from "@/lib/threatWatch/http";
+import { threatAccount, threatBoardGate, threatBoardOpen } from "@/lib/threatWatch/http";
 
 const ROUTE = "threats";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!threatBoardOpen(req, res)) return;
   const caller = await authenticateApiRequest(req);
-  if (!(await threatBoardGate(res, ROUTE, caller))) return;
-  const board = await loadBoard(supabaseAdmin, caller!.ownerId);
+  const ownerId = await threatAccount(req, res, caller);
+  if (ownerId === null || !(await threatBoardGate(res, ROUTE, caller, ownerId))) return;
+  const board = await loadBoard(supabaseAdmin, ownerId);
   if (!board.ok) {
     if (board.status === 503) return res.status(503).json({ error: "The threat board isn't available yet." });
     return respondInternalError(res, ROUTE, { message: board.error });

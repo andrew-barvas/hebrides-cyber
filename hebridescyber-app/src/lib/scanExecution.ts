@@ -146,6 +146,12 @@ export type ExecuteScanOptions = {
    * `DISABLE_PROOF_OF_EXPLOIT=1` turns it off everywhere. See proofOfExploit.ts.
    */
   confirmExploits?: boolean;
+  /**
+   * Don't announce the results: no webhooks, Slack/Teams, email, on-call or
+   * ticket changes. For a Threat Watch recheck, which runs a few checks on one
+   * asset. The result is stored and the finding history updated as usual.
+   */
+  quiet?: boolean;
 };
 
 /** Best-effort: never fails a scan, and a failed or skipped check leaves a finding unconfirmed (never "disproved"). */
@@ -1439,30 +1445,39 @@ export async function executeScan(
   });
   if (syncedHost) await sendSlaAlerts(supabaseAdmin, ownerId, syncedHost);
 
+  // A Threat Watch recheck is one narrowed look at one asset, answered on its
+  // fix tracker: it isn't this site's scan, so its results aren't announced.
+  // The next full scan compares with the last full one, so nothing is lost. The
+  // two alerts at the end still run: they report what Phase 1 just recorded,
+  // and the next scan would find it already known.
+  const quiet = options.quiet === true;
+
   // Phase 2: notifications. dispatchScanCompletedWebhooks and the Slack
   // alert both already swallow their own errors internally, but wrapping
   // the whole phase keeps it that way even if that ever changes.
   try {
-    await dispatchScanCompletedWebhooks(supabaseAdmin, ownerId, report);
-    await sendChangeAlertIfDue(supabaseAdmin, ownerId, report, findings);
-    await sendCriticalAlertEmail(supabaseAdmin, ownerId, report);
-    await sendScanCompletionEmail(supabaseAdmin, ownerId, report);
-    // Opt-in and off by default — no-ops entirely unless the owner enabled
-    // auto-close on their Jira/Linear integration.
-    await autoCloseFixedFindingTickets(supabaseAdmin, ownerId, report);
-    // E-54: page on-call via PagerDuty/Opsgenie for new critical findings,
-    // and resolve those incidents/alerts once a later scan confirms fixed.
-    await triggerOncallAlerts(supabaseAdmin, ownerId, report);
-    await resolveOncallAlerts(supabaseAdmin, ownerId, report);
-    await forwardToSiem(supabaseAdmin, ownerId, {
-      eventType: "scan.completed",
-      timestamp: new Date().toISOString(),
-      actorId: ownerId,
-      resourceType: "scan",
-      resourceId: scanId,
-      severity: score !== undefined && score < 50 ? "high" : "info",
-      metadata: { targetUrl, score, findingsCount: findings.length },
-    });
+    if (!quiet) {
+      await dispatchScanCompletedWebhooks(supabaseAdmin, ownerId, report);
+      await sendChangeAlertIfDue(supabaseAdmin, ownerId, report, findings);
+      await sendCriticalAlertEmail(supabaseAdmin, ownerId, report);
+      await sendScanCompletionEmail(supabaseAdmin, ownerId, report);
+      // Opt-in and off by default — no-ops entirely unless the owner enabled
+      // auto-close on their Jira/Linear integration.
+      await autoCloseFixedFindingTickets(supabaseAdmin, ownerId, report);
+      // E-54: page on-call via PagerDuty/Opsgenie for new critical findings,
+      // and resolve those incidents/alerts once a later scan confirms fixed.
+      await triggerOncallAlerts(supabaseAdmin, ownerId, report);
+      await resolveOncallAlerts(supabaseAdmin, ownerId, report);
+      await forwardToSiem(supabaseAdmin, ownerId, {
+        eventType: "scan.completed",
+        timestamp: new Date().toISOString(),
+        actorId: ownerId,
+        resourceType: "scan",
+        resourceId: scanId,
+        severity: score !== undefined && score < 50 ? "high" : "info",
+        metadata: { targetUrl, score, findingsCount: findings.length },
+      });
+    }
     // New hostnames and NS/MX/SPF/DMARC changes since the previous scan; reads
     // what syncAssetInventory recorded in Phase 1. Never throws, and last, so
     // its DNS lookups can't hold up the alerts above.

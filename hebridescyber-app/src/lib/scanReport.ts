@@ -8,6 +8,7 @@ import { canDetectFromResults, hostOf } from "./findingLifecycle";
 import type { TriageIndex, TriageState } from "./findingTriage";
 import type { Finding } from "./scanners";
 import { confirmedProof } from "./proofEvidence";
+import { recentRecheckRuns } from "./threatWatch/recheckRuns";
 import { readEvidence, type FindingEvidence } from "./findingEvidence";
 import { readScanThreatWatch, toApiThreatWatch, type ApiThreatWatch } from "./threatWatch/scanSnapshot";
 
@@ -89,7 +90,9 @@ export type ScanReport = {
  * Most recent completed scan of the same host, older than the given one.
  * Matches on hostname rather than exact target_url — target_url is stored raw
  * at scan-creation time, so protocol/trailing-slash/case differences would
- * otherwise hide a match between two scans of "the same" site.
+ * otherwise hide a match between two scans of "the same" site. A Threat Watch
+ * recheck is skipped: it ran a few checks only, so every other finding would
+ * look new next to it.
  */
 export async function findPreviousFindings(
   supabaseAdmin: SupabaseClient,
@@ -115,7 +118,9 @@ export async function findPreviousFindings(
     .order("created_at", { ascending: false })
     .limit(100);
 
+  const rechecks = (await recentRecheckRuns(supabaseAdmin, ownerId)).scanIds;
   for (const c of (candidates ?? []) as Array<{
+    id: string;
     target_url: string;
     scan_results: { results: { findings?: Finding[] } }[];
   }>) {
@@ -125,7 +130,7 @@ export async function findPreviousFindings(
     } catch {
       continue;
     }
-    if (host !== hostname) continue;
+    if (host !== hostname || rechecks.has(c.id)) continue;
     const prev = c.scan_results?.[0]?.results?.findings;
     if (prev) return prev;
   }

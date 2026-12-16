@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "@/lib/threatWatch/reasons";
 import { cn } from "@/lib/utils";
+import { FixTracker } from "./FixTracker";
 import { VerdictBadge } from "./badges";
 
 export { VerdictBadge };
@@ -77,8 +78,12 @@ function Evidence({ row }: { row: ExposureView }) {
   );
 }
 
-function ExposureRow({ row, now }: { row: ExposureView; now: number }) {
+function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number; token: string; slug: string }) {
   const [open, setOpen] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  // The tracker below changes the status; show its answer here at once.
+  const [statusLabel, setStatusLabel] = useState(row.statusLabel);
+  const trackerId = `fix-${row.id}`;
   const panelId = `evidence-${row.id}`;
   const cell = "block px-3 py-2 align-top sm:table-cell before:mb-0.5 before:block before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
   return (
@@ -90,7 +95,7 @@ function ExposureRow({ row, now }: { row: ExposureView; now: number }) {
         </td>
         <td className={cell} data-label="Verdict">
           <VerdictBadge verdict={row.verdict} label={row.verdictLabel} />
-          {row.statusLabel && <span className="mt-1 block text-xs text-cybermuted">Fix: {row.statusLabel}</span>}
+          {statusLabel && <span className="mt-1 block text-xs text-cybermuted">Fix: {statusLabel}</span>}
         </td>
         <td className={cn(cell, "max-w-md")} data-label="Why">
           <p className="text-sm text-cybertext">{row.reasonText}</p>
@@ -120,12 +125,32 @@ function ExposureRow({ row, now }: { row: ExposureView; now: number }) {
             Evidence
             <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden="true" />
           </button>
+          {row.status && (
+            <button
+              type="button"
+              aria-expanded={fixing}
+              aria-controls={trackerId}
+              aria-label={`Fix tracker for ${row.asset.label}`}
+              onClick={() => setFixing((f) => !f)}
+              className="ml-4 inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-sm text-sm font-medium text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon sm:ml-0"
+            >
+              Fix tracker
+              <ChevronDown className={cn("size-4 transition-transform", fixing && "rotate-180")} aria-hidden="true" />
+            </button>
+          )}
         </td>
       </tr>
       {open && (
         <tr id={panelId} className="block border-b border-cyberborder bg-cyberbg/50 sm:table-row">
           <td colSpan={5} className="block px-3 py-3 sm:table-cell">
             <Evidence row={row} />
+          </td>
+        </tr>
+      )}
+      {fixing && (
+        <tr id={trackerId} className="block border-b border-cyberborder bg-cyberbg/50 sm:table-row">
+          <td colSpan={5} className="block px-3 py-4 sm:table-cell">
+            <FixTracker token={token} slug={slug} exposureId={row.id} assetLabel={row.asset.label} onStatus={setStatusLabel} />
           </td>
         </tr>
       )}
@@ -159,7 +184,7 @@ export const checksPhrase = (checks: AssetKind[]) => {
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 };
 
-export function AmIAffected({ token, slug, status, checks }: { token: string; slug: string; status: YourStatus | null | undefined; checks: AssetKind[] }) {
+export function AmIAffected({ token, slug, status, checks, account }: { token: string; slug: string; status: YourStatus | null | undefined; checks: AssetKind[]; account?: string }) {
   const [page, setPage] = useState<PageState>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [now] = useState(() => Date.now());
@@ -167,8 +192,8 @@ export function AmIAffected({ token, slug, status, checks }: { token: string; sl
   const fetchPage = useCallback(
     async (cursor: string | null): Promise<PageState> => {
       try {
-        const qs = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
-        const res = await fetch(`/api/threats/${encodeURIComponent(slug)}/exposures${qs}`, { headers: { Authorization: `Bearer ${token}` } });
+        const qs = new URLSearchParams({ ...(account ? { account } : {}), ...(cursor ? { cursor } : {}) }).toString();
+        const res = await fetch(`/api/threats/${encodeURIComponent(slug)}/exposures${qs ? `?${qs}` : ""}`, { headers: { Authorization: `Bearer ${token}` } });
         const body = (await res.json().catch(() => ({}))) as { exposures?: ExposureView[]; nextCursor?: string | null; error?: string; code?: string };
         if (res.ok) return { state: "ready", rows: body.exposures ?? [], nextCursor: body.nextCursor ?? null, loadingMore: false };
         if (res.status === 403 && body.code === "plan_required") return { state: "plan_required", message: body.error ?? "Per-host answers are on Pro and above." };
@@ -177,7 +202,7 @@ export function AmIAffected({ token, slug, status, checks }: { token: string; sl
         return { state: "error", message: "We couldn't reach the server." };
       }
     },
-    [slug, token]
+    [slug, token, account]
   );
 
   useEffect(() => {
@@ -240,14 +265,14 @@ export function AmIAffected({ token, slug, status, checks }: { token: string; sl
                 <th scope="col" className="px-3 py-2 font-normal">Verdict</th>
                 <th scope="col" className="px-3 py-2 font-normal">Why</th>
                 <th scope="col" className="px-3 py-2 font-normal">Checked</th>
-                <th scope="col" className="px-3 py-2 font-normal"><span className="sr-only">Evidence</span></th>
+                <th scope="col" className="px-3 py-2 font-normal"><span className="sr-only">Evidence and fix tracker</span></th>
               </tr>
             </thead>
             <tbody className="block sm:table-row-group">
               {[...page.rows]
                 .sort((a, b) => VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict])
                 .map((row) => (
-                  <ExposureRow key={row.id} row={row} now={now} />
+                  <ExposureRow key={row.id} row={row} now={now} token={token} slug={slug} />
                 ))}
             </tbody>
           </table>

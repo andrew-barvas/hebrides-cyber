@@ -128,6 +128,7 @@ describe("/api/admin/threats", () => {
         { name: "threat_watch.alerts", disabled: false },
         { name: "threat_watch.webhooks", disabled: false },
         { name: "threat_watch.advisory_seed", disabled: false },
+        { name: "threat_watch.safe_checks", disabled: false },
       ],
     });
     state.respond = () => ({ error: { message: "x" } });
@@ -151,7 +152,7 @@ describe("/api/admin/threats/[id]", () => {
   it("loads a threat with its publish problems", async () => {
     store.loadThreatForAdmin.mockResolvedValue({ ok: true, row: { id: ID }, draft: { ...draft, sources: [] }, cves: [], versions: [] });
     const res = await call(idHandler, "GET");
-    expect(json(res)).toMatchObject({ threat: { id: ID }, cves: [], versions: [], safeCheckAllowlist: [] });
+    expect(json(res)).toMatchObject({ threat: { id: ID }, cves: [], versions: [], safeCheckAllowlist: ["builtin.web-version", "builtin.service-version"] });
     expect(json(res).problems.length).toBeGreaterThan(0);
     store.loadThreatForAdmin.mockResolvedValue({ ok: false, status: 404, error: "Threat not found" });
     expect((await call(idHandler, "GET"))._getStatusCode()).toBe(404);

@@ -17,6 +17,8 @@ import { escapeHtml, REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { loadFindingsView, type FindingRow } from "./findingsView";
 import { loadAwarenessEvidence, trainingAnswer, type AwarenessEvidence } from "./phishing/awarenessEvidence";
 import type { Finding } from "./scanners";
+import { summariseThreatFixes, threatWatchCeLines, type FixReport, type ThreatFixInput } from "./threatWatch/fixEvidence";
+import { loadFixReport, threatFixSectionHtml } from "./threatWatch/fixReport";
 
 export type AnswerSource = "evidenced" | "gap" | "declared" | "not_evidenced";
 export type InsuranceAnswer = { id: string; question: string; source: AnswerSource; answer: string; detail: string[] };
@@ -32,6 +34,8 @@ export type EvidenceInputs = {
   answers: CeAnswer[];
   /** Phishing awareness training and campaigns (src/lib/phishing/awarenessEvidence.ts), when there are any. */
   awareness?: AwarenessEvidence | null;
+  /** Threat Watch's 14-day fix record (src/lib/threatWatch/fixEvidence.ts), when there is one. */
+  threats?: ThreatFixInput | null;
 };
 
 const has = (rows: FindingRow[], test: (checkId: string) => boolean) => rows.filter((r) => test(r.checkId));
@@ -94,6 +98,8 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
 
   const patching = has(rows, (c) => /^eol\.unsupported|^network-exposure\.service-(cve|eol)|^nuclei\.cve|^software-cve|^wp-vuln/.test(c));
   const exploited = patching.filter((r) => r.knownExploited);
+  // An open or accepted major threat is a gap whatever was declared.
+  const threatGaps = input.threats ? threatWatchCeLines(input.threats).gaps : [];
   add(
     "patching",
     "Are critical security updates applied within 14 days of release?",
@@ -101,9 +107,13 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
       ? {
           source: "gap",
           answer: exploited.length ? "No: actively exploited vulnerabilities are unpatched" : "Partly: outdated software found",
-          detail: titles(exploited.length ? exploited : patching),
+          detail: [...titles(exploited.length ? exploited : patching), ...threatGaps],
         }
-      : declaredOr(answers, "updates.patch-window", scanned ? { source: "evidenced", answer: "Yes, on internet-facing systems", detail: ["No known-vulnerable or unsupported software was found on your scanned sites. Internal devices aren't visible to us."] } : NOT_EVIDENCED("Patching")),
+      : input.threats === "unread"
+        ? { ...NOT_EVIDENCED("Patching"), detail: threatGaps }
+        : threatGaps.length
+          ? { source: "gap", answer: "Partly: a major threat isn't confirmed fixed", detail: threatGaps }
+          : declaredOr(answers, "updates.patch-window", scanned ? { source: "evidenced", answer: "Yes, on internet-facing systems", detail: ["No known-vulnerable or unsupported software was found on your scanned sites. Internal devices aren't visible to us."] } : NOT_EVIDENCED("Patching")),
   );
 
   const tls = has(rows, (c) => /^tls\.(no-https|cert-expired|cert-untrusted|self-signed|weak-protocol|weak-cipher)/.test(c));
@@ -129,9 +139,9 @@ export function insuranceAnswers(input: EvidenceInputs): InsuranceAnswer[] {
 }
 
 /** Pure: Cyber Essentials readiness from open findings plus the customer's answers. */
-export function ceReadinessFromRows(rows: FindingRow[], answers: CeAnswer[]): CombinedCeReport {
+export function ceReadinessFromRows(rows: FindingRow[], answers: CeAnswer[], threatWatch: ThreatFixInput | null = null): CombinedCeReport {
   const findings = rows.map((r) => ({ checkId: r.checkId, severity: r.severity, title: r.title, detail: r.detail ?? "" })) as unknown as Finding[];
-  return combineReadiness(rows.length || answers.length ? assessCeReadiness(findings) : null, answers);
+  return combineReadiness(rows.length || answers.length || threatWatch ? assessCeReadiness(findings, { threatWatch }) : null, answers);
 }
 
 export type EvidencePack = {
@@ -141,6 +151,8 @@ export type EvidencePack = {
   ce: CombinedCeReport;
   insurance: InsuranceAnswer[];
   fixFirst: PrioritisedFinding[];
+  /** Major threats and how they were fixed. Null leaves the section out. */
+  threats?: FixReport;
 };
 
 // Shared with the PDF renderer (evidencePackPdf.ts) so the two say the same thing.
@@ -203,6 +215,8 @@ export function renderEvidencePackHtml(pack: EvidencePack): string {
   <p class="muted">${pack.ce.answered} of ${pack.ce.total_questions} self-assessment questions answered. ${e(pack.ce.recommendation)}</p>
   ${controls}
 
+  ${threatFixSectionHtml(pack.threats ?? null)}
+
   ${fix ? `<h2>Fix these first</h2><ol>${fix}</ol>` : ""}
 
   <div class="foot">${EVIDENCE_PACK_FOOTER}</div>
@@ -210,7 +224,7 @@ export function renderEvidencePackHtml(pack: EvidencePack): string {
 }
 
 export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<EvidencePack> {
-  const [view, targets, answersRes, user, scans, m365, workspace, awareness] = await Promise.all([
+  const [view, targets, answersRes, user, scans, m365, workspace, awareness, threats] = await Promise.all([
     loadFindingsView(supabaseAdmin, ownerId, now),
     loadTargetContexts(supabaseAdmin, ownerId),
     supabaseAdmin.from("ce_self_assessment").select("question_key, answer, note").eq("owner", ownerId),
@@ -219,6 +233,7 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     supabaseAdmin.from("m365_tenants").select("last_checked_at").eq("owner", ownerId).order("last_checked_at", { ascending: false }).limit(1).maybeSingle(),
     supabaseAdmin.from("workspace_connections").select("last_checked_at").eq("owner", ownerId).maybeSingle(),
     loadAwarenessEvidence(supabaseAdmin, ownerId, now).catch(() => null),
+    loadFixReport(supabaseAdmin, ownerId, { now }),
   ]);
   if (!view.ok) throw new Error(view.error);
   const rows = view.data.rows.filter((r) => r.triage?.state !== "false_positive");
@@ -237,12 +252,15 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
   const m365Checked = ((m365.data as { last_checked_at?: string | null } | null)?.last_checked_at) ?? null;
   const workspaceChecked = ((workspace.data as { last_checked_at?: string | null } | null)?.last_checked_at) ?? null;
 
+  const fixes: ThreatFixInput | null = !threats ? null : !threats.ok ? "unread" : threats.threats.length > 0 ? summariseThreatFixes(threats.threats) : null;
+
   return {
     company: ((user.data as { company_name?: string | null } | null)?.company_name) ?? null,
     generatedAt: now.toISOString(),
     sites,
-    ce: ceReadinessFromRows(rows, answers),
-    insurance: insuranceAnswers({ rows, scannedSites: sites, m365Checked, workspaceChecked, answers, awareness }),
+    ce: ceReadinessFromRows(rows, answers, fixes),
+    insurance: insuranceAnswers({ rows, scannedSites: sites, m365Checked, workspaceChecked, answers, awareness, threats: fixes }),
     fixFirst: rankFindings(rows, targets.contexts, buildHostSignals(view.data.detailByHost)),
+    threats,
   };
 }
