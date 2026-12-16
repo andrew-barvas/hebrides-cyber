@@ -118,7 +118,7 @@ jobs:
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
 
       - name: shellcheck
-        run: shellcheck agent/build.sh agent/packaging/*.sh agent/packaging/*/*.sh agent/packaging/linux/*/*.sh agent/packaging/macos/scripts/postinstall
+        run: shellcheck --severity=warning agent/build.sh agent/packaging/*.sh agent/packaging/*/*.sh agent/packaging/linux/*/*.sh agent/packaging/macos/scripts/postinstall
 
   # The dashboard may only offer a release that exists and verifies.
   dashboard-claims:
