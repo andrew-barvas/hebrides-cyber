@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "The terms that apply when you use Hebrides Cyber's scanning, audit, and penetration-testing services.",
 };
 
-const LAST_UPDATED = "1 November 2026";
+const LAST_UPDATED = "16 December 2026";
 const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
@@ -67,6 +67,10 @@ export default function TermsPage() {
               <strong>Manual penetration-test engagements and other add-ons</strong>, priced per engagement.
             </li>
           </ul>
+          <p>
+            Subscriptions may also include extra non-intrusive checks of your verified domains, which you
+            request or which we start when a serious new vulnerability may affect you.
+          </p>
           <p>
             The service identifies <strong>indicators</strong> of security weakness. It is not a guarantee
             that a target system is secure, free of vulnerabilities, or compliant with any particular
@@ -144,6 +148,10 @@ export default function TermsPage() {
           <p>
             Cyber Essentials / compliance-framework references in reports are automated indicators only,
             never a certification.
+          </p>
+          <p>
+            If you record a risk as accepted, that is your decision and your responsibility. It isn&apos;t a
+            fix, or advice from us that the risk is acceptable.
           </p>
 
           <h2>8. Limitation of liability</h2>
