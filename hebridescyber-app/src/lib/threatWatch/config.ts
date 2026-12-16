@@ -17,6 +17,9 @@ export const THREAT_BOARD_TIER: PlanTier = "basic";
 /** "Am I affected?" per host, with evidence, the fix tracker, timeline and "Check it's fixed" are Pro and up (§14). */
 export const THREAT_EXPOSURES_TIER: PlanTier = "pro";
 
+/** Every client's threats on one page, and its CSV: Agency and Lookout Assured (§14), on the plan of the person looking. */
+export const THREAT_PORTFOLIO_TIER: PlanTier = "agency";
+
 export function threatWatchEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return env.THREAT_WATCH_ENABLED === "true";
 }

@@ -1,7 +1,7 @@
 # Threat Watch: design and phased build plan
 
-**Status: phases 1 to 5 built (2026-12-15), behind `THREAT_WATCH_ENABLED`
-(off by default); phases 6 and 7 are design only.** The "Built" note under
+**Status: phases 1 to 6 built (2026-12-16), behind `THREAT_WATCH_ENABLED`
+(off by default); phase 7 is design only.** The "Built" note under
 each phase in §18 says exactly what exists. No page, email, pricing or marketing copy may describe a part of
 Threat Watch until the phase that builds it has merged and deployed. Owner decisions are tracked as
 OT items in the private repo's `docs/OWNER-TODO.md` (see §17).
@@ -786,6 +786,7 @@ form:
 | `threat_risk.not_affected_requested` / `threat_risk.not_affected_approved` | "Not affected" statements |
 | `threat_ticket.created` / `threat_exposure.bulk_action` | Tickets and bulk actions (the bulk event lists the exposure ids) |
 | `threat_report.run` / `threat_report.scheduled` / `threat_report.sent` | Reports |
+| `threat_portfolio.exported` | The multi-client CSV, on the caller's own account (metadata: how many accounts and threats) |
 
 Engine-driven events have `actor: null` with `metadata.source` set to the job
 name. **Export:** `GET /api/account/audit-export?prefix=threat&format=csv|json`
@@ -1530,8 +1531,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
       counts from the vendor's release, and every place that shows it says so.
     - Extra audit actions: `threat_exposure.rechecked` (a recheck's result),
       `threat_checklist.item_reopened` (a step unticked).
-  - Not built: the Agency portfolio view of the metrics (phase 6), and
-    missed threat deadlines on `/dashboard/sla` and in its alerts.
+  - Not built: the Agency portfolio view of the metrics (built in phase 6),
+    and missed threat deadlines on `/dashboard/sla` and in its alerts.
   - Known gap: if an on-demand scan worker, which has no port tools, claims a
     network-service recheck first, it ends as Couldn't check. Asking again an
     hour later is the way round it.
@@ -1551,6 +1552,50 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Gated to the Agency tier.
 - **Depends on:** phase 5. It works before P2-6 and is designed to carry
   over.
+- **Built (2026-12-16):**
+  - No migration: everything reads tables from phases 2 to 5.
+  - `/dashboard/threats/portfolio`, linked from the board as "All clients" on
+    Agency and Lookout Assured: each account's Exposed, Possibly exposed,
+    Couldn't check and overdue counts, worst first; each threat with every
+    account's answer; then alert and fix times. Every link opens the client's
+    own threat page (`?account=`). The page changes nothing, and marks each
+    client "Read only" or "Can make changes" from the caller's role there.
+  - `portfolio.ts` loads it, `portfolioView.ts` (pure) holds the types, the
+    words and the CSV. Who is listed comes only from `teamAccess.ts`
+    (`readViewableAccounts()`, which `listViewableAccounts()` and
+    `callerCanView()` use). `tests/db/threatPortfolio.db.test.ts`: three
+    accounts with no leak, and 50 clients with 10,000 exposures in under a
+    second through a real PostgREST.
+  - Two plans count. The page needs Agency (`THREAT_PORTFOLIO_TIER`) on the
+    caller's own account. Each client shows what its own plan includes:
+    counts on every paid plan, overdue counts and fix times on Pro and up
+    ("On Pro and above" below that). `planGates()` is `planGate()` for many
+    accounts in two reads.
+  - Nothing missing reads as zero: "Couldn't check", "Not checked yet", "On
+    Pro and above" and "Not on a paid plan" take a number's place. Reads are
+    batched and fail on their own. If the list of teams can't be read, the
+    page says the clients are missing and the CSV is refused.
+  - `GET /api/threats/portfolio` (`?format=csv`, 20 an hour, audited as
+    `threat_portfolio.exported`, cells through `csvCell()`) and
+    `GET /api/threats/portfolio/metrics`: session only, Agency.
+  - Metrics (§3.6): per client and pooled, for threats open in the last year,
+    from `loadThreatReports()` (`loadThreatReport()` for many accounts) and
+    `poolMetrics()`. Fix times pool every asset; time to alert is the middle
+    one over the threats. An account too large to read whole says Couldn't
+    check, never an average of part of it.
+  - Portfolio report: "Major threats across your accounts"
+    (`portfolioSection.ts`), white-label like the rest of it. An agency with
+    clients but no sites of its own now gets the report.
+  - Deviations:
+    - The report takes an API key, but every other route keeps clients'
+      accounts to sessions. With a key the section covers the key's own
+      account only, and says so.
+    - Overdue isn't in the summaries, so it is counted live from
+      `threat_exposures`, only for clients on Pro and up.
+    - A threat can't take the name of a page under `/dashboard/threats`
+      (`RESERVED_SLUGS`).
+  - Not built: the filter bar, saved views and the cross-threat exposures
+    page (phase 7a), and reports across clients (phase 7b).
 
 ### Phase 7a: views, filters, priority and bulk actions (M)
 

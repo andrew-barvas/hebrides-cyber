@@ -15,6 +15,7 @@ import type { Finding } from "./scanners";
 import { escapeHtml, plainText, prioritise, ratingFor, safeLogoUrl, REPORT_MUTED, REPORT_TEXT, type ReportBranding } from "./executiveReport";
 import { hostOf } from "./findingLifecycle";
 import { partitionByTriage, type TriageIndex } from "./findingTriage";
+import { portfolioSectionHtml, type PortfolioSection } from "./threatWatch/portfolioSection";
 import { buildReportTrends, formatChange, renderTrendSvg, type ScorePoint } from "./reportTrends";
 
 export type PortfolioSiteInput = {
@@ -30,6 +31,8 @@ export type PortfolioInput = {
   triage: TriageIndex;
   branding?: ReportBranding;
   now?: Date;
+  /** Major threats across every account the caller looks after (docs/THREAT-WATCH.md phase 6). Absent or null: left out. */
+  threats?: PortfolioSection;
   /** Days the change column and chart cover (default TREND_DAYS). */
   trendDays?: number;
 };
@@ -203,6 +206,22 @@ export function renderPortfolioReportHtml(input: PortfolioInput): string {
     ? `<p class="warn">${unscanned} site${unscanned === 1 ? " has" : "s have"} no completed scan yet, so ${unscanned === 1 ? "it isn't" : "they aren't"} reflected in the totals.</p>`
     : "";
 
+  // With no sites of their own (an MSP on its clients' teams) there is nothing
+  // to say about scans, and "no open finding" would be untrue.
+  const sitesHtml = summary.sites.length
+    ? `<div class="overview">
+    <div class="score"><b>${summary.averageScore ?? "—"}</b><span>average score across ${summary.scanned} scanned site${summary.scanned === 1 ? "" : "s"}</span></div>
+    <div class="chips">${chips}</div>
+  </div>
+  <p>${summary.exploited ? `<span class="kev">${summary.exploited} open finding${summary.exploited === 1 ? " is" : "s are"} on CISA's list of vulnerabilities being actively exploited.</span> Fix those first.` : "No open finding is on CISA's list of actively exploited vulnerabilities."}</p>
+  ${caveat}
+
+  ${summary.trend.length >= 2 ? `<h2>Average score, last ${input.trendDays ?? TREND_DAYS} days</h2>${renderTrendSvg(summary.trend, { label: "average" })}<p class="muted">Week by week, across every site with a scan by then.</p>` : ""}
+
+  <h2>Sites, most in need of attention first</h2>
+  <table><thead><tr><th>Site</th><th>Score</th>${COUNTED.map((s) => `<th>${e(s)}</th>`).join("")}<th>Exploited</th><th>${input.trendDays ?? TREND_DAYS}-day change</th><th>Last scan</th></tr></thead><tbody>${siteRows}</tbody></table>`
+    : `<p class="muted">No websites are monitored on this account, so there are no scan results here.</p>`;
+
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" /><title>${e(brandName)} — security portfolio</title>
 <style>
@@ -228,17 +247,9 @@ export function renderPortfolioReportHtml(input: PortfolioInput): string {
 <body>
   <div class="head">${logo ? `<img src="${e(logo)}" alt="" />` : ""}<div><h1>Security portfolio</h1><div class="muted">${e(brandName)} · ${summary.sites.length} site${summary.sites.length === 1 ? "" : "s"} · generated ${e(generated)}</div></div></div>
 
-  <div class="overview">
-    <div class="score"><b>${summary.averageScore ?? "—"}</b><span>average score across ${summary.scanned} scanned site${summary.scanned === 1 ? "" : "s"}</span></div>
-    <div class="chips">${chips}</div>
-  </div>
-  <p>${summary.exploited ? `<span class="kev">${summary.exploited} open finding${summary.exploited === 1 ? " is" : "s are"} on CISA's list of vulnerabilities being actively exploited.</span> Fix those first.` : "No open finding is on CISA's list of actively exploited vulnerabilities."}</p>
-  ${caveat}
+  ${sitesHtml}
 
-  ${summary.trend.length >= 2 ? `<h2>Average score, last ${input.trendDays ?? TREND_DAYS} days</h2>${renderTrendSvg(summary.trend, { label: "average" })}<p class="muted">Week by week, across every site with a scan by then.</p>` : ""}
-
-  <h2>Sites, most in need of attention first</h2>
-  <table><thead><tr><th>Site</th><th>Score</th>${COUNTED.map((s) => `<th>${e(s)}</th>`).join("")}<th>Exploited</th><th>${input.trendDays ?? TREND_DAYS}-day change</th><th>Last scan</th></tr></thead><tbody>${siteRows}</tbody></table>
+  ${portfolioSectionHtml(input.threats ?? null)}
 
   ${commonHtml}
 

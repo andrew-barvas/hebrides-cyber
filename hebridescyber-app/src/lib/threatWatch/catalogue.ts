@@ -50,6 +50,8 @@ const EXPLOIT_ARCHIVE_HOSTS = ["exploit-db.com", "packetstormsecurity.com", "0da
 export const CVE_ID_RE = /^CVE-\d{4}-\d{4,}$/;
 export const THREAT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
+/** Pages and routes that sit beside /dashboard/threats/{slug} and /api/threats/{slug}: a threat with one of these names couldn't be opened. */
+export const RESERVED_SLUGS: readonly string[] = ["alert-routes", "ce-evidence", "exposures", "portfolio", "report", "views"];
 const BLOG_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,199}$/;
 const RULE_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const KB_RE = /^KB\d{6,8}$/;
@@ -187,7 +189,11 @@ const unique = <T>(items: T[], key: (t: T) => string) => new Set(items.map(key))
 /** What a curator edits, and what every admin write is validated against. */
 export const threatDraftSchema = z
   .object({
-    slug: z.string().trim().regex(SLUG_RE, "slug: 2–80 lowercase letters, digits and hyphens"),
+    slug: z
+      .string()
+      .trim()
+      .regex(SLUG_RE, "slug: 2–80 lowercase letters, digits and hyphens")
+      .refine((s) => !RESERVED_SLUGS.includes(s), "slug: that name is used by a page of the site"),
     name: text(120).min(1, "name is required"),
     severity: z.enum(THREAT_SEVERITIES),
     summary: text(2000),

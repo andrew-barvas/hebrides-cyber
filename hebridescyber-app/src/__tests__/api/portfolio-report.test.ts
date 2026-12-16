@@ -6,7 +6,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { authenticateApiRequestMock, checkRateLimitMock, tables, launchMock, pdfSpy, captureMock } = vi.hoisted(() => ({
+const { authenticateApiRequestMock, checkRateLimitMock, tables, launchMock, pdfSpy, captureMock, sectionMock } = vi.hoisted(() => ({
+  sectionMock: vi.fn(),
   authenticateApiRequestMock: vi.fn(),
   checkRateLimitMock: vi.fn(),
   tables: {} as Record<string, { data: unknown; error: unknown }[]>,
@@ -31,6 +32,8 @@ vi.mock("@/lib/apiAuth", () => ({
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: checkRateLimitMock }));
 vi.mock("playwright", () => ({ chromium: { launch: launchMock } }));
 vi.mock("@sentry/nextjs", () => ({ captureMessage: captureMock }));
+// The section's own reads are tested in threatWatch/portfolio.test.ts.
+vi.mock("@/lib/threatWatch/portfolioSectionLoad", async (orig) => ({ ...(await orig<typeof import("@/lib/threatWatch/portfolioSectionLoad")>()), loadPortfolioSection: sectionMock }));
 vi.mock("@/lib/htmlPdf", async (orig) => {
   const real = await orig<typeof import("@/lib/htmlPdf")>();
   pdfSpy.mockImplementation(real.renderHtmlPdf);
@@ -75,6 +78,7 @@ describe("GET /api/portfolio-report", () => {
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
     launchMock.mockReset().mockRejectedValue(new Error("browserType.launch: Executable doesn't exist at /home/.cache/ms-playwright/chromium"));
     captureMock.mockReset();
+    sectionMock.mockReset().mockResolvedValue(null);
   });
 
   it("answers 405, 401, and 403 plan_required below an active Agency plan", async () => {
@@ -201,5 +205,59 @@ describe("GET /api/portfolio-report", () => {
     expect(res._getStatusCode()).toBe(500);
     expect(res._getData()).not.toContain("internal layout detail");
     expect(captureMock).toHaveBeenCalledWith(expect.stringContaining("portfolio-report"), expect.anything());
+  });
+
+  describe("the threat section", () => {
+    const account = (ownerId: string, own: boolean) => ({ ownerId, label: own ? "Your account" : `${ownerId}@example.test`, own, role: null, canAct: true, access: "full", countsRead: true, overdue: "ok", cells: {}, totals: { exposed: 0, possibly: 0, couldntCheck: 0, checkFailed: 0, overdue: 0, threatsExposed: 0, unchecked: 1, checked: 0 } });
+    const section = (clients: unknown[], scope = "all") => ({ ok: true, scope, metrics: null, portfolio: { generatedAt: "2026-12-16T00:00:00Z", clientsRead: true, threats: [{ slug: "big-one", name: "Big one", severity: "high", cves: [], checkable: true }], clients } });
+    const noSites = () => {
+      tables.monitored_targets = [{ data: [], error: null }];
+      tables.scans = [{ data: [], error: null }];
+    };
+
+    it("covers every account in a session, and only the key's own with an API key", async () => {
+      for (const [via, scope] of [["session", "all"], ["key", "own"]]) {
+        agency();
+        portfolio();
+        authenticateApiRequestMock.mockResolvedValueOnce({ ownerId: "owner-1", via });
+        sectionMock.mockResolvedValueOnce(section([account("owner-1", true)], scope));
+        const { req, res } = get({ format: "html" });
+        await handler(req, res);
+        expect(sectionMock.mock.lastCall?.slice(1, 3)).toEqual(["owner-1", scope]);
+        expect(String(res._getData())).toContain("Major threats across your accounts");
+        expect(String(res._getData()).includes("requested with an API key")).toBe(scope === "own");
+      }
+    });
+
+    it("an agency with clients but no sites gets a report that claims nothing about scans", async () => {
+      agency();
+      noSites();
+      sectionMock.mockResolvedValueOnce(section([account("acme", false), account("owner-1", true)]));
+      const { req, res } = get();
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+      expect(res._getHeaders()["content-type"]).toBe("application/pdf");
+      const html = pdfSpy.mock.calls.at(-1)?.[0] as string;
+      expect(html).toContain("acme@example.test");
+      expect(html).toContain("No websites are monitored on this account");
+      expect(html).not.toMatch(/No open finding|average score/);
+    });
+
+    it("with neither sites nor clients still says there are no sites", async () => {
+      agency();
+      noSites();
+      sectionMock.mockResolvedValueOnce(section([account("owner-1", true)]));
+      const { req, res } = get();
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(404);
+    });
+
+    it("is never asked for below Agency", async () => {
+      tables.subscriptions = [{ data: { plan: "pro", status: "active" }, error: null }];
+      const { req, res } = get();
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(403);
+      expect(sectionMock).not.toHaveBeenCalled();
+    });
   });
 });

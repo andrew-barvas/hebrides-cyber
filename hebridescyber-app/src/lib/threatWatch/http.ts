@@ -11,7 +11,7 @@ import { resolveFindingAccount } from "../findingAccess";
 import { planGate } from "../planAccess";
 import { accountRole, roleCanAct } from "../teamAccess";
 import { isMissingSchemaError } from "../dbErrors";
-import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER, readThreatSwitches, threatWatchEnabled } from "./config";
+import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER, THREAT_PORTFOLIO_TIER, readThreatSwitches, threatWatchEnabled } from "./config";
 
 export const BOARD_PAUSED = "The threat board is paused for a moment. Try again later.";
 
@@ -86,6 +86,19 @@ export async function threatExposuresGate(res: NextApiResponse, route: string, o
     return false;
   }
   return true;
+}
+
+/**
+ * The gate for /api/threats/portfolio: threatBoardGate, then Agency on the
+ * caller's own plan. Being on clients' teams isn't enough by itself.
+ */
+export async function threatPortfolioGate(res: NextApiResponse, route: string, caller: ApiCaller | null): Promise<boolean> {
+  if (!(await threatBoardGate(res, route, caller)) || !caller) return false;
+  const gate = await planGate(supabaseAdmin, caller.ownerId, THREAT_PORTFOLIO_TIER);
+  if (gate === "ok") return true;
+  if (gate === "error") respondInternalError(res, route, { message: "plan lookup failed" }, { publicMessage: "Could not check your plan. Try again." });
+  else res.status(403).json({ error: "Seeing every client's threats together is part of the Agency plan.", code: "plan_required" });
+  return false;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

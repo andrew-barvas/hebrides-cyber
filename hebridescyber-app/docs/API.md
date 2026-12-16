@@ -704,7 +704,9 @@ Agency plan. Every site the account monitors in one client-ready report:
 worst site first, open findings by severity (false positives and accepted or
 snoozed findings excluded), known-exploited counts, issues shared by more than
 one site, and the top priorities per site. White-labelled with the account's
-branding. Answers `application/pdf` by default, or `?format=html` for the same
+branding. While Threat Watch is on it also has the major threats across the
+caller's account and every account whose team they're on; with an API key, the
+key's own account only, and the report says so. Answers `application/pdf` by default, or `?format=html` for the same
 report as HTML. Session or API key. The PDF is generated on request and not
 stored.
 
@@ -714,7 +716,8 @@ curl -o portfolio.pdf https://www.hebridescyber.co.uk/api/portfolio-report \
 ```
 
 `403 { "code": "plan_required" }` below an active Agency plan; `404 { "code":
-"no_sites" }` when nothing is monitored yet; `429` when rate-limited.
+"no_sites" }` when nothing is monitored yet and there are no clients to
+report on; `429` when rate-limited.
 
 ### `GET /POST /PATCH /DELETE /api/account/scheduled-reports`
 
@@ -1202,6 +1205,22 @@ can change things (`403` otherwise).
   counts for the Cyber Essentials page, or `null`.
 - `GET /api/threats`, `/{slug}`, `/{slug}/exposures` and `/{slug}/timeline` take
   `?account=<owner id>` for a team the caller belongs to.
+
+### Every client together (sessions)
+
+Phase 6. Session only, Agency or Lookout Assured on the caller's own plan
+(`403 { code: "plan_required" }`). Covers the caller's account and every
+account whose team they're on; each shows what its own plan includes.
+
+- `GET /api/threats/portfolio` returns `{ portfolio }`: `clientsRead`,
+  `threats` and `clients` (`access`, `countsRead`, `overdue`, `cells` by threat
+  slug, `totals`). `clientsRead: false` means the clients couldn't be listed
+  and are missing. A client with `countsRead: false` couldn't be read, and a
+  threat with no cell hasn't been checked yet; neither is a zero.
+- `GET /api/threats/portfolio?format=csv` is one row per client and threat, 20 an
+  hour (`429` with `Retry-After`). Audited as `threat_portfolio.exported`.
+- `GET /api/threats/portfolio/metrics` returns `{ metrics }`: alert and fix times
+  per client and overall, for threats open in the last year.
 
 ### `/api/v1/threats` (API keys)
 

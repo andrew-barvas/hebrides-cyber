@@ -1,7 +1,10 @@
 // GET /api/portfolio-report — every site the account monitors, in one
 // client-ready PDF (src/lib/portfolioReport.ts): worst site first, issues
 // shared across sites, top priorities per site, white-labelled with the
-// Agency's branding. `?format=html` returns the same report as HTML.
+// Agency's branding. `?format=html` returns the same report as HTML. While
+// Threat Watch is on it also has "Major threats across your accounts"
+// (threatWatch/portfolioSection.ts): every account the caller can see in a
+// session, the caller's own with an API key, and the report says which.
 //
 // Agency plan (planAccess.ts), session or API key (agencies automate their
 // monthly client packs), rate-limited. The PDF is drawn by htmlPdf.ts
@@ -15,6 +18,7 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { loadPortfolioInput } from "@/lib/portfolioData";
 import { renderPortfolioReportHtml } from "@/lib/portfolioReport";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
+import { loadPortfolioSection, sectionStandsAlone } from "@/lib/threatWatch/portfolioSectionLoad";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -38,7 +42,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } catch (err) {
     return respondInternalError(res, "portfolio-report", err as Error, { publicMessage: "Could not load your sites — try again." });
   }
-  if (input.sites.length === 0) {
+  // Clients' accounts need a logged-in person, as on every other route: an API key gets its own account only.
+  input.threats = await loadPortfolioSection(supabaseAdmin, caller.ownerId, caller.via === "session" ? "all" : "own", input.now);
+  if (input.sites.length === 0 && !sectionStandsAlone(input.threats)) {
     return res.status(404).json({ error: "No monitored sites yet. Add sites under Assets first.", code: "no_sites" });
   }
 
