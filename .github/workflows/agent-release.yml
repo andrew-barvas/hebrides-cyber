@@ -135,7 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -151,6 +151,29 @@ jobs:
           check-latest: true
           # No shared cache anywhere in this workflow: a poisoned entry would end
           # up in a signed release.
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+
+  # On its own, and only holding back the macOS jobs: GitHub sometimes has no
+  # macOS runner for 15 minutes and fails the job, which shouldn't stop a Linux
+  # release. agent.yml already tested the commit on macOS when it reached master.
+  test-macos:
+    needs: plan
+    if: needs.plan.outputs.publish != 'true' || needs.plan.outputs.macos == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          check-latest: true
           cache: false
       - run: go vet ./...
       - run: go test ./...
@@ -367,7 +390,7 @@ jobs:
           retention-days: 1
 
   macos:
-    needs: [plan, build]
+    needs: [plan, build, test-macos]
     if: needs.plan.outputs.macos == 'true' && github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 60
@@ -474,8 +497,10 @@ jobs:
 
   assemble:
     needs: [plan, linux, linux-install, windows, macos]
-    # Runs when windows and macos are skipped, never when anything failed.
-    if: ${{ !failure() && !cancelled() && needs.linux-install.result == 'success' }}
+    # A skipped windows or macos job is fine, a failed one isn't. If one was
+    # planned but skipped because something before it failed, the first check
+    # below stops the release.
+    if: ${{ !cancelled() && needs.linux-install.result == 'success' && needs.windows.result != 'failure' && needs.macos.result != 'failure' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -532,7 +557,7 @@ jobs:
   # thrown away and no signing services, so nothing reaches a public log.
   sign-dry-run:
     needs: [plan, assemble]
-    if: ${{ !failure() && !cancelled() && needs.assemble.result == 'success' && needs.plan.outputs.publish != 'true' }}
+    if: ${{ !cancelled() && needs.assemble.result == 'success' && needs.plan.outputs.publish != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -564,7 +589,7 @@ jobs:
 
   sign:
     needs: [plan, assemble]
-    if: ${{ !failure() && !cancelled() && needs.assemble.result == 'success' && needs.plan.outputs.publish == 'true' }}
+    if: ${{ !cancelled() && needs.assemble.result == 'success' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -600,7 +625,7 @@ jobs:
 
   publish:
     needs: [plan, assemble, sign]
-    if: ${{ !failure() && !cancelled() && needs.sign.result == 'success' && needs.plan.outputs.publish == 'true' }}
+    if: ${{ !cancelled() && needs.sign.result == 'success' && needs.plan.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Add required reviewers to this environment to approve each release by hand.
