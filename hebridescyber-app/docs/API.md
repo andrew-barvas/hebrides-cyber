@@ -218,6 +218,42 @@ shows today's decisions. The packaged GitHub Action ignores triaged findings
 when deciding pass/fail. Webhook payloads carry the same field; the public
 share link does not.
 
+When Threat Watch is on, the result also carries `threat_watch`: the
+published threats this scan's evidence matched **when the scan finished**
+(docs/THREAT-WATCH.md §5.6). It is a record of that moment, not today's
+answer; the Threat Watch board has the latest.
+
+```json
+"threat_watch": {
+  "status": "checked",
+  "evaluated_at": "2026-12-15T09:00:00.000Z",
+  "threats_checked": 4,
+  "service_scan_failed": false,
+  "truncated": false,
+  "items": [{
+    "slug": "nemesiis",
+    "name": "NemesIIS",
+    "severity": "critical",
+    "cve_ids": ["CVE-…"],
+    "kev": true,
+    "verdict": "possibly_exposed",
+    "url": "https://www.hebridescyber.co.uk/dashboard/threats/nemesiis",
+    "related_finding_check_ids": [],
+    "assets": [{ "kind": "web_host", "key": "shop.example.com", "verdict": "possibly_exposed", "confidence": "low", "reason": "version_unknown", "reason_text": "We can see IIS, but not which version or update it has. …", "product": "IIS", "version": null }]
+  }]
+}
+```
+
+- `status` is `checked`, `error` (we couldn't check; this is never "nothing
+  matched") or `not_on_plan` (per-host answers are Pro and up). The field is
+  absent for scans from before it and while Threat Watch is off.
+- `items` lists threats with an `exposed`, `possibly_exposed` or `error`
+  answer; Not seen is only counted in `threats_checked`. `kev` is `null` when
+  it couldn't be read.
+- A match is not a finding and doesn't change `score`.
+  `related_finding_check_ids` names findings in this scan with the same CVE.
+- Webhook payloads and the public share link carry the same field.
+
 ### `GET /api/v1/scans/{id}/export`
 
 Flat, tabular export of one scan's findings — for a spreadsheet or your own

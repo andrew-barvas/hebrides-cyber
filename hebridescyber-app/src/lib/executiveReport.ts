@@ -33,6 +33,8 @@ import { ATTACK_ATTRIBUTION, getAttackRefs, getCweIds, getWhatToLog, type Attack
 import { evidenceSummary, readEvidence } from "./findingEvidence";
 import { bandText, bandWording, confidenceText } from "./exploitability/labels";
 import { signedInCrawlStatus } from "./signedInCrawlStatus";
+import { SCAN_NOTHING_MATCHED, SCAN_SERVICES_UNCHECKED, describeScanAsset, readScanThreatWatch, relatedFindingIds } from "./threatWatch/scanSnapshot";
+import { VERDICT_LABELS } from "./threatWatch/reasons";
 
 export type ReportBranding = { logoUrl?: string; name?: string };
 
@@ -56,6 +58,11 @@ export type ExecutiveReportInput = {
   triage: TriageIndex;
   /** The owner's plan includes exploitability analysis. Default false: the section is left out. */
   showExploitability?: boolean;
+  /**
+   * The owner's plan includes Threat Watch per-host answers (THREAT_EXPOSURES_TIER).
+   * Default false: the section is left out. Read from `results.threat_watch`.
+   */
+  showThreatWatch?: boolean;
   branding?: ReportBranding;
   now?: Date;
 };
@@ -292,6 +299,8 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
          .join("")}`
     : "";
 
+  const threatWatchHtml = input.showThreatWatch ? renderThreatWatchHtml(input.results?.threat_watch, open) : "";
+
   const incompleteHtml = incomplete.length
     ? `<h2>Checks that did not finish</h2>
        <p class="muted">No findings from these checks does not mean no problems: ${incomplete.length === 1 ? "it was" : "they were"} not able to look in full.</p>
@@ -346,6 +355,7 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
   ${attackPathsHtml}
 
   ${exploitabilitySection}
+  ${threatWatchHtml}
   <h2>Compliance snapshot</h2>
   <table><thead><tr><th>Framework</th><th>Controls with no issues found</th><th>With critical/high issues</th></tr></thead><tbody>${frameworkRows}</tbody></table>
   <p class="muted">${e(disclaimer)}</p>
@@ -361,4 +371,43 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
 
   <div class="foot">Prepared by ${e(brandName)}${branding ? "" : " · www.hebridescyber.co.uk"}. This report reflects an automated external scan on ${e(scanned)} and is not a penetration test, audit or certification.</div>
 </body></html>`;
+}
+
+/**
+ * The Threat Watch section (docs/THREAT-WATCH.md §5.6): published threats this
+ * scan's evidence matched when it finished. Empty for scans from before it and
+ * while Threat Watch is off; never says a site is safe.
+ */
+export function renderThreatWatchHtml(value: unknown, findings: Finding[]): string {
+  const tw = readScanThreatWatch(value);
+  if (!tw || tw.status === "off" || tw.status === "not_on_plan") return "";
+  const e = escapeHtml;
+  if (tw.status === "error") {
+    return `<h2>Threat Watch</h2>
+  <p class="muted">We couldn't check this scan against the Threat Watch list when it finished. That isn't a sign that nothing matched.</p>`;
+  }
+  const scanned = tw.evaluatedAt.slice(0, 10);
+  const intro = `<p class="muted">What this scan saw, checked against ${tw.threatsChecked} published ${tw.threatsChecked === 1 ? "threat" : "threats"} on ${e(scanned)}. A match is not counted as a finding and doesn't change the score.</p>`;
+  const services = tw.serviceScanFailed ? `<p class="muted">${e(SCAN_SERVICES_UNCHECKED)}</p>` : "";
+  if (tw.items.length === 0) return `<h2>Threat Watch</h2>${intro}${services}<p>${e(SCAN_NOTHING_MATCHED)}</p>`;
+  const titleByCheckId = new Map(findings.filter((f) => f.checkId).map((f) => [f.checkId as string, f.title]));
+  const badge = (sev: Finding["severity"]) => `<span class="sev" style="background:${SEVERITY_COLOUR[sev]}">${e(sev)}</span>`;
+  const items = tw.items
+    .map((i) => {
+      const related = relatedFindingIds(i, findings).map((id) => titleByCheckId.get(id) ?? id);
+      const assets = i.assets
+        .map((a) => {
+          const w = describeScanAsset(a);
+          return `<li><b>${e(w.verdictLabel)}</b> · ${e(w.kindLabel)} ${e(a.key)}: ${e(w.reasonText)} <span class="muted">${e(w.confidenceLabel)} confidence.</span></li>`;
+        })
+        .join("");
+      return `<div class="chain">
+      <div>${badge(i.severity)} <b>${e(i.name)}</b> — ${e(VERDICT_LABELS[i.verdict])}${i.kev ? ' <span class="kev">Known exploited</span>' : ""}</div>
+      ${i.cves.length ? `<div class="ev">${e(i.cves.join(", "))}</div>` : ""}
+      <ul>${assets}</ul>
+      ${related.length ? `<p class="muted">Also reported in this scan's findings: ${e(related.join("; "))}.</p>` : ""}
+    </div>`;
+    })
+    .join("");
+  return `<h2>Threat Watch</h2>${intro}${services}${items}${tw.truncated ? `<p class="muted">Showing the first ${tw.items.length} matches.</p>` : ""}`;
 }

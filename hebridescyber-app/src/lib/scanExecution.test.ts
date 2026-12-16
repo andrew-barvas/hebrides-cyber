@@ -184,6 +184,29 @@ describe("executeScan wiring", () => {
   });
 });
 
+describe("executeScan Threat Watch snapshot", () => {
+  it("stores the snapshot with the result, off while Threat Watch is off, without touching the score", async () => {
+    const { client, resultInserts } = fakeSupabase();
+    const result = await executeScan(client, "scan-tw", "owner-1", "https://shop.example");
+    expect(result).toMatchObject({ ok: true, score: 88 });
+    expect(resultInserts[0].results.threat_watch).toMatchObject({ schema: 1, status: "off", items: [] });
+  });
+
+  it("tests the scan when Threat Watch is on (here the owner's plan doesn't include it)", async () => {
+    const before = process.env.THREAT_WATCH_ENABLED;
+    process.env.THREAT_WATCH_ENABLED = "true";
+    try {
+      const { client, resultInserts } = fakeSupabase();
+      const result = await executeScan(client, "scan-tw2", "owner-1", "https://shop.example");
+      expect(result).toMatchObject({ ok: true, score: 88 });
+      expect(resultInserts[0].results.threat_watch).toMatchObject({ status: "not_on_plan" });
+    } finally {
+      if (before === undefined) delete process.env.THREAT_WATCH_ENABLED;
+      else process.env.THREAT_WATCH_ENABLED = before;
+    }
+  });
+});
+
 describe("executeScan exploitability pass", () => {
   type Stored = { checkId?: string; severity: string; exploitabilityAssessment?: { band: string; nonIntrusive: boolean } };
   const EXPOSED = "exposure.exposed-file:/.env";
