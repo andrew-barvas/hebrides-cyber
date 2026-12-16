@@ -22,7 +22,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
     await db?.drop();
   });
   beforeEach(async () => {
-    await q("truncate audit_logs, blog_posts, organizations, teams, phishing_templates cascade");
+    await q("truncate audit_logs, blog_posts, organizations, teams, phishing_templates, threats cascade");
     await q("delete from auth.users");
     for (const [id, email] of [[ANN, ANN_EMAIL], [BOB, "bob@example.test"], [STAFF, "staff@example.test"]]) {
       await q("insert into auth.users (id, email) values ($1, $2)", [id, email]); // 059's trigger adds public.users
@@ -84,6 +84,57 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       );
       await q("delete from auth.users where id = $1", [ANN]);
       expect((await q("select 1 from phishing_campaigns")).rowCount).toBe(0);
+    });
+
+    const threat = async (publishedBy: string | null = null) => {
+      const { rows: [t] } = await q("insert into threats (slug, name, status, current_version, published_at) values ('t', 'T', 'published', 1, now()) returning id");
+      await q("insert into threat_versions (threat_id, version, snapshot, published_by) values ($1, 1, '{}', $2)", [t.id, publishedBy]);
+      return t.id as string;
+    };
+    const exposureEvent = async (owner: string, actor: string) => {
+      const { rows: [asset] } = await q("insert into threat_assets (owner, kind, asset_key, label) values ($1, 'web_host', 'a.test', 'a.test') returning id", [owner]);
+      const { rows: [ex] } = await q(
+        `insert into threat_exposures (owner, threat_id, asset_id, verdict, confidence, reason, evidence_hash, catalogue_version, status)
+         values ($1, $2, $3, 'possibly_exposed', 'low', 'version_unknown', 'h', 1, 'open') returning id`,
+        [owner, await threat(), asset.id],
+      );
+      await q("insert into threat_exposure_events (exposure_id, owner, actor, kind, to_value) values ($1, $2, $3, 'status_changed', 'patched')", [ex.id, owner, actor]);
+    };
+
+    it("succeeds for a team member who changed a threat's status, and keeps the history", async () => {
+      await exposureEvent(BOB, ANN);
+      await q("delete from auth.users where id = $1", [ANN]);
+      expect((await q("select owner, actor, kind, to_value from threat_exposure_events")).rows).toEqual([{ owner: BOB, actor: null, kind: "status_changed", to_value: "patched" }]);
+    });
+
+    it("succeeds for an account owner who changed a threat's status themself", async () => {
+      await exposureEvent(ANN, ANN);
+      await q("delete from auth.users where id = $1", [ANN]);
+      expect((await q("select 1 from threat_exposure_events")).rowCount).toBe(0);
+    });
+
+    it("succeeds for a curator who published a threat, and keeps the version", async () => {
+      await threat(STAFF);
+      await q("delete from auth.users where id = $1", [STAFF]);
+      expect((await q("select version, published_by from threat_versions")).rows).toEqual([{ version: 1, published_by: null }]);
+    });
+
+    it("still refuses to change that history directly, even to remove a name", async () => {
+      await exposureEvent(BOB, ANN);
+      await expect(q("update threat_exposure_events set actor = null")).rejects.toThrow(/append-only/);
+      await expect(q("update threat_exposure_events set kind = 'other'")).rejects.toThrow(/append-only/);
+      await expect(q("update threat_versions set published_by = null")).rejects.toThrow(/immutable/);
+    });
+
+    it("knows every table whose triggers could refuse to let go of a user", async () => {
+      const { rows } = await q(
+        `select distinct c.conrelid::regclass::text as tbl
+           from pg_constraint c join pg_trigger t on t.tgrelid = c.conrelid
+          where c.contype = 'f' and c.confrelid = 'auth.users'::regclass and c.confdeltype = 'n'
+            and not t.tgisinternal and (t.tgtype & 16) <> 0
+          order by 1`,
+      );
+      expect(rows.map((r) => r.tbl), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["threat_exposure_events", "threat_versions"]);
     });
 
     it("has no column that a foreign key sets null but that can't be null", async () => {

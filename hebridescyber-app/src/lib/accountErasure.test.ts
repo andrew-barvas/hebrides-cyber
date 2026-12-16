@@ -43,7 +43,7 @@ function fakeDb(queues: Record<string, Reply[]>, deleteUserError: { message: str
     builder.then = (resolve: (v: unknown) => void, reject: (e: unknown) => void) => reply().then(resolve, reject);
     return builder;
   };
-  // clear_audit_identity() (migration 097): no entries unless a test queues a reply under "rpc".
+  // clear_audit_identity() (migration 099): no entries unless a test queues a reply under "rpc".
   const rpc = async (fn: string, args: Record<string, unknown>) => {
     calls.push({ table: fn, op: "rpc", args: [args] });
     if (args.p_apply) order.push("clearAudit");

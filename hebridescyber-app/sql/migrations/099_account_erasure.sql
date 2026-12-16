@@ -1,4 +1,4 @@
--- 097_account_erasure.sql
+-- 099_account_erasure.sql
 --
 -- Lets an account be erased (/privacy: within 30 days of a request) whatever
 -- the person left behind. Four links to auth.users had no ON DELETE rule, so

@@ -2,7 +2,7 @@ name: Data Retention Cleanup
 
 # Enforces the retention windows already published on /privacy (scan
 # results: 12 months, report PDFs: 90 days, contact enquiries: 12 months), and
-# deletes audit log entries after 12 months (not on /privacy yet) — see
+# deletes audit log entries after 12 months — see
 # hebridescyber-app/src/scripts/cleanup-retention.ts and
 # docs/ENHANCEMENTS.md E-10. Before this workflow existed, neither promise
 # was implemented in code: nothing had ever actually been deleted.

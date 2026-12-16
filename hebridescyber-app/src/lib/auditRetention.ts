@@ -2,7 +2,7 @@
 // who did what, so they can't be kept for ever.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-/** 12 months, the same as scan results. The owner's decision; /privacy doesn't state it yet. */
+/** 12 months, the same as scan results. The owner's decision: keep /privacy in step. */
 export const AUDIT_LOG_RETENTION_DAYS = 365;
 
 export async function deleteOldAuditLogs(supabase: SupabaseClient, now: Date = new Date()): Promise<{ deleted: number; error: string | null }> {

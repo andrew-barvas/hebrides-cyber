@@ -137,7 +137,7 @@ export type ErasurePlan = {
 
 /**
  * Removes the person from audit_logs, keeping each entry's action and time
- * (migration 097's clear_audit_identity(), which has the rules). Returns how
+ * (migration 099's clear_audit_identity(), which has the rules). Returns how
  * many entries name them; with apply false it only counts.
  */
 async function clearAuditIdentity(db: SupabaseClient, account: Account, apply: boolean): Promise<number> {

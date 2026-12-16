@@ -16,7 +16,7 @@
 //      untouched (for example when it was already handled by hand).
 //   2. Deletes report PDFs from the "reports" Blob Storage container.
 //   3. Clears the person from the audit log: what happened and when is kept,
-//      who they were is not (migration 097's clear_audit_identity()).
+//      who they were is not (migration 099's clear_audit_identity()).
 //   4. Deletes the auth user; ON DELETE CASCADE removes public.users, scans,
 //      scan_results, monitored_targets, subscriptions and every other table
 //      keyed to the user.
