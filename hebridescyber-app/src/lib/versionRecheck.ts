@@ -9,7 +9,7 @@
 // Separate from executeScan() on purpose. That runs the whole passive suite,
 // including test logins and probes for exposed files, which is more than the
 // customer asked for; and it updates findings, scores, inventories and alerts,
-// which a look this narrow says nothing about. See migration 099 for how the
+// which a look this narrow says nothing about. See migration 100 for how the
 // result is stored.
 //
 // Evidence discipline: whatever couldn't be read is an error. A missing

@@ -545,7 +545,7 @@ page, its scripts and Drupal's or Joomla's own version file, plus the open
 ports and the versions their services announce when the check needs them. It
 doesn't run the passive suite, so it sends no test logins and looks for no
 exposed files. What it read goes in `version_reads`, and its scan ends as
-`rechecked`, not `completed` (migration 099). It has no findings, score or
+`rechecked`, not `completed` (migration 100). It has no findings, score or
 report, and nothing that looks for a site's latest scan can pick it up.
 Threat Watch and the emerging-threat run read it through `scanEvidence.ts`.
 An error page, or a page that loads only once, counts as Couldn't check.

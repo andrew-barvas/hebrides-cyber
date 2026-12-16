@@ -1,4 +1,4 @@
--- Migration 099: a recheck reads versions and nothing else.
+-- Migration 100: a recheck reads versions and nothing else.
 --
 -- "Check it's fixed" (097) and the same-day KEV recheck (098) used to run the
 -- whole passive suite and store the result as an ordinary completed scan. They

@@ -64,7 +64,7 @@ Both cascade from `auth.users` (and answers from their questionnaire), so accoun
 
 Both new tables cascade from `auth.users`, so account erasure removes them.
 
-## Version reads (migration 099)
+## Version reads (migration 100)
 
 | Table | What | Access |
 |---|---|---|

@@ -58,7 +58,7 @@ async function main() {
     );
   }
 
-  // What rechecks read (migration 099): the same 12 months. Before the migration there is nothing to delete.
+  // What rechecks read (migration 100): the same 12 months. Before the migration there is nothing to delete.
   const { data: deletedReads, error: readsError } = await supabaseAdmin
     .from("version_reads")
     .delete()
