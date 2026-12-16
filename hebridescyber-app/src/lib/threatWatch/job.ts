@@ -10,6 +10,8 @@
 //    NVD/OSV ranges E-68 used. A draft whose CVE NVD hadn't analysed yet gains
 //    its rules on a later run. Drafts never reach the board; a curator
 //    publishes the few that matter. E-68 alerts carry on for every entry.
+//    A CVE first drafted from a vendor advisory (advisoryJob.ts, §20) isn't
+//    drafted again: that draft gains the CISA source and its NVD rules.
 // 3. Refreshes KEV, EPSS and the public-exploit-code signal on the CVEs of
 //    every draft and published threat. A source that can't be read leaves the
 //    stored values alone: unknown is never "no".
@@ -47,6 +49,8 @@ export type CatalogueSummary = {
   startersHeld: string[];
   drafted: string[];
   rulesAdded: string[];
+  /** Vendor-advisory drafts that KEV has now listed: given the CISA source (§20.5). */
+  kevEnriched: string[];
   intelRefreshed: number;
   /** A source that couldn't be read this run: its fields were left as they were. */
   intelWarnings: string[];
@@ -61,6 +65,7 @@ const emptySummary = (): CatalogueSummary => ({
   startersHeld: [],
   drafted: [],
   rulesAdded: [],
+  kevEnriched: [],
   intelRefreshed: 0,
   intelWarnings: [],
   skipped: null,
@@ -175,10 +180,15 @@ export async function seedKevDrafts(supabase: SupabaseClient, candidates: KevCan
   for (const c of candidates) {
     const found = existing.get(c.kev.cveId);
     if (found) {
-      // A KEV draft created before NVD analysed the CVE: add the rules now, once.
-      if (found.threats?.origin === "kev_auto" && found.threats.status === "draft" && c.ranges) {
+      const draft = found.threats?.status === "draft" ? found.threats.origin : null;
+      // A KEV draft created before NVD analysed the CVE, or a vendor-advisory
+      // draft (§20.5, which never has NVD rules): add the rules now, once.
+      if ((draft === "kev_auto" || draft === "advisory_auto") && c.ranges) {
         await addMissingRules(supabase, found.threat_id, c, summary, dryRun);
       }
+      // KEV has now listed a CVE first drafted from a vendor advisory: the same
+      // draft gains the CISA source, rather than a second draft being made.
+      if (draft === "advisory_auto") await addKevSource(supabase, found.threat_id, c, today, summary, dryRun);
       continue;
     }
     const d = kevDraft(c.kev, c.ranges, today);
@@ -216,6 +226,30 @@ export async function seedKevDrafts(supabase: SupabaseClient, candidates: KevCan
       metadata: { source: SOURCE, slug: d.threat.slug, cves: [c.kev.cveId], kev_date_added: c.kev.dateAdded, rules: d.rules.length },
     });
   }
+}
+
+async function addKevSource(supabase: SupabaseClient, threatId: string, c: KevCandidate, today: string, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
+  const { data, error } = await supabase.from("threat_sources").select("id").eq("threat_id", threatId).eq("kind", "cisa").limit(1);
+  if (error) {
+    summary.errors.push(`${c.kev.cveId}: could not read its sources: ${error.message}`);
+    return;
+  }
+  if (((data ?? []) as unknown[]).length > 0) return;
+  if (!dryRun) {
+    const { error: insertError } = await supabase.from("threat_sources").insert({ threat_id: threatId, ...kevDraft(c.kev, c.ranges, today).source });
+    if (insertError) {
+      summary.errors.push(`${c.kev.cveId}: could not add the CISA source: ${insertError.message}`);
+      return;
+    }
+    await logAuditEvent(supabase, {
+      actorId: null,
+      action: "threat.updated",
+      resourceType: "threat",
+      resourceId: threatId,
+      metadata: { source: SOURCE, enriched: "kev", cves: [c.kev.cveId], kev_date_added: c.kev.dateAdded },
+    });
+  }
+  summary.kevEnriched.push(c.kev.cveId);
 }
 
 async function addMissingRules(supabase: SupabaseClient, threatId: string, c: KevCandidate, summary: CatalogueSummary, dryRun: boolean): Promise<void> {

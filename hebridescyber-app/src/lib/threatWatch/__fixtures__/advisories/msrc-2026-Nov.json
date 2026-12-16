@@ -1,0 +1,212 @@
+{
+ "DocumentTitle": {
+  "Value": "November 2026 Security Updates"
+ },
+ "DocumentTracking": {
+  "Identification": {
+   "ID": {
+    "Value": "2026-Nov"
+   },
+   "Alias": {
+    "Value": "2026-Nov"
+   }
+  },
+  "Status": 2,
+  "Version": "1.0",
+  "RevisionHistory": [
+   {
+    "Number": "5484",
+    "Date": "2026-12-14T01:05:43",
+    "Description": {
+     "Value": "November 2026 Security Updates"
+    }
+   }
+  ],
+  "InitialReleaseDate": "2026-11-10T08:00:00",
+  "CurrentReleaseDate": "2026-12-14T01:05:43"
+ },
+ "Vulnerability": [
+  {
+   "Title": {
+    "Value": "Microsoft SQL Server Remote Code Execution Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Heap-based buffer overflow in SQL Server allows an unauthorized attacker to execute code over a network.</p>\n"
+    },
+    {
+     "Title": "SQL Server",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "SQL Server"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-116945",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Less Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-11-10T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Microsoft Office Visio Remote Code Execution Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Double free in Microsoft Office Visio allows an unauthorized attacker to execute code over a network.</p>\n"
+    },
+    {
+     "Title": "Microsoft Office Visio",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Microsoft Office Visio"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-112732",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Less Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.1",
+     "Date": "2026-11-24T08:00:00"
+    },
+    {
+     "Number": "1.0",
+     "Date": "2026-11-24T08:00:00"
+    },
+    {
+     "Number": "1.2",
+     "Date": "2026-12-02T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Microsoft Outlook Spoofing Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Product ui does not warn user of unsafe actions in Microsoft Office Outlook allows an unauthorized attacker to perform spoofing over a network.</p>\n"
+    },
+    {
+     "Title": "Microsoft Office Outlook",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Microsoft Office Outlook"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-124194",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Moderate"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:Yes;Latest Software Release:Exploitation Detected"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 6.5,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:N/A:N/E:H/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-11-10T08:00:00"
+    }
+   ]
+  }
+ ]
+}
