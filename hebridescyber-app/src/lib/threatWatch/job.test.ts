@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeSupabase, type FakeCall, type FakeResult } from "../kitWatch/testFixtures";
 import type { KevAddition } from "../emergingThreats";
 import { intelUpdate, runThreatCatalogue, type IntelSources, type KevCandidate } from "./job";
-import { IIS_PRESENCE_RULES, STARTER_THREATS } from "./starters";
+import { IIS2BLEED_AGENT_RULES_V1, IIS_PRESENCE_RULES, STARTER_THREATS } from "./starters";
 
 const { auditMock } = vi.hoisted(() => ({ auditMock: vi.fn() }));
 vi.mock("../audit", () => ({ logAuditEvent: auditMock }));
@@ -230,6 +230,14 @@ describe("starter rule upgrades", () => {
     expect(written[2]).toEqual(["id-iis2bleed:agent-http-sys-iis", "id-iis2bleed:agent-http-sys"]);
     expect(versionsWritten(sb)).toBe(2);
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "threat.updated", metadata: expect.objectContaining({ source: "starter" }) }));
+  });
+
+  it("replaces IIS2Bleed's first shipped rules, whose 26100 range caught patched Windows 11 PCs", async () => {
+    const sb = starterDb([stored("nemesiis", "retired", []), stored("java4shell", "retired", []), stored("iis2bleed", "draft", IIS2BLEED_AGENT_RULES_V1)]);
+    const out = await run(sb, []);
+    expect(out.errors).toEqual([]);
+    expect(out.startersUpdated).toEqual(["iis2bleed"]);
+    expect(versionsWritten(sb)).toBe(0); // still a draft
   });
 
   it("never touches a curator's rules, a retired starter, or one already up to date", async () => {
