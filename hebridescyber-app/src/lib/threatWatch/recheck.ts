@@ -1,7 +1,7 @@
 // "Check it's fixed" (docs/THREAT-WATCH.md §3.4, §5.5): one asset, checked
 // again now. A request queues one scan_jobs row for the asset's site; the
-// queue worker runs it with the narrowed, non-intrusive config from
-// safeChecks.ts; then the engine re-evaluates the account and the result
+// queue worker reads the versions safeChecks.ts allows and nothing else
+// (versionRecheck.ts); then the engine re-evaluates the account and the result
 // lands on the exposure and in its history.
 //
 // The recheck never decides anything itself. Only the engine's positive fix
@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { loadScanEvidence } from "../scanEvidence";
 import { latestScanPerHost, type ScanCandidate } from "../emergingThreats";
 import { loadEligibleOwners } from "../emergingThreatAlerts";
 import { triggerOnDemandWorkflow, triggerPortToolsWorkflow } from "../onDemandScanTrigger";
@@ -284,9 +285,10 @@ export async function settleRecheck(supabase: SupabaseClient, recheck: RecheckRo
   }
 
   const unreadIn = async (scanId: string): Promise<string | null> => {
-    const { data: row, error: e } = await supabase.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
-    if (e) throw new Error(`Could not read a recheck's result: ${e.message}`);
-    return unreadReason(recheck.checks, (row as { results: StoredScanResults } | null)?.results ?? null);
+    const read = await loadScanEvidence<NonNullable<StoredScanResults>>(supabase, [scanId]).catch((err) => {
+      throw new Error(`Could not read a recheck's result: ${(err as Error).message}`);
+    });
+    return unreadReason(recheck.checks, read.get(scanId) ?? null);
   };
   const unread = await unreadIn(job.scan_id);
 

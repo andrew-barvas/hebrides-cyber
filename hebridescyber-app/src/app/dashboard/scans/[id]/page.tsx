@@ -20,6 +20,7 @@ import ScoreTrend, { type ScorePoint } from "@/components/ScoreTrend";
 import { ScorePlanner } from "@/components/ScorePlanner";
 import FixWizard from "@/components/FixWizard";
 import CeReadinessPanel from "@/components/CeReadinessPanel";
+import { RecheckNotice } from "@/components/RecheckNotice";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
 import { findPreviousFindingsClient, findScoreHistoryClient } from "@/lib/clientScanHistory";
 import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
@@ -84,7 +85,7 @@ function ScanProgressPanel({ scanId, onComplete }: { scanId: string; onComplete:
       if (data) {
         setStatus(data as ScanRunStatus);
         setLastUpdated(Date.now());
-        if (data.status === "completed" || data.status === "failed") {
+        if (data.status === "completed" || data.status === "failed" || data.status === "rechecked") {
           onCompleteRef.current();
           return;
         }
@@ -453,6 +454,8 @@ export default function ScanDetailPage() {
   const [result, setResult] = useState<ScanResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The site, when this id is a recheck: those keep no report. */
+  const [recheckOf, setRecheckOf] = useState<string | null>(null);
   const [diff, setDiff] = useState<FindingsDiff | null>(null);
   const [filter, setFilter] = useState<"all" | "new" | "fixed">("all");
   const [scoreHistory, setScoreHistory] = useState<ScorePoint[]>([]);
@@ -502,6 +505,11 @@ export default function ScanDetailPage() {
         .maybeSingle();
       if (fetchError) setError(fetchError.message);
       setResult(data as ScanResult | null);
+      if (!data && !fetchError) {
+        // A recheck keeps no report (versionRecheck.ts), so say so rather than wait for one.
+        const { data: scan } = await supabase.from("scans").select("status, target_url").eq("id", params.id).maybeSingle();
+        setRecheckOf(scan?.status === "rechecked" ? (scan.target_url as string) : null);
+      }
       setLoading(false);
     })().catch((err) => {
       setError((err as Error).message);
@@ -616,6 +624,8 @@ export default function ScanDetailPage() {
       </div>
     );
   }
+
+  if (!result && recheckOf) return <RecheckNotice targetUrl={recheckOf} />;
 
   if (!result) {
     return (

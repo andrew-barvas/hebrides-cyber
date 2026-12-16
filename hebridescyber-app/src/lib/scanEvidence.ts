@@ -1,0 +1,27 @@
+// What a scan saw of a site's software, for the readers that match versions
+// against threats. A full scan keeps it in scan_results; a recheck
+// (versionRecheck.ts, migration 099) keeps the versions it read in
+// version_reads, under the scan status 'rechecked'. Only Threat Watch and the
+// emerging-threat run read both: everything else wants a site's latest
+// *scan*, and asks for 'completed'.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isMissingSchemaError } from "./dbErrors";
+
+/** Scan statuses that carry version evidence. */
+export const EVIDENCE_STATUSES = ["completed", "rechecked"];
+
+/** Each scan's stored evidence by scan id; a scan with none is absent. Throws when it can't be read. */
+export async function loadScanEvidence<T>(supabase: SupabaseClient, scanIds: string[]): Promise<Map<string, T>> {
+  const out = new Map<string, T>();
+  if (scanIds.length === 0) return out;
+  const [full, reads] = await Promise.all([
+    supabase.from("scan_results").select("scan_id, results").in("scan_id", scanIds),
+    supabase.from("version_reads").select("scan_id, evidence").in("scan_id", scanIds),
+  ]);
+  if (full.error) throw new Error(full.error.message);
+  // Before migration 099 there are no version reads.
+  if (reads.error && !isMissingSchemaError(reads.error)) throw new Error(reads.error.message);
+  for (const r of (full.data ?? []) as Array<{ scan_id: string; results: T | null }>) if (r.results) out.set(r.scan_id, r.results);
+  for (const r of (reads.data ?? []) as Array<{ scan_id: string; evidence: T | null }>) if (r.evidence) out.set(r.scan_id, r.evidence);
+  return out;
+}

@@ -538,8 +538,17 @@ re-evaluates, and the result lands as an event. Phase 5 shipped before E-79,
 with its own `threat_rechecks` table (§18 "Phase 5"). E-79 has since shipped
 with `exposure_rechecks` (migration 098). The two stay separate: a
 `threat_rechecks` row is one asset, asked for by a person; an
-`exposure_rechecks` row is one host, queued by a KEV addition. Both run
-quietly and are left out of scan history and scheduling (`recheckRuns.ts`).
+`exposure_rechecks` row is one host, queued by a KEV addition.
+
+Both run through `src/lib/versionRecheck.ts`, which only reads versions: the
+page, its scripts and Drupal's or Joomla's own version file, plus the open
+ports and the versions their services announce when the check needs them. It
+doesn't run the passive suite, so it sends no test logins and looks for no
+exposed files. What it read goes in `version_reads`, and its scan ends as
+`rechecked`, not `completed` (migration 099). It has no findings, score or
+report, and nothing that looks for a site's latest scan can pick it up.
+Threat Watch and the emerging-threat run read it through `scanEvidence.ts`.
+An error page, or a page that loads only once, counts as Couldn't check.
 
 ### 5.6 Per-scan snapshot in the scan report
 
@@ -1483,9 +1492,9 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     `threat_watch.safe_checks` switch.
     If another scan of the site finishes first and didn't run the same
     checks, the answer is Couldn't check.
-  - A recheck isn't the site's scan: it doesn't count as the scheduled scan,
-    other scans aren't compared with it (`recheckRuns.ts`), and its results
-    send no emails, webhooks or pages. Its worker run has its own concurrency
+  - A recheck isn't the site's scan: it only reads versions (§5.5), doesn't
+    count as the scheduled scan, isn't compared with other scans and changes
+    no findings or score. It sends no emails, webhooks or pages. Its worker run has its own concurrency
     group, so it can't push out the nightly one.
   - What can't close an exposure: an error page (400 or above) or a service
     scan that found no open port at all. Both can still show a fixed version.

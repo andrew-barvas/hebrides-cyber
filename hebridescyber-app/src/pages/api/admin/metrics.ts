@@ -6,7 +6,7 @@ import { computeMrr, churnRatePct } from "@/lib/revenueMetrics";
 // get an exact per-status count via 4 small head queries instead of the
 // former single .limit(500) fetch, which silently reported an incomplete
 // breakdown (and a capped totalScans) once scan volume passed 500 rows.
-const SCAN_STATUSES = ["pending", "running", "completed", "failed"] as const;
+const SCAN_STATUSES = ["pending", "running", "completed", "rechecked", "failed"] as const;
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).end();

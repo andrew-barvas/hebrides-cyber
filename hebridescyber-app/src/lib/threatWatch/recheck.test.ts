@@ -68,11 +68,11 @@ const exposureOf = (kind: string) => {
   return db.rows("threat_exposures").find((e) => e.asset_id === asset.id)!;
 };
 const ask = (kind = "web_host", d = deps(), now = at(1)) => requestRecheck(db.client, { ownerId: "o1", actorId: "u1", exposureId: exposureOf(kind).id as string, now, deps: d as never });
-/** The worker ran the job: a completed scan with these results. */
+/** The worker ran the job: a finished recheck that read these versions. */
 const ranWith = (r: unknown, hours = 2) => {
   const job = db.rows("scan_jobs").at(-1)!;
-  db.rows("scans").push({ id: "s2", owner: "o1", target_url: job.target_url, status: "completed", created_at: iso(hours), completed_at: iso(hours) });
-  db.rows("scan_results").push({ scan_id: "s2", results: r, created_at: iso(hours) });
+  db.rows("scans").push({ id: "s2", owner: "o1", target_url: job.target_url, status: "rechecked", created_at: iso(hours), completed_at: iso(hours) });
+  db.rows("version_reads").push({ scan_id: "s2", owner: "o1", evidence: r, read_at: iso(hours) });
   Object.assign(job, { status: "completed", scan_id: "s2" });
   return job.id as string;
 };

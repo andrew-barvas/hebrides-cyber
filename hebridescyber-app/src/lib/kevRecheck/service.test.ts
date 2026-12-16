@@ -157,7 +157,7 @@ function settleClient(opts: { job?: Record<string, unknown> | null; results?: un
   return fakeSupabase((c) => {
     if (c.table === "exposure_rechecks" && c.op === "select") return ok({ id: "rc-1", owner: OWNER, target_host: "shop.test", status: "queued", reason: "kev", scan_job_id: "job-1" });
     if (c.table === "scan_jobs") return ok(opts.job === undefined ? { status: "completed", scan_id: "scan-new", last_error: null } : opts.job);
-    if (c.table === "scan_results") return ok(opts.results === undefined ? null : { results: opts.results });
+    if (c.table === "version_reads") return ok(opts.results === undefined ? [] : [{ scan_id: "scan-new", evidence: opts.results }]);
     if (c.table === "emerging_threat_alerts" && c.op === "select") {
       if (has(c, "eq", "recheck_id")) return ok([ledgerRow()]);
       return ok(opts.alertRows ?? []);
@@ -285,7 +285,7 @@ describe("sweepKevRechecks", () => {
         return ok(queued);
       }
       if (c.table === "scan_jobs") return ok(has(c, "eq", "id", "job-done") ? { status: "completed", scan_id: "scan-new", last_error: null } : { status: "pending", scan_id: null, last_error: null });
-      if (c.table === "scan_results") return ok({ results: servicesResult("9.8p1") });
+      if (c.table === "version_reads") return ok([{ scan_id: "scan-new", evidence: servicesResult("9.8p1") }]);
       if (c.table === "emerging_threat_alerts" && c.op === "select") return ok(has(c, "eq", "recheck_id") ? [ledgerRow()] : []);
       if (c.table === "kev_alerts" && c.op === "select") return ok([]);
       return ok(null);
@@ -375,7 +375,7 @@ describe("failure paths", () => {
     const writesFail = fakeSupabase((c) => {
       if (c.table === "exposure_rechecks" && c.op === "select") return ok({ id: "rc-1", owner: OWNER, target_host: "shop.test", status: "queued", reason: "threat_check", scan_job_id: "job-1" });
       if (c.table === "scan_jobs") return ok({ status: "completed", scan_id: "scan-new", last_error: null });
-      if (c.table === "scan_results") return ok({ results: servicesResult("8.9p1") });
+      if (c.table === "version_reads") return ok([{ scan_id: "scan-new", evidence: servicesResult("8.9p1") }]);
       if (c.table === "emerging_threat_alerts" && c.op === "select") return ok([ledgerRow({ match_tech: null, match_ranges: null })]);
       if (c.op === "update") return fail("timeout");
       return ok(null);
