@@ -959,15 +959,16 @@ anything older than a few minutes.
   and metadata ranges on every attempt.
 - `scan.completed` is sent as the scan finishes: on failure, one retry follows
   after ~2 seconds, then it's recorded as failed.
-- Threat Watch events are queued. A worker sends due deliveries every 10
-  minutes; a failed attempt is retried after 1, 5, 30, 120 and 720 minutes,
-  and after the sixth failed attempt the delivery is marked dead (audited as
+- Threat Watch events are queued and sent by a scheduled worker, so they are
+  not real time: delivery can take several hours. A failed attempt becomes due
+  again after 1, 5, 30, 120 and 720 minutes and goes out on the worker's next
+  run after that. After the sixth failed attempt the delivery is marked dead (audited as
   `webhook_delivery.dead`). A queued event goes to each endpoint once:
   in rare cases (a worker stopped between sending and recording the result)
   it can arrive twice with the same `hc-event-id`, so deduplicate on it.
 - **Dashboard → Integrations → Webhooks → Deliveries** lists the last 30 days
-  of queued deliveries, with a failed-only filter. **Redeliver** sends one
-  again now (audited as `webhook_delivery.redelivered`), keeping its
+  of queued deliveries, with a failed-only filter. **Redeliver** puts one
+  back in the queue for the next run (audited as `webhook_delivery.redelivered`), keeping its
   `hc-delivery-id` and `hc-event-id`. From a session:
   `GET /api/webhooks/deliveries?webhook_id=&status=pending|succeeded|dead`
   returns `{ deliveries }` (at most 100, newest first), and

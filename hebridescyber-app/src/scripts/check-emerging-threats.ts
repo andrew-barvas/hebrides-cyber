@@ -107,7 +107,7 @@ async function main() {
     );
     console.log(
       `Threat Watch catalogue${dryRun ? " (dry run)" : ""}: ${cat.drafted.length} KEV draft(s) [${cat.drafted.join(", ")}], ` +
-        `${cat.rulesAdded.length} draft(s) given rules, ${cat.startersAdded.length} starter(s) added, ${cat.startersUpdated.length} starter(s) given new rules, ${cat.intelRefreshed} CVE(s) refreshed, ${cat.errors.length} error(s).`
+        `${cat.rulesAdded.length} draft(s) given rules, ${cat.kevEnriched.length} advisory draft(s) now on KEV, ${cat.startersAdded.length} starter(s) added, ${cat.startersUpdated.length} starter(s) given new rules, ${cat.intelRefreshed} CVE(s) refreshed, ${cat.errors.length} error(s).`
     );
     if (cat.skipped) console.log(`  skipped: ${cat.skipped}`);
     if (cat.migrationPending) console.log("Migration 090 is not applied — the Threat Watch catalogue did nothing.");

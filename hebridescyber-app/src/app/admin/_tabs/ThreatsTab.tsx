@@ -1,7 +1,7 @@
 "use client";
 
 // Admin Threats tab (docs/THREAT-WATCH.md §4.1): curate the Threat Watch
-// catalogue. KEV auto-drafts (newest first), then published and retired
+// catalogue. KEV and vendor-advisory auto-drafts (§20, newest first), then published and retired
 // threats; an editor for the draft; a dry run (counts only); publish, which
 // snapshots an immutable version; retire; and the kill switches.
 //
@@ -231,7 +231,7 @@ export default function ThreatsTab({ token }: { token: string }) {
                       <span className="block truncate font-mono text-xs text-cybermuted">
                         {t.cves.join(", ") || "no CVE"}
                         {t.kevDateAdded ? ` · KEV ${t.kevDateAdded}` : ""}
-                        {t.origin === "kev_auto" ? " · auto" : ""}
+                        {t.origin === "kev_auto" ? " · auto" : t.origin === "advisory_auto" ? " · auto (advisory)" : ""}
                         {t.current_version > 0 ? ` · v${t.current_version}` : ""}
                       </span>
                     </button>

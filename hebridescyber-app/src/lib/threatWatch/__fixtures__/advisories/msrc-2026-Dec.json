@@ -1,0 +1,632 @@
+{
+ "DocumentTitle": {
+  "Value": "December 2026 Security Updates"
+ },
+ "DocumentTracking": {
+  "Identification": {
+   "ID": {
+    "Value": "2026-Dec"
+   },
+   "Alias": {
+    "Value": "2026-Dec"
+   }
+  },
+  "Status": 2,
+  "Version": "1.0",
+  "RevisionHistory": [
+   {
+    "Number": "2470",
+    "Date": "2026-12-14T08:00:00",
+    "Description": {
+     "Value": "December 2026 Security Updates"
+    }
+   }
+  ],
+  "InitialReleaseDate": "2026-12-08T08:00:00",
+  "CurrentReleaseDate": "2026-12-14T08:00:00"
+ },
+ "Vulnerability": [
+  {
+   "Title": {
+    "Value": ".NET Framework Remote Code Execution Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Improper control of generation of code ('code injection') in .NET Framework allows an unauthorized attacker to execute code over a network.</p>\n"
+    },
+    {
+     "Title": ".NET Framework",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": ".NET Framework"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-142748",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:Yes;Latest Software Release:Exploitation More Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "2.1",
+     "Date": "2026-12-09T08:00:00"
+    },
+    {
+     "Number": "2.0",
+     "Date": "2026-12-09T08:00:00"
+    },
+    {
+     "Number": "1.0",
+     "Date": "2026-12-08T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Microsoft Internet Information Services Remote Code Execution Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Improper resolution of path equivalence in Microsoft Internet Information Services allows an unauthorized attacker to execute code over a network.</p>\n"
+    },
+    {
+     "Title": "Microsoft Internet Information Services",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Microsoft Internet Information Services"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-105519",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:Yes;Exploited:Yes;Latest Software Release:Exploitation Detected"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 8.1,
+     "Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-10T08:00:00"
+    },
+    {
+     "Number": "2.0",
+     "Date": "2026-12-11T08:00:00"
+    },
+    {
+     "Number": "2.2",
+     "Date": "2026-12-14T08:00:00"
+    },
+    {
+     "Number": "2.1",
+     "Date": "2026-12-12T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Azure API Management Elevation of Privilege Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Incorrect authorization in Azure API Management allows an unauthorized attacker to elevate privileges over a network.</p>\n"
+    },
+    {
+     "Title": "Azure API Management",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Azure API Management"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-139934",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:Yes;Latest Software Release:Exploitation Less Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-03T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Microsoft Exchange Online Remote Code Execution Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Heap-based buffer overflow in Microsoft Exchange Online allows an unauthorized attacker to execute code over a network.</p>\n"
+    },
+    {
+     "Title": "Microsoft Exchange Online",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Microsoft Exchange Online"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "No"
+    }
+   ],
+   "CVE": "CVE-2026-128173",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Less Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-08T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "accel/ivpu: Defer recovery until probe completes"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0"
+    },
+    {
+     "Title": "Mariner",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Mariner"
+    },
+    {
+     "Title": "Linux",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Linux"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-142952",
+   "Threats": [
+    {
+     "Description": {},
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-03T18:45:17"
+    },
+    {
+     "Number": "3.0",
+     "Date": "2026-12-08T14:16:41"
+    },
+    {
+     "Number": "4.0",
+     "Date": "2026-12-11T01:16:42"
+    },
+    {
+     "Number": "2.0",
+     "Date": "2026-12-04T01:07:27"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Chromium CVE-2026-141683: Use after free in Canvas."
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>This CVE was assigned by Chrome. Microsoft Edge (Chromium-based) ingests Chromium, which addresses this vulnerability. Please see <a href=\"https://chromereleases.googleblog.com/2026\">Google Chrome Releases</a> for more information.</p>\n"
+    },
+    {
+     "Title": "Microsoft Edge (Chromium-based)",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Microsoft Edge (Chromium-based)"
+    },
+    {
+     "Title": "Chrome",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Chrome"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-141683",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    }
+   ],
+   "CVSSScoreSets": [],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-08T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Microsoft Exchange Server Remote Code Execution Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Use after free in Microsoft Exchange Server allows an unauthorized attacker to execute code over a network.</p>\n"
+    },
+    {
+     "Title": "Microsoft Exchange Server",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Microsoft Exchange Server"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-132575",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Less Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.1",
+     "Date": "2026-12-10T08:00:00"
+    },
+    {
+     "Number": "1.0",
+     "Date": "2026-12-08T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Windows App Client for Windows Desktop Remote Code Execution Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Use after free in Windows Remote Desktop allows an unauthorized attacker to execute code over a network.</p>\n"
+    },
+    {
+     "Title": "Windows Remote Desktop",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Windows Remote Desktop"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-122273",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation More Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 7.5,
+     "Vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-08T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Windows Kernel Elevation of Privilege Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Untrusted pointer dereference in Windows Kernel allows an authorized attacker to elevate privileges locally.</p>\n"
+    },
+    {
+     "Title": "Windows Kernel",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Windows Kernel"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-122514",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Important"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation More Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 7.8,
+     "Vector": "CVSS:3.1/AV:L/AC:H/PR:L/UI:N/S:C/C:H/I:H/A:H/E:U/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-08T08:00:00"
+    }
+   ]
+  },
+  {
+   "Title": {
+    "Value": "Microsoft Office Visio Remote Code Execution Vulnerability"
+   },
+   "Notes": [
+    {
+     "Title": "Description",
+     "Type": 2,
+     "Ordinal": "0",
+     "Value": "<p>Use after free in Microsoft Office Visio allows an unauthorized attacker to execute code over a network.</p>\n"
+    },
+    {
+     "Title": "Microsoft Office Visio",
+     "Type": 7,
+     "Ordinal": "20",
+     "Value": "Microsoft Office Visio"
+    },
+    {
+     "Title": "Microsoft",
+     "Type": 8,
+     "Ordinal": "30",
+     "Value": "Microsoft"
+    },
+    {
+     "Title": "Customer Action Required",
+     "Type": 6,
+     "Ordinal": "40",
+     "Value": "Yes"
+    }
+   ],
+   "CVE": "CVE-2026-130095",
+   "Threats": [
+    {
+     "Description": {
+      "Value": "Critical"
+     },
+     "Type": 3
+    },
+    {
+     "Description": {
+      "Value": "Publicly Disclosed:No;Exploited:No;Latest Software Release:Exploitation Less Likely"
+     },
+     "Type": 1
+    }
+   ],
+   "CVSSScoreSets": [
+    {
+     "BaseScore": 9.8,
+     "Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:U/RL:O/RC:C"
+    }
+   ],
+   "RevisionHistory": [
+    {
+     "Number": "1.0",
+     "Date": "2026-12-08T08:00:00"
+    }
+   ]
+  }
+ ]
+}

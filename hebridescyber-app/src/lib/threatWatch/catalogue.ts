@@ -19,7 +19,7 @@ export const THREAT_STATUSES = ["draft", "published", "retired"] as const;
 export type ThreatStatus = (typeof THREAT_STATUSES)[number];
 export const THREAT_SEVERITIES = ["critical", "high", "medium"] as const;
 export type ThreatSeverity = (typeof THREAT_SEVERITIES)[number];
-export const THREAT_ORIGINS = ["kev_auto", "curated"] as const;
+export const THREAT_ORIGINS = ["kev_auto", "advisory_auto", "curated"] as const;
 export type ThreatOrigin = (typeof THREAT_ORIGINS)[number];
 export const GUIDANCE_KINDS = ["fix", "after_patch"] as const;
 export const SOURCE_KINDS = ["vendor", "cisa", "ncsc", "nvd", "blog"] as const;
@@ -49,7 +49,7 @@ const EXPLOIT_ARCHIVE_HOSTS = ["exploit-db.com", "packetstormsecurity.com", "0da
 
 export const CVE_ID_RE = /^CVE-\d{4}-\d{4,}$/;
 export const THREAT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
+export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
 const BLOG_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,199}$/;
 const RULE_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const KB_RE = /^KB\d{6,8}$/;
