@@ -23,7 +23,7 @@ ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
 ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 # Switches next.config.mjs's output to 'standalone' — see that file's
-# comment. Oryx's SWA build never sets this, so that path is unaffected.
+# comment. The SWA deploy (deploy.yml) sets it too.
 ENV NEXT_OUTPUT_MODE=standalone
 RUN npm run build
 
