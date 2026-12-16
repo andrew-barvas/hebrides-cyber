@@ -15,7 +15,7 @@ old="$(realpath "${3:?older package}")"
 case "$new" in
   *.deb)
     kind=deb
-    install_pkg() { apt-get install -y --no-download --allow-downgrades "$1"; }
+    install_pkg() { apt-get install -y "$1"; }
     remove_pkg() { apt-get remove -y hebrides-agent; }
     ;;
   *.rpm)
