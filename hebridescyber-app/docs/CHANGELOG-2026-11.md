@@ -257,3 +257,18 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   left out, and tool names come off the rest. The note about configuring the
   AI write-up is gone. A manual Blog Cleanup job (dry run first) applies the
   same rule to posts already published.
+- **Security patches: Vite, Go and the waiting dependency updates.**
+  [#344](https://github.com/andrew-barvas/hebrides-cyber/pull/344)
+  Vite moves to 8.4.4, past CVE-2026-140097 (fixed in 8.3.7). Only the unit tests
+  use it, so the live site was never exposed. The device agent moves from Go 1.23,
+  which no longer gets security fixes, to Go 1.27, and CI now always builds it with
+  the newest Go patch release. That raises the agent's minimum to macOS 13. Next.js
+  goes to 16.5.1 with 16 other npm updates (from #320), and the Checkov and
+  setup-node actions are updated (#314, #313).
+- **Deploy fix: the npm updates in #344 are held back.**
+  [#346](https://github.com/andrew-barvas/hebrides-cyber/pull/346)
+  #344 failed twice at "Failed to deploy the Azure Functions", the same way #310 did,
+  so it never reached the live site. The likely cause is the 250 MB app limit again:
+  write-excel-file 4.1.10 adds about 30 packages and Next.js 16.5.1 is bigger. The
+  npm packages from #320 go back to the last set that deployed. The Vite and Go
+  patches and the updated actions stay.
