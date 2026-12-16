@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "How Hebrides Cyber collects, uses, and protects your personal data.",
 };
 
-const LAST_UPDATED = "October 2026";
+const LAST_UPDATED = "December 2026";
 const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
@@ -95,6 +95,19 @@ export default function PrivacyPage() {
             sent. Error reports are used only to maintain the service, not for analytics or advertising.
           </p>
 
+          <h3>2h. Activity and delivery logs</h3>
+          <p>
+            We keep an audit log of security-relevant actions on your account, such as creating an API key,
+            inviting a team member or adding a webhook. Each entry records what was done, when, the item
+            affected and, where a person did it, their user ID and email address. It can also include details
+            of the action, such as the email address of someone you invite.
+          </p>
+          <p>
+            If you set up webhooks for Threat Watch, we keep a log of each event we send: its content (which
+            can include the name of the affected website or device), the delivery status, your server&apos;s
+            response code, any error and the timing.
+          </p>
+
           <h2>3. Why we process your data (legal basis)</h2>
           <div className="overflow-x-auto">
           <table>
@@ -109,6 +122,8 @@ export default function PrivacyPage() {
               <tr><td>Analytics</td><td>Improving the site</td><td>Consent</td></tr>
               <tr><td>Server logs</td><td>Security and operations</td><td>Legitimate interests</td></tr>
               <tr><td>Error reports</td><td>Finding and fixing faults</td><td>Legitimate interests</td></tr>
+              <tr><td>Audit log</td><td>Security and accountability</td><td>Legitimate interests</td></tr>
+              <tr><td>Webhook delivery logs</td><td>Delivering events and fixing failed deliveries</td><td>Contract</td></tr>
             </tbody>
           </table>
           </div>
@@ -139,6 +154,8 @@ export default function PrivacyPage() {
             <li><strong>Contact enquiries:</strong> retained for 12 months, then deleted.</li>
             <li><strong>PDF reports</strong> stored in Azure Blob Storage: deleted after 90 days.</li>
             <li><strong>Server logs:</strong> up to 30 days.</li>
+            <li><strong>Audit log:</strong> retained for 12 months, then deleted. If we erase your account sooner, we remove your user ID and email address from it.</li>
+            <li><strong>Webhook delivery logs:</strong> deleted after 30 days.</li>
           </ul>
 
           <h2>7. Your rights</h2>
