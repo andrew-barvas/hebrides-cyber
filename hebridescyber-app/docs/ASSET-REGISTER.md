@@ -473,6 +473,12 @@ sync and the reconcile job keep it right (§7). This is the same trade
 
 ### 5.2 Migration `asset_tags_relations` (phase 2)
 
+**The tags part is built**, with Threat Watch phase 7a (migration 099,
+`src/lib/assetRegister/tags.ts`): `account_tags` and `asset_tags` as below, with
+both limits held by the database. Tags are managed from Threat Watch's
+exposures page. The register's own page doesn't show them yet, and
+`asset_relations` is still to come.
+
 | Table | Purpose | Key columns |
 |---|---|---|
 | `account_tags` | The one tag vocabulary per account | `id`, `owner`, `name` (1–40), `description` (≤ 200), `created_by` (set null), `created_at`. Unique `(owner, lower(name))` |
@@ -600,7 +606,9 @@ design rather than three:
   are otherwise THREAT-WATCH.md §4.5's, unchanged.
 
 Whichever of register phase 4 and Threat Watch phase 7a comes first builds
-`saved_views`; the other adds its scope.
+`saved_views`; the other adds its scope. Threat Watch phase 7a came first
+(migration 099): the table allows all three scopes, and only
+`threat_exposures` is used so far.
 
 ## 7. Keeping it current
 

@@ -133,6 +133,22 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written
 
 All cascade from `threat_exposures`.
 
+## Threat Watch views, tags and mitigations (migration 099)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.8, §4.5 and [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.2, §6.5. Written by the service role only.
+
+| Table | What | Access |
+|---|---|---|
+| `account_tags` | The one tag vocabulary per account: unique name, 200 at most | The account and its team read. No client writes |
+| `asset_tags` | Which register assets (`assets`) carry which tags, 20 at most each | As the asset: a device's are the account owner's alone. No client writes |
+| `saved_views` | A person's saved filters, sort, grouping and columns. `scope` says for which page (only `threat_exposures` so far); `shared` with the team or personal; one default each | A personal view: its maker only. A shared one: the account and its team. No client writes |
+| `threat_exposure_mitigations` | Compensating controls on an exposure, with who and when. Removing one keeps the row | The account and its team read. No client writes |
+| `threat_exposures` (092, extended) | Gains `priority` (0 to 100) and `priority_reason` | Unchanged |
+| `threat_risk_acceptances` (097, extended) | Gains `kind` (`accept_risk`, or `not_affected` for phase 7b) | Unchanged |
+| `scheduled_reports` (extended) | Gains `kind` (`scan` by default), `threat_view_id` and `sections`, for phase 7b | Unchanged |
+
+`threat_exposure_matches()`, `threat_exposure_page()` and `threat_exposure_groups()` are the list's queries, for the service role only. `cleanup-retention.ts` deletes a personal view once its maker's login is gone.
+
 ## Threat Watch alerting (migration 094)
 
 Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the service role only.
