@@ -1201,8 +1201,10 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Webhooks: per-webhook events (`threat.exposure.opened`, `.changed`,
     `.resolved`, Pro and up). Threat events are queued
     (`src/lib/webhookQueue.ts`) and sent by `webhook-deliveries.yml` every 10
-    minutes (`npm run webhooks:deliver`) as well as after each engine run:
-    backoff 1, 5, 30, 120 and 720 minutes, dead after the sixth failure
+    minutes (`npm run webhooks:deliver`) as well as after each engine run.
+    That is the cron, not what GitHub delivers: 3 scheduled runs in the first
+    42 hours or so, so retries, alerts and escalation can be hours late
+    until a scheduler outside GitHub runs them (OT-87). Queue rules: backoff 1, 5, 30, 120 and 720 minutes, dead after the sixth failure
     (`webhook_delivery.dead`), redirects refused and the SSRF check on every
     attempt. Every webhook, `scan.completed` included, carries `hc-signature`,
     `hc-event`, `hc-event-id` and `hc-delivery-id`. **Integrations → Webhooks
