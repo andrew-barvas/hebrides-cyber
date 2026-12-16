@@ -54,6 +54,16 @@ Both cascade from `auth.users` (and answers from their questionnaire), so accoun
 
 `kit_items` cascades from `auth.users`, and its alerts from the item, so account erasure removes them.
 
+## KEV-speed rechecks (migration 098, E-79)
+
+| Table | What | Access |
+|---|---|---|
+| `exposure_rechecks` | One same-day recheck of one host: owner, `target_url`, `target_host`, `reason` (`kev`; `threat_check` is allowed but unused), `status` (`queued`/`completed`/`failed`), `scan_job_id` (unique, set null if the job is deleted), its `scan_id` (set before the scan runs), `note`, `requested_at`, `completed_at`. At most one `queued` row per (owner, host, reason) | Owner reads; team members read their owner's. Writes service role only (the 6-hourly job and the scan worker) |
+| `kev_alerts` | The out-of-band alert ledger, unique per (owner, CVE): the `hosts` named, CISA's `vulnerability_name`, `kev_date_added`, `ransomware`, `claimed_at` (the one sender's claim) and `notified_at` (stamped after delivery) | Owner reads; team members read their owner's. Writes service role only |
+| `emerging_threat_alerts` (045, extended again) | Gains `recheck_id`, `recheck_status` (`queued`/`confirmed`/`cleared`/`unverified`), `rechecked_at`, and the match the recheck re-evaluates: `match_tech`, `match_reason`, `match_ranges` (jsonb) | Unchanged |
+
+Both new tables cascade from `auth.users`, so account erasure removes them.
+
 ## Phishing awareness (migration 089)
 
 Design: [`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md) §6.4. Rules in `src/lib/phishing/`.
@@ -110,6 +120,18 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §4.2, §4.3, §10. Written only by
 | `threat_watch_runs` | When each scheduled job last succeeded: the catch-up and staleness watermark | Service role only |
 
 All cascade from `auth.users` (exposures also from `threats` and `threat_assets`). `cleanup-retention.ts` deletes finished jobs after 14 days and closed exposures (with their history) 12 months after closing.
+
+## Threat Watch fix tracker (migration 097)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written by the service role only.
+
+| Table | What | Access |
+|---|---|---|
+| `threat_risk_acceptances` | Requests to accept a risk: who asked, why and until when; who decided; `self_approved`; `expires_at` (90 days at most). One undecided request per exposure. Rows stay after the acceptance ends | The account and its team read. No client writes |
+| `threat_checklist_progress` | "After you patch" steps ticked for an exposure, with the step's wording, who and when | The account and its team read. No client writes |
+| `threat_rechecks` | "Check it's fixed" requests: the asset, its allowlisted `checks`, the `scan_job_id` that runs them and the `outcome` (`fixed`, `still_affected`, `not_seen`, `couldnt_check`). One open per asset | The account and its team read. No client writes |
+
+All cascade from `threat_exposures`.
 
 ## Threat Watch alerting (migration 094)
 

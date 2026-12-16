@@ -32,4 +32,12 @@ describe("assessScanHost", () => {
     expect(view.serviceScanFailed).toBe(true);
     expect(view.threats[0].assessments).toEqual([expect.objectContaining({ assetKey: "shop.example.test", verdict: "error" })]);
   });
+
+  it("an error page is Couldn't check when it shows nothing, and still counts when it shows the product", () => {
+    const page = (technologies: unknown[]) => row({ fingerprint: { status: "checked", httpStatus: 503, technologies, riskySoftware: [] } }) as never;
+    expect(assessScanHost(page([]), [nemesiis]).threats[0].assessments).toEqual([
+      expect.objectContaining({ verdict: "error", reason: "source_failed", evidence: expect.objectContaining({ observed: { note: expect.stringContaining("error page (503)") } }) }),
+    ]);
+    expect(assessScanHost(page(iisSite.fingerprint.technologies), [nemesiis]).threats[0].assessments[0].verdict).toBe("possibly_exposed");
+  });
 });

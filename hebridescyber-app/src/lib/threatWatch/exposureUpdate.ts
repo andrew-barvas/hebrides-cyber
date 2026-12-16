@@ -1,6 +1,6 @@
 // People's changes to an exposure (docs/THREAT-WATCH.md §4.3, §7.2): status,
 // assignee and patched date. Used by PATCH /api/v1/threats/{slug}/exposures/{id};
-// phase 5's fix tracker reuses it from the dashboard. Status changes go
+// the dashboard's fix tracker (PATCH /api/threats/exposures/{id}) uses the same. Status changes go
 // through transitionExposure(), so the API can never make a move the state
 // machine refuses (409). Risk acceptance is not here: it needs a person in a
 // session (§7.2).
@@ -56,7 +56,12 @@ export async function updateExposure(
   // Another account's exposure, or another threat's, is simply not found (§7.2: never 403).
   if (!data) return { ok: false, status: 404, error: "Exposure not found" };
   const row = data as Row;
-  const u = args.update;
+  // "Patched" without a date means today, so the 14-day record has one.
+  const u: ExposureUpdate = { ...args.update };
+  if (u.status === "patched_unverified" && row.status !== "patched_unverified" && u.patched_at === undefined && row.patched_at === null) u.patched_at = now;
+  // Back to work means it wasn't patched after all: the old date goes, so a
+  // later confirmed fix can't be dated by it.
+  if (row.status === "patched_unverified" && u.status === "in_progress" && u.patched_at === undefined && row.patched_at !== null) u.patched_at = null;
 
   const patch: Record<string, unknown> = {};
   const events: Array<{ kind: string; from_value: string | null; to_value: string | null; detail: Record<string, unknown> }> = [];

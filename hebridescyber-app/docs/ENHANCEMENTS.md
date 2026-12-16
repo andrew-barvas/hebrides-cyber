@@ -1855,8 +1855,17 @@ scope here.
 
 ## E-79 — KEV-speed re-scan and out-of-band alert for perimeter exposures
 
-**Status: open.** Builds on the service-CVE matching and estate "fix this first"
-work; this is the *speed* layer on top of them.
+**Status: built (2026-12-14), migration 098, `src/lib/kevRecheck/`.** A KEV
+addition that matches a customer's last scan (website technology *or* a
+network service's banner version and CPE) queues a same-day, version-and-banner
+only recheck of that host (`exposure` profile narrowed to the port and service
+checks, inside the verified scope); the worker re-matches the fresh result and
+sends **one alert per account per CVE** (email, Slack/Teams, dashboard) only for
+hosts still affected or that couldn't be rechecked. The shorter cadence in
+point 2 is replaced by that same-day recheck; point 3's noise gate is the
+`kev_alerts` (account, CVE) ledger. Kill switch: `KEV_RECHECK_ENABLED=false`.
+Builds on the service-CVE matching and estate "fix this first" work; this is
+the *speed* layer on top of them.
 **Why**: the exposures that actually breach companies are known-exploited vulns
 (CISA KEV) sitting unpatched on an edge service for weeks. Threat intel already
 tags KEV membership (`threatIntel.ts`), but a KEV hit on a customer's perimeter
@@ -1881,12 +1890,12 @@ monitoring) is an owner step, already tracked as OT-17 in the private `hebrides-
 
 ## E-80 — Threat Watch: per-threat "am I affected?" dashboard
 
-**Status: phase 1 built (2026-12-14), behind `THREAT_WATCH_ENABLED` (off by
-default): the versioned threat catalogue auto-drafted from KEV, the admin
-Threats tab (edit, dry run, publish, retire) and a read-only board and detail
-page for every paid plan. Phases 2 to 7 are designed, not built.** Full
+**Status: phases 1 to 5 built (2026-12-15), behind `THREAT_WATCH_ENABLED` (off
+by default): the catalogue and board, the exposure engine, alerting and the
+API, the device-agent collectors, and the fix tracker with rechecks, risk
+acceptance and report sections. Phases 6 and 7 are designed, not built.** Full
 design and build plan: [`THREAT-WATCH.md`](THREAT-WATCH.md) (§18 lists what
-phase 1 built).
+each phase built).
 **Why**: NemesIIS, IIS2Bleed and Java4Shell (December 2026) showed the gap.
 The blog briefed all three within a day, but the product could only say "IIS
 seen" from outside, and had no single place to track a threat across hosts
@@ -1968,5 +1977,22 @@ enriches the same draft. A feed that can't be read is an error, never
 run when no run has started in 3 hours. Admin kill switch
 `threat_watch.advisory_seed`.
 **Depends on**: Threat Watch phase 1 (E-80). Owner item OT-87.
+**Impact/effort**: medium / small (one PR). **Category**: code.
+**Source**: owner request, 2026-12-14.
+
+## E-84 — Threat Watch in the scan report
+
+**Status: built (2026-12-15).** Design: `THREAT-WATCH.md` §5.6, phase 2b.
+**Why**: scans already check CVEs (the service CVE index, NVD/WPScan, OSV,
+KEV/EPSS), but a scan report didn't say which Threat Watch threats its own
+evidence matched; that was only on the live board, an hour later.
+**What**: each completed scan is tested against the published threats with
+phase 2's engine (`assessScanHost()`), and the answer is stored with the scan
+as a point-in-time snapshot. It is shown on the scan page, in the PDF (Pro and
+up), and as `threat_watch` on the scan API, webhook and share link. Matches
+are not findings and don't change the score; findings with the same CVE are
+named. Never "safe": Not seen carries its caveat, a failure says "Couldn't
+check". The scan workers now read `THREAT_WATCH_ENABLED`.
+**Depends on**: E-80 phase 2.
 **Impact/effort**: medium / small (one PR). **Category**: code.
 **Source**: owner request, 2026-12-14.

@@ -24,6 +24,7 @@ import {
   type EvidencePack,
 } from "./evidencePack";
 import { REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
+import { FIX_COLUMNS, FIX_FOOTNOTE, FIX_INTRO, FIX_SECTION_TITLE, FIX_UNREADABLE, fixBlocks, moreText } from "./threatWatch/fixEvidence";
 
 export { toWinAnsi };
 
@@ -185,6 +186,25 @@ export async function renderEvidencePackPdf(pack: EvidencePack): Promise<Uint8Ar
     for (const q of c.questions) bullet(`${q.prompt} — ${declaredLabel(q.answer)}`, body);
     if (c.gaps.length) w.text(`To address: ${c.gaps.slice(0, 5).join("; ")}`, { ...muted, indent: 12 });
     w.space(8);
+  }
+
+  if (pack.threats && !pack.threats.ok) {
+    h2(FIX_SECTION_TITLE);
+    w.text(FIX_UNREADABLE, muted);
+  } else if (pack.threats?.threats.length) {
+    h2(FIX_SECTION_TITLE);
+    w.text(FIX_INTRO, { ...muted, after: 6 });
+    for (const b of fixBlocks(pack.threats.threats)) {
+      w.text(b.heading, { font: fonts.bold, size: 11, colour: REPORT_TEXT, after: 2 }, 40);
+      w.text(b.facts, { ...muted, after: 3 });
+      for (const [asset, ...values] of b.rows) {
+        const [found, patched, confirmed, now, within] = values;
+        bullet(`${asset}: ${now}. ${FIX_COLUMNS[1]} ${found}, ${FIX_COLUMNS[2].toLowerCase()} ${patched}, ${FIX_COLUMNS[3].toLowerCase()} ${confirmed}. ${FIX_COLUMNS[5]}: ${within}`, body);
+      }
+      if (b.more > 0) w.text(moreText(b.more), { ...muted, indent: 12 });
+      w.space(6);
+    }
+    w.text(FIX_FOOTNOTE, muted);
   }
 
   const fix = pack.fixFirst.slice(0, 10);

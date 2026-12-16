@@ -28,6 +28,25 @@ describe("EmergingThreatsPanel", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/emerging-threats", { headers: { Authorization: "Bearer tok" } });
   });
 
+  it("shows what each same-day recheck found (E-79)", async () => {
+    fetchMock.mockResolvedValue(
+      ok({
+        available: true,
+        alerts: [
+          alert({ id: "q", recheck_status: "queued", cve_id: "CVE-2099-1" }),
+          alert({ id: "c", recheck_status: "confirmed", cve_id: "CVE-2099-2" }),
+          alert({ id: "x", recheck_status: "cleared", cve_id: "CVE-2099-3" }),
+          alert({ id: "u", recheck_status: "unverified", cve_id: "CVE-2099-4" }),
+        ],
+      })
+    );
+    render(<EmergingThreatsPanel token="tok" paidPlan />);
+    expect(await screen.findByText("Rechecking today")).toBeInTheDocument();
+    expect(screen.getByText("Still there on recheck")).toBeInTheDocument();
+    expect(screen.getByText("Fixed on recheck")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't recheck")).toBeInTheDocument();
+  });
+
   it("says so when nothing has matched, for a paid plan", async () => {
     fetchMock.mockResolvedValue(ok({ available: true, alerts: [] }));
     render(<EmergingThreatsPanel token="tok" paidPlan />);

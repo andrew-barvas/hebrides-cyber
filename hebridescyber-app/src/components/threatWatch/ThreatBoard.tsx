@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, ExternalLink, OctagonAlert, ShieldAlert, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ExternalLink, ShieldAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -19,8 +19,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { CveIntel, ThreatCard } from "@/lib/threatWatch/board";
 import { affectsYou } from "@/lib/threatWatch/reasons";
 import { AmIAffected, statusSentence } from "./ExposureTable";
+import { ThreatTimeline } from "./ThreatTimeline";
 import type { ThreatSeverity } from "@/lib/threatWatch/catalogue";
 import { cn } from "@/lib/utils";
+import { SeverityBadge } from "./badges";
+
+export { SeverityBadge };
 
 export const BOARD_PATH = "/dashboard/threats";
 
@@ -67,27 +71,6 @@ export function formatEpss(epss: number): string {
   const pct = epss * 100;
   if (pct >= 99.95) return ">99.9%";
   return `${pct >= 10 ? Math.round(pct) : pct.toFixed(1)}%`;
-}
-
-const SEVERITY: Record<ThreatSeverity, { label: string; icon: typeof ShieldAlert; className: string }> = {
-  critical: { label: "Critical", icon: OctagonAlert, className: "border-danger/40 bg-danger/10 text-danger" },
-  high: { label: "High", icon: TriangleAlert, className: "border-warning/40 bg-warning/10 text-warning" },
-  medium: { label: "Medium", icon: ShieldAlert, className: "border-cyberborder bg-cyberbg text-cybertext" },
-};
-
-/** Severity as an icon plus a word, never colour alone (WCAG 1.4.1). */
-export function SeverityBadge({ severity }: { severity: ThreatSeverity }) {
-  const s = SEVERITY[severity];
-  const Icon = s.icon;
-  return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold", s.className)}>
-      <Icon className="size-3.5" aria-hidden="true" />
-      <span>
-        <span className="sr-only">Severity: </span>
-        {s.label}
-      </span>
-    </span>
-  );
 }
 
 function kevLine(c: CveIntel): string {
@@ -153,14 +136,18 @@ function YourStatusLine({ threat }: { threat: ThreatCard }) {
   );
 }
 
-function ThreatSummaryCard({ threat }: { threat: ThreatCard }) {
+/** ?account=<owner id> when looking at a team's threats rather than your own. */
+const forAccount = (account?: string) => (account ? `?account=${encodeURIComponent(account)}` : "");
+
+function ThreatSummaryCard({ threat, account }: { threat: ThreatCard; account?: string }) {
   const headingId = `threat-${threat.slug}`;
+  const href = `${BOARD_PATH}/${threat.slug}${forAccount(account)}`;
   return (
     <Card role="article" aria-labelledby={headingId} className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h2 id={headingId} className="text-lg font-semibold text-cybertext">
-            <Link href={`${BOARD_PATH}/${threat.slug}`} className="rounded-sm hover:text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon">
+            <Link href={href} className="rounded-sm hover:text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon">
               {threat.name}
             </Link>
           </h2>
@@ -183,7 +170,7 @@ function ThreatSummaryCard({ threat }: { threat: ThreatCard }) {
         </div>
       </div>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-        <Link href={`${BOARD_PATH}/${threat.slug}`} className="inline-flex min-h-6 items-center font-medium text-neon hover:underline" aria-label={`Details for ${threat.name}`}>
+        <Link href={href} className="inline-flex min-h-6 items-center font-medium text-neon hover:underline" aria-label={`Details for ${threat.name}`}>
           Details and fix steps
         </Link>
         {threat.blogPath && (
@@ -196,8 +183,8 @@ function ThreatSummaryCard({ threat }: { threat: ThreatCard }) {
   );
 }
 
-export function ThreatBoard({ token }: { token: string }) {
-  const { load, retry } = useThreatApi<{ threats: ThreatCard[] }>("/api/threats", token);
+export function ThreatBoard({ token, account }: { token: string; account?: string }) {
+  const { load, retry } = useThreatApi<{ threats: ThreatCard[] }>(`/api/threats${forAccount(account)}`, token);
   if (load.state === "loading") return <BoardSkeleton />;
   if (load.state === "paused") return <Alert title="The threat board is paused">{load.message}</Alert>;
   if (load.state === "error" || load.state === "missing") return <LoadError message={load.state === "error" ? load.message : "The board isn't available."} retry={retry} />;
@@ -215,7 +202,7 @@ export function ThreatBoard({ token }: { token: string }) {
     <ul className="space-y-4" aria-label="Major threats, the ones affecting you first, then newest first">
       {threats.map((t) => (
         <li key={t.slug}>
-          <ThreatSummaryCard threat={t} />
+          <ThreatSummaryCard threat={t} account={account} />
         </li>
       ))}
     </ul>
@@ -247,10 +234,10 @@ function Steps({ steps, ordered }: { steps: ThreatCard["guidance"]["fix"]; order
 
 const SOURCE_KIND: Record<string, string> = { vendor: "Vendor advisory", cisa: "CISA", ncsc: "NCSC", nvd: "NVD", blog: "Briefing" };
 
-export function ThreatDetail({ token, slug }: { token: string; slug: string }) {
-  const { load, retry } = useThreatApi<{ threat: ThreatCard }>(`/api/threats/${encodeURIComponent(slug)}`, token);
+export function ThreatDetail({ token, slug, account }: { token: string; slug: string; account?: string }) {
+  const { load, retry } = useThreatApi<{ threat: ThreatCard }>(`/api/threats/${encodeURIComponent(slug)}${forAccount(account)}`, token);
   const back = (
-    <Link href={BOARD_PATH} className="inline-flex min-h-6 items-center gap-1.5 text-sm text-neon hover:underline">
+    <Link href={`${BOARD_PATH}${forAccount(account)}`} className="inline-flex min-h-6 items-center gap-1.5 text-sm text-neon hover:underline">
       <ArrowLeft className="size-4" aria-hidden="true" />
       All threats
     </Link>
@@ -301,7 +288,9 @@ export function ThreatDetail({ token, slug }: { token: string; slug: string }) {
         <p className="text-sm text-cybertext">{t.affectedText}</p>
       </Card>
 
-      <AmIAffected token={token} slug={t.slug} status={t.yourStatus} checks={t.checks} />
+      <AmIAffected token={token} slug={t.slug} status={t.yourStatus} checks={t.checks} account={account} />
+
+      {t.yourStatus && <ThreatTimeline token={token} slug={t.slug} account={account} />}
 
       <Card className="space-y-4">
         <CardTitle>Exploitation</CardTitle>

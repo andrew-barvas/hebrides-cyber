@@ -234,3 +234,36 @@ describe("exploitability section", () => {
     expect(renderExecutiveReportHtml(input({ showExploitability: true, findings }))).toContain("2 more rated findings not shown.");
   });
 });
+
+describe("the Threat Watch section", () => {
+  const stored = {"schema": 1, "status": "checked", "evaluatedAt": "2026-10-01T00:05:00.000Z", "threatsChecked": 3, "serviceScanFailed": false, "truncated": false, "items": [{"threatId": "t1", "slug": "nemesiis", "version": 2, "name": "NemesIIS <b>", "severity": "critical", "cves": ["CVE-2026-0001"], "kev": true, "verdict": "exposed", "assets": [{"kind": "web_host", "key": "shop.example", "verdict": "exposed", "confidence": "high", "reason": "version_in_range", "product": "IIS", "version": "10.0", "packagedBy": null, "note": null, "feature": null}]}]};
+
+  it("lists what matched, escaped, with the verdict in words and the related finding", () => {
+    const html = renderExecutiveReportHtml(
+      input({ showThreatWatch: true, results: { tls: { status: "checked" }, threat_watch: stored }, findings: [f({ title: "Old IIS", severity: "high", checkId: "fp.iis", cveIds: ["CVE-2026-0001"] })] })
+    );
+    expect(html).toContain("<h2>Threat Watch</h2>");
+    expect(html).toContain("NemesIIS &lt;b&gt;");
+    expect(html).not.toContain("NemesIIS <b>");
+    expect(html).toContain("Known exploited");
+    expect(html).toContain("Exposed: we saw IIS 10.0, a version the fix doesn&#39;t cover.");
+    expect(html).toContain("Also reported in this scan's findings: Old IIS.");
+    expect(html).toContain("doesn't change the score");
+  });
+
+  it("is left out below the plan, for older scans, and while it is off", () => {
+    expect(renderExecutiveReportHtml(input({ results: { threat_watch: stored } }))).not.toContain("Threat Watch");
+    expect(renderExecutiveReportHtml(input({ showThreatWatch: true }))).not.toContain("Threat Watch");
+    expect(renderExecutiveReportHtml(input({ showThreatWatch: true, results: { threat_watch: { ...stored, status: "off" } } }))).not.toContain("Threat Watch");
+    expect(renderExecutiveReportHtml(input({ showThreatWatch: true, results: { threat_watch: { ...stored, status: "not_on_plan" } } }))).not.toContain("Threat Watch");
+  });
+
+  it("never says safe: nothing matched carries the caveat, and an error says it couldn't check", () => {
+    const none = renderExecutiveReportHtml(input({ showThreatWatch: true, results: { threat_watch: { ...stored, items: [], serviceScanFailed: true } } }));
+    expect(none).toContain("No published Threat Watch threats matched what this scan saw.");
+    expect(none).toContain("isn&#39;t proof");
+    expect(none).toContain("Couldn&#39;t check services");
+    const error = renderExecutiveReportHtml(input({ showThreatWatch: true, results: { threat_watch: { ...stored, status: "error", items: [] } } }));
+    expect(error).toContain("couldn't check this scan against the Threat Watch list");
+  });
+});

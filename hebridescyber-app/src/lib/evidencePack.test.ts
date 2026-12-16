@@ -46,6 +46,16 @@ describe("insuranceAnswers", () => {
     expect(byId({ ...base, answers: [{ questionKey: "malware.protection", answer: "yes" }] }).endpoint_protection).toMatchObject({ source: "declared", answer: "Yes (self-declared)" });
   });
 
+  it("never says yes to patching when the Threat Watch record couldn't be read", () => {
+    const declared = [{ questionKey: "updates.patch-window", answer: "yes" as const }];
+    const a = byId({ ...base, answers: declared, threats: "unread" }).patching;
+    expect(a.source).toBe("not_evidenced");
+    expect(a.detail[0]).toContain("couldn't read your Threat Watch record");
+    const control = ceReadinessFromRows([], declared, "unread").controls.find((c) => c.control === "Security update management")!;
+    expect(control.status).not.toBe("pass");
+    expect(control.gaps.join(" ")).toContain("couldn't read your Threat Watch record");
+  });
+
   it("an open port that isn't remote access isn't counted", () => {
     expect(byId({ ...base, rows: [row("network-exposure.open-port:8080")] }).remote_access.source).toBe("evidenced");
   });

@@ -11,12 +11,18 @@
 // When the site isn't yet rated Strong, it also says how many fixes, starting
 // with this one, would lift it to the next rating (scorePlanner.ts), counting
 // only open, untriaged findings from that site's latest scan.
+//
+// Threat Watch (docs/THREAT-WATCH.md §8.2, §8.4) adds two things: major
+// threats still open after the second escalation go at the top, and checks
+// that have failed for 48 hours are mentioned below. Either is enough to send
+// the email when no finding is worth fixing.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "./estatePriority";
 import { loadFindingsView, type HostDetail } from "./findingsView";
 import { estimateFixMinutes, getFixDifficulty } from "./scanners/fixDifficulty";
 import { nextRatingTarget, planCandidates, planToTarget, ratingLabel } from "./scorePlanner";
+import { loadThreatNudge, type NudgeItem, type ThreatNudge } from "./threatWatch/fixReport";
 
 /** A re-run within this window of the last send skips the owner, so the cron or a manual dispatch never sends twice in a week. */
 export const RESEND_GUARD_MS = 6 * 24 * 60 * 60 * 1000;
@@ -28,12 +34,15 @@ export type LastSuggestion = { host: string; checkId: string; title: string; fix
 export type RatingStep = { fixes: number; fromLabel: string; toLabel: string };
 
 export type WeeklyFixInput = {
-  finding: PrioritisedFinding;
+  /** Null when only Threat Watch has something to say this week. */
+  finding: PrioritisedFinding | null;
   remediation: string | null;
   openCount: number;
   last: LastSuggestion;
   siteUrl: string;
   ratingStep?: RatingStep | null;
+  threats?: ThreatNudge | null;
+  now?: Date;
 };
 
 /** Pure: the most urgent finding worth a weekly nudge, or null. */
@@ -80,9 +89,51 @@ function effortLabel(checkId: string): string | null {
   return minutes < 60 ? `about ${minutes} minutes` : `about ${Math.round(minutes / 60)} hour${minutes >= 120 ? "s" : ""}`;
 }
 
+const systems = (n: number) => `${n} of your systems`;
+const daysSince = (iso: string, now: Date) => {
+  const days = Math.max(1, Math.floor((now.getTime() - Date.parse(iso)) / (24 * 60 * 60 * 1000)));
+  return `${days} day${days === 1 ? "" : "s"}`;
+};
+
+/** Pure. The two Threat Watch blocks, either of which may be empty. */
+function threatBlocks(threats: ThreatNudge | null | undefined, siteUrl: string, now: Date): { top: string; bottom: string } {
+  if (!threats) return { top: "", bottom: "" };
+  const list = (items: NudgeItem[], text: (i: NudgeItem) => string) =>
+    `<ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.5;">${items
+      .map((i) => `<li><a href="${siteUrl}/dashboard/threats/${encodeURIComponent(i.slug)}" style="color:#0b3d5b;"><b>${escapeHtml(i.name)}</b></a>: ${escapeHtml(text(i))}</li>`)
+      .join("")}</ul>`;
+  const top = threats.stillOpen.length
+    ? `<div style="margin:0 0 20px;padding:12px;border:1px solid #b91c1c;border-radius:8px;">
+      <h3 style="margin:0 0 6px;font-size:16px;color:#b91c1c;">Major threat${threats.stillOpen.length === 1 ? "" : "s"} still open</h3>
+      <p style="margin:0 0 8px;font-size:14px;line-height:1.5;">Nobody has marked the fix as started. Do this before anything else in this email.</p>
+      ${list(threats.stillOpen, (i) => `still open on ${systems(i.assets)}, ${daysSince(i.since, now)} after we first alerted you.`)}</div>`
+    : "";
+  const bottom = threats.uncheckable.length
+    ? `<h3 style="margin:16px 0 6px;font-size:14px;">Threat Watch couldn't check everything</h3>
+      ${list(threats.uncheckable, (i) => `we haven't been able to check ${systems(i.assets)} for ${daysSince(i.since, now)}. We can't say whether ${i.assets === 1 ? "it's" : "they're"} affected.`)}`
+    : "";
+  return { top, bottom };
+}
+
 /** Pure. */
 export function buildWeeklyFixEmail(input: WeeklyFixInput): { subject: string; html: string } {
-  const { finding, remediation, openCount, last, siteUrl, ratingStep } = input;
+  const blocks = threatBlocks(input.threats, input.siteUrl, input.now ?? new Date());
+  const footer = `<p style="margin:24px 0 0;color:#6b7280;font-size:12px;line-height:1.5;">You get this weekly as part of your Hebrides Cyber plan. Turn it off under Integrations → Notification preferences: ${input.siteUrl}/dashboard/integrations</p>`;
+  const wrap = (html: string) => `
+    <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;color:#111827;">
+      ${html}
+      ${footer}
+    </div>`;
+  const stillOpen = input.threats?.stillOpen ?? [];
+  const urgentSubject = stillOpen.length ? `Still open: ${stillOpen[0].name}${stillOpen.length > 1 ? ` and ${stillOpen.length - 1} more` : ""}` : null;
+  if (!input.finding) {
+    return {
+      subject: (urgentSubject ?? "Threat Watch couldn't check some of your systems").slice(0, 150),
+      html: wrap(`<h2 style="margin:0 0 16px;font-size:20px;">Threat Watch this week</h2>${blocks.top}${blocks.bottom}`),
+    };
+  }
+  const finding = input.finding;
+  const { remediation, openCount, last, siteUrl, ratingStep } = input;
   const e = escapeHtml;
   const effort = effortLabel(finding.checkId);
   const reportUrl = finding.scanId ? `${siteUrl}/dashboard/scans/${finding.scanId}` : `${siteUrl}/dashboard/findings?sort=priority`;
@@ -104,8 +155,7 @@ export function buildWeeklyFixEmail(input: WeeklyFixInput): { subject: string; h
     : "";
   const remaining = openCount > 1 ? p(`<span style="color:#4b5563">${openCount - 1} other open issue${openCount - 1 === 1 ? "" : "s"} can wait until this one's done.</span>`) : "";
 
-  const html = `
-    <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;color:#111827;">
+  const html = wrap(`${blocks.top}
       <h2 style="margin:0 0 4px;font-size:20px;">One thing to fix this week</h2>
       <p style="margin:0 0 16px;color:#4b5563;font-size:14px;">${e(finding.host)}${effort ? ` · ${e(effort)}` : ""}</p>
       ${progress}
@@ -116,9 +166,8 @@ export function buildWeeklyFixEmail(input: WeeklyFixInput): { subject: string; h
       ${step}
       <p style="margin:0 0 16px;"><a href="${reportUrl}" style="display:inline-block;background:#0b3d5b;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:6px;font-size:14px;">Open the report and check it's fixed</a></p>
       ${remaining}
-      <p style="margin:24px 0 0;color:#6b7280;font-size:12px;line-height:1.5;">You get this weekly as part of your Hebrides Cyber plan. Turn it off under Integrations → Notification preferences: ${siteUrl}/dashboard/integrations</p>
-    </div>`;
-  return { subject: `One thing to fix this week: ${finding.title}`.slice(0, 150), html };
+      ${blocks.bottom}`);
+  return { subject: (urgentSubject ?? `One thing to fix this week: ${finding.title}`).slice(0, 150), html };
 }
 
 type SubRow = { owner: string; notify_weekly_fix: boolean | null; weekly_fix_sent_at: string | null; weekly_fix_host: string | null; weekly_fix_check_id: string | null; weekly_fix_title: string | null };
@@ -137,7 +186,7 @@ export async function sendWeeklyFixEmails(supabaseAdmin: SupabaseClient, opts: {
   const result: WeeklyFixResult = { sent: 0, skipped: 0, errors: [] };
   for (const sub of (subs ?? []) as SubRow[]) {
     try {
-      const outcome = await sendForOwner(supabaseAdmin, sub, now, siteUrl);
+      const outcome = await sendForOwner(supabaseAdmin, sub, now, siteUrl, (problem) => result.errors.push(`${sub.owner}: ${problem}`));
       if (outcome === "sent") result.sent++;
       else result.skipped++;
     } catch (err) {
@@ -147,7 +196,7 @@ export async function sendWeeklyFixEmails(supabaseAdmin: SupabaseClient, opts: {
   return result;
 }
 
-async function sendForOwner(supabaseAdmin: SupabaseClient, sub: SubRow, now: Date, siteUrl: string): Promise<"sent" | "skipped"> {
+async function sendForOwner(supabaseAdmin: SupabaseClient, sub: SubRow, now: Date, siteUrl: string, report: (problem: string) => void): Promise<"sent" | "skipped"> {
   if (sub.notify_weekly_fix === false) return "skipped";
   if (sub.weekly_fix_sent_at && now.getTime() - Date.parse(sub.weekly_fix_sent_at) < RESEND_GUARD_MS) return "skipped";
 
@@ -155,7 +204,12 @@ async function sendForOwner(supabaseAdmin: SupabaseClient, sub: SubRow, now: Dat
   if (!view.ok) throw new Error(view.error);
   const ranked = rankFindings(view.data.rows, targets.contexts, buildHostSignals(view.data.detailByHost));
   const finding = pickWeeklyFix(ranked);
-  if (!finding) return "skipped";
+  // A Threat Watch read that failed fails the run, but doesn't cost the customer this week's fix.
+  const loaded = await loadThreatNudge(supabaseAdmin, sub.owner, now);
+  if (!loaded.ok) report(`Threat Watch items left out: ${loaded.error}`);
+  const threats = loaded.ok ? loaded.nudge : null;
+  const threatItems = threats ? threats.stillOpen.length + threats.uncheckable.length : 0;
+  if (!finding && threatItems === 0) return "skipped";
 
   let last: LastSuggestion = null;
   if (sub.weekly_fix_host && sub.weekly_fix_check_id) {
@@ -167,21 +221,23 @@ async function sendForOwner(supabaseAdmin: SupabaseClient, sub: SubRow, now: Dat
   const to = (user as { email?: string } | null)?.email;
   if (!to) return "skipped";
 
-  const openOnHost = new Set(ranked.filter((r) => r.host === finding.host && r.triage === null).map((r) => r.checkId));
+  const openOnHost = new Set(ranked.filter((r) => r.host === finding?.host && r.triage === null).map((r) => r.checkId));
   const email = buildWeeklyFixEmail({
     finding,
-    remediation: remediationFor(view.data.detailByHost, finding.host, finding.checkId),
+    remediation: finding && remediationFor(view.data.detailByHost, finding.host, finding.checkId),
     openCount: ranked.length,
     last,
     siteUrl,
-    ratingStep: ratingStepFor(view.data.detailByHost.get(finding.host), openOnHost, finding.checkId),
+    ratingStep: finding && ratingStepFor(view.data.detailByHost.get(finding.host), openOnHost, finding.checkId),
+    threats,
+    now,
   });
   const sent = await sendEmail({ to, subject: email.subject, html: email.html });
   if (!sent.ok) throw new Error(sent.error ?? "send failed");
 
   await supabaseAdmin
     .from("subscriptions")
-    .update({ weekly_fix_sent_at: now.toISOString(), weekly_fix_host: finding.host, weekly_fix_check_id: finding.checkId, weekly_fix_title: finding.title })
+    .update({ weekly_fix_sent_at: now.toISOString(), weekly_fix_host: finding?.host ?? null, weekly_fix_check_id: finding?.checkId ?? null, weekly_fix_title: finding?.title ?? null })
     .eq("owner", sub.owner);
   return "sent";
 }

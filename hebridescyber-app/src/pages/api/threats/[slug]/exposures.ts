@@ -3,6 +3,7 @@
 // verdict, confidence and reason in words, and the evidence.
 //   GET ?cursor=&limit= → { exposures: ExposureView[], nextCursor }
 //       newest change first, limit ≤ 100 (src/lib/threatWatch/exposures.ts)
+//   ?account=<owner id>: a team's assets, for anyone on that team
 // Same gates as /api/threats (flag, session, every paid plan, board switch),
 // then Pro and up (§14): 403 { code: "plan_required" } on Basic. 404 for a
 // draft, retired or unknown slug. Reads only; the engine writes the rows.
@@ -10,7 +11,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { loadExposurePage } from "@/lib/threatWatch/exposures";
-import { threatBoardGate, threatBoardOpen, threatExposuresGate } from "@/lib/threatWatch/http";
+import { threatAccount, threatBoardGate, threatBoardOpen, threatExposuresGate } from "@/lib/threatWatch/http";
 
 const ROUTE = "threats/[slug]/exposures";
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
@@ -18,8 +19,8 @@ const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!threatBoardOpen(req, res)) return;
   const caller = await authenticateApiRequest(req);
-  if (!(await threatBoardGate(res, ROUTE, caller))) return;
-  const ownerId = caller!.ownerId;
+  const ownerId = await threatAccount(req, res, caller);
+  if (ownerId === null || !(await threatBoardGate(res, ROUTE, caller, ownerId))) return;
   if (!(await threatExposuresGate(res, ROUTE, ownerId))) return;
 
   const slug = typeof req.query.slug === "string" ? req.query.slug : "";
