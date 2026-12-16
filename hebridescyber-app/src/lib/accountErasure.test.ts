@@ -243,6 +243,15 @@ describe("eraseAccount", () => {
     expect(order.at(-1)).toBe("update:deletion_requests");
   });
 
+  it("gives a command that is safe to paste for an address with an apostrophe, or no address", async () => {
+    const warningFor = async (email: string | null) => {
+      const { db } = fakeDb({ deletion_requests: [{}], rpc: [{ data: 1 }, { error: { message: "audit down" } }] });
+      return (await eraseAccount(db, { ...plan, account: { ...ACCOUNT, email } }, { deleteReportBlobs: async () => ({ deleted: 0, skipped: false }) })).auditWarning;
+    };
+    expect(await warningFor("o'neil@example.com")).toContain("clear_audit_identity('u1', 'o''neil@example.com', true)");
+    expect(await warningFor(null)).toContain("clear_audit_identity('u1', null, true)");
+  });
+
   it("warns when the account is gone but the ledger can't be updated; silent before 048", async () => {
     const deps = { deleteReportBlobs: async () => ({ deleted: 0, skipped: false }) };
     const broken = fakeDb({ deletion_requests: [{ error: { code: "08006", message: "ledger down" } }] });
@@ -296,6 +305,14 @@ describe("runDeletionReminder", () => {
     await runDeletionReminder(fakeDb({ deletion_requests: [{ data: [row("a", "2026-10-21T13:00:00Z")] }, {}] }).db, send, NOW);
     expect(send.mock.calls[0][0]).toBe("1 account deletion request due within 7 days");
     expect(send.mock.calls[0][1]).toContain("due in 1 day ");
+  });
+
+  it("counts several requests in the subject", async () => {
+    const send = vi.fn<(subject: string, html: string) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
+    const remind = (dates: string[]) => runDeletionReminder(fakeDb({ deletion_requests: [{ data: dates.map((d, i) => row(`r${i}`, d)) }, {}] }).db, send, NOW);
+    await remind(["2026-10-15T00:00:00Z", "2026-10-16T00:00:00Z"]);
+    await remind(["2026-10-21T13:00:00Z", "2026-10-22T13:00:00Z"]);
+    expect(send.mock.calls.map((c) => c[0])).toEqual([expect.stringMatching(/^OVERDUE: 2 account deletion requests past/), "2 account deletion requests due within 7 days"]);
   });
 
   it("stamps nothing when the email fails, so tomorrow retries", async () => {
