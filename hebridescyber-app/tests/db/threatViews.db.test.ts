@@ -254,9 +254,9 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("the exposures list at 5,00
       holder.caller = caller;
       const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query: { ...Object.fromEntries(filtersToParams(filters)), sort, limit: "100", ...(cursor ? { cursor } : {}) } });
       await route(req, res);
-      const body = res._getJSONData();
+      const body = res._getJSONData() as { exposures: Array<{ id: string }>; nextCursor?: string | null; next_cursor?: string | null };
       if (res._getStatusCode() !== 200) throw new Error(JSON.stringify(body));
-      out.push(...body.exposures.map((e: { id: string }) => e.id));
+      out.push(...body.exposures.map((e) => e.id));
       cursor = body.nextCursor ?? body.next_cursor ?? "";
     } while (cursor);
     return out;
