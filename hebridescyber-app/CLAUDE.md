@@ -209,7 +209,10 @@ without needing to be asked.
 (`run-scan`, `verify-ownership`, `generate-report`, `generate-fix-pr`), Stripe
 webhooks/checkout/portal, admin endpoints and the contact form. Deployed to
 Azure Static Web Apps, which auto-deploys them as managed Functions behind the
-CDN — there is no separate standalone Azure Functions app. The daily blog and
+CDN — there is no separate standalone Azure Functions app. Azure refuses a
+site over 250 MB, so the deploy sends Next's standalone output, not the whole
+`node_modules`; `npm run size:check` guards it on every PR (ARCHITECTURE-NOTES,
+"Deployment"). The daily blog and
 weekly newsletter are **not** API routes. All of `src/pages/api/` can read
 `NEXT_PUBLIC_*` alongside server-only vars, and uses `SUPABASE_URL` +
 `SUPABASE_SERVICE_ROLE_KEY` directly for privileged operations — never the anon
