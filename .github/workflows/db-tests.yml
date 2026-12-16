@@ -41,7 +41,9 @@ jobs:
         working-directory: hebridescyber-app
     services:
       postgres:
-        image: postgres:16
+        # Amazon's public mirror of the official image. Docker Hub limits downloads
+        # from GitHub's shared runners, which stopped every run on 2026-12-16.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_PASSWORD: postgres
         ports:
