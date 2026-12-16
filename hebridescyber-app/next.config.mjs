@@ -79,6 +79,9 @@ const nextConfig = {
   // src/scripts/finish-standalone.mjs to copy the static assets in. Off for
   // local builds, so `next start` keeps working.
   output: process.env.NEXT_OUTPUT_MODE === "standalone" ? "standalone" : undefined,
+  // Playwright reads this file by a path Next's tracing can't see. Without it
+  // every route that imports Playwright fails to load in the standalone package.
+  outputFileTracingIncludes: { "/**": ["./node_modules/playwright-core/browsers.json"] },
 };
 
 // E-03 (docs/ENHANCEMENTS.md): wraps the build with Sentry's webpack plugin

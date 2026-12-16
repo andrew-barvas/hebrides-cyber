@@ -3,10 +3,13 @@
 //
 //   1. Next leaves static assets and public/ out of .next/standalone, so copy
 //      them in (the step Microsoft documents for SWA).
-//   2. With --check, fail if the package is over the budget below.
+//   2. With --check, fail if the package is over the budget below, or if a
+//      library in it can't load because the packaging left out one of its files.
 //
 // Does nothing after an ordinary build, where .next/standalone doesn't exist.
-import { cpSync, existsSync, lstatSync, readdirSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 // Azure refuses a site over 250 MB with only "Failed to deploy the Azure
@@ -67,5 +70,31 @@ for (const [label, size] of [...totals].sort((a, b) => b[1] - a[1]).slice(0, 12)
 
 if (check && total > BUDGET_MB * 1024 * 1024) {
   console.error(`::error::The deploy package is ${mb(total)} MB, over the ${BUDGET_MB} MB budget. Azure refuses the site at 250 MB, so make it smaller before merging.`);
-  process.exit(1);
+  process.exitCode = 1;
+}
+
+if (check) {
+  // Libraries the server loads at run time, linked here as "<name>-<hash>".
+  const links = path.join(standalone, ".next", "node_modules");
+  const names = (existsSync(links) ? readdirSync(links) : [])
+    .flatMap((n) => (n.startsWith("@") ? readdirSync(path.join(links, n)).map((s) => `${n}/${s}`) : [n]))
+    .map((n) => n.replace(/-[0-9a-f]{16}$/, ""));
+  if (names.length === 0) {
+    console.error("::error::Found no run-time libraries to check in .next/node_modules; has Next changed its layout?");
+    process.exitCode = 1;
+  }
+  // Checked in a copy outside the repo, where nothing can resolve from the repo's own node_modules.
+  const copy = mkdtempSync(path.join(tmpdir(), "standalone-"));
+  cpSync(standalone, copy, { recursive: true, verbatimSymlinks: true });
+  for (const name of names) {
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e", "await import(process.argv[1])", name], { cwd: copy, encoding: "utf8", timeout: 60_000 });
+    // A library with no root export (read-excel-file) is fine: its subpath is what the app imports.
+    if (run.status === 0 || run.stderr.includes("ERR_PACKAGE_PATH_NOT_EXPORTED")) console.log(`  loads: ${name}`);
+    else {
+      console.error(`::error::${name} can't load from the deploy package. Add the missing file to outputFileTracingIncludes in next.config.mjs.`);
+      console.error(run.stderr);
+      process.exitCode = 1;
+    }
+  }
+  rmSync(copy, { recursive: true, force: true });
 }
