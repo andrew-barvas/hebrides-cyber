@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   deadlineWording,
+  cancelSubscriptionOnce,
   eraseAccount,
   findAccount,
   planErasure,
@@ -42,7 +43,14 @@ function fakeDb(queues: Record<string, Reply[]>, deleteUserError: { message: str
     builder.then = (resolve: (v: unknown) => void, reject: (e: unknown) => void) => reply().then(resolve, reject);
     return builder;
   };
-  const db = { from, auth: { admin: { deleteUser } } } as unknown as SupabaseClient;
+  // clear_audit_identity() (migration 099): no entries unless a test queues a reply under "rpc".
+  const rpc = async (fn: string, args: Record<string, unknown>) => {
+    calls.push({ table: fn, op: "rpc", args: [args] });
+    if (args.p_apply) order.push("clearAudit");
+    const r = queues.rpc?.shift() ?? { data: 0 };
+    return { data: r.data ?? null, error: r.error ?? null };
+  };
+  const db = { from, rpc, auth: { admin: { deleteUser } } } as unknown as SupabaseClient;
   return { db, calls, order, deleteUser };
 }
 
@@ -129,10 +137,11 @@ const ACCOUNT = { id: "u1", email: "jo@example.com", fullName: null };
 
 describe("planErasure", () => {
   it("lists scans, the subscription to cancel and the pending request", async () => {
-    const { db } = fakeDb({
+    const { db, calls } = fakeDb({
       subscriptions: [{ data: { plan: "pro", status: "past_due", stripe_subscription_id: "sub_1" } }],
       scans: [{ data: [{ id: "s1" }, { id: "s2" }] }],
       deletion_requests: [{ data: { requested_at: "r", due_at: "d" } }],
+      rpc: [{ data: 4 }],
     });
     expect(await planErasure(db, ACCOUNT)).toEqual({
       account: ACCOUNT,
@@ -140,7 +149,15 @@ describe("planErasure", () => {
       subscription: { plan: "pro", status: "past_due", stripeSubscriptionId: "sub_1" },
       stripeToCancel: "sub_1",
       pendingRequest: { requestedAt: "r", dueAt: "d" },
+      auditEntries: 4,
     });
+    expect(calls.find((c) => c.op === "rpc")).toEqual({ table: "clear_audit_identity", op: "rpc", args: [{ p_user: "u1", p_email: "jo@example.com", p_apply: false }] });
+  });
+
+  it("refuses to plan when the database can't delete the account yet, saying nothing has changed", async () => {
+    const ok = { subscriptions: [{}], scans: [{}], deletion_requests: [{}] };
+    await expect(planErasure(fakeDb({ ...ok, rpc: [{ error: { code: "PGRST202", message: "no function" } }] }).db, ACCOUNT)).rejects.toThrow(/apply the account_erasure migration first\. Nothing has been changed/);
+    await expect(planErasure(fakeDb({ subscriptions: [{}], scans: [{}], deletion_requests: [{}], rpc: [{ error: { code: "57014", message: "audit down" } }] }).db, ACCOUNT)).rejects.toThrow("audit down");
   });
 
   it("has nothing to cancel for a cancelled or Stripe-less subscription, and tolerates no ledger", async () => {
@@ -158,10 +175,10 @@ describe("planErasure", () => {
 });
 
 describe("eraseAccount", () => {
-  const plan: ErasurePlan = { account: ACCOUNT, scanIds: ["s1"], subscription: null, stripeToCancel: "sub_1", pendingRequest: null };
+  const plan: ErasurePlan = { account: ACCOUNT, scanIds: ["s1"], subscription: null, stripeToCancel: "sub_1", pendingRequest: null, auditEntries: 2 };
 
-  it("cancels billing, deletes reports, deletes the user, then marks the request completed — in that order", async () => {
-    const { db, order, calls } = fakeDb({ deletion_requests: [{}] });
+  it("cancels billing, deletes reports, clears the audit log, deletes the user, then marks the request completed — in that order", async () => {
+    const { db, order, calls } = fakeDb({ deletion_requests: [{}], rpc: [{ data: 2 }, { data: 1 }] });
     const cancel = vi.fn(async () => {
       order.push("cancelStripe");
     });
@@ -170,11 +187,11 @@ describe("eraseAccount", () => {
       return { deleted: 1, skipped: false };
     });
     const result = await eraseAccount(db, plan, { cancelStripeSubscription: cancel, deleteReportBlobs: blobs, now: NOW });
-    expect(order).toEqual(["cancelStripe", "deleteBlobs", "deleteUser:u1", "update:deletion_requests"]);
+    expect(order).toEqual(["cancelStripe", "deleteBlobs", "clearAudit", "deleteUser:u1", "clearAudit", "update:deletion_requests"]);
     expect(cancel).toHaveBeenCalledWith("sub_1");
     expect(blobs).toHaveBeenCalledWith(["s1"]);
     expect(calls.find((c) => c.op === "update")?.args[0]).toEqual({ status: "completed", completed_at: NOW.toISOString() });
-    expect(result).toEqual({ stripeCancelled: true, reportsDeleted: 1, reportsSkipped: false, ledgerWarning: null });
+    expect(result).toEqual({ stripeCancelled: true, reportsDeleted: 1, reportsSkipped: false, auditEntriesCleared: 3, auditWarning: null, ledgerWarning: null });
   });
 
   it("deletes profile document files after reports and before the user, when asked", async () => {
@@ -184,7 +201,7 @@ describe("eraseAccount", () => {
       return 3;
     });
     const result = await eraseAccount(db, { ...plan, stripeToCancel: null }, { deleteReportBlobs: async () => ({ deleted: 0, skipped: false }), deleteTrustDocuments: docs, now: NOW });
-    expect(order).toEqual(["deleteDocs", "deleteUser:u1", "update:deletion_requests"]);
+    expect(order).toEqual(["deleteDocs", "clearAudit", "deleteUser:u1", "clearAudit", "update:deletion_requests"]);
     expect(docs).toHaveBeenCalledWith("u1");
     expect(result.trustDocumentsDeleted).toBe(3);
   });
@@ -212,12 +229,57 @@ describe("eraseAccount", () => {
     expect(failing.order).not.toContain("update:deletion_requests");
   });
 
+  it("keeps the account if its audit entries can't be cleared", async () => {
+    const { db, deleteUser } = fakeDb({ rpc: [{ error: { message: "audit down" } }] });
+    await expect(eraseAccount(db, plan, { deleteReportBlobs: async () => ({ deleted: 0, skipped: false }) })).rejects.toThrow("audit down");
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("warns, with the command to run, when late audit entries can't be cleared after the account is gone", async () => {
+    const { db, order } = fakeDb({ deletion_requests: [{}], rpc: [{ data: 2 }, { error: { message: "audit down" } }] });
+    const result = await eraseAccount(db, plan, { deleteReportBlobs: async () => ({ deleted: 0, skipped: false }) });
+    expect(result.auditWarning).toContain("audit down");
+    expect(result.auditWarning).toContain("clear_audit_identity('u1'");
+    expect(order.at(-1)).toBe("update:deletion_requests");
+  });
+
+  it("gives a command that is safe to paste for an address with an apostrophe, or no address", async () => {
+    const warningFor = async (email: string | null) => {
+      const { db } = fakeDb({ deletion_requests: [{}], rpc: [{ data: 1 }, { error: { message: "audit down" } }] });
+      return (await eraseAccount(db, { ...plan, account: { ...ACCOUNT, email } }, { deleteReportBlobs: async () => ({ deleted: 0, skipped: false }) })).auditWarning;
+    };
+    expect(await warningFor("o'neil@example.com")).toContain("clear_audit_identity('u1', 'o''neil@example.com', true)");
+    expect(await warningFor(null)).toContain("clear_audit_identity('u1', null, true)");
+  });
+
   it("warns when the account is gone but the ledger can't be updated; silent before 048", async () => {
     const deps = { deleteReportBlobs: async () => ({ deleted: 0, skipped: false }) };
     const broken = fakeDb({ deletion_requests: [{ error: { code: "08006", message: "ledger down" } }] });
     expect((await eraseAccount(broken.db, { ...plan, stripeToCancel: null }, deps)).ledgerWarning).toContain("ledger down");
     const missing = fakeDb({ deletion_requests: [{ error: { code: "42P01", message: "missing" } }] });
     expect((await eraseAccount(missing.db, { ...plan, stripeToCancel: null }, deps)).ledgerWarning).toBeNull();
+  });
+});
+
+describe("cancelSubscriptionOnce", () => {
+  const stripe = (status: string) => ({ subscriptions: { retrieve: vi.fn(async () => ({ status })), cancel: vi.fn(async () => ({})) } });
+
+  it("cancels a live subscription", async () => {
+    const s = stripe("past_due");
+    await cancelSubscriptionOnce(s, "sub_1");
+    expect(s.subscriptions.cancel).toHaveBeenCalledWith("sub_1");
+  });
+
+  it("does nothing when an earlier run already cancelled it", async () => {
+    const s = stripe("canceled");
+    await cancelSubscriptionOnce(s, "sub_1");
+    expect(s.subscriptions.cancel).not.toHaveBeenCalled();
+  });
+
+  it("fails, rather than assume it is cancelled, when Stripe doesn't know the subscription", async () => {
+    const s = stripe("active");
+    s.subscriptions.retrieve.mockRejectedValue(new Error("No such subscription"));
+    await expect(cancelSubscriptionOnce(s, "sub_1")).rejects.toThrow("No such subscription");
   });
 });
 
@@ -243,6 +305,14 @@ describe("runDeletionReminder", () => {
     await runDeletionReminder(fakeDb({ deletion_requests: [{ data: [row("a", "2026-10-21T13:00:00Z")] }, {}] }).db, send, NOW);
     expect(send.mock.calls[0][0]).toBe("1 account deletion request due within 7 days");
     expect(send.mock.calls[0][1]).toContain("due in 1 day ");
+  });
+
+  it("counts several requests in the subject", async () => {
+    const send = vi.fn<(subject: string, html: string) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
+    const remind = (dates: string[]) => runDeletionReminder(fakeDb({ deletion_requests: [{ data: dates.map((d, i) => row(`r${i}`, d)) }, {}] }).db, send, NOW);
+    await remind(["2026-10-15T00:00:00Z", "2026-10-16T00:00:00Z"]);
+    await remind(["2026-10-21T13:00:00Z", "2026-10-22T13:00:00Z"]);
+    expect(send.mock.calls.map((c) => c[0])).toEqual([expect.stringMatching(/^OVERDUE: 2 account deletion requests past/), "2 account deletion requests due within 7 days"]);
   });
 
   it("stamps nothing when the email fails, so tomorrow retries", async () => {
