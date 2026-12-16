@@ -117,6 +117,9 @@ describe("sortForAdmin", () => {
     created_at: "2026-12-01T00:00:00Z",
     cves: [],
     kevDateAdded: null,
+    sources: [],
+    score: null,
+    exploited: false,
     ...over,
   });
   it("puts drafts first by newest KEV date, then published, then retired", () => {
@@ -142,11 +145,13 @@ describe("loadThreatForAdmin and listThreatsForAdmin", () => {
   });
 
   it("lists threats with their CVEs and newest KEV date", async () => {
-    const sb = fakeSupabase(() => ({
-      data: [{ ...row(), threat_cves: [{ cve_id: "CVE-2", kev_date_added: "2026-12-01" }, { cve_id: "CVE-1", kev_date_added: "2026-12-09" }] }],
-    }));
+    const threats = [{ ...row(), threat_cves: [{ cve_id: "CVE-2", kev_date_added: "2026-12-01" }, { cve_id: "CVE-1", kev_date_added: "2026-12-09" }], threat_sources: [{ kind: "vendor", url: "https://msrc.microsoft.com/a" }, { kind: "cisa", url: "https://www.cisa.gov/kev" }] }];
+    const sb = fakeSupabase((c) => ({ data: c.table === "threat_advisory_facts" ? [{ cve_id: "CVE-1", feed: "msrc", score: "9.8", exploited: false }] : threats }));
     const listed = await listThreatsForAdmin(sb.client);
-    expect(listed.ok && listed.threats[0]).toMatchObject({ cves: ["CVE-1", "CVE-2"], kevDateAdded: "2026-12-09" });
+    expect(listed.ok && listed.threats[0]).toMatchObject({ cves: ["CVE-1", "CVE-2"], kevDateAdded: "2026-12-09", sources: ["CISA", "Microsoft"], score: 9.8, exploited: true });
+    // The list still loads when the vendor details can't be read, and says so.
+    const noFacts = await listThreatsForAdmin(fakeSupabase((c) => (c.table === "threat_advisory_facts" ? { error: { message: "down" } } : { data: threats })).client);
+    expect(noFacts.ok && [noFacts.threats[0].score, noFacts.factsNote]).toEqual([null, "The advisory details couldn't be read: down"]);
     expect(await listThreatsForAdmin(fakeSupabase(() => ({ error: { message: "x" } })).client)).toMatchObject({ ok: false, status: 500 });
   });
 });

@@ -150,6 +150,10 @@ describe("/api/admin/threats", () => {
 
 describe("/api/admin/threats/[id]", () => {
   it("loads a threat with its publish problems", async () => {
+    const fact = { cve_id: "CVE-2026-1", feed: "msrc", score: "9.8" };
+    state.respond = (c) => (c.table === "threat_advisory_facts" ? { data: [fact] } : { data: [] });
+    store.loadThreatForAdmin.mockResolvedValue({ ok: true, row: { id: ID }, draft: { ...draft, sources: [] }, cves: [{ cve_id: "CVE-2026-1" }], versions: [] });
+    expect(json(await call(idHandler, "GET"))).toMatchObject({ facts: [{ ...fact, score: 9.8 }], factsNote: null });
     store.loadThreatForAdmin.mockResolvedValue({ ok: true, row: { id: ID }, draft: { ...draft, sources: [] }, cves: [], versions: [] });
     const res = await call(idHandler, "GET");
     expect(json(res)).toMatchObject({ threat: { id: ID }, cves: [], versions: [], safeCheckAllowlist: ["builtin.web-version", "builtin.service-version"] });

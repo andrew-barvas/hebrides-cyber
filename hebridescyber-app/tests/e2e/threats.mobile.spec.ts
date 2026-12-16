@@ -130,18 +130,25 @@ test("the alert settings stack on a phone, with the whole line as the target", a
 });
 
 test("picking a draft on the admin Threats tab brings its editor into view", async ({ page }) => {
-  const draft = (n: number) => ({ id: `dddddddd-0000-4000-8000-0000000000${10 + n}`, slug: `adv-${n}`, name: `Draft ${n}`, status: "draft", current_version: 0, severity: "high", origin: "advisory_auto", published_at: null, retired_at: null, updated_at: "2026-12-14", created_at: "2026-12-14", cves: [`CVE-2026-14000${n}`], kevDateAdded: null });
+  const draft = (n: number) => ({ id: `dddddddd-0000-4000-8000-0000000000${10 + n}`, slug: `adv-${n}`, name: `Draft ${n}`, status: "draft", current_version: 0, severity: "high", origin: "advisory_auto", published_at: null, retired_at: null, updated_at: "2026-12-14", created_at: "2026-12-14", cves: [`CVE-2026-14000${n}`], kevDateAdded: null, sources: ["Microsoft"], score: 9.8, exploited: true });
   const first = draft(1);
+  const fact = {
+    cve_id: first.cves[0], feed: "msrc", advisory_url: `https://msrc.microsoft.com/update-guide/vulnerability/${first.cves[0]}`, advisory_title: `Microsoft Security Update Guide: ${first.cves[0]}`,
+    product: "Windows", signal: "exploited", score: 9.8, vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C", exploited: true, publicly_disclosed: false, exploitability: "detected", cwes: ["CWE-41"],
+    affected: ["Windows Server 2016 (Server Core installation)"], affected_total: 1, fixes: [{ kb: "5143581", build: "10.0.14393.9784", restart: "yes", products: ["Windows Server 2016 (Server Core installation)"] }],
+    disclosed_at: "2026-12-08", revised_at: "2026-12-14T08:00:00Z", retrieved_at: "2026-12-14T12:00:00Z",
+  };
   let metricsCalls = 0;
   await mockSupabase(page, {});
   await mockApi(page, {
     "GET /api/admin/metrics": () => (metricsCalls++ === 0 ? { json: {} } : { status: 503, json: { error: "metrics not mocked" } }),
-    "GET /api/admin/threats": { json: { enabled: true, switchesReadable: true, switches: [], threats: Array.from({ length: 20 }, (_, i) => draft(i + 1)) } },
+    "GET /api/admin/threats": { json: { enabled: true, switchesReadable: true, switches: [], threats: Array.from({ length: 20 }, (_, i) => draft(i + 1)), factsNote: null } },
     [`GET /api/admin/threats/${first.id}`]: {
       json: {
         threat: first,
         draft: { slug: first.slug, name: first.name, severity: "high", summary: "", affectedText: "", fixText: "", mitigationText: null, blogSlug: null, disclosedAt: null, cves: first.cves, rules: [], safeChecks: [], guidance: [], sources: [] },
-        cves: [], versions: [], problems: ["Write a summary."], safeCheckAllowlist: [],
+        cves: [{ cve_id: first.cves[0], kev_date_added: null, epss: null, public_exploit_seen_at: null, intel_refreshed_at: null }],
+        versions: [], problems: ["Write a summary."], safeCheckAllowlist: [], facts: [fact], factsNote: null,
       },
     },
   });
@@ -151,7 +158,11 @@ test("picking a draft on the admin Threats tab brings its editor into view", asy
   await page.getByRole("navigation", { name: "Threats" }).getByRole("button", { name: /^Draft 1 / }).click();
   const editor = page.getByRole("form", { name: "Threat editor" });
   await expect(editor.getByLabel("Name")).toHaveValue("Draft 1");
-  await expect(editor.getByLabel("Name")).toBeInViewport();
+  // The editor opens with what the advisories say.
+  await expect(editor.getByRole("heading", { name: "What the advisories say" })).toBeInViewport();
+  await editor.getByText("Affected products (1)").click();
+  await editor.getByText("Updates listed (1)").click();
+  await expect(editor.getByText("KB5143581")).toBeVisible();
   await shot(page, "admin-360");
   expect(await phoneProblems(page, "form[aria-label='Threat editor']")).toEqual([]);
 });

@@ -1748,7 +1748,9 @@ The admin Threats tab lists advisory drafts with the KEV drafts, marked
 ### 20.6 Feed text is untrusted
 
 - We store only what we have checked: CVE ids (matched against `CVE_ID_RE`),
-  numbers, dates, and short titles and product names as plain text. We never
+  numbers, dates, and short titles and product names as plain text. KB
+  numbers, build numbers, CWE ids and CVSS vectors (§20.10) must match their
+  own patterns, or they are dropped. We never
   store vendor descriptions or FAQ text. MSRC's FAQ answers include "How
   could an attacker exploit this vulnerability?".
 - **Links.** We build MSRC's link ourselves
@@ -1861,6 +1863,58 @@ Unit tests cover:
   refusing a DOCTYPE;
 - each failure mode reported as an error;
 - dedupe against the catalogue and within a run;
+- the details kept for the curator (§20.10), and that no vendor prose or link
+  is among them;
 - adding a source to an existing auto-draft;
 - KEV enrichment of an advisory draft;
 - the dry run, the kill switch and "migration pending".
+
+### 20.10 What the advisories say, for the curator
+
+The draft holds a name, a severity and a link. To decide which drafts matter,
+the curator also needs the score, whether it is exploited, which versions are
+affected and which update fixes it. The job already reads these, so it keeps
+them.
+
+**Storage: `threat_advisory_facts` (migration 100).** One row per CVE and feed,
+so the curator can see when two sources disagree.
+
+| Field | Microsoft | Oracle | NCSC |
+|---|---|---|---|
+| `signal` (why it was picked, §20.3) | ✓ | ✓ | ✓ |
+| `score`, `vector` | ✓ | ✓ | – |
+| `exploited` | ✓ | – | from the alert's wording |
+| `exploitability`, `publicly_disclosed` | ✓ | – | – |
+| `cwes` | ✓ | when given | – |
+| `affected` (at most 80), `affected_total` | ✓ | ✓, with versions | – |
+| `fixes` (at most 40): KB, fixed build, restart, products | when given | – | – |
+| `disclosed_at`, `revised_at`, `retrieved_at` | ✓ | ✓ | ✓ |
+
+- **Service role only.** It isn't a set of columns on `threat_cves`, because
+  signed-in users can read that table's rows for published threats and RLS
+  can't hide a column. Nothing here is part of a published snapshot, the
+  customer API or the board.
+- **Refreshed on every run** for every CVE that still qualifies, whatever the
+  state of its threat. So drafts made before migration 100 are filled in by
+  the next run, and a vendor's revision is picked up. Once an advisory leaves
+  the 14-day window, its row stays as last read.
+- **Failures.** Before migration 100 the job still drafts, and says the details
+  weren't stored. Any other failed write is an error in the run. In the admin
+  tab a failed read is shown as one, never as "no details".
+- **Not stored:** vendor descriptions, FAQ answers, Oracle's patch links (they
+  need a support login) and any link other than the advisory's.
+
+**In the admin Threats tab:**
+
+- the list shows each threat's sources (Microsoft, Oracle, NCSC, CISA…), its
+  highest vendor score and an "Exploited" mark. The mark means CISA lists it,
+  or a vendor or the NCSC says it is exploited;
+- the list can be filtered by name or CVE, source and "exploited only", and
+  sorted by score;
+- the editor shows what each advisory says. It points out differing scores,
+  exploitation reported by one source and not another, and a Microsoft entry
+  that lists no update.
+
+**What customers see is a separate decision.** Nothing changes for them here.
+Showing a score, versions, KB numbers or "restart needed" on the board would
+need new fields in the draft that a curator confirms before publishing.
