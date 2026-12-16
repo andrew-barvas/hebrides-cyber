@@ -52,8 +52,8 @@ async function main() {
     process.exit(1);
   }
 
-  // A Threat Watch recheck is a narrowed look at one asset: neither a queued
-  // one nor a finished one stands in for the site's own scan.
+  // A recheck (Threat Watch's or E-79's) is a narrowed look at one asset:
+  // neither a queued one nor a finished one stands in for the site's own scan.
   const recheckRuns = new Map<string, RecheckRuns>();
   const rechecksOf = async (owner: string): Promise<RecheckRuns> => {
     const runs = recheckRuns.get(owner) ?? (await recentRecheckRuns(supabaseAdmin, owner));

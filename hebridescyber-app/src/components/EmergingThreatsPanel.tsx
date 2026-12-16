@@ -23,9 +23,19 @@ export type EmergingThreatAlert = {
   scan_id: string | null;
   matched_at: string;
   notified_at: string | null;
+  /** E-79 same-day recheck (migration 098); absent before it, null for kit and older rows. */
+  recheck_status?: "queued" | "confirmed" | "cleared" | "unverified" | null;
+  rechecked_at?: string | null;
 };
 
 const PREVIEW = 5;
+
+const RECHECK_LABEL: Record<NonNullable<EmergingThreatAlert["recheck_status"]>, { text: string; className: string }> = {
+  queued: { text: "Rechecking today", className: "text-cybermuted" },
+  confirmed: { text: "Still there on recheck", className: "text-danger" },
+  cleared: { text: "Fixed on recheck", className: "text-neon" },
+  unverified: { text: "Couldn't recheck", className: "text-warning" },
+};
 
 const formatDate = (iso: string) =>
   new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -61,7 +71,7 @@ export default function EmergingThreatsPanel({ token, paidPlan }: { token: strin
           <CardTitle>emerging threats</CardTitle>
           <CardDescription className="mt-1">
             Every 6 hours we check vulnerabilities CISA newly confirms as actively exploited against the software and versions
-            your latest scans found.
+            your latest scans found. A site that matches is rechecked the same day, and we alert you if it is still affected.
           </CardDescription>
         </div>
       </CardHeader>
@@ -87,6 +97,12 @@ export default function EmergingThreatsPanel({ token, paidPlan }: { token: strin
                 <p className="truncate text-xs text-cybermuted">
                   {a.target_host}
                   {a.kev_date_added ? ` · exploited-list date ${formatDate(a.kev_date_added)}` : ""}
+                  {a.recheck_status && (
+                    <>
+                      {" · "}
+                      <span className={RECHECK_LABEL[a.recheck_status].className}>{RECHECK_LABEL[a.recheck_status].text}</span>
+                    </>
+                  )}
                   {a.scan_id && (
                     <>
                       {" · "}

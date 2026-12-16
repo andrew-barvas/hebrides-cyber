@@ -6,6 +6,8 @@ const { authenticateApiRequestMock } = vi.hoisted(() => ({ authenticateApiReques
 
 type Result = { data: unknown; error: { code?: string; message: string } | null };
 let result: Result;
+/** Answers for successive queries, before falling back to `result`. */
+let queue: Result[];
 let filters: unknown[][];
 
 function builder() {
@@ -16,7 +18,7 @@ function builder() {
       return b;
     };
   }
-  b.then = (resolve: (v: unknown) => unknown) => Promise.resolve(result).then(resolve);
+  b.then = (resolve: (v: unknown) => unknown) => Promise.resolve(queue.shift() ?? result).then(resolve);
   return b;
 }
 
@@ -41,6 +43,7 @@ describe("/api/emerging-threats", () => {
   beforeEach(() => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: "o1", via: "session" });
     result = { data: [row], error: null };
+    queue = [];
     filters = [];
   });
 
@@ -69,8 +72,28 @@ describe("/api/emerging-threats", () => {
     expect(res._getJSONData()).toMatchObject({ available: false, alerts: [], note: expect.stringContaining("045") });
   });
 
-  it("500s on any other database error", async () => {
-    result = { data: null, error: { code: "XX000", message: "boom" } };
-    expect((await call())._getStatusCode()).toBe(500);
+  it("500s on any other database error, without echoing it", async () => {
+    result = { data: null, error: { code: "XX000", message: "boom in emerging_threat_alerts" } };
+    const res = await call();
+    expect(res._getStatusCode()).toBe(500);
+    expect(JSON.stringify(res._getJSONData())).not.toContain("emerging_threat_alerts");
+  });
+
+  it("includes each alert's same-day recheck verdict (E-79, migration 098)", async () => {
+    const rechecked = { ...row, recheck_status: "confirmed", rechecked_at: "2026-10-01T07:10:00Z" };
+    result = { data: [rechecked], error: null };
+    const res = await call();
+    expect(res._getJSONData()).toEqual({ available: true, alerts: [rechecked] });
+    expect(filters.find((f) => f[0] === "select")![1]).toContain("recheck_status, rechecked_at");
+  });
+
+  it("falls back to the pre-098 columns until that migration is applied", async () => {
+    queue = [{ data: null, error: { code: "42703", message: "column recheck_status does not exist" } }];
+    const res = await call();
+    expect(res._getStatusCode()).toBe(200);
+    expect(res._getJSONData()).toEqual({ available: true, alerts: [row] });
+    const selects = filters.filter((f) => f[0] === "select").map((f) => f[1] as string);
+    expect(selects).toHaveLength(2);
+    expect(selects[1]).not.toContain("recheck_status");
   });
 });
