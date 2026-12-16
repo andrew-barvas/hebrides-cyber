@@ -51,6 +51,51 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       expect((await q("select created_by from ip_allowlist")).rows).toEqual([{ created_by: null }]);
     });
 
+    const template = async (owner: string, approvedBy: string | null = null) =>
+      (await q(
+        `insert into phishing_templates (owner, name, subject, sender_name, sender_local_part, body_html, body_text, lesson_clues, status, approved_by, approved_at)
+         values ($1, 'T', 'S', 'IT', 'it', '<p>x</p>', 'x', '{clue}', $2, $3, $4) returning id`,
+        [owner, approvedBy ? "approved" : "draft", approvedBy, approvedBy ? new Date() : null],
+      )).rows[0].id as string;
+
+    it("succeeds for someone who approved another account's phishing template, which stays approved", async () => {
+      const id = await template(BOB, ANN);
+      await q("delete from auth.users where id = $1", [ANN]);
+      const { rows } = await q("select status, approved_by, approved_at is not null as dated from phishing_templates where id = $1", [id]);
+      expect(rows).toEqual([{ status: "approved", approved_by: null, dated: true }]);
+    });
+
+    it("still refuses an approved template that nobody ever approved", async () => {
+      const id = await template(BOB);
+      await expect(q("update phishing_templates set status = 'approved' where id = $1", [id])).rejects.toMatchObject({ code: "23514" });
+    });
+
+    it("succeeds for an account that ran a phishing campaign from its own template", async () => {
+      const id = await template(ANN);
+      const { rows: [auth] } = await q(
+        `insert into phishing_authorizations (owner, authorised_by_name, authorised_by_email, domains, window_start, window_end, signed_at, expires_at)
+         values ($1, 'N', 'n@example.test', '{example.test}', now(), now() + interval '7 days', now(), now() + interval '30 days') returning id`,
+        [ANN],
+      );
+      await q(
+        `insert into phishing_campaigns (owner, authorization_id, template_id, template_version, name, window_start, window_end)
+         values ($1, $2, $3, 1, 'C', now(), now() + interval '1 day')`,
+        [ANN, auth.id, id],
+      );
+      await q("delete from auth.users where id = $1", [ANN]);
+      expect((await q("select 1 from phishing_campaigns")).rowCount).toBe(0);
+    });
+
+    it("has no column that a foreign key sets null but that can't be null", async () => {
+      const { rows } = await q(
+        `select c.conrelid::regclass::text || '.' || a.attname as col
+           from pg_constraint c
+           join pg_attribute a on a.attrelid = c.conrelid and a.attnum = any (c.conkey)
+          where c.contype = 'f' and c.confdeltype = 'n' and a.attnotnull`,
+      );
+      expect(rows.map((r) => r.col)).toEqual([]);
+    });
+
     it("is not blocked by any foreign key: each one cascades or sets null", async () => {
       const { rows } = await q(
         `select c.conrelid::regclass::text || '.' || c.conname as fk
