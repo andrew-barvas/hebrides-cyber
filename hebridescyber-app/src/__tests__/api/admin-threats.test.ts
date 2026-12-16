@@ -127,6 +127,7 @@ describe("/api/admin/threats", () => {
         { name: "threat_watch.kev_seed", disabled: true },
         { name: "threat_watch.alerts", disabled: false },
         { name: "threat_watch.webhooks", disabled: false },
+        { name: "threat_watch.advisory_seed", disabled: false },
         { name: "threat_watch.safe_checks", disabled: false },
       ],
     });

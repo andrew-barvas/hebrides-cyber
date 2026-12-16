@@ -37,7 +37,7 @@ export type TrackerView = {
   timeline: ExposureTimeline & Pick<ThreatDates, "disclosedAt" | "kevDateAdded">;
   history: TrackerEvent[];
   risk: {
-    /** False before migration 096. */
+    /** False before migration 097. */
     available: boolean;
     pending: { requester: string | null; reason: string; requestedAt: string; until: string; mine: boolean } | null;
     accepted: { approver: string | null; requester: string | null; reason: string; until: string; selfApproved: boolean } | null;
@@ -126,7 +126,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   if (!facts.ok) return facts;
   if (events.error) return fail(events.error);
   if (asset.error) return fail(asset.error);
-  // Migration 096's tables: missing means those parts aren't offered yet.
+  // Migration 097's tables: missing means those parts aren't offered yet.
   const trackerError = risks.error ?? ticks.error ?? rechecks.error;
   if (trackerError && !isMissingSchemaError(trackerError)) return fail(trackerError);
   const available = !trackerError;

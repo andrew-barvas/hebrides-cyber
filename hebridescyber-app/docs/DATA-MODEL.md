@@ -111,7 +111,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §4.2, §4.3, §10. Written only by
 
 All cascade from `auth.users` (exposures also from `threats` and `threat_assets`). `cleanup-retention.ts` deletes finished jobs after 14 days and closed exposures (with their history) 12 months after closing.
 
-## Threat Watch fix tracker (migration 096)
+## Threat Watch fix tracker (migration 097)
 
 Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written by the service role only.
 

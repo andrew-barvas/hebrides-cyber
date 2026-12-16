@@ -1,4 +1,4 @@
--- Migration 096: Threat Watch fix tracker (E-80 phase 5,
+-- Migration 097: Threat Watch fix tracker (E-80 phase 5,
 -- docs/THREAT-WATCH.md §3.4, §3.5, §4.4, §5.5, §6.3).
 --
 --   threat_risk_acceptances    one row per request to accept a risk: who asked

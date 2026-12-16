@@ -293,7 +293,7 @@ match rules → safe checks → guidance → sources".
 
 | Table | Purpose | Key columns |
 |---|---|---|
-| `threats` | One major threat | `id`, `slug` (unique), `name`, `status` (`draft`, `published`, `retired`), `severity` (`critical`, `high`, `medium`), `summary`, `affected_text`, `fix_text`, `mitigation_text`, `blog_slug`, `disclosed_at`, `published_at`, `retired_at`, `current_version`, `origin` (`kev_auto`, `curated`), `created_by`, `updated_at` |
+| `threats` | One major threat | `id`, `slug` (unique), `name`, `status` (`draft`, `published`, `retired`), `severity` (`critical`, `high`, `medium`), `summary`, `affected_text`, `fix_text`, `mitigation_text`, `blog_slug`, `disclosed_at`, `published_at`, `retired_at`, `current_version`, `origin` (`kev_auto`, `advisory_auto` (§20), `curated`), `created_by`, `updated_at` |
 | `threat_cves` | CVEs a threat covers | `threat_id`, `cve_id` (checked `^CVE-\d{4}-\d+$`), `kev_date_added`, `epss`, `epss_percentile`, `public_exploit_seen_at`, `intel_refreshed_at`. Unique `(threat_id, cve_id)` |
 | `threat_versions` | Immutable snapshot of a published threat | `threat_id`, `version` (int), `snapshot` (jsonb: rules, checks, guidance, checklist), `published_by`, `published_at`, `change_note`. Unique `(threat_id, version)` |
 | `threat_match_rules` | Declarative rules (§5.2) for the draft being edited | `threat_id`, `rule` (jsonb, validated by a zod schema in code), `position` |
@@ -314,7 +314,9 @@ KEV fields, EPSS and NVD-derived match rules built with `buildCveTechRanges`
 alerts carry on unchanged for every KEV entry, so nothing is lost while a
 draft waits for review. A curator publishes the few that are major. A
 published threat can also be created by hand, before KEV listing, from a
-vendor advisory.
+vendor advisory. Since E-83, Microsoft, Oracle and NCSC advisories are drafted
+automatically too (`origin: advisory_auto`, §20), and a later KEV listing
+enriches that draft rather than creating a second one.
 
 **Admin curation screen.** A new "Threats" tab in the admin panel lists
 drafts (newest KEV first) and published and retired threats. Each threat has
@@ -794,8 +796,11 @@ workflows can be skipped or delayed without warning. So:
 - A **watermark** (`threat_watch_runs`: `job`, `last_success_at`) replaces
   fixed look-backs. The KEV window is `max(3 days, now − last_success_at +
   6 hours)`, so a skipped run is covered by the next.
-- `emerging-threats.yml` has two offset cron lines, and the script exits early
-  if another run succeeded within the last 2 hours.
+- `emerging-threats.yml` has a backup cron line an hour after each main one,
+  run with `--skip-if-recent` (built in phase 2). GitHub delivers every
+  scheduled workflow here only 1–2 times a day whatever its cron (§20.8), so
+  cron lines alone don't give the cadence. A schedule watchdog (E-83)
+  dispatches the workflow when no run has started in the last 3 hours.
 - A **staleness check** in the existing daily `db-size-guard` style emails the
   admin when `last_success_at` is older than 12 hours, and the admin panel
   shows it.
@@ -1242,8 +1247,10 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Webhooks: per-webhook events (`threat.exposure.opened`, `.changed`,
     `.resolved`, Pro and up). Threat events are queued
     (`src/lib/webhookQueue.ts`) and sent by `webhook-deliveries.yml` every 10
-    minutes (`npm run webhooks:deliver`) as well as after each engine run:
-    backoff 1, 5, 30, 120 and 720 minutes, dead after the sixth failure
+    minutes (`npm run webhooks:deliver`) as well as after each engine run.
+    That is the cron, not what GitHub delivers: 3 scheduled runs in the first
+    42 hours or so, so retries, alerts and escalation can be hours late
+    until a scheduler outside GitHub runs them (OT-87). Queue rules: backoff 1, 5, 30, 120 and 720 minutes, dead after the sixth failure
     (`webhook_delivery.dead`), redirects refused and the SSRF check on every
     attempt. Every webhook, `scan.completed` included, carries `hc-signature`,
     `hc-event`, `hc-event-id` and `hc-delivery-id`. **Integrations → Webhooks
@@ -1400,8 +1407,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The PDFs render without Chromium.
 - **Depends on:** phases 2 and 3; E-79 merged (or ship the button disabled,
   the owner's choice).
-- **Built** (migration 096; all six acceptance points are tested):
-  - Migration `096_threat_fix_tracker.sql`: `threat_risk_acceptances` (one
+- **Built** (migration 097; all six acceptance points are tested):
+  - Migration `097_threat_fix_tracker.sql`: `threat_risk_acceptances` (one
     undecided request per exposure, 90 days at most),
     `threat_checklist_progress` (the step's wording is kept with the tick, so
     a reworded step isn't ticked) and `threat_rechecks` (one open per asset,
@@ -1555,9 +1562,10 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
 the owner wants device answers sooner, because the two touch different
 files. Phase 7a can run in parallel with phase 6 for the same reason.
 
-**Later, not planned yet:** drafting threats earlier from vendor advisory
-feeds (Microsoft's security update guide, Oracle's critical patch updates,
-NCSC alerts), before CISA lists them.
+**Early intake from vendor advisories** (E-83): drafting threats from
+Microsoft's Security Update Guide, Oracle's security advisories and NCSC
+alerts before CISA lists them, plus a watchdog for the job's cadence. It is
+separate from the phases and touches only the catalogue job. See §20.
 
 ## 19. Not in scope
 
@@ -1567,3 +1575,243 @@ NCSC alerts), before CISA lists them.
   Exploit-DB and PoC presence signal.
 - Automatic patching or remote actions on devices. The agent only reads.
 - Changing the existing E-68 alerts, which keep running for every KEV entry.
+
+## 20. Early intake from vendor advisories (E-83)
+
+### 20.1 Why
+
+KEV lists a CVE once CISA has evidence of exploitation, which is often days
+after the vendor's advisory and the press. NemesIIS (CVE-2026-142748) was in
+Microsoft's December update guide as "Exploited: Yes" before KEV added it on
+9 December, and NCSC published an alert the same day. IIS2Bleed was in the
+press but in neither KEV nor NVD. The goal: a critical vulnerability in the
+vendor's own feed becomes a **draft** for a curator within one run, not only
+once KEV lists it.
+
+Nothing here publishes. Drafts never reach the board or any customer (§4.1).
+Only a curator publishes, and `publishProblems()` still requires a summary, a
+fix and a source first.
+
+### 20.2 Sources
+
+All three are machine-readable and need no account or key. Each was read on
+2026-12-14, and the test fixtures are trimmed copies of those reads.
+
+| Feed | What we read | Size per run | Notes |
+|---|---|---|---|
+| Microsoft (MSRC) | `GET https://api.msrc.microsoft.com/cvrf/v3.0/updates` (the list of monthly documents), then `GET …/cvrf/v3.0/cvrf/{YYYY-Mon}` with `Accept: application/json` for each month the window touches | 56 KB list, then one or two documents of about 22 MB | An out-of-band release is added to its month's document as a revision, so the month document is complete. CVRF is one request a month; MSRC's CSAF is one file per CVE, with the same fields. A month that isn't in the list yet (before its first release) is skipped, not an error |
+| Oracle | The security-alerts RSS (`https://www.oracle.com/ocom/groups/public/@otn/documents/webcontent/rss-otn-sec.xml`), then, for each advisory in the window, its page on `www.oracle.com/security-alerts/`, which links its CSAF 2.0 file (`https://www.oracle.com/docs/tech/security-alerts/<id>csaf.json`) | 44 KB RSS, then a page and a CSAF file (up to 5 MB) per new advisory | Oracle publishes no `/.well-known/csaf/provider-metadata.json` (404 on 2026-12-14), so the RSS and the advisory page are the discovery path. Monthly Critical Security Patch Updates, plus out-of-band Security Alerts |
+| NCSC | `https://www.ncsc.gov.uk/api/1/services/v1/news-rss-feed.xml` | 13 KB | NCSC publishes its vulnerability alerts as news items (NemesIIS: "Active exploitation of vulnerability affecting Microsoft .NET Framework ASP.NET", 9 December). The blog, guidance and report feeds carry none |
+
+The **window** is the last 14 days: the latest revision date for MSRC, and
+the item's publication date for Oracle and NCSC. A gap of several days
+between runs therefore loses nothing. And a Microsoft CVE whose status turns
+to "Exploited: Yes" in a later revision qualifies on that revision.
+
+### 20.3 What becomes a draft
+
+The rule is "critical, or high where the vendor says exploitation is
+detected or more likely", applied so the drafts stay close to KEV's own
+volume (about 15 to 20 a month). Counts below are from the recorded feeds.
+
+**Microsoft**, per CVE:
+
+1. Skipped when MSRC says *Customer Action Required: No*. These are cloud
+   services Microsoft fixed itself (Azure, Exchange Online, Copilot).
+2. Drafted when exploited: *Exploited: Yes* or *Exploitation Detected*, at any
+   severity and from any assigning CNA.
+3. Otherwise only CVEs that Microsoft itself assigned. MSRC republishes
+   hundreds of Linux, Chromium and other third-party CVEs a month for Azure
+   Linux and Edge.
+4. Drafted when critical: CVSS 3.x base score 9.0 or more, over the network,
+   with no privileges or user interaction (`AV:N`, `PR:N`, `UI:N`).
+5. Drafted when high and likely: CVSS 7.0 or more, over the network (`AV:N`),
+   and *Exploitation More Likely*.
+
+That gives 23 drafts for November 2026 and 22 for December to the 14th. Two
+other rules were tried and rejected. Microsoft's own "Critical" label alone
+marks 108 CVEs a month. A literal "Critical, or Important where exploitation
+is more likely" gives 117 to 132. Either would bury the few that matter.
+
+**Oracle**, per CVE. Oracle's CSAF has no exploitation status, so:
+
+- **Security Alert** (out of band): every CVE scoring 7.0 or more. Oracle
+  issues these only for urgent cases, often already exploited.
+- **Patch update**: only a CVSS 10.0, network, no privileges, no user
+  interaction (6 in October 2026 and 6 in November). A monthly update lists
+  31 to 45 such CVEs at 9.8 or more, mostly in enterprise suites. The rest
+  still become KEV drafts if CISA lists them.
+
+**NCSC**, per item. An item is a vulnerability alert when its title or
+summary speaks of a vulnerability, exploitation or a security issue, or
+starts "Alert:". Other news is ignored. An alert gives one draft per CVE it
+names. An alert that names no CVE becomes one draft without a CVE, keyed by
+its NCSC link. That is the IIS2Bleed case: named in public before a CVE was.
+The severity is critical when the alert says critical, and high otherwise.
+
+**Cap.** At most 25 new drafts per feed per run, most important first:
+exploited, then by score. The run log says how many wait. They are drafted on
+the next run, because the window and the dedupe make every run converge.
+
+**Tunable.** The thresholds are constants in one file
+(`src/lib/threatWatch/advisoryFeeds.ts`). The owner can tighten or loosen
+them after seeing the first month of drafts (OT-87).
+
+### 20.4 The draft
+
+| Field | Value |
+|---|---|
+| `origin` | `advisory_auto`. Migration `096_threat_advisory_origin.sql` widens the CHECK (092 to 095 are taken by phases 2 and 3 and the asset register) |
+| `slug` | `adv-<cve>` (for example `adv-cve-2026-142748`), or `ncsc-<last part of the NCSC link>` for an alert without a CVE |
+| `name` | The vendor's title, as plain text (markup and control characters removed, 120 characters at most) |
+| `severity` | `critical` for a score of 9.0 or more (or Microsoft "Critical" and exploited, or an NCSC alert that says critical); otherwise `high` |
+| `affected_text` | The product name from the feed, then "(from the vendor advisory; check it for affected versions)" |
+| `disclosed_at` | The vendor's publication date |
+| `summary`, `fix_text` | Left empty for the curator. Publishing refuses until they are written |
+| `threat_cves` | One row per CVE. KEV, EPSS and exploit-code fields are filled by the existing intel refresh (§4.1) |
+| `threat_sources` | One row: kind `vendor` (Microsoft, Oracle) or `ncsc`, the advisory link and title, retrieved today |
+| `threat_match_rules` | None. Vendor feeds name products, not CPE ranges. NVD-derived rules arrive with a KEV listing (§20.5) or from the curator |
+
+Each draft is audited as `threat.drafted` with
+`{ source: "vendor-advisories", feed, signal, cves }`.
+
+The admin Threats tab lists advisory drafts with the KEV drafts, marked
+"auto (advisory)". The sources in the editor show which feed it came from.
+
+### 20.5 Dedupe and KEV enrichment
+
+- **By CVE, across the whole catalogue.** A CVE already in any threat, of any
+  origin or status, gets no new draft. If that threat is still an auto-draft
+  (`kev_auto` or `advisory_auto`) and has no source from this feed yet, the
+  feed's source is added to it. Microsoft and NCSC naming the same CVE in one
+  run gives one draft with two sources.
+- **A later KEV listing enriches the same draft.** `seedKevDrafts()` already
+  skips a CVE that is in the catalogue. For an `advisory_auto` draft it now
+  also adds the CISA source and, once, the NVD-derived web rules, as it does
+  for a KEV draft created before NVD analysed the CVE. The intel refresh sets
+  `kev_date_added` and the ransomware flag on every catalogue CVE as before.
+  There is never a second draft, and the severity is left to the curator.
+- **Overlapping runs.** The slug is unique and the insert ignores
+  duplicates, so two runs can't both draft the same CVE.
+- **Limit.** A draft without a CVE (NCSC) can't be joined automatically to a
+  later CVE draft. The curator merges them by retiring one.
+
+### 20.6 Feed text is untrusted
+
+- We store only what we have checked: CVE ids (matched against `CVE_ID_RE`),
+  numbers, dates, and short titles and product names as plain text. We never
+  store vendor descriptions or FAQ text. MSRC's FAQ answers include "How
+  could an attacker exploit this vulnerability?".
+- **Links.** We build MSRC's link ourselves
+  (`https://msrc.microsoft.com/update-guide/vulnerability/<CVE>`). An Oracle or
+  NCSC link is kept only when it is `https://` on the vendor's own host
+  (`www.oracle.com` under `/security-alerts/`, `www.ncsc.gov.uk`). It must also
+  pass `isExploitLink()`; the draft schema refuses exploit links in any case.
+  The Oracle CSAF link found on an advisory page must match
+  `https://www.oracle.com/docs/tech/security-alerts/<name>csaf.json`, or it
+  isn't fetched.
+- **XML.** XML is parsed with `fast-xml-parser`, already a dependency, with
+  entity expansion off. A document that declares a DOCTYPE or an entity is
+  refused before parsing. Nothing read from a feed is evaluated.
+- **Size and time.** Each body has a size cap (MSRC documents 64 MB, an
+  Oracle CSAF file 16 MB, pages and RSS 4 MB) and a timeout.
+- **Logs.** Feed text goes to the Actions log only after newlines and `::`
+  are removed, so a title can't issue a workflow command.
+
+### 20.7 Failure handling
+
+- Each feed is read on its own. A network error, a non-200 answer, a body
+  that won't parse, or a missing expected structure is an **error** in the
+  run summary (for example "MSRC: could not read December 2026: HTTP 503"),
+  and the step exits 1. It is never "nothing new" (rule 7). The other feeds
+  carry on.
+- A readable feed with nothing that qualifies is "0 new", which is fine.
+- An Oracle advisory page with no CSAF link is an error for that advisory.
+- Before migration 096, the insert fails its CHECK (23514). The run says
+  "migration 096 is not applied" and does nothing, like the other consumers.
+- **Switches.** The intake is off while `THREAT_WATCH_ENABLED` isn't `true`.
+  It also stops when the admin kill switch `threat_watch.advisory_seed` is
+  off, which is separate from `threat_watch.kev_seed`.
+- It runs as its own step, `npm run threats:advisories`, in
+  `emerging-threats.yml`, after the KEV check and even when the KEV check
+  failed. A failure in one never hides the other.
+
+### 20.8 Cadence: what GitHub actually runs
+
+`emerging-threats.yml` is scheduled every 6 hours. Between 2026-12-08 and
+2026-12-14 it ran 1 or 2 times a day, 6 to 17 hours apart. The same holds
+for every scheduled workflow in the repository, whatever its cron:
+
+| Workflow | Cron | Scheduled runs a day, 8–14 Dec |
+|---|---|---|
+| `uptime.yml` | every 10 minutes | 1–2 |
+| `scheduled-reports.yml` | hourly | 1–2 |
+| `publish-scheduled-posts.yml` | hourly | 1–2 |
+| `device-inventory-match.yml` | hourly | 1–2 |
+| `easm-discovery.yml` | every 6 hours | 1–2 |
+| `emerging-threats.yml` | every 6 hours | 1–2 |
+
+So the limit is in how GitHub delivers `schedule` events to this
+repository. It isn't specific to this workflow. More cron lines, such as
+phase 2's backup line (§10.3), add a chance to run but don't set the
+frequency. Runs started by any other event (push,
+`workflow_dispatch`, `workflow_run`) are not affected. E-79 already relies on
+this when it dispatches `scheduled-scans.yml`.
+
+**Built: a schedule watchdog** (`.github/workflows/schedule-watchdog.yml`).
+
+- **When it runs.** It runs when any of six frequently scheduled workflows
+  completes (`workflow_run`), and on its own cron. Those six are Uptime,
+  Uptime sync, Phishing awareness jobs, Scheduled Reports, Publish scheduled
+  blog posts and Device Inventory Match.
+- **What it does.** Each time, it looks at the newest `schedule` or
+  `workflow_dispatch` run of `emerging-threats.yml`. A cancelled or skipped
+  run doesn't count. If none started in the last 3 hours, it dispatches one.
+- **Expected effect.** Each of the six workflows arrives about twice a day,
+  at its own times. That should give the job several more chances a day.
+  This is to be measured, not promised: OT-87 asks the owner to count a
+  week's runs after merge.
+- **Cost and limits.** The watchdog reads run history and dispatches. It has
+  no secrets, only `actions: write`, and doesn't check out code. It ignores
+  runs from pull requests, which also keeps a forked PR from waking it. It
+  adds a short run to the Actions list each time it wakes.
+- **Concurrency.** `emerging-threats.yml` keeps its concurrency group, so a
+  dispatched run waits behind one that is still running. E-79's dispatch of
+  the scan worker is unchanged.
+
+**Recommended next (owner, OT-87).** Use a scheduler outside GitHub. The
+simplest is a schedule-triggered Azure Container Apps Job running
+`threats:check` and `threats:advisories`, alongside the scan-worker job once
+`scan-workers.tf` is applied. That removes the dependency on GitHub's
+`schedule` delivery for this job. The uptime monitor has the same problem:
+it runs about twice a day, not every 10 minutes, which its own header
+comment half-expects ("a backstop, not the primary pager").
+
+### 20.9 Tests
+
+The fixtures are recorded feed extracts, trimmed from the 2026-12-14 reads,
+under `src/lib/threatWatch/__fixtures__/advisories/`.
+
+- **MSRC.** An extract of the December CVRF document. It includes NemesIIS
+  (exploited) and the IIS remote-code-execution CVE (exploitation detected).
+  It also has one each of: a cloud CVE with "no customer action"; a Linux and
+  a Chromium CVE; a 9.8 remote, unauthenticated "less likely" CVE; a 7.5
+  network "more likely" CVE; a local 7.8 "more likely" privilege escalation;
+  and an out-of-window entry.
+- **Oracle.** Extracts of the RSS, an advisory page, a patch-update CSAF and a
+  Security Alert CSAF.
+- **NCSC.** An extract of the news RSS: the NemesIIS alert, a vulnerability
+  alert without a CVE, and ordinary news.
+
+Unit tests cover:
+
+- every filter rule above, with the expected draft or no draft;
+- the window;
+- the cap;
+- sanitising titles and links, refusing off-host and exploit links, and
+  refusing a DOCTYPE;
+- each failure mode reported as an error;
+- dedupe against the catalogue and within a run;
+- adding a source to an existing auto-draft;
+- KEV enrichment of an advisory draft;
+- the dry run, the kill switch and "migration pending".

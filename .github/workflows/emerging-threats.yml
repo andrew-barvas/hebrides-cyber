@@ -27,6 +27,16 @@ name: Emerging Threat Alerts
 # line an hour after each main one runs with --skip-if-recent: it does
 # nothing when the main run succeeded (THREAT-WATCH.md §10.3).
 #
+# Then, in its own step with the same flag (E-83, docs/THREAT-WATCH.md §20),
+# Microsoft's, Oracle's and NCSC's advisory feeds are read and each
+# critical or likely-exploited CVE not yet in the catalogue becomes a draft
+# threat (migration 096), before KEV lists it. A feed that can't be read fails
+# the step; it runs even when the KEV check failed, and vice versa.
+#
+# GitHub delivers this repository's scheduled runs only 1-2 times a day
+# whatever the cron (§20.8), so schedule-watchdog.yml dispatches this workflow
+# when no run has started in the last 3 hours.
+#
 # Requires:
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY - direct Supabase access
 #   RESEND_API_KEY                           - email delivery
@@ -94,3 +104,12 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
           SKIP_IF_RECENT: ${{ github.event.schedule == '40 1-23/6 * * *' && '--skip-if-recent' || '' }}
         run: npm run threats:watch -- $DRY_RUN $SKIP_IF_RECENT
+      - name: Draft threats from vendor advisories
+        if: ${{ !cancelled() }}
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: npm run threats:advisories -- $DRY_RUN

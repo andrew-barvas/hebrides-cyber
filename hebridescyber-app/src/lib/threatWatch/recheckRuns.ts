@@ -1,4 +1,4 @@
-// Which scans and scan jobs were a "Check it's fixed" recheck (migration 096).
+// Which scans and scan jobs were a "Check it's fixed" recheck (migration 097).
 // A recheck is a narrowed scan of one site: it isn't that day's scan, and
 // comparing a full scan with it would make every old finding look new. No
 // server imports: the browser reads its own rows through RLS.

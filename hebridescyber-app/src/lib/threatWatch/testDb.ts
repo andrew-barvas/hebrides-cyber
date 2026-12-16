@@ -63,7 +63,7 @@ const UNIQUE: Record<string, string[][]> = {
   threat_rechecks: [["scan_job_id"]],
 };
 
-/** Migration 096's partial unique indexes: one open row per key. */
+/** Migration 097's partial unique indexes: one open row per key. */
 const ONE_OPEN: Record<string, { key: string; open: (r: Row) => boolean }> = {
   threat_risk_acceptances: { key: "exposure_id", open: (r) => (r.decision ?? null) === null },
   threat_rechecks: { key: "asset_id", open: (r) => r.status === "queued" },
