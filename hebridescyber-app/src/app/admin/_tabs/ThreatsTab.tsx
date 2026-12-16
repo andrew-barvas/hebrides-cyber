@@ -8,7 +8,7 @@
 // Curator rule: no exploit, payload or attack detail in any field, and no
 // link to exploit code (the server refuses exploit-archive links).
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { apiFetch } from "../_shared";
 import type { ThreatListItem, ThreatCveRow, ThreatRow, VersionRow } from "@/lib/threatWatch/store";
 import type { ThreatDraft } from "@/lib/threatWatch/catalogue";
@@ -27,8 +27,8 @@ type ListResponse = {
 type Detail = { threat: ThreatRow; draft: ThreatDraft; cves: ThreatCveRow[]; versions: VersionRow[]; problems: string[]; safeCheckAllowlist: string[] };
 
 const STATUS_HEADINGS: Record<ThreatListItem["status"], string> = { draft: "Drafts", published: "Published", retired: "Retired" };
-const inputClass = "w-full rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-sm text-cybertext focus-visible:outline-2 focus-visible:outline-neon";
-const buttonClass = "min-h-8 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-40";
+const inputClass = "w-full max-md:min-h-11 rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-sm text-cybertext focus-visible:outline-2 focus-visible:outline-neon";
+const buttonClass = "min-h-8 max-md:min-h-11 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors disabled:opacity-40";
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: (id: string) => React.ReactNode }) {
   const id = useId();
@@ -63,6 +63,13 @@ export default function ThreatsTab({ token }: { token: string }) {
   useEffect(() => {
     loadList();
   }, [loadList]);
+
+  // Below lg the editor sits under the whole list, so picking a threat near the
+  // top would look as if nothing had happened. Bring the editor into view.
+  const editor = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (selected && window.matchMedia?.("(max-width: 1023px)").matches) editor.current?.scrollIntoView({ block: "start" });
+  }, [selected]);
 
   const open = useCallback(
     async (id: string) => {
@@ -244,8 +251,9 @@ export default function ThreatsTab({ token }: { token: string }) {
 
         {selected ? (
           <form
+            ref={editor}
             aria-label="Threat editor"
-            className="space-y-4 rounded-xl border border-cyberborder bg-cyberpanel p-5"
+            className="scroll-mt-4 space-y-4 rounded-xl border border-cyberborder bg-cyberpanel p-5"
             onSubmit={(e) => {
               e.preventDefault();
               save();

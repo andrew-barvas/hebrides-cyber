@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { Card, CardTitle } from "@/components/ui/card";
 import { durationText, FIX_STATE_LABELS, WITHIN_LABELS } from "@/lib/threatWatch/timeline";
 import type { ThreatReportItem } from "@/lib/threatWatch/tracker";
+import { cn } from "@/lib/utils";
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const day = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? dayFormat.format(new Date(iso)) : "–");
@@ -58,14 +59,14 @@ export function ThreatTimeline({ token, slug, account }: { token: string; slug: 
     m.gone > 0 && `${m.gone} no longer seen, not confirmed fixed`,
     m.open > 0 && `${m.open} not fixed`,
   ].filter(Boolean);
-  const cell = "block px-3 py-1.5 sm:table-cell sm:py-2 before:mr-2 before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
+  const cell = "block min-w-0 wrap-anywhere sm:table-cell sm:px-3 sm:py-2 before:block before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
 
   return (
     <Card className="space-y-4">
       <CardTitle>How it went</CardTitle>
-      <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {facts.map(([label, value]) => (
-          <div key={label} className="rounded-md border border-cyberborder px-3 py-2">
+          <div key={label} className="flex flex-col justify-between rounded-md border border-cyberborder px-3 py-2">
             <dt className="text-xs text-cybermuted">{label}</dt>
             <dd className="text-lg font-semibold text-cybertext">{value}</dd>
           </div>
@@ -87,9 +88,9 @@ export function ThreatTimeline({ token, slug, account }: { token: string; slug: 
           {report.assets.map((a) => {
             const values = [a.label, day(a.timeline.openedAt), day(a.timeline.alertedAt), day(a.timeline.patchedAt), day(a.timeline.verifiedAt), FIX_STATE_LABELS[a.timeline.state], WITHIN_LABELS[a.timeline.within14]];
             return (
-              <tr key={a.exposureId} className="block border-b border-cyberborder py-2 text-cybertext sm:table-row sm:py-0">
+              <tr key={a.exposureId} className="grid grid-cols-2 gap-x-4 gap-y-2 border-b border-cyberborder py-3 text-cybertext sm:table-row sm:py-0">
                 {values.map((v, i) => (
-                  <td key={COLUMNS[i]} className={cell} data-label={COLUMNS[i]}>
+                  <td key={COLUMNS[i]} className={cn(cell, i === 0 && "col-span-2 font-medium sm:font-normal")} data-label={COLUMNS[i]}>
                     {v}
                   </td>
                 ))}
