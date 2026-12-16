@@ -380,6 +380,9 @@ declare
   v_key text;
   v_after text;
 begin
+  if jsonb_typeof(p_after) = 'null' then
+    p_after := null;
+  end if;
   case p_sort
     when 'priority' then
       v_order := 'm.priority desc, m.exposure_id';
@@ -435,7 +438,8 @@ end;
 $$;
 
 -- Counts for a grouping, the group with the most urgent item first. 'none' is
--- one row with the total. An asset with two tags is counted under both.
+-- one row with the total. An asset with two tags is counted under both; with
+-- a tag filter on, only the tags asked for are headings.
 create or replace function public.threat_exposure_groups(p_owner uuid, p_filters jsonb, p_now timestamptz, p_group text)
 returns table (group_key text, group_label text, total bigint, exposed bigint, possibly bigint, overdue bigint, top_priority smallint)
 language sql
@@ -459,6 +463,7 @@ as $$
     left join asset_tags at on at.asset_id = m.register_asset_id
     left join account_tags t on t.id = at.tag_id
     where p_group = 'tag'
+      and (not p_filters ? 'tag' or coalesce(t.id::text, 'none') in (select jsonb_array_elements_text(p_filters -> 'tag')))
   )
   select
     k,

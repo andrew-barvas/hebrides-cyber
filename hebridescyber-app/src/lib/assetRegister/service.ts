@@ -5,6 +5,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
 import { loadEstateMap, type EstateHost } from "../estateMap";
+import { refreshForRegisterAsset } from "../threatWatch/assetRefresh";
+import { threatWatchEnabled } from "../threatWatch/config";
 import { canViewKind, editableFields, type AssetEditField, type RegisterRole } from "./access";
 import { planAssetEdit, type AssetEdit, type EditableAsset } from "./edit";
 import { cursorFilter, cursorFor, decodeCursor, effectiveStatuses, internetFacingFilter, likePrefix, PAGE_SIZE, sortOrder, type RegisterQuery } from "./filters";
@@ -304,6 +306,10 @@ export async function editAsset(
       return { ok: false, status: 500, error: "mirror", cause: { message: (err as Error).message } };
     }
   }
+  // Threat Watch ranks by these, so its scores follow the edit. Best-effort:
+  // the next engine run would put them right anyway.
+  const ranks = ["criticality", "environment", "internet_facing_manual"].some((k) => k in plan.patch);
+  if (ranks && threatWatchEnabled()) await refreshForRegisterAsset(sb, input.ownerId, asset, input.now);
   return { ok: true, value: { changed: true } };
 }
 

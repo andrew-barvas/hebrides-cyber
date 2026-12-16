@@ -184,10 +184,17 @@ const sourceSchema = z
 
 const unique = <T>(items: T[], key: (t: T) => string) => new Set(items.map(key)).size === items.length;
 
+/** Pages and routes beside /dashboard/threats/[slug], /api/threats/[slug] and /api/v1/threats/[slug]. A threat with one of these could never be opened. */
+export const RESERVED_SLUGS: ReadonlySet<string> = new Set(["exposures", "portfolio", "views", "tags", "assets", "coverage", "alert-routes", "ce-evidence"]);
+
 /** What a curator edits, and what every admin write is validated against. */
 export const threatDraftSchema = z
   .object({
-    slug: z.string().trim().regex(SLUG_RE, "slug: 2–80 lowercase letters, digits and hyphens"),
+    slug: z
+      .string()
+      .trim()
+      .regex(SLUG_RE, "slug: 2–80 lowercase letters, digits and hyphens")
+      .refine((s) => !RESERVED_SLUGS.has(s), "slug: that word is the address of one of our own pages"),
     name: text(120).min(1, "name is required"),
     severity: z.enum(THREAT_SEVERITIES),
     summary: text(2000),
