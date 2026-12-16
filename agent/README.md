@@ -89,13 +89,21 @@ server still accepts version 1 payloads, which have no `facts`.
 
 ## Running it daily
 
-Run `report` once a day from the OS scheduler. Templates are in `packaging/`:
+The Linux packages set this up (`INSTALL.md`). Otherwise, run `report` once a day
+from the OS scheduler. Templates are in `packaging/`; the systemd service expects
+the binary in `/usr/bin`:
 
 - Linux: `packaging/linux/hebrides-agent.service` + `.timer` (systemd).
 - macOS: `packaging/macos/uk.co.hebridescyber.agent.plist` (launchd).
 - Windows: `packaging/windows/register-task.ps1` (Task Scheduler, as SYSTEM).
 
-The installers that will lay these down are an owner step (see `SIGNING.md`).
+## Releases
+
+`.github/workflows/agent-release.yml` publishes a signed release when a tag
+`agent-vX.Y.Z` is pushed, and does a dry run on every pull request that touches
+the agent. `INSTALL.md` is for customers: checking a download, installing,
+upgrading, removing. `SIGNING.md` is for the owner: cutting a release, and the
+credentials that switch on Windows and macOS.
 
 ## Protocol
 

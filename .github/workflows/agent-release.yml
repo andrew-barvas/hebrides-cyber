@@ -1,0 +1,650 @@
+name: Device Agent Release
+
+# Builds, packages, signs and publishes the Go device agent (agent/).
+#
+#   push a tag agent-vX.Y.Z (or agent-vX.Y.Z-rc.N)   publishes a GitHub release
+#   pull request, or manual run                      dry run: publishes nothing
+#
+# A dry run does everything up to the keyless signature: it tests, builds,
+# packages, installs and removes the packages, and checks the release folder. It
+# signs with a throwaway key, because a keyless signature is written to a public
+# log that can't be edited.
+#
+# Windows and macOS are skipped, with a notice, until their credentials exist
+# (agent/SIGNING.md lists them). Unsigned Windows and macOS binaries never leave
+# the `unsigned-*` artifacts: `assemble` collects only `release-*` ones, and
+# check-release-assets.sh refuses any file for a platform that wasn't signed.
+
+on:
+  push:
+    tags: ["agent-v*"]
+  pull_request:
+    paths:
+      - "agent/**"
+      - ".github/workflows/agent-release.yml"
+      - "hebridescyber-app/src/lib/deviceAgent/agentRelease.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# `bash` by name adds pipefail, so a failure on the left of a pipe isn't lost.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: agent-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+      epoch: ${{ steps.version.outputs.epoch }}
+      windows: ${{ steps.credentials.outputs.windows }}
+      macos: ${{ steps.credentials.outputs.macos }}
+      platforms: ${{ steps.credentials.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Version and mode
+        id: version
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [[ "$GITHUB_REF" == refs/tags/agent-v* ]]; then
+            version="${GITHUB_REF#refs/tags/agent-v}"
+            if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ ]]; then
+              echo "::error::tag must be agent-vX.Y.Z or agent-vX.Y.Z-rc.N, got ${GITHUB_REF#refs/tags/}"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+              echo "::error::the tagged commit isn't on master; release only reviewed code"
+              exit 1
+            fi
+            publish=true
+          else
+            version="0.0.1-dev.g${GITHUB_SHA::7}"
+            publish=false
+            echo "::notice title=Dry run::Version $version. Nothing will be published."
+          fi
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "epoch=$(git log -1 --format=%ct)"
+          } >> "$GITHUB_OUTPUT"
+
+      # Only whether each value is set reaches this step, never the value.
+      - name: Which platforms can be signed
+        id: credentials
+        env:
+          WINDOWS: >-
+            AGENT_AZURE_CLIENT_ID=${{ vars.AGENT_AZURE_CLIENT_ID != '' }}
+            AGENT_AZURE_TENANT_ID=${{ vars.AGENT_AZURE_TENANT_ID != '' }}
+            AGENT_AZURE_SIGNING_ENDPOINT=${{ vars.AGENT_AZURE_SIGNING_ENDPOINT != '' }}
+            AGENT_AZURE_SIGNING_ACCOUNT=${{ vars.AGENT_AZURE_SIGNING_ACCOUNT != '' }}
+            AGENT_AZURE_SIGNING_PROFILE=${{ vars.AGENT_AZURE_SIGNING_PROFILE != '' }}
+          MACOS: >-
+            AGENT_MACOS_CERTS_P12=${{ secrets.AGENT_MACOS_CERTS_P12 != '' }}
+            AGENT_MACOS_CERTS_PASSWORD=${{ secrets.AGENT_MACOS_CERTS_PASSWORD != '' }}
+            AGENT_MACOS_NOTARY_KEY=${{ secrets.AGENT_MACOS_NOTARY_KEY != '' }}
+            AGENT_MACOS_NOTARY_KEY_ID=${{ vars.AGENT_MACOS_NOTARY_KEY_ID != '' }}
+            AGENT_MACOS_NOTARY_ISSUER=${{ vars.AGENT_MACOS_NOTARY_ISSUER != '' }}
+        run: |
+          platforms=linux
+          check() { # name, output key, "SETTING=true|false ..."
+            local missing="" pair
+            for pair in $3; do
+              [ "${pair#*=}" = true ] || missing="$missing ${pair%%=*}"
+            done
+            if [ -z "$missing" ]; then
+              echo "$2=true" >> "$GITHUB_OUTPUT"
+              platforms="$platforms $2"
+              echo "- **$1**: credentials set, will be signed" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "$2=false" >> "$GITHUB_OUTPUT"
+              echo "::notice title=$1 skipped::No $1 build in this run. Not set:$missing. See agent/SIGNING.md."
+              echo "- **$1**: skipped. Not set:$missing" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          }
+          echo "- **Linux**: needs no credentials" >> "$GITHUB_STEP_SUMMARY"
+          check Windows windows "$WINDOWS"
+          check macOS macos "$MACOS"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+
+      - name: shellcheck
+        run: shellcheck agent/build.sh agent/packaging/*.sh agent/packaging/*/*.sh agent/packaging/linux/*/*.sh agent/packaging/macos/scripts/postinstall
+
+  # The dashboard may only offer a release that exists and verifies.
+  dashboard-claims:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: agent/packaging/ci-tools.sh cosign
+      - run: agent/packaging/check-dashboard-release.sh
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          check-latest: true
+          # No shared cache anywhere in this workflow: a poisoned entry would end
+          # up in a signed release.
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+
+  build:
+    needs: [plan, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          # Always the newest patch release, as in agent.yml.
+          check-latest: true
+          cache: false
+      - name: Cross-compile
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          ./build.sh "$VERSION"
+          cp "$(go env GOROOT)/LICENSE" dist/THIRD-PARTY-LICENSES
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-linux
+          path: |
+            agent/dist/*-linux-*
+            agent/dist/THIRD-PARTY-LICENSES
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-windows
+          path: |
+            agent/dist/*-windows-*
+            agent/dist/THIRD-PARTY-LICENSES
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-macos
+          path: |
+            agent/dist/*-darwin-*
+            agent/dist/THIRD-PARTY-LICENSES
+          if-no-files-found: error
+          retention-days: 1
+
+  linux:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      # Package timestamps come from the commit, not the clock.
+      SOURCE_DATE_EPOCH: ${{ needs.plan.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-linux
+          path: unsigned
+      - run: agent/packaging/ci-tools.sh nfpm
+      - name: Build the packages
+        run: agent/packaging/linux/package.sh "$VERSION" unsigned release
+      - name: Build an older version, to test upgrading from
+        run: agent/packaging/linux/package.sh 0.0.0 unsigned older
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-linux
+          path: release/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-older-linux
+          path: older/
+          if-no-files-found: error
+          retention-days: 1
+
+  linux-install:
+    needs: [plan, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, deb: amd64, rpm: x86_64 }
+          - { runner: ubuntu-24.04-arm, deb: arm64, rpm: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      DEB: hebrides-agent_VERSION_${{ matrix.deb }}.deb
+      RPM: hebrides-agent-VERSION.${{ matrix.rpm }}.rpm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux
+          path: pkg/new
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-older-linux
+          path: pkg/older
+      - name: Debian and Ubuntu containers
+        run: |
+          for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD:/w:ro" "$image" /w/agent/packaging/linux/test-package.sh \
+              "$VERSION" "/w/pkg/new/${DEB/VERSION/$VERSION}" "/w/pkg/older/${DEB/VERSION/0.0.0}"
+            echo "::endgroup::"
+          done
+      - name: Alma and Fedora containers
+        run: |
+          for image in almalinux:9 almalinux:10 fedora:latest; do
+            echo "::group::$image"
+            docker run --rm -v "$PWD:/w:ro" "$image" /w/agent/packaging/linux/test-package.sh \
+              "$VERSION" "/w/pkg/new/${RPM/VERSION/$VERSION}" "/w/pkg/older/${RPM/VERSION/0.0.0}"
+            echo "::endgroup::"
+          done
+      # The containers above have no systemd running, so the timer is only
+      # enabled, never started. These two start it for real.
+      - name: RPM with systemd running
+        run: |
+          docker run -d --name systemd --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp \
+            -v "$PWD:/w:ro" registry.access.redhat.com/ubi9/ubi-init /sbin/init
+          for _ in $(seq 30); do
+            docker exec systemd test -S /run/systemd/private && break
+            sleep 1
+          done
+          docker exec systemd /w/agent/packaging/linux/test-package.sh \
+            "$VERSION" "/w/pkg/new/${RPM/VERSION/$VERSION}" "/w/pkg/older/${RPM/VERSION/0.0.0}"
+      - name: Deb with systemd running (this runner)
+        run: |
+          sudo agent/packaging/linux/test-package.sh \
+            "$VERSION" "pkg/new/${DEB/VERSION/$VERSION}" "pkg/older/${DEB/VERSION/0.0.0}"
+
+  windows:
+    needs: [plan, build]
+    if: needs.plan.outputs.windows == 'true' && github.event_name != 'pull_request'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    # Gives Azure one fixed identity to trust; a tag name would change each time.
+    environment: agent-release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-windows
+          path: unsigned
+      - name: Lay out one folder per architecture
+        shell: pwsh
+        run: |
+          foreach ($arch in 'amd64', 'arm64') {
+            New-Item -ItemType Directory -Force "sign/$arch" | Out-Null
+            Copy-Item "unsigned/hebrides-agent-$env:VERSION-windows-$arch.exe" "sign/$arch/hebrides-agent.exe"
+            Copy-Item agent/packaging/windows/register-task.ps1 "sign/$arch/"
+          }
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AGENT_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AGENT_AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Sign with Azure Artifact Signing
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.AGENT_AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AGENT_AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AGENT_AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\sign
+          files-folder-filter: exe,ps1
+          files-folder-recurse: true
+          file-digest: SHA256
+          # Timestamped, so the signature outlives the certificate.
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Check every signature, then zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem sign -Recurse -File)
+          if ($files.Count -ne 4) { throw "expected 4 files to check, found $($files.Count)" }
+          foreach ($f in $files) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            if ($s.Status -ne 'Valid') { throw "$($f.FullName): signature is $($s.Status)" }
+            if (-not $s.TimeStamperCertificate) { throw "$($f.FullName): no timestamp" }
+            Write-Output "$($f.FullName): $($s.SignerCertificate.Subject)"
+          }
+          New-Item -ItemType Directory release | Out-Null
+          foreach ($arch in 'amd64', 'arm64') {
+            Copy-Item unsigned/THIRD-PARTY-LICENSES "sign/$arch/"
+            Compress-Archive "sign/$arch/*" "release/hebrides-agent-$env:VERSION-windows-$arch.zip"
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-windows
+          path: release/
+          if-no-files-found: error
+          retention-days: 1
+
+  macos:
+    needs: [plan, build]
+    if: needs.plan.outputs.macos == 'true' && github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    environment: agent-release
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-macos
+          path: unsigned
+      - name: Import the certificates into a temporary keychain
+        env:
+          CERTS_P12: ${{ secrets.AGENT_MACOS_CERTS_P12 }}
+          CERTS_PASSWORD: ${{ secrets.AGENT_MACOS_CERTS_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/agent.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          (umask 077; printf '%s' "$CERTS_P12" | base64 --decode > "$RUNNER_TEMP/certs.p12")
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/certs.p12" -k "$keychain" -P "$CERTS_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/pkgbuild
+          rm "$RUNNER_TEMP/certs.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity() { security find-identity -v "$keychain" | sed -n "s/.*\"\($1: .*\)\"/\1/p" | head -1; }
+          app="$(identity 'Developer ID Application')"
+          installer="$(identity 'Developer ID Installer')"
+          [ -n "$app" ] || { echo "::error::no valid Developer ID Application certificate in AGENT_MACOS_CERTS_P12"; exit 1; }
+          [ -n "$installer" ] || { echo "::error::no valid Developer ID Installer certificate in AGENT_MACOS_CERTS_P12"; exit 1; }
+          {
+            echo "APP_IDENTITY=$app"
+            echo "INSTALLER_IDENTITY=$installer"
+          } >> "$GITHUB_ENV"
+      - name: Build and sign the package
+        run: |
+          mkdir release
+          agent/packaging/macos/build-pkg.sh "$VERSION" unsigned "release/hebrides-agent-$VERSION-macos.pkg"
+      - name: Notarise, staple and check
+        env:
+          NOTARY_KEY: ${{ secrets.AGENT_MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ vars.AGENT_MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ vars.AGENT_MACOS_NOTARY_ISSUER }}
+        run: |
+          pkg="release/hebrides-agent-$VERSION-macos.pkg"
+          key="$RUNNER_TEMP/notary.p8"
+          (umask 077; printf '%s\n' "$NOTARY_KEY" > "$key")
+          auth=(--key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+          xcrun notarytool submit "$pkg" "${auth[@]}" --wait --timeout 45m --output-format json | tee result.json
+          # notarytool can exit 0 for a package Apple rejected.
+          if [ "$(jq -r .status result.json)" != Accepted ]; then
+            xcrun notarytool log "$(jq -r .id result.json)" "${auth[@]}" || true
+            echo "::error::Apple didn't accept the package"
+            exit 1
+          fi
+          xcrun stapler staple "$pkg"
+          xcrun stapler validate "$pkg"
+          pkgutil --check-signature "$pkg"
+          spctl --assess --type install --verbose "$pkg"
+      - name: Delete the keychain and keys
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/agent.keychain-db" || true
+          rm -f "$RUNNER_TEMP/certs.p12" "$RUNNER_TEMP/notary.p8"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          path: release/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Until the certificates exist nothing else would ever run build-pkg.sh. This
+  # builds and installs the package unsigned, and uploads nothing.
+  macos-package-check:
+    needs: [plan, build]
+    if: needs.plan.outputs.publish != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-macos
+          path: unsigned
+      - run: agent/packaging/macos/build-pkg.sh "$VERSION" unsigned "$RUNNER_TEMP/unsigned.pkg"
+      - name: Install it here and look
+        run: |
+          sudo installer -pkg "$RUNNER_TEMP/unsigned.pkg" -target /
+          lipo -archs /usr/local/bin/hebrides-agent
+          hebrides-agent version | grep -F "hebrides-agent $VERSION darwin/"
+          [ "$(stat -f '%Lp %Su' "/Library/Application Support/HebridesCyber")" = "700 root" ]
+          [ "$(stat -f '%Lp %Su:%Sg' /usr/local/bin/hebrides-agent)" = "755 root:wheel" ]
+          [ -s /usr/local/share/doc/hebrides-agent/THIRD-PARTY-LICENSES ]
+          sudo launchctl print system/uk.co.hebridescyber.agent > /dev/null
+
+  assemble:
+    needs: [plan, linux, linux-install, windows, macos]
+    # Runs when windows and macos are skipped, never when anything failed.
+    if: ${{ !failure() && !cancelled() && needs.linux-install.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      # From what actually ran, not from what was planned.
+      PLATFORMS: linux${{ needs.windows.result == 'success' && ' windows' || '' }}${{ needs.macos.result == 'success' && ' macos' || '' }}
+      PLANNED: ${{ needs.plan.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release
+      - name: Only signed platforms, and all of their files
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$PLATFORMS" != "$PLANNED" ]; then
+            echo "::error::planned '$PLANNED' but built '$PLATFORMS'"; exit 1
+          fi
+          # shellcheck disable=SC2086
+          agent/packaging/check-release-assets.sh release "$VERSION" $PLATFORMS
+      - name: The guard really does refuse unsigned files
+        run: |
+          refuses() { # file
+            rm -rf guard && mkdir guard
+            # shellcheck disable=SC2046
+            (cd guard && touch $(../agent/packaging/release-assets.sh "$VERSION" linux) "$1")
+            if agent/packaging/check-release-assets.sh guard "$VERSION" linux > /dev/null; then
+              echo "::error::the guard let $1 through"; exit 1
+            fi
+            echo "refused $1"
+          }
+          refuses "hebrides-agent-$VERSION-windows-amd64.exe"
+          refuses "hebrides-agent-$VERSION-windows-amd64.zip"
+          refuses "hebrides-agent-$VERSION-darwin-arm64"
+          refuses "hebrides-agent-$VERSION-macos.pkg"
+      - name: Checksums and notes
+        run: |
+          (cd release && sha256sum hebrides-agent* > SHA256SUMS && cat SHA256SUMS)
+          # shellcheck disable=SC2086
+          agent/packaging/release-notes.sh "$VERSION" $PLATFORMS | tee notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: assembled
+          path: |
+            release/
+            notes.md
+          if-no-files-found: error
+          retention-days: 1
+
+  # Proves the pinned cosign and the bundle format work, with a key that is
+  # thrown away and no signing services, so nothing reaches a public log.
+  sign-dry-run:
+    needs: [plan, assemble]
+    if: ${{ !failure() && !cancelled() && needs.assemble.result == 'success' && needs.plan.outputs.publish != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: assembled
+          path: assembled
+      - run: agent/packaging/ci-tools.sh cosign
+      - name: Sign with a throwaway key and verify
+        env:
+          COSIGN_PASSWORD: ""
+        working-directory: assembled/release
+        run: |
+          key="$RUNNER_TEMP/throwaway"
+          cosign generate-key-pair --output-key-prefix "$key"
+          echo '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json"}' > "$RUNNER_TEMP/no-services.json"
+          cosign sign-blob --yes --key "$key.key" --signing-config "$RUNNER_TEMP/no-services.json" \
+            --bundle SHA256SUMS.sigstore.json SHA256SUMS
+          [ "$(jq '.verificationMaterial.tlogEntries // [] | length' SHA256SUMS.sigstore.json)" = 0 ]
+          cosign verify-blob --key "$key.pub" --bundle SHA256SUMS.sigstore.json --insecure-ignore-tlog SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
+          echo "tampered" >> SHA256SUMS
+          if cosign verify-blob --key "$key.pub" --bundle SHA256SUMS.sigstore.json --insecure-ignore-tlog SHA256SUMS; then
+            echo "::error::a changed SHA256SUMS still verified"; exit 1
+          fi
+
+  sign:
+    needs: [plan, assemble]
+    if: ${{ !failure() && !cancelled() && needs.assemble.result == 'success' && needs.plan.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: assembled
+          path: assembled
+      - run: agent/packaging/ci-tools.sh cosign
+      - name: Sign SHA256SUMS (keyless, as this workflow on this tag)
+        working-directory: assembled/release
+        run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+      - name: Attest where the files were built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: assembled/release/SHA256SUMS
+      - name: Verify as a customer would
+        run: agent/packaging/verify-sums.sh assembled/release "$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: assembled/
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: [plan, assemble, sign]
+    if: ${{ !failure() && !cancelled() && needs.sign.result == 'success' && needs.plan.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Add required reviewers to this environment to approve each release by hand.
+    environment: agent-release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      # assemble already failed the run if this isn't what was really built.
+      PLATFORMS: ${{ needs.plan.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: signed
+      - run: agent/packaging/ci-tools.sh cosign
+      - name: Check the files once more
+        run: |
+          # shellcheck disable=SC2086
+          agent/packaging/check-release-assets.sh signed/release "$VERSION" $PLATFORMS
+          agent/packaging/verify-sums.sh signed/release "$VERSION"
+      # gh uploads to a draft and publishes it last, and refuses a tag that
+      # already has a release, so a half-finished one is never public.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          [[ "$VERSION" == *-rc.* ]] && flags+=(--prerelease)
+          gh release create "agent-v$VERSION" signed/release/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Device agent $VERSION" --notes-file signed/notes.md "${flags[@]}"
+      - name: What to do next
+        run: |
+          # shellcheck disable=SC2086
+          list="$(printf '"%s", ' $PLATFORMS)"
+          {
+            echo "### Offer it on the dashboard"
+            echo
+            echo "Nothing on the dashboard changes until a pull request sets \`hebridescyber-app/src/lib/deviceAgent/agentRelease.json\` to:"
+            echo
+            echo '```json'
+            echo "{ \"version\": \"$VERSION\", \"platforms\": [${list%, }] }"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
