@@ -288,7 +288,10 @@ jobs:
           path: pkg/older
       - name: Debian and Ubuntu containers
         run: |
+          # The official images, from Amazon's mirror: Docker Hub refuses shared
+          # runners that have pulled too much.
           for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
+            image="public.ecr.aws/docker/library/$image"
             echo "::group::$image"
             docker run --rm -v "$PWD:/w:ro" "$image" /w/agent/packaging/linux/test-package.sh \
               "$VERSION" "/w/pkg/new/${DEB/VERSION/$VERSION}" "/w/pkg/older/${DEB/VERSION/0.0.0}"
@@ -296,7 +299,7 @@ jobs:
           done
       - name: Alma and Fedora containers
         run: |
-          for image in almalinux:9 almalinux:10 fedora:latest; do
+          for image in quay.io/almalinuxorg/almalinux:9 quay.io/almalinuxorg/almalinux:10 quay.io/fedora/fedora:latest; do
             echo "::group::$image"
             docker run --rm -v "$PWD:/w:ro" "$image" /w/agent/packaging/linux/test-package.sh \
               "$VERSION" "/w/pkg/new/${RPM/VERSION/$VERSION}" "/w/pkg/older/${RPM/VERSION/0.0.0}"
