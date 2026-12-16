@@ -108,6 +108,26 @@ export default function PrivacyPage() {
             response code, any error and the timing.
           </p>
 
+          <h3>2i. Device agent data</h3>
+          <p>
+            If you install our device agent on a computer, it reports the computer&apos;s name, operating
+            system, installed software, installed and missing updates, and any errors it had collecting them.
+            Newer versions of the agent also report details we need to check for specific threats: .NET and
+            Java versions, web server (IIS and HTTP.sys) versions, processor features and whether it is a
+            virtual machine.
+          </p>
+          <p>
+            The agent does not collect documents, emails, browsing history or passwords. Computer names and
+            software names can sometimes identify a person, for example &ldquo;Jane&apos;s laptop&rdquo;.
+            Where a Java installation is in someone&apos;s personal folder, we remove the folder name before
+            the report is sent.
+          </p>
+          <p>
+            To find known vulnerabilities on Linux computers, we look up package names and versions in{" "}
+            <a href="https://osv.dev" target="_blank" rel="noreferrer">OSV.dev</a>, a public database. We do
+            not tell it which customer or computer they came from.
+          </p>
+
           <h2>3. Why we process your data (legal basis)</h2>
           <div className="overflow-x-auto">
           <table>
@@ -124,6 +144,7 @@ export default function PrivacyPage() {
               <tr><td>Error reports</td><td>Finding and fixing faults</td><td>Legitimate interests</td></tr>
               <tr><td>Audit log</td><td>Security and accountability</td><td>Legitimate interests</td></tr>
               <tr><td>Webhook delivery logs</td><td>Delivering events and fixing failed deliveries</td><td>Contract</td></tr>
+              <tr><td>Device agent data</td><td>Checking devices for missing updates and known threats</td><td>Contract; legitimate interests for your staff&apos;s devices</td></tr>
             </tbody>
           </table>
           </div>
@@ -156,6 +177,8 @@ export default function PrivacyPage() {
             <li><strong>Server logs:</strong> up to 30 days.</li>
             <li><strong>Audit log:</strong> retained for 12 months, then deleted. If we erase your account sooner, we remove your user ID and email address from it.</li>
             <li><strong>Webhook delivery logs:</strong> deleted after 30 days.</li>
+            <li><strong>Device agent reports:</strong> the 10 most recent for each device, until your account is erased.</li>
+            <li><strong>Threat Watch results:</strong> kept while the threat is open, then for 12 months after it is fixed or no longer seen.</li>
           </ul>
 
           <h2>7. Your rights</h2>
