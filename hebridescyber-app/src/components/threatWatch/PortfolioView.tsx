@@ -23,8 +23,8 @@ import { SeverityBadge, VerdictBadge } from "./badges";
 
 const PATH = "/dashboard/threats";
 const API = "/api/threats/portfolio";
-const cell = "block px-3 py-1.5 align-top sm:table-cell sm:py-2 before:mr-2 before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
-const link = "inline-flex min-h-6 items-center font-medium text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon";
+const cell = "block py-1.5 align-top sm:table-cell sm:px-3 sm:py-2 before:mr-2 before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
+const link = "inline-flex min-h-6 items-center font-medium max-md:min-h-11 text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon";
 
 /** The client's own board, or one threat on it. Your own account needs no ?account=. */
 const hrefFor = (c: PortfolioClient, slug = "") => `${PATH}${slug && `/${slug}`}${c.own ? "" : `?account=${encodeURIComponent(c.ownerId)}`}`;
@@ -93,7 +93,7 @@ function ClientsTable({ clients }: { clients: PortfolioClient[] }) {
           {clients.map((c) => (
             <tr key={c.ownerId} className={ROW}>
               <td className={cell} data-label="Account">
-                <span className="break-all font-medium">{c.label}</span>
+                <span className="font-medium wrap-anywhere">{c.label}</span>
                 {!c.own && <span className="block text-xs text-cybermuted">{roleText(c)}</span>}
                 {(c.totals?.checked ?? 0) > 0 && c.totals!.unchecked > 0 && (
                   <span className="block text-xs text-cybermuted">
@@ -160,7 +160,7 @@ function ThreatRow({ threat, clients }: { threat: PortfolioThreat; clients: Port
                 const { answer, text } = cellAnswer(c, threat);
                 return (
                   <tr key={c.ownerId} className={ROW}>
-                    <td className={cn(cell, "break-all font-medium")} data-label="Account">
+                    <td className={cn(cell, "font-medium wrap-anywhere")} data-label="Account">
                       {c.label}
                     </td>
                     <td className={cell} data-label="Answer">
@@ -248,7 +248,7 @@ function Metrics({ token }: { token: string }) {
             const values = why || !m ? Array<string>(4).fill(why ?? COULDNT_CHECK) : [alertText(m), fixText(m), `${m.fixed} of ${m.total}`, `${m.within14} of ${m.total}`];
             return (
               <tr key={c.ownerId} className={ROW}>
-                <td className={cn(cell, "break-all font-medium")} data-label="Account">
+                <td className={cn(cell, "font-medium wrap-anywhere")} data-label="Account">
                   {c.label}
                 </td>
                 {["Time to alert", "Time to fix", "Confirmed fixed", "Within 14 days"].map((label, i) => (

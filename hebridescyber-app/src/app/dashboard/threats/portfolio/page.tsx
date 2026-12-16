@@ -16,7 +16,7 @@ export default function ThreatPortfolioPage() {
   const { accessToken, plan } = useAppSession();
   return (
     <div className="space-y-6">
-      <Link href="/dashboard/threats" className="inline-flex min-h-6 items-center gap-1.5 text-sm text-neon hover:underline">
+      <Link href="/dashboard/threats" className="inline-flex min-h-6 items-center gap-1.5 text-sm text-neon max-md:min-h-11 hover:underline">
         <ArrowLeft className="size-4" aria-hidden="true" />
         All threats
       </Link>

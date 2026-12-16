@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { signIn } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { SUBSCRIPTION } from "./helpers/fixtures";
+import { PORTFOLIO, PORTFOLIO_METRICS } from "./helpers/threatPortfolio";
 
 // Threat Watch on a phone (docs/THREAT-WATCH.md §13), run by the "mobile"
 // Playwright project. 360px is the narrowest phone in common use, and the data
@@ -53,6 +54,8 @@ async function setUp(page: Page) {
   await mockApi(page, {
     "GET /api/findings/accounts": { json: { accounts: [{ ownerId: "o9", email: LONG_EMAIL, own: false }] } },
     "GET /api/threats": { json: { threats: [card] } },
+    "GET /api/threats/portfolio": { json: { portfolio: PORTFOLIO } },
+    "GET /api/threats/portfolio/metrics": { json: { metrics: PORTFOLIO_METRICS } },
     "GET /api/threats/nemesiis": { json: { threat: card } },
     "GET /api/threats/nemesiis/exposures": { json: { exposures: [row(1, HOST, "exposed", "Exposed"), row(2, "www.example.test", "possibly_exposed", "Possibly exposed")], nextCursor: "n" } },
     "GET /api/threats/nemesiis/timeline": { json: { report } },
@@ -113,6 +116,18 @@ test("a threat's page puts the fix before its history, and the fix tracker is us
   await panel.getByRole("button", { name: /Ask to accept the risk/ }).click();
   await panel.getByText("History", { exact: true }).click();
   await shot(page, "tracker-360");
+  expect(await phoneProblems(page, "main")).toEqual([]);
+});
+
+test("every client's threats stack into cards on a phone", async ({ page }) => {
+  await page.goto("/dashboard/threats/portfolio");
+  await page.getByRole("button", { name: "Accounts for NemesIIS" }).click();
+  await expect(page.getByRole("link", { name: "NemesIIS for office@acme.test" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How quickly fixes happen" })).toBeVisible();
+  // The headings move onto each value.
+  await expect(page.getByRole("columnheader", { name: "Possibly exposed" })).toBeHidden();
+  expect(await page.locator('td[data-label="Overdue"]').first().evaluate((el) => getComputedStyle(el, "::before").content)).toBe('"Overdue"');
+  await shot(page, "portfolio-360");
   expect(await phoneProblems(page, "main")).toEqual([]);
 });
 
