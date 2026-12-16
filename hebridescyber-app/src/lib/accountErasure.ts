@@ -131,7 +131,27 @@ export type ErasurePlan = {
   /** True when there is a Stripe subscription that is still billing. */
   stripeToCancel: string | null;
   pendingRequest: { requestedAt: string; dueAt: string } | null;
+  /** Audit entries that name the person, to be cleared of them. */
+  auditEntries: number;
 };
+
+/**
+ * Removes the person from audit_logs, keeping each entry's action and time
+ * (migration 099's clear_audit_identity(), which has the rules). Returns how
+ * many entries name them; with apply false it only counts.
+ */
+async function clearAuditIdentity(db: SupabaseClient, account: Account, apply: boolean): Promise<number> {
+  const { data, error } = await db.rpc("clear_audit_identity", { p_user: account.id, p_email: account.email, p_apply: apply });
+  if (error) {
+    // The same migration lets the user be deleted at all, so without it an
+    // erasure would cancel billing and delete files, then fail.
+    if (error.code === "PGRST202" || error.code === "42883") {
+      throw new Error("This database can't erase accounts yet: apply the account_erasure migration first. Nothing has been changed.");
+    }
+    throw new Error(`Could not clear the audit log: ${error.message}`);
+  }
+  return Number(data ?? 0);
+}
 
 export async function planErasure(db: SupabaseClient, account: Account): Promise<ErasurePlan> {
   const [sub, scans, request] = await Promise.all([
@@ -153,7 +173,25 @@ export async function planErasure(db: SupabaseClient, account: Account): Promise
     subscription,
     stripeToCancel: billing,
     pendingRequest: request.data ? { requestedAt: request.data.requested_at, dueAt: request.data.due_at } : null,
+    auditEntries: await clearAuditIdentity(db, account, false),
   };
+}
+
+type StripeSubscriptions = {
+  subscriptions: {
+    retrieve: (id: string) => Promise<{ status: string }>;
+    cancel: (id: string) => Promise<unknown>;
+  };
+};
+
+/**
+ * Cancels a subscription unless it already is. Stripe refuses to cancel one
+ * twice, and our own row may not have caught up, so a second run after a
+ * failure would otherwise stop here for good.
+ */
+export async function cancelSubscriptionOnce(stripe: StripeSubscriptions, subscriptionId: string): Promise<void> {
+  const { status } = await stripe.subscriptions.retrieve(subscriptionId);
+  if (status !== "canceled") await stripe.subscriptions.cancel(subscriptionId);
 }
 
 export type ErasureDeps = {
@@ -171,6 +209,9 @@ export type ErasureResult = {
   reportsSkipped: boolean;
   /** Profile document files deleted, when deleteTrustDocuments was given. */
   trustDocumentsDeleted?: number;
+  auditEntriesCleared: number;
+  /** Set when the account is gone but entries written during the erasure may still name the person. */
+  auditWarning: string | null;
   /** Set when the account is gone but the request couldn't be marked completed. */
   ledgerWarning: string | null;
 };
@@ -180,9 +221,13 @@ export type ErasureResult = {
  *   1. cancel the Stripe subscription (an erased customer must not go on
  *      being billed); if that fails, nothing else has happened yet;
  *   2. delete report PDFs (the scan rows naming them go with the user);
- *   3. delete the auth user — the schema's ON DELETE CASCADE removes the rest;
- *   4. mark the pending request completed (the ledger has no foreign key,
+ *   3. clear the person from the audit log, which outlives the account;
+ *   4. delete the auth user — the schema's ON DELETE CASCADE removes the rest;
+ *   5. clear the audit log again: Stripe's webhook for step 1 can land in
+ *      between, and it records the person's address;
+ *   6. mark the pending request completed (the ledger has no foreign key,
  *      so the record survives the erasure).
+ * Every step up to 4 can be repeated, so after a failure run it again.
  */
 export async function eraseAccount(db: SupabaseClient, plan: ErasurePlan, deps: ErasureDeps): Promise<ErasureResult> {
   let stripeCancelled = false;
@@ -194,8 +239,18 @@ export async function eraseAccount(db: SupabaseClient, plan: ErasurePlan, deps: 
   const blobs = await deps.deleteReportBlobs(plan.scanIds);
   const trustDocumentsDeleted = deps.deleteTrustDocuments ? await deps.deleteTrustDocuments(plan.account.id) : undefined;
 
+  let auditEntriesCleared = await clearAuditIdentity(db, plan.account, true);
+
   const { error: deleteError } = await db.auth.admin.deleteUser(plan.account.id);
   if (deleteError) throw new Error(`Could not delete auth user ${plan.account.id}: ${deleteError.message}`);
+
+  let auditWarning: string | null = null;
+  try {
+    auditEntriesCleared += await clearAuditIdentity(db, plan.account, true);
+  } catch (err) {
+    const email = plan.account.email ? `'${plan.account.email.replace(/'/g, "''")}'` : "null";
+    auditWarning = `The account was erased, but audit entries written meanwhile may still name the person (${(err as Error).message}). Run in the SQL editor: select public.clear_audit_identity('${plan.account.id}', ${email}, true);`;
+  }
 
   const completedAt = (deps.now ?? new Date()).toISOString();
   const { error: ledgerError } = await db
@@ -205,7 +260,7 @@ export async function eraseAccount(db: SupabaseClient, plan: ErasurePlan, deps: 
     .eq("status", "pending");
   const ledgerWarning = ledgerError && !isMissingSchemaError(ledgerError) ? `The account was erased, but its deletion request could not be marked completed: ${ledgerError.message}` : null;
 
-  return { stripeCancelled, reportsDeleted: blobs.deleted, reportsSkipped: blobs.skipped, ...(trustDocumentsDeleted !== undefined ? { trustDocumentsDeleted } : {}), ledgerWarning };
+  return { stripeCancelled, reportsDeleted: blobs.deleted, reportsSkipped: blobs.skipped, ...(trustDocumentsDeleted !== undefined ? { trustDocumentsDeleted } : {}), auditEntriesCleared, auditWarning, ledgerWarning };
 }
 
 export type ReminderOutcome =

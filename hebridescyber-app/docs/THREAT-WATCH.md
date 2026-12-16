@@ -868,7 +868,7 @@ workflows can be skipped or delayed without warning. So:
 | Closed exposures and `threat_exposure_events` | 365 days after closing, matching `SCAN_RESULTS_RETENTION_DAYS` |
 | `webhook_deliveries` | 30 days |
 | `threat_eval_jobs` | 14 days after completion |
-| Audit log | Existing audit retention, unchanged |
+| Audit log | 12 months, like the rest of the audit log (`src/lib/auditRetention.ts`) |
 
 These are added to `cleanup-retention.ts`. Account erasure (`erase-user-data.ts`)
 deletes everything by `owner` cascade. The privacy notice wording is OT-76.
