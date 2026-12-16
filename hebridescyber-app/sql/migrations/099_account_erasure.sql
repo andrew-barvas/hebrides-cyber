@@ -13,11 +13,15 @@
 -- An approved phishing template (089) also had to name its approver, which
 -- refused to erase them. The approval date, set with the approver, now counts.
 --
+-- Threat Watch's history (090 threat_versions, 092 threat_exposure_events)
+-- refuses every update, including the one that ON DELETE SET NULL makes. Its
+-- triggers now let that one through, and still refuse any direct update.
+--
 -- clear_audit_identity() then removes the person from the audit entries that
 -- stay. Called by src/lib/accountErasure.ts with the service role only.
 --
 -- Idempotent: a link that already has a rule is left alone, and the check is
--- dropped by name and re-added.
+-- dropped by name and re-added. Functions are replaced.
 
 do $$
 declare
@@ -48,6 +52,36 @@ alter table public.phishing_templates
   add constraint phishing_templates_approved_has_approver check (
     status <> 'approved' or approved_by is not null or approved_at is not null or sole_approver
   );
+
+-- pg_trigger_depth() > 1: the update comes from another trigger, here the
+-- foreign key's own, and not from a query.
+create or replace function public.threat_versions_immutable()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if pg_trigger_depth() > 1 and new.published_by is null
+     and to_jsonb(new) - 'published_by' = to_jsonb(old) - 'published_by' then
+    return new;
+  end if;
+  raise exception 'threat_versions rows are immutable: publish a new version instead';
+end;
+$$;
+
+create or replace function public.threat_exposure_events_append_only()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if pg_trigger_depth() > 1 and new.actor is null
+     and to_jsonb(new) - 'actor' = to_jsonb(old) - 'actor' then
+    return new;
+  end if;
+  raise exception 'threat_exposure_events rows are append-only';
+end;
+$$;
 
 -- Removes one person from audit_logs and returns how many entries name them.
 -- With p_apply false it only counts.
