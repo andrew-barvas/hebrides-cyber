@@ -22,6 +22,16 @@ describe("loadScanEvidence", () => {
   });
 });
 
+describe("evidence that can't be used", () => {
+  it("asks for nothing without scan ids, and leaves out a scan stored with no result", async () => {
+    const db = memoryDb({ scan_results: [{ id: "r1", scan_id: "s1", results: null }], version_reads: [{ scan_id: "s2", owner: "o1", evidence: null }] });
+    expect((await loadScanEvidence(db.client, ["s1", "s2"])).size).toBe(0);
+    db.fail({ table: "scan_results", op: "select", message: "timeout" });
+    expect((await loadScanEvidence(db.client, [])).size).toBe(0);
+    await expect(loadScanEvidence(db.client, ["s1"])).rejects.toThrow("timeout");
+  });
+});
+
 describe("a recheck newer than the site's scan", () => {
   it("is what the emerging-threat run matches", async () => {
     const db = memoryDb({ scans: [scan("s1", "completed", 1), scan("s2", "rechecked", 2)], scan_results: [{ id: "r1", scan_id: "s1", results: fp("1.20.0") }], version_reads: [{ scan_id: "s2", owner: "o1", evidence: fp("1.28.0") }] });

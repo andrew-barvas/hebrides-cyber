@@ -145,6 +145,29 @@ describe("executeVersionRecheck", () => {
     expect(recheckVerdict(evidence(d), "jQuery", [{ source: "nvd", endExcluding: "3.5.0" }])).toMatchObject({ status: "unverified" });
   });
 
+  it("never counts a site that doesn't answer as one with nothing on it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("connection refused"); }));
+    const d = db();
+    expect(await executeVersionRecheck(d.client, "s1", "o1", SITE, WEB)).toEqual({ ok: true });
+    expect(evidence(d)).toMatchObject({ fingerprint: { status: "error" }, webapp: { status: "error" } });
+  });
+
+  it("keeps a CMS whose version isn't shown, with no version rather than as gone", async () => {
+    site({ "/": DRUPAL, "/CHANGELOG.txt": "nothing about the release" });
+    const d = db();
+    await executeVersionRecheck(d.client, "s1", "o1", SITE, WEB);
+    expect(evidence(d)).toMatchObject({ webapp: { status: "checked", drupal: { version: null } } });
+    expect(recheckVerdict(evidence(d), "Drupal", [{ source: "nvd", endExcluding: "10.2.4" }])).toMatchObject({ status: "confirmed", tier: "possibly_affected" });
+  });
+
+  it("works before the tool switches exist", async () => {
+    site({ "/": DRUPAL });
+    const d = db();
+    d.fail({ table: "tool_kill_switches", op: "select", message: "missing", code: "42P01" });
+    expect(await executeVersionRecheck(d.client, "s1", "o1", SITE, SERVICE)).toEqual({ ok: true });
+    expect(nmapMock).toHaveBeenCalledTimes(1);
+  });
+
   it("fails the recheck when its evidence or status can't be saved", async () => {
     for (const [table, op] of [["version_reads", "upsert"], ["scans", "update"]] as const) {
       site({ "/": DRUPAL });

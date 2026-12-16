@@ -178,6 +178,21 @@ describe("settleRecheckForJob", () => {
     expect(await settleRecheckForJob(client, "job-x", { now: NOW, siteUrl: SITE })).toBeNull();
   });
 
+  it("leaves the recheck open for the sweep when its result can't be read", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client, calls: log } = fakeSupabase((c) => {
+      if (c.table === "exposure_rechecks") return ok({ id: "rc-1", owner: OWNER, target_host: "shop.test", status: "queued", reason: "kev", scan_job_id: "job-1" });
+      if (c.table === "scan_jobs") return ok({ status: "completed", scan_id: "scan-new", last_error: null });
+      if (c.table === "version_reads") return { data: null, error: { message: "timeout" } };
+      return ok(null);
+    });
+    expect(await settleRecheckForJob(client, "job-1", { now: NOW, siteUrl: SITE })).toBeNull();
+    expect(calls(log, "exposure_rechecks", "update")).toEqual([]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("could not read its result: timeout"));
+    errors.mockRestore();
+  });
+
   it("confirms a host still running the affected version and sends the one alert", async () => {
     const { client, calls: log } = settleClient({ results: servicesResult("8.9p1"), alertRows: [confirmedRow] });
     const out = await settleRecheckForJob(client, "job-1", { now: NOW, siteUrl: SITE });
