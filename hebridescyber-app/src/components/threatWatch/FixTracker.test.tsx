@@ -26,6 +26,7 @@ const base: TrackerView = {
   checklist: [{ position: 0, text: "Rotate the machine keys.", linkUrl: "https://vendor.example/keys", done: null }],
   recheck: { kind: "scan", available: true, description: "Reads the server version.", nextReportAt: null, latest: null },
   people: [{ id: ME, email: "me@example.test", role: "owner" }, { id: OTHER, email: "other@example.test", role: "admin" }],
+  mitigations: { available: true, active: [], canEdit: true },
   canAct: true,
 };
 const view = (over: Partial<TrackerView> = {}): TrackerView => ({ ...base, ...over });

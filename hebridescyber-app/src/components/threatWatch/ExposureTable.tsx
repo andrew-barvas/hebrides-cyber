@@ -276,6 +276,9 @@ export function AmIAffected({ token, slug, status, checks, account }: { token: s
                 ))}
             </tbody>
           </table>
+          <Link href={`/dashboard/threats/exposures?${new URLSearchParams({ threat: slug, ...(account ? { account } : {}) })}`} className="inline-flex min-h-6 items-center text-sm font-medium text-neon hover:underline">
+            Filter, assign or tag these
+          </Link>
           {page.nextCursor && (
             <Button variant="secondary" size="sm" onClick={loadMore} disabled={page.loadingMore}>
               {page.loadingMore ? "Loading…" : "Show more"}
