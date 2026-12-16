@@ -3,7 +3,8 @@
 // months), report PDFs in Blob Storage (90 days), contact enquiries (12
 // months). Confirmed against docs/security.md's own caveat that these
 // figures were "never verified against any actual legal or business
-// requirement" before being approved for automation.
+// requirement" before being approved for automation. Audit log entries go
+// after 12 months too (src/lib/auditRetention.ts).
 //
 // Run by .github/workflows/data-retention-cleanup.yml directly against
 // Supabase, matching src/scripts/generate-weekly-newsletter.ts's pattern
@@ -26,6 +27,7 @@ import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateSc
 import { applyPhishingRetention } from "../lib/phishing/retention";
 import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { isMissingSchemaError } from "../lib/dbErrors";
+import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
@@ -118,6 +120,14 @@ async function main() {
     hadError = true;
   } else if (!eventsError) {
     console.log(`[retention] deleted ${deletedEvents?.length ?? 0} asset_events row(s) older than ${ASSET_EVENTS_RETENTION_DAYS} days.`);
+  }
+
+  const audit = await deleteOldAuditLogs(supabaseAdmin);
+  if (audit.error) {
+    console.error("[retention] audit_logs cleanup failed:", audit.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${audit.deleted} audit_logs row(s) older than ${AUDIT_LOG_RETENTION_DAYS} days.`);
   }
 
   if (hadError) process.exit(1);
