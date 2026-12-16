@@ -85,12 +85,12 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
   const [statusLabel, setStatusLabel] = useState(row.statusLabel);
   const trackerId = `fix-${row.id}`;
   const panelId = `evidence-${row.id}`;
-  const cell = "block px-3 py-2 align-top sm:table-cell before:mb-0.5 before:block before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
+  const cell = "block py-1.5 align-top sm:table-cell sm:px-3 sm:py-2 before:mb-0.5 before:block before:font-mono before:text-[11px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:before:hidden";
   return (
     <>
-      <tr className="block border-b border-cyberborder py-2 sm:table-row sm:py-0">
+      <tr className="flex flex-col border-b border-cyberborder py-3 sm:table-row sm:py-0">
         <td className={cell} data-label="Asset">
-          <span className="block font-medium text-cybertext">{row.asset.label}</span>
+          <span className="block font-medium text-cybertext wrap-anywhere">{row.asset.label}</span>
           <span className="text-xs text-cybermuted">{row.asset.kindLabel}</span>
         </td>
         <td className={cell} data-label="Verdict">
@@ -110,8 +110,8 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
           </p>
         </td>
         <td className={cell} data-label="Checked">
-          <span className="block text-sm text-cybertext">{timeAgo(row.lastCheckedAt, now)}</span>
-          <span className="text-xs text-cybermuted">First seen {shortDate(row.firstSeenAt)}</span>
+          <span className="text-sm text-cybertext sm:block">{timeAgo(row.lastCheckedAt, now)}</span>
+          <span className="text-xs text-cybermuted max-sm:ml-2">First seen {shortDate(row.firstSeenAt)}</span>
         </td>
         <td className={cell}>
           <button
@@ -120,7 +120,7 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
             aria-controls={panelId}
             aria-label={`Evidence for ${row.asset.label}`}
             onClick={() => setOpen((o) => !o)}
-            className="inline-flex min-h-6 items-center gap-1 rounded-sm text-sm font-medium text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon"
+            className="inline-flex min-h-6 items-center gap-1 rounded-sm text-sm font-medium max-md:min-h-11 text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon"
           >
             Evidence
             <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} aria-hidden="true" />
@@ -132,7 +132,7 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
               aria-controls={trackerId}
               aria-label={`Fix tracker for ${row.asset.label}`}
               onClick={() => setFixing((f) => !f)}
-              className="ml-4 inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-sm text-sm font-medium text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon sm:ml-0"
+              className="ml-6 inline-flex min-h-6 items-center gap-1 whitespace-nowrap max-md:min-h-11 rounded-sm text-sm font-medium text-neon hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon sm:ml-0"
             >
               Fix tracker
               <ChevronDown className={cn("size-4 transition-transform", fixing && "rotate-180")} aria-hidden="true" />
@@ -142,14 +142,14 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
       </tr>
       {open && (
         <tr id={panelId} className="block border-b border-cyberborder bg-cyberbg/50 sm:table-row">
-          <td colSpan={5} className="block px-3 py-3 sm:table-cell">
+          <td colSpan={5} className="block p-3 sm:table-cell">
             <Evidence row={row} />
           </td>
         </tr>
       )}
       {fixing && (
         <tr id={trackerId} className="block border-b border-cyberborder bg-cyberbg/50 sm:table-row">
-          <td colSpan={5} className="block px-3 py-4 sm:table-cell">
+          <td colSpan={5} className="block py-4 sm:table-cell sm:px-3">
             <FixTracker token={token} slug={slug} exposureId={row.id} assetLabel={row.asset.label} onStatus={setStatusLabel} />
           </td>
         </tr>
