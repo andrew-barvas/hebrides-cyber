@@ -83,6 +83,8 @@ const KEY_TABLES: TableSpec[] = [
   // The children need an asset first; a client can't create one, so the first insert already fails RLS.
   { table: "asset_sources", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-src.test', 'new-src.test') returning id) insert into asset_sources (asset_id, owner, source, source_id) select id, $1, 'monitored_target', 'https://new-src.test' from a" },
   { table: "asset_events", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-evt.test', 'new-evt.test') returning id) insert into asset_events (asset_id, owner, kind) select id, $1, 'first_seen' from a" },
+  { table: "exposure_rechecks", ownerCol: "owner", insert: "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'https://new.test', 'new.test', 'kev')" },
+  { table: "kev_alerts", ownerCol: "owner", insert: "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-77')" },
 ];
 
 // Tables a logged-in user may only READ (the server writes with the service
@@ -98,6 +100,7 @@ const SERVICE_WRITE_ONLY = [
   "threat_alert_routes", "webhook_deliveries",
   "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks",
   "assets", "asset_sources", "asset_events",
+  "exposure_rechecks", "kev_alerts",
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
@@ -180,6 +183,10 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await q("insert into asset_events (asset_id, owner, kind) values ($1, $2, 'first_seen')", [asset.rows[0].id, o]);
       }
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'monitored_target', now())", [o]);
+      const job = await q("insert into scan_jobs (owner, target_url, scan_profile) values ($1, $2, 'exposure') returning id", [o, `https://${h}`]);
+      const recheck = await q("insert into exposure_rechecks (owner, target_url, target_host, reason, scan_job_id) values ($1, $2, $3, 'kev', $4) returning id", [o, `https://${h}`, h, job.rows[0].id]);
+      await q("insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product, recheck_id, recheck_status, match_tech, match_ranges) values ($1, $2, 'CVE-2099-9', 'affected', 'OpenSSH', $3, 'queued', 'svc:22/tcp', '[{\"source\":\"nvd\",\"endExcluding\":\"9.8\"}]')", [o, h, recheck.rows[0].id]);
+      await q("insert into kev_alerts (owner, cve_id, hosts) values ($1, 'CVE-2099-9', $2)", [o, [h]]);
     }
     await q("insert into threats (id, slug, name) values ($1, 'rls-threat', 'RLS threat')", [THREAT_T]);
     for (const [o, asset, exposure] of [[A, ASSET_A, EXP_A], [B, ASSET_B, EXP_B]]) {
@@ -906,6 +913,67 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       expect(badCve.ok).toBe(false);
       const httpSource = await asActor(db, service, (c) => attempt(c, "insert into threat_sources (threat_id, kind, url, title) values ($1, 'vendor', 'http://x.test', 't')", [DRAFT]));
       expect(httpSource.ok).toBe(false);
+    });
+  });
+
+  describe("KEV rechecks and alerts (098)", () => {
+    it("allows one alert per account per CVE, even from the service role", async () => {
+      const r = await asActor(db, service, (c) => attempt(c, "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-9')", [A]));
+      expect(r.ok).toBe(false);
+      expect(r.code).toBe("23505");
+    });
+
+    it("lets exactly one sender claim an unsent alert", async () => {
+      await asActor(db, service, async (c) => {
+        await c.query("insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-50')", [A]);
+        const claim = "update kev_alerts set claimed_at = now() where owner = $1 and cve_id = 'CVE-2099-50' and notified_at is null and claimed_at is null returning id";
+        expect((await c.query(claim, [A])).rowCount).toBe(1);
+        expect((await c.query(claim, [A])).rowCount).toBe(0);
+      });
+    });
+
+    it("keeps one open recheck per host and reason, and allows a new one once it completes", async () => {
+      await asActor(db, service, async (c) => {
+        const open = "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'https://one.test', 'one.test', 'kev') returning id";
+        const first = await c.query(open, [A]);
+        const dup = await attempt(c, open, [A]);
+        expect(dup.ok).toBe(false);
+        expect(dup.code).toBe("23505");
+        // A different reason for the same host is its own recheck.
+        expect((await attempt(c, "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'https://one.test', 'one.test', 'threat_check')", [A])).ok).toBe(true);
+        await c.query("update exposure_rechecks set status = 'completed', completed_at = now() where id = $1", [first.rows[0].id]);
+        expect((await attempt(c, open, [A])).ok).toBe(true);
+      });
+    });
+
+    it("refuses an unknown reason, recheck status or non-web target", async () => {
+      await asActor(db, service, async (c) => {
+        expect((await attempt(c, "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'https://x.test', 'x.test', 'exploit')", [A])).code).toBe("23514");
+        expect((await attempt(c, "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'ftp://x.test', 'x.test', 'kev')", [A])).code).toBe("23514");
+        expect((await attempt(c, "insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product, recheck_status) values ($1, 'x.test', 'CVE-2099-51', 'affected', 'p', 'maybe')", [A])).code).toBe("23514");
+        expect((await attempt(c, "insert into kev_alerts (owner, cve_id) values ($1, 'not-a-cve')", [A])).code).toBe("23514");
+      });
+    });
+
+    it("keeps the recheck when its scan job is deleted, unlinking the job", async () => {
+      await asActor(db, service, async (c) => {
+        const job = await c.query("insert into scan_jobs (owner, target_url) values ($1, 'https://gone.test') returning id", [A]);
+        const rc = await c.query("insert into exposure_rechecks (owner, target_url, target_host, reason, scan_job_id) values ($1, 'https://gone.test', 'gone.test', 'kev', $2) returning id", [A, job.rows[0].id]);
+        await c.query("delete from scan_jobs where id = $1", [job.rows[0].id]);
+        const after = await c.query("select scan_job_id from exposure_rechecks where id = $1", [rc.rows[0].id]);
+        expect(after.rows[0].scan_job_id).toBeNull();
+      });
+    });
+
+    it("shows rechecks and KEV alerts to the owner's team read-only, and to no other account", async () => {
+      await asActor(db, asM, async (c) => {
+        expect((await c.query("select 1 from exposure_rechecks where owner = $1", [A])).rowCount).toBeGreaterThan(0);
+        expect((await c.query("select 1 from kev_alerts where owner = $1", [A])).rowCount).toBeGreaterThan(0);
+        expect((await c.query("select 1 from kev_alerts where owner = $1", [B])).rowCount).toBe(0);
+        const upd = await attempt(c, "update kev_alerts set notified_at = now() where owner = $1", [A]);
+        expect(upd.ok ? upd.rowCount : 0).toBe(0);
+        expect((await attempt(c, "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-52')", [A])).ok).toBe(false);
+      });
     });
   });
 

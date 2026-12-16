@@ -1855,8 +1855,17 @@ scope here.
 
 ## E-79 — KEV-speed re-scan and out-of-band alert for perimeter exposures
 
-**Status: open.** Builds on the service-CVE matching and estate "fix this first"
-work; this is the *speed* layer on top of them.
+**Status: built (2026-12-14), migration 098, `src/lib/kevRecheck/`.** A KEV
+addition that matches a customer's last scan (website technology *or* a
+network service's banner version and CPE) queues a same-day, version-and-banner
+only recheck of that host (`exposure` profile narrowed to the port and service
+checks, inside the verified scope); the worker re-matches the fresh result and
+sends **one alert per account per CVE** (email, Slack/Teams, dashboard) only for
+hosts still affected or that couldn't be rechecked. The shorter cadence in
+point 2 is replaced by that same-day recheck; point 3's noise gate is the
+`kev_alerts` (account, CVE) ledger. Kill switch: `KEV_RECHECK_ENABLED=false`.
+Builds on the service-CVE matching and estate "fix this first" work; this is
+the *speed* layer on top of them.
 **Why**: the exposures that actually breach companies are known-exploited vulns
 (CISA KEV) sitting unpatched on an edge service for weeks. Threat intel already
 tags KEV membership (`threatIntel.ts`), but a KEV hit on a customer's perimeter
