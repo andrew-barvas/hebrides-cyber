@@ -39,6 +39,11 @@ export function releaseUrl(version: string): string {
   return `https://github.com/${REPO}/releases/tag/agent-v${version}`;
 }
 
+/** The customer guide as it was at that release, with the cosign check that needs no account. */
+export function guideUrl(version: string): string {
+  return `https://github.com/${REPO}/blob/agent-v${version}/agent/INSTALL.md`;
+}
+
 /** How to check and install the agent, for the released platforms only. `token`
  *  is a freshly issued one, or null for a placeholder. */
 export function installGuides(release: AgentRelease | null, token: string | null): InstallGuide[] {

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
-import { AGENT_RELEASE, installGuides, releaseUrl, unavailableNote, type AgentRelease } from "@/lib/deviceAgent/agentRelease";
+import { AGENT_RELEASE, guideUrl, installGuides, releaseUrl, unavailableNote, type AgentRelease } from "@/lib/deviceAgent/agentRelease";
 import { cn } from "@/lib/utils";
 
 type PatchItem = {
@@ -69,6 +69,10 @@ export function InstallSteps({ release, deviceToken }: { release: AgentRelease |
           Version {release.version}. Commands are for the first file listed; for another, change the file name.{" "}
           <a href={releaseUrl(release.version)} target="_blank" rel="noopener noreferrer" className="text-neon underline">
             All files, checksums and signatures
+          </a>
+          {" · "}
+          <a href={guideUrl(release.version)} target="_blank" rel="noopener noreferrer" className="text-neon underline">
+            Full guide, with a check that needs no GitHub account
           </a>
         </p>
       )}

@@ -150,6 +150,7 @@ describe("DeviceAgentDevices", () => {
     expect(deb).toHaveAttribute("href", "https://github.com/andrew-barvas/hebrides-cyber/releases/download/agent-v1.2.3/hebrides-agent_1.2.3_amd64.deb");
     expect(screen.getByRole("link", { name: "hebrides-agent-1.2.3.aarch64.rpm" })).toBeInTheDocument();
     expect(screen.getAllByText(/^gh attestation verify /)).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /^Full guide/ })).toHaveAttribute("href", "https://github.com/andrew-barvas/hebrides-cyber/blob/agent-v1.2.3/agent/INSTALL.md");
     expect(screen.getByText(/^Windows and macOS aren't available yet/)).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /windows|macos/ })).not.toBeInTheDocument();
   });
