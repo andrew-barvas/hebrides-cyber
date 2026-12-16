@@ -2,7 +2,7 @@
 // be refused by another table (npm run account:erase relies on it), and the
 // audit log must not keep the person's identity afterwards.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
+import { DB_TESTS_ENABLED, asActor, createTestDb, readMigration, type TestDb } from "./harness";
 
 const uid = (n: number) => `a0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -112,5 +112,58 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
     const t = await template(owner.id, { status: "approved", approvedBy: approver.id });
     await erase(approver.id);
     expect((await q("select status, approved_by from phishing_templates where id = $1", [t])).rows).toEqual([{ status: "approved", approved_by: null }]);
+  });
+
+  it("scrub_audit_identity: takes the person out of the audit log and leaves everyone else's entries", async () => {
+    const [u, team, other] = [await user(), await user(), await user()];
+    const add = async (r: { actor?: string | null; email?: string | null; owner?: string | null; resource?: string | null; meta?: unknown }) =>
+      (
+        await q("insert into audit_logs (actor, actor_email, owner, action, resource_type, resource_id, metadata) values ($1, $2, $3, 'x.y', 'r', $4, $5) returning id", [
+          r.actor ?? null, r.email ?? null, r.owner ?? null, r.resource ?? null, JSON.stringify(r.meta ?? { k: 1 }),
+        ])
+      ).rows[0].id as string;
+    const ids = {
+      own: await add({ actor: u.id, email: u.email, owner: u.id, resource: u.id }),
+      stripe: await add({ actor: u.id, email: u.email.toUpperCase(), resource: "evt_1" }),
+      inTeam: await add({ actor: u.id, email: u.email, owner: team.id, resource: "key_1" }),
+      memberHere: await add({ actor: team.id, email: team.email, owner: u.id }),
+      invited: await add({ actor: team.id, email: team.email, owner: team.id, meta: { invited_email: u.email } }),
+      similar: await add({ actor: other.id, email: `x${u.email}`, owner: other.id, meta: { email: `x${u.email}` } }),
+    };
+    const scrub = async (dry: boolean) => (await q("select scrub_audit_identity($1, $2, $3) as n", [u.id, u.email, dry])).rows[0].n as number;
+    const read = async (id: string) => (await q("select actor, actor_email, owner, action, resource_id, metadata from audit_logs where id = $1", [id])).rows[0];
+
+    expect(await scrub(true)).toBe(5);
+    expect((await read(ids.own)).actor).toBe(u.id);
+    expect(await scrub(false)).toBe(5);
+
+    expect(await read(ids.own)).toEqual({ actor: null, actor_email: null, owner: null, action: "x.y", resource_id: null, metadata: null });
+    // The Stripe event id stays, so a late retry is still recognised.
+    expect(await read(ids.stripe)).toMatchObject({ actor: null, actor_email: null, resource_id: "evt_1", metadata: null });
+    expect(await read(ids.inTeam)).toEqual({ actor: null, actor_email: null, owner: team.id, action: "x.y", resource_id: "key_1", metadata: { k: 1 } });
+    expect(await read(ids.memberHere)).toMatchObject({ actor: team.id, owner: null, metadata: null });
+    expect(await read(ids.invited)).toMatchObject({ actor: team.id, owner: team.id, metadata: null });
+    expect(await read(ids.similar)).toMatchObject({ actor: other.id, actor_email: `x${u.email}`, metadata: { email: `x${u.email}` } });
+    expect(await scrub(false)).toBe(0);
+    await erase(u.id);
+  });
+
+  it("scrub_audit_identity: works without an email, and only the service role can call it", async () => {
+    const u = await user();
+    await q("insert into audit_logs (actor, actor_email, action) values ($1, 'old@erase.test', 'x.y')", [u.id]);
+    const call = "select scrub_audit_identity($1, null, false) as n";
+    for (const actor of [{ role: "anon" as const }, { role: "authenticated" as const, uid: u.id }]) {
+      await expect(asActor(db, actor, (c) => c.query(call, [u.id]))).rejects.toMatchObject({ code: "42501" });
+    }
+    expect((await asActor(db, { role: "service_role" }, (c) => c.query(call, [u.id]))).rows).toEqual([{ n: 1 }]);
+  });
+
+  it("097 re-applies without changing the rules", async () => {
+    const rules = async () =>
+      (await q("select conname, confdeltype from pg_constraint where conname in ('audit_logs_actor_fkey', 'blog_posts_author_id_fkey', 'org_members_invited_by_fkey', 'ip_allowlist_created_by_fkey') order by 1")).rows;
+    const before = await rules();
+    expect(before.map((r) => r.confdeltype)).toEqual(["n", "n", "n", "n"]); // on delete set null
+    await q(readMigration("097_account_erasure.sql"));
+    expect(await rules()).toEqual(before);
   });
 });

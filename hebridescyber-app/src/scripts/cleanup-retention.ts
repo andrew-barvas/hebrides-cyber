@@ -32,6 +32,8 @@ export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
 export const REPORT_PDF_RETENTION_DAYS = 90;
 /** Asset register history (docs/ASSET-REGISTER.md §12): 13 months. Assets themselves are kept while the account exists. */
 export const ASSET_EVENTS_RETENTION_DAYS = 396;
+/** Includes the Stripe webhook's processed-event markers: Stripe stops retrying an event after days, not months. */
+export const AUDIT_LOG_RETENTION_DAYS = 365;
 
 function cutoffIso(days: number): string {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -105,6 +107,17 @@ async function main() {
     hadError = true;
   } else if (!eventsError) {
     console.log(`[retention] deleted ${deletedEvents?.length ?? 0} asset_events row(s) older than ${ASSET_EVENTS_RETENTION_DAYS} days.`);
+  }
+
+  const { error: auditError, count: deletedAudit } = await supabaseAdmin
+    .from("audit_logs")
+    .delete({ count: "exact" })
+    .lt("created_at", cutoffIso(AUDIT_LOG_RETENTION_DAYS));
+  if (auditError) {
+    console.error("[retention] audit_logs cleanup failed:", auditError.message);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${deletedAudit ?? 0} audit_logs row(s) older than ${AUDIT_LOG_RETENTION_DAYS} days.`);
   }
 
   if (hadError) process.exit(1);

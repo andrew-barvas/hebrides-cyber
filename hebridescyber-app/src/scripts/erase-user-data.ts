@@ -15,10 +15,12 @@
 //      Stripe Dashboard. Pass --keep-stripe-subscription to leave billing
 //      untouched (for example when it was already handled by hand).
 //   2. Deletes report PDFs from the "reports" Blob Storage container.
-//   3. Deletes the auth user; ON DELETE CASCADE removes public.users, scans,
+//   3. Takes the person's id and email out of the audit log (the events stay
+//      until cleanup-retention.ts removes them after 12 months).
+//   4. Deletes the auth user; ON DELETE CASCADE removes public.users, scans,
 //      scan_results, monitored_targets, subscriptions and every other table
 //      keyed to the user.
-//   4. Marks the pending deletion request completed.
+//   5. Marks the pending deletion request completed.
 //
 // Run with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... [STRIPE_SECRET_KEY=...] [AZURE_STORAGE_CONNECTION_STRING=...] \
@@ -51,6 +53,7 @@ async function main() {
   const plan = await planErasure(supabaseAdmin, account);
   console.log(`User: ${account.email ?? "(no email)"} (${account.id})`);
   console.log(`Scans to remove: ${plan.scanIds.length}`);
+  console.log(`Audit log entries to anonymise: ${plan.auditEntries}`);
   if (plan.pendingRequest) {
     console.log(`Deletion requested ${plan.pendingRequest.requestedAt}, due by ${plan.pendingRequest.dueAt}.`);
   }
@@ -84,6 +87,7 @@ async function main() {
   if (result.stripeCancelled) console.log(`Cancelled Stripe subscription ${plan.stripeToCancel}.`);
   console.log(`Deleted ${result.reportsDeleted} report PDF(s)${result.reportsSkipped ? " (Blob Storage not configured — skipped)" : ""}.`);
   if (result.trustDocumentsDeleted) console.log(`Deleted ${result.trustDocumentsDeleted} profile document file(s).`);
+  console.log(`Anonymised ${result.auditEntriesScrubbed} audit log entr${result.auditEntriesScrubbed === 1 ? "y" : "ies"}.`);
   console.log(`Deleted auth user ${account.id} — cascading deletes removed all related rows.`);
   if (result.ledgerWarning) {
     console.error(result.ledgerWarning);

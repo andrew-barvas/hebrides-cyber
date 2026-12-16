@@ -139,12 +139,14 @@ figures rather than changing policy first:
   deletion — same script, skipped (not failed) when
   `AZURE_STORAGE_CONNECTION_STRING` is unset.
 - Contact enquiries: **12 months**, then deletion — same script.
+- Audit log (`audit_logs`): **12 months**, then deletion — same script.
 - Customer-initiated erasure (GDPR "right to erasure", `/privacy` §7's
   30-day response commitment): `/account`'s "danger zone" section calls
   `src/pages/api/account/request-deletion.ts`, which logs to `audit_logs`
   and emails the account owner. The actual deletion is a separate,
   human-run step — `src/scripts/erase-user-data.ts` (dry-run by default,
-  `--confirm` to execute) — deleting a whole account is irreversible and
+  `--confirm` to execute). It also takes the person's id and email out of
+  the audit log (`scrub_audit_identity`, migration 097) — deleting a whole account is irreversible and
   deliberately not self-service.
 
 **Deliberately still not automated**: account/subscription deletion on
