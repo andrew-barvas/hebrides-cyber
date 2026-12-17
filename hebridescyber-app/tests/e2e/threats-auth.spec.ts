@@ -156,7 +156,7 @@ test("a Pro customer works a fix and asks for a recheck, by keyboard", async ({ 
         available: true,
         description: "Reads the version your web server reports.",
         nextReportAt: null,
-        latest: checking ? { id: "r1", status: "queued", requestedAt: "2026-12-14T06:00:00Z", outcome: null, outcomeLabel: null, note: null, settledAt: null } : null,
+        latest: checking ? { id: "r1", state: "queued", requestedAt: "2026-12-14T06:00:00Z", outcome: null, outcomeLabel: null, note: null, settledAt: null } : null,
       },
       people: [],
       canAct: true,

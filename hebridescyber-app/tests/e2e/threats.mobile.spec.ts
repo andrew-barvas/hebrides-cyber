@@ -3,6 +3,9 @@ import { signIn } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { SUBSCRIPTION } from "./helpers/fixtures";
 import { PORTFOLIO, PORTFOLIO_METRICS } from "./helpers/threatPortfolio";
+import type { ThreatCard } from "@/lib/threatWatch/board";
+import type { ExposureView } from "@/lib/threatWatch/exposures";
+import type { ThreatReportItem, TrackerView } from "@/lib/threatWatch/tracker";
 
 // Threat Watch on a phone (docs/THREAT-WATCH.md §13), run by the "mobile"
 // Playwright project. 360px is the narrowest phone in common use, and the data
@@ -11,7 +14,7 @@ import { PORTFOLIO, PORTFOLIO_METRICS } from "./helpers/threatPortfolio";
 const ID = "eeeeeeee-0000-4000-8000-000000000001";
 const HOST = "remote-desktop-gateway.accounts-department.example-holdings-group.co.uk";
 const opened = "2026-12-13T00:00:00Z";
-const card = {
+const card: ThreatCard = {
   slug: "nemesiis", name: "NemesIIS", severity: "critical",
   summary: "A flaw in a part of Windows web servers that attackers are already using. It lets someone on the internet run their own code on the server without signing in.",
   affectedText: "Windows servers running .NET Framework 3.5 or 4.6.2 to 4.8.1.", fixText: "Install Microsoft's December 2026 security updates.", mitigationText: "Limit who can reach the server until it's updated.", blogPath: "/blog/nemesiis",
@@ -22,16 +25,16 @@ const card = {
   checks: ["web_host", "service"],
   yourStatus: { exposed: 1, possibly: 2, notSeen: 4, error: 1, fixed: 1, checkFailed: 0, updatedAt: "2026-12-14T06:00:00Z" },
 };
-const row = (n: number, label: string, verdict: string, verdictLabel: string) => ({
+const row = (n: number, label: string, verdict: ExposureView["verdict"], verdictLabel: string): ExposureView => ({
   id: ID.slice(0, -1) + n, asset: { kind: "web_host", kindLabel: "Website", label }, verdict, verdictLabel, confidence: "low", confidenceLabel: "Low",
   confidenceText: "Only the product name was visible in the website's response.", reason: "version_unknown",
   reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.", caveat: null,
   evidence: { source: "web_scan", observed: { product: "Microsoft-IIS", version: "10.0.20348.4405-rollup-2026-11-preview-build" }, ruleId: "web-iis-dotnet-framework-cumulative-2026-12", catalogueVersion: 1, observedAt: opened },
   status: "open", statusLabel: "Open", firstSeenAt: opened, lastCheckedAt: "2026-12-14T06:00:00Z", lastChangedAt: opened, checkError: null,
 });
-const timeline = { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", openedAt: opened, alertedAt: opened, firstAlertedAt: opened, patchedAt: null, verifiedAt: null, state: "open", within14: "pending", timeToFixMs: null };
+const timeline: TrackerView["timeline"] = { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", openedAt: opened, alertedAt: opened, firstAlertedAt: opened, patchedAt: null, verifiedAt: null, state: "open", within14: "pending", timeToFixMs: null };
 const LONG_EMAIL = "infrastructure.and.operations.manager@example-holdings-group.co.uk";
-const tracker = {
+const tracker: { tracker: TrackerView } = {
   tracker: {
     id: ID, ownerId: "o1", status: "open", statusLabel: "Open", nextStatuses: ["in_progress", "patched_unverified"], assignee: "u2", patchedAt: null, dueAt: "2026-12-27T00:00:00Z", overdue: false, timeline,
     history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }, { at: opened, kind: "assigned", from: null, to: "u2", actor: "u2", detail: {} }],
@@ -42,10 +45,10 @@ const tracker = {
     people: [{ id: "u2", email: LONG_EMAIL, role: "admin" }], canAct: true,
   },
 };
-const report = {
+const report: ThreatReportItem = {
   threatId: "t", slug: "nemesiis", name: "NemesIIS", severity: "critical", cves: ["CVE-2026-142748"], dates: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", publishedAt: "2026-12-10" },
-  metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, medianTimeToFixMs: 172_800_000 },
-  assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kind: "web_host", timeline })),
+  metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, firstAlertedAt: opened, late: 0, medianTimeToFixMs: 172_800_000 },
+  assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kindLabel: "Website", verdict: "exposed", status: "open", statusLabel: "Open", timeline, dueAt: null, acceptedUntil: null, checkFailingSince: null })),
 };
 // The exposures page (§3.8): the same rows with what only it shows.
 const listed = (n: number, label: string) => ({

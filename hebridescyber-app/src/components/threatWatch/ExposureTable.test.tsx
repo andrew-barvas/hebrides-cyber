@@ -110,14 +110,19 @@ describe("AmIAffected", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
   });
 
-  it("keeps the rows when loading more fails", async () => {
+  it("keeps the rows when loading more fails, and says the list isn't complete", async () => {
     respond(200, { exposures: [view("a")], nextCursor: "c2" });
     render(<AmIAffected token="tok" slug="nemesiis" status={null} checks={["web_host"]} />);
     await screen.findByRole("table");
     respond(500, { error: "Something went wrong." });
     await userEvent.click(screen.getByRole("button", { name: "Show more" }));
-    expect(await screen.findByRole("button", { name: "Show more" })).toBeEnabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("This list isn't complete");
+    expect(screen.getByRole("button", { name: "Show more" })).toBeEnabled();
     expect(screen.getByText("a.example.test")).toBeInTheDocument();
+    respond(200, { exposures: [view("b")], nextCursor: null });
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByText("b.example.test")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("points Basic accounts at the plans", async () => {
