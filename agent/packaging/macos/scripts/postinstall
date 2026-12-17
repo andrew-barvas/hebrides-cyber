@@ -1,0 +1,7 @@
+#!/bin/sh
+# Loads (or reloads, on an upgrade) the daily report. Until the Mac is enrolled
+# the report only writes "run hebrides-agent enrol" to its log.
+label=uk.co.hebridescyber.agent
+launchctl bootout "system/$label" 2>/dev/null
+launchctl bootstrap system "/Library/LaunchDaemons/$label.plist"
+exit 0

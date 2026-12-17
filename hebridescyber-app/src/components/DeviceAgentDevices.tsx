@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
+import { AGENT_RELEASE, guideUrl, installGuides, releaseUrl, unavailableNote, type AgentRelease } from "@/lib/deviceAgent/agentRelease";
 import { cn } from "@/lib/utils";
 
 type PatchItem = {
@@ -57,12 +58,52 @@ function date(iso: string | null) {
   return iso ? new Date(iso).toLocaleDateString("en-GB") : "never";
 }
 
-/** Install commands for a freshly issued token. */
-export function installCommands(token: string): { label: string; command: string }[] {
-  return [
-    { label: "Windows (PowerShell, as Administrator)", command: `.\\hebrides-agent.exe enrol --token ${token}; .\\hebrides-agent.exe report` },
-    { label: "macOS / Linux (as root)", command: `sudo ./hebrides-agent enrol --token ${token} && sudo ./hebrides-agent report` },
-  ];
+/** Download, check and install steps for what's released, and what isn't. With a
+ *  freshly issued token the commands carry it; otherwise they show a placeholder. */
+export function InstallSteps({ release, deviceToken }: { release: AgentRelease | null; deviceToken: string | null }) {
+  const note = unavailableNote(release);
+  return (
+    <div className="space-y-4 text-cybertext">
+      {release && (
+        <p className="text-xs text-cybermuted">
+          Version {release.version}. Commands are for the first file listed; for another, change the file name.{" "}
+          <a href={releaseUrl(release.version)} target="_blank" rel="noopener noreferrer" className="text-neon underline">
+            All files, checksums and signatures
+          </a>
+          {" · "}
+          <a href={guideUrl(release.version)} target="_blank" rel="noopener noreferrer" className="text-neon underline">
+            Full guide, with a check that needs no GitHub account
+          </a>
+        </p>
+      )}
+      {installGuides(release, deviceToken).map((g) => (
+        <section key={g.label} aria-label={g.label}>
+          <h3 className="text-sm font-semibold">{g.label}</h3>
+          <p className="mt-1 text-xs text-cybermuted">
+            Download:{" "}
+            {g.files.map((f, i) => (
+              <span key={f.file}>
+                {i > 0 && " · "}
+                <a href={f.url} className="text-neon underline">
+                  {f.file}
+                </a>{" "}
+                ({f.label})
+              </span>
+            ))}
+          </p>
+          <ol className="mt-2 space-y-2">
+            {g.steps.map((s) => (
+              <li key={s.title}>
+                <p className="text-xs text-cybermuted">{s.title}</p>
+                <code className="block break-all rounded-md border border-cyberborder bg-cyberbg p-2 font-mono text-xs text-cybertext">{s.command}</code>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+      {note && <p className="text-sm">{note}</p>}
+    </div>
+  );
 }
 
 function ItemList({ items, heading }: { items: PatchItem[]; heading: string }) {
@@ -150,7 +191,7 @@ function DeviceRow({ device, onRevoke }: { device: Device; onRevoke: (id: string
   );
 }
 
-export default function DeviceAgentDevices({ token }: { token: string | null }) {
+export default function DeviceAgentDevices({ token, release = AGENT_RELEASE }: { token: string | null; release?: AgentRelease | null }) {
   const fieldId = useId();
   const [devices, setDevices] = useState<Device[]>([]);
   const [enabled, setEnabled] = useState(true);
@@ -244,16 +285,20 @@ export default function DeviceAgentDevices({ token }: { token: string | null }) 
         <Alert variant="success" title={`Token for ${fresh.name}: shown once`}>
           <p className="text-xs text-cybermuted">Copy it now. It isn&apos;t stored, so it can&apos;t be shown again; revoke the device and add it again if it&apos;s lost.</p>
           <code className="mt-2 block break-all rounded-md border border-cyberborder bg-cyberbg p-2 font-mono text-xs text-neon">{fresh.token}</code>
-          {installCommands(fresh.token).map((c) => (
-            <div key={c.label} className="mt-2">
-              <p className="text-xs text-cybermuted">{c.label}</p>
-              <code className="block break-all rounded-md border border-cyberborder bg-cyberbg p-2 font-mono text-xs text-cybertext">{c.command}</code>
-            </div>
-          ))}
+          <div className="mt-3">
+            <InstallSteps release={release} deviceToken={fresh.token} />
+          </div>
           <Button size="sm" variant="ghost" className="mt-2" onClick={() => setFresh(null)}>
             I&apos;ve copied it
           </Button>
         </Alert>
+      )}
+
+      {!fresh && (
+        <section aria-label="Install the agent" className="rounded-xl border border-cyberborder bg-cyberpanel p-4">
+          <h2 className="mb-2 text-sm font-semibold text-cybertext">Install the agent</h2>
+          <InstallSteps release={release} deviceToken={null} />
+        </section>
       )}
 
       {loading ? (
@@ -262,7 +307,7 @@ export default function DeviceAgentDevices({ token }: { token: string | null }) 
         <EmptyState
           icon={<Laptop />}
           title="No devices yet"
-          description="Add a device, then run the agent on it. It reports the OS version, installed software and pending updates once a day, and never scans your network."
+          description="Add a device, then install the agent on it. It reports the OS version, installed software and pending updates once a day, and never scans your network."
         />
       ) : (
         <section aria-label="Devices">
