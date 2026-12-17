@@ -1,0 +1,58 @@
+# One definition for the .deb and the .rpm. Built by package.sh, which sets
+# VERSION, GOARCH, BINARY and THIRD_PARTY; paths are relative to agent/.
+name: hebrides-agent
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: "1"
+section: admin
+priority: optional
+maintainer: HebridesCyber <hello@hebridescyber.co.uk>
+vendor: HebridesCyber
+homepage: https://www.hebridescyber.co.uk
+license: MIT
+description: |
+  HebridesCyber device patch-audit agent
+  Reports this machine's OS version, installed software and pending updates to
+  HebridesCyber once a day, for the Cyber Essentials 14-day patching check. It
+  collects inventory only: it never scans the network or changes anything.
+
+# The binary goes in /usr/bin, not /usr/local/bin: /usr/local belongs to the
+# administrator, and sudo on RHEL-family systems leaves it out of its path, so
+# `sudo hebrides-agent enrol` would say "command not found".
+contents:
+  - src: ${BINARY}
+    dst: /usr/bin/hebrides-agent
+    expand: true
+    file_info: { mode: 0755 }
+  - src: packaging/linux/hebrides-agent.service
+    dst: /usr/lib/systemd/system/hebrides-agent.service
+    file_info: { mode: 0644 }
+  - src: packaging/linux/hebrides-agent.timer
+    dst: /usr/lib/systemd/system/hebrides-agent.timer
+    file_info: { mode: 0644 }
+  # Holds the device token once enrolled, so root only.
+  - dst: /etc/hebrides-agent
+    type: dir
+    file_info: { mode: 0700 }
+  - src: ../hebridescyber-app/LICENSE
+    dst: /usr/share/doc/hebrides-agent/copyright
+    file_info: { mode: 0644 }
+  # Go's licence: its standard library is compiled into the binary.
+  - src: ${THIRD_PARTY}
+    dst: /usr/share/doc/hebrides-agent/THIRD-PARTY-LICENSES
+    expand: true
+    file_info: { mode: 0644 }
+
+overrides:
+  deb:
+    scripts:
+      postinstall: packaging/linux/deb/postinst.sh
+      preremove: packaging/linux/deb/prerm.sh
+      postremove: packaging/linux/deb/postrm.sh
+  rpm:
+    scripts:
+      postinstall: packaging/linux/rpm/post.sh
+      preremove: packaging/linux/rpm/preun.sh
+      postremove: packaging/linux/rpm/postun.sh
