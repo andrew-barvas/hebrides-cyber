@@ -1207,6 +1207,22 @@ can change things (`403` otherwise).
 - `GET /api/threats`, `/{slug}`, `/{slug}/exposures` and `/{slug}/timeline` take
   `?account=<owner id>` for a team the caller belongs to.
 
+### Every client together (sessions)
+
+Phase 6. Session only, Agency or Lookout Assured on the caller's own plan
+(`403 { code: "plan_required" }`). Covers the caller's account and every
+account whose team they're on; each shows what its own plan includes.
+
+- `GET /api/threats/portfolio` returns `{ portfolio }`: `clientsRead`,
+  `threats` and `clients` (`access`, `countsRead`, `overdue`, `cells` by threat
+  slug, `totals`). `clientsRead: false` means the clients couldn't be listed
+  and are missing. A client with `countsRead: false` couldn't be read, and a
+  threat with no cell hasn't been checked yet; neither is a zero.
+- `GET /api/threats/portfolio?format=csv` is one row per client and threat, 20 an
+  hour (`429` with `Retry-After`). Audited as `threat_portfolio.exported`.
+- `GET /api/threats/portfolio/metrics` returns `{ metrics }`: alert and fix times
+  per client and overall, for threats open in the last year.
+
 ### `/api/v1/threats` (API keys)
 
 Phase 3. An API key with the `threats:read` scope (`threats:write` for the
