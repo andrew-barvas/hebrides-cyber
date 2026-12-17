@@ -1193,6 +1193,28 @@ can change things (`403` otherwise).
   `{ status }`. Approving takes the owner or a team admin who didn't ask; an
   account with no team types the confirmation. 90 days at most. An accepted
   risk never counts as fixed.
+  `{ action: "request_not_affected", justification, detail }` asks to mark the
+  asset not affected (phase 7b): the owner or a team admin asks, with one of
+  `component_not_present`, `vulnerable_code_not_present`,
+  `vulnerable_code_not_in_execute_path`,
+  `vulnerable_code_cannot_be_controlled_by_adversary` or
+  `inline_mitigations_already_exist` and 10 to 1,000 characters on why.
+  `approve` and `reject` then decide it, and approving always takes a second
+  person (`409 { code: "same_person" }`, even on an account with no team). An
+  approved statement has no end date; new Exposed evidence reopens it.
+  "Not affected" is never counted as fixed. Audited as
+  `threat_risk.not_affected_requested`, `..._approved`, `..._rejected` and
+  `..._reopened`.
+- `POST /api/threats/exposures/{id}/ticket` makes a ticket in the account's
+  Jira or Linear (phase 7b) and returns `201 { created: true, issueKey,
+  issueUrl }`, or `200 { created: false, ... }` for the one it already has.
+  `409` with `code` `no_integration`, `integration_incomplete` or
+  `nothing_open`; `502` with `tracker_unreachable` or `tracker_refused`. When
+  the fix is verified, the ticket is closed with a comment if the account has
+  auto-close on (Settings, ticket integration). When the ticket is resolved in the tracker,
+  the next Threat Watch run asks for a recheck (same limits as below); the
+  exposure stays open until the recheck shows it fixed. Audited as
+  `threat_ticket.created`, `threat_ticket.resolved` and `threat_ticket.closed`.
 - `PUT /api/threats/exposures/{id}/checklist { position, done }` returns
   `{ checklist }`. `409` when the asset was never Exposed.
 - `POST /api/threats/exposures/{id}/recheck` returns `202 { recheck, message }`:
@@ -1218,8 +1240,11 @@ plan of the account being looked at, with the same `?account=`:
   viewerId, rights }` for the filter bar. A list that couldn't be read is `null`.
 - `POST /api/threats/exposures/bulk`: `{ action: "assign", ids, assignee }`,
   `{ action: "tag_add" | "tag_remove", ids, tag }`,
-  `{ action: "request_risk", ids, reason, until }` or
-  `{ action: "recheck", ids }`. At most 100 ids, 25 for `recheck`. Returns `200
+  `{ action: "request_risk", ids, reason, until }`,
+  `{ action: "request_not_affected", ids, justification, detail }`,
+  `{ action: "create_ticket", ids }` or
+  `{ action: "recheck", ids }`. At most 100 ids, 50 for `create_ticket` and 25
+  for `recheck`. Returns `200
   { results: [{ id, ok, changed | error }], changed, failed }`, even when some
   rows were refused.
 - `POST /DELETE /api/threats/exposures/{id}/mitigations`: `{ description }`, or
@@ -1233,6 +1258,37 @@ plan of the account being looked at, with the same `?account=`:
   owner and team admins; a device's, the account owner only.
 - `GET /api/threats/coverage` returns `{ gaps, complete }`, what we can't see.
   A gap's `total` is `null` when it couldn't be read, which isn't none.
+
+Reports and trends (phase 7b). Sessions only, Pro and up on the plan of the
+account being looked at, with the same `?account=`. One account per report:
+there is no report across clients.
+
+- `GET /api/threats/report?view=&format=pdf|csv|json&sections=` returns the
+  report as a file, 20 an hour (`429` with `Retry-After`). `view` is a saved
+  view's id (leave it out for every exposure); a view the caller can't open is
+  `404 { code: "view_missing" }`, one whose filters no longer make sense `409
+  { code: "view_broken" }`. `sections` is a comma-separated list of
+  `board_summary`, `headline`, `by_threat`, `by_asset`, `overdue`,
+  `approvals`, `mitigations`, `coverage` and `trends`; all but
+  `board_summary` by default. `board_summary` alone is a one-page PDF. A report
+  reads at most 1,000 rows and says when there are more. A part that couldn't
+  be read says so (`null` in JSON), never zero. The PDF is drawn on the
+  server without a browser. Audited as `threat_report.run`.
+- `GET /POST /PATCH /DELETE /api/threats/report/schedules`: scheduled reports
+  `{ view_id, sections, format, frequency: "daily" | "weekly" | "monthly",
+  recipients }`, with `{ id, ... , enabled? }` to change one and `{ id }` to
+  delete one. A schedule needs a saved view, at most 10 per account and 10
+  recipients each. Recipients must be the account owner or on its team (`400
+  { code: "recipient_not_on_account" }`), and are checked again at every send:
+  anyone who has left is skipped. Reading takes anyone on the account;
+  changing takes the owner, a team admin or a developer. A report is sent by
+  the scheduled-reports job, which runs a few times a day, on its first run
+  after it falls due. If its view is deleted it waits until someone chooses
+  another. Audited as `threat_report.scheduled` and `threat_report.sent`.
+- `GET /api/threats/trends` returns `{ trends }`, the last six months: `month`,
+  `partial` (the current month), `fixed` (confirmed fixes only), `fixedInTime`,
+  `percentInTime` (`null` with no fixes), `medianTimeToFixMs` and
+  `openExposedAtEnd`. A history that can't be read is `500`, never zeros.
 
 ### Every client together (sessions)
 
@@ -1288,7 +1344,7 @@ while the board is paused, and 600 requests an hour per account (`429` with
   | `threat` | threat slugs |
   | `verdict` | `exposed`, `possibly_exposed`, `not_seen`, `error` |
   | `confidence` | `high`, `medium`, `low` |
-  | `status` | `open`, `in_progress`, `mitigated`, `awaiting_validation`, `accepted_risk`, `resolved` |
+  | `status` | `open`, `in_progress`, `mitigated`, `awaiting_validation`, `accepted_risk`, `not_applicable` (an approved "not affected" statement), `resolved` |
   | `asset_kind` | `web_host`, `service`, `device`, `kit_item` |
   | `asset`, `tag` | an asset id; tag ids, or `none` for untagged |
   | `criticality` | `low`, `normal`, `high` |
@@ -1312,6 +1368,20 @@ while the board is paused, and 600 requests an hour per account (`429` with
   refuse, or a concurrent change, is `409` with a `code`; another account's
   exposure is `404`. Accepting a risk stays in the dashboard. Audited as
   `threat_exposure.status_changed` and `threat_exposure.assigned`.
+- `GET /api/v1/threats/{slug}/vex` (phase 7b) returns a CycloneDX 1.5 VEX
+  document (`application/vnd.cyclonedx+json; version=1.5`) for one published
+  threat: one `vulnerabilities` entry per CVE per asset it ever affected or
+  couldn't check, each with `analysis.state`. `not_affected` only for an
+  approved statement, with its justification mapped to CycloneDX's
+  (`component_not_present` and `vulnerable_code_not_present` to `code_not_present`,
+  `vulnerable_code_not_in_execute_path` to `code_not_reachable`,
+  `vulnerable_code_cannot_be_controlled_by_adversary` to `requires_environment`,
+  `inline_mitigations_already_exist` to `protected_by_mitigating_control`,
+  with the statement's note as `detail`); `resolved` only for a verified fix; `exploitable`
+  for an Exposed asset not yet fixed, including an accepted risk (`response:
+  ["will_not_fix"]`); `in_triage` for everything else, including Couldn't
+  check. A threat with no CVE uses `HC-THREAT-<slug>`. `404` for an unknown or
+  unpublished slug; a read that fails is `500`, never an empty document.
 
 ### Alert routes and the audit export (sessions)
 

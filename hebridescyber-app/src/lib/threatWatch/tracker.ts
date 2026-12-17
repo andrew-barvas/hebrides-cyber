@@ -73,7 +73,7 @@ export type TrackerView = {
   };
   /** The ticket made for this exposure in the account's tracker, if any (phase 7b). */
   ticket: {
-    /** False before migration 102. */
+    /** False before migration 103. */
     available: boolean;
     link: { provider: string; issueKey: string; issueUrl: string; closedAt: string | null; resolvedSeenAt: string | null } | null;
     canCreate: boolean;

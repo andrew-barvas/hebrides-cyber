@@ -116,6 +116,16 @@ async function readView(supabase: SupabaseClient, s: ViewScope, id: string): Pro
   return row && (row.shared || row.created_by === s.callerId) ? { ok: true, row } : NOT_FOUND;
 }
 
+/**
+ * One view the caller may use: their own or a shared one on the account.
+ * Reports read through this (threatReport.ts), so a report never shows rows
+ * from a view its reader couldn't open.
+ */
+export async function getView(supabase: SupabaseClient, s: ViewScope, id: string): Promise<{ ok: true; view: SavedView } | ViewFailure> {
+  const r = await readView(supabase, s, id);
+  return r.ok ? { ok: true, view: toView(r.row, s) } : r;
+}
+
 const audit = (supabase: SupabaseClient, s: ViewScope, action: string, row: Pick<Row, "id" | "name" | "shared">) =>
   logAuditEvent(supabase, { actorId: s.callerId, ownerId: s.ownerId, action, resourceType: "threat_view", resourceId: row.id, metadata: { name: row.name, shared: row.shared } });
 

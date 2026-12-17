@@ -34,6 +34,8 @@ export type ScheduledReport = {
   enabled: boolean;
   last_sent: string | null;
   next_due: string | null;
+  /** "scan" (this file) or "threat_watch" (threatWatch/threatReportSchedule.ts). Missing on rows read before migration 101. */
+  kind?: "scan" | "threat_watch";
 };
 
 function computeNextDue(frequency: ReportFrequency, from: Date): Date {
@@ -68,12 +70,13 @@ export const PDF_CHECK_LOOKAHEAD_MS = 15 * 60 * 1000;
  * it will, rather than on every hourly run.
  */
 export function pdfReportDue(
-  reports: Pick<ScheduledReport, "enabled" | "format" | "next_due">[],
+  reports: Pick<ScheduledReport, "enabled" | "format" | "next_due" | "kind">[],
   now: Date,
   lookaheadMs: number = PDF_CHECK_LOOKAHEAD_MS,
 ): boolean {
   const horizon = new Date(now.getTime() + lookaheadMs);
-  return reports.some((r) => r.enabled && r.format === "pdf" && isReportDue(r.next_due, horizon));
+  // A Threat Watch PDF draws without a browser (htmlPdf.ts), so it never needs Chromium.
+  return reports.some((r) => r.enabled && (r.kind ?? "scan") === "scan" && r.format === "pdf" && isReportDue(r.next_due, horizon));
 }
 
 export type FindingSummary = {
