@@ -9,8 +9,9 @@
 // id and version, and have a bench fixture and expectation (rule 14): widen
 // SafeCheck with a template id, and extend safeChecks.test.ts with its tags.
 //
-// recheckScanConfig() is what the worker runs: the non-intrusive `exposure`
-// profile with every tool off except those the checks need. It filters the
+// recheckScanConfig() is what the worker runs, with versionRecheck.ts and not
+// the passive suite: the versions the website shows, plus the tools the checks
+// need from the non-intrusive `exposure` profile. It filters the
 // stored keys through the allowlist and EXPOSURE_TOOLS again, so a row edited
 // by hand can't widen a scan.
 import { EXPOSURE_TOOLS, type ExtendedToolName, type ScanProfile } from "../scanProfiles";
@@ -20,7 +21,7 @@ export type SafeCheck = {
   key: string;
   /** The kind of asset whose evidence this check refreshes. */
   assetKind: AssetKind;
-  /** Extended tools it needs on top of the base passive suite, which always runs. */
+  /** Tools it needs on top of reading the versions the website shows, which always happens. */
   tools: readonly ExtendedToolName[];
   /** Shown to the customer next to the button. */
   description: string;
@@ -37,7 +38,7 @@ export const SAFE_CHECKS: readonly SafeCheck[] = [
     key: "builtin.service-version",
     assetKind: "service",
     tools: ["networkExposure", "nmap"],
-    description: "We look at the open ports again and read the version each service announces.",
+    description: "We load the site, look at its open ports again, and read the version each service announces.",
   },
 ];
 

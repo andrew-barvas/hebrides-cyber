@@ -42,14 +42,15 @@ describe("GET /api/admin/metrics", () => {
   // (£20/£35/£75) — silently understating MRR on every admin panel load.
   // scans queue order matches metrics.ts's own Promise.all construction
   // order: total head-count, then one head-count per SCAN_STATUSES entry
-  // (pending, running, completed, failed), then the last-30-days head-count.
-  function scansQueue(byStatus: Partial<Record<"pending" | "running" | "completed" | "failed", number>>, last30d: number) {
+  // (pending, running, completed, rechecked, failed), then the last-30-days head-count.
+  function scansQueue(byStatus: Partial<Record<"pending" | "running" | "completed" | "rechecked" | "failed", number>>, last30d: number) {
     const total = Object.values(byStatus).reduce((sum, n) => sum + (n ?? 0), 0);
     return [
       { count: total },
       { count: byStatus.pending ?? 0 },
       { count: byStatus.running ?? 0 },
       { count: byStatus.completed ?? 0 },
+      { count: byStatus.rechecked ?? 0 },
       { count: byStatus.failed ?? 0 },
       { count: last30d },
     ];

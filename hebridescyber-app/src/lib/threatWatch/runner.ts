@@ -18,6 +18,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { EVIDENCE_STATUSES } from "../scanEvidence";
 import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
 import { compactFacts, sha256, stableJson, type ObservedAsset } from "./assets";
 import { readSnapshot, type ThreatSnapshot } from "./catalogue";
@@ -345,7 +346,7 @@ export type ThreatWatchRunSummary = {
 async function changedOwners(supabase: SupabaseClient, since: string): Promise<Set<string>> {
   const owners = new Set<string>();
   const reads: Array<[string, PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>]> = [
-    ["scans", supabase.from("scans").select("owner").eq("status", "completed").gte("completed_at", since).limit(5000)],
+    ["scans", supabase.from("scans").select("owner").in("status", EVIDENCE_STATUSES).gte("completed_at", since).limit(5000)],
     ["agent_devices", supabase.from("agent_devices").select("owner").gte("last_seen_at", since).limit(5000)],
     ["kit_items", supabase.from("kit_items").select("owner").gte("updated_at", since).limit(5000)],
   ];

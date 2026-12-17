@@ -31,6 +31,13 @@ describe("ScanList", () => {
     expect(screen.queryByText(/\/100/)).not.toBeInTheDocument();
   });
 
+  it("labels a recheck, with no report and no score", () => {
+    render(<ScanList scans={[scan({ status: "rechecked", score: null })]} />);
+    expect(screen.getByText("recheck")).toBeInTheDocument();
+    expect(screen.queryByText(/View report/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\/100/)).not.toBeInTheDocument();
+  });
+
   it("only shows the 'View report' link for a completed scan", () => {
     const { rerender } = render(<ScanList scans={[scan({ status: "completed" })]} />);
     expect(screen.getByText(/View report/i)).toBeInTheDocument();

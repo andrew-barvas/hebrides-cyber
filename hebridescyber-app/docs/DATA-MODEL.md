@@ -64,6 +64,15 @@ Both cascade from `auth.users` (and answers from their questionnaire), so accoun
 
 Both new tables cascade from `auth.users`, so account erasure removes them.
 
+## Version reads (migration 100)
+
+| Table | What | Access |
+|---|---|---|
+| `version_reads` | What a recheck ("Check it's fixed" or a KEV recheck) read: `scan_id` (primary key), owner, `evidence` (the versions, in the shape of `scan_results.results`), `read_at`. Kept 12 months | None: service role only |
+| `scans` (001, extended) | `status` may also be `rechecked`: a finished recheck, with no `scan_results` row | Unchanged |
+
+`version_reads` cascades from `auth.users` and from its scan.
+
 ## Phishing awareness (migration 089)
 
 Design: [`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md) §6.4. Rules in `src/lib/phishing/`.

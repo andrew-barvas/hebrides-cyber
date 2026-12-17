@@ -132,7 +132,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("claim_scan_job() (real Postgres)", () => {
   // dashboard's pending → queued claim and POST /api/v1/scans both failed,
   // and every on-demand scan stayed 'pending' ("not started").
   it("lets a scan take every status the app writes", async () => {
-    for (const status of ["pending", "queued", "running", "completed", "failed"]) {
+    for (const status of ["pending", "queued", "running", "completed", "failed", "rechecked"]) {
       const { rows } = await db.pool.query("insert into scans (owner, target_url, status) values ($1, 'https://s.test', $2) returning status", [OWNER, status]);
       expect(rows[0].status).toBe(status);
     }

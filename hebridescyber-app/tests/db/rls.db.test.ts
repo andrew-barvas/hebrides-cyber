@@ -110,7 +110,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "version_reads"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -118,6 +118,7 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   contact_enquiries: { sql: "insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', $1::text)", param: "m" },
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
   asset_sync_runs: { sql: "insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", param: A },
+  version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 
 describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
@@ -137,6 +138,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     }
     await q("insert into scans (id, owner, target_url) values ($1, $2, 'https://a.test')", [SCAN_A, A]);
     await q("insert into scans (id, owner, target_url) values ($1, $2, 'https://b.test')", [SCAN_B, B]);
+    await q("insert into version_reads (scan_id, owner, evidence) values ($1, $2, '{}')", [SCAN_A, A]);
     await q("insert into scan_results (scan_id, results) values ($1, '{}'), ($2, '{}')", [SCAN_A, SCAN_B]);
     await q("insert into subscriptions (owner, plan, status) values ($1, 'pro', 'active')", [A]);
     await q("insert into subscriptions (owner, plan, status) values ($1, 'basic', 'active')", [B]);

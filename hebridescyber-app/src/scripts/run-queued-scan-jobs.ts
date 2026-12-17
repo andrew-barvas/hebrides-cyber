@@ -23,6 +23,7 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { pathToFileURL } from "node:url";
 import { validateNoSsrf, isDomainVerified } from "../lib/ownership";
 import { executeScan } from "../lib/scanExecution";
+import { executeVersionRecheck } from "../lib/versionRecheck";
 import { hasTierAAccess, profileAllowedForPlan } from "../lib/planAccess";
 import { hasActiveOffensiveAuthorization } from "../lib/offensiveAuthorization";
 import { logAuditEvent } from "../lib/audit";
@@ -253,7 +254,7 @@ export async function runOne(
   // to "queued" before re-enqueuing.
   if (scanId) {
     const { data: existing } = await supabaseAdmin.from("scans").select("status").eq("id", scanId).maybeSingle();
-    if (existing?.status === "completed") {
+    if (existing?.status === "completed" || existing?.status === "rechecked") {
       await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
       console.log(`${logPrefix({ id: job.id, scan_id: scanId })} skipped — already completed`);
       return true;
@@ -268,8 +269,8 @@ export async function runOne(
     await failJob("Rechecks are switched off.");
     return false;
   }
-  // An E-79 recheck job runs only the recheck config (decideScanConfig step 0),
-  // and quietly: its one alert comes from settleRecheckForJob.
+  // An E-79 recheck job runs only the recheck config (decideScanConfig step 0);
+  // its one alert comes from settleRecheckForJob.
   const kevRecheck = job.scan_profile === "exposure" && !threatRecheck ? await findRecheckForJob(supabaseAdmin, job.id) : null;
   let scanConfig: ScanConfig = threatRecheck
     ? threatRecheckScanConfig(threatRecheck.checks)
@@ -398,10 +399,23 @@ export async function runOne(
   // scanning right now", not "a scan_jobs row exists somewhere".
   await supabaseAdmin.from("scans").update({ status: "running" }).eq("id", scanId);
 
+  // A recheck only reads versions. It is never run as a scan of the site: that
+  // would send far more than the customer was told, and update its findings,
+  // score and alerts from a look at one thing (versionRecheck.ts).
+  if (threatRecheck || kevRecheck) {
+    const recheck = await executeVersionRecheck(supabaseAdmin, scanId, job.owner, job.target_url, scanConfig);
+    if (!recheck.ok) {
+      await failJob(recheck.error, true);
+      return false;
+    }
+    await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
+    console.log(`${logPrefix({ id: job.id, scan_id: scanId })} completed (recheck: versions only)`);
+    return true;
+  }
+
   const outcome = await executeScan(supabaseAdmin, scanId, job.owner, job.target_url, {
     profile: scanConfig.profile,
     toolOverrides: scanConfig.toolOverrides,
-    quiet: threatRecheck !== null || kevRecheck !== null,
   });
   if (!outcome.ok) {
     await failJob(outcome.error, true);

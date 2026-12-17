@@ -141,6 +141,16 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       await expect(q("update threat_versions set published_by = null")).rejects.toThrow(/immutable/);
     });
 
+    it("removes what rechecks read from the person's sites, and nobody else's", async () => {
+      for (const [owner, host] of [[ANN, "ann.test"], [BOB, "bob.test"]]) {
+        const { rows: [scan] } = await q("insert into scans (owner, target_url, status) values ($1, $2, 'rechecked') returning id", [owner, `https://${host}`]);
+        await q("insert into version_reads (scan_id, owner, evidence) values ($1, $2, $3)", [scan.id, owner, { target_url: `https://${host}` }]);
+      }
+      await q("delete from auth.users where id = $1", [ANN]);
+      expect((await q("select owner, evidence from version_reads")).rows).toEqual([{ owner: BOB, evidence: { target_url: "https://bob.test" } }]);
+      expect((await q("select owner from scans")).rows).toEqual([{ owner: BOB }]);
+    });
+
     it("knows every table whose triggers could refuse to let go of a user", async () => {
       const { rows } = await q(
         `select distinct c.conrelid::regclass::text as tbl
