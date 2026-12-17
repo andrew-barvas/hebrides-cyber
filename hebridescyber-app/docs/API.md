@@ -707,9 +707,7 @@ Agency plan. Every site the account monitors in one client-ready report:
 worst site first, open findings by severity (false positives and accepted or
 snoozed findings excluded), known-exploited counts, issues shared by more than
 one site, and the top priorities per site. White-labelled with the account's
-branding. While Threat Watch is on it also has the major threats across the
-caller's account and every account whose team they're on; with an API key, the
-key's own account only, and the report says so. Answers `application/pdf` by default, or `?format=html` for the same
+branding. Answers `application/pdf` by default, or `?format=html` for the same
 report as HTML. Session or API key. The PDF is generated on request and not
 stored.
 
@@ -719,8 +717,7 @@ curl -o portfolio.pdf https://www.hebridescyber.co.uk/api/portfolio-report \
 ```
 
 `403 { "code": "plan_required" }` below an active Agency plan; `404 { "code":
-"no_sites" }` when nothing is monitored yet and there are no clients to
-report on; `429` when rate-limited.
+"no_sites" }` when nothing is monitored yet; `429` when rate-limited.
 
 ### `GET /POST /PATCH /DELETE /api/account/scheduled-reports`
 

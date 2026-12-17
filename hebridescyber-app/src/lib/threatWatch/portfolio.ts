@@ -16,7 +16,7 @@ import { planGates, type PlanGateResult, type PlanTier } from "../planAccess";
 import { readViewableAccounts, roleCanAct } from "../teamAccess";
 import { THREAT_SEVERITIES } from "./catalogue";
 import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER } from "./config";
-import { byNeed, clientTotals, type ClientAccess, type ClientMetrics, type Portfolio, type PortfolioCell, type PortfolioClient, type PortfolioMetricsView, type PortfolioScope, type PortfolioThreat } from "./portfolioView";
+import { byNeed, clientTotals, type ClientAccess, type ClientMetrics, type Portfolio, type PortfolioCell, type PortfolioClient, type PortfolioMetricsView, type PortfolioThreat } from "./portfolioView";
 import { loadPublishedSnapshots } from "./runner";
 import { DEADLINE_STATUSES } from "./sweep";
 import { poolMetrics } from "./timeline";
@@ -36,9 +36,8 @@ const chunks = <T>(items: readonly T[], size: number): T[][] => Array.from({ len
 type Account = Pick<PortfolioClient, "ownerId" | "label" | "own" | "role" | "canAct">;
 
 /** The caller's own account, then everyone whose team they're on, each once. */
-async function accountsFor(supabase: SupabaseClient, callerId: string, scope: PortfolioScope): Promise<{ clientsRead: boolean; accounts: Account[] }> {
+async function accountsFor(supabase: SupabaseClient, callerId: string): Promise<{ clientsRead: boolean; accounts: Account[] }> {
   const own: Account = { ownerId: callerId, label: "Your account", own: true, role: "owner", canAct: true };
-  if (scope === "own") return { clientsRead: true, accounts: [own] };
   const read = await readViewableAccounts(supabase, callerId);
   if (!read.ok) {
     console.error(`[threatWatch] portfolio: could not read the teams: ${read.error}`);
@@ -119,9 +118,9 @@ async function readOverdue(supabase: SupabaseClient, ownerIds: string[], now: Da
 const severityRank = (t: PortfolioThreat) => THREAT_SEVERITIES.indexOf(t.severity);
 
 /** Throws only when the published threats themselves can't be read: then there is no page to show. */
-export async function loadPortfolio(supabase: SupabaseClient, callerId: string, opts: { now?: Date; scope?: PortfolioScope } = {}): Promise<Portfolio> {
+export async function loadPortfolio(supabase: SupabaseClient, callerId: string, opts: { now?: Date } = {}): Promise<Portfolio> {
   const now = opts.now ?? new Date();
-  const [{ clientsRead, accounts }, published] = await Promise.all([accountsFor(supabase, callerId, opts.scope ?? "all"), loadPublishedSnapshots(supabase, { kevDates: false })]);
+  const [{ clientsRead, accounts }, published] = await Promise.all([accountsFor(supabase, callerId), loadPublishedSnapshots(supabase, { kevDates: false })]);
   const gate = await planGates(supabase, accounts.map((a) => a.ownerId));
   const access = new Map(accounts.map((a) => [a.ownerId, accessOf(gate, a.ownerId)]));
   const having = (...kinds: ClientAccess[]) => accounts.map((a) => a.ownerId).filter((id) => kinds.includes(access.get(id)!));
@@ -169,9 +168,9 @@ export async function loadPortfolio(supabase: SupabaseClient, callerId: string, 
 }
 
 /** Measured fix times per client and over them all, for threats open in the last year. History, not a promise (OT-75). */
-export async function loadPortfolioMetrics(supabase: SupabaseClient, callerId: string, opts: { now?: Date; scope?: PortfolioScope } = {}): Promise<PortfolioMetricsView> {
+export async function loadPortfolioMetrics(supabase: SupabaseClient, callerId: string, opts: { now?: Date } = {}): Promise<PortfolioMetricsView> {
   const now = opts.now ?? new Date();
-  const { clientsRead, accounts } = await accountsFor(supabase, callerId, opts.scope ?? "all");
+  const { clientsRead, accounts } = await accountsFor(supabase, callerId);
   const gate = await planGates(supabase, accounts.map((a) => a.ownerId));
   const period = { start: new Date(now.getTime() - METRICS_PERIOD_DAYS * DAY_MS).toISOString().slice(0, 10), end: now.toISOString().slice(0, 10) };
   const measured = accounts.filter((a) => accessOf(gate, a.ownerId) === "full").map((a) => a.ownerId);

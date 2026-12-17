@@ -1,6 +1,6 @@
 // The multi-client view's shapes and words (docs/THREAT-WATCH.md §18 phase 6).
-// Pure, and safe in the browser: the page, the CSV and the Agency portfolio
-// report all take their wording from here, so they can't disagree.
+// Pure, and safe in the browser: the page and the CSV both take their
+// wording from here, so they can't disagree.
 //
 // The rules that must hold in every one of them:
 //   - a number is only ever a number we read. What couldn't be read says
@@ -10,9 +10,6 @@
 import { csvCell } from "../csv";
 import type { ThreatSeverity } from "./catalogue";
 import type { PooledMetrics } from "./timeline";
-
-/** "own" leaves out everyone else's account, for an API key: those need a logged-in person. */
-export type PortfolioScope = "all" | "own";
 
 /** What a client's own plan lets its threats show: everything, counts only, nothing, or we couldn't read the plan. */
 export type ClientAccess = "full" | "counts" | "none" | "unread";

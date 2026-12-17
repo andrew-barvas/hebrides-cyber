@@ -1601,13 +1601,12 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     `poolMetrics()`. Fix times pool every asset; time to alert is the middle
     one over the threats. An account too large to read whole says Couldn't
     check, never an average of part of it.
-  - Portfolio report: "Major threats across your accounts"
-    (`portfolioSection.ts`), white-label like the rest of it. An agency with
-    clients but no sites of its own now gets the report.
   - Deviations:
-    - The report takes an API key, but every other route keeps clients'
-      accounts to sessions. With a key the section covers the key's own
-      account only, and says so.
+    - No threat section in the Agency portfolio report. That report is
+      white-labelled and client-ready, so an agency may send it to one
+      client; a section listing every client by email and exposure would
+      show each client the others. The page and the CSV stay inside the
+      agency. A report across clients is phase 7b's, as an internal one.
     - Overdue isn't in the summaries, so it is counted live from
       `threat_exposures`, only for clients on Pro and up.
     - A threat can't take the name of a page under `/dashboard/threats`

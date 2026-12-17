@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadPortfolio, loadPortfolioMetrics } from "./portfolio";
 import { cellAnswer, countText, overdueText, portfolioCsv, tallyText, tallyThreat, type Portfolio } from "./portfolioView";
-import { portfolioSectionHtml } from "./portfolioSection";
-import { loadPortfolioSection, sectionStandsAlone } from "./portfolioSectionLoad";
 import { memoryDb, type MemoryDb } from "./testDb";
 
 const NOW = new Date("2026-12-16T12:00:00Z");
@@ -229,53 +227,5 @@ describe("loadPortfolioMetrics", () => {
     expect(m.clients.find((c) => c.ownerId === "pro")?.state).toBe("unread");
     // The large client's batch-mates keep theirs.
     expect(m.clients.find((c) => c.ownerId === "msp")?.state).toBe("ok");
-  });
-});
-
-describe("the portfolio report's section", () => {
-  const section = (scope: "all" | "own" = "all") => loadPortfolioSection(db.client, "msp", scope, NOW);
-
-  it("names the exposed accounts, escapes them, and none of our products", async () => {
-    db.rows("users").find((u) => u.id === "pro")!.email = "<b>pro</b>@example.test";
-    const html = portfolioSectionHtml(await section());
-    expect(html).toContain("Major threats across your accounts");
-    expect(html).toContain("Exposed: &lt;b&gt;pro&lt;/b&gt;@example.test");
-    expect(html).toContain("1 of 4 affected assets confirmed fixed, 1 within 14 days of being found, typically 10 days after the first alert.");
-    expect(html).not.toMatch(/Threat Watch|Hebrides|\bsafe\b/i);
-    expect(html).not.toContain("stranger");
-  });
-
-  it("with an API key covers the caller's own account only, and says so", async () => {
-    const s = await section("own");
-    expect(s).toMatchObject({ ok: true, portfolio: { clients: [{ ownerId: "msp" }] } });
-    const html = portfolioSectionHtml(s);
-    expect(html).toContain("requested with an API key");
-    expect(html).not.toContain("pro@example.test");
-    expect(sectionStandsAlone(s)).toBe(false);
-    expect(sectionStandsAlone(await section())).toBe(true);
-  });
-
-  it("says what it couldn't read, and is left out only when the feature is off", async () => {
-    db.fail({ table: "threat_exposure_events", op: "select", message: "boom", once: true });
-    expect(portfolioSectionHtml(await section())).toMatch(/<td>Couldn't check<\/td>/);
-    db.fail({ table: "threat_exposure_events", op: "select", message: "boom", once: true });
-    expect(portfolioSectionHtml(await section())).toContain("We couldn't read the fix times of 2 accounts, so they aren't in the yearly totals.");
-    db.fail({ table: "team_members", op: "select", message: "boom" });
-    const missing = await section();
-    expect(portfolioSectionHtml(missing)).toContain("so only your own is shown");
-    expect(sectionStandsAlone(missing)).toBe(true);
-    db.fail({ table: "threats", op: "select", message: "boom" });
-    const unread = await section();
-    expect(unread).toEqual({ ok: false });
-    expect(portfolioSectionHtml(unread)).toContain("That doesn't mean nothing was found");
-    vi.stubEnv("THREAT_WATCH_ENABLED", "");
-    expect(await section()).toBeNull();
-    expect(portfolioSectionHtml(null)).toBe("");
-    expect(sectionStandsAlone(null)).toBe(false);
-  });
-
-  it("with nothing on the board says so", async () => {
-    db.tables.threats = [];
-    expect(portfolioSectionHtml(await section())).toContain("No major threats are listed right now.");
   });
 });
