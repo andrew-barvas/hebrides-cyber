@@ -22,6 +22,7 @@
 //     Before 088 the kit_items read fails and the run carries on without kit.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { EVIDENCE_STATUSES, loadScanEvidence } from "./scanEvidence";
 import { escapeHtml, sendEmail } from "./email";
 import {
   KEV_LOOKBACK_DAYS,
@@ -209,7 +210,7 @@ export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: str
     .from("scans")
     .select("id, target_url, created_at")
     .eq("owner", ownerId)
-    .eq("status", "completed")
+    .in("status", EVIDENCE_STATUSES)
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(MAX_SCANS_PER_OWNER);
@@ -218,11 +219,10 @@ export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: str
   const latest = latestScanPerHost((scans ?? []) as ScanCandidate[]);
   if (latest.size === 0) return [];
   const ids = [...latest.values()].map((s) => s.id);
-  const { data: rows, error: resultsError } = await supabase.from("scan_results").select("scan_id, results").in("scan_id", ids);
-  if (resultsError) throw new Error(`Could not load scan results: ${resultsError.message}`);
-
-  type ResultRow = { scan_id: string; results: { fingerprint?: FingerprintResult; webapp?: WebAppResult; extended?: { networkExposure?: unknown } } | null };
-  const byScan = new Map(((rows ?? []) as ResultRow[]).map((r) => [r.scan_id, r.results]));
+  type Results = { fingerprint?: FingerprintResult; webapp?: WebAppResult; extended?: { networkExposure?: unknown } };
+  const byScan = await loadScanEvidence<Results>(supabase, ids).catch((err) => {
+    throw new Error(`Could not load scan results: ${(err as Error).message}`);
+  });
   const out: HostScan[] = [];
   for (const [host, scan] of latest) {
     const results = byScan.get(scan.id);

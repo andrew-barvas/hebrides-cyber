@@ -21,6 +21,7 @@
 // and worker hook do nothing.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { loadScanEvidence } from "../scanEvidence";
 import { deliver, ledgerRow, type AlertItem, type OwnerContext } from "../emergingThreatAlerts";
 import type { EvidenceTier, KevAddition, MatchReason, VersionRange } from "../emergingThreats";
 import { recheckVerdict, type RecheckVerdict, type StoredResults } from "./match";
@@ -189,8 +190,15 @@ export async function settleRecheckForJob(supabase: SupabaseClient, jobId: strin
   if (!job || job.status === "failed" || !job.scan_id) {
     return finishRecheck(supabase, recheck, { failed: job?.last_error || "the recheck scan did not run" }, opts);
   }
-  const { data: resultRow } = await supabase.from("scan_results").select("results").eq("scan_id", job.scan_id).maybeSingle();
-  return finishRecheck(supabase, recheck, { scanId: job.scan_id, results: ((resultRow as { results?: StoredResults } | null)?.results ?? null) as StoredResults }, opts);
+  let results: StoredResults;
+  try {
+    results = (await loadScanEvidence<NonNullable<StoredResults>>(supabase, [job.scan_id])).get(job.scan_id) ?? null;
+  } catch (err) {
+    // Left open: the 6-hourly sweep tries again, and gives up as "couldn't check".
+    console.error(`[kev-recheck] recheck ${recheck.id}: could not read its result: ${(err as Error).message}`);
+    return null;
+  }
+  return finishRecheck(supabase, recheck, { scanId: job.scan_id, results }, opts);
 }
 
 type LedgerMatchRow = { id: string; cve_id: string; target_host: string; match_tech: string | null; match_ranges: VersionRange[] | null };

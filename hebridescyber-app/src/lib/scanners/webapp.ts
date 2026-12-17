@@ -475,44 +475,47 @@ async function detectPlugins(
 
 // ── Joomla deep scan ───────────────────────────────────────────────────────────
 
+/** Joomla's own version, from its public manifest; null when it isn't shown. */
+async function readJoomlaVersion(origin: string): Promise<string | null> {
+  const res = await fetch(`${origin}/administrator/manifests/files/joomla.xml`, { signal: AbortSignal.timeout(6_000) }).catch(() => null);
+  if (!res?.ok) return null;
+  const body = await res.text().catch(() => "");
+  return body.match(/<version>([\d.]+)<\/version>/i)?.[1] ?? null;
+}
+
 async function checkJoomla(origin: string): Promise<JoomlaData> {
-  const [manifestRes, htaccessTxt, webConfigTxt] = await Promise.all([
-    fetch(`${origin}/administrator/manifests/files/joomla.xml`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
+  const [version, htaccessTxt, webConfigTxt] = await Promise.all([
+    readJoomlaVersion(origin),
     probePath(`${origin}/htaccess.txt`),
     probePath(`${origin}/web.config.txt`),
   ]);
-
-  let version: string | null = null;
-  if (manifestRes?.ok) {
-    const body = await manifestRes.text().catch(() => "");
-    const m = body.match(/<version>([\d.]+)<\/version>/i);
-    if (m) version = m[1];
-  }
 
   return { version, installFilesPresent: htaccessTxt || webConfigTxt };
 }
 
 // ── Drupal deep scan ────────────────────────────────────────────────────────────
 
+/** Drupal's own version, from its public changelog; null when it isn't shown. */
+async function readDrupalVersion(origin: string): Promise<string | null> {
+  const changelogs = await Promise.all(
+    ["/CHANGELOG.txt", "/core/CHANGELOG.txt"].map((path) => fetch(`${origin}${path}`, { signal: AbortSignal.timeout(6_000) }).catch(() => null))
+  );
+  for (const res of changelogs) {
+    if (!res?.ok) continue;
+    const body = await res.text().catch(() => "");
+    const m = body.match(/Drupal (\d+\.\d+(?:\.\d+)?),/i);
+    if (m) return m[1];
+  }
+  return null;
+}
+
 async function checkDrupal(origin: string): Promise<DrupalData> {
-  const [changelogRoot, changelogCore, updatePhp, jsonApiRes, uid1Res] = await Promise.all([
-    fetch(`${origin}/CHANGELOG.txt`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
-    fetch(`${origin}/core/CHANGELOG.txt`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
+  const [version, updatePhp, jsonApiRes, uid1Res] = await Promise.all([
+    readDrupalVersion(origin),
     probePath(`${origin}/update.php`),
     fetch(`${origin}/jsonapi`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
     fetch(`${origin}/user/1`, { redirect: "manual", signal: AbortSignal.timeout(6_000) }).catch(() => null),
   ]);
-
-  let version: string | null = null;
-  for (const res of [changelogRoot, changelogCore]) {
-    if (!res?.ok) continue;
-    const body = await res.text().catch(() => "");
-    const m = body.match(/Drupal (\d+\.\d+(?:\.\d+)?),/i);
-    if (m) {
-      version = m[1];
-      break;
-    }
-  }
 
   const jsonApiExposed = Boolean(
     jsonApiRes?.ok && (jsonApiRes.headers.get("content-type") ?? "").includes("vnd.api+json")
@@ -775,63 +778,68 @@ export async function jsLibrariesFromRetire(repo: RetireRepository, html: string
 
 async function checkJsLibraries(targetUrl: string): Promise<JsLibraryFinding[]> {
   try {
-    const res = await fetch(targetUrl, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return [];
-    const html = await res.text();
-
-    // retire.js data when it loads (76 libraries, published ranges); the
-    // hand-kept pattern list below otherwise, so a data outage narrows
-    // detection rather than dropping it.
-    const repo = await loadRetireRepository();
-    if (repo) return await jsLibrariesFromRetire(repo, html, targetUrl);
-
-    const findings: JsLibraryFinding[] = [];
-    const seen = new Set<string>();
-
-    for (const pattern of LIB_PATTERNS) {
-      const fromCdn = cdnVersion(html, pattern.cdnPackages);
-      const m = fromCdn ? null : html.match(pattern.re);
-      if ((!fromCdn && !m) || seen.has(pattern.name)) continue;
-      seen.add(pattern.name);
-
-      const version = fromCdn ?? m?.[1] ?? null;
-      if (!version) {
-        // Library detected but version unknown — report as info only
-        findings.push({
-          name: pattern.name,
-          version: "unknown",
-          isVulnerable: false,
-          reason: `${pattern.name} detected in page HTML (version could not be determined)`,
-        });
-        continue;
-      }
-
-      const vuln = isVersionBelow(version, pattern.vulnerableBelow);
-      findings.push({
-        name: pattern.name,
-        version,
-        isVulnerable: vuln,
-        reason: vuln ? pattern.reason : `${pattern.name} ${version} appears to be a current version`,
-      });
-    }
-
-    // CVE enrichment, in parallel, only for libraries actually flagged —
-    // no point spending a network round-trip confirming a current version
-    // has no known issues.
-    await Promise.all(
-      findings.map(async (finding) => {
-        if (!finding.isVulnerable) return;
-
-        const npmName = npmPackageNameFor(finding.name);
-        const liveIds = npmName ? await lookupNpmCveIds(npmName, finding.version) : [];
-        finding.cveIds = liveIds.length > 0 ? liveIds : extractCveIdsFromText(finding.reason);
-      })
-    );
-
-    return findings;
+    return await readJsLibraries(targetUrl);
   } catch {
     return [];
   }
+}
+
+/** The page's JavaScript libraries and their versions. Throws when the page can't be read. */
+async function readJsLibraries(targetUrl: string): Promise<JsLibraryFinding[]> {
+  const res = await fetch(targetUrl, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`the page answered ${res.status}`);
+  const html = await res.text();
+
+  // retire.js data when it loads (76 libraries, published ranges); the
+  // hand-kept pattern list below otherwise, so a data outage narrows
+  // detection rather than dropping it.
+  const repo = await loadRetireRepository();
+  if (repo) return await jsLibrariesFromRetire(repo, html, targetUrl);
+
+  const findings: JsLibraryFinding[] = [];
+  const seen = new Set<string>();
+
+  for (const pattern of LIB_PATTERNS) {
+    const fromCdn = cdnVersion(html, pattern.cdnPackages);
+    const m = fromCdn ? null : html.match(pattern.re);
+    if ((!fromCdn && !m) || seen.has(pattern.name)) continue;
+    seen.add(pattern.name);
+
+    const version = fromCdn ?? m?.[1] ?? null;
+    if (!version) {
+      // Library detected but version unknown — report as info only
+      findings.push({
+        name: pattern.name,
+        version: "unknown",
+        isVulnerable: false,
+        reason: `${pattern.name} detected in page HTML (version could not be determined)`,
+      });
+      continue;
+    }
+
+    const vuln = isVersionBelow(version, pattern.vulnerableBelow);
+    findings.push({
+      name: pattern.name,
+      version,
+      isVulnerable: vuln,
+      reason: vuln ? pattern.reason : `${pattern.name} ${version} appears to be a current version`,
+    });
+  }
+
+  // CVE enrichment, in parallel, only for libraries actually flagged —
+  // no point spending a network round-trip confirming a current version
+  // has no known issues.
+  await Promise.all(
+    findings.map(async (finding) => {
+      if (!finding.isVulnerable) return;
+
+      const npmName = npmPackageNameFor(finding.name);
+      const liveIds = npmName ? await lookupNpmCveIds(npmName, finding.version) : [];
+      finding.cveIds = liveIds.length > 0 ? liveIds : extractCveIdsFromText(finding.reason);
+    })
+  );
+
+  return findings;
 }
 
 // ── Subresource Integrity ─────────────────────────────────────────────────────
@@ -960,5 +968,31 @@ export async function checkWebApp(targetUrl: string, cms: CmsFlags): Promise<Web
     };
   } catch (err) {
     return { status: "error", note: `Web app check failed: ${(err as Error).message}` };
+  }
+}
+
+// ── Versions only ──────────────────────────────────────────────────────────────
+
+/** The part of WebAppResult that collectTechInventory() reads. */
+export type WebVersions =
+  | { status: "checked"; jsLibraries: JsLibraryFinding[]; drupal: { version: string | null } | null; joomla: { version: string | null } | null }
+  | { status: "error"; note: string };
+
+/**
+ * The software versions a site shows, and nothing else: what a recheck runs
+ * instead of checkWebApp() (versionRecheck.ts). Only GETs the page, its scripts
+ * and the detected CMS's own version file.
+ */
+export async function readWebVersions(targetUrl: string, cms: string | null): Promise<WebVersions> {
+  try {
+    const origin = new URL(targetUrl).origin;
+    const [jsLibraries, drupal, joomla] = await Promise.all([
+      readJsLibraries(targetUrl),
+      cms === "drupal" ? readDrupalVersion(origin) : null,
+      cms === "joomla" ? readJoomlaVersion(origin) : null,
+    ]);
+    return { status: "checked", jsLibraries, drupal: cms === "drupal" ? { version: drupal } : null, joomla: cms === "joomla" ? { version: joomla } : null };
+  } catch (err) {
+    return { status: "error", note: `Could not read the site's versions: ${(err as Error).message}` };
   }
 }

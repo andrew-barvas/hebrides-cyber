@@ -112,7 +112,15 @@ export function classifyPort(port: NmapPort): NetworkExposurePort {
 export type NetworkExposureOptions = ServiceCveOptions & {
   /** The CPE -> CVE index to match services against; absent → matching is not_configured. */
   cveIndex?: CveIndex | null;
+  /**
+   * Find the open ports and read each service's version, and nothing more: no
+   * zone-transfer request, ssh-audit or tlsx. For a recheck (versionRecheck.ts).
+   * The skipped checks are reported in `incompleteChecks`, never as clean.
+   */
+  versionsOnly?: boolean;
 };
+
+const SKIPPED: ToolOutcome<Finding[]> = { status: "error", note: "not run: versions only" };
 
 export async function runNetworkExposure(targetUrl: string, options: NetworkExposureOptions = {}): Promise<NetworkExposureResult> {
   let hostname: string;
@@ -124,10 +132,13 @@ export async function runNetworkExposure(targetUrl: string, options: NetworkExpo
 
   // The zone-transfer check is about the domain's name servers, not this
   // host's ports, so it runs whatever the port scan does.
+  const { versionsOnly = false } = options;
   const domain = registrableDomain(hostname);
-  const zonePromise: Promise<ToolOutcome<Finding[]>> = domain
-    ? runZoneTransferCheck(domain, NETWORK_ZONE_TRANSFER)
-    : Promise.resolve({ status: "error", note: "no registrable domain" });
+  const zonePromise: Promise<ToolOutcome<Finding[]>> = versionsOnly
+    ? Promise.resolve(SKIPPED)
+    : domain
+      ? runZoneTransferCheck(domain, NETWORK_ZONE_TRANSFER)
+      : Promise.resolve({ status: "error", note: "no registrable domain" });
   const helperFindings: Finding[] = [];
   const helperIncomplete: string[] = [];
   const collect = (outcome: ToolOutcome<Finding[]>, prefixes: string[]) => {
@@ -219,8 +230,8 @@ export async function runNetworkExposure(targetUrl: string, options: NetworkExpo
   const sshPorts = nmapFailed ? [] : identified.filter((p) => /ssh/i.test(p.service)).map((p) => p.port);
   const tlsPorts = nmapFailed ? [] : identified.filter((p) => p.port !== 443 && /ssl|https|tls|imaps|pop3s|smtps/i.test(p.service)).map((p) => p.port);
   const [sshOutcomes, tlsOutcome, zoneOutcome] = await Promise.all([
-    Promise.all(sshPorts.map((port) => runSshAudit(hostname, port, NETWORK_SSH_WEAK))),
-    runTlsx(hostname, tlsPorts, NETWORK_TLS_CERT),
+    versionsOnly ? [SKIPPED] : Promise.all(sshPorts.map((port) => runSshAudit(hostname, port, NETWORK_SSH_WEAK))),
+    versionsOnly ? SKIPPED : runTlsx(hostname, tlsPorts, NETWORK_TLS_CERT),
     zonePromise,
   ]);
   for (const o of sshOutcomes) collect(o, [SSH_ALGORITHM_CHECK, SSH_CVE_CHECK]);

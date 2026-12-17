@@ -52,6 +52,7 @@ export default function ScansTab({ token }: { token: string }) {
           <option value="pending">Pending</option>
           <option value="running">Running</option>
           <option value="completed">Completed</option>
+          <option value="rechecked">Rechecked</option>
           <option value="failed">Failed</option>
         </AdminSelect>
       </div>

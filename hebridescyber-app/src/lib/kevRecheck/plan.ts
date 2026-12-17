@@ -16,9 +16,9 @@ const RECHECK_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedToolName>([
 
 /**
  * The scan a KEV recheck runs: the non-intrusive `exposure` profile with every
- * tool but the port and service-version checks switched off. The base passive
- * suite (which reads the website's technology and versions) always runs. No
- * payloads, no template scanning, nothing beyond version and banner reads.
+ * tool but the port and service-version checks switched off. The worker runs
+ * it with versionRecheck.ts, which adds only a read of the versions the website
+ * shows: not the base passive suite, no payloads, no template scanning.
  */
 export function recheckScanConfig(): { profile: ScanProfile; toolOverrides: Partial<Record<ExtendedToolName, boolean>> } {
   const toolOverrides: Partial<Record<ExtendedToolName, boolean>> = {};
