@@ -4,8 +4,8 @@
 // 5): where the fix stands and who has it, "Check it's fixed", accepting a
 // risk, the after-patch checklist, the timeline and the history. The server
 // decides what this person may do; this only shows what it says they can.
-// "Fixed" is only ever said of a fix a check confirmed, and an accepted risk
-// always says it isn't one.
+// "Fixed" is only ever said of a fix a check confirmed, and an accepted risk,
+// a "not affected" statement and a resolved ticket always say they aren't one.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@/components/ui/alert";
@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { WITHIN_LABELS } from "@/lib/threatWatch/timeline";
 import type { TrackerEvent, TrackerView } from "@/lib/threatWatch/tracker";
 import { MAX_ACCEPTANCE_DAYS, SELF_APPROVE_PHRASE, STATUS_LABELS, type ExposureStatus } from "@/lib/threatWatch/transitions";
+import { JUSTIFICATION_LABELS, NOT_AFFECTED_JUSTIFICATIONS, VEX_DETAIL_MAX, VEX_DETAIL_MIN, type NotAffectedJustification } from "@/lib/threatWatch/vexJustifications";
 import { cn } from "@/lib/utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -60,6 +61,16 @@ export function eventText(e: TrackerEvent, name: (id: string | null) => string):
       return "Risk acceptance refused, so it's open again";
     case "acceptance_expired":
       return "The accepted risk ran out, so it's open again";
+    case "not_affected_requested":
+      return "Asked to mark it not affected";
+    case "not_affected_approved":
+      return "Marked not affected (an approved statement, not a fix)";
+    case "not_affected_rejected":
+      return "\"Not affected\" refused, so it's open again";
+    case "ticket_created":
+      return `Ticket made${typeof e.detail.issue_key === "string" ? `: ${e.detail.issue_key}` : ""}`;
+    case "ticket_resolved":
+      return e.detail.outcome === "recheck_queued" ? "Ticket resolved in your tracker, so we asked for a check" : "Ticket resolved in your tracker";
     case "recheck_requested":
       return "Asked us to check it's fixed";
     case "rechecked":
@@ -96,7 +107,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const [form, setForm] = useState<"patched" | "risk" | "mitigation" | null>(null);
+  const [form, setForm] = useState<"patched" | "risk" | "statement" | "mitigation" | null>(null);
   const url = `/api/threats/exposures/${exposureId}`;
 
   // The row above shows the status too; tell it without re-running the loads below.
@@ -269,6 +280,10 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onCh
 
       <Risk tracker={tracker} slug={slug} ids={ids} busy={busy} name={name} open={form === "risk"} onOpen={(o) => setForm(o ? "risk" : null)} act={act} />
 
+      <Statement tracker={tracker} ids={ids} busy={busy} name={name} open={form === "statement"} onOpen={(o) => setForm(o ? "statement" : null)} act={act} />
+
+      <Ticket tracker={tracker} busy={busy} act={act} />
+
       <Mitigations tracker={tracker} ids={ids} busy={busy} name={name} open={form === "mitigation"} onOpen={(o) => setForm(o ? "mitigation" : null)} act={act} />
 
       {tracker.checklist && (
@@ -417,7 +432,9 @@ function Risk({ tracker, slug, ids, busy, name, open, onOpen, act }: {
   onOpen: (open: boolean) => void;
   act: Act;
 }) {
-  const { pending, accepted, canRequest, canDecide, selfApproval } = tracker.risk;
+  const { accepted, canRequest, canDecide, selfApproval } = tracker.risk;
+  // A pending "not affected" statement is <Statement>'s.
+  const pending = tracker.risk.pending?.kind === "not_affected" ? null : tracker.risk.pending;
   const [reason, setReason] = useState("");
   const [bounds] = useState(() => {
     const now = Date.now();
@@ -519,6 +536,138 @@ function Risk({ tracker, slug, ids, busy, name, open, onOpen, act }: {
           </div>
         </form>
       )}
+    </div>
+  );
+}
+
+/**
+ * "This asset isn't affected" (phase 7b): a statement with one of five
+ * justifications, approved by a second person and never by whoever asked. It
+ * goes into the VEX export, and opens again if a check finds the problem with
+ * new evidence. Never a fix.
+ */
+function Statement({ tracker, ids, busy, name, open, onOpen, act }: { tracker: TrackerView; ids: string; busy: boolean; name: (id: string | null) => string; open: boolean; onOpen: (open: boolean) => void; act: Act }) {
+  const { statement, canRequestNotAffected, canDecide } = tracker.risk;
+  const pending = tracker.risk.pending?.kind === "not_affected" ? tracker.risk.pending : null;
+  const [justification, setJustification] = useState<NotAffectedJustification | "">("");
+  const [detail, setDetail] = useState("");
+  if (!statement && !pending && !canRequestNotAffected) return null;
+  const notAFix = "Not affected isn't a fix. It never counts as patched for Cyber Essentials, and reports show it as not affected, not fixed. If a later check finds the problem with new evidence, it opens again.";
+
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold text-cybertext">Not affected</h3>
+      {statement && (
+        <Alert variant="info" title={`Marked not affected: ${JUSTIFICATION_LABELS[statement.justification]}`}>
+          <p>{statement.detail}</p>
+          <p className="mt-1">
+            Asked for by {name(statement.requester)}, approved by {name(statement.approver)}
+            {statement.approvedAt ? ` on ${day(statement.approvedAt)}` : ""}.
+          </p>
+          <p className="mt-1 text-xs">{notAFix}</p>
+        </Alert>
+      )}
+      {pending && (
+        <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-cybertext">
+          <p>
+            {name(pending.requester)} asked to mark this asset not affected: {pending.justification ? JUSTIFICATION_LABELS[pending.justification] : "no reason given"}. {pending.reason}
+          </p>
+          <p className="text-xs">{notAFix}</p>
+          {canDecide ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy} onClick={() => void act("/risk", "POST", { action: "approve" }, "Approved. It's marked not affected.")}>
+                Approve
+              </Button>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act("/risk", "POST", { action: "reject" }, "Refused. It's open again.")}>
+                Refuse
+              </Button>
+            </div>
+          ) : (
+            <p>The account owner or a team admin has to approve it{pending.mine ? ", and not the person who asked" : ""}.</p>
+          )}
+        </div>
+      )}
+      {canRequestNotAffected && !open && (
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => onOpen(true)}>
+          Not affected? Say why
+        </Button>
+      )}
+      {canRequestNotAffected && open && (
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!justification) return;
+            void act("/risk", "POST", { action: "request_not_affected", justification, detail: detail.trim() }, "Asked. Someone else on the account has to approve it.").then((ok) => {
+              if (ok) {
+                setDetail("");
+                setJustification("");
+              }
+            });
+          }}
+        >
+          <p className="text-sm text-cybermuted">{notAFix} Someone else who can approve risks on this account has to approve it.</p>
+          <div>
+            <Label htmlFor={`${ids}-why`}>Why it isn&apos;t affected</Label>
+            <select
+              id={`${ids}-why`}
+              value={justification}
+              required
+              onChange={(e) => setJustification(e.target.value as NotAffectedJustification | "")}
+              className="mt-1 flex h-8 w-full max-w-md rounded-md max-md:h-11 border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
+            >
+              <option value="">Choose one</option>
+              {NOT_AFFECTED_JUSTIFICATIONS.map((j) => (
+                <option key={j} value={j}>
+                  {JUSTIFICATION_LABELS[j]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Label htmlFor={`${ids}-detail`}>What you checked, in a sentence or two</Label>
+            <Textarea id={`${ids}-detail`} value={detail} minLength={VEX_DETAIL_MIN} maxLength={VEX_DETAIL_MAX} required onChange={(e) => setDetail(e.target.value)} className="mt-1" />
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" disabled={busy || !justification || detail.trim().length < VEX_DETAIL_MIN}>
+              Ask for approval
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => onOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+const PROVIDER_NAMES: Record<string, string> = { jira: "Jira", linear: "Linear", github: "GitHub", servicenow: "ServiceNow" };
+
+/** The ticket in the account's tracker. Closing it there asks for a check; it never marks anything fixed. */
+function Ticket({ tracker, busy, act }: { tracker: TrackerView; busy: boolean; act: Act }) {
+  const { available, link, canCreate } = tracker.ticket;
+  if (!available || (!link && !canCreate)) return null;
+  const open = link !== null && link.closedAt === null;
+  return (
+    <div className="space-y-1 text-sm">
+      {link && (
+        <p className="text-cybertext">
+          Ticket{" "}
+          <a href={link.issueUrl} target="_blank" rel="noopener noreferrer" className="text-neon hover:underline">
+            {link.issueKey}
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>{" "}
+          in {PROVIDER_NAMES[link.provider] ?? link.provider}
+          {link.closedAt ? `, closed ${day(link.closedAt)}` : link.resolvedSeenAt ? `, resolved there ${day(link.resolvedSeenAt)}` : ""}.
+        </p>
+      )}
+      {canCreate && !open && (
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => void act("/ticket", "POST", undefined, "Ticket made.")}>
+          Make a ticket
+        </Button>
+      )}
+      {open && <p className="text-xs text-cybermuted">When it&apos;s resolved in your tracker we check the asset again where we can. Only that check confirms the fix.</p>}
     </div>
   );
 }

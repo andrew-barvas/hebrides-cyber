@@ -22,7 +22,8 @@ const base: TrackerView = {
   overdue: false,
   timeline: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", openedAt: "2026-12-14T00:00:00.000Z", alertedAt: null, firstAlertedAt: null, patchedAt: null, verifiedAt: null, state: "open", within14: "pending", timeToFixMs: null },
   history: [{ at: "2026-12-14T00:00:00.000Z", kind: "opened", from: null, to: "open", actor: null, detail: {} }],
-  risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
+  risk: { available: true, pending: null, accepted: null, statement: null, canRequest: true, canRequestNotAffected: false, canDecide: false, selfApproval: false },
+  ticket: { available: true, link: null, canCreate: false },
   checklist: [{ position: 0, text: "Rotate the machine keys.", linkUrl: "https://vendor.example/keys", done: null }],
   recheck: { kind: "scan", available: true, description: "Reads the server version.", nextReportAt: null, latest: null },
   people: [{ id: ME, email: "me@example.test", role: "owner" }, { id: OTHER, email: "other@example.test", role: "admin" }],
@@ -170,7 +171,7 @@ describe("Check it's fixed", () => {
 });
 
 describe("accepting a risk", () => {
-  const pending = { requester: ME, reason: "Vendor fix due in January.", requestedAt: "2026-12-15T10:00:00.000Z", until: "2027-01-14T12:00:00.000Z", mine: true };
+  const pending = { kind: "accept_risk" as const, justification: null, requester: ME, reason: "Vendor fix due in January.", requestedAt: "2026-12-15T10:00:00.000Z", until: "2027-01-14T12:00:00.000Z", mine: true };
   const asked = (over: Partial<TrackerView["risk"]>) => view({ status: "risk_requested", statusLabel: "Risk acceptance requested", nextStatuses: [], risk: { ...base.risk, canRequest: false, pending, ...over } });
 
   it("says it isn't a fix before anyone asks", async () => {
@@ -247,7 +248,7 @@ describe("eventText", () => {
 describe("ThreatTimeline", () => {
   const item: ThreatReportItem = {
     threatId: "t1", slug: "big-one", name: "Big one", severity: "high", cves: [], dates: { disclosedAt: null, kevDateAdded: "2026-12-09", publishedAt: "2026-12-10T00:00:00Z" },
-    metrics: { timeToAlertMs: 7_200_000, firstAlertedAt: null, medianTimeToFixMs: null, total: 4, fixed: 1, patchedUnconfirmed: 1, open: 0, accepted: 1, gone: 1, within14: 1, late: 0 },
+    metrics: { timeToAlertMs: 7_200_000, firstAlertedAt: null, medianTimeToFixMs: null, total: 4, fixed: 1, patchedUnconfirmed: 1, open: 0, accepted: 1, gone: 1, notAffected: 0, within14: 1, late: 0 },
     assets: [{ exposureId: "e1", label: "www.example.test", kindLabel: "Website", verdict: "exposed", status: "risk_accepted", statusLabel: "Risk accepted", timeline: { ...base.timeline, state: "accepted" }, dueAt: null, acceptedUntil: null, checkFailingSince: null }],
   };
   const answer = (status: number, body: unknown) => fetchMock.mockResolvedValueOnce({ ok: status < 400, status, json: async () => body });

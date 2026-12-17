@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTag, deleteTag, findTag, listTags } from "../assetRegister/tags";
 import { editContext, registerAssets } from "./assetContext";
-import { BULK_MAX, bulkSchema, runBulk, type BulkAction } from "./bulk";
+import { BULK_MAX, BULK_TICKET_MAX, bulkSchema, runBulk, type BulkAction } from "./bulk";
 import { addMitigation, MAX_ACTIVE_MITIGATIONS, removeMitigation } from "./mitigations";
 import { memoryDb, type MemoryDb } from "./testDb";
 
@@ -61,6 +61,21 @@ describe("100 rows", () => {
     expect(db.rows("threat_risk_acceptances").every((r) => r.decision === null)).toBe(true);
   });
 
+  it("a \"not affected\" request is the owner's or an admin's, asks 100 times and approves none", async () => {
+    const statement = { action: "request_not_affected", ids: all, justification: "component_not_present", detail: "None of these run the affected product." };
+    expect(await run(statement)).toMatchObject({ changed: 0, failed: 100 });
+    expect(db.rows("threat_exposures").every((e) => e.status === "open")).toBe(true);
+    expect(await run(statement, { actorId: OWNER, role: "owner" })).toMatchObject({ changed: 100, failed: 0 });
+    expect(audits("threat_risk.not_affected_requested")).toHaveLength(100);
+    expect(db.rows("threat_exposures").every((e) => e.status === "risk_requested")).toBe(true);
+    expect(db.rows("threat_risk_acceptances").every((r) => r.kind === "not_affected" && r.decision === null)).toBe(true);
+  });
+
+  it("tickets need a tracker connected first", async () => {
+    expect(await run({ action: "create_ticket", ids: all.slice(0, 3) })).toMatchObject({ ok: false, status: 409, code: "no_integration" });
+    expect(db.rows("ticket_links")).toHaveLength(0);
+  });
+
   it("a tag goes on 100 assets, each on its own record", async () => {
     expect(await run({ action: "tag_add", ids: all, tag: TAG })).toMatchObject({ changed: 100, failed: 0 });
     expect(audits("asset.tagged")).toHaveLength(100);
@@ -79,6 +94,8 @@ describe("limits", () => {
     expect(ok({ action: "recheck", ids: all.slice(0, 25) })).toBe(true);
     expect(ok({ action: "recheck", ids: all.slice(0, 26) })).toBe(false);
     expect(ok({ action: "assign", ids: [], assignee: null })).toBe(false);
+    expect(ok({ action: "create_ticket", ids: all.slice(0, BULK_TICKET_MAX) })).toBe(true);
+    expect(ok({ action: "create_ticket", ids: all.slice(0, BULK_TICKET_MAX + 1) })).toBe(false);
     // Approving a risk, or calling something fixed, isn't a bulk action.
     expect(ok({ action: "approve_risk", ids: all })).toBe(false);
     expect(ok({ action: "assign", ids: [id(1)], assignee: null, status: "verified_fixed" })).toBe(false);

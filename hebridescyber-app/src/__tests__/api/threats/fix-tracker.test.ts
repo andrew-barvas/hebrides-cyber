@@ -14,6 +14,13 @@ vi.mock("@/lib/apiAuth", () => ({
 vi.mock("@/lib/planAccess", async (orig) => ({ ...(await orig<typeof import("@/lib/planAccess")>()), planGate: gateMock }));
 vi.mock("@/lib/threatWatch/recheck", async (orig) => ({ ...(await orig<typeof import("@/lib/threatWatch/recheck")>()), requestRecheck: recheckMock }));
 vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi.fn() }));
+// The ticket route's library is tested on its own (threatTickets.test.ts); here only what the route adds.
+const { ticketMock, realTicket } = vi.hoisted(() => ({ ticketMock: vi.fn(), realTicket: { fn: null as unknown } }));
+vi.mock("@/lib/threatWatch/threatTickets", async (orig) => {
+  const real = await orig<typeof import("@/lib/threatWatch/threatTickets")>();
+  realTicket.fn = real.createThreatTicket;
+  return { ...real, createThreatTicket: ticketMock };
+});
 
 import { memoryDb } from "@/lib/threatWatch/testDb";
 import ceHandler from "@/pages/api/threats/ce-evidence";
@@ -21,6 +28,7 @@ import trackerHandler from "@/pages/api/threats/exposures/[id]";
 import checklistHandler from "@/pages/api/threats/exposures/[id]/checklist";
 import recheckHandler from "@/pages/api/threats/exposures/[id]/recheck";
 import riskHandler from "@/pages/api/threats/exposures/[id]/risk";
+import ticketHandler from "@/pages/api/threats/exposures/[id]/ticket";
 import threatHandler from "@/pages/api/threats/[slug]";
 import timelineHandler from "@/pages/api/threats/[slug]/timeline";
 
@@ -45,6 +53,7 @@ beforeEach(() => {
   authMock.mockReset().mockResolvedValue({ ownerId: OWNER, via: "session" });
   gateMock.mockReset().mockResolvedValue("ok");
   recheckMock.mockReset().mockResolvedValue({ ok: true, recheck: { id: "r1", status: "queued", requestedAt: "x" }, message: "Queued." });
+  ticketMock.mockReset().mockImplementation(realTicket.fn as (...a: unknown[]) => unknown);
   vi.spyOn(console, "error").mockImplementation(() => {});
   const snapshot = {
     schema: 1, version: 1, publishedAt: "2026-12-10T00:00:00Z", changeNote: null, slug: "big-one", name: "Big one", severity: "high", summary: "", affectedText: "", fixText: "", mitigationText: null, blogSlug: null,
@@ -77,6 +86,7 @@ describe("who can reach it", () => {
     ["risk", riskHandler, "POST"],
     ["checklist", checklistHandler, "PUT"],
     ["recheck", recheckHandler, "POST"],
+    ["ticket", ticketHandler, "POST"],
   ] as const;
 
   it.each(routes)("%s: hidden when off, session only, Pro on the owning account, 404 to strangers (%#)", async (_n, handler, method) => {
@@ -179,6 +189,55 @@ describe("POST /risk", () => {
     expect(await call(riskHandler, "POST", { body: { action: "reject", note: "Patch it." } })).toMatchObject({ status: 200, body: { status: "open" } });
     expect((await call(riskHandler, "POST", { body: { action: "accept" } })).status).toBe(400);
     expect((await call(riskHandler, "POST", { body: { ...ASK, until: new Date(Date.now() + 200 * 86_400_000).toISOString() } })).status).toBe(400);
+  });
+});
+
+describe("POST /risk: not affected (phase 7b)", () => {
+  const STATEMENT = { action: "request_not_affected", justification: "vulnerable_code_not_in_execute_path", detail: "The affected module is never loaded on this server." };
+
+  it("an admin asks, the owner approves, and it reads as not affected, never fixed", async () => {
+    expect((await call(riskHandler, "POST", { as: DEV, body: STATEMENT })).status).toBe(403);
+    expect(await call(riskHandler, "POST", { as: ADMIN, body: STATEMENT })).toMatchObject({ status: 200, body: { status: "risk_requested" } });
+    const asked = await call(trackerHandler, "GET", { as: ADMIN });
+    expect(asked.body.tracker.risk).toMatchObject({ canDecide: false, pending: { kind: "not_affected", justification: "vulnerable_code_not_in_execute_path", mine: true } });
+    expect((await call(riskHandler, "POST", { as: ADMIN, body: { action: "approve" } })).body.code).toBe("same_person");
+    expect((await call(trackerHandler, "GET")).body.tracker.risk.canDecide).toBe(true);
+    expect(await call(riskHandler, "POST", { body: { action: "approve" } })).toMatchObject({ status: 200, body: { status: "not_affected" } });
+    const after = (await call(trackerHandler, "GET")).body.tracker;
+    expect(after).toMatchObject({ status: "not_affected", risk: { statement: { justification: "vulnerable_code_not_in_execute_path", requester: ADMIN, approver: OWNER }, accepted: null }, timeline: { state: "not_affected", within14: "not_applicable" } });
+    expect(after.statusLabel).not.toMatch(/fixed/i);
+  });
+
+  it("a sole owner can ask but nobody can approve it alone", async () => {
+    db.tables.team_members = [];
+    await call(riskHandler, "POST", { body: STATEMENT });
+    expect((await call(trackerHandler, "GET")).body.tracker.risk).toMatchObject({ canDecide: false, selfApproval: false });
+    expect((await call(riskHandler, "POST", { body: { action: "approve", confirmation: "ACCEPT THE RISK" } })).body.code).toBe("same_person");
+  });
+});
+
+describe("POST /ticket", () => {
+  it("makes a ticket as the caller, for the owning account, and says when one already exists", async () => {
+    ticketMock.mockResolvedValueOnce({ ok: true, created: true, issueKey: "SEC-1", issueUrl: "https://jira.example.test/browse/SEC-1" });
+    expect(await call(ticketHandler, "POST", { as: DEV })).toMatchObject({ status: 201, body: { created: true, issueKey: "SEC-1" } });
+    expect(ticketMock.mock.calls[0][1]).toEqual({ ownerId: OWNER, actorId: DEV, exposureId: EXPOSURE });
+    ticketMock.mockResolvedValueOnce({ ok: true, created: false, issueKey: "SEC-1", issueUrl: "https://jira.example.test/browse/SEC-1" });
+    expect((await call(ticketHandler, "POST")).status).toBe(200);
+  });
+
+  it("409 with no tracker connected; an auditor can't; a failure is a fixed message", async () => {
+    expect(await call(ticketHandler, "POST")).toMatchObject({ status: 409, body: { code: "no_integration" } });
+    expect((await call(ticketHandler, "POST", { as: AUDITOR })).status).toBe(403);
+    ticketMock.mockResolvedValueOnce({ ok: false, status: 500, error: "relation ticket_links leaked" });
+    const r = await call(ticketHandler, "POST");
+    expect(r.status).toBe(500);
+    expect(JSON.stringify(r.body)).not.toContain("ticket_links");
+  });
+
+  it("the tracker view says whether one exists", async () => {
+    expect((await call(trackerHandler, "GET")).body.tracker.ticket).toEqual({ available: true, link: null, canCreate: true });
+    db.tables.ticket_links = [{ id: "l1", owner: OWNER, provider: "jira", target_host: "www.example.test", check_id: "threat_watch.big-one", exposure_id: EXPOSURE, issue_key: "SEC-9", issue_url: "https://jira.example.test/browse/SEC-9", first_seen_at: "2026-12-12T00:00:00Z", closed_at: null, resolved_seen_at: null }];
+    expect((await call(trackerHandler, "GET", { as: AUDITOR })).body.tracker.ticket).toMatchObject({ link: { issueKey: "SEC-9", closedAt: null }, canCreate: false });
   });
 });
 

@@ -5,6 +5,7 @@
 // The rules that must hold in every one of them:
 //   - "fixed" means a check confirmed it
 //   - an accepted risk is a gap, never a fix
+//   - an approved "not affected" statement is neither a gap nor a fix (phase 7b)
 //   - no longer seen, or patched without a check, isn't confirmed
 //   - our 14 days start the day we found it; Cyber Essentials' start at the
 //     vendor's release, which may be earlier, so we say so
@@ -22,6 +23,8 @@ export type ThreatFixEvidence = {
   accepted: number;
   acceptedLate: number;
   gone: number;
+  /** An approved "not affected" statement. Never a fix. */
+  notAffected: number;
 };
 
 /** The counts, or "unread" when the record couldn't be read: never the same as having none. */
@@ -35,7 +38,7 @@ const UNREAD_GAP = "We couldn't read your Threat Watch record, so this doesn't t
 const inScope = (t: ThreatReportItem) => t.severity !== "medium" || t.dates.kevDateAdded !== null;
 
 export function summariseThreatFixes(threats: readonly ThreatReportItem[]): ThreatFixEvidence {
-  const e: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 0, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 0, acceptedLate: 0, gone: 0 };
+  const e: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 0, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 0, acceptedLate: 0, gone: 0, notAffected: 0 };
   for (const a of threats.filter(inScope).flatMap((t) => t.assets)) {
     const late = a.timeline.within14 === "no";
     switch (a.timeline.state) {
@@ -52,6 +55,9 @@ export function summariseThreatFixes(threats: readonly ThreatReportItem[]): Thre
         break;
       case "gone":
         e.gone++;
+        break;
+      case "not_affected":
+        e.notAffected++;
         break;
       default:
         if (!late) e.openInWindow++;
@@ -80,6 +86,7 @@ export function threatWatchCeLines(e: ThreatFixInput): { evidence: string[]; gap
   if (e.fixedInWindow > 0) evidence.push(`${assets(e.fixedInWindow)} ${wasWere(e.fixedInWindow)} confirmed fixed within ${D} days of us finding a major threat (Threat Watch). Cyber Essentials counts from the vendor's release, which may be earlier`);
   if (e.fixedLate > 0) evidence.push(`${assets(e.fixedLate)} ${wasWere(e.fixedLate)} confirmed fixed, but after ${D} days (Threat Watch)`);
   if (e.gone > 0) evidence.push(`${assets(e.gone)} ${isAre(e.gone)} no longer seen, which we don't count as fixed (Threat Watch)`);
+  if (e.notAffected > 0) evidence.push(`${assets(e.notAffected)} ${isAre(e.notAffected)} marked not affected by a statement someone else approved, which we don't count as fixed (Threat Watch)`);
   return { evidence, gaps, status: e.openLate > 0 || e.acceptedLate > 0 ? "fail" : gaps.length > 0 ? "partial" : null };
 }
 

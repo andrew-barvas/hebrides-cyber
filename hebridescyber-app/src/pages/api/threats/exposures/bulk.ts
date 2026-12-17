@@ -3,6 +3,9 @@
 //   { action: "assign", ids, assignee }            assignee null to unassign
 //   { action: "tag_add" | "tag_remove", ids, tag }
 //   { action: "request_risk", ids, reason, until }  each still needs approving
+//   { action: "request_not_affected", ids, justification, detail }
+//                                                   owner or team admin; each still needs approving
+//   { action: "create_ticket", ids }                at most 50, in the account's ticket tracker
 //   { action: "recheck", ids }                      at most 25, recheck limits apply
 //   ?account=<owner id> for a team's
 //   → { results: [{ id, ok, changed | error }], changed, failed }

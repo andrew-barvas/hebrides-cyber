@@ -27,6 +27,8 @@ import { evaluateThreat } from "./engine";
 import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe";
 import { PAGE_ROWS, readAllById } from "./pages";
 import { refreshPriorities } from "./priorityWrite";
+import { withdrawStatement } from "./riskAcceptance";
+import { closeVerifiedThreatTickets } from "./threatTickets";
 import { claimEvalJobs, enqueueEvalJobs, finishEvalJob, type EvalJob, type EvalJobInput } from "./queue";
 import { emptyCounts, planExposure, sameCounts, summarise, type EventDraft, type ExposurePatch, type ExposureRow, type SummaryCounts } from "./reconcile";
 import { policyFromRow, type SlaPolicyRow } from "../slaMonitoring";
@@ -251,6 +253,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
         if (id) toEvents(id, b.events);
       }
     }
+    const verifiedIds: string[] = [];
     for (const u of updates) {
       let write = supabase.from("threat_exposures").update({ ...u.patch, last_checked_at: nowIso }).eq("id", u.prior.id).eq("last_changed_at", u.prior.last_changed_at);
       write = u.prior.status === null ? write.is("status", null) : write.eq("status", u.prior.status);
@@ -263,8 +266,15 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
       toEvents(u.prior.id, u.events);
       const verified = u.events.find((e) => e.kind === "verified");
       if (verified) {
+        verifiedIds.push(u.prior.id);
         await logAuditEvent(supabase, { actorId: null, ownerId, action: "threat_exposure.verified", resourceType: "threat_exposure", resourceId: u.prior.id, metadata: { from: verified.from_value, source: "threat-watch" } });
       }
+      if (u.prior.status === "not_affected" && u.patch.status === "open") await withdrawStatement(supabase, ownerId, u.prior.id, nowIso);
+    }
+    // A confirmed fix closes the tickets made for it, where the account turned that on. Never throws.
+    if (verifiedIds.length > 0) {
+      const closed = await closeVerifiedThreatTickets(supabase, ownerId, verifiedIds);
+      if (closed.failed > 0) result.sourceNotes.push(`${closed.failed} ticket(s) for confirmed fixes couldn't be closed; the next run tries again.`);
     }
     for (const batch of chunks(touches, 300)) {
       const { error } = await supabase.from("threat_exposures").update({ last_checked_at: nowIso }).in("id", batch);

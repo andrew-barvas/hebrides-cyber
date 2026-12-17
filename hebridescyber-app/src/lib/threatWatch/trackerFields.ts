@@ -6,11 +6,11 @@ import type { Evidence } from "./engine";
 import type { DeviceFacts } from "./assets";
 import type { ExposurePatch, ExposureRow, EventDraft } from "./reconcile";
 import { DAY_MS, dueAt, GONE_WINDOW_DAYS, tightenedDueAt, type DeadlinePolicy } from "./timeline";
-import { CLOSED_STATUSES, type ExposureStatus } from "./transitions";
+import { CLOSED_STATUSES, SETTLED_STATUSES, type ExposureStatus } from "./transitions";
 
 export type TrackerThreat = { severity: "critical" | "high" | "medium"; kevDateAdded: string | null };
 
-const isActive = (s: ExposureStatus | null | undefined): s is ExposureStatus => Boolean(s) && !CLOSED_STATUSES.has(s as ExposureStatus);
+const isActive = (s: ExposureStatus | null | undefined): s is ExposureStatus => Boolean(s) && !SETTLED_STATUSES.has(s as ExposureStatus);
 
 /** The day the update the engine accepted as proof was installed, if the agent said. */
 export function agentPatchedDate(evidence: Evidence | Record<string, unknown> | undefined, device: DeviceFacts | undefined, now: string): string | null {
@@ -42,6 +42,10 @@ export function trackerPatch(
 ): { patch: ExposurePatch; events: EventDraft[] } {
   const next = planned.status;
   if (next === "open") {
+    // A "not affected" statement that new evidence disproved: a new episode, and the statement goes.
+    if (prior.status === "not_affected") {
+      return { patch: { due_at: dueAt(ctx.threat, ctx.now, ctx.policy), sla_breached_at: null, verified_at: null, patched_at: null, accepted_until: null, vex_justification: null, vex_detail: null }, events: [] };
+    }
     // Out of sight for a while, never confirmed fixed: the same problem, so
     // the deadline it had stands. Being back proves any patch date wrong.
     const sameProblem = prior.status === "no_longer_seen" && Date.parse(ctx.now) - Date.parse(prior.last_changed_at) <= GONE_WINDOW_DAYS * DAY_MS;
