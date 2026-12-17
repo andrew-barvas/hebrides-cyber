@@ -224,6 +224,91 @@ describe("accepting a risk", () => {
   });
 });
 
+describe("marking it not affected", () => {
+  const pending = { kind: "not_affected" as const, justification: "component_not_present" as const, requester: OTHER, reason: "The product isn't installed on this host.", requestedAt: "2026-12-15T10:00:00.000Z", until: "2026-12-15T10:00:00.000Z", mine: false };
+  const asked = (over: Partial<TrackerView["risk"]>) => view({ status: "risk_requested", statusLabel: "Not affected requested", nextStatuses: [], risk: { ...base.risk, canRequest: false, pending, ...over } });
+
+  it("asks with a reason and a note, says it isn't a fix, and can be cancelled", async () => {
+    const user = userEvent.setup();
+    await open(view({ risk: { ...base.risk, canRequestNotAffected: true } }));
+    await user.click(screen.getByRole("button", { name: "Not affected? Say why" }));
+    expect(screen.getAllByText(/Not affected isn't a fix/).length).toBeGreaterThan(0);
+    const submit = screen.getAllByRole("button", { name: "Ask for approval" }).at(-1)!;
+    expect(submit).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Why it isn't affected"), "component_not_present");
+    await user.type(screen.getByLabelText(/What you checked/), "short");
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText(/What you checked/), " but now long enough.");
+    current = asked({});
+    await user.click(submit);
+    await waitFor(() => expect(sent()).toEqual([["POST", "/risk", { action: "request_not_affected", justification: "component_not_present", detail: "short but now long enough." }]]));
+    expect(await screen.findByText(/asked to mark this asset not affected/)).toBeInTheDocument();
+  });
+
+  it("closes the form on cancel", async () => {
+    const user = userEvent.setup();
+    await open(view({ risk: { ...base.risk, canRequestNotAffected: true } }));
+    await user.click(screen.getByRole("button", { name: "Not affected? Say why" }));
+    await user.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
+    expect(screen.getByRole("button", { name: "Not affected? Say why" })).toBeInTheDocument();
+  });
+
+  it("someone else approves or refuses; the person who asked can't", async () => {
+    const user = userEvent.setup();
+    await open(asked({ canDecide: true }));
+    expect(screen.getByText(/other@example.test asked to mark this asset not affected: The affected product isn't installed on this asset/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await user.click(await screen.findByRole("button", { name: "Refuse" }));
+    await waitFor(() => expect(sent()).toEqual([["POST", "/risk", { action: "approve" }], ["POST", "/risk", { action: "reject" }]]));
+  });
+
+  it("whoever asked is told someone else has to approve", async () => {
+    await open(asked({ canDecide: false, pending: { ...pending, requester: ME, mine: true, justification: null } }));
+    expect(screen.getByText(/no reason given/)).toBeInTheDocument();
+    expect(screen.getByText(/has to approve it, and not the person who asked/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("an approved statement names who asked and who approved, and isn't a fix", async () => {
+    const statement = { justification: "inline_mitigations_already_exist" as const, detail: "The WAF blocks the request.", requester: OTHER, approver: ME, approvedAt: "2026-12-16T09:00:00.000Z" };
+    await open(view({ status: "not_affected", statusLabel: "Not affected", nextStatuses: [], risk: { ...base.risk, canRequest: false, statement } }));
+    expect(screen.getByText(/Marked not affected: Protections built into the product already block it/)).toBeInTheDocument();
+    expect(screen.getByText(/Asked for by other@example.test, approved by me@example.test on/)).toBeInTheDocument();
+    expect(screen.getByText(/Not affected isn't a fix/)).toBeInTheDocument();
+  });
+});
+
+describe("tickets", () => {
+  const link = { provider: "jira", issueKey: "SEC-7", issueUrl: "https://jira.example.test/SEC-7", closedAt: null, resolvedSeenAt: null };
+
+  it("makes a ticket", async () => {
+    const user = userEvent.setup();
+    await open(view({ ticket: { available: true, link: null, canCreate: true } }));
+    current = view({ ticket: { available: true, link, canCreate: true } });
+    await user.click(screen.getByRole("button", { name: "Make a ticket" }));
+    await waitFor(() => expect(sent()).toEqual([["POST", "/ticket", undefined]]));
+    expect(await screen.findByRole("link", { name: /SEC-7/ })).toHaveAttribute("href", link.issueUrl);
+    expect(screen.getByText(/Only that check confirms the fix/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make a ticket" })).toBeNull();
+  });
+
+  it("says when it was resolved or closed, and offers a new one once closed", async () => {
+    await open(view({ ticket: { available: true, link: { ...link, provider: "linear", resolvedSeenAt: "2026-12-16T09:00:00.000Z" }, canCreate: false } }));
+    expect(screen.getByText(/in Linear, resolved there/)).toBeInTheDocument();
+  });
+
+  it("a closed one can be followed by another, and nothing shows without a tracker", async () => {
+    await open(view({ ticket: { available: true, link: { ...link, provider: "other", closedAt: "2026-12-16T09:00:00.000Z" }, canCreate: true } }));
+    expect(screen.getByText(/in other, closed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make a ticket" })).toBeInTheDocument();
+  });
+
+  it("shows nothing without a tracker", async () => {
+    await open(view({ ticket: { available: false, link: null, canCreate: false } }));
+    expect(screen.queryByText(/Ticket/)).toBeNull();
+  });
+});
+
 describe("eventText", () => {
   it("has plain words for every kind of event", () => {
     const still = { detail: { still_exposed: true } };

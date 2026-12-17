@@ -86,6 +86,60 @@ describe("ReportCenter", () => {
   });
 });
 
+describe("ReportCenter, every control", () => {
+  it("downloads JSON, and needs a section", async () => {
+    render(<ReportCenter token="tok" />);
+    await screen.findByRole("button", { name: "Download the report" });
+    fireEvent.change(screen.getAllByLabelText("Format")[0], { target: { value: "json" } });
+    for (const s of ["Headline figures", "By threat", "By asset", "Overdue", "Mitigations", "Coverage gaps", "Trends"]) fireEvent.click(screen.getAllByLabelText(s)[0]);
+    fireEvent.click(screen.getAllByLabelText(/Accepted risks and/)[0]);
+    expect(screen.getByRole("button", { name: "Download the report" })).toBeDisabled();
+    fireEvent.click(screen.getAllByLabelText("One-page board summary")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Download the report" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("format=json") && String(u).includes("sections=board_summary"))).toBe(true));
+  });
+
+  it("a server it can't reach says so", async () => {
+    render(<ReportCenter token="tok" />);
+    const button = await screen.findByRole("button", { name: "Download the report" });
+    fetchMock.mockImplementationOnce(async () => {
+      throw new Error("offline");
+    });
+    fireEvent.click(button);
+    expect(await screen.findByText("We couldn't reach the server.")).toBeInTheDocument();
+  });
+
+  it("sets the frequency and format of a new schedule, shows a refusal, and deletes and resumes", async () => {
+    routes["/api/threats/report/schedules"] = { status: 200, body: { schedules: [{ ...schedule, enabled: false, lastSent: "2026-12-10T00:00:00Z" }] } };
+    render(<ReportCenter token="tok" />);
+    expect(await screen.findByText(/last sent/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => i?.method === "PATCH" && JSON.parse(i.body).enabled === true)).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, i]) => i?.method === "DELETE")).toBe(true));
+    fireEvent.change(screen.getByLabelText("How often"), { target: { value: "monthly" } });
+    fireEvent.change(screen.getAllByLabelText("Format")[1], { target: { value: "csv" } });
+    fireEvent.change(screen.getByLabelText("Saved view"), { target: { value: "v1" } });
+    fireEvent.click(screen.getAllByLabelText("Trends")[1]);
+    fireEvent.click(screen.getByLabelText("owner@example.test"));
+    fireEvent.click(screen.getByLabelText("owner@example.test"));
+    fireEvent.click(screen.getByLabelText("dev@example.test"));
+    fetchMock.mockImplementationOnce(async () => reply({ status: 400, body: { error: "Threat Watch reports go only to people on this account." } }));
+    fireEvent.click(screen.getByRole("button", { name: "Schedule it" }));
+    expect(await screen.findByText(/go only to people on this account/)).toBeInTheDocument();
+  });
+
+  it("says when it can't read the people, or the options", async () => {
+    routes["/api/threats/exposures/options"] = { status: 200, body: { ...options(), people: null } };
+    const { unmount } = render(<ReportCenter token="tok" />);
+    expect(await screen.findByText(/couldn't read who is on the account/)).toBeInTheDocument();
+    unmount();
+    routes["/api/threats/exposures/options"] = { status: 500, body: { error: "Options failed." } };
+    render(<ReportCenter token="tok" />);
+    expect(await screen.findByText("Options failed.")).toBeInTheDocument();
+  });
+});
+
 describe("TrendsPanel", () => {
   const month = (m: string, over = {}) => ({ month: m, partial: false, fixed: 2, fixedInTime: 1, percentInTime: 50, medianTimeToFixMs: 3 * 86_400_000, openExposedAtEnd: 4, ...over });
   it("shows each month, and the current one as so far", async () => {

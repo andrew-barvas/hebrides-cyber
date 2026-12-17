@@ -15,6 +15,7 @@ import {
   PORTFOLIO_SCHEDULE_MAX,
   portfolioReportHtml,
   portfolioScheduleCreateSchema,
+  portfolioScheduleUpdateSchema,
   renderPortfolioReport,
   runDuePortfolioReport,
   updatePortfolioSchedule,
@@ -168,5 +169,27 @@ describe("schedules", () => {
     send.mockResolvedValueOnce({ ok: false, error: "no key" } as never);
     expect(await run()).toMatchObject({ kind: "undelivered" });
     expect(stored().last_sent ?? null).toBeNull();
+  });
+
+  it("say so when the database or the team can't be read, and change nothing", async () => {
+    db.fail({ table: "scheduled_reports", op: "select", message: "no table", code: "42P01", once: true });
+    expect(await listPortfolioSchedules(db.client, AGENCY)).toMatchObject({ ok: false, status: 503 });
+    db.fail({ table: "scheduled_reports", op: "select", message: "boom", once: true });
+    expect(await createPortfolioSchedule(db.client, AGENCY, input())).toMatchObject({ ok: false, status: 500 });
+    db.fail({ table: "scheduled_reports", op: "insert", message: "boom", once: true });
+    expect(await createPortfolioSchedule(db.client, AGENCY, input())).toMatchObject({ ok: false, status: 500 });
+    db.fail({ table: "team_members", op: "select", message: "boom", once: true });
+    expect(await createPortfolioSchedule(db.client, AGENCY, input())).toMatchObject({ ok: false, status: 500 });
+    await createPortfolioSchedule(db.client, AGENCY, input());
+    const id = stored().id;
+    db.fail({ table: "scheduled_reports", op: "update", message: "boom", once: true });
+    expect(await updatePortfolioSchedule(db.client, AGENCY, id, { enabled: false })).toMatchObject({ ok: false, status: 500 });
+    expect(await updatePortfolioSchedule(db.client, AGENCY, id, { format: "csv", frequency: "monthly", recipients: ["boss@agency.test"] })).toMatchObject({ ok: true, schedule: { format: "csv", frequency: "monthly" } });
+    db.fail({ table: "scheduled_reports", op: "delete", message: "boom", once: true });
+    expect(await deletePortfolioSchedule(db.client, AGENCY, id)).toMatchObject({ ok: false, status: 500 });
+    db.fail({ table: "team_members", op: "select", message: "boom", once: true });
+    await expect(run()).rejects.toThrow("people");
+    expect(stored().last_sent ?? null).toBeNull();
+    expect(portfolioScheduleUpdateSchema.safeParse({}).success).toBe(false);
   });
 });

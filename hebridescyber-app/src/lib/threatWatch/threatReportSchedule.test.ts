@@ -12,6 +12,7 @@ import {
   listThreatSchedules,
   runDueThreatReport,
   scheduleCreateSchema,
+  scheduleUpdateSchema,
   storedSections,
   THREAT_SCHEDULE_MAX,
   updateThreatSchedule,
@@ -43,7 +44,7 @@ const row = (id: string, label: string): ListedExposure =>
   }) as unknown as ListedExposure;
 
 let db: MemoryDb;
-let sent: Array<{ to: string; subject: string; attachments: Array<{ filename: string; content: Buffer }> }>;
+let sent: Array<{ to: string; subject: string; html: string; attachments: Array<{ filename: string; content: Buffer }> }>;
 const send = vi.fn(async (m: { to: string; subject: string; html: string; attachments: Array<{ filename: string; content: Buffer }> }) => {
   sent.push(m);
   return { ok: true };
@@ -138,6 +139,76 @@ describe("setting one up", () => {
   it("reads stored sections back safely", () => {
     expect(storedSections(["trends", "nonsense", "headline"])).toEqual(["headline", "trends"]);
     expect(storedSections(null)).toEqual(["headline"]);
+  });
+});
+
+describe("when the database or the team can't be read", () => {
+  it("says so on every change, and a missing table is 'not available yet'", async () => {
+    db.fail({ table: "scheduled_reports", op: "select", message: "no table", code: "42P01", once: true });
+    expect(await listThreatSchedules(db.client, OWNER, ADMIN)).toMatchObject({ ok: false, status: 503 });
+    db.fail({ table: "scheduled_reports", op: "select", message: "boom", once: true });
+    expect(await listThreatSchedules(db.client, OWNER, ADMIN)).toMatchObject({ ok: false, status: 500 });
+    db.fail({ table: "scheduled_reports", op: "select", message: "boom", once: true });
+    expect(await create()).toMatchObject({ ok: false, status: 500 });
+    db.fail({ table: "saved_views", op: "select", message: "boom", once: true });
+    expect(await create()).toMatchObject({ ok: false, status: 500 });
+    db.fail({ table: "team_members", op: "select", message: "boom", once: true });
+    expect(await create()).toMatchObject({ ok: false, status: 500, error: "could not read the team" });
+    db.fail({ table: "scheduled_reports", op: "insert", message: "boom", once: true });
+    expect(await create()).toMatchObject({ ok: false, status: 500 });
+    expect(db.rows("scheduled_reports")).toHaveLength(0);
+  });
+
+  it("an update or delete that fails changes nothing, and one for a missing row is 404", async () => {
+    await create();
+    const id = stored().id;
+    db.fail({ table: "scheduled_reports", op: "update", message: "boom", once: true });
+    expect(await updateThreatSchedule(db.client, { ownerId: OWNER, callerId: ADMIN, id, input: { enabled: false } })).toMatchObject({ ok: false, status: 500 });
+    expect(await updateThreatSchedule(db.client, { ownerId: OWNER, callerId: ADMIN, id: "nope", input: { enabled: false } })).toMatchObject({ ok: false, status: 404 });
+    expect(await updateThreatSchedule(db.client, { ownerId: OWNER, callerId: ADMIN, id, input: { view_id: "22222222-2222-4222-8222-222222222222" } })).toMatchObject({ ok: false, status: 404 });
+    db.fail({ table: "scheduled_reports", op: "delete", message: "boom", once: true });
+    expect(await deleteThreatSchedule(db.client, { ownerId: OWNER, callerId: ADMIN, id })).toMatchObject({ ok: false, status: 500 });
+    expect(stored().enabled).toBe(true);
+  });
+
+  it("an update can change each part, and needs something to change", async () => {
+    await create();
+    const r = await updateThreatSchedule(db.client, { ownerId: OWNER, callerId: ADMIN, id: stored().id, input: { sections: ["trends"], format: "json", frequency: "daily", recipients: ["owner@example.test"] } });
+    expect(r).toMatchObject({ ok: true, schedule: { sections: ["trends"], format: "json", frequency: "daily", recipients: ["owner@example.test"] } });
+    expect(scheduleUpdateSchema.safeParse({}).success).toBe(false);
+  });
+
+  it("a team it can't read at send time is an error that leaves it due", async () => {
+    await create();
+    db.fail({ table: "team_members", op: "select", message: "boom", once: true });
+    await expect(run()).rejects.toThrow(/team|people/);
+    expect(stored().last_sent ?? null).toBeNull();
+  });
+});
+
+describe("the file and the email", () => {
+  it("JSON for a report the owner set up from a shared view", async () => {
+    db.rows("saved_views")[0].shared = true;
+    await create({ format: "json" }, OWNER);
+    expect(await run()).toMatchObject({ kind: "sent" });
+    const json = JSON.parse(sent[0].attachments[0].content.toString("utf8"));
+    expect(json.exposures).toHaveLength(1);
+    expect(sent[0].attachments[0].filename).toBe("threat-watch-report-2026-12-17.json");
+  });
+
+  it("the email names the view safely and says when the report was cut short", async () => {
+    db.rows("saved_views")[0].name = "Prod <&> \"live\"";
+    list.countExposures.mockResolvedValue(5000);
+    list.loadExposureList.mockImplementation(async (_s: unknown, _scope: unknown, input: { cursor?: string | null }) => ({
+      ok: true,
+      exposures: Array.from({ length: 100 }, (_, i) => row(`${input.cursor ?? "p"}-${i}`, `h${i}.example.test`)),
+      nextCursor: String(Number(input.cursor ?? 0) + 1),
+    }));
+    await create();
+    expect(await run()).toMatchObject({ kind: "sent" });
+    expect(sent[0].html).toContain("Prod &#60;&#38;&#62; &#34;live&#34;");
+    expect(sent[0].html).toContain("The report covers the first 1000 matching rows.");
+    expect(sent[0].subject).toBe('Threat Watch report: Prod <&> "live"');
   });
 });
 

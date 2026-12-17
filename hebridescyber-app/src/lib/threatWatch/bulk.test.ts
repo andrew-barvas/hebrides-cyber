@@ -7,6 +7,17 @@ import { BULK_MAX, BULK_TICKET_MAX, bulkSchema, runBulk, type BulkAction } from 
 import { addMitigation, MAX_ACTIVE_MITIGATIONS, removeMitigation } from "./mitigations";
 import { memoryDb, type MemoryDb } from "./testDb";
 
+// The tracker and its API are faked only where a test asks; otherwise the real ones run.
+const fake = vi.hoisted(() => ({ tracker: null as null | ((...a: unknown[]) => unknown), create: null as null | ((...a: unknown[]) => unknown) }));
+vi.mock("./threatTickets", async (orig) => {
+  const real = await orig<typeof import("./threatTickets")>();
+  return {
+    ...real,
+    threatTracker: (...a: Parameters<typeof real.threatTracker>) => (fake.tracker ? fake.tracker(...a) : real.threatTracker(...a)),
+    createThreatTicket: (...a: Parameters<typeof real.createThreatTicket>) => (fake.create ? fake.create(...a) : real.createThreatTicket(...a)),
+  };
+});
+
 const id = (n: number) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
 const OWNER = id(9001), DEV = id(9002), OUTSIDER = id(9003), TAG = id(8001);
 const NOW = new Date("2026-12-16T12:00:00Z");
@@ -30,6 +41,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  fake.tracker = null;
+  fake.create = null;
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -74,6 +87,28 @@ describe("100 rows", () => {
   it("tickets need a tracker connected first", async () => {
     expect(await run({ action: "create_ticket", ids: all.slice(0, 3) })).toMatchObject({ ok: false, status: 409, code: "no_integration" });
     expect(db.rows("ticket_links")).toHaveLength(0);
+  });
+
+  it("with a tracker connected, makes each ticket once and says which couldn't be made", async () => {
+    const ready = { integration: { provider: "jira" } };
+    fake.tracker = async () => ready;
+    fake.create = async (_s: unknown, a: unknown) => {
+      const { exposureId, tracker } = a as { exposureId: string; tracker: unknown };
+      expect(tracker).toBe(ready);
+      if (exposureId === id(1)) return { ok: true, created: false, issueKey: "SEC-1", issueUrl: "u" };
+      if (exposureId === id(2)) return { ok: false, status: 502, error: "Jira refused the ticket.", code: "tracker_refused" };
+      if (exposureId === id(3)) return { ok: false, status: 500, error: "relation ticket_links leaked" };
+      return { ok: true, created: true, issueKey: "SEC-9", issueUrl: "u" };
+    };
+    const r = await run({ action: "create_ticket", ids: [id(0), id(1), id(2), id(3), id(9999)] });
+    expect(r).toMatchObject({ ok: true, changed: 1, failed: 3 });
+    const rows = (r as { results: Array<{ id: string; ok: boolean; changed?: boolean; error?: string }> }).results;
+    expect(rows.find((x) => x.id === id(1))).toMatchObject({ ok: true, changed: false });
+    expect(rows.find((x) => x.id === id(2))).toMatchObject({ ok: false, error: "Jira refused the ticket." });
+    expect(rows.find((x) => x.id === id(3))!.error).not.toContain("leaked");
+    expect(rows.find((x) => x.id === id(9999))).toMatchObject({ ok: false, error: "Exposure not found" });
+    fake.tracker = async () => ({ ok: false, status: 500, error: "boom" });
+    expect(await run({ action: "create_ticket", ids: [id(0)] })).toMatchObject({ ok: false, status: 500 });
   });
 
   it("a tag goes on 100 assets, each on its own record", async () => {
