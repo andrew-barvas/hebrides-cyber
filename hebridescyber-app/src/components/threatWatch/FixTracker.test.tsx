@@ -307,6 +307,14 @@ describe("tickets", () => {
     await open(view({ ticket: { available: false, link: null, canCreate: false } }));
     expect(screen.queryByText(/Ticket/)).toBeNull();
   });
+
+  it("an answer with no ticket field at all still shows the rest", async () => {
+    const older: Partial<TrackerView> = view();
+    delete older.ticket;
+    await open(older as TrackerView);
+    expect(screen.queryByRole("button", { name: "Make a ticket" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Start work" })).toBeInTheDocument();
+  });
 });
 
 describe("eventText", () => {
