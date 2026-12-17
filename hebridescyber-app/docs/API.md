@@ -1260,8 +1260,8 @@ plan of the account being looked at, with the same `?account=`:
   A gap's `total` is `null` when it couldn't be read, which isn't none.
 
 Reports and trends (phase 7b). Sessions only, Pro and up on the plan of the
-account being looked at, with the same `?account=`. One account per report:
-there is no report across clients.
+account being looked at, with the same `?account=`. One account per report;
+the internal report across clients is under "Every client together" below.
 
 - `GET /api/threats/report?view=&format=pdf|csv|json&sections=` returns the
   report as a file, 20 an hour (`429` with `Retry-After`). `view` is a saved
@@ -1303,6 +1303,22 @@ account whose team they're on; each shows what its own plan includes.
   threat with no cell hasn't been checked yet; neither is a zero.
 - `GET /api/threats/portfolio?format=csv` is one row per client and threat, 20 an
   hour (`429` with `Retry-After`). Audited as `threat_portfolio.exported`.
+- `GET /api/threats/portfolio?format=pdf` (phase 7b) is the internal
+  all-clients report: every account, most in need first, then every threat
+  across them. For the agency's own use, so every page says "Internal: lists
+  all your clients, not for sending to a client", it carries no white-label
+  branding, and its file name starts `internal-`. Same limit and audit as the
+  CSV; refused (`500`) when the list of clients couldn't be read.
+- `GET /POST /PATCH /DELETE /api/threats/portfolio/schedules`: the internal
+  report by email, `{ format: "pdf" | "csv", frequency: "daily" | "weekly" |
+  "monthly", recipients }`, `{ id, ..., enabled? }` to change one and `{ id }`
+  to delete one; at most 5. Always the caller's own. Recipients must be the
+  caller or on their team (`400 { code: "recipient_not_on_account" }`). At
+  every send the plan (Agency), the Threat Watch switch, the clients the
+  account can see that day and the recipients are checked again; anyone who
+  has left the team is skipped. Sent by the scheduled-reports job on its first
+  run after it falls due. Audited as `threat_portfolio.scheduled` and
+  `threat_portfolio.sent`.
 - `GET /api/threats/portfolio/metrics` returns `{ metrics }`: alert and fix times
   per client and overall, for threats open in the last year.
 

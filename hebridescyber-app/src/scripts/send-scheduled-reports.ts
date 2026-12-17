@@ -1,8 +1,9 @@
 // Sends due scheduled reports to their configured recipients.
 // Run by .github/workflows/scheduled-reports.yml as a cron job.
-// Two kinds share the table: scan reports (scheduledReports.ts) and Threat
-// Watch reports (threatWatch/threatReportSchedule.ts), each sent by its own
-// code so neither is ever sent as the other.
+// Three kinds share the table: scan reports (scheduledReports.ts), Threat
+// Watch reports (threatWatch/threatReportSchedule.ts) and the internal
+// all-clients report (threatWatch/portfolioReport.ts), each sent by its own
+// code so none is ever sent as another.
 // Same direct-Supabase pattern as send-monthly-digest.ts — no HTTP hop.
 //
 // `--pdf-due-check` only reports whether this hour's run will render a PDF
@@ -25,7 +26,8 @@ import { sendEmail } from "../lib/email";
 import { loadFixFirstList } from "../lib/estatePriority";
 import { planGate, type PlanTier } from "../lib/planAccess";
 import { htmlToPdf } from "../lib/reportPdf";
-import { THREAT_EXPOSURES_TIER } from "../lib/threatWatch/config";
+import { THREAT_EXPOSURES_TIER, THREAT_PORTFOLIO_TIER } from "../lib/threatWatch/config";
+import { runDuePortfolioReport, type PortfolioScheduleRow } from "../lib/threatWatch/portfolioReport";
 import { runDueThreatReport, type ThreatScheduleRow } from "../lib/threatWatch/threatReportSchedule";
 
 function writeStepOutput(name: string, value: string) {
@@ -78,6 +80,24 @@ async function main() {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
   for (const report of due) {
+    if (report.kind === "threat_portfolio") {
+      try {
+        const outcome = await runDuePortfolioReport(supabaseAdmin, report as unknown as PortfolioScheduleRow, { siteUrl, send: sendEmail, planCheck: planAt(THREAT_PORTFOLIO_TIER) });
+        if (outcome.kind === "skipped") {
+          threatSkipped++;
+          console.log(`  - All-clients report ${report.id}: skipped (${outcome.reason}), still due`);
+        } else if (outcome.kind === "undelivered") {
+          errors.push(`All-clients report ${report.id}: not delivered to anyone, will retry (${outcome.failed.map((f) => `${f.recipient}: ${f.error}`).join("; ")})`);
+        } else {
+          threatSent++;
+          for (const f of outcome.failed) errors.push(`All-clients report ${report.id}: not delivered to ${f.recipient} (${f.error})`);
+          if (outcome.dropped.length > 0) console.log(`  - All-clients report ${report.id}: ${outcome.dropped.length} recipient(s) no longer on the account were left out`);
+        }
+      } catch (err) {
+        errors.push(`All-clients report ${report.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      continue;
+    }
     if (report.kind === "threat_watch") {
       try {
         const outcome = await runDueThreatReport(supabaseAdmin, report as unknown as ThreatScheduleRow, { siteUrl, send: sendEmail, planCheck: planAt(THREAT_EXPOSURES_TIER) });

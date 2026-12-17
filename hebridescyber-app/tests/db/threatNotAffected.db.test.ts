@@ -5,7 +5,8 @@
 //   - not_affected is a status an exposure can hold, with the statement on it;
 //   - a ticket made for an exposure goes when the exposure does;
 //   - a scheduled Threat Watch report outlives its view and its maker's login,
-//     each set null rather than blocking the delete.
+//     each set null rather than blocking the delete;
+//   - the internal all-clients report is a kind of its own.
 // The library's writes are mirrored here column for column (riskAcceptance.ts,
 // threatTickets.ts, threatReportSchedule.ts); the unit tests use a fake that
 // can't enforce a check.
@@ -95,5 +96,11 @@ describe.skipIf(!DB_TESTS_ENABLED)("Threat Watch statements, tickets and schedul
     expect((await q("select created_by, threat_view_id is not null as has_view from scheduled_reports where kind = 'threat_watch'")).rows).toEqual([{ created_by: null, has_view: true }]);
     await q("delete from saved_views where id = $1", [view.rows[0].id]);
     expect((await q("select owner, threat_view_id from scheduled_reports where kind = 'threat_watch'")).rows).toEqual([{ owner: A, threat_view_id: null }]);
+  });
+
+  it("the internal all-clients report has its own kind", async () => {
+    const add = "insert into scheduled_reports (owner, kind, created_by, format, frequency, recipients) values ($1, $2, $1, 'pdf', 'weekly', '{a@na.test}')";
+    expect((await tryQ(add, [A, "threat_portfolio"])).ok).toBe(true);
+    expect((await tryQ(add, [A, "everything"])).ok).toBe(false);
   });
 });

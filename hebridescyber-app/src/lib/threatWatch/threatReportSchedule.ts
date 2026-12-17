@@ -86,8 +86,8 @@ export type ThreatSchedule = {
   mine: boolean;
 };
 
-type Failure = { ok: false; status: 400 | 403 | 404 | 409 | 500 | 503; error: string; code?: string };
-const dbFailure = (error: { message: string; code?: string }): Failure =>
+export type Failure = { ok: false; status: 400 | 403 | 404 | 409 | 500 | 503; error: string; code?: string };
+export const dbFailure = (error: { message: string; code?: string }): Failure =>
   isMissingSchemaError(error) ? { ok: false, status: 503, error: "Scheduled Threat Watch reports aren't available on this server yet." } : { ok: false, status: 500, error: error.message };
 
 /** Stored sections, read back through the schema: anything unknown is dropped, and none at all is the default. */
@@ -117,7 +117,7 @@ export async function accountEmails(supabase: SupabaseClient, ownerId: string): 
   return new Set(team.assignees.flatMap((p) => (p.email ? [p.email.toLowerCase()] : [])));
 }
 
-async function checkRecipients(supabase: SupabaseClient, ownerId: string, list: string[]): Promise<Failure | null> {
+export async function checkRecipients(supabase: SupabaseClient, ownerId: string, list: string[]): Promise<Failure | null> {
   const allowed = await accountEmails(supabase, ownerId);
   if (!allowed) return { ok: false, status: 500, error: "could not read the team" };
   const outside = list.filter((r) => !allowed.has(r));

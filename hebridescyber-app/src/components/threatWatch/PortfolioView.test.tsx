@@ -36,7 +36,9 @@ const metrics: PortfolioMetricsView = {
 const fetchMock = vi.fn();
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body, blob: async () => new Blob(["csv"]) });
 function serve(p: () => unknown, m: () => unknown = () => json(200, { metrics }), c: () => unknown = () => json(200, {})) {
-  fetchMock.mockImplementation(async (url: string) => (url.endsWith("/metrics") ? m() : url.includes("format=csv") ? c() : p()));
+  fetchMock.mockImplementation(async (url: string) =>
+    url.endsWith("/schedules") ? json(200, { schedules: [] }) : url.endsWith("/options") ? json(200, { people: [] }) : url.endsWith("/metrics") ? m() : url.includes("format=csv") ? c() : p()
+  );
 }
 const row = (table: HTMLElement, name: string) => within(table).getByText(name).closest("tr")!;
 

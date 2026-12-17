@@ -26,6 +26,8 @@
 --   scheduled_reports.created_by   who set up a scheduled Threat Watch report
 --                                  (migration 101 added kind, threat_view_id
 --                                  and sections).
+--   scheduled_reports.kind         gains threat_portfolio: the internal
+--                                  all-clients report, Agency only.
 --
 -- No new table. The one new foreign key to auth.users (created_by) is
 -- ON DELETE SET NULL, with no trigger or check that stops it being nulled, so
@@ -78,3 +80,8 @@ create index if not exists ticket_links_open_threat_idx on public.ticket_links (
 -- personal view stays theirs. Null once their login is deleted: the report
 -- then runs only while its view is shared (threatReportSchedule.ts).
 alter table public.scheduled_reports add column if not exists created_by uuid references auth.users (id) on delete set null;
+
+-- The internal all-clients report (portfolioReport.ts): its own kind, so it is
+-- never sent or listed as a client-ready one.
+alter table public.scheduled_reports drop constraint if exists scheduled_reports_kind;
+alter table public.scheduled_reports add constraint scheduled_reports_kind check (kind in ('scan', 'threat_watch', 'threat_portfolio'));

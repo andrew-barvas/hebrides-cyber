@@ -1729,7 +1729,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     (`vex_justification`, `vex_detail`) is stored on the request and, once
     approved, on the exposure; `ticket_links` gains `exposure_id` (cascades
     with the exposure) and `resolved_seen_at`; `scheduled_reports` gains
-    `created_by` (ON DELETE SET NULL). `threat_risk_approved_expires` (097)
+    `created_by` (ON DELETE SET NULL) and the `threat_portfolio` kind.
+    `threat_risk_approved_expires` (097)
     now asks for an end date only on an accepted risk, since a statement has
     none. `tests/db/threatNotAffected.db.test.ts` covers the checks and that a
     deleted login or view leaves the report waiting rather than blocking.
@@ -1788,8 +1789,17 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     fix and how many exposures were open and Exposed at the month's end,
     replayed from `threat_exposure_events`. A report whose view was cut at
     its row limit has no trends rather than partial ones.
-  - **Not built: a report across clients.** The user chose to leave it out of
-    7b; reports cover one account.
+  - **The internal all-clients report** (`portfolioReport.ts`; the user's
+    decision): `?format=pdf` on the portfolio route, and by email as
+    `scheduled_reports` kind `threat_portfolio` (migration 103 adds it), Agency
+    only. It is kept apart from the client-ready report: its own module,
+    route, file name (`internal-...`) and kind, no white-label branding, and
+    "Internal: lists all your clients, not for sending to a client" on every
+    page (`renderHtmlPdf`'s new `pageBanner`) and in the email. Recipients are
+    the account's own people; the plan, the Threat Watch switch, the clients
+    the account can see that day and the recipients are checked at every
+    send. A list of clients that can't be read fails the send and leaves it
+    due.
 
 **Order and size:** 1 (M) → 2 (L) → 3 (M–L) → 4 (M) → 5 (L) → 6 (M) →
 7a (M) → 7b (M). Phase 4 can run after phase 2 in parallel with phase 3, if

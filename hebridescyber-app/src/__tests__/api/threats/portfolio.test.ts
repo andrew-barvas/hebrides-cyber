@@ -17,6 +17,7 @@ vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi
 import { memoryDb } from "@/lib/threatWatch/testDb";
 import portfolioHandler from "@/pages/api/threats/portfolio";
 import metricsHandler from "@/pages/api/threats/portfolio/metrics";
+import schedulesHandler from "@/pages/api/threats/portfolio/schedules";
 
 const routes = [
   ["portfolio", portfolioHandler],
@@ -24,10 +25,11 @@ const routes = [
 ] as const;
 
 let db: MemoryDb;
-async function call(handler: (typeof routes)[number][1], opts: { method?: RequestMethod; query?: Record<string, string> } = {}) {
-  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: opts.method ?? "GET", query: opts.query ?? {} });
+async function call(handler: (req: NextApiRequest, res: NextApiResponse) => unknown, opts: { method?: RequestMethod; query?: Record<string, string>; body?: unknown } = {}) {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: opts.method ?? "GET", query: opts.query ?? {}, body: (opts.body ?? {}) as never });
   await handler(req, res);
-  const text = String(res._getData());
+  const data = res._getData();
+  const text = Buffer.isBuffer(data) ? data.toString("latin1") : String(data ?? "");
   return { status: res._getStatusCode(), text, body: text.startsWith("{") ? JSON.parse(text) : null, header: (h: string) => res.getHeader(h) };
 }
 
@@ -138,5 +140,48 @@ describe("?format=csv", () => {
     expect(r.body.error).toContain("would be incomplete");
     expect(auditMock).not.toHaveBeenCalled();
     expect((await call(portfolioHandler)).body.portfolio).toMatchObject({ clientsRead: false });
+  });
+});
+
+describe("?format=pdf, the internal all-clients report", () => {
+  it("downloads a PDF marked internal, rate limited and audited like the CSV", async () => {
+    const r = await call(portfolioHandler, { query: { format: "pdf" } });
+    expect(r.status).toBe(200);
+    expect(r.header("Content-Type")).toBe("application/pdf");
+    expect(r.header("Content-Disposition")).toMatch(/^attachment; filename="internal-threat-watch-all-clients-\d{4}-\d{2}-\d{2}\.pdf"$/);
+    expect(r.text.startsWith("%PDF-")).toBe(true);
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "threat_portfolio.exported", metadata: { format: "pdf", accounts: 2, threats: 1 } }));
+    limitMock.mockResolvedValue({ allowed: false, retryAfterSeconds: 9 });
+    expect((await call(portfolioHandler, { query: { format: "pdf" } })).status).toBe(429);
+  });
+
+  it("is refused below Agency, and when the clients can't be listed", async () => {
+    db.fail({ table: "team_members", op: "select", message: "boom" });
+    expect((await call(portfolioHandler, { query: { format: "pdf" } })).status).toBe(500);
+    authMock.mockResolvedValue({ ownerId: "client", via: "session" });
+    expect((await call(portfolioHandler, { query: { format: "pdf" } })).body).toMatchObject({ code: "plan_required" });
+  });
+});
+
+describe("/api/threats/portfolio/schedules", () => {
+  it("sets one up for the caller's own account, to their own people only", async () => {
+    db.tables.scheduled_reports = [];
+    const made = await call(schedulesHandler, { method: "POST", body: { format: "pdf", frequency: "weekly", recipients: ["msp@example.test"] } });
+    expect(made.status).toBe(201);
+    expect(db.rows("scheduled_reports")[0]).toMatchObject({ owner: "msp", kind: "threat_portfolio" });
+    expect((await call(schedulesHandler, { method: "POST", body: { format: "pdf", frequency: "weekly", recipients: ["client@example.test"] } })).body).toMatchObject({ code: "recipient_not_on_account" });
+    expect((await call(schedulesHandler)).body.schedules).toHaveLength(1);
+    const id = "11111111-1111-4111-8111-111111111111";
+    db.rows("scheduled_reports")[0].id = id;
+    expect((await call(schedulesHandler, { method: "PATCH", body: { id, enabled: false } })).body.schedule).toMatchObject({ enabled: false });
+    expect((await call(schedulesHandler, { method: "PATCH", body: { enabled: false } })).status).toBe(400);
+    expect((await call(schedulesHandler, { method: "DELETE", body: { id } })).status).toBe(204);
+  });
+
+  it("is Agency only and hidden when Threat Watch is off", async () => {
+    authMock.mockResolvedValue({ ownerId: "client", via: "session" });
+    expect((await call(schedulesHandler)).body).toMatchObject({ code: "plan_required" });
+    vi.stubEnv("THREAT_WATCH_ENABLED", "");
+    expect((await call(schedulesHandler)).status).toBe(404);
   });
 });
