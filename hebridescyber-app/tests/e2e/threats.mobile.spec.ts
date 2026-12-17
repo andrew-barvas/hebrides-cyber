@@ -38,16 +38,17 @@ const tracker: { tracker: TrackerView } = {
   tracker: {
     id: ID, ownerId: "o1", status: "open", statusLabel: "Open", nextStatuses: ["in_progress", "patched_unverified"], assignee: "u2", patchedAt: null, dueAt: "2026-12-27T00:00:00Z", overdue: false, timeline,
     history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }, { at: opened, kind: "assigned", from: null, to: "u2", actor: "u2", detail: {} }],
-    risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
+    risk: { available: true, pending: null, accepted: null, statement: null, canRequest: true, canRequestNotAffected: false, canDecide: false, selfApproval: false },
     checklist: [{ position: 0, text: "Rotate the ASP.NET machine keys on every affected server.", linkUrl: "https://learn.microsoft.com/", done: null }],
     mitigations: { available: true, canEdit: true, active: [{ id: "m1", description: `Blocked from the internet at the firewall for ${HOST}`, by: "u2", at: opened }] },
     recheck: { kind: "scan", available: true, description: "Reads the version your web server reports.", nextReportAt: null, latest: null },
+    ticket: { available: false, link: null, canCreate: false },
     people: [{ id: "u2", email: LONG_EMAIL, role: "admin" }], canAct: true,
   },
 };
 const report: ThreatReportItem = {
   threatId: "t", slug: "nemesiis", name: "NemesIIS", severity: "critical", cves: ["CVE-2026-142748"], dates: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", publishedAt: "2026-12-10" },
-  metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, firstAlertedAt: opened, late: 0, medianTimeToFixMs: 172_800_000 },
+  metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, notAffected: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, firstAlertedAt: opened, late: 0, medianTimeToFixMs: 172_800_000 },
   assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kindLabel: "Website", verdict: "exposed", status: "open", statusLabel: "Open", timeline, dueAt: null, acceptedUntil: null, checkFailingSince: null })),
 };
 // The exposures page (§3.8): the same rows with what only it shows.
