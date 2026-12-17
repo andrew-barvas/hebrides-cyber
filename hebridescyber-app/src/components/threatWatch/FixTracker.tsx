@@ -646,7 +646,8 @@ const PROVIDER_NAMES: Record<string, string> = { jira: "Jira", linear: "Linear",
 
 /** The ticket in the account's tracker. Closing it there asks for a check; it never marks anything fixed. */
 function Ticket({ tracker, busy, act }: { tracker: TrackerView; busy: boolean; act: Act }) {
-  const { available, link, canCreate } = tracker.ticket;
+  // Missing on an answer from a server older than phase 7b: nothing to show.
+  const { available, link, canCreate } = tracker.ticket ?? { available: false, link: null, canCreate: false };
   if (!available || (!link && !canCreate)) return null;
   const open = link !== null && link.closedAt === null;
   return (

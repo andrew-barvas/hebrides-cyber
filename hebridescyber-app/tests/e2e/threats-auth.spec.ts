@@ -148,7 +148,8 @@ test("a Pro customer works a fix and asks for a recheck, by keyboard", async ({ 
       overdue: false,
       timeline: timeline(),
       history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }],
-      risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
+      risk: { available: true, pending: null, accepted: null, statement: null, canRequest: true, canRequestNotAffected: false, canDecide: false, selfApproval: false },
+      ticket: { available: false, link: null, canCreate: false },
       checklist: [],
       mitigations: { available: true, active: [], canEdit: true },
       recheck: {
