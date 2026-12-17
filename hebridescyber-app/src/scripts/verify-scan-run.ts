@@ -15,6 +15,7 @@ import { appendFileSync, writeFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import type { WebSocketLikeConstructor } from "@supabase/realtime-js";
 import ws from "ws";
+import { isMissingSchemaError } from "../lib/dbErrors";
 import { formatScanRunSummary, verifyScanRun, type ScanRunJob, type ScanRunResult } from "../lib/scanRunVerification";
 
 async function main() {
@@ -48,7 +49,13 @@ async function main() {
       console.error("Could not read this run's scan_results:", error.message);
       process.exit(1);
     }
-    results = (data ?? []) as ScanRunResult[];
+    // A recheck's result is in version_reads (versionRecheck.ts), not scan_results.
+    const { data: reads, error: readsError } = await db.from("version_reads").select("scan_id, extended:evidence->extended").in("scan_id", scanIds);
+    if (readsError && !isMissingSchemaError(readsError)) {
+      console.error("Could not read this run's version_reads:", readsError.message);
+      process.exit(1);
+    }
+    results = [...(data ?? []), ...(reads ?? [])] as ScanRunResult[];
   }
 
   const verification = verifyScanRun((jobs ?? []) as ScanRunJob[], results);

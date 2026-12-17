@@ -58,6 +58,19 @@ async function main() {
     );
   }
 
+  // What rechecks read (migration 100): the same 12 months. Before the migration there is nothing to delete.
+  const { data: deletedReads, error: readsError } = await supabaseAdmin
+    .from("version_reads")
+    .delete()
+    .lt("read_at", cutoffIso(SCAN_RESULTS_RETENTION_DAYS))
+    .select("scan_id");
+  if (readsError && !isMissingSchemaError(readsError)) {
+    console.error("[retention] version_reads cleanup failed:", readsError.message);
+    hadError = true;
+  } else if (!readsError) {
+    console.log(`[retention] deleted ${deletedReads?.length ?? 0} version_reads row(s) older than ${SCAN_RESULTS_RETENTION_DAYS} days.`);
+  }
+
   const { data: deletedEnquiries, error: enquiriesError } = await supabaseAdmin
     .from("contact_enquiries")
     .delete()

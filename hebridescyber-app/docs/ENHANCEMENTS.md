@@ -1858,8 +1858,8 @@ scope here.
 **Status: built (2026-12-14), migration 098, `src/lib/kevRecheck/`.** A KEV
 addition that matches a customer's last scan (website technology *or* a
 network service's banner version and CPE) queues a same-day, version-and-banner
-only recheck of that host (`exposure` profile narrowed to the port and service
-checks, inside the verified scope); the worker re-matches the fresh result and
+only recheck of that host (`versionRecheck.ts`: the versions the website shows
+plus the port and service checks, inside the verified scope); the worker re-matches the fresh result and
 sends **one alert per account per CVE** (email, Slack/Teams, dashboard) only for
 hosts still affected or that couldn't be rechecked. The shorter cadence in
 point 2 is replaced by that same-day recheck; point 3's noise gate is the

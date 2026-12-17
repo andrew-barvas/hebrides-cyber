@@ -113,6 +113,9 @@ Lists your scans, newest first.
 | `limit` | 20 | Max 100 |
 | `target_url` | — | Exact match filter |
 
+A scan with `status` `rechecked` only read versions to answer one threat: its
+`score` is `null` and it has no findings. Don't read it as a clean scan.
+
 ### `GET /api/v1/scans/{id}`
 
 Full result for one scan, **with each finding tagged against the previous scan
@@ -1196,7 +1199,8 @@ can change things (`403` otherwise).
 - `PUT /api/threats/exposures/{id}/checklist { position, done }` returns
   `{ checklist }`. `409` when the asset was never Exposed.
 - `POST /api/threats/exposures/{id}/recheck` returns `202 { recheck, message }`:
-  one non-intrusive scan of the asset's site. One per asset and ten per
+  one read of the versions the asset's site shows. Its scan ends as `rechecked`,
+  with no score, findings or report. One per asset and ten per
   account an hour (`429` with `Retry-After`); `409` for a device or office kit,
   an unverified domain or a check under way; `503` while the switch is off.
 - `GET /api/threats/{slug}/timeline` returns `{ report }`, each asset's dates and
