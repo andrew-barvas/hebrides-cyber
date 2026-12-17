@@ -132,7 +132,7 @@ describe("runAdvisoryIntake over the recorded feeds", () => {
     expect([out.factsStored, out.factsPending]).toEqual([8, false]);
   });
 
-  it("still drafts before migration 100, and reports any other failure to store the details", async () => {
+  it("still drafts before migration 102, and reports any other failure to store the details", async () => {
     const pending = await runAdvisoryIntake(db((c) => (c.table === "threat_advisory_facts" ? { error: { code: "42P01", message: 'relation "threat_advisory_facts" does not exist' } } : undefined)).client, { fetchText: feeds(), now: NOW });
     expect([pending.drafted.length, pending.factsPending, pending.errors]).toEqual([7, true, []]);
     const failed = await runAdvisoryIntake(db((c) => (c.table === "threat_advisory_facts" ? { error: { message: "down" } } : undefined)).client, { fetchText: feeds(), now: NOW });

@@ -1,7 +1,7 @@
 # Threat Watch: design and phased build plan
 
-**Status: phases 1 to 5 built (2026-12-15), behind `THREAT_WATCH_ENABLED`
-(off by default); phases 6 and 7 are design only.** The "Built" note under
+**Status: phases 1 to 6 and 7a built (2026-12-16), behind `THREAT_WATCH_ENABLED`
+(off by default); phase 7b is design only.** The "Built" note under
 each phase in §18 says exactly what exists. No page, email, pricing or marketing copy may describe a part of
 Threat Watch until the phase that builds it has merged and deployed. Owner decisions are tracked as
 OT items in the private repo's `docs/OWNER-TODO.md` (see §17).
@@ -417,6 +417,10 @@ per edge:
 
 ### 4.5 Views, context and reports (migration `threat_views_reports`, phase 7)
 
+Phase 7a built this with three changes: tags, criticality and environment are
+on the asset register, saved views are `saved_views` with a `scope`, and the
+two `vex_` columns wait for phase 7b (§18, Phase 7a, "Built").
+
 | Table or change | Purpose | Key columns |
 |---|---|---|
 | `threat_saved_views` | Saved filters, sort, grouping and columns | `id`, `owner`, `created_by`, `name` (1–80), `shared` (bool), `is_default`, `filters` (jsonb, validated by the shared zod filter schema, ≤ 4 KB), `sort`, `group_by`, `columns` (text[]), `created_at`, `updated_at`. Unique `(owner, created_by, name)` |
@@ -538,41 +542,17 @@ re-evaluates, and the result lands as an event. Phase 5 shipped before E-79,
 with its own `threat_rechecks` table (§18 "Phase 5"). E-79 has since shipped
 with `exposure_rechecks` (migration 098). The two stay separate: a
 `threat_rechecks` row is one asset, asked for by a person; an
-`exposure_rechecks` row is one host, queued by a KEV addition. Both run
-quietly and are left out of scan history and scheduling (`recheckRuns.ts`).
+`exposure_rechecks` row is one host, queued by a KEV addition.
 
-### 5.6 Per-scan snapshot in the scan report
-
-Every completed scan is also tested against the published threats, and the
-answer is kept with the scan as `scan_results.results.threat_watch`
-(`src/lib/threatWatch/scanSnapshot.ts`, taken by `scanSnapshotLoad.ts` in
-`executeScan()` right before the result is stored).
-
-- It runs `assessScanHost()` (§5.3's engine on that one scan's fingerprint,
-  web-app and nmap results) against `loadPublishedSnapshots()`. Only threats
-  with a `web_tech` or `service` rule apply; device and kit sources aren't
-  in a scan.
-- It is a **point-in-time record**: a report keeps saying what was true when
-  the scan ran. The board and "Am I affected?" stay the source of truth for
-  what is open now, and the hourly engine stays the only writer of
-  `threat_exposures`.
-- A match is **not a finding** and doesn't change the score: the same CVE can
-  already be a finding from the scan's own CVE checks. The section names
-  those findings instead (`relatedFindingIds()`, by shared CVE).
-- Exposed, Possibly exposed and Couldn't check are listed (at most 50
-  threats, 20 assets each); Not seen is counted with its caveat, never
-  called safe. A failed service scan is shown as "Couldn't check services".
-- Status `off` (THREAT_WATCH_ENABLED off, or the `threat_watch.board` kill
-  switch), `not_on_plan` (below `THREAT_EXPOSURES_TIER`, Pro), `error` (the
-  plan or catalogue couldn't be read: "Couldn't check", never "nothing
-  matched") or `checked`. It never throws and never fails a scan.
-- Shown in the scan page (`ScanThreatWatchSection`), the PDF
-  (`renderThreatWatchHtml()`, Pro and up), and as `threat_watch` on
-  `GET /api/v1/scans/{id}`, the scan-completed webhook and the share link
-  (`docs/API.md`). Scans from before it have no snapshot and show nothing.
-- The scan workers read `THREAT_WATCH_ENABLED`: the Actions worker steps pass
-  the repository variable, and the Container Apps Job takes it in
-  `scan_worker_settings`.
+Both run through `src/lib/versionRecheck.ts`, which only reads versions: the
+page, its scripts and Drupal's or Joomla's own version file, plus the open
+ports and the versions their services announce when the check needs them. It
+doesn't run the passive suite, so it sends no test logins and looks for no
+exposed files. What it read goes in `version_reads`, and its scan ends as
+`rechecked`, not `completed` (migration 100). It has no findings, score or
+report, and nothing that looks for a site's latest scan can pick it up.
+Threat Watch and the emerging-threat run read it through `scanEvidence.ts`.
+An error page, or a page that loads only once, counts as Couldn't check.
 
 ### 5.6 Per-scan snapshot in the scan report
 
@@ -784,12 +764,13 @@ form:
 | `threat_alert.sent` / `threat_alert.failed` / `threat_alert.escalated` | Alerts |
 | `webhook_delivery.redelivered` / `webhook_delivery.dead` | Webhooks |
 | `threat_alert_route.updated` / `api_key.scopes_changed` | Settings |
-| `threat_view.created` / `threat_view.updated` / `threat_view.deleted` | Saved views (phase 7) |
-| `threat_asset.tagged` / `threat_asset.context_changed` | Tags, criticality, environment |
+| `threat_view.created` / `threat_view.updated` / `threat_view.deleted` | Saved views (phase 7a) |
+| `asset.tagged` / `asset.untagged` / `asset.context_changed` / `asset_tag.created` / `asset_tag.deleted` | Tags, criticality, environment (the asset register's names) |
 | `threat_exposure.mitigation_recorded` / `threat_exposure.mitigation_removed` | Mitigations |
 | `threat_risk.not_affected_requested` / `threat_risk.not_affected_approved` | "Not affected" statements |
-| `threat_ticket.created` / `threat_exposure.bulk_action` | Tickets and bulk actions (the bulk event lists the exposure ids) |
+| `threat_ticket.created` / `threat_exposure.bulk_action` | Tickets (phase 7b) and bulk actions (one event that ties the selection together, as well as one per row changed) |
 | `threat_report.run` / `threat_report.scheduled` / `threat_report.sent` | Reports |
+| `threat_portfolio.exported` | The multi-client CSV, on the caller's own account (metadata: how many accounts and threats) |
 
 Engine-driven events have `actor: null` with `metadata.source` set to the job
 name. **Export:** `GET /api/account/audit-export?prefix=threat&format=csv|json`
@@ -1008,6 +989,14 @@ Coverage thresholds only go up (rule 4). Each phase includes:
 - **E2E (Playwright, mocked Supabase, rule 30):** board, detail, empty and
   error states, mobile layout, dark theme, keyboard flow for the evidence
   expander and the status change, and the CSP spec on the new pages.
+  `threats-auth.spec.ts` has the first visit and the keyboard paths;
+  `threats-journeys-auth.spec.ts` failed loads, a fix through to confirmed,
+  risk acceptance, team accounts, alert settings, the Cyber Essentials
+  evidence and the admin's curation; `threats.mobile.spec.ts` the 360 px
+  layout. `threats-access.spec.ts` mocks nothing: it asks the built server's
+  own routes to refuse a caller, so add each new route to its list. Build mock
+  data with `helpers/threats.ts`, which is typed as what the API returns, so a
+  field the server doesn't send fails `tsc`.
 - **Bench fixtures (rule 14):** for each published rule source, a fixture and
   expectation. Examples: an IIS banner giving Possibly exposed; an agent
   inventory with and without the KB; a JDK in range with the CPU feature
@@ -1488,9 +1477,9 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     `threat_watch.safe_checks` switch.
     If another scan of the site finishes first and didn't run the same
     checks, the answer is Couldn't check.
-  - A recheck isn't the site's scan: it doesn't count as the scheduled scan,
-    other scans aren't compared with it (`recheckRuns.ts`), and its results
-    send no emails, webhooks or pages. Its worker run has its own concurrency
+  - A recheck isn't the site's scan: it only reads versions (§5.5), doesn't
+    count as the scheduled scan, isn't compared with other scans and changes
+    no findings or score. It sends no emails, webhooks or pages. Its worker run has its own concurrency
     group, so it can't push out the nightly one.
   - What can't close an exposure: an error page (400 or above) or a service
     scan that found no open port at all. Both can still show a fixed version.
@@ -1539,8 +1528,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
       counts from the vendor's release, and every place that shows it says so.
     - Extra audit actions: `threat_exposure.rechecked` (a recheck's result),
       `threat_checklist.item_reopened` (a step unticked).
-  - Not built: the Agency portfolio view of the metrics (phase 6), and
-    missed threat deadlines on `/dashboard/sla` and in its alerts.
+  - Not built: the Agency portfolio view of the metrics (built in phase 6),
+    and missed threat deadlines on `/dashboard/sla` and in its alerts.
   - Known gap: if an on-demand scan worker, which has no port tools, claims a
     network-service recheck first, it ends as Couldn't check. Asking again an
     hour later is the way round it.
@@ -1560,6 +1549,49 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Gated to the Agency tier.
 - **Depends on:** phase 5. It works before P2-6 and is designed to carry
   over.
+- **Built (2026-12-16):**
+  - No migration: everything reads tables from phases 2 to 5.
+  - `/dashboard/threats/portfolio`, linked from the board as "All clients" on
+    Agency and Lookout Assured: each account's Exposed, Possibly exposed,
+    Couldn't check and overdue counts, worst first; each threat with every
+    account's answer; then alert and fix times. Every link opens the client's
+    own threat page (`?account=`). The page changes nothing, and marks each
+    client "Read only" or "Can make changes" from the caller's role there.
+  - `portfolio.ts` loads it, `portfolioView.ts` (pure) holds the types, the
+    words and the CSV. Who is listed comes only from `teamAccess.ts`
+    (`readViewableAccounts()`, which `listViewableAccounts()` and
+    `callerCanView()` use). `tests/db/threatPortfolio.db.test.ts`: three
+    accounts with no leak, and 50 clients with 10,000 exposures in under a
+    second through a real PostgREST.
+  - Two plans count. The page needs Agency (`THREAT_PORTFOLIO_TIER`) on the
+    caller's own account. Each client shows what its own plan includes:
+    counts on every paid plan, overdue counts and fix times on Pro and up
+    ("On Pro and above" below that). `planGates()` is `planGate()` for many
+    accounts in two reads.
+  - Nothing missing reads as zero: "Couldn't check", "Not checked yet", "On
+    Pro and above" and "Not on a paid plan" take a number's place. Reads are
+    batched and fail on their own. If the list of teams can't be read, the
+    page says the clients are missing and the CSV is refused.
+  - `GET /api/threats/portfolio` (`?format=csv`, 20 an hour, audited as
+    `threat_portfolio.exported`, cells through `csvCell()`) and
+    `GET /api/threats/portfolio/metrics`: session only, Agency.
+  - Metrics (§3.6): per client and pooled, for threats open in the last year,
+    from `loadThreatReports()` (`loadThreatReport()` for many accounts) and
+    `poolMetrics()`. Fix times pool every asset; time to alert is the middle
+    one over the threats. An account too large to read whole says Couldn't
+    check, never an average of part of it.
+  - Deviations:
+    - No threat section in the Agency portfolio report. That report is
+      white-labelled and client-ready, so an agency may send it to one
+      client; a section listing every client by email and exposure would
+      show each client the others. The page and the CSV stay inside the
+      agency. A report across clients is phase 7b's, as an internal one.
+    - Overdue isn't in the summaries, so it is counted live from
+      `threat_exposures`, only for clients on Pro and up.
+    - A threat can't take the name of a page under `/dashboard/threats`
+      (`RESERVED_SLUGS`).
+  - Not built: the filter bar, saved views and the cross-threat exposures
+    page (phase 7a), and reports across clients (phase 7b).
 
 ### Phase 7a: views, filters, priority and bulk actions (M)
 
@@ -1581,13 +1613,75 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The filtered list loads in under 300 ms at 5,000 exposures.
   - The filter bar and bulk select work by keyboard and on a phone.
 - **Depends on:** phases 3 and 5.
+- **Built** (migration 101; all six acceptance points are tested, against
+  real Postgres where the database decides):
+  - Migration `101_threat_views_reports.sql`: `account_tags` (200 an account)
+    and `asset_tags` (20 an asset), `saved_views`,
+    `threat_exposure_mitigations`, `threat_exposures.priority` and
+    `priority_reason`, and the columns phase 7b uses (§4.5). The account and
+    its team read the tables and only the service role writes. A personal view
+    is read by its maker alone, not even by the account owner.
+    `tests/db/threatViews.db.test.ts` and `rls.db.test.ts` cover them.
+  - One filter (`filters.ts`): the page, saved views and
+    `GET /api/v1/threats/exposures` share one strict schema, where an unknown
+    filter is refused rather than ignored, and one SQL function
+    (`threat_exposure_matches()`) that decides what matches. A test runs every
+    filter through all three and against a plain reading of the rows.
+  - Priority (`priority.ts`, `priorityWrite.ts`): `estatePriority.ts`'s own
+    factor builders, plus three that only lower a score: possibly exposed
+    ×0.6, low confidence ×0.85, mitigated ×0.7. The engine writes it on every
+    run. A changed risk, mitigation or asset detail rewrites it at once.
+  - The exposures page (`/dashboard/threats/exposures`): filters, sort,
+    grouping, columns, the five starter views and saved ones. The address bar
+    always holds the list, so a link opens it. A link that can't be read shows
+    everything and says so. Searching by name matches the start of it.
+  - Tags, criticality and environment are set from a row's details, and tags
+    in bulk. They're the asset's, so they show wherever it appears. Who may
+    change them follows ASSET-REGISTER.md §10.2: a device's are the account
+    owner's alone, though the team sees them.
+  - Bulk actions (`bulk.ts`): assign, tag, ask to accept a risk (each still
+    needs its approver) and "check it's fixed", at most 100 rows, 25 for a
+    check. Each row goes through the single-row function, so it has its own
+    audit row and its own answer, and the refused ones stay selected.
+  - Mitigations (`mitigations.ts`): up to ten active on an exposure, with who
+    and when, kept in the history once removed. The status, the deadline and
+    the Cyber Essentials result don't change.
+  - "What we can't see" (`coverage.ts`) on the board, Pro and up. A list that
+    can't be read says so and is never shown as no gaps. A recheck doesn't
+    count as a scan of the site.
+  - "Fix this first" on the dashboard lists Exposed items among the findings,
+    by the same score.
+  - **The two status choices.** An open exposure with an active mitigation
+    shows as **Mitigated**, because that is what the finding workflow calls the
+    same situation. It is a label only: the stored status stays Open, the
+    deadline still runs, and it counts as unresolved. In progress stays
+    In progress with "Mitigation in place" under it, because someone working
+    on the fix is the more useful fact. `risk_requested` sits in **Open**,
+    marked "Risk acceptance waiting for approval": until someone approves it,
+    the risk isn't accepted and the work isn't done.
+  - Deviations:
+    - Asset details are on the asset register (`assets`, migration 095), not
+      new `threat_assets` columns, as ASSET-REGISTER.md §6.4 and §6.5 decided.
+      They work whether or not `ASSET_REGISTER_ENABLED` is on. An asset the
+      register hasn't reached yet is added when someone first edits or tags it.
+    - Saved views are `saved_views` with a `scope`, not `threat_saved_views`.
+    - `vex_justification`, `vex_detail` and the `not_affected` status are left
+      to phase 7b, which uses them. `kind` on acceptances is here.
+    - `priority_reason` is an extra column, so the words are stored with the
+      score they explain.
+    - An accepted risk ranks 0 until it ends.
+    - The engine used to read one page of at most 1,000 rows for an account's
+      assets and exposures. It now reads them all, which large accounts need.
+    - Audit actions for assets use the register's names (`asset.tagged`,
+      `asset.context_changed`), with the new `asset_tag.created` and `.deleted`.
+  - Not built: grouping by client (phase 6's page covers clients), and tags on
+    the asset register's own page.
 - **Shared statuses:** scan findings gained statuses, comments and a board
   in E-81 ([`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md) §8). Phase 7's status
   filter, saved views and any board use that vocabulary and its columns
   through `THREAT_EXPOSURE_STATUS_ALIGNMENT` (`findingStatus.ts`) rather than
-  a second set of labels. Two choices are left for this phase: whether an
-  exposure with an active mitigation shows as Mitigated, and where
-  `risk_requested` sits (Open for now).
+  a second set of labels. The two choices left for this phase are in the
+  Built note above.
 
 ### Phase 7b: reports, tickets and "not affected" statements (M)
 
@@ -1876,7 +1970,7 @@ the curator also needs the score, whether it is exploited, which versions are
 affected and which update fixes it. The job already reads these, so it keeps
 them.
 
-**Storage: `threat_advisory_facts` (migration 100).** One row per CVE and feed,
+**Storage: `threat_advisory_facts` (migration 102).** One row per CVE and feed,
 so the curator can see when two sources disagree.
 
 | Field | Microsoft | Oracle | NCSC |
@@ -1895,10 +1989,10 @@ so the curator can see when two sources disagree.
   can't hide a column. Nothing here is part of a published snapshot, the
   customer API or the board.
 - **Refreshed on every run** for every CVE that still qualifies, whatever the
-  state of its threat. So drafts made before migration 100 are filled in by
+  state of its threat. So drafts made before migration 102 are filled in by
   the next run, and a vendor's revision is picked up. Once an advisory leaves
   the 14-day window, its row stays as last read.
-- **Failures.** Before migration 100 the job still drafts, and says the details
+- **Failures.** Before migration 102 the job still drafts, and says the details
   weren't stored. Any other failed write is an error in the run. In the admin
   tab a failed read is shown as one, never as "no details".
 - **Not stored:** vendor descriptions, FAQ answers, Oracle's patch links (they

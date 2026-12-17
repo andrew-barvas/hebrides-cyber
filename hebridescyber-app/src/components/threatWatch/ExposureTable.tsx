@@ -160,7 +160,7 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
 
 type PageState =
   | { state: "loading" }
-  | { state: "ready"; rows: ExposureView[]; nextCursor: string | null; loadingMore: boolean }
+  | { state: "ready"; rows: ExposureView[]; nextCursor: string | null; loadingMore: boolean; moreFailed?: boolean }
   | { state: "plan_required"; message: string }
   | { state: "error"; message: string };
 
@@ -218,10 +218,10 @@ export function AmIAffected({ token, slug, status, checks, account }: { token: s
   const loadMore = async () => {
     if (page.state !== "ready" || !page.nextCursor) return;
     const current = page;
-    setPage({ ...current, loadingMore: true });
+    setPage({ ...current, loadingMore: true, moreFailed: false });
     const next = await fetchPage(current.nextCursor);
     if (next.state === "ready") setPage({ state: "ready", rows: [...current.rows, ...next.rows], nextCursor: next.nextCursor, loadingMore: false });
-    else setPage({ ...current, loadingMore: false });
+    else setPage({ ...current, loadingMore: false, moreFailed: true });
   };
 
   return (
@@ -276,6 +276,14 @@ export function AmIAffected({ token, slug, status, checks, account }: { token: s
                 ))}
             </tbody>
           </table>
+          <Link href={`/dashboard/threats/exposures?${new URLSearchParams({ threat: slug, ...(account ? { account } : {}) })}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
+            Filter, assign or tag these
+          </Link>
+          {page.moreFailed && (
+            <p role="alert" className="text-sm text-danger">
+              We couldn&apos;t load the rest of your assets. This list isn&apos;t complete. Try again.
+            </p>
+          )}
           {page.nextCursor && (
             <Button variant="secondary" size="sm" onClick={loadMore} disabled={page.loadingMore}>
               {page.loadingMore ? "Loading…" : "Show more"}

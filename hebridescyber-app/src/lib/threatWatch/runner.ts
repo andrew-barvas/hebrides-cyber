@@ -18,12 +18,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { EVIDENCE_STATUSES } from "../scanEvidence";
 import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
 import { compactFacts, sha256, stableJson, type ObservedAsset } from "./assets";
 import { readSnapshot, type ThreatSnapshot } from "./catalogue";
 import { threatWatchEnabled } from "./config";
 import { evaluateThreat } from "./engine";
 import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe";
+import { PAGE_ROWS, readAllById } from "./pages";
+import { refreshPriorities } from "./priorityWrite";
 import { claimEvalJobs, enqueueEvalJobs, finishEvalJob, type EvalJob, type EvalJobInput } from "./queue";
 import { emptyCounts, planExposure, sameCounts, summarise, type EventDraft, type ExposurePatch, type ExposureRow, type SummaryCounts } from "./reconcile";
 import { policyFromRow, type SlaPolicyRow } from "../slaMonitoring";
@@ -149,15 +152,24 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const ownerId = owner.ownerId;
   const result: OwnerEvalResult = { ownerId, assets: 0, assessments: 0, inserted: 0, updated: 0, touched: 0, events: 0, removedAssets: 0, summariesWritten: 0, conflicts: 0, scansUsed: {}, sourceNotes: [], counts: {} };
 
-  const { data: storedData, error: storedError } = await supabase.from("threat_assets").select("id, kind, asset_key, label, facts, facts_hash, last_seen_at").eq("owner", ownerId).limit(5000);
-  if (storedError) throw new Error(`Could not load assets: ${storedError.message}`);
-  const stored = (storedData ?? []) as StoredAsset[];
+  const storedRead = await readAllById<StoredAsset>((after) => {
+    let q = supabase.from("threat_assets").select("id, kind, asset_key, label, facts, facts_hash, last_seen_at").eq("owner", ownerId);
+    if (after) q = q.gt("id", after);
+    return q.order("id", { ascending: true }).limit(PAGE_ROWS);
+  });
+  if (!storedRead.ok) throw new Error(`Could not load assets: ${storedRead.error.message}`);
+  const stored = storedRead.rows;
 
   // Read before the evidence, so an exposure is never paired with evidence
   // older than its status: if it changes while we work, the guarded update
   // below leaves it alone. (A recheck's worker and the hourly run can overlap.)
-  const { data: exData, error: exError } = await supabase.from("threat_exposures").select(EXPOSURE_COLUMNS).eq("owner", ownerId).limit(50000);
-  if (exError) throw new Error(`Could not load exposures: ${exError.message}`);
+  // Every one of them: a row we didn't see would be inserted again and fail.
+  const exRead = await readAllById<ExposureRow>((after) => {
+    let q = supabase.from("threat_exposures").select(EXPOSURE_COLUMNS).eq("owner", ownerId);
+    if (after) q = q.gt("id", after);
+    return q.order("id", { ascending: true }).limit(PAGE_ROWS);
+  });
+  if (!exRead.ok) throw new Error(`Could not load exposures: ${exRead.error.message}`);
 
   const sources = await readOwnerSources(supabase, owner, now);
   if (sources.web.ok) for (const s of sources.web.value) result.scansUsed[s.host] = s.scanId;
@@ -189,7 +201,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const removedIds = new Set(merged.removed.map((r) => r.id));
 
   // ---- Exposures ----
-  const existing = new Map(((exData ?? []) as ExposureRow[]).map((r) => [`${r.threat_id}|${r.asset_id}`, r]));
+  const existing = new Map(exRead.rows.map((r) => [`${r.threat_id}|${r.asset_id}`, r]));
   // The state after this run, for the summaries.
   const finalState = new Map<string, Pick<ExposureRow, "verdict" | "status" | "check_error" | "threat_id" | "asset_id">>();
   for (const [k, r] of existing) if (!removedIds.has(r.asset_id)) finalState.set(k, r);
@@ -289,6 +301,14 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
     if (error) throw new Error(`Could not save summaries: ${error.message}`);
   }
   result.summariesWritten = summaryRows.length;
+
+  // ---- Priority ----
+  // Last, and from the database: it needs what people have added (mitigations,
+  // criticality, an accepted risk) as well as what this run wrote.
+  if (!opts.dryRun) {
+    const priorities = await refreshPriorities(supabase, ownerId, { now });
+    if (!priorities.ok) throw new Error(`Could not work out priorities: ${priorities.error}`);
+  }
   if (result.conflicts > 0 && !opts.again) {
     const second = await evaluateOwner(supabase, owner, threats, now, { ...opts, again: true });
     return { ...second, inserted: result.inserted + second.inserted, updated: result.updated + second.updated, events: result.events + second.events, removedAssets: result.removedAssets + second.removedAssets };
@@ -326,7 +346,7 @@ export type ThreatWatchRunSummary = {
 async function changedOwners(supabase: SupabaseClient, since: string): Promise<Set<string>> {
   const owners = new Set<string>();
   const reads: Array<[string, PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>]> = [
-    ["scans", supabase.from("scans").select("owner").eq("status", "completed").gte("completed_at", since).limit(5000)],
+    ["scans", supabase.from("scans").select("owner").in("status", EVIDENCE_STATUSES).gte("completed_at", since).limit(5000)],
     ["agent_devices", supabase.from("agent_devices").select("owner").gte("last_seen_at", since).limit(5000)],
     ["kit_items", supabase.from("kit_items").select("owner").gte("updated_at", since).limit(5000)],
   ];

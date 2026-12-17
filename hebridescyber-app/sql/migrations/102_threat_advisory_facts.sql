@@ -1,4 +1,4 @@
--- Migration 100: what each vendor advisory says about a CVE (E-83,
+-- Migration 102: what each vendor advisory says about a CVE (E-83,
 -- docs/THREAT-WATCH.md §20.10).
 --
 -- One row per CVE and feed, refreshed while the advisory is in the job's

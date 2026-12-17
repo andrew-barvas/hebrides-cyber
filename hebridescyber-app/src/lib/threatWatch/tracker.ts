@@ -13,6 +13,7 @@ import { readSnapshot, type ThreatSeverity, type ThreatSnapshot } from "./catalo
 import { buildChecklist, everExposed, type ChecklistItem, type ChecklistTick } from "./checklist";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "./reasons";
 import { OUTCOME_LABELS, RECHECK_COLUMNS, recheckKind, type RecheckKind, type RecheckOutcome, type RecheckRow } from "./recheck";
+import { MITIGATION_COLUMNS, type MitigationRow } from "./mitigations";
 import { ACCEPTANCE_COLUMNS, canApproveRisk, type AcceptanceRow } from "./riskAcceptance";
 import { checksForAsset } from "./safeChecks";
 import { EPISODE_KINDS, exposureTimeline, threatMetrics, type ExposureTimeline, type ThreatDates, type ThreatMetrics, type TimelineEvent } from "./timeline";
@@ -55,6 +56,13 @@ export type TrackerView = {
     /** When the device agent is next due to report. */
     nextReportAt: string | null;
     latest: { id: string; state: "queued" | "running" | "done"; requestedAt: string; settledAt: string | null; outcome: RecheckOutcome | null; outcomeLabel: string | null; note: string | null } | null;
+  };
+  /** Compensating controls. They lower the priority; none of them is a fix. */
+  mitigations: {
+    /** False before migration 101. */
+    available: boolean;
+    active: Array<{ id: string; description: string; by: string | null; at: string }>;
+    canEdit: boolean;
   };
   people: Assignee[];
   canAct: boolean;
@@ -114,7 +122,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   if (!data) return { ok: false, status: 404, error: "Exposure not found" };
   const row = data as TrackerDbRow;
 
-  const [facts, events, asset, risks, ticks, rechecks, people] = await Promise.all([
+  const [facts, events, asset, risks, ticks, rechecks, people, controls] = await Promise.all([
     loadThreatFacts(supabase, [row.threat_id]),
     supabase.from("threat_exposure_events").select(EVENT_COLUMNS).eq("exposure_id", row.id).order("id", { ascending: false }).limit(200),
     supabase.from("threat_assets").select("id, kind, asset_key").eq("id", row.asset_id).maybeSingle(),
@@ -122,6 +130,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
     supabase.from("threat_checklist_progress").select("item_position, item_text, completed_by, completed_at").eq("exposure_id", row.id),
     supabase.from("threat_rechecks").select(RECHECK_COLUMNS).eq("asset_id", row.asset_id).order("requested_at", { ascending: false }).limit(1),
     loadAssignees(supabase, args.ownerId),
+    supabase.from("threat_exposure_mitigations").select(MITIGATION_COLUMNS).eq("exposure_id", row.id).is("removed_at", null).order("recorded_at", { ascending: true }).limit(20),
   ]);
   if (!facts.ok) return facts;
   if (events.error) return fail(events.error);
@@ -130,6 +139,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   const trackerError = risks.error ?? ticks.error ?? rechecks.error;
   if (trackerError && !isMissingSchemaError(trackerError)) return fail(trackerError);
   const available = !trackerError;
+  if (controls.error && !isMissingSchemaError(controls.error)) return fail(controls.error);
   if (!people.ok) return { ok: false, status: 500, error: "could not read the team" };
 
   const threat = facts.byId.get(row.threat_id);
@@ -189,6 +199,11 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
         nextReportAt,
         latest: last && { id: last.id, state: last.status === "settled" ? "done" : running ? "running" : "queued", requestedAt: last.requested_at, settledAt: last.settled_at, outcome: last.outcome, outcomeLabel: last.outcome && OUTCOME_LABELS[last.outcome], note: last.note },
       },
+      mitigations: {
+        available: !controls.error,
+        active: ((controls.data ?? []) as MitigationRow[]).map((m) => ({ id: m.id, description: m.description, by: m.recorded_by, at: m.recorded_at })),
+        canEdit: !controls.error && open && args.canAct,
+      },
       people: people.assignees,
       canAct: args.canAct,
     },
@@ -225,6 +240,8 @@ export type ThreatReportItem = {
 export type ThreatReport = { ok: true; threats: ThreatReportItem[] } | { ok: false; error: string };
 
 const MAX_REPORT_ROWS = 5000;
+/** PostgREST answers at most 1,000 rows a request. */
+const PAGE = 1000;
 const SEVERITY_RANK: Record<ThreatSeverity, number> = { critical: 0, high: 1, medium: 2 };
 const TIMELINE_KINDS = [...EPISODE_KINDS, "verified"];
 
@@ -234,14 +251,42 @@ const TIMELINE_KINDS = [...EPISODE_KINDS, "verified"];
  * threat. Before migration 092 there are none. A read that failed is an error
  * the caller must show as such, never as "no threats".
  */
-export async function loadThreatReport(supabase: SupabaseClient, ownerId: string, opts: { now?: Date; threatId?: string; period?: { start: string; end: string } } = {}): Promise<ThreatReport> {
+export async function loadThreatReport(supabase: SupabaseClient, ownerId: string, opts: ThreatReportOptions = {}): Promise<ThreatReport> {
+  const report = await loadThreatReports(supabase, [ownerId], opts);
+  return report.ok ? { ok: true, threats: report.byOwner.get(ownerId) ?? [] } : report;
+}
+
+export type ThreatReportOptions = { now?: Date; threatId?: string; period?: { start: string; end: string } };
+
+/**
+ * loadThreatReport() for several accounts at once, read together. `truncated`
+ * says the accounts had more exposures than one report reads, so their numbers
+ * are incomplete. The caller has already checked who may see each account.
+ */
+export async function loadThreatReports(
+  supabase: SupabaseClient,
+  ownerIds: readonly string[],
+  opts: ThreatReportOptions = {}
+): Promise<{ ok: true; byOwner: Map<string, ThreatReportItem[]>; truncated: boolean } | { ok: false; error: string }> {
   const now = opts.now ?? new Date();
-  let query = supabase.from("threat_exposures").select(TRACKER_COLUMNS).eq("owner", ownerId).in("status", Object.keys(STATUS_LABELS));
-  if (opts.threatId) query = query.eq("threat_id", opts.threatId);
-  const { data, error } = await query.order("first_seen_at", { ascending: true }).limit(MAX_REPORT_ROWS);
-  if (error) return isMissingSchemaError(error) ? { ok: true, threats: [] } : { ok: false, error: error.message };
-  const rows = (data ?? []) as TrackerDbRow[];
-  if (rows.length === 0) return { ok: true, threats: [] };
+  const byOwner = new Map<string, ThreatReportItem[]>();
+  if (ownerIds.length === 0) return { ok: true, byOwner, truncated: false };
+  const rows: TrackerDbRow[] = [];
+  let truncated = false;
+  for (let from = 0; ; from += PAGE) {
+    let query = supabase.from("threat_exposures").select(TRACKER_COLUMNS).in("owner", [...ownerIds]).in("status", Object.keys(STATUS_LABELS));
+    if (opts.threatId) query = query.eq("threat_id", opts.threatId);
+    const { data, error } = await query.order("first_seen_at", { ascending: true }).order("id", { ascending: true }).range(from, from + PAGE - 1);
+    if (error) return isMissingSchemaError(error) ? { ok: true, byOwner, truncated: false } : { ok: false, error: error.message };
+    const page = (data ?? []) as TrackerDbRow[];
+    rows.push(...page);
+    if (page.length < PAGE) break;
+    if (rows.length >= MAX_REPORT_ROWS) {
+      truncated = true;
+      break;
+    }
+  }
+  if (rows.length === 0) return { ok: true, byOwner, truncated };
 
   const facts = await loadThreatFacts(supabase, [...new Set(rows.map((r) => r.threat_id))]);
   if (!facts.ok) return { ok: false, error: facts.error };
@@ -249,18 +294,25 @@ export async function loadThreatReport(supabase: SupabaseClient, ownerId: string
   const events = new Map<string, TimelineEvent[]>();
   for (let i = 0; i < rows.length; i += 200) {
     const batch = rows.slice(i, i + 200);
-    const [a, e] = await Promise.all([
-      supabase.from("threat_assets").select("id, kind, label").in("id", [...new Set(batch.map((r) => r.asset_id))]),
-      supabase.from("threat_exposure_events").select("exposure_id, at, kind, from_value, to_value").in("exposure_id", batch.map((r) => r.id)).in("kind", TIMELINE_KINDS).order("id", { ascending: false }).limit(1000),
-    ]);
-    if (a.error ?? e.error) return { ok: false, error: (a.error ?? e.error)!.message };
+    const ids = batch.map((r) => r.id);
+    const eventPage = (from: number) =>
+      supabase.from("threat_exposure_events").select("exposure_id, at, kind, from_value, to_value").in("exposure_id", ids).in("kind", TIMELINE_KINDS).order("id", { ascending: false }).range(from, from + PAGE - 1);
+    const [a, first] = await Promise.all([supabase.from("threat_assets").select("id, kind, label").in("id", [...new Set(batch.map((r) => r.asset_id))]), eventPage(0)]);
+    if (a.error ?? first.error) return { ok: false, error: (a.error ?? first.error)!.message };
     for (const x of (a.data ?? []) as Array<{ id: string; kind: AssetKind; label: string }>) assets.set(x.id, x);
-    for (const x of (e.data ?? []) as Array<TimelineEvent & { exposure_id: string }>) events.set(x.exposure_id, [...(events.get(x.exposure_id) ?? []), x]);
+    let from = 0;
+    for (let page: Awaited<ReturnType<typeof eventPage>> = first; ; page = await eventPage(from)) {
+      if (page.error) return { ok: false, error: page.error.message };
+      const found = (page.data ?? []) as Array<TimelineEvent & { exposure_id: string }>;
+      for (const x of found) events.set(x.exposure_id, [...(events.get(x.exposure_id) ?? []), x]);
+      if (found.length < PAGE) break;
+      from += PAGE;
+    }
   }
 
   const start = opts.period ? Date.parse(`${opts.period.start}T00:00:00Z`) : null;
   const end = opts.period ? Date.parse(`${opts.period.end}T23:59:59Z`) : null;
-  const byThreat = new Map<string, ReportAsset[]>();
+  const grouped = new Map<string, Map<string, ReportAsset[]>>();
   for (const r of rows) {
     if (!facts.byId.has(r.threat_id) || !r.status) continue;
     const timeline = exposureTimeline(r, events.get(r.id) ?? [], now);
@@ -280,11 +332,18 @@ export async function loadThreatReport(supabase: SupabaseClient, ownerId: string
       acceptedUntil: r.status === "risk_accepted" ? r.accepted_until : null,
       checkFailingSince: closed ? null : (r.check_error?.at ?? (r.verdict === "error" ? r.last_changed_at : null)),
     };
-    byThreat.set(r.threat_id, [...(byThreat.get(r.threat_id) ?? []), item]);
+    const mine = grouped.get(r.owner) ?? new Map<string, ReportAsset[]>();
+    mine.set(r.threat_id, [...(mine.get(r.threat_id) ?? []), item]);
+    grouped.set(r.owner, mine);
   }
+  for (const [owner, byThreat] of grouped) byOwner.set(owner, toReportItems(byThreat, facts.byId));
+  return { ok: true, byOwner, truncated };
+}
 
+/** One account's threats, what still needs fixing first. */
+function toReportItems(byThreat: ReadonlyMap<string, ReportAsset[]>, factsById: ReadonlyMap<string, { slug: string; snapshot: ThreatSnapshot; dates: ThreatDates }>): ThreatReportItem[] {
   const threats = [...byThreat].map(([threatId, list]): ThreatReportItem => {
-    const f = facts.byId.get(threatId)!;
+    const f = factsById.get(threatId)!;
     return {
       threatId,
       slug: f.slug,
@@ -299,5 +358,5 @@ export async function loadThreatReport(supabase: SupabaseClient, ownerId: string
   // What still needs fixing first, then the worst, then the name.
   const unfixed = (t: ThreatReportItem) => Number(t.metrics.open + t.metrics.accepted + t.metrics.patchedUnconfirmed > 0);
   threats.sort((x, y) => unfixed(y) - unfixed(x) || SEVERITY_RANK[x.severity] - SEVERITY_RANK[y.severity] || x.name.localeCompare(y.name));
-  return { ok: true, threats };
+  return threats;
 }

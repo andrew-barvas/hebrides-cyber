@@ -13,9 +13,12 @@ const item = (rank: number, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+// Findings come from fetchMock; Threat Watch is off unless a test turns it on.
+const threatMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
-  vi.stubGlobal("fetch", fetchMock);
+  threatMock.mockReset().mockResolvedValue({ ok: false, status: 404, json: async () => ({}) });
+  vi.stubGlobal("fetch", (url: string, init: unknown) => (url.startsWith("/api/threats/") ? threatMock(url, init) : fetchMock(url, init)));
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -31,6 +34,29 @@ describe("FixFirstPanel", () => {
     expect(screen.getByRole("link", { name: "See all 12" })).toHaveAttribute("href", "/dashboard/findings?sort=priority");
     expect(fetchMock).toHaveBeenCalledWith("/api/findings?sort=priority&view=rows&pageSize=5", { headers: { Authorization: "Bearer tok" } });
     expect(screen.queryByText(/may be incomplete/)).toBeNull();
+  });
+
+  const exposure = (score: number) => ({ id: `e${score}`, asset: { label: "vpn.example" }, threat: { slug: "big-one", name: `Threat ${score}`, severity: "critical" }, priority: { score, reason: "On CISA's list" } });
+
+  it("ranks Exposed assets among the findings, by the same score", async () => {
+    fetchMock.mockResolvedValue(ok({ available: true, totalFindings: 2, items: [item(1), item(2, { priority: { rank: 2, score: 10, base: 10, factors: [], reason: "Low" } })] }));
+    threatMock.mockResolvedValue(ok({ exposures: [exposure(70), exposure(20)], total: 7 }));
+    render(<FixFirstPanel token="tok" />);
+    expect(await screen.findByRole("link", { name: "Threat 70" })).toHaveAttribute("href", "/dashboard/threats/big-one");
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent?.match(/(Threat|Finding) \d+/)?.[0])).toEqual(["Threat 70", "Finding 1", "Threat 20", "Finding 2"]);
+    expect(screen.getByRole("link", { name: "Exposed to threats: 7" })).toHaveAttribute("href", expect.stringContaining("/dashboard/threats/exposures?verdict=exposed&status=open"));
+    expect(threatMock.mock.calls[0][0]).toContain("limit=5");
+  });
+
+  it("says the ranking may be incomplete when the threats couldn't be read", async () => {
+    fetchMock.mockResolvedValue(ok({ available: true, totalFindings: 1, items: [item(1)] }));
+    threatMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    const { unmount } = render(<FixFirstPanel token="tok" />);
+    expect(await screen.findByText(/this ranking may be incomplete/)).toBeInTheDocument();
+    unmount();
+    threatMock.mockRejectedValue(new Error("offline"));
+    render(<FixFirstPanel token="tok" />);
+    expect(await screen.findByText(/this ranking may be incomplete/)).toBeInTheDocument();
   });
 
   it("flags a partial ranking", async () => {

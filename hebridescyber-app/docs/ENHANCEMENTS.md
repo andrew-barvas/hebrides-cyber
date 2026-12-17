@@ -1858,8 +1858,8 @@ scope here.
 **Status: built (2026-12-14), migration 098, `src/lib/kevRecheck/`.** A KEV
 addition that matches a customer's last scan (website technology *or* a
 network service's banner version and CPE) queues a same-day, version-and-banner
-only recheck of that host (`exposure` profile narrowed to the port and service
-checks, inside the verified scope); the worker re-matches the fresh result and
+only recheck of that host (`versionRecheck.ts`: the versions the website shows
+plus the port and service checks, inside the verified scope); the worker re-matches the fresh result and
 sends **one alert per account per CVE** (email, Slack/Teams, dashboard) only for
 hosts still affected or that couldn't be rechecked. The shorter cadence in
 point 2 is replaced by that same-day recheck; point 3's noise gate is the
@@ -1975,7 +1975,7 @@ automatically), deduped by CVE across the catalogue. A later KEV listing
 enriches the same draft. A feed that can't be read is an error, never
 "nothing new". A schedule watchdog workflow dispatches the emerging-threat
 run when no run has started in 3 hours. Admin kill switch
-`threat_watch.advisory_seed`. Follow-up (2026-12-16, migration 100): the job
+`threat_watch.advisory_seed`. Follow-up (2026-12-16, migration 102): the job
 also keeps each advisory's score, exploitation status, affected products and
 updates for the curator, and the admin list shows sources and can be filtered
 (§20.10). Customers see no change.

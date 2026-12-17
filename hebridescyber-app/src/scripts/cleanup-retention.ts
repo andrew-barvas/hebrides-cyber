@@ -58,6 +58,19 @@ async function main() {
     );
   }
 
+  // What rechecks read (migration 100): the same 12 months. Before the migration there is nothing to delete.
+  const { data: deletedReads, error: readsError } = await supabaseAdmin
+    .from("version_reads")
+    .delete()
+    .lt("read_at", cutoffIso(SCAN_RESULTS_RETENTION_DAYS))
+    .select("scan_id");
+  if (readsError && !isMissingSchemaError(readsError)) {
+    console.error("[retention] version_reads cleanup failed:", readsError.message);
+    hadError = true;
+  } else if (!readsError) {
+    console.log(`[retention] deleted ${deletedReads?.length ?? 0} version_reads row(s) older than ${SCAN_RESULTS_RETENTION_DAYS} days.`);
+  }
+
   const { data: deletedEnquiries, error: enquiriesError } = await supabaseAdmin
     .from("contact_enquiries")
     .delete()
@@ -93,7 +106,7 @@ async function main() {
   // deliveries after 30 days.
   const threats = await applyThreatWatchRetention(supabaseAdmin);
   for (const e of threats.errors) console.error("[retention] threat watch:", e);
-  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s) and ${threats.deliveriesDeleted} old webhook deliver(ies).`);
+  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s), ${threats.deliveriesDeleted} old webhook deliver(ies) and ${threats.viewsDeleted} saved view(s) whose maker has left.`);
   if (threats.errors.length > 0) hadError = true;
 
   // Asset register history (migration 095). Before the migration there is nothing to delete.

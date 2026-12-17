@@ -1,4 +1,4 @@
-// Reads and writes threat_advisory_facts (migration 100, docs/THREAT-WATCH.md
+// Reads and writes threat_advisory_facts (migration 102, docs/THREAT-WATCH.md
 // §20.10). Service-role only: the vendor-advisory job writes, and the admin
 // threat routes read. Never call this from a customer route.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -44,7 +44,7 @@ export function factRows(candidates: AdvisoryCandidate[], now: Date): AdvisoryFa
 
 export type StoreFactsResult = { stored: number; migrationPending: boolean; error: string | null };
 
-/** Adds or refreshes the facts. Before migration 100 it does nothing and says so. */
+/** Adds or refreshes the facts. Before migration 102 it does nothing and says so. */
 export async function storeAdvisoryFacts(supabase: SupabaseClient, candidates: AdvisoryCandidate[], now: Date): Promise<StoreFactsResult> {
   const rows = factRows(candidates, now);
   let stored = 0;
@@ -69,7 +69,7 @@ async function load<T>(supabase: SupabaseClient, columns: string, cveIds: string
   for (let i = 0; i < ids.length; i += CHUNK) {
     const { data, error } = await supabase.from("threat_advisory_facts").select(columns).in("cve_id", ids.slice(i, i + CHUNK)).order("feed", { ascending: true });
     if (error) {
-      const note = isMissingSchemaError(error) ? "Migration 100 (advisory details) hasn't been applied yet." : `The advisory details couldn't be read: ${error.message}`;
+      const note = isMissingSchemaError(error) ? "Migration 102 (advisory details) hasn't been applied yet." : `The advisory details couldn't be read: ${error.message}`;
       return { rows: [], note };
     }
     rows.push(...((data ?? []) as unknown as T[]));

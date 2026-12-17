@@ -187,7 +187,7 @@ export type AdvisorySummary = {
   migrationPending: boolean;
   /** CVE and feed pairs whose details were stored or refreshed. */
   factsStored: number;
-  /** Migration 100 isn't applied: the drafts are made, without the details. */
+  /** Migration 102 isn't applied: the drafts are made, without the details. */
   factsPending: boolean;
 };
 

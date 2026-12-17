@@ -14,6 +14,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { refreshPrioritiesQuietly } from "./priorityWrite";
 import { MAX_ACCEPTANCE_DAYS, SELF_APPROVE_PHRASE, transitionExposure, type ExposureStatus, type TransitionEvent } from "./transitions";
 
 export const RISK_REASON_MIN = 10;
@@ -195,6 +196,8 @@ export async function decideRiskAcceptance(
     args.approve ? { until, requester: request!.requester, self_approved: self } : { requester: request?.requester ?? null },
     args.approve ? "threat_risk.approved" : "threat_risk.rejected"
   );
+  // An accepted risk drops to the bottom of the list until it ends.
+  if (args.approve) await refreshPrioritiesQuietly(supabase, exposure.owner, { exposureIds: [exposure.id], now: args.now });
   return { ok: true, status: t.status as ExposureStatus };
 }
 
@@ -204,6 +207,7 @@ export async function expireAcceptances(supabase: SupabaseClient, now: Date): Pr
   const out = { expired: 0, errors: [] as string[] };
   const { data, error } = await supabase.from("threat_exposures").select("id, owner, threat_id, status, accepted_until").eq("status", "risk_accepted").lte("accepted_until", nowIso).limit(1000);
   if (error) return isMissingSchemaError(error) ? out : { ...out, errors: [`Could not read accepted risks: ${error.message}`] };
+  const reopened = new Map<string, string[]>();
   for (const row of (data ?? []) as Array<Exposure & { accepted_until: string | null }>) {
     const t = transitionExposure(row.status, { type: "expire_acceptance", acceptedUntil: row.accepted_until, now: nowIso });
     if (!t.ok || !t.event) continue;
@@ -217,6 +221,8 @@ export async function expireAcceptances(supabase: SupabaseClient, now: Date): Pr
     if (closed.error && !isMissingSchemaError(closed.error)) out.errors.push(`Could not stamp an expired acceptance: ${closed.error.message}`);
     await record(supabase, row, t.event, null, nowIso, { accepted_until: row.accepted_until, source: "threat-watch" }, "threat_risk.expired");
     out.expired++;
+    reopened.set(row.owner, [...(reopened.get(row.owner) ?? []), row.id]);
   }
+  for (const [owner, exposureIds] of reopened) await refreshPrioritiesQuietly(supabase, owner, { exposureIds, now });
   return out;
 }

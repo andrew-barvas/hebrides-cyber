@@ -111,6 +111,8 @@ describe("threatDraftSchema", () => {
     const input = { ...base(), cves: ["CVE-2026-1111", "CVE-2026-1111"] };
     expect(threatDraftSchema.safeParse(input).success).toBe(false);
     expect(threatDraftSchema.safeParse({ ...base(), slug: "Bad Slug" }).success).toBe(false);
+    // A threat with a page's own name could never be opened.
+    for (const slug of ["portfolio", "exposures", "views"]) expect(threatDraftSchema.safeParse({ ...base(), slug }).success).toBe(false);
     expect(threatDraftSchema.safeParse({ ...base(), rules: [rule, rule] }).success).toBe(false);
     expect(threatDraftSchema.safeParse({ ...base(), safeChecks: ["nuclei.anything"] }).success).toBe(false);
     expect(threatDraftSchema.safeParse({ ...base(), sources: [{ kind: "vendor", url: "http://x.test", title: "t" }] }).success).toBe(false);

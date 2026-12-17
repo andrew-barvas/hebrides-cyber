@@ -35,7 +35,7 @@ async function main() {
   }
   if (s.skipped) console.log(`  skipped: ${s.skipped}`);
   if (s.migrationPending) console.log("Migration 096 is not applied — vendor-advisory drafts did nothing.");
-  if (s.factsPending) console.log("Migration 100 is not applied — the advisory details were not stored.");
+  if (s.factsPending) console.log("Migration 102 is not applied — the advisory details were not stored.");
   for (const n of s.notices) console.log(`::notice::${logSafe(n, 240)}`);
   for (const err of s.errors) console.error(`  - ${logSafe(err, 240)}`);
   if (s.errors.length > 0) process.exit(1);

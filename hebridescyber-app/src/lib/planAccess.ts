@@ -103,6 +103,30 @@ export async function planGate(supabaseAdmin: SupabaseClient, ownerId: string, t
   return subscriptionGrants(subRes.data as SubscriptionRow, tier) ? "ok" : "denied";
 }
 
+export type PlanGateResult = "ok" | "denied" | "error";
+
+/**
+ * planGate() for many accounts in two reads, with the same answers: an admin
+ * is "ok", and a plan that couldn't be read is "error", never "denied".
+ */
+export async function planGates(supabaseAdmin: SupabaseClient, ownerIds: readonly string[]): Promise<(ownerId: string, tier: PlanTier) => PlanGateResult> {
+  if (ownerIds.length === 0) return () => "denied";
+  const [subRes, userRes] = await Promise.all([
+    supabaseAdmin.from("subscriptions").select("owner, plan, status").in("owner", [...ownerIds]),
+    supabaseAdmin.from("users").select("id, is_admin").in("id", [...ownerIds]),
+  ]);
+  const admins = new Set(((userRes.data ?? []) as Array<{ id: string; is_admin: boolean | null }>).filter((u) => u.is_admin).map((u) => u.id));
+  const subs = new Map<string, SubscriptionRow[]>();
+  for (const s of (subRes.data ?? []) as Array<{ owner: string; plan: string | null; status: string | null }>) subs.set(s.owner, [...(subs.get(s.owner) ?? []), s]);
+  return (ownerId, tier) => {
+    if (admins.has(ownerId)) return "ok";
+    const own = subs.get(ownerId) ?? [];
+    // Two rows for one account is the error planGate's maybeSingle() gives.
+    if (subRes.error || userRes.error || own.length > 1) return "error";
+    return subscriptionGrants(own[0], tier) ? "ok" : "denied";
+  };
+}
+
 export async function hasPlanAccess(supabaseAdmin: SupabaseClient, ownerId: string, tier: PlanTier): Promise<boolean> {
   return (await planGate(supabaseAdmin, ownerId, tier)) === "ok";
 }

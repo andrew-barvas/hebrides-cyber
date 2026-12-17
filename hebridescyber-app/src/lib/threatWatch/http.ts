@@ -7,11 +7,12 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { supabaseAdmin, type ApiCaller } from "../apiAuth";
 import { respondInternalError } from "../apiError";
+import { asRegisterRole, type RegisterRole } from "../assetRegister/access";
 import { resolveFindingAccount } from "../findingAccess";
 import { planGate } from "../planAccess";
 import { accountRole, roleCanAct } from "../teamAccess";
 import { isMissingSchemaError } from "../dbErrors";
-import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER, readThreatSwitches, threatWatchEnabled } from "./config";
+import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER, THREAT_PORTFOLIO_TIER, readThreatSwitches, threatWatchEnabled } from "./config";
 
 export const BOARD_PAUSED = "The threat board is paused for a moment. Try again later.";
 
@@ -88,6 +89,19 @@ export async function threatExposuresGate(res: NextApiResponse, route: string, o
   return true;
 }
 
+/**
+ * The gate for /api/threats/portfolio: threatBoardGate, then Agency on the
+ * caller's own plan. Being on clients' teams isn't enough by itself.
+ */
+export async function threatPortfolioGate(res: NextApiResponse, route: string, caller: ApiCaller | null): Promise<boolean> {
+  if (!(await threatBoardGate(res, route, caller)) || !caller) return false;
+  const gate = await planGate(supabaseAdmin, caller.ownerId, THREAT_PORTFOLIO_TIER);
+  if (gate === "ok") return true;
+  if (gate === "error") respondInternalError(res, route, { message: "plan lookup failed" }, { publicMessage: "Could not check your plan. Try again." });
+  else res.status(403).json({ error: "Seeing every client's threats together is part of the Agency plan.", code: "plan_required" });
+  return false;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type ExposureAccess = {
@@ -146,6 +160,39 @@ export async function threatExposureAccess(req: NextApiRequest, res: NextApiResp
     return null;
   }
   return { callerId: caller.ownerId, ownerId: row.owner, role, canAct, exposure: { id: row.id, threatId: row.threat_id } };
+}
+
+export type AccountAccess = { callerId: string; ownerId: string; role: RegisterRole; canAct: boolean };
+
+/**
+ * The gate for the routes about a whole account's exposures (the cross-threat
+ * list, saved views, bulk actions, tags, coverage): a logged-in session, the
+ * caller's own account or with `?account=` a team's they're on, the board
+ * switch, and Pro on the account being looked at. `need: "act"` also wants
+ * the owner, a team admin or a developer. Answers the request itself and
+ * returns null when access is refused.
+ */
+export async function threatAccountAccess(req: NextApiRequest, res: NextApiResponse, route: string, caller: ApiCaller | null, need: "view" | "act"): Promise<AccountAccess | null> {
+  const ownerId = await threatAccount(req, res, caller);
+  if (ownerId === null || !(await threatBoardGate(res, route, caller, ownerId)) || !caller) return null;
+  if (!(await threatExposuresGate(res, route, ownerId))) return null;
+  let role: string | null;
+  try {
+    role = await accountRole(supabaseAdmin, caller.ownerId, ownerId);
+  } catch (err) {
+    respondInternalError(res, route, err as Error);
+    return null;
+  }
+  if (!role) {
+    res.status(404).json({ error: "No such account on your teams." });
+    return null;
+  }
+  const canAct = roleCanAct(role);
+  if (need === "act" && !canAct) {
+    res.status(403).json({ error: "Your team role can read this but not change it." });
+    return null;
+  }
+  return { callerId: caller.ownerId, ownerId, role: role === "owner" ? "owner" : asRegisterRole(role), canAct };
 }
 
 /** Send a library failure: 500s go through respondInternalError, the rest as they are. */

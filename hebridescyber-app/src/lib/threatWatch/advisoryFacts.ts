@@ -2,7 +2,7 @@
 // (docs/THREAT-WATCH.md §20.10). Pure, and safe to import in the browser: the
 // admin Threats tab uses the labels, notes and filters below.
 //
-// The facts live in threat_advisory_facts (migration 100), which only the
+// The facts live in threat_advisory_facts (migration 102), which only the
 // service role can read. They are never part of a published snapshot, so a
 // customer sees one only after a curator has written it into the draft.
 
