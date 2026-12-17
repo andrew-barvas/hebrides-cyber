@@ -11,12 +11,17 @@
 // 3. A CVE already in an auto-draft gets this feed's source added instead,
 //    so one CVE never becomes two drafts. A later KEV listing enriches the
 //    same draft (seedKevDrafts in job.ts).
+// 4. Stores what each advisory says (score, affected products, updates) in
+//    threat_advisory_facts for the curator (§20.10). Every qualifying CVE is
+//    stored on every run, so existing drafts are filled in and a vendor's
+//    revision is picked up.
 //
 // Idempotent: the slug is unique and existing CVEs are skipped, so a re-run
 // (or two overlapping runs) adds nothing twice.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { storeAdvisoryFacts } from "./advisoryFactsStore";
 import {
   FEED_LABELS,
   MAX_NEW_DRAFTS_PER_FEED,
@@ -180,6 +185,10 @@ export type AdvisorySummary = {
   errors: string[];
   skipped: string | null;
   migrationPending: boolean;
+  /** CVE and feed pairs whose details were stored or refreshed. */
+  factsStored: number;
+  /** Migration 102 isn't applied: the drafts are made, without the details. */
+  factsPending: boolean;
 };
 
 const perFeed = (): Record<AdvisoryFeed, number> => ({ msrc: 0, oracle: 0, ncsc: 0 });
@@ -193,6 +202,8 @@ const emptySummary = (): AdvisorySummary => ({
   errors: [],
   skipped: null,
   migrationPending: false,
+  factsStored: 0,
+  factsPending: false,
 });
 
 type Existing = { threatId: string; origin: string; status: string };
@@ -332,6 +343,12 @@ export async function runAdvisoryIntake(
     candidates.push(...read.candidates);
   }
   await seedAdvisoryDrafts(supabase, candidates, now, summary, dryRun);
+  if (!dryRun) {
+    const facts = await storeAdvisoryFacts(supabase, candidates, now);
+    summary.factsStored = facts.stored;
+    summary.factsPending = facts.migrationPending;
+    if (facts.error) summary.errors.push(facts.error);
+  }
   return summary;
 }
 

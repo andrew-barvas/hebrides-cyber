@@ -82,7 +82,7 @@ export async function mockSupabase(page: Page, tables: Record<string, TableMock>
   });
 }
 
-export type ApiCall = { method: string; path: string; body: unknown; authorization: string | undefined };
+export type ApiCall = { method: string; path: string; query: Record<string, string>; body: unknown; authorization: string | undefined };
 type ApiHandler = (call: ApiCall) => { status?: number; json: unknown };
 
 export type ApiMock = {
@@ -111,7 +111,7 @@ export async function mockApi(page: Page, handlers: Record<string, ApiHandler | 
         body = raw;
       }
     }
-    const call: ApiCall = { method: request.method(), path: url.pathname, body, authorization: request.headers()["authorization"] };
+    const call: ApiCall = { method: request.method(), path: url.pathname, query: Object.fromEntries(url.searchParams), body, authorization: request.headers()["authorization"] };
     calls.push(call);
     const handler = handlers[`${call.method} ${call.path}`];
     if (!handler) return route.fulfill({ status: 501, json: { error: `unmocked e2e API call: ${call.method} ${call.path}` } });

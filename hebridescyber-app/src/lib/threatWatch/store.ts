@@ -10,6 +10,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { sourceName, summariseFacts } from "./advisoryFacts";
+import { loadListFacts, type ListFact } from "./advisoryFactsStore";
 import { enqueueEvalJobs } from "./queue";
 import {
   buildSnapshot,
@@ -132,6 +134,12 @@ export async function loadThreatForAdmin(supabase: SupabaseClient, id: string): 
 export type ThreatListItem = Pick<ThreatRow, "id" | "slug" | "name" | "status" | "severity" | "origin" | "current_version" | "published_at" | "retired_at" | "updated_at" | "created_at"> & {
   cves: string[];
   kevDateAdded: string | null;
+  /** Who it comes from: "Microsoft", "CISA"… each once. */
+  sources: string[];
+  /** Highest vendor CVSS score, when an advisory gave one (§20.10). */
+  score: number | null;
+  /** CISA lists it, or a vendor or the NCSC says it is exploited. */
+  exploited: boolean;
 };
 
 /** Pure: drafts first (newest KEV entry first), then published (newest first), then retired. */
@@ -141,21 +149,37 @@ export function sortForAdmin(items: ThreatListItem[]): ThreatListItem[] {
   return [...items].sort((a, b) => rank[a.status] - rank[b.status] || key(b).localeCompare(key(a)) || a.slug.localeCompare(b.slug));
 }
 
-export async function listThreatsForAdmin(supabase: SupabaseClient): Promise<Result<{ threats: ThreatListItem[] }>> {
+/** factsNote says why the vendor scores are missing, when they couldn't be read. */
+export async function listThreatsForAdmin(supabase: SupabaseClient): Promise<Result<{ threats: ThreatListItem[]; factsNote: string | null }>> {
   const { data, error } = await supabase
     .from("threats")
-    .select("id, slug, name, status, severity, origin, current_version, published_at, retired_at, updated_at, created_at, threat_cves(cve_id, kev_date_added)")
+    .select("id, slug, name, status, severity, origin, current_version, published_at, retired_at, updated_at, created_at, threat_cves(cve_id, kev_date_added), threat_sources(kind, url)")
     .order("updated_at", { ascending: false })
     .limit(500);
   if (error) return dbFail(error);
-  const items = ((data ?? []) as Array<Omit<ThreatListItem, "cves" | "kevDateAdded"> & { threat_cves: Array<{ cve_id: string; kev_date_added: string | null }> | null }>).map(
-    ({ threat_cves, ...t }) => {
-      const cves = threat_cves ?? [];
-      const kevDates = cves.map((c) => c.kev_date_added).filter((d): d is string => Boolean(d));
-      return { ...t, cves: cves.map((c) => c.cve_id).sort(), kevDateAdded: kevDates.sort().at(-1) ?? null };
-    }
+  type Row = Omit<ThreatListItem, "cves" | "kevDateAdded" | "sources" | "score" | "exploited"> & {
+    threat_cves: Array<{ cve_id: string; kev_date_added: string | null }> | null;
+    threat_sources: Array<{ kind: string; url: string }> | null;
+  };
+  const rows = (data ?? []) as unknown as Row[];
+  const facts = await loadListFacts(
+    supabase,
+    rows.flatMap((r) => (r.threat_cves ?? []).map((c) => c.cve_id))
   );
-  return { ok: true, threats: sortForAdmin(items) };
+  const byCve = new Map<string, ListFact[]>();
+  for (const f of facts.rows) byCve.set(f.cve_id, [...(byCve.get(f.cve_id) ?? []), f]);
+  const items = rows.map(({ threat_cves, threat_sources, ...t }) => {
+    const cves = threat_cves ?? [];
+    const kevDateAdded = cves.map((c) => c.kev_date_added).filter((d): d is string => Boolean(d)).sort().at(-1) ?? null;
+    return {
+      ...t,
+      cves: cves.map((c) => c.cve_id).sort(),
+      kevDateAdded,
+      sources: [...new Set((threat_sources ?? []).map(sourceName))].sort(),
+      ...summariseFacts(cves.flatMap((c) => byCve.get(c.cve_id) ?? []), kevDateAdded),
+    };
+  });
+  return { ok: true, threats: sortForAdmin(items), factsNote: facts.note };
 }
 
 function threatFields(draft: ThreatDraft) {

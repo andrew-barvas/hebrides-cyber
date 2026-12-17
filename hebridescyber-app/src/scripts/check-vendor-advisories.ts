@@ -27,7 +27,7 @@ async function main() {
   const perFeed = ADVISORY_FEEDS.map((f) => `${FEED_LABELS[f]} ${s.candidates[f]}`).join(", ");
   console.log(
     `Vendor advisories${dryRun ? " (dry run)" : ""}: qualifying ${perFeed}; ${s.drafted.length} new draft(s) [${s.drafted.map((k) => logSafe(k, 90)).join(", ")}], ` +
-      `${s.enriched.length} existing draft(s) given a source, ${s.known} already in the catalogue, ${s.errors.length} error(s).`
+      `${s.enriched.length} existing draft(s) given a source, ${s.known} already in the catalogue, details stored for ${s.factsStored}, ${s.errors.length} error(s).`
   );
   for (const e of s.enriched) console.log(`  + ${logSafe(e)}`);
   for (const f of ADVISORY_FEEDS) {
@@ -35,6 +35,7 @@ async function main() {
   }
   if (s.skipped) console.log(`  skipped: ${s.skipped}`);
   if (s.migrationPending) console.log("Migration 096 is not applied — vendor-advisory drafts did nothing.");
+  if (s.factsPending) console.log("Migration 102 is not applied — the advisory details were not stored.");
   for (const n of s.notices) console.log(`::notice::${logSafe(n, 240)}`);
   for (const err of s.errors) console.error(`  - ${logSafe(err, 240)}`);
   if (s.errors.length > 0) process.exit(1);

@@ -23,6 +23,202 @@
    "version": "2"
   }
  },
+ "product_tree": {
+  "branches": [
+   {
+    "branches": [
+     {
+      "branches": [
+       {
+        "branches": [
+         {
+          "category": "product_version",
+          "name": "Oracle Business Intelligence Enterprise Edition Version 26.01.0.0.0",
+          "product": {
+           "name": "Oracle Business Intelligence Enterprise Edition Version 26.01.0.0.0",
+           "product_id": "P-2025V-26.01.0.0.0",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:business_intelligence:26.01.0.0.0:*:*:*:enterprise:*:*:*"
+           }
+          }
+         },
+         {
+          "category": "product_version",
+          "name": "Oracle Business Intelligence Enterprise Edition Version 8.2.0.0.0",
+          "product": {
+           "name": "Oracle Business Intelligence Enterprise Edition Version 8.2.0.0.0",
+           "product_id": "P-2025V-8.2.0.0.0",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:business_intelligence:8.2.0.0.0:*:*:*:enterprise:*:*:*"
+           }
+          }
+         }
+        ],
+        "category": "product_name",
+        "name": "Oracle Business Intelligence Enterprise Edition"
+       }
+      ],
+      "category": "product_family",
+      "name": "Oracle Analytics"
+     },
+     {
+      "branches": [
+       {
+        "branches": [
+         {
+          "category": "product_version_range",
+          "name": "vers:semver/19.3-19.32",
+          "product": {
+           "name": "Oracle Database Server(Oracle Text) Version 19.3-19.32",
+           "product_id": "P-5(Oracle Text)V-19.3-19.32",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:database_-_e_text:19.3-19.32:*:*:*:*:*:*:*"
+           }
+          }
+         },
+         {
+          "category": "product_version_range",
+          "name": "vers:semver/21.3-21.24",
+          "product": {
+           "name": "Oracle Database Server(Oracle Text) Version 21.3-21.24",
+           "product_id": "P-5(Oracle Text)V-21.3-21.24",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:database_-_e_text:21.3-21.24:*:*:*:*:*:*:*"
+           }
+          }
+         },
+         {
+          "category": "product_version_range",
+          "name": "vers:semver/23.4.0-23.26.3",
+          "product": {
+           "name": "Oracle Database Server(Oracle Text) Version 23.4.0-23.26.3",
+           "product_id": "P-5(Oracle Text)V-23.4.0-23.26.3",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:database_-_e_text:23.4.0-23.26.3:*:*:*:*:*:*:*"
+           }
+          }
+         }
+        ],
+        "category": "product_name",
+        "name": "Oracle Database Server"
+       }
+      ],
+      "category": "product_family",
+      "name": "Oracle Database Server"
+     },
+     {
+      "branches": [
+       {
+        "branches": [
+         {
+          "category": "product_version",
+          "name": "Oracle Access Manager Version 12.2.1.4.0",
+          "product": {
+           "name": "Oracle Access Manager Version 12.2.1.4.0",
+           "product_id": "P-5565V-12.2.1.4.0",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:access_manager:12.2.1.4.0:*:*:*:*:*:*:*"
+           }
+          }
+         },
+         {
+          "category": "product_version",
+          "name": "Oracle Access Manager Version 14.1.2.1.0",
+          "product": {
+           "name": "Oracle Access Manager Version 14.1.2.1.0",
+           "product_id": "P-5565V-14.1.2.1.0",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:access_manager:14.1.2.1.0:*:*:*:*:*:*:*"
+           }
+          }
+         }
+        ],
+        "category": "product_name",
+        "name": "Oracle Access Manager"
+       },
+       {
+        "branches": [
+         {
+          "category": "product_version",
+          "name": "Oracle WebLogic Server Version 12.2.1.4.0",
+          "product": {
+           "name": "Oracle WebLogic Server Version 12.2.1.4.0",
+           "product_id": "P-5242V-12.2.1.4.0",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:weblogic_server:12.2.1.4.0:*:*:*:*:*:*:*"
+           }
+          }
+         },
+         {
+          "category": "product_version",
+          "name": "Oracle WebLogic Server Version 14.1.1.0.0",
+          "product": {
+           "name": "Oracle WebLogic Server Version 14.1.1.0.0",
+           "product_id": "P-5242V-14.1.1.0.0",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:weblogic_server:14.1.1.0.0:*:*:*:*:*:*:*"
+           }
+          }
+         },
+         {
+          "category": "product_version",
+          "name": "Oracle WebLogic Server Version 14.1.2.0.0",
+          "product": {
+           "name": "Oracle WebLogic Server Version 14.1.2.0.0",
+           "product_id": "P-5242V-14.1.2.0.0",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:weblogic_server:14.1.2.0.0:*:*:*:*:*:*:*"
+           }
+          }
+         },
+         {
+          "category": "product_version",
+          "name": "Oracle WebLogic Server Version 15.1.1.0.0",
+          "product": {
+           "name": "Oracle WebLogic Server Version 15.1.1.0.0",
+           "product_id": "P-5242V-15.1.1.0.0",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:weblogic_server:15.1.1.0.0:*:*:*:*:*:*:*"
+           }
+          }
+         }
+        ],
+        "category": "product_name",
+        "name": "Oracle WebLogic Server"
+       }
+      ],
+      "category": "product_family",
+      "name": "Oracle Fusion Middleware"
+     },
+     {
+      "branches": [
+       {
+        "branches": [
+         {
+          "category": "product_version",
+          "name": "Oracle Hyperion Planning Version 11.2.26.0.000",
+          "product": {
+           "name": "Oracle Hyperion Planning Version 11.2.26.0.000",
+           "product_id": "P-4402V-11.2.26.0.000",
+           "product_identification_helper": {
+            "cpe": "cpe:2.3:a:oracle:hyperion_planning:11.2.26.0.000:*:*:*:*:*:*:*"
+           }
+          }
+         }
+        ],
+        "category": "product_name",
+        "name": "Oracle Hyperion Planning"
+       }
+      ],
+      "category": "product_family",
+      "name": "Oracle Hyperion"
+     }
+    ],
+    "category": "vendor",
+    "name": "Oracle"
+   }
+  ]
+ },
  "vulnerabilities": [
   {
    "cve": "CVE-2026-114784",

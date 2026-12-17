@@ -587,39 +587,6 @@ answer is kept with the scan as `scan_results.results.threat_watch`
   the repository variable, and the Container Apps Job takes it in
   `scan_worker_settings`.
 
-### 5.6 Per-scan snapshot in the scan report
-
-Every completed scan is also tested against the published threats, and the
-answer is kept with the scan as `scan_results.results.threat_watch`
-(`src/lib/threatWatch/scanSnapshot.ts`, taken by `scanSnapshotLoad.ts` in
-`executeScan()` right before the result is stored).
-
-- It runs `assessScanHost()` (§5.3's engine on that one scan's fingerprint,
-  web-app and nmap results) against `loadPublishedSnapshots()`. Only threats
-  with a `web_tech` or `service` rule apply; device and kit sources aren't
-  in a scan.
-- It is a **point-in-time record**: a report keeps saying what was true when
-  the scan ran. The board and "Am I affected?" stay the source of truth for
-  what is open now, and the hourly engine stays the only writer of
-  `threat_exposures`.
-- A match is **not a finding** and doesn't change the score: the same CVE can
-  already be a finding from the scan's own CVE checks. The section names
-  those findings instead (`relatedFindingIds()`, by shared CVE).
-- Exposed, Possibly exposed and Couldn't check are listed (at most 50
-  threats, 20 assets each); Not seen is counted with its caveat, never
-  called safe. A failed service scan is shown as "Couldn't check services".
-- Status `off` (THREAT_WATCH_ENABLED off, or the `threat_watch.board` kill
-  switch), `not_on_plan` (below `THREAT_EXPOSURES_TIER`, Pro), `error` (the
-  plan or catalogue couldn't be read: "Couldn't check", never "nothing
-  matched") or `checked`. It never throws and never fails a scan.
-- Shown in the scan page (`ScanThreatWatchSection`), the PDF
-  (`renderThreatWatchHtml()`, Pro and up), and as `threat_watch` on
-  `GET /api/v1/scans/{id}`, the scan-completed webhook and the share link
-  (`docs/API.md`). Scans from before it have no snapshot and show nothing.
-- The scan workers read `THREAT_WATCH_ENABLED`: the Actions worker steps pass
-  the repository variable, and the Container Apps Job takes it in
-  `scan_worker_settings`.
-
 ## 6. Multi-tenancy and roles
 
 ### 6.1 Tenancy key
@@ -1022,6 +989,14 @@ Coverage thresholds only go up (rule 4). Each phase includes:
 - **E2E (Playwright, mocked Supabase, rule 30):** board, detail, empty and
   error states, mobile layout, dark theme, keyboard flow for the evidence
   expander and the status change, and the CSP spec on the new pages.
+  `threats-auth.spec.ts` has the first visit and the keyboard paths;
+  `threats-journeys-auth.spec.ts` failed loads, a fix through to confirmed,
+  risk acceptance, team accounts, alert settings, the Cyber Essentials
+  evidence and the admin's curation; `threats.mobile.spec.ts` the 360 px
+  layout. `threats-access.spec.ts` mocks nothing: it asks the built server's
+  own routes to refuse a caller, so add each new route to its list. Build mock
+  data with `helpers/threats.ts`, which is typed as what the API returns, so a
+  field the server doesn't send fails `tsc`.
 - **Bench fixtures (rule 14):** for each published rule source, a fixture and
   expectation. Examples: an IIS banner giving Possibly exposed; an agent
   inventory with and without the KB; a JDK in range with the CPU feature
@@ -1943,7 +1918,9 @@ The admin Threats tab lists advisory drafts with the KEV drafts, marked
 ### 20.6 Feed text is untrusted
 
 - We store only what we have checked: CVE ids (matched against `CVE_ID_RE`),
-  numbers, dates, and short titles and product names as plain text. We never
+  numbers, dates, and short titles and product names as plain text. KB
+  numbers, build numbers, CWE ids and CVSS vectors (§20.10) must match their
+  own patterns, or they are dropped. We never
   store vendor descriptions or FAQ text. MSRC's FAQ answers include "How
   could an attacker exploit this vulnerability?".
 - **Links.** We build MSRC's link ourselves
@@ -2056,6 +2033,58 @@ Unit tests cover:
   refusing a DOCTYPE;
 - each failure mode reported as an error;
 - dedupe against the catalogue and within a run;
+- the details kept for the curator (§20.10), and that no vendor prose or link
+  is among them;
 - adding a source to an existing auto-draft;
 - KEV enrichment of an advisory draft;
 - the dry run, the kill switch and "migration pending".
+
+### 20.10 What the advisories say, for the curator
+
+The draft holds a name, a severity and a link. To decide which drafts matter,
+the curator also needs the score, whether it is exploited, which versions are
+affected and which update fixes it. The job already reads these, so it keeps
+them.
+
+**Storage: `threat_advisory_facts` (migration 102).** One row per CVE and feed,
+so the curator can see when two sources disagree.
+
+| Field | Microsoft | Oracle | NCSC |
+|---|---|---|---|
+| `signal` (why it was picked, §20.3) | ✓ | ✓ | ✓ |
+| `score`, `vector` | ✓ | ✓ | – |
+| `exploited` | ✓ | – | from the alert's wording |
+| `exploitability`, `publicly_disclosed` | ✓ | – | – |
+| `cwes` | ✓ | when given | – |
+| `affected` (at most 80), `affected_total` | ✓ | ✓, with versions | – |
+| `fixes` (at most 40): KB, fixed build, restart, products | when given | – | – |
+| `disclosed_at`, `revised_at`, `retrieved_at` | ✓ | ✓ | ✓ |
+
+- **Service role only.** It isn't a set of columns on `threat_cves`, because
+  signed-in users can read that table's rows for published threats and RLS
+  can't hide a column. Nothing here is part of a published snapshot, the
+  customer API or the board.
+- **Refreshed on every run** for every CVE that still qualifies, whatever the
+  state of its threat. So drafts made before migration 102 are filled in by
+  the next run, and a vendor's revision is picked up. Once an advisory leaves
+  the 14-day window, its row stays as last read.
+- **Failures.** Before migration 102 the job still drafts, and says the details
+  weren't stored. Any other failed write is an error in the run. In the admin
+  tab a failed read is shown as one, never as "no details".
+- **Not stored:** vendor descriptions, FAQ answers, Oracle's patch links (they
+  need a support login) and any link other than the advisory's.
+
+**In the admin Threats tab:**
+
+- the list shows each threat's sources (Microsoft, Oracle, NCSC, CISA…), its
+  highest vendor score and an "Exploited" mark. The mark means CISA lists it,
+  or a vendor or the NCSC says it is exploited;
+- the list can be filtered by name or CVE, source and "exploited only", and
+  sorted by score;
+- the editor shows what each advisory says. It points out differing scores,
+  exploitation reported by one source and not another, and a Microsoft entry
+  that lists no update.
+
+**What customers see is a separate decision.** Nothing changes for them here.
+Showing a score, versions, KB numbers or "restart needed" on the board would
+need new fields in the draft that a curator confirms before publishing.

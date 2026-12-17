@@ -25,6 +25,195 @@
   "InitialReleaseDate": "2026-12-08T08:00:00",
   "CurrentReleaseDate": "2026-12-14T08:00:00"
  },
+ "ProductTree": {
+  "FullProductName": [
+   {
+    "ProductID": "10133",
+    "CPE": "cpe:2.3:a:microsoft:exchange_online:*:*:*:*:*:*:*:*",
+    "Value": "Microsoft Exchange Online"
+   },
+   {
+    "ProductID": "10816",
+    "CPE": "cpe:2.3:o:microsoft:windows_server_2016:10.0.14393.9782:*:*:*:*:*:*:*",
+    "Value": "Windows Server 2016"
+   },
+   {
+    "ProductID": "10852",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_1607:10.0.14393.9782:*:*:*:*:*:x86:*",
+    "Value": "Windows 10 Version 1607 for 32-bit Systems"
+   },
+   {
+    "ProductID": "10853",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_1607:10.0.14393.9782:*:*:*:*:*:x64:*",
+    "Value": "Windows 10 Version 1607 for x64-based Systems"
+   },
+   {
+    "ProductID": "10855",
+    "CPE": "cpe:2.3:o:microsoft:windows_server_2016:10.0.14393.9782:*:*:*:*:*:*:*",
+    "Value": "Windows Server 2016 (Server Core installation)"
+   },
+   {
+    "ProductID": "11568",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_1809:10.0.17763.9623:*:*:*:*:*:x86:*",
+    "Value": "Windows 10 Version 1809 for 32-bit Systems"
+   },
+   {
+    "ProductID": "11569",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_1809:10.0.17763.9623:*:*:*:*:*:x64:*",
+    "Value": "Windows 10 Version 1809 for x64-based Systems"
+   },
+   {
+    "ProductID": "11571",
+    "CPE": "cpe:2.3:o:microsoft:windows_server_2019:10.0.17763.9623:*:*:*:*:*:*:*",
+    "Value": "Windows Server 2019"
+   },
+   {
+    "ProductID": "11572",
+    "CPE": "cpe:2.3:o:microsoft:windows_server_2019:10.0.17763.9623:*:*:*:*:*:*:*",
+    "Value": "Windows Server 2019 (Server Core installation)"
+   },
+   {
+    "ProductID": "11676-11571",
+    "CPE": "cpe:2.3:a:microsoft:.net:4.8:*:*:*:*:*:*:*",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.8 on Windows Server 2019"
+   },
+   {
+    "ProductID": "11676-22029",
+    "CPE": "cpe:2.3:a:microsoft:.net:4.8:*:*:*:*:*:*:*",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.8 on Windows 10 version 1809"
+   },
+   {
+    "ProductID": "11677-22029",
+    "CPE": "cpe:2.3:a:microsoft:.net:4.7.2:*:*:*:*:*:*:*",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.7.2 on Windows 10 version 1809"
+   },
+   {
+    "ProductID": "11723-10816",
+    "CPE": "cpe:2.3:a:microsoft:.net_framework:3.5:*:*:*:*:*:*:*",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.6.2/4.7/4.7.1/4.7.2 on Windows Server 2016"
+   },
+   {
+    "ProductID": "11723-11571",
+    "CPE": "cpe:2.3:a:microsoft:.net_framework:3.5:*:*:*:*:*:*:*",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.6.2/4.7/4.7.1/4.7.2 on Windows Server 2019"
+   },
+   {
+    "ProductID": "11723-22028",
+    "CPE": "cpe:2.3:a:microsoft:.net_framework:3.5:*:*:*:*:*:*:*",
+    "Value": "Microsoft .NET Framework 3.5 AND 4.6.2/4.7/4.7.1/4.7.2 on Windows 10 version 1607"
+   },
+   {
+    "ProductID": "11762",
+    "CPE": "cpe:2.3:a:microsoft:365_apps:*:*:*:*:enterprise:*:*:*",
+    "Value": "Microsoft 365 Apps for Enterprise for 32-bit Systems"
+   },
+   {
+    "ProductID": "11763",
+    "CPE": "cpe:2.3:a:microsoft:365_apps:*:*:*:*:enterprise:*:*:*",
+    "Value": "Microsoft 365 Apps for Enterprise for 64-bit Systems"
+   },
+   {
+    "ProductID": "11929",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_21H2:10.0.19044.7940:*:*:*:*:*:x86:*",
+    "Value": "Windows 10 Version 21H2 for 32-bit Systems"
+   },
+   {
+    "ProductID": "11930",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_21H2:10.0.19044.7940:*:*:*:*:*:arm64:*",
+    "Value": "Windows 10 Version 21H2 for ARM64-based Systems"
+   },
+   {
+    "ProductID": "11931",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_21H2:10.0.19044.7940:*:*:*:*:*:x64:*",
+    "Value": "Windows 10 Version 21H2 for x64-based Systems"
+   },
+   {
+    "ProductID": "11952",
+    "CPE": "cpe:2.3:a:microsoft:office_2021:*:*:*:*:long_term_servicing_channel:*:*:*",
+    "Value": "Microsoft Office LTSC 2021 for 64-bit editions"
+   },
+   {
+    "ProductID": "11953",
+    "CPE": "cpe:2.3:a:microsoft:office_2021:*:*:*:*:long_term_servicing_channel:*:*:*",
+    "Value": "Microsoft Office LTSC 2021 for 32-bit editions"
+   },
+   {
+    "ProductID": "12097",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_22H2:10.0.19045.7940:*:*:*:*:*:x64:*",
+    "Value": "Windows 10 Version 22H2 for x64-based Systems"
+   },
+   {
+    "ProductID": "12098",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_22H2:10.0.19045.7940:*:*:*:*:*:arm64:*",
+    "Value": "Windows 10 Version 22H2 for ARM64-based Systems"
+   },
+   {
+    "ProductID": "12099",
+    "CPE": "cpe:2.3:o:microsoft:windows_10_22H2:10.0.19045.7940:*:*:*:*:*:x86:*",
+    "Value": "Windows 10 Version 22H2 for 32-bit Systems"
+   },
+   {
+    "ProductID": "12420",
+    "CPE": "cpe:2.3:a:microsoft:office_2024:*:*:*:*:long_term_servicing_channel:*:*:*",
+    "Value": "Microsoft Office LTSC 2024 for 32-bit editions"
+   },
+   {
+    "ProductID": "12421",
+    "CPE": "cpe:2.3:a:microsoft:office_2024:*:*:*:*:long_term_servicing_channel:*:*:*",
+    "Value": "Microsoft Office LTSC 2024 for 64-bit editions"
+   },
+   {
+    "ProductID": "12457",
+    "CPE": "cpe:2.3:a:microsoft:windows_app_client_for_windows_desktop:*:*:*:*:*:windows:*:*",
+    "Value": "Windows App Client for Windows Desktop"
+   },
+   {
+    "ProductID": "16792",
+    "CPE": "cpe:2.3:a:microsoft:exchange_server_se:*:RTM:*:*:*:*:*:*",
+    "Value": "Microsoft Exchange Server Subscription Edition RTM"
+   },
+   {
+    "ProductID": "21307",
+    "CPE": "cpe:2.3:a:microsoft:azure_api_management:*:*:*:*:*:*:*:*",
+    "Value": "Azure API Management (APIM)"
+   },
+   {
+    "ProductID": "22400-17084",
+    "CPE": "cpe:2.3:a:microsoft:azl3_kernel_6.6.161.1-1:*:*:*:*:*:*:*:*",
+    "Value": "azl3 kernel 6.6.161.1-1 on Azure Linux 3.0"
+   },
+   {
+    "ProductID": "23564-22078",
+    "CPE": "cpe:2.3:a:microsoft:azl4_kernel_6.18.64-1.1.azl4:*:*:*:*:*:*:*:*",
+    "Value": "azl4 kernel 6.18.64-1.1.azl4 on Azure Linux 4.0"
+   },
+   {
+    "ProductID": "23731",
+    "CPE": "cpe:2.3:a:microsoft:edge_chromium:*:*:*:*:*:*:*:*",
+    "Value": "Microsoft Edge (Chromium-based)"
+   },
+   {
+    "ProductID": "23788",
+    "CPE": "cpe:2.3:a:microsoft:edge_chromium:*:*:*:*:*:*:*:*",
+    "Value": "Microsoft Edge (Chromium-based)"
+   },
+   {
+    "ProductID": "23790-17084",
+    "CPE": "cpe:2.3:a:microsoft:azl3_kernel_6.6.163.2-1:*:*:*:*:*:*:*:*",
+    "Value": "azl3 kernel 6.6.163.2-1 on Azure Linux 3.0"
+   },
+   {
+    "ProductID": "23876",
+    "CPE": "cpe:2.3:a:microsoft:microsoft_exchange_server_subscription_edition_cu1:*:*:*:*:*:*:*:*",
+    "Value": "Microsoft Exchange Server Subscription Edition CU1"
+   },
+   {
+    "ProductID": "2472-21987",
+    "CPE": "cpe:2.3:a:microsoft:.net:3.5:*:*:*:*:*:*:*",
+    "Value": "Microsoft .NET Framework 3.5 on Windows 11 version 26H1"
+   }
+  ]
+ },
  "Vulnerability": [
   {
    "Title": {
@@ -89,6 +278,126 @@
     {
      "Number": "1.0",
      "Date": "2026-12-08T08:00:00"
+    }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-94",
+     "Value": "Improper Control of Generation of Code ('Code Injection')"
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5138063"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5138063",
+     "ProductID": [
+      "2472-21987"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Maybe"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.9192"
+    },
+    {
+     "Description": {
+      "Value": "5134786"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5134786",
+     "ProductID": [
+      "11723-22028",
+      "11723-10816"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Maybe"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.8990 AND 4.7.4152.0"
+    },
+    {
+     "Description": {
+      "Value": "5137290"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5137290",
+     "ProductID": [
+      "11723-11571",
+      "11677-22029"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Maybe"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.9077 AND 4.7.4152.0"
+    },
+    {
+     "Description": {
+      "Value": "5137289"
+     },
+     "URL": "https://www.catalog.update.microsoft.com/Search.aspx?q=KB5137289",
+     "ProductID": [
+      "11676-22029",
+      "11676-11571"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Maybe"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.50727.9077 AND 4.8.4813.0"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5138063",
+     "ProductID": [
+      "2472-21987"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5138063"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5134786",
+     "ProductID": [
+      "11723-22028",
+      "11723-10816"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5134786"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "2472-21987",
+      "11723-22028",
+      "11723-10816",
+      "11723-11571",
+      "11677-22029",
+      "11676-22029",
+      "11676-11571"
+     ],
+     "Type": 3
     }
    ]
   },
@@ -160,6 +469,149 @@
      "Number": "2.1",
      "Date": "2026-12-12T08:00:00"
     }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-41",
+     "Value": "Improper Resolution of Path Equivalence"
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5143581"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5143581",
+     "Supercedence": "5134786",
+     "ProductID": [
+      "10852",
+      "10853",
+      "10816",
+      "10855"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.14393.9784"
+    },
+    {
+     "Description": {
+      "Value": "5143582"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5143582",
+     "Supercedence": "5134640",
+     "ProductID": [
+      "11568",
+      "11569",
+      "11571",
+      "11572"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.17763.9625"
+    },
+    {
+     "Description": {
+      "Value": "5143583"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5143583",
+     "Supercedence": "5134642",
+     "ProductID": [
+      "11929",
+      "11930",
+      "11931"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.19044.7943"
+    },
+    {
+     "Description": {
+      "Value": "5143583"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5143583",
+     "Supercedence": "5134642",
+     "ProductID": [
+      "12099",
+      "12098",
+      "12097"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.19045.7943"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5143581",
+     "ProductID": [
+      "10852",
+      "10853",
+      "10816",
+      "10855"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5143581"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5143582",
+     "ProductID": [
+      "11568",
+      "11569",
+      "11571",
+      "11572"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5143582"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "10852",
+      "10853",
+      "11568",
+      "11569",
+      "11929",
+      "11930",
+      "11931",
+      "12099",
+      "12098",
+      "12097",
+      "10816",
+      "10855",
+      "11571",
+      "11572"
+     ],
+     "Type": 3
+    }
    ]
   },
   {
@@ -218,6 +670,21 @@
      "Number": "1.0",
      "Date": "2026-12-03T08:00:00"
     }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-863",
+     "Value": "Incorrect Authorization"
+    }
+   ],
+   "Remediations": [],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "21307"
+     ],
+     "Type": 3
+    }
    ]
   },
   {
@@ -275,6 +742,21 @@
     {
      "Number": "1.0",
      "Date": "2026-12-08T08:00:00"
+    }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-122",
+     "Value": "Heap-based Buffer Overflow"
+    }
+   ],
+   "Remediations": [],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "10133"
+     ],
+     "Type": 3
     }
    ]
   },
@@ -343,6 +825,74 @@
      "Number": "2.0",
      "Date": "2026-12-04T01:07:27"
     }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "Release Notes"
+     },
+     "URL": "",
+     "ProductID": [
+      "23564-22078"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {},
+     "SubType": "Security Update",
+     "FixedBuild": "0:6.18.66-1.1.azl4"
+    },
+    {
+     "Description": {
+      "Value": "Release Notes"
+     },
+     "URL": "",
+     "ProductID": [
+      "23790-17084",
+      "22400-17084"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {},
+     "SubType": "Security Update",
+     "FixedBuild": ""
+    },
+    {
+     "URL": "https://learn.microsoft.com/en-us/azure/azure-linux/tutorial-azure-linux-upgrade",
+     "ProductID": [
+      "23564-22078"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "Release Notes"
+    },
+    {
+     "URL": "https://learn.microsoft.com/en-us/azure/azure-linux/tutorial-azure-linux-upgrade",
+     "ProductID": [
+      "23790-17084",
+      "22400-17084"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "Release Notes"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "23564-22078",
+      "23790-17084",
+      "22400-17084"
+     ],
+     "Type": 3
+    }
    ]
   },
   {
@@ -389,6 +939,81 @@
     {
      "Number": "1.0",
      "Date": "2026-12-08T08:00:00"
+    }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-416",
+     "Value": "Use After Free"
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "Release Notes"
+     },
+     "URL": "",
+     "ProductID": [
+      "23731"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "No"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "158.0.4370.61"
+    },
+    {
+     "Description": {
+      "Value": "Release Notes"
+     },
+     "URL": "",
+     "ProductID": [
+      "23788"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "No"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "156.0.4314.140"
+    },
+    {
+     "URL": "https://docs.microsoft.com/en-us/DeployEdge/microsoft-edge-relnotes-security",
+     "ProductID": [
+      "23731"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "Release Notes"
+    },
+    {
+     "URL": "https://docs.microsoft.com/en-us/DeployEdge/microsoft-edge-relnotes-security",
+     "ProductID": [
+      "23788"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "Release Notes"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "23731",
+      "23788"
+     ],
+     "Type": 3
     }
    ]
   },
@@ -452,6 +1077,81 @@
      "Number": "1.0",
      "Date": "2026-12-08T08:00:00"
     }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-416",
+     "Value": "Use After Free"
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5133455"
+     },
+     "URL": "https://www.microsoft.com/download/details.aspx?familyid=14a7556c-526f-432a-aba1-6defc3f0b63f",
+     "ProductID": [
+      "16792"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "15.02.2562.058"
+    },
+    {
+     "Description": {
+      "Value": "5133456"
+     },
+     "URL": "https://www.microsoft.com/download/details.aspx?familyid=a492c8c1-6950-40a7-a2cc-304d046611c8",
+     "ProductID": [
+      "23876"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "15.02.2956.006"
+    },
+    {
+     "URL": "https://support.microsoft.com/en-us/servicing/exchange/server/update/2026/5133455",
+     "ProductID": [
+      "16792"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5133455"
+    },
+    {
+     "URL": "https://support.microsoft.com/en-us/servicing/exchange/server/update/2026/5133456",
+     "ProductID": [
+      "23876"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5133456"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "16792",
+      "23876"
+     ],
+     "Type": 3
+    }
    ]
   },
   {
@@ -509,6 +1209,141 @@
     {
      "Number": "1.0",
      "Date": "2026-12-08T08:00:00"
+    }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-416",
+     "Value": "Use After Free"
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "Release Notes"
+     },
+     "URL": "https://apps.microsoft.com/detail/9N1F85V9T8BN",
+     "ProductID": [
+      "12457"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "No"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "2.0.1750.0"
+    },
+    {
+     "Description": {
+      "Value": "5134786"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5134786",
+     "Supercedence": "5131291",
+     "ProductID": [
+      "10852",
+      "10853",
+      "10816",
+      "10855"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.14393.9782"
+    },
+    {
+     "Description": {
+      "Value": "5134640"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5134640",
+     "Supercedence": "5131085",
+     "ProductID": [
+      "11568",
+      "11569",
+      "11571",
+      "11572"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.17763.9623"
+    },
+    {
+     "Description": {
+      "Value": "5134642"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5134642",
+     "Supercedence": "5131096",
+     "ProductID": [
+      "11929",
+      "11930",
+      "11931"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.19044.7940"
+    },
+    {
+     "URL": "https://learn.microsoft.com/en-us/windows-app/whats-new?toc=admins%2Ftoc.json&tabs=windows",
+     "ProductID": [
+      "12457"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "Release Notes"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5134786",
+     "ProductID": [
+      "10852",
+      "10853",
+      "10816",
+      "10855"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5134786"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "12457",
+      "10852",
+      "10853",
+      "10816",
+      "10855",
+      "11568",
+      "11569",
+      "11571",
+      "11572",
+      "11929",
+      "11930",
+      "11931"
+     ],
+     "Type": 3
     }
    ]
   },
@@ -568,6 +1403,149 @@
      "Number": "1.0",
      "Date": "2026-12-08T08:00:00"
     }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-822",
+     "Value": "Untrusted Pointer Dereference"
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "5134786"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5134786",
+     "Supercedence": "5131291",
+     "ProductID": [
+      "10852",
+      "10853",
+      "10816",
+      "10855"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.14393.9782"
+    },
+    {
+     "Description": {
+      "Value": "5134640"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5134640",
+     "Supercedence": "5131085",
+     "ProductID": [
+      "11568",
+      "11569",
+      "11571",
+      "11572"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.17763.9623"
+    },
+    {
+     "Description": {
+      "Value": "5134642"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5134642",
+     "Supercedence": "5131096",
+     "ProductID": [
+      "11929",
+      "11931",
+      "11930"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.19044.7940"
+    },
+    {
+     "Description": {
+      "Value": "5134642"
+     },
+     "URL": "https://catalog.update.microsoft.com/v7/site/Search.aspx?q=KB5134642",
+     "Supercedence": "5131096",
+     "ProductID": [
+      "12099",
+      "12097",
+      "12098"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {
+      "Value": "Yes"
+     },
+     "SubType": "Security Update",
+     "FixedBuild": "10.0.19045.7940"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5134786",
+     "ProductID": [
+      "10852",
+      "10853",
+      "10816",
+      "10855"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5134786"
+    },
+    {
+     "URL": "https://support.microsoft.com/help/5134640",
+     "ProductID": [
+      "11568",
+      "11569",
+      "11571",
+      "11572"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "5134640"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "10852",
+      "10853",
+      "10816",
+      "10855",
+      "11568",
+      "11569",
+      "11571",
+      "11572",
+      "11929",
+      "11931",
+      "11930",
+      "12099",
+      "12097",
+      "12098"
+     ],
+     "Type": 3
+    }
    ]
   },
   {
@@ -625,6 +1603,102 @@
     {
      "Number": "1.0",
      "Date": "2026-12-08T08:00:00"
+    }
+   ],
+   "CWE": [
+    {
+     "ID": "CWE-416",
+     "Value": "Use After Free"
+    }
+   ],
+   "Remediations": [
+    {
+     "Description": {
+      "Value": "Release Notes"
+     },
+     "URL": "",
+     "ProductID": [
+      "11952",
+      "11953"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {},
+     "SubType": "Security Update",
+     "FixedBuild": "16.0.14334.21116"
+    },
+    {
+     "Description": {
+      "Value": "Release Notes"
+     },
+     "URL": "",
+     "ProductID": [
+      "12421",
+      "12420"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {},
+     "SubType": "Security Update",
+     "FixedBuild": "16.0.17932.21216"
+    },
+    {
+     "Description": {
+      "Value": "Release Notes"
+     },
+     "URL": "",
+     "ProductID": [
+      "11763",
+      "11762"
+     ],
+     "Type": 2,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "RestartRequired": {},
+     "SubType": "Security Update",
+     "FixedBuild": "https://aka.ms/OfficeSecurityReleases"
+    },
+    {
+     "URL": "https://docs.microsoft.com/en-us/officeupdates/microsoft365-apps-security-updates",
+     "ProductID": [
+      "11952",
+      "11953"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "Release Notes"
+    },
+    {
+     "URL": "https://docs.microsoft.com/en-us/officeupdates/microsoft365-apps-security-updates",
+     "ProductID": [
+      "12421",
+      "12420"
+     ],
+     "Type": 3,
+     "Date": "0001-01-01T00:00:00",
+     "DateSpecified": false,
+     "AffectedFiles": [],
+     "SubType": "Release Notes"
+    }
+   ],
+   "ProductStatuses": [
+    {
+     "ProductID": [
+      "11952",
+      "11953",
+      "12421",
+      "12420",
+      "11763",
+      "11762"
+     ],
+     "Type": 3
     }
    ]
   }

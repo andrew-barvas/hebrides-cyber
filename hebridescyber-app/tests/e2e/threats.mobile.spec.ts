@@ -3,6 +3,9 @@ import { signIn } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { SUBSCRIPTION } from "./helpers/fixtures";
 import { PORTFOLIO, PORTFOLIO_METRICS } from "./helpers/threatPortfolio";
+import type { ThreatCard } from "@/lib/threatWatch/board";
+import type { ExposureView } from "@/lib/threatWatch/exposures";
+import type { ThreatReportItem, TrackerView } from "@/lib/threatWatch/tracker";
 
 // Threat Watch on a phone (docs/THREAT-WATCH.md §13), run by the "mobile"
 // Playwright project. 360px is the narrowest phone in common use, and the data
@@ -11,7 +14,7 @@ import { PORTFOLIO, PORTFOLIO_METRICS } from "./helpers/threatPortfolio";
 const ID = "eeeeeeee-0000-4000-8000-000000000001";
 const HOST = "remote-desktop-gateway.accounts-department.example-holdings-group.co.uk";
 const opened = "2026-12-13T00:00:00Z";
-const card = {
+const card: ThreatCard = {
   slug: "nemesiis", name: "NemesIIS", severity: "critical",
   summary: "A flaw in a part of Windows web servers that attackers are already using. It lets someone on the internet run their own code on the server without signing in.",
   affectedText: "Windows servers running .NET Framework 3.5 or 4.6.2 to 4.8.1.", fixText: "Install Microsoft's December 2026 security updates.", mitigationText: "Limit who can reach the server until it's updated.", blogPath: "/blog/nemesiis",
@@ -22,16 +25,16 @@ const card = {
   checks: ["web_host", "service"],
   yourStatus: { exposed: 1, possibly: 2, notSeen: 4, error: 1, fixed: 1, checkFailed: 0, updatedAt: "2026-12-14T06:00:00Z" },
 };
-const row = (n: number, label: string, verdict: string, verdictLabel: string) => ({
+const row = (n: number, label: string, verdict: ExposureView["verdict"], verdictLabel: string): ExposureView => ({
   id: ID.slice(0, -1) + n, asset: { kind: "web_host", kindLabel: "Website", label }, verdict, verdictLabel, confidence: "low", confidenceLabel: "Low",
   confidenceText: "Only the product name was visible in the website's response.", reason: "version_unknown",
   reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.", caveat: null,
   evidence: { source: "web_scan", observed: { product: "Microsoft-IIS", version: "10.0.20348.4405-rollup-2026-11-preview-build" }, ruleId: "web-iis-dotnet-framework-cumulative-2026-12", catalogueVersion: 1, observedAt: opened },
   status: "open", statusLabel: "Open", firstSeenAt: opened, lastCheckedAt: "2026-12-14T06:00:00Z", lastChangedAt: opened, checkError: null,
 });
-const timeline = { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", openedAt: opened, alertedAt: opened, firstAlertedAt: opened, patchedAt: null, verifiedAt: null, state: "open", within14: "pending", timeToFixMs: null };
+const timeline: TrackerView["timeline"] = { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", openedAt: opened, alertedAt: opened, firstAlertedAt: opened, patchedAt: null, verifiedAt: null, state: "open", within14: "pending", timeToFixMs: null };
 const LONG_EMAIL = "infrastructure.and.operations.manager@example-holdings-group.co.uk";
-const tracker = {
+const tracker: { tracker: TrackerView } = {
   tracker: {
     id: ID, ownerId: "o1", status: "open", statusLabel: "Open", nextStatuses: ["in_progress", "patched_unverified"], assignee: "u2", patchedAt: null, dueAt: "2026-12-27T00:00:00Z", overdue: false, timeline,
     history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }, { at: opened, kind: "assigned", from: null, to: "u2", actor: "u2", detail: {} }],
@@ -42,10 +45,10 @@ const tracker = {
     people: [{ id: "u2", email: LONG_EMAIL, role: "admin" }], canAct: true,
   },
 };
-const report = {
+const report: ThreatReportItem = {
   threatId: "t", slug: "nemesiis", name: "NemesIIS", severity: "critical", cves: ["CVE-2026-142748"], dates: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", publishedAt: "2026-12-10" },
-  metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, medianTimeToFixMs: 172_800_000 },
-  assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kind: "web_host", timeline })),
+  metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, firstAlertedAt: opened, late: 0, medianTimeToFixMs: 172_800_000 },
+  assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kindLabel: "Website", verdict: "exposed", status: "open", statusLabel: "Open", timeline, dueAt: null, acceptedUntil: null, checkFailingSince: null })),
 };
 // The exposures page (§3.8): the same rows with what only it shows.
 const listed = (n: number, label: string) => ({
@@ -191,18 +194,25 @@ test("the alert settings stack on a phone, with the whole line as the target", a
 });
 
 test("picking a draft on the admin Threats tab brings its editor into view", async ({ page }) => {
-  const draft = (n: number) => ({ id: `dddddddd-0000-4000-8000-0000000000${10 + n}`, slug: `adv-${n}`, name: `Draft ${n}`, status: "draft", current_version: 0, severity: "high", origin: "advisory_auto", published_at: null, retired_at: null, updated_at: "2026-12-14", created_at: "2026-12-14", cves: [`CVE-2026-14000${n}`], kevDateAdded: null });
+  const draft = (n: number) => ({ id: `dddddddd-0000-4000-8000-0000000000${10 + n}`, slug: `adv-${n}`, name: `Draft ${n}`, status: "draft", current_version: 0, severity: "high", origin: "advisory_auto", published_at: null, retired_at: null, updated_at: "2026-12-14", created_at: "2026-12-14", cves: [`CVE-2026-14000${n}`], kevDateAdded: null, sources: ["Microsoft"], score: 9.8, exploited: true });
   const first = draft(1);
+  const fact = {
+    cve_id: first.cves[0], feed: "msrc", advisory_url: `https://msrc.microsoft.com/update-guide/vulnerability/${first.cves[0]}`, advisory_title: `Microsoft Security Update Guide: ${first.cves[0]}`,
+    product: "Windows", signal: "exploited", score: 9.8, vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F/RL:O/RC:C", exploited: true, publicly_disclosed: false, exploitability: "detected", cwes: ["CWE-41"],
+    affected: ["Windows Server 2016 (Server Core installation)"], affected_total: 1, fixes: [{ kb: "5143581", build: "10.0.14393.9784", restart: "yes", products: ["Windows Server 2016 (Server Core installation)"] }],
+    disclosed_at: "2026-12-08", revised_at: "2026-12-14T08:00:00Z", retrieved_at: "2026-12-14T12:00:00Z",
+  };
   let metricsCalls = 0;
   await mockSupabase(page, {});
   await mockApi(page, {
     "GET /api/admin/metrics": () => (metricsCalls++ === 0 ? { json: {} } : { status: 503, json: { error: "metrics not mocked" } }),
-    "GET /api/admin/threats": { json: { enabled: true, switchesReadable: true, switches: [], threats: Array.from({ length: 20 }, (_, i) => draft(i + 1)) } },
+    "GET /api/admin/threats": { json: { enabled: true, switchesReadable: true, switches: [], threats: Array.from({ length: 20 }, (_, i) => draft(i + 1)), factsNote: null } },
     [`GET /api/admin/threats/${first.id}`]: {
       json: {
         threat: first,
         draft: { slug: first.slug, name: first.name, severity: "high", summary: "", affectedText: "", fixText: "", mitigationText: null, blogSlug: null, disclosedAt: null, cves: first.cves, rules: [], safeChecks: [], guidance: [], sources: [] },
-        cves: [], versions: [], problems: ["Write a summary."], safeCheckAllowlist: [],
+        cves: [{ cve_id: first.cves[0], kev_date_added: null, epss: null, public_exploit_seen_at: null, intel_refreshed_at: null }],
+        versions: [], problems: ["Write a summary."], safeCheckAllowlist: [], facts: [fact], factsNote: null,
       },
     },
   });
@@ -212,7 +222,11 @@ test("picking a draft on the admin Threats tab brings its editor into view", asy
   await page.getByRole("navigation", { name: "Threats" }).getByRole("button", { name: /^Draft 1 / }).click();
   const editor = page.getByRole("form", { name: "Threat editor" });
   await expect(editor.getByLabel("Name")).toHaveValue("Draft 1");
-  await expect(editor.getByLabel("Name")).toBeInViewport();
+  // The editor opens with what the advisories say.
+  await expect(editor.getByRole("heading", { name: "What the advisories say" })).toBeInViewport();
+  await editor.getByText("Affected products (1)").click();
+  await editor.getByText("Updates listed (1)").click();
+  await expect(editor.getByText("KB5143581")).toBeVisible();
   await shot(page, "admin-360");
   expect(await phoneProblems(page, "form[aria-label='Threat editor']")).toEqual([]);
 });

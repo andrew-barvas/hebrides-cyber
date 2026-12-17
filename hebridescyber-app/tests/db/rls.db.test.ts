@@ -875,6 +875,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await c.query("insert into threat_match_rules (threat_id, rule) values ($1, '{}'::jsonb)", [t]);
         await c.query("insert into threat_safe_checks (threat_id, check_key) values ($1, 'http.banner')", [t]);
       }
+      await c.query("insert into threat_advisory_facts (cve_id, feed, advisory_url, advisory_title, signal, score) values ('CVE-2099-1', 'msrc', 'https://vendor.test/advisory', 'Advisory', 'critical', 9.8)");
       await c.query("insert into threat_versions (threat_id, version, snapshot) values ($1, 1, '{}'::jsonb), ($2, 1, '{}'::jsonb)", [PUB, RETIRED]);
     });
 
@@ -899,6 +900,15 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     it.each(SERVICE_ONLY_CHILDREN)("%s is service-role-only, even for a published threat", async (table) => {
       for (const actor of [asA, asB, asM, anon]) expect(await count(actor, `select 1 from ${table}`)).toBe(0);
       expect(await count(service, `select 1 from ${table}`)).toBe(3);
+    });
+
+    it("keeps the advisory details (102) service-role-only, even for a published threat's CVE", async () => {
+      for (const actor of [asA, asB, asM, anon]) expect(await count(actor, "select 1 from threat_advisory_facts")).toBe(0);
+      expect(await count(service, "select 1 from threat_advisory_facts")).toBe(1);
+      const ins = "insert into threat_advisory_facts (cve_id, feed, advisory_url, advisory_title, signal) values ('CVE-2099-2', 'msrc', 'https://vendor.test/a', 'A', 'critical')";
+      for (const actor of [asA, anon]) expect((await asActor(db, actor, (c) => attempt(c, ins))).ok).toBe(false);
+      const upd = await asActor(db, asA, (c) => attempt(c, "update threat_advisory_facts set score = 1"));
+      expect(upd.ok ? upd.rowCount : 0).toBe(0);
     });
 
     it("refuses every client write", async () => {
