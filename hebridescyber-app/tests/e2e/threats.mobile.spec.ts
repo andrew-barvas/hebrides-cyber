@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { signIn } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { SUBSCRIPTION } from "./helpers/fixtures";
+import { PORTFOLIO, PORTFOLIO_METRICS } from "./helpers/threatPortfolio";
 
 // Threat Watch on a phone (docs/THREAT-WATCH.md §13), run by the "mobile"
 // Playwright project. 360px is the narrowest phone in common use, and the data
@@ -66,6 +67,8 @@ async function setUp(page: Page) {
   await mockApi(page, {
     "GET /api/findings/accounts": { json: { accounts: [{ ownerId: "o9", email: LONG_EMAIL, own: false }] } },
     "GET /api/threats": { json: { threats: [card] } },
+    "GET /api/threats/portfolio": { json: { portfolio: PORTFOLIO } },
+    "GET /api/threats/portfolio/metrics": { json: { metrics: PORTFOLIO_METRICS } },
     "GET /api/threats/nemesiis": { json: { threat: card } },
     "GET /api/threats/nemesiis/exposures": { json: { exposures: [row(1, HOST, "exposed", "Exposed"), row(2, "www.example.test", "possibly_exposed", "Possibly exposed")], nextCursor: "n" } },
     "GET /api/threats/coverage": { json: coverage },
@@ -160,6 +163,18 @@ test("the exposures page filters, opens a row and acts on a selection by thumb",
   await expect(bar.getByText("That person isn't on the account.")).toBeVisible();
   await shot(page, "exposures-bulk-360");
   expect.soft(await phoneProblems(page, "main")).toEqual([]);
+});
+
+test("every client's threats stack into cards on a phone", async ({ page }) => {
+  await page.goto("/dashboard/threats/portfolio");
+  await page.getByRole("button", { name: "Accounts for NemesIIS" }).click();
+  await expect(page.getByRole("link", { name: "NemesIIS for office@acme.test" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How quickly fixes happen" })).toBeVisible();
+  // The headings move onto each value.
+  await expect(page.getByRole("columnheader", { name: "Possibly exposed" })).toBeHidden();
+  expect(await page.locator('td[data-label="Overdue"]').first().evaluate((el) => getComputedStyle(el, "::before").content)).toBe('"Overdue"');
+  await shot(page, "portfolio-360");
+  expect(await phoneProblems(page, "main")).toEqual([]);
 });
 
 test("the alert settings stack on a phone, with the whole line as the target", async ({ page }) => {

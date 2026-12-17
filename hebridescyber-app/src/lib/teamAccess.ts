@@ -66,17 +66,29 @@ export type ViewableAccount = { ownerId: string; email: string | null; role: str
  * roles above.
  */
 export async function listViewableAccounts(supabaseAdmin: SupabaseClient, callerId: string): Promise<ViewableAccount[]> {
+  const read = await readViewableAccounts(supabaseAdmin, callerId);
+  return read.ok ? read.accounts : [];
+}
+
+/**
+ * listViewableAccounts() for a page that must tell "on no teams" from
+ * "couldn't read the teams". A missing email is only a missing label.
+ */
+export async function readViewableAccounts(supabaseAdmin: SupabaseClient, callerId: string): Promise<{ ok: true; accounts: ViewableAccount[] } | { ok: false; error: string }> {
   const { data: memberships, error } = await supabaseAdmin.from("team_members").select("team_id, role").eq("user_id", callerId);
-  if (error || !memberships?.length) return [];
+  if (error) return { ok: false, error: error.message };
+  if (!memberships?.length) return { ok: true, accounts: [] };
   const roleByTeam = new Map((memberships as Array<{ team_id: string; role: string }>).map((m) => [m.team_id, m.role]));
-  const { data: teams } = await supabaseAdmin.from("teams").select("id, owner_id").in("id", [...roleByTeam.keys()]);
+  const { data: teams, error: teamsError } = await supabaseAdmin.from("teams").select("id, owner_id").in("id", [...roleByTeam.keys()]);
+  if (teamsError) return { ok: false, error: teamsError.message };
   const owned = ((teams ?? []) as Array<{ id: string; owner_id: string }>).filter((t) => t.owner_id !== callerId);
-  if (owned.length === 0) return [];
+  if (owned.length === 0) return { ok: true, accounts: [] };
   const { data: users } = await supabaseAdmin.from("users").select("id, email").in("id", owned.map((t) => t.owner_id));
   const emailOf = new Map(((users ?? []) as Array<{ id: string; email: string | null }>).map((u) => [u.id, u.email ?? null]));
-  return owned
+  const accounts = owned
     .map((t) => ({ ownerId: t.owner_id, email: emailOf.get(t.owner_id) ?? null, role: roleByTeam.get(t.id) ?? "member" }))
     .sort((a, b) => (a.email ?? "").localeCompare(b.email ?? ""));
+  return { ok: true, accounts };
 }
 
 /** May this caller read `ownerId`'s findings? Their own, or any team they're on. */

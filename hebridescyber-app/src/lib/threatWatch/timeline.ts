@@ -159,15 +159,33 @@ export type ThreatMetrics = {
   late: number;
 };
 
+/** The middle value, ignoring unknowns. Null when there are none. */
+function median(values: ReadonlyArray<number | null>): number | null {
+  const known = values.filter((v): v is number => v !== null).sort((a, b) => a - b);
+  const mid = Math.floor(known.length / 2);
+  return known.length === 0 ? null : known.length % 2 ? known[mid] : Math.round((known[mid - 1] + known[mid]) / 2);
+}
+
 export function threatMetrics(dates: ThreatDates, timelines: readonly ExposureTimeline[]): ThreatMetrics {
-  const count = (f: (t: ExposureTimeline) => boolean) => timelines.filter(f).length;
   const firstAlertedAt = timelines.map((t) => t.firstAlertedAt).filter((a): a is string => a !== null).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
-  const fixes = timelines.map((t) => t.timeToFixMs).filter((t): t is number => t !== null).sort((a, b) => a - b);
-  const mid = Math.floor(fixes.length / 2);
+  return { timeToAlertMs: timeToAlertMs(dates, firstAlertedAt), firstAlertedAt, ...fixCounts(timelines) };
+}
+
+export type PooledMetrics = Omit<ThreatMetrics, "timeToAlertMs" | "firstAlertedAt"> & { threats: number; medianTimeToAlertMs: number | null };
+
+/**
+ * Several threats' numbers as one (a client's, or a whole portfolio's). Fix
+ * times pool every asset; the time to alert is the middle one over the
+ * threats, because each threat has one first alert per account.
+ */
+export function poolMetrics(items: ReadonlyArray<{ metrics: Pick<ThreatMetrics, "timeToAlertMs">; timelines: readonly ExposureTimeline[] }>): PooledMetrics {
+  return { threats: items.length, medianTimeToAlertMs: median(items.map((i) => i.metrics.timeToAlertMs)), ...fixCounts(items.flatMap((i) => i.timelines)) };
+}
+
+function fixCounts(timelines: readonly ExposureTimeline[]): Omit<ThreatMetrics, "timeToAlertMs" | "firstAlertedAt"> {
+  const count = (f: (t: ExposureTimeline) => boolean) => timelines.filter(f).length;
   return {
-    timeToAlertMs: timeToAlertMs(dates, firstAlertedAt),
-    firstAlertedAt,
-    medianTimeToFixMs: fixes.length === 0 ? null : fixes.length % 2 ? fixes[mid] : Math.round((fixes[mid - 1] + fixes[mid]) / 2),
+    medianTimeToFixMs: median(timelines.map((t) => t.timeToFixMs)),
     total: timelines.length,
     fixed: count((t) => t.state === "fixed"),
     patchedUnconfirmed: count((t) => t.state === "patched"),

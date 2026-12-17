@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { SUBSCRIPTION_PLANS, hasAgencyAccess, hasPlanAccess, hasProAccess, hasTierAAccess, isSubscriptionPlan, planGate, planIncludes, plansFor, profileAllowedForPlan, subscriptionGrants } from "./planAccess";
+import { SUBSCRIPTION_PLANS, hasAgencyAccess, hasPlanAccess, hasProAccess, hasTierAAccess, isSubscriptionPlan, planGate, planGates, planIncludes, plansFor, profileAllowedForPlan, subscriptionGrants } from "./planAccess";
 
 type Reply = { data: unknown; error?: { message: string } | null };
 
@@ -9,6 +9,26 @@ function client(sub: Reply | unknown, user: Reply | unknown): SupabaseClient {
   const table = (r: unknown) => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve(asReply(r)) }) }) });
   return { from: (name: string) => (name === "subscriptions" ? table(sub) : table(user)) } as unknown as SupabaseClient;
 }
+
+describe("planGates", () => {
+  const many = (subs: Reply, users: Reply) => ({ from: (name: string) => ({ select: () => ({ in: () => Promise.resolve(name === "subscriptions" ? subs : users) }) }) }) as unknown as SupabaseClient;
+  const users = { data: [{ id: "admin", is_admin: true }, { id: "pro", is_admin: false }], error: null };
+  const subs = { data: [{ owner: "pro", plan: "pro", status: "active" }, { owner: "old", plan: "pro", status: "cancelled" }, { owner: "two", plan: "pro", status: "active" }, { owner: "two", plan: "basic", status: "active" }], error: null };
+
+  it("gives each account planGate's answer", async () => {
+    const gate = await planGates(many(subs, users), ["admin", "pro", "old", "two", "none"]);
+    expect(["admin", "pro", "old", "two", "none"].map((o) => gate(o, "pro"))).toEqual(["ok", "ok", "denied", "error", "denied"]);
+    expect(gate("pro", "agency")).toBe("denied");
+  });
+
+  it("a read that failed is an error, never a refusal", async () => {
+    const down = { data: null, error: { message: "down" } };
+    expect((await planGates(many(down, users), ["pro"]))("pro", "pro")).toBe("error");
+    expect((await planGates(many(subs, down), ["old"]))("old", "pro")).toBe("error");
+    expect((await planGates(many(down, users), ["admin"]))("admin", "pro")).toBe("ok");
+    expect((await planGates(many(down, down), []))("pro", "pro")).toBe("denied");
+  });
+});
 
 describe("subscriptionGrants", () => {
   it("needs an active subscription; Agency includes Pro", () => {
