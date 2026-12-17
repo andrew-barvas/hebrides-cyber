@@ -59,7 +59,7 @@ export type TrackerView = {
   };
   /** Compensating controls. They lower the priority; none of them is a fix. */
   mitigations: {
-    /** False before migration 100. */
+    /** False before migration 101. */
     available: boolean;
     active: Array<{ id: string; description: string; by: string | null; at: string }>;
     canEdit: boolean;

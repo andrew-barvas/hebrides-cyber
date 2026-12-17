@@ -473,7 +473,7 @@ sync and the reconcile job keep it right (§7). This is the same trade
 
 ### 5.2 Migration `asset_tags_relations` (phase 2)
 
-**The tags part is built**, with Threat Watch phase 7a (migration 100,
+**The tags part is built**, with Threat Watch phase 7a (migration 101,
 `src/lib/assetRegister/tags.ts`): `account_tags` and `asset_tags` as below, with
 both limits held by the database. Tags are managed from Threat Watch's
 exposures page. The register's own page doesn't show them yet, and
@@ -607,7 +607,7 @@ design rather than three:
 
 Whichever of register phase 4 and Threat Watch phase 7a comes first builds
 `saved_views`; the other adds its scope. Threat Watch phase 7a came first
-(migration 100): the table allows all three scopes, and only
+(migration 101): the table allows all three scopes, and only
 `threat_exposures` is used so far.
 
 ## 7. Keeping it current

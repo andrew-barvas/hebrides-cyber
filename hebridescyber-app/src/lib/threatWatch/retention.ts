@@ -7,7 +7,7 @@
 //     still there is simply re-assessed as a quiet Not seen baseline.
 //   - webhook_deliveries: 30 days (migration 094, §7.3);
 //   - personal saved views whose maker has deleted their login (migration
-//     100): nobody can see them again. Shared ones stay with the team.
+//     101): nobody can see them again. Shared ones stay with the team.
 // Open exposures and their history stay while the asset exists. Before
 // migrations 092/093/094 this is a no-op.
 import type { SupabaseClient } from "@supabase/supabase-js";

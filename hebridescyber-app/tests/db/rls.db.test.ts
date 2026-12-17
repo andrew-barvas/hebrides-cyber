@@ -83,7 +83,7 @@ const KEY_TABLES: TableSpec[] = [
   // The children need an asset first; a client can't create one, so the first insert already fails RLS.
   { table: "asset_sources", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-src.test', 'new-src.test') returning id) insert into asset_sources (asset_id, owner, source, source_id) select id, $1, 'monitored_target', 'https://new-src.test' from a" },
   { table: "asset_events", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-evt.test', 'new-evt.test') returning id) insert into asset_events (asset_id, owner, kind) select id, $1, 'first_seen' from a" },
-  // Migration 100. Who else on the team reads them: threatViews.db.test.ts.
+  // Migration 101. Who else on the team reads them: threatViews.db.test.ts.
   { table: "account_tags", ownerCol: "owner", insert: "insert into account_tags (owner, name) values ($1, 'New tag')" },
   { table: "asset_tags", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-tag.test', 'new-tag.test') returning id), t as (insert into account_tags (owner, name) values ($1, 'Newer tag') returning id) insert into asset_tags (asset_id, tag_id, owner) select a.id, t.id, $1 from a, t" },
   { table: "saved_views", ownerCol: "owner", insert: "insert into saved_views (owner, created_by, scope, name, sort) values ($1, $1, 'threat_exposures', 'New view', 'priority')" },
