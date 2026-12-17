@@ -81,7 +81,8 @@ export function trackerView(status: ExposureStatus = "open", over: Partial<Track
     history: [{ at: OPENED, kind: "opened", from: null, to: "open", actor: null, detail: {} }],
     risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: true, selfApproval: false },
     checklist: null,
-    mitigations: { available: true, active: [], canEdit: true },
+    // As the server: only someone who can act records a mitigation (tracker.ts).
+    mitigations: { available: true, active: [], canEdit: over.canAct ?? true },
     recheck: { kind: "scan", available: true, description: "Reads the version your web server reports.", nextReportAt: null, latest: null },
     people: [ME],
     canAct: true,
