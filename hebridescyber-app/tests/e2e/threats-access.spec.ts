@@ -24,9 +24,23 @@ const CUSTOMER = [
   ["PUT", `/api/threats/exposures/${ID}/checklist`],
   ["POST", `/api/threats/exposures/${ID}/recheck`],
   ["POST", `/api/threats/exposures/${ID}/risk`],
+  ["POST", `/api/threats/exposures/${ID}/mitigations`],
+  ["DELETE", `/api/threats/exposures/${ID}/mitigations`],
+  ["GET", "/api/threats/exposures"],
+  ["GET", "/api/threats/exposures/options"],
+  ["POST", "/api/threats/exposures/bulk"],
+  ["GET", "/api/threats/coverage"],
+  ["PATCH", `/api/threats/assets/${ID}`],
+  ["POST", "/api/threats/tags"],
+  ["DELETE", `/api/threats/tags/${ID}`],
+  ["GET", "/api/threats/views"],
+  ["POST", "/api/threats/views"],
+  ["PATCH", `/api/threats/views/${ID}`],
+  ["DELETE", `/api/threats/views/${ID}`],
   ["GET", "/api/v1/threats"],
   ["GET", "/api/v1/threats/nemesiis"],
   ["GET", "/api/v1/threats/nemesiis/exposures"],
+  ["GET", "/api/v1/threats/exposures"],
   ["PATCH", `/api/v1/threats/nemesiis/exposures/${ID}`],
 ] as const;
 const ADMIN = [
@@ -73,8 +87,8 @@ for (const path of ["/api/threats/portfolio", "/api/threats/portfolio/metrics"])
   });
 }
 
-test("signed out, the board, the agency page and a threat's page lead to the sign-in page", async ({ page }) => {
-  for (const path of ["/dashboard/threats", "/dashboard/threats/portfolio", "/dashboard/threats/nemesiis"]) {
+test("signed out, the board, the agency page, the exposure list and a threat's page lead to the sign-in page", async ({ page }) => {
+  for (const path of ["/dashboard/threats", "/dashboard/threats/portfolio", "/dashboard/threats/exposures", "/dashboard/threats/nemesiis"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/login/);
   }
