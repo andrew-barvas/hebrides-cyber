@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import DeviceAgentDevices, { installCommands, STATUS_LABELS } from "./DeviceAgentDevices";
+import DeviceAgentDevices, { STATUS_LABELS } from "./DeviceAgentDevices";
+import type { AgentRelease } from "@/lib/deviceAgent/agentRelease";
 
 const fetchMock = vi.fn();
+const linuxOnly: AgentRelease = { version: "1.2.3", platforms: ["linux"] };
 const res = (body: unknown, ok = true) => ({ ok, status: ok ? 200 : 400, json: async () => body });
 
 const failing = {
@@ -73,15 +75,16 @@ describe("DeviceAgentDevices", () => {
     expect(screen.getAllByText(STATUS_LABELS.revoked.label)).toHaveLength(1);
   });
 
-  it("adds a device and shows its token once, with install commands", async () => {
+  it("adds a device and shows its token once, with install steps", async () => {
     serve([], (url, init) => (init?.method === "POST" ? res({ id: "d9", name: "Laptop", token: "hcd_TOKEN" }) : undefined));
-    render(<DeviceAgentDevices token="tok" />);
+    render(<DeviceAgentDevices token="tok" release={linuxOnly} />);
     await screen.findByText("No devices yet");
     fireEvent.change(screen.getByLabelText("Device name"), { target: { value: "Laptop" } });
     fireEvent.click(screen.getByRole("button", { name: "Add device" }));
     expect(await screen.findByText("Token for Laptop: shown once")).toBeInTheDocument();
     expect(screen.getByText("hcd_TOKEN")).toBeInTheDocument();
-    expect(screen.getByText(/enrol --token hcd_TOKEN; .*report/)).toBeInTheDocument();
+    expect(screen.getAllByText("sudo hebrides-agent enrol --token hcd_TOKEN && sudo hebrides-agent report")).toHaveLength(2);
+    expect(screen.queryByText(/<device token>/)).not.toBeInTheDocument();
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(JSON.parse(post[1].body)).toEqual({ name: "Laptop" });
     fireEvent.click(screen.getByRole("button", { name: "I've copied it" }));
@@ -127,9 +130,37 @@ describe("DeviceAgentDevices", () => {
     expect(screen.getByRole("button", { name: "Add device" })).toBeDisabled();
   });
 
-  it("builds install commands for both platforms", () => {
-    const cmds = installCommands("hcd_x");
-    expect(cmds).toHaveLength(2);
-    expect(cmds[1].command).toBe("sudo ./hebrides-agent enrol --token hcd_x && sudo ./hebrides-agent report");
+  it("offers no download and no commands before a release", async () => {
+    serve([], (url, init) => (init?.method === "POST" ? res({ id: "d9", name: "Laptop", token: "hcd_TOKEN" }) : undefined));
+    const { container } = render(<DeviceAgentDevices token="tok" release={null} />);
+    expect(await screen.findByText(/hasn't been released yet/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Device name"), { target: { value: "Laptop" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add device" }));
+    expect(await screen.findByText("hcd_TOKEN")).toBeInTheDocument();
+    expect(screen.getByText(/nothing to download for Linux, Windows or macOS/)).toBeInTheDocument();
+    expect(container.querySelector("a")).toBeNull();
+    expect(screen.queryByText(/enrol --token/)).not.toBeInTheDocument();
+  });
+
+  it("links the Linux packages with how to check them, and says Windows and macOS aren't available", async () => {
+    serve([]);
+    render(<DeviceAgentDevices token="tok" release={linuxOnly} />);
+    await screen.findByText("No devices yet");
+    const deb = screen.getByRole("link", { name: "hebrides-agent_1.2.3_amd64.deb" });
+    expect(deb).toHaveAttribute("href", "https://github.com/andrew-barvas/hebrides-cyber/releases/download/agent-v1.2.3/hebrides-agent_1.2.3_amd64.deb");
+    expect(screen.getByRole("link", { name: "hebrides-agent-1.2.3.aarch64.rpm" })).toBeInTheDocument();
+    expect(screen.getAllByText(/^gh attestation verify /)).toHaveLength(2);
+    expect(screen.getByRole("link", { name: /^Full guide/ })).toHaveAttribute("href", "https://github.com/andrew-barvas/hebrides-cyber/blob/agent-v1.2.3/agent/INSTALL.md");
+    expect(screen.getByText(/^Windows and macOS aren't available yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /windows|macos/ })).not.toBeInTheDocument();
+  });
+
+  it("drops the not-available note once every platform is released", async () => {
+    serve([]);
+    render(<DeviceAgentDevices token="tok" release={{ version: "2.0.0", platforms: ["linux", "windows", "macos"] }} />);
+    await screen.findByText("No devices yet");
+    expect(screen.getByRole("link", { name: "hebrides-agent-2.0.0-windows-amd64.zip" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "hebrides-agent-2.0.0-macos.pkg" })).toBeInTheDocument();
+    expect(screen.queryByText(/available yet/)).not.toBeInTheDocument();
   });
 });
