@@ -10,6 +10,9 @@ import { ACCESS_TOKEN } from "./helpers/session";
 const ID = "eeeeeeee-0000-4000-8000-000000000001";
 const CUSTOMER = [
   ["GET", "/api/threats"],
+  ["GET", "/api/threats/portfolio"],
+  ["GET", "/api/threats/portfolio?format=csv"],
+  ["GET", "/api/threats/portfolio/metrics"],
   ["GET", "/api/threats/nemesiis"],
   ["GET", "/api/threats/nemesiis/exposures"],
   ["GET", "/api/threats/nemesiis/timeline"],
@@ -53,14 +56,25 @@ for (const [method, path] of ADMIN) {
   });
 }
 
-test("when the plan can't be checked, the board is refused without naming the database", async ({ request }) => {
-  const res = await call(request, "GET", "/api/threats", ACCESS_TOKEN);
-  expect(res.status()).toBe(500);
-  expect(await res.json()).toEqual({ error: "Could not check your plan. Try again." });
-});
+for (const path of ["/api/threats", "/api/threats/portfolio", "/api/threats/portfolio?format=csv", "/api/threats/portfolio/metrics"]) {
+  test(`when the plan can't be checked, GET ${path} is refused without naming the database`, async ({ request }) => {
+    const res = await call(request, "GET", path, ACCESS_TOKEN);
+    expect(res.status()).toBe(500);
+    expect(await res.json()).toEqual({ error: "Could not check your plan. Try again." });
+  });
+}
 
-test("signed out, the board and a threat's page lead to the sign-in page", async ({ page }) => {
-  for (const path of ["/dashboard/threats", "/dashboard/threats/nemesiis"]) {
+// The agency pages only read; a change is made on the client's own threat page.
+for (const path of ["/api/threats/portfolio", "/api/threats/portfolio/metrics"]) {
+  test(`POST ${path} is refused before anything else`, async ({ request }) => {
+    const res = await call(request, "POST", path, ACCESS_TOKEN);
+    expect(res.status()).toBe(405);
+    expect(res.headers()["allow"]).toBe("GET");
+  });
+}
+
+test("signed out, the board, the agency page and a threat's page lead to the sign-in page", async ({ page }) => {
+  for (const path of ["/dashboard/threats", "/dashboard/threats/portfolio", "/dashboard/threats/nemesiis"]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/login/);
   }
