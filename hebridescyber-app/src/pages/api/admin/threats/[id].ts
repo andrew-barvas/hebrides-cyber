@@ -1,5 +1,7 @@
 // /api/admin/threats/[id] — one threat in the admin editor.
-//   GET → { threat, draft, cves, versions, problems, safeCheckAllowlist }
+//   GET → { threat, draft, cves, versions, problems, safeCheckAllowlist,
+//         facts, factsNote } facts is what each vendor advisory says about the
+//         threat's CVEs (§20.10): for the curator, never in a published version
 //   PUT { draft } → { ok: true } saves the draft rows. Customers keep seeing
 //       the last published version until the next publish.
 // Admins only; raw error text on purpose (rule 31).
@@ -8,6 +10,7 @@ import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { parseBody } from "@/lib/validate";
 import { SAFE_CHECK_ALLOWLIST, THREAT_ID_RE as UUID_RE, publishProblems, threatDraftSchema } from "@/lib/threatWatch/catalogue";
+import { loadAdvisoryFacts } from "@/lib/threatWatch/advisoryFactsStore";
 import { loadThreatForAdmin, saveDraft } from "@/lib/threatWatch/store";
 
 const saveSchema = z.object({ draft: threatDraftSchema }).strict();
@@ -21,6 +24,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const loaded = await loadThreatForAdmin(supabaseAdmin, id);
     if (!loaded.ok) return res.status(loaded.status).json({ error: loaded.error });
+    const facts = await loadAdvisoryFacts(
+      supabaseAdmin,
+      loaded.cves.map((c) => c.cve_id)
+    );
     return res.status(200).json({
       threat: loaded.row,
       draft: loaded.draft,
@@ -28,6 +35,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       versions: loaded.versions,
       problems: publishProblems(loaded.draft),
       safeCheckAllowlist: SAFE_CHECK_ALLOWLIST,
+      facts: facts.rows,
+      factsNote: facts.note,
     });
   }
 

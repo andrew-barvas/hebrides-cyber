@@ -1,7 +1,10 @@
 // /api/admin/threats — the admin Threats tab (docs/THREAT-WATCH.md §4.1).
-//   GET  → { enabled, switches, threats, engine } drafts (newest KEV entry
-//          first), then published, then retired; engine is the exposure
-//          engine's last successful run and whether it is stale (§10.3)
+//   GET  → { enabled, switches, threats, factsNote, engine } drafts (newest
+//          KEV entry first), then published, then retired, each with its
+//          sources, vendor score and whether it is exploited; factsNote says
+//          why the vendor details are missing, if they are (§20.10); engine is
+//          the exposure engine's last successful run and whether it is stale
+//          (§10.3)
 //   POST { draft } → 201 { id } a new curated draft (threat.drafted)
 // Admins only. Works whether or not THREAT_WATCH_ENABLED is on, so the
 // catalogue can be prepared before customers see it. Raw error text on
@@ -41,6 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       switches: THREAT_SWITCHES.map((name) => ({ name, ...THREAT_SWITCH_LABELS[name], disabled: off?.has(name) ?? false })),
       switchesReadable: off !== null,
       threats: listed.threats,
+      factsNote: listed.factsNote,
       engine: await engineStatus(),
     });
   }

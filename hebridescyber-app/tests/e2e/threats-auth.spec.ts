@@ -251,7 +251,8 @@ async function openAdminTab(page: Page) {
           { name: "threat_watch.board", label: "Customer board", help: "Shows published threats to customers.", disabled: false },
           { name: "threat_watch.kev_seed", label: "KEV auto-drafts", help: "Drafts a threat for each new KEV entry.", disabled: false },
         ],
-        threats: [{ ...row(), severity: "high", origin: "kev_auto", published_at: null, retired_at: null, updated_at: "2026-12-14", created_at: "2026-12-14", cves: ["CVE-2026-140097"], kevDateAdded: "2026-12-11" }],
+        threats: [{ ...row(), severity: "high", origin: "kev_auto", published_at: null, retired_at: null, updated_at: "2026-12-14", created_at: "2026-12-14", cves: ["CVE-2026-140097"], kevDateAdded: "2026-12-11", sources: ["CISA"], score: null, exploited: true }],
+        factsNote: null,
       },
     }),
     [`GET /api/admin/threats/${THREAT_ID}`]: () => ({
@@ -262,6 +263,8 @@ async function openAdminTab(page: Page) {
         versions: published ? [{ version: 1, published_at: "2026-12-14T10:00:00Z", change_note: "First version", published_by: "admin" }] : [],
         problems: [],
         safeCheckAllowlist: [],
+        facts: [],
+        factsNote: null,
       },
     }),
     [`GET /api/admin/threats/${THREAT_ID}/dry-run`]: { json: { counts: { exposed: 3, possiblyExposed: 1, accounts: 2, matchedCves: ["CVE-2026-140097"], engine: "e68_stub" } } },

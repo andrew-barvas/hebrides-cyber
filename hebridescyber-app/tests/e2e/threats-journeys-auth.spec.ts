@@ -364,18 +364,18 @@ test.describe("an admin", () => {
 
   async function openAdmin(page: Page, start: Status | null, problems: string[] = []) {
     const now = { status: start, boardOff: false };
-    const row = () => ({ id: ID, slug: "example-flaw", name: "Example flaw", status: now.status, severity: "high", origin: "curated", current_version: now.status === "draft" ? 0 : 1, published_at: null, retired_at: null, updated_at: OPENED, created_at: OPENED, cves: ["CVE-2026-140097"], kevDateAdded: null });
+    const row = () => ({ id: ID, slug: "example-flaw", name: "Example flaw", status: now.status, severity: "high", origin: "curated", current_version: now.status === "draft" ? 0 : 1, published_at: null, retired_at: null, updated_at: OPENED, created_at: OPENED, cves: ["CVE-2026-140097"], kevDateAdded: null, sources: [], score: null, exploited: false });
     const draft = { slug: "example-flaw", name: "Example flaw", severity: "high", summary: "", affectedText: "", fixText: "", mitigationText: null, blogSlug: null, disclosedAt: null, cves: ["CVE-2026-140097"], rules: [], safeChecks: [], guidance: [], sources: [] };
     let metricsCalls = 0;
     await mockSupabase(page, {});
     const api = await mockApi(page, {
       "GET /api/admin/metrics": () => (metricsCalls++ === 0 ? { json: {} } : refused(503, "metrics not mocked")),
-      "GET /api/admin/threats": () => ({ json: { enabled: true, switchesReadable: true, switches: [{ name: "threat_watch.board", label: "Customer board", help: "Shows published threats to customers.", disabled: now.boardOff }], threats: now.status ? [row()] : [] } }),
+      "GET /api/admin/threats": () => ({ json: { enabled: true, switchesReadable: true, switches: [{ name: "threat_watch.board", label: "Customer board", help: "Shows published threats to customers.", disabled: now.boardOff }], threats: now.status ? [row()] : [], factsNote: null } }),
       "POST /api/admin/threats": () => {
         now.status = "draft";
         return { status: 201, json: { id: ID } };
       },
-      [`GET /api/admin/threats/${ID}`]: () => ({ json: { threat: row(), draft, cves: [], versions: [], problems, safeCheckAllowlist: [] } }),
+      [`GET /api/admin/threats/${ID}`]: () => ({ json: { threat: row(), draft, cves: [], versions: [], problems, safeCheckAllowlist: [], facts: [], factsNote: null } }),
       [`POST /api/admin/threats/${ID}/publish`]: refused(400, "Not ready to publish: Write a summary."),
       [`POST /api/admin/threats/${ID}/retire`]: () => {
         now.status = "retired";

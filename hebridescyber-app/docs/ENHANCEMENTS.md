@@ -1975,7 +1975,10 @@ automatically), deduped by CVE across the catalogue. A later KEV listing
 enriches the same draft. A feed that can't be read is an error, never
 "nothing new". A schedule watchdog workflow dispatches the emerging-threat
 run when no run has started in 3 hours. Admin kill switch
-`threat_watch.advisory_seed`.
+`threat_watch.advisory_seed`. Follow-up (2026-12-16, migration 102): the job
+also keeps each advisory's score, exploitation status, affected products and
+updates for the curator, and the admin list shows sources and can be filtered
+(§20.10). Customers see no change.
 **Depends on**: Threat Watch phase 1 (E-80). Owner item OT-87.
 **Impact/effort**: medium / small (one PR). **Category**: code.
 **Source**: owner request, 2026-12-14.
