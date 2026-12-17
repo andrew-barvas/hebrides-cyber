@@ -64,6 +64,10 @@ export function eventText(e: TrackerEvent, name: (id: string | null) => string):
       return "Asked us to check it's fixed";
     case "rechecked":
       return `Checked: ${OUTCOME_WORDS[e.to ?? ""] ?? "couldn't check"}`;
+    case "mitigation_recorded":
+      return `Mitigation recorded (not a fix): ${String(e.detail.description ?? "")}`;
+    case "mitigation_removed":
+      return `Mitigation removed: ${String(e.detail.description ?? "")}`;
     case "deadline_missed":
       return "Passed its deadline";
     case "first_assessed":
@@ -84,7 +88,7 @@ export function eventText(e: TrackerEvent, name: (id: string | null) => string):
 type Api = { ok: true; body: Record<string, unknown> } | { ok: false; error: string };
 type Act = (path: string, method: string, body: unknown, done: string) => Promise<boolean>;
 
-export function FixTracker({ token, slug, exposureId, assetLabel, onStatus }: { token: string; slug: string; exposureId: string; assetLabel: string; onStatus?: (label: string | null) => void }) {
+export function FixTracker({ token, slug, exposureId, assetLabel, onStatus, onChanged }: { token: string; slug: string; exposureId: string; assetLabel: string; onStatus?: (label: string | null) => void; /** Something on this exposure was changed here. */ onChanged?: () => void }) {
   const ids = useId();
   const [tracker, setTracker] = useState<TrackerView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -92,7 +96,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus }: { 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const [form, setForm] = useState<"patched" | "risk" | null>(null);
+  const [form, setForm] = useState<"patched" | "risk" | "mitigation" | null>(null);
   const url = `/api/threats/exposures/${exposureId}`;
 
   // The row above shows the status too; tell it without re-running the loads below.
@@ -166,6 +170,7 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus }: { 
     }
     setNotice(typeof r.body.message === "string" ? r.body.message : done);
     setForm(null);
+    onChanged?.();
     return true;
   };
 
@@ -263,6 +268,8 @@ export function FixTracker({ token, slug, exposureId, assetLabel, onStatus }: { 
       )}
 
       <Risk tracker={tracker} slug={slug} ids={ids} busy={busy} name={name} open={form === "risk"} onOpen={(o) => setForm(o ? "risk" : null)} act={act} />
+
+      <Mitigations tracker={tracker} ids={ids} busy={busy} name={name} open={form === "mitigation"} onOpen={(o) => setForm(o ? "mitigation" : null)} act={act} />
 
       {tracker.checklist && (
         <fieldset className="space-y-2">
@@ -505,6 +512,65 @@ function Risk({ tracker, slug, ids, busy, name, open, onOpen, act }: {
           <div className="flex gap-2">
             <Button type="submit" size="sm" disabled={busy || reason.trim().length < 10 || !until}>
               Ask for approval
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => onOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Controls that reduce the risk until it's fixed. Recorded, never counted as a fix. */
+function Mitigations({ tracker, ids, busy, name, open, onOpen, act }: { tracker: TrackerView; ids: string; busy: boolean; name: (id: string | null) => string; open: boolean; onOpen: (open: boolean) => void; act: Act }) {
+  const { active, canEdit } = tracker.mitigations;
+  const [text, setText] = useState("");
+  if (active.length === 0 && !canEdit) return null;
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold text-cybertext">Mitigations</h3>
+      <p className="text-xs text-cybermuted">Something that reduces the risk for now, like a firewall rule. It lowers the priority, but it isn&apos;t a fix: this stays open, on the same deadline.</p>
+      {active.length > 0 && (
+        <ul className="space-y-2">
+          {active.map((m) => (
+            <li key={m.id} className="flex flex-wrap items-start justify-between gap-2 rounded-md border border-cyberborder px-3 py-2 text-sm text-cybertext">
+              <div className="min-w-0">
+                <p className="break-words">{m.description}</p>
+                <p className="text-xs text-cybermuted">
+                  Recorded by {m.by ? name(m.by) : "someone no longer on the account"}, {dayAndTime(m.at)}
+                </p>
+              </div>
+              {tracker.canAct && (
+                <Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove the mitigation: ${m.description}`} onClick={() => void act("/mitigations", "DELETE", { id: m.id }, "Mitigation removed. It stays in the history.")}>
+                  Remove
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {canEdit && !open && (
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => onOpen(true)}>
+          Record a mitigation
+        </Button>
+      )}
+      {canEdit && open && (
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act("/mitigations", "POST", { description: text.trim() }, "Mitigation recorded. It's still open until it's fixed.").then((ok) => {
+              if (ok) setText("");
+            });
+          }}
+        >
+          <Label htmlFor={`${ids}-mitigation`}>What&apos;s in place</Label>
+          <Textarea id={`${ids}-mitigation`} value={text} minLength={3} maxLength={500} required onChange={(e) => setText(e.target.value)} placeholder="Blocked from the internet at the firewall" />
+          <div className="flex gap-2">
+            <Button type="submit" size="sm" disabled={busy || text.trim().length < 3}>
+              Record
             </Button>
             <Button size="sm" variant="ghost" onClick={() => onOpen(false)}>
               Cancel

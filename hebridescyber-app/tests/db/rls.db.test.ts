@@ -83,6 +83,11 @@ const KEY_TABLES: TableSpec[] = [
   // The children need an asset first; a client can't create one, so the first insert already fails RLS.
   { table: "asset_sources", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-src.test', 'new-src.test') returning id) insert into asset_sources (asset_id, owner, source, source_id) select id, $1, 'monitored_target', 'https://new-src.test' from a" },
   { table: "asset_events", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-evt.test', 'new-evt.test') returning id) insert into asset_events (asset_id, owner, kind) select id, $1, 'first_seen' from a" },
+  // Migration 101. Who else on the team reads them: threatViews.db.test.ts.
+  { table: "account_tags", ownerCol: "owner", insert: "insert into account_tags (owner, name) values ($1, 'New tag')" },
+  { table: "asset_tags", ownerCol: "owner", insert: "with a as (insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'new-tag.test', 'new-tag.test') returning id), t as (insert into account_tags (owner, name) values ($1, 'Newer tag') returning id) insert into asset_tags (asset_id, tag_id, owner) select a.id, t.id, $1 from a, t" },
+  { table: "saved_views", ownerCol: "owner", insert: "insert into saved_views (owner, created_by, scope, name, sort) values ($1, $1, 'threat_exposures', 'New view', 'priority')" },
+  { table: "threat_exposure_mitigations", ownerCol: "owner", insert: `insert into threat_exposure_mitigations (owner, exposure_id, description) values ($1, '${EXP_A}', 'Blocked at the firewall')` },
   { table: "exposure_rechecks", ownerCol: "owner", insert: "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'https://new.test', 'new.test', 'kev')" },
   { table: "kev_alerts", ownerCol: "owner", insert: "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-77')" },
 ];
@@ -100,6 +105,7 @@ const SERVICE_WRITE_ONLY = [
   "threat_alert_routes", "webhook_deliveries",
   "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks",
   "assets", "asset_sources", "asset_events",
+  "account_tags", "asset_tags", "saved_views", "threat_exposure_mitigations",
   "exposure_rechecks", "kev_alerts",
 ];
 
@@ -183,6 +189,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         const asset = await q("insert into assets (owner, kind, asset_key, label) values ($1, $2, $3, $3) returning id", [o, kind, key]);
         await q("insert into asset_sources (asset_id, owner, source, source_id) values ($1, $2, $3, $4)", [asset.rows[0].id, o, source, key]);
         await q("insert into asset_events (asset_id, owner, kind) values ($1, $2, 'first_seen')", [asset.rows[0].id, o]);
+        const tag = await q("insert into account_tags (owner, name) values ($1, $2) returning id", [o, kind]);
+        await q("insert into asset_tags (asset_id, tag_id, owner) values ($1, $2, $3)", [asset.rows[0].id, tag.rows[0].id, o]);
       }
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'monitored_target', now())", [o]);
       const job = await q("insert into scan_jobs (owner, target_url, scan_profile) values ($1, $2, 'exposure') returning id", [o, `https://${h}`]);
@@ -197,6 +205,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       // Decided and settled, so the one-open-per-exposure rules leave room for KEY_TABLES' inserts.
       await q("insert into threat_risk_acceptances (owner, exposure_id, reason, requested_until, decision, decided_at) values ($1, $2, 'Waiting on the vendor', now(), 'rejected', now())", [o, exposure]);
       await q("insert into threat_checklist_progress (owner, exposure_id, item_position, item_text) values ($1, $2, 0, 'Rotate the keys')", [o, exposure]);
+      await q("insert into threat_exposure_mitigations (owner, exposure_id, description) values ($1, $2, 'Blocked at the firewall')", [o, exposure]);
+      await q("insert into saved_views (owner, created_by, scope, name, sort) values ($1, $1, 'threat_exposures', 'Mine', 'priority')", [o]);
       await q("insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id, status, outcome, settled_at) values ($1, $2, $3, '{http.banner}', gen_random_uuid(), 'settled', 'fixed', now())", [o, exposure, asset]);
     }
     await q("insert into audit_logs (actor, action) values ($1, 'scan.started')", [A]);

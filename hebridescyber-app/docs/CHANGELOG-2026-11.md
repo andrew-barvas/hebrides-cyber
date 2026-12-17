@@ -283,3 +283,10 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   instead of running off the side, and long names and emails wrap. Across the
   app, the menu shows which page you're on and iPhones no longer zoom in on
   form fields.
+- **Threat Watch: every exposure on one list.** On Pro and up, filter, sort and
+  group exposures across every threat, save a list as a view and share it with
+  the team. Tag assets, say how much each one matters, and assign, tag, ask to
+  accept a risk or check a fix on many at once. Each exposure has a priority
+  from 0 to 100 with its reasons, on the same scale as "fix this first". You can
+  record a mitigation, which lowers the priority but never counts as a fix. The
+  threat board also lists what we can't see. The list is on the API for Agency.

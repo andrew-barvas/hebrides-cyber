@@ -26,6 +26,7 @@ const base: TrackerView = {
   checklist: [{ position: 0, text: "Rotate the machine keys.", linkUrl: "https://vendor.example/keys", done: null }],
   recheck: { kind: "scan", available: true, description: "Reads the server version.", nextReportAt: null, latest: null },
   people: [{ id: ME, email: "me@example.test", role: "owner" }, { id: OTHER, email: "other@example.test", role: "admin" }],
+  mitigations: { available: true, active: [], canEdit: true },
   canAct: true,
 };
 const view = (over: Partial<TrackerView> = {}): TrackerView => ({ ...base, ...over });
@@ -115,7 +116,8 @@ describe("FixTracker", () => {
   });
 
   it("a viewer sees it all and can change nothing", async () => {
-    await open(view({ canAct: false, nextStatuses: [], assignee: "gone", risk: { ...base.risk, canRequest: false }, recheck: { ...base.recheck, available: false } }));
+    await open(view({ canAct: false, nextStatuses: [], assignee: "gone", risk: { ...base.risk, canRequest: false }, recheck: { ...base.recheck, available: false }, mitigations: { available: true, canEdit: false, active: [{ id: "m1", description: "Blocked at the firewall", by: null, at: "2026-12-12T09:00:00Z" }] } }));
+    expect(screen.getByText("Blocked at the firewall")).toBeInTheDocument();
     expect(screen.getByText("With: someone no longer on the account")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("checkbox")).toBeDisabled();

@@ -13,6 +13,7 @@ import { readSnapshot, type ThreatSeverity, type ThreatSnapshot } from "./catalo
 import { buildChecklist, everExposed, type ChecklistItem, type ChecklistTick } from "./checklist";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "./reasons";
 import { OUTCOME_LABELS, RECHECK_COLUMNS, recheckKind, type RecheckKind, type RecheckOutcome, type RecheckRow } from "./recheck";
+import { MITIGATION_COLUMNS, type MitigationRow } from "./mitigations";
 import { ACCEPTANCE_COLUMNS, canApproveRisk, type AcceptanceRow } from "./riskAcceptance";
 import { checksForAsset } from "./safeChecks";
 import { EPISODE_KINDS, exposureTimeline, threatMetrics, type ExposureTimeline, type ThreatDates, type ThreatMetrics, type TimelineEvent } from "./timeline";
@@ -55,6 +56,13 @@ export type TrackerView = {
     /** When the device agent is next due to report. */
     nextReportAt: string | null;
     latest: { id: string; state: "queued" | "running" | "done"; requestedAt: string; settledAt: string | null; outcome: RecheckOutcome | null; outcomeLabel: string | null; note: string | null } | null;
+  };
+  /** Compensating controls. They lower the priority; none of them is a fix. */
+  mitigations: {
+    /** False before migration 101. */
+    available: boolean;
+    active: Array<{ id: string; description: string; by: string | null; at: string }>;
+    canEdit: boolean;
   };
   people: Assignee[];
   canAct: boolean;
@@ -114,7 +122,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   if (!data) return { ok: false, status: 404, error: "Exposure not found" };
   const row = data as TrackerDbRow;
 
-  const [facts, events, asset, risks, ticks, rechecks, people] = await Promise.all([
+  const [facts, events, asset, risks, ticks, rechecks, people, controls] = await Promise.all([
     loadThreatFacts(supabase, [row.threat_id]),
     supabase.from("threat_exposure_events").select(EVENT_COLUMNS).eq("exposure_id", row.id).order("id", { ascending: false }).limit(200),
     supabase.from("threat_assets").select("id, kind, asset_key").eq("id", row.asset_id).maybeSingle(),
@@ -122,6 +130,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
     supabase.from("threat_checklist_progress").select("item_position, item_text, completed_by, completed_at").eq("exposure_id", row.id),
     supabase.from("threat_rechecks").select(RECHECK_COLUMNS).eq("asset_id", row.asset_id).order("requested_at", { ascending: false }).limit(1),
     loadAssignees(supabase, args.ownerId),
+    supabase.from("threat_exposure_mitigations").select(MITIGATION_COLUMNS).eq("exposure_id", row.id).is("removed_at", null).order("recorded_at", { ascending: true }).limit(20),
   ]);
   if (!facts.ok) return facts;
   if (events.error) return fail(events.error);
@@ -130,6 +139,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   const trackerError = risks.error ?? ticks.error ?? rechecks.error;
   if (trackerError && !isMissingSchemaError(trackerError)) return fail(trackerError);
   const available = !trackerError;
+  if (controls.error && !isMissingSchemaError(controls.error)) return fail(controls.error);
   if (!people.ok) return { ok: false, status: 500, error: "could not read the team" };
 
   const threat = facts.byId.get(row.threat_id);
@@ -188,6 +198,11 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
         description: a ? (checksForAsset(a.kind)[0]?.description ?? null) : null,
         nextReportAt,
         latest: last && { id: last.id, state: last.status === "settled" ? "done" : running ? "running" : "queued", requestedAt: last.requested_at, settledAt: last.settled_at, outcome: last.outcome, outcomeLabel: last.outcome && OUTCOME_LABELS[last.outcome], note: last.note },
+      },
+      mitigations: {
+        available: !controls.error,
+        active: ((controls.data ?? []) as MitigationRow[]).map((m) => ({ id: m.id, description: m.description, by: m.recorded_by, at: m.recorded_at })),
+        canEdit: !controls.error && open && args.canAct,
       },
       people: people.assignees,
       canAct: args.canAct,

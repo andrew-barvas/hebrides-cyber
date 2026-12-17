@@ -1207,6 +1207,33 @@ can change things (`403` otherwise).
 - `GET /api/threats`, `/{slug}`, `/{slug}/exposures` and `/{slug}/timeline` take
   `?account=<owner id>` for a team the caller belongs to.
 
+Views, filters and bulk actions (phase 7a). Sessions only, Pro and up on the
+plan of the account being looked at, with the same `?account=`:
+
+- `GET /api/threats/exposures` returns `{ exposures, nextCursor, total, groups }`
+  across every published threat, with the filters listed under
+  `GET /api/v1/threats/exposures` below, plus `group=threat|asset|owner|tag`.
+  `total` is `null` when it couldn't be counted.
+- `GET /api/threats/exposures/options` returns `{ threats, tags, people,
+  viewerId, rights }` for the filter bar. A list that couldn't be read is `null`.
+- `POST /api/threats/exposures/bulk`: `{ action: "assign", ids, assignee }`,
+  `{ action: "tag_add" | "tag_remove", ids, tag }`,
+  `{ action: "request_risk", ids, reason, until }` or
+  `{ action: "recheck", ids }`. At most 100 ids, 25 for `recheck`. Returns `200
+  { results: [{ id, ok, changed | error }], changed, failed }`, even when some
+  rows were refused.
+- `POST /DELETE /api/threats/exposures/{id}/mitigations`: `{ description }`, or
+  `{ id }` to remove one. The exposure stays open.
+- `GET /POST /api/threats/views` and `PATCH /DELETE /api/threats/views/{id}`:
+  saved views `{ name, filters, sort, group, columns, shared, is_default }`.
+  Someone else's personal view is `404`.
+- `POST /api/threats/tags { name }` and `DELETE /api/threats/tags/{id}`: the
+  account owner and team admins.
+- `PATCH /api/threats/assets/{id} { criticality?, environment? }`: the account
+  owner and team admins; a device's, the account owner only.
+- `GET /api/threats/coverage` returns `{ gaps, complete }`, what we can't see.
+  A gap's `total` is `null` when it couldn't be read, which isn't none.
+
 ### Every client together (sessions)
 
 Phase 6. Session only, Agency or Lookout Assured on the caller's own plan
@@ -1251,6 +1278,33 @@ while the board is paused, and 600 requests an hour per account (`429` with
   `confidence_text`, `caveat`, `evidence` (`source`, `observed`, `rule_id`,
   `catalogue_version`, `observed_at`), `status`, `first_seen_at`,
   `last_checked_at`, `last_changed_at`, `check_error`.
+- `GET /api/v1/threats/exposures?<filters>&sort=&limit=&cursor=` (phase 7a)
+  returns `{ exposures, next_cursor }` across every published threat, the most
+  urgent first. The filters are the dashboard's, and an unknown name or value is
+  `400`. Give several values separated by commas:
+
+  | Filter | Values |
+  |---|---|
+  | `threat` | threat slugs |
+  | `verdict` | `exposed`, `possibly_exposed`, `not_seen`, `error` |
+  | `confidence` | `high`, `medium`, `low` |
+  | `status` | `open`, `in_progress`, `mitigated`, `awaiting_validation`, `accepted_risk`, `resolved` |
+  | `asset_kind` | `web_host`, `service`, `device`, `kit_item` |
+  | `asset`, `tag` | an asset id; tag ids, or `none` for untagged |
+  | `criticality` | `low`, `normal`, `high` |
+  | `environment` | the environments, or `none` for not set |
+  | `assignee` | `me` (the account the key belongs to), `unassigned` or a user id |
+  | `deadline` | `overdue`, `due_soon` (7 days), `on_time` |
+  | `kev`, `min_epss` | `yes` or `no`; 0 to 1 |
+  | `first_seen_from`, `first_seen_to` | `YYYY-MM-DD`, both included |
+  | `q` | the start of the asset's name |
+
+  `sort` is `priority` (the default), `due`, `first_seen` or `asset`. Each
+  exposure has the per-threat fields below, plus `threat`, `workflow_status`,
+  `mitigated`, `priority` (0 to 100), `priority_reason`, `assignee`, `due_at`,
+  `overdue`, `criticality`, `environment` and `tags`. Here `status=` takes the
+  `workflow_status` words; on `/{slug}/exposures` it takes the exact `status`.
+  Neither a mitigation nor an accepted risk is a fix.
 - `PATCH /api/v1/threats/{slug}/exposures/{id}` with any of
   `{ "status": "open" | "in_progress" | "patched_unverified", "assignee": uuid | null, "patched_at": ISO time | null }`
   returns `{ exposure }`. The assignee must be the account owner or a team

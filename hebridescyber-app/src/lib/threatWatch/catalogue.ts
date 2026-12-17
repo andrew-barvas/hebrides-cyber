@@ -51,7 +51,7 @@ export const CVE_ID_RE = /^CVE-\d{4}-\d{4,}$/;
 export const THREAT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
 /** Pages and routes that sit beside /dashboard/threats/{slug} and /api/threats/{slug}: a threat with one of these names couldn't be opened. */
-export const RESERVED_SLUGS: readonly string[] = ["alert-routes", "ce-evidence", "exposures", "portfolio", "report", "views"];
+export const RESERVED_SLUGS: readonly string[] = ["alert-routes", "assets", "ce-evidence", "coverage", "exposures", "portfolio", "report", "tags", "views"];
 const BLOG_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,199}$/;
 const RULE_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const KB_RE = /^KB\d{6,8}$/;

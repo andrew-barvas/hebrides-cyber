@@ -150,6 +150,7 @@ test("a Pro customer works a fix and asks for a recheck, by keyboard", async ({ 
       history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }],
       risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
       checklist: [],
+      mitigations: { available: true, active: [], canEdit: true },
       recheck: {
         kind: "scan",
         available: true,

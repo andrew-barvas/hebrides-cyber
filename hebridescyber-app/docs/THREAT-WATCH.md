@@ -1,7 +1,7 @@
 # Threat Watch: design and phased build plan
 
-**Status: phases 1 to 6 built (2026-12-16), behind `THREAT_WATCH_ENABLED`
-(off by default); phase 7 is design only.** The "Built" note under
+**Status: phases 1 to 6 and 7a built (2026-12-16), behind `THREAT_WATCH_ENABLED`
+(off by default); phase 7b is design only.** The "Built" note under
 each phase in §18 says exactly what exists. No page, email, pricing or marketing copy may describe a part of
 Threat Watch until the phase that builds it has merged and deployed. Owner decisions are tracked as
 OT items in the private repo's `docs/OWNER-TODO.md` (see §17).
@@ -417,6 +417,10 @@ per edge:
 
 ### 4.5 Views, context and reports (migration `threat_views_reports`, phase 7)
 
+Phase 7a built this with three changes: tags, criticality and environment are
+on the asset register, saved views are `saved_views` with a `scope`, and the
+two `vex_` columns wait for phase 7b (§18, Phase 7a, "Built").
+
 | Table or change | Purpose | Key columns |
 |---|---|---|
 | `threat_saved_views` | Saved filters, sort, grouping and columns | `id`, `owner`, `created_by`, `name` (1–80), `shared` (bool), `is_default`, `filters` (jsonb, validated by the shared zod filter schema, ≤ 4 KB), `sort`, `group_by`, `columns` (text[]), `created_at`, `updated_at`. Unique `(owner, created_by, name)` |
@@ -793,11 +797,11 @@ form:
 | `threat_alert.sent` / `threat_alert.failed` / `threat_alert.escalated` | Alerts |
 | `webhook_delivery.redelivered` / `webhook_delivery.dead` | Webhooks |
 | `threat_alert_route.updated` / `api_key.scopes_changed` | Settings |
-| `threat_view.created` / `threat_view.updated` / `threat_view.deleted` | Saved views (phase 7) |
-| `threat_asset.tagged` / `threat_asset.context_changed` | Tags, criticality, environment |
+| `threat_view.created` / `threat_view.updated` / `threat_view.deleted` | Saved views (phase 7a) |
+| `asset.tagged` / `asset.untagged` / `asset.context_changed` / `asset_tag.created` / `asset_tag.deleted` | Tags, criticality, environment (the asset register's names) |
 | `threat_exposure.mitigation_recorded` / `threat_exposure.mitigation_removed` | Mitigations |
 | `threat_risk.not_affected_requested` / `threat_risk.not_affected_approved` | "Not affected" statements |
-| `threat_ticket.created` / `threat_exposure.bulk_action` | Tickets and bulk actions (the bulk event lists the exposure ids) |
+| `threat_ticket.created` / `threat_exposure.bulk_action` | Tickets (phase 7b) and bulk actions (one event that ties the selection together, as well as one per row changed) |
 | `threat_report.run` / `threat_report.scheduled` / `threat_report.sent` | Reports |
 | `threat_portfolio.exported` | The multi-client CSV, on the caller's own account (metadata: how many accounts and threats) |
 
@@ -1634,13 +1638,75 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The filtered list loads in under 300 ms at 5,000 exposures.
   - The filter bar and bulk select work by keyboard and on a phone.
 - **Depends on:** phases 3 and 5.
+- **Built** (migration 101; all six acceptance points are tested, against
+  real Postgres where the database decides):
+  - Migration `101_threat_views_reports.sql`: `account_tags` (200 an account)
+    and `asset_tags` (20 an asset), `saved_views`,
+    `threat_exposure_mitigations`, `threat_exposures.priority` and
+    `priority_reason`, and the columns phase 7b uses (§4.5). The account and
+    its team read the tables and only the service role writes. A personal view
+    is read by its maker alone, not even by the account owner.
+    `tests/db/threatViews.db.test.ts` and `rls.db.test.ts` cover them.
+  - One filter (`filters.ts`): the page, saved views and
+    `GET /api/v1/threats/exposures` share one strict schema, where an unknown
+    filter is refused rather than ignored, and one SQL function
+    (`threat_exposure_matches()`) that decides what matches. A test runs every
+    filter through all three and against a plain reading of the rows.
+  - Priority (`priority.ts`, `priorityWrite.ts`): `estatePriority.ts`'s own
+    factor builders, plus three that only lower a score: possibly exposed
+    ×0.6, low confidence ×0.85, mitigated ×0.7. The engine writes it on every
+    run. A changed risk, mitigation or asset detail rewrites it at once.
+  - The exposures page (`/dashboard/threats/exposures`): filters, sort,
+    grouping, columns, the five starter views and saved ones. The address bar
+    always holds the list, so a link opens it. A link that can't be read shows
+    everything and says so. Searching by name matches the start of it.
+  - Tags, criticality and environment are set from a row's details, and tags
+    in bulk. They're the asset's, so they show wherever it appears. Who may
+    change them follows ASSET-REGISTER.md §10.2: a device's are the account
+    owner's alone, though the team sees them.
+  - Bulk actions (`bulk.ts`): assign, tag, ask to accept a risk (each still
+    needs its approver) and "check it's fixed", at most 100 rows, 25 for a
+    check. Each row goes through the single-row function, so it has its own
+    audit row and its own answer, and the refused ones stay selected.
+  - Mitigations (`mitigations.ts`): up to ten active on an exposure, with who
+    and when, kept in the history once removed. The status, the deadline and
+    the Cyber Essentials result don't change.
+  - "What we can't see" (`coverage.ts`) on the board, Pro and up. A list that
+    can't be read says so and is never shown as no gaps. A recheck doesn't
+    count as a scan of the site.
+  - "Fix this first" on the dashboard lists Exposed items among the findings,
+    by the same score.
+  - **The two status choices.** An open exposure with an active mitigation
+    shows as **Mitigated**, because that is what the finding workflow calls the
+    same situation. It is a label only: the stored status stays Open, the
+    deadline still runs, and it counts as unresolved. In progress stays
+    In progress with "Mitigation in place" under it, because someone working
+    on the fix is the more useful fact. `risk_requested` sits in **Open**,
+    marked "Risk acceptance waiting for approval": until someone approves it,
+    the risk isn't accepted and the work isn't done.
+  - Deviations:
+    - Asset details are on the asset register (`assets`, migration 095), not
+      new `threat_assets` columns, as ASSET-REGISTER.md §6.4 and §6.5 decided.
+      They work whether or not `ASSET_REGISTER_ENABLED` is on. An asset the
+      register hasn't reached yet is added when someone first edits or tags it.
+    - Saved views are `saved_views` with a `scope`, not `threat_saved_views`.
+    - `vex_justification`, `vex_detail` and the `not_affected` status are left
+      to phase 7b, which uses them. `kind` on acceptances is here.
+    - `priority_reason` is an extra column, so the words are stored with the
+      score they explain.
+    - An accepted risk ranks 0 until it ends.
+    - The engine used to read one page of at most 1,000 rows for an account's
+      assets and exposures. It now reads them all, which large accounts need.
+    - Audit actions for assets use the register's names (`asset.tagged`,
+      `asset.context_changed`), with the new `asset_tag.created` and `.deleted`.
+  - Not built: grouping by client (phase 6's page covers clients), and tags on
+    the asset register's own page.
 - **Shared statuses:** scan findings gained statuses, comments and a board
   in E-81 ([`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md) §8). Phase 7's status
   filter, saved views and any board use that vocabulary and its columns
   through `THREAT_EXPOSURE_STATUS_ALIGNMENT` (`findingStatus.ts`) rather than
-  a second set of labels. Two choices are left for this phase: whether an
-  exposure with an active mitigation shows as Mitigated, and where
-  `risk_requested` sits (Open for now).
+  a second set of labels. The two choices left for this phase are in the
+  Built note above.
 
 ### Phase 7b: reports, tickets and "not affected" statements (M)
 

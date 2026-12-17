@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import PlanUpsell from "@/components/PlanUpsell";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { AccountPicker } from "@/components/threatWatch/AccountPicker";
+import { CoveragePanel } from "@/components/threatWatch/CoveragePanel";
 import { BOARD_PATH, ThreatBoard } from "@/components/threatWatch/ThreatBoard";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -20,8 +21,22 @@ function Board() {
   const allowed = account !== "" || planIncludes(plan, THREAT_BOARD_TIER);
   return (
     <>
-      <AccountPicker token={accessToken} account={account} path={BOARD_PATH} />
-      {allowed ? <ThreatBoard key={account} token={accessToken} account={account || undefined} /> : <PlanUpsell plan={plan} />}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AccountPicker token={accessToken} account={account} path={BOARD_PATH} />
+        {allowed && (
+          <Link href={`${BOARD_PATH}/exposures${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
+            See every exposure
+          </Link>
+        )}
+      </div>
+      {allowed ? (
+        <>
+          <ThreatBoard key={account} token={accessToken} account={account || undefined} />
+          <CoveragePanel key={`gaps-${account}`} token={accessToken} account={account || undefined} />
+        </>
+      ) : (
+        <PlanUpsell plan={plan} />
+      )}
     </>
   );
 }

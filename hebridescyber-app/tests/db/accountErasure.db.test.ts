@@ -113,6 +113,21 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       expect((await q("select 1 from threat_exposure_events")).rowCount).toBe(0);
     });
 
+    it("succeeds for a team member who tagged, mitigated and shared a view, and keeps the account's work", async () => {
+      await exposureEvent(BOB, ANN);
+      await q("insert into threat_exposure_mitigations (owner, exposure_id, description, recorded_by, removed_by) select owner, id, 'Blocked at the firewall', $1, $1 from threat_exposures", [ANN]);
+      const { rows: [asset] } = await q("insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'a.test', 'a.test') returning id", [BOB]);
+      const { rows: [tag] } = await q("insert into account_tags (owner, name, created_by) values ($1, 'Accounts', $2) returning id", [BOB, ANN]);
+      await q("insert into asset_tags (asset_id, tag_id, owner, tagged_by) values ($1, $2, $3, $4)", [asset.id, tag.id, BOB, ANN]);
+      await q("insert into saved_views (owner, created_by, scope, name, shared, is_default, sort) values ($1, $2, 'threat_exposures', 'Ours', true, true, 'priority')", [BOB, ANN]);
+
+      await q("delete from auth.users where id = $1", [ANN]);
+
+      expect((await q("select recorded_by, removed_by from threat_exposure_mitigations")).rows).toEqual([{ recorded_by: null, removed_by: null }]);
+      expect((await q("select g.created_by, a.tagged_by from account_tags g join asset_tags a on a.tag_id = g.id")).rows).toEqual([{ created_by: null, tagged_by: null }]);
+      expect((await q("select name, created_by from saved_views")).rows).toEqual([{ name: "Ours", created_by: null }]);
+    });
+
     it("succeeds for a curator who published a threat, and keeps the version", async () => {
       await threat(STAFF);
       await q("delete from auth.users where id = $1", [STAFF]);

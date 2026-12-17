@@ -106,7 +106,7 @@ async function main() {
   // deliveries after 30 days.
   const threats = await applyThreatWatchRetention(supabaseAdmin);
   for (const e of threats.errors) console.error("[retention] threat watch:", e);
-  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s) and ${threats.deliveriesDeleted} old webhook deliver(ies).`);
+  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s), ${threats.deliveriesDeleted} old webhook deliver(ies) and ${threats.viewsDeleted} saved view(s) whose maker has left.`);
   if (threats.errors.length > 0) hadError = true;
 
   // Asset register history (migration 095). Before the migration there is nothing to delete.
