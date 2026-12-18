@@ -1,0 +1,221 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { createMocks, type RequestMethod } from "node-mocks-http";
+import type { NextApiRequest, NextApiResponse } from "next";
+
+const { requireAdminMock, auditMock, loadEngagementMock, findingsMock } = vi.hoisted(() => ({
+  requireAdminMock: vi.fn(),
+  auditMock: vi.fn(),
+  loadEngagementMock: vi.fn(),
+  findingsMock: vi.fn(),
+}));
+
+const EID = "11111111-1111-4111-8111-111111111111";
+const RID = "22222222-2222-4222-8222-222222222222";
+const ITEM = "33333333-3333-4333-8333-333333333333";
+const OWNER = "44444444-4444-4444-8444-444444444444";
+
+type Call = { table: string; op: "select" | "insert" | "update" | "delete"; filters: Array<[string, string, unknown]>; payload?: unknown };
+let calls: Call[];
+let reportRow: Record<string, unknown> | null;
+let insertError: { code?: string; message: string } | null;
+
+function respond(c: Call): { data: unknown; error: unknown } {
+  if (c.table === "engagement_reports") {
+    if (c.op === "insert") return insertError ? { data: null, error: insertError } : { data: { id: RID, status: "draft", ...(c.payload as object) }, error: null };
+    if (c.op === "update") return { data: { ...reportRow, ...(c.payload as object) }, error: null };
+    return { data: reportRow, error: null };
+  }
+  if (c.table === "engagement_report_items") return { data: c.op === "select" ? [{ id: ITEM, priority: 1 }] : null, error: null };
+  return { data: null, error: null };
+}
+
+function builder(table: string) {
+  const call: Call = { table, op: "select", filters: [] };
+  calls.push(call);
+  const b: Record<string, unknown> = {
+    select: () => b,
+    order: () => b,
+    limit: () => b,
+    eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
+    insert: (p: unknown) => ((call.op = "insert"), (call.payload = p), b),
+    update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
+    delete: () => ((call.op = "delete"), b),
+    single: async () => respond(call),
+    maybeSingle: async () => respond(call),
+    then: (r: (v: unknown) => void) => r(respond(call)),
+  };
+  return b;
+}
+
+vi.mock("@/lib/adminAuth", () => ({ requireAdmin: requireAdminMock, supabaseAdmin: { from: (t: string) => builder(t) } }));
+vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
+vi.mock("@/lib/engagements", () => ({ loadEngagement: loadEngagementMock }));
+vi.mock("@/lib/engagementReports", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/engagementReports")>()), loadEngagementFindings: findingsMock }));
+
+import indexHandler from "@/pages/api/admin/engagement-reports/index";
+import itemHandler from "@/pages/api/admin/engagement-reports/[id]";
+
+type Handler = (req: NextApiRequest, res: NextApiResponse) => Promise<unknown>;
+async function call(handler: Handler, method: RequestMethod, opts: { body?: unknown; query?: Record<string, string> } = {}) {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, body: opts.body as Record<string, unknown>, query: opts.query });
+  await handler(req, res);
+  return { status: res._getStatusCode(), body: JSON.parse(res._getData() || "{}") as Record<string, unknown> };
+}
+
+function engagement(state: string) {
+  return { status: "ok", data: { id: EID, owner: OWNER, state, window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-05T00:00:00Z" } };
+}
+
+const FINDING = {
+  host: "a.example",
+  checkId: "headers.hsts",
+  severity: "medium",
+  title: "Missing HSTS",
+  detail: "No header",
+  remediation: "Add it",
+  scanId: "s1",
+  foundAt: "2026-12-02T00:00:00Z",
+  band: null,
+  hostLastScanAt: "2026-12-02T00:00:00Z",
+  inHostLastScan: true,
+};
+
+beforeEach(() => {
+  calls = [];
+  reportRow = null;
+  insertError = null;
+  requireAdminMock.mockReset().mockResolvedValue("admin-1");
+  auditMock.mockReset();
+  loadEngagementMock.mockReset().mockResolvedValue(engagement("reported"));
+  findingsMock.mockReset().mockResolvedValue({ ok: true, findings: [FINDING], includedHosts: ["a.example"] });
+});
+
+const reportInserts = () => calls.filter((c) => c.table === "engagement_reports" && c.op === "insert");
+const itemInserts = () => calls.filter((c) => c.table === "engagement_report_items" && c.op === "insert");
+
+describe("/api/admin/engagement-reports", () => {
+  it("refuses anyone who isn't an admin", async () => {
+    requireAdminMock.mockResolvedValue(null);
+    expect((await call(indexHandler, "GET", { query: { engagementId: EID } })).status).toBe(403);
+    expect((await call(indexHandler, "POST", { body: { engagementId: EID } })).status).toBe(403);
+  });
+
+  it("answers no report yet for an engagement without one", async () => {
+    const { status, body } = await call(indexHandler, "GET", { query: { engagementId: EID } });
+    expect(status).toBe(200);
+    expect(body).toEqual({ report: null, items: [] });
+  });
+
+  it("won't draft before testing could have started", async () => {
+    loadEngagementMock.mockResolvedValue(engagement("scoped"));
+    const { status } = await call(indexHandler, "POST", { body: { engagementId: EID } });
+    expect(status).toBe(409);
+    expect(reportInserts()).toHaveLength(0);
+  });
+
+  it("drafts a report with its items and audits it without hostnames", async () => {
+    const { status, body } = await call(indexHandler, "POST", { body: { engagementId: EID } });
+    expect(status).toBe(201);
+    expect(body).toMatchObject({ items: 1, dropped: 0 });
+    expect(reportInserts()[0].payload).toMatchObject({ engagement_id: EID, owner: OWNER, created_by: "admin-1" });
+    expect(itemInserts()[0].payload).toEqual([expect.objectContaining({ report_id: RID, host: "a.example", check_id: "headers.hsts", outcome: "not_tested", priority: 1 })]);
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.created", metadata: { engagement_id: EID, items: 1 } }));
+    expect(JSON.stringify(auditMock.mock.calls)).not.toContain("a.example");
+  });
+
+  it("refuses a second report for the same engagement", async () => {
+    reportRow = { id: RID, status: "draft" };
+    const { status, body } = await call(indexHandler, "POST", { body: { engagementId: EID } });
+    expect(status).toBe(409);
+    expect(body.reportId).toBe(RID);
+    expect(reportInserts()).toHaveLength(0);
+  });
+
+  it("answers 409, not 500, when two drafts race", async () => {
+    insertError = { code: "23505", message: "duplicate key value violates unique constraint" };
+    expect((await call(indexHandler, "POST", { body: { engagementId: EID } })).status).toBe(409);
+  });
+
+  it("rebuilds a draft's items when asked to replace it", async () => {
+    reportRow = { id: RID, status: "draft" };
+    const { status } = await call(indexHandler, "POST", { body: { engagementId: EID, replace: true } });
+    expect(status).toBe(200);
+    expect(calls.find((c) => c.table === "engagement_report_items" && c.op === "delete")?.filters).toContainEqual(["eq", "report_id", RID]);
+    expect(itemInserts()).toHaveLength(1);
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.redrafted" }));
+  });
+
+  it("won't replace a published report", async () => {
+    reportRow = { id: RID, status: "published" };
+    expect((await call(indexHandler, "POST", { body: { engagementId: EID, replace: true } })).status).toBe(409);
+    expect(calls.some((c) => c.op === "delete")).toBe(false);
+  });
+
+  it("answers 404 for an engagement that doesn't exist", async () => {
+    loadEngagementMock.mockResolvedValue({ status: "not_found" });
+    expect((await call(indexHandler, "POST", { body: { engagementId: EID } })).status).toBe(404);
+  });
+});
+
+describe("/api/admin/engagement-reports/<id>", () => {
+  beforeEach(() => {
+    reportRow = { id: RID, engagement_id: EID, owner: OWNER, status: "draft", summary: "Summary" };
+  });
+
+  const patch = (body: unknown) => call(itemHandler, "PATCH", { query: { id: RID }, body });
+  const reportUpdate = () => calls.find((c) => c.table === "engagement_reports" && c.op === "update")?.payload as Record<string, unknown> | undefined;
+
+  it("reads the report with its items", async () => {
+    const { status, body } = await call(itemHandler, "GET", { query: { id: RID } });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ report: { id: RID }, items: [{ id: ITEM }] });
+  });
+
+  it("freezes an acknowledged report", async () => {
+    reportRow = { ...reportRow, status: "acknowledged" };
+    expect((await patch({ summary: "x" })).status).toBe(409);
+  });
+
+  it("won't publish while testing is still under way", async () => {
+    loadEngagementMock.mockResolvedValue(engagement("in_window"));
+    const { status, body } = await patch({ status: "published" });
+    expect(status).toBe(409);
+    expect(String(body.error)).toMatch(/testing/i);
+  });
+
+  it("won't publish without an executive summary", async () => {
+    reportRow = { ...reportRow, summary: "" };
+    expect((await patch({ status: "published" })).status).toBe(409);
+    expect((await patch({ status: "published", summary: "  " })).status).toBe(409);
+  });
+
+  it("publishes and audits it", async () => {
+    const { status } = await patch({ status: "published" });
+    expect(status).toBe(200);
+    expect(reportUpdate()).toMatchObject({ status: "published", published_at: expect.any(String) });
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: { engagement_id: EID } }));
+  });
+
+  it("takes a published report back to draft", async () => {
+    reportRow = { ...reportRow, status: "published", published_at: "2026-12-10T00:00:00Z" };
+    expect((await patch({ status: "draft" })).status).toBe(200);
+    expect(reportUpdate()).toMatchObject({ status: "draft", published_at: null });
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.unpublished" }));
+  });
+
+  it("rejects an unknown outcome", async () => {
+    expect((await patch({ items: [{ id: ITEM, outcome: "pwned" }] })).status).toBe(400);
+  });
+
+  it("updates an item only within this report", async () => {
+    expect((await patch({ items: [{ id: ITEM, outcome: "confirmed", retest_status: "fixed", retested_at: "2026-12-12T00:00:00Z" }] })).status).toBe(200);
+    const update = calls.find((c) => c.table === "engagement_report_items" && c.op === "update")!;
+    expect(update.payload).toEqual({ outcome: "confirmed", retest_status: "fixed", retested_at: "2026-12-12T00:00:00Z" });
+    expect(update.filters).toEqual(expect.arrayContaining([["eq", "id", ITEM], ["eq", "report_id", RID]]));
+  });
+
+  it("answers 404 for a report that doesn't exist", async () => {
+    reportRow = null;
+    expect((await call(itemHandler, "GET", { query: { id: RID } })).status).toBe(404);
+  });
+});

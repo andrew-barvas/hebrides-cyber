@@ -1,0 +1,99 @@
+// /api/admin/engagement-reports/<id> — read and edit one engagement report
+// (migration 106).
+//   GET   → { report, items } (every item, in priority order)
+//   PATCH { summary?, status?: "published" | "draft", items?: [{ id, included?,
+//           priority?, outcome?, evidence?, business_impact?, remediation?,
+//           analyst_note?, retest_status?, retested_at? }] }
+// Publishing needs a finished engagement (reported, closed or stopped) and an
+// executive summary. A published report can go back to draft until the
+// customer acknowledges it; after that it is frozen. Admins only.
+import type { NextApiRequest, NextApiResponse } from "next";
+import { z } from "zod";
+import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
+import { logAuditEvent } from "@/lib/audit";
+import { loadEngagement } from "@/lib/engagements";
+import { ENGAGEMENT_OUTCOMES, MAX_REPORT_ITEMS, RETEST_STATUSES, publishProblem } from "@/lib/engagementReports";
+import { isUuid } from "@/lib/exploitabilityApi";
+import { canTransition, type ReportStatus } from "@/lib/lookoutReports";
+import { parseBody } from "@/lib/validate";
+
+const itemSchema = z.object({
+  id: z.string().uuid(),
+  included: z.boolean().optional(),
+  priority: z.number().int().min(1).max(1000).optional(),
+  outcome: z.enum(ENGAGEMENT_OUTCOMES).optional(),
+  evidence: z.string().max(4000).optional(),
+  business_impact: z.string().max(2000).optional(),
+  remediation: z.string().max(6000).optional(),
+  analyst_note: z.string().max(5000).optional(),
+  retest_status: z.enum(RETEST_STATUSES).optional(),
+  retested_at: z.string().datetime().nullable().optional(),
+});
+const patchSchema = z.object({
+  summary: z.string().max(20000).optional(),
+  items: z.array(itemSchema).max(MAX_REPORT_ITEMS).optional(),
+  status: z.enum(["published", "draft"]).optional(),
+});
+
+type ReportRow = { id: string; engagement_id: string; status: ReportStatus; summary: string };
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  const adminId = await requireAdmin(req);
+  if (!adminId) return res.status(403).json({ error: "Admin access required" });
+  const id = req.query.id;
+  if (!isUuid(id)) return res.status(404).json({ error: "Report not found" });
+
+  const { data, error } = await supabaseAdmin.from("engagement_reports").select("*").eq("id", id).maybeSingle();
+  if (error) return res.status(500).json({ error: error.message });
+  if (!data) return res.status(404).json({ error: "Report not found" });
+  const report = data as ReportRow;
+
+  if (req.method === "GET") {
+    const { data: items, error: itemsError } = await supabaseAdmin.from("engagement_report_items").select("*").eq("report_id", id).order("priority", { ascending: true });
+    if (itemsError) return res.status(500).json({ error: itemsError.message });
+    return res.status(200).json({ report, items: items ?? [] });
+  }
+
+  if (req.method === "PATCH") {
+    const body = parseBody(patchSchema, req.body, res);
+    if (!body) return;
+    if (report.status === "acknowledged") return res.status(409).json({ error: "The customer has acknowledged this report, so it can't be changed." });
+    const moving = body.status !== undefined && body.status !== report.status;
+    if (moving && !canTransition(report.status, body.status!, "admin")) return res.status(409).json({ error: `A ${report.status} report can't move to ${body.status}.` });
+    if (moving && body.status === "published") {
+      const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
+      if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Could not load the engagement" });
+      const problem = publishProblem(loaded.data.state, body.summary ?? report.summary);
+      if (problem) return res.status(409).json({ error: problem, state: loaded.data.state });
+    }
+
+    for (const item of body.items ?? []) {
+      const { id: itemId, ...changes } = item;
+      if (Object.keys(changes).length === 0) continue;
+      const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
+      if (itemError) return res.status(500).json({ error: itemError.message });
+    }
+
+    const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (body.summary !== undefined) update.summary = body.summary;
+    if (moving) {
+      update.status = body.status;
+      update.published_at = body.status === "published" ? new Date().toISOString() : null;
+    }
+    const { data: saved, error: saveError } = await supabaseAdmin.from("engagement_reports").update(update).eq("id", id).select("*").single();
+    if (saveError) return res.status(500).json({ error: saveError.message });
+    if (moving) {
+      await logAuditEvent(supabaseAdmin, {
+        actorId: adminId,
+        action: body.status === "published" ? "engagement_report.published" : "engagement_report.unpublished",
+        resourceType: "engagement_report",
+        resourceId: id,
+        metadata: { engagement_id: report.engagement_id },
+      });
+    }
+    return res.status(200).json({ report: saved });
+  }
+
+  res.setHeader("Allow", "GET, PATCH");
+  return res.status(405).json({ error: "Method not allowed" });
+}
