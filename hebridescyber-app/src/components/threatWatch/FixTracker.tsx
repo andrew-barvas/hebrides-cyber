@@ -562,7 +562,8 @@ function Statement({ tracker, ids, busy, name, open, onOpen, act }: { tracker: T
           <p>{statement.detail}</p>
           <p className="mt-1">
             Asked for by {name(statement.requester)}, approved by {name(statement.approver)}
-            {statement.approvedAt ? ` on ${day(statement.approvedAt)}` : ""}.
+            {statement.approvedAt ? ` on ${day(statement.approvedAt)}` : ""}
+            {statement.selfApproved ? ", self-approved: nobody else on the account could approve it" : ""}.
           </p>
           <p className="mt-1 text-xs">{notAFix}</p>
         </Alert>
@@ -573,10 +574,13 @@ function Statement({ tracker, ids, busy, name, open, onOpen, act }: { tracker: T
             {name(pending.requester)} asked to mark this asset not affected: {pending.justification ? JUSTIFICATION_LABELS[pending.justification] : "no reason given"}. {pending.reason}
           </p>
           <p className="text-xs">{notAFix}</p>
+          {canDecide && pending.mine && (
+            <p>Nobody else on this account can approve it, so you can approve it yourself. It&apos;s recorded as self-approved, in the audit log and the VEX export.</p>
+          )}
           {canDecide ? (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={busy} onClick={() => void act("/risk", "POST", { action: "approve" }, "Approved. It's marked not affected.")}>
-                Approve
+                {pending.mine ? "Approve it myself" : "Approve"}
               </Button>
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act("/risk", "POST", { action: "reject" }, "Refused. It's open again.")}>
                 Refuse

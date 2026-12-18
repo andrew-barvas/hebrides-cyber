@@ -251,8 +251,9 @@ assets, rather than a list to read.
   affected with one of the five CycloneDX justifications (component not
   present, vulnerable code not present, vulnerable code not in the execute
   path, vulnerable code can't be controlled by an attacker, inline mitigations
-  already exist) and a note. It needs a second person's approval, like a risk
-  acceptance. It reopens if later evidence shows the asset Exposed. Statements
+  already exist) and a note. It needs a second person's approval, unless
+  nobody else on the account could approve (§6.3). It reopens if later
+  evidence shows the asset Exposed. Statements
   export as a CycloneDX VEX document per threat.
 - **Tickets:** create a ticket (Jira, Linear, GitHub, ServiceNow, through the
   existing ticket integration) from one exposure or in bulk. The ticket is
@@ -627,6 +628,14 @@ The requester and approver must be different people. The approver is the
 account owner or a team admin. A single-user account approves its own request
 after a typed confirmation, and the record says "self-approved". Approving,
 rejecting and expiring are all audited.
+
+A "not affected" statement (phase 7b) follows the same rule, decided by
+whether anyone else on the account could approve: an owner whose team has no
+admin approves their own, with no typed confirmation. That is worked out from
+the team at approval time, never stored. A self-approved statement says so in
+the audit log, on the fix tracker and in the VEX export. It stays valid when
+the account later gains an admin; statements asked for after that need the
+admin.
 
 ### 6.4 RLS summary
 
@@ -1695,8 +1704,9 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The PDFs render without Chromium and pass the existing PDF tests'
     checks.
   - Verifying a fix closes its ticket; resolving a ticket queues a recheck.
-  - A `not_affected` statement needs a second person and reopens on new
-    Exposed evidence.
+  - A `not_affected` statement needs a second person (unless nobody else on
+    the account could approve; the user decided this on 2026-12-18) and
+    reopens on new Exposed evidence.
   - The VEX export validates against the CycloneDX 1.5 schema.
 - **Depends on:** phase 7a; phase 6 for reports across clients.
 - **Built (2026-12-17):**
@@ -1712,8 +1722,13 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - **"Not affected" statements** (`riskAcceptance.ts`, the fix tracker's
     "Mark not affected"). A request is `threat_risk_acceptances.kind =
     'not_affected'` and reuses the `risk_requested` status. The owner or a
-    team admin asks; someone else approves, **even on an account with no
-    team** (unlike an accepted risk, there is no self-approval). It reopens
+    team admin asks; someone else approves. **When nobody else on the account
+    could approve** (no team admin, read from the team at approval time;
+    `noOtherApprover()`), whoever asked approves it themselves, with no typed
+    confirmation. The audit entry carries `self_approved: true`, the tracker
+    shows "self-approved", and the VEX export adds a note to `detail`
+    (CycloneDX 1.5 has no approver field). An approval given that way stays
+    valid when an admin joins; new statements then need the admin. It reopens
     only when a run sees the asset Exposed with changed evidence
     (`evidenceChanged`), and gets a new deadline. `SETTLED_STATUSES` (closed
     plus `not_affected`) replaces `CLOSED_STATUSES` wherever "no work left"

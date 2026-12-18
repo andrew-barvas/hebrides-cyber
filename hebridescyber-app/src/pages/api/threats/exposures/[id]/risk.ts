@@ -14,7 +14,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { loadAssignees } from "@/lib/findingAssignments";
 import { respondFailure, threatBoardOpen, threatExposureAccess } from "@/lib/threatWatch/http";
-import { decideRiskAcceptance, requestNotAffected, requestRiskAcceptance, riskActionSchema } from "@/lib/threatWatch/riskAcceptance";
+import { decideRiskAcceptance, noOtherApprover, requestNotAffected, requestRiskAcceptance, riskActionSchema } from "@/lib/threatWatch/riskAcceptance";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "threats/exposures/[id]/risk";
@@ -46,6 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     role: access.role,
     approve: body.action === "approve",
     soleUser: people.assignees.length === 1,
+    noOtherApprover: noOtherApprover(people.assignees, access.callerId),
     ...(body.action === "approve" ? { confirmation: body.confirmation } : { note: body.note }),
   });
   return result.ok ? res.status(200).json({ status: result.status }) : respondFailure(res, ROUTE, result);

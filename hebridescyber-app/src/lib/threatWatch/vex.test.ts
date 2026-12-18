@@ -4,6 +4,7 @@ import Ajv from "ajv";
 import { beforeEach, describe, expect, it } from "vitest";
 import { memoryDb, type MemoryDb } from "./testDb";
 import { buildThreatVex, loadThreatVex, vexAnalysis, type VexExposure, type VexThreat } from "./vex";
+import { SELF_APPROVED_VEX_NOTE } from "./riskAcceptance";
 
 // The official CycloneDX 1.5 schema, vendored unchanged (tests/fixtures/cyclonedx-1.5/README.md).
 const dir = path.resolve(__dirname, "../../../tests/fixtures/cyclonedx-1.5");
@@ -89,6 +90,9 @@ describe("buildThreatVex", () => {
   });
 
   it("a couldn't-check is never clean, whatever the status", () => {
+    // A self-approved statement's note travels in the detail, since CycloneDX has no approver field.
+    const selfApproved = `Not installed. ${SELF_APPROVED_VEX_NOTE}`;
+    expect(vexAnalysis({ status: "not_affected", verdict: "exposed", vexJustification: "component_not_present", vexDetail: selfApproved, acceptedUntil: null })).toMatchObject({ state: "not_affected", detail: selfApproved });
     expect(vexAnalysis({ status: "open", verdict: "error", vexJustification: null, vexDetail: null, acceptedUntil: null })!.state).toBe("in_triage");
     expect(vexAnalysis({ status: null, verdict: "error", vexJustification: null, vexDetail: null, acceptedUntil: null })!.state).toBe("in_triage");
     expect(vexAnalysis({ status: null, verdict: "not_seen", vexJustification: null, vexDetail: null, acceptedUntil: null })).toBeNull();

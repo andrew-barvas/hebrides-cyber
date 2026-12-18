@@ -109,8 +109,11 @@ describe("transitionExposure: not affected statements (phase 7b)", () => {
   it("needs a second person, with no way round it for a sole user", () => {
     expect(decide(true)).toEqual({ ok: true, status: "not_affected", event: { kind: "not_affected_approved", from: "risk_requested", to: "not_affected" } });
     expect(decide(true, "alice")).toMatchObject({ ok: false, code: "same_person" });
+    // Only when nobody else could approve: then whoever asked may.
     const sole = transitionExposure("risk_requested", { type: "decide_risk", approve: true, actor: "alice", requester: "alice", now: NOW, kind: "not_affected", selfApproval: { soleUser: true, confirmed: true } });
-    expect(sole).toMatchObject({ ok: false, code: "same_person" });
+    expect(sole).toMatchObject({ ok: true, status: "not_affected" });
+    const others = transitionExposure("risk_requested", { type: "decide_risk", approve: true, actor: "alice", requester: "alice", now: NOW, kind: "not_affected", selfApproval: { soleUser: false, confirmed: true } });
+    expect(others).toMatchObject({ ok: false, code: "same_person" });
     expect(decide(false)).toEqual({ ok: true, status: "open", event: { kind: "not_affected_rejected", from: "risk_requested", to: "open" } });
   });
 

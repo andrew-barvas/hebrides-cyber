@@ -143,8 +143,10 @@ export function transitionExposure(current: ExposureStatus | null, input: Transi
       if (!input.approve) return move(current, "open", notAffected ? "not_affected_rejected" : "risk_rejected");
       const self = input.actor === input.requester;
       if (notAffected) {
-        // A statement goes to customers and auditors as fact: always a second person.
-        if (self) return refuse("same_person", "Someone other than the person who asked has to approve a \"not affected\" statement.");
+        // A statement goes to customers and auditors as fact: a second person
+        // approves it, unless nobody else on the account could. Then it is
+        // recorded as self-approved.
+        if (self && !input.selfApproval?.soleUser) return refuse("same_person", "Someone other than the person who asked has to approve a \"not affected\" statement.");
         return move(current, "not_affected", "not_affected_approved");
       }
       if (self && !(input.selfApproval?.soleUser && input.selfApproval.confirmed)) {

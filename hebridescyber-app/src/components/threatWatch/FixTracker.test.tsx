@@ -262,6 +262,20 @@ describe("marking it not affected", () => {
     await waitFor(() => expect(sent()).toEqual([["POST", "/risk", { action: "approve" }], ["POST", "/risk", { action: "reject" }]]));
   });
 
+  it("alone on the account, whoever asked approves it themselves and is told it's recorded", async () => {
+    const user = userEvent.setup();
+    await open(asked({ canDecide: true, pending: { ...pending, requester: ME, mine: true } }));
+    expect(screen.getByText(/so you can approve it yourself. It's recorded as self-approved/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve it myself" }));
+    await waitFor(() => expect(sent()).toEqual([["POST", "/risk", { action: "approve" }]]));
+  });
+
+  it("a self-approved statement says so", async () => {
+    const statement = { justification: "component_not_present" as const, detail: "Not installed here.", requester: ME, approver: ME, approvedAt: "2026-12-16T09:00:00.000Z", selfApproved: true };
+    await open(view({ status: "not_affected", statusLabel: "Not affected", nextStatuses: [], risk: { ...base.risk, canRequest: false, statement } }));
+    expect(screen.getByText(/self-approved: nobody else on the account could approve it/)).toBeInTheDocument();
+  });
+
   it("whoever asked is told someone else has to approve", async () => {
     await open(asked({ canDecide: false, pending: { ...pending, requester: ME, mine: true, justification: null } }));
     expect(screen.getByText(/no reason given/)).toBeInTheDocument();
@@ -270,7 +284,7 @@ describe("marking it not affected", () => {
   });
 
   it("an approved statement names who asked and who approved, and isn't a fix", async () => {
-    const statement = { justification: "inline_mitigations_already_exist" as const, detail: "The WAF blocks the request.", requester: OTHER, approver: ME, approvedAt: "2026-12-16T09:00:00.000Z" };
+    const statement = { justification: "inline_mitigations_already_exist" as const, detail: "The WAF blocks the request.", requester: OTHER, approver: ME, approvedAt: "2026-12-16T09:00:00.000Z", selfApproved: false };
     await open(view({ status: "not_affected", statusLabel: "Not affected", nextStatuses: [], risk: { ...base.risk, canRequest: false, statement } }));
     expect(screen.getByText(/Marked not affected: Protections built into the product already block it/)).toBeInTheDocument();
     expect(screen.getByText(/Asked for by other@example.test, approved by me@example.test on/)).toBeInTheDocument();

@@ -10,9 +10,12 @@
 // A "not affected" statement (phase 7b, §3.8) uses the same request and the
 // same table (kind not_affected): the account owner or a team admin asks,
 // with one of the five justifications and a note, and someone else who can
-// approve says yes. There is no self-approval for a statement, even on an
-// account of one: it goes to others (the VEX export) as a fact. It has no end
-// date; the engine reopens it when new evidence shows the asset Exposed.
+// approve says yes. It goes to others (the VEX export) as a fact, so the only
+// self-approval is on an account where nobody else could approve: worked out
+// from the team at approval time, never stored. A self-approved statement says
+// so in the audit log, on the tracker and in the VEX export, and stays valid
+// if the account later gains an approver. It has no end date; the engine
+// reopens it when new evidence shows the asset Exposed.
 //
 // Every status change goes through transitionExposure(), and is written only
 // if the exposure is still in the status that was read, so two people acting
@@ -136,6 +139,13 @@ export async function requestRiskAcceptance(
 /** Who may decide: the account owner or a team admin (§6.2). */
 export const canApproveRisk = (role: string | null) => role === "owner" || role === "admin";
 
+/** True when nobody on the account but the caller could approve. Read from the team as it is now. */
+export const noOtherApprover = (people: ReadonlyArray<{ id: string; role: string }>, callerId: string): boolean =>
+  !people.some((p) => p.id !== callerId && canApproveRisk(p.role));
+
+/** Added to the detail the VEX export carries, since CycloneDX has no field for who approved. */
+export const SELF_APPROVED_VEX_NOTE = "Self-approved: nobody else on this account could approve it.";
+
 /**
  * Ask for an exposure to be marked not affected. The account owner or a team
  * admin asks; someone else approves (decideRiskAcceptance).
@@ -194,6 +204,8 @@ export async function decideRiskAcceptance(
     approve: boolean;
     /** True only when we know the account has no one else on it. */
     soleUser: boolean;
+    /** True only when we know nobody else on the account could approve (a "not affected" statement's test). */
+    noOtherApprover?: boolean;
     confirmation?: string;
     note?: string;
     now?: Date;
@@ -223,7 +235,7 @@ export async function decideRiskAcceptance(
     requester: request?.requester ?? "",
     acceptedUntil: request?.requested_until ?? null,
     now: nowIso,
-    selfApproval: { soleUser: args.soleUser, confirmed },
+    selfApproval: (request?.kind ?? "accept_risk") === "not_affected" ? { soleUser: args.noOtherApprover === true, confirmed: true } : { soleUser: args.soleUser, confirmed },
     kind,
   });
   if (!t.ok) {
@@ -235,7 +247,10 @@ export async function decideRiskAcceptance(
   const statement = kind === "not_affected";
   const until = args.approve && !statement ? request!.requested_until : null;
   const self = args.approve && args.actorId === request!.requester;
-  const patch = statement && args.approve ? { accepted_until: null, vex_justification: request!.vex_justification, vex_detail: request!.vex_detail } : { accepted_until: until };
+  const patch =
+    statement && args.approve
+      ? { accepted_until: null, vex_justification: request!.vex_justification, vex_detail: self ? [request!.vex_detail, SELF_APPROVED_VEX_NOTE].filter(Boolean).join(" ") : request!.vex_detail }
+      : { accepted_until: until };
   const moved = await moveStatus(supabase, exposure, t.status as ExposureStatus, patch, nowIso);
   if (moved !== true) return moved === false ? CONFLICT : moved;
   if (request) {
@@ -258,7 +273,7 @@ export async function decideRiskAcceptance(
     args.actorId,
     nowIso,
     statement
-      ? { requester: request?.requester ?? null, justification: request?.vex_justification ?? null }
+      ? { requester: request?.requester ?? null, justification: request?.vex_justification ?? null, ...(args.approve ? { self_approved: self } : {}) }
       : args.approve
         ? { until, requester: request!.requester, self_approved: self }
         : { requester: request?.requester ?? null },

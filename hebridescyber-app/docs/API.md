@@ -1199,8 +1199,12 @@ can change things (`403` otherwise).
   `vulnerable_code_not_in_execute_path`,
   `vulnerable_code_cannot_be_controlled_by_adversary` or
   `inline_mitigations_already_exist` and 10 to 1,000 characters on why.
-  `approve` and `reject` then decide it, and approving always takes a second
-  person (`409 { code: "same_person" }`, even on an account with no team). An
+  `approve` and `reject` then decide it. Approving takes a second person
+  (`409 { code: "same_person" }`) unless nobody else on the account could
+  approve (no team admin), worked out from the team at the time: then whoever
+  asked may approve it, with no typed confirmation. A self-approved statement
+  says so in the audit entry (`self_approved: true`), on the tracker
+  (`risk.statement.selfApproved`) and in the VEX export's `detail`. An
   approved statement has no end date; new Exposed evidence reopens it.
   "Not affected" is never counted as fixed. Audited as
   `threat_risk.not_affected_requested`, `..._approved`, `..._rejected` and

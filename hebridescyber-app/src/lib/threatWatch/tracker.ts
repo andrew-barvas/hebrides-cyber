@@ -14,7 +14,7 @@ import { buildChecklist, everExposed, type ChecklistItem, type ChecklistTick } f
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "./reasons";
 import { OUTCOME_LABELS, RECHECK_COLUMNS, recheckKind, type RecheckKind, type RecheckOutcome, type RecheckRow } from "./recheck";
 import { MITIGATION_COLUMNS, type MitigationRow } from "./mitigations";
-import { ACCEPTANCE_COLUMNS, canApproveRisk, type AcceptanceRow } from "./riskAcceptance";
+import { ACCEPTANCE_COLUMNS, canApproveRisk, noOtherApprover, type AcceptanceRow } from "./riskAcceptance";
 import { checksForAsset } from "./safeChecks";
 import { EPISODE_KINDS, exposureTimeline, threatMetrics, type ExposureTimeline, type ThreatDates, type ThreatMetrics, type TimelineEvent } from "./timeline";
 import { SETTLED_STATUSES, STATUS_LABELS, transitionExposure, type ApprovalKind, type ExposureStatus } from "./transitions";
@@ -53,7 +53,7 @@ export type TrackerView = {
     } | null;
     accepted: { approver: string | null; requester: string | null; reason: string; until: string; selfApproved: boolean } | null;
     /** The approved "not affected" statement. Never a fix. */
-    statement: { justification: NotAffectedJustification; detail: string; requester: string | null; approver: string | null; approvedAt: string | null } | null;
+    statement: { justification: NotAffectedJustification; detail: string; requester: string | null; approver: string | null; approvedAt: string | null; selfApproved: boolean } | null;
     canRequest: boolean;
     /** The owner or a team admin can ask for a statement; someone else approves it. */
     canRequestNotAffected: boolean;
@@ -222,12 +222,12 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
         accepted: accepted && { approver: accepted.approver, requester: accepted.requester, reason: accepted.reason, until: accepted.expires_at ?? accepted.requested_until, selfApproved: accepted.self_approved },
         statement:
           statement && statement.vex_justification
-            ? { justification: statement.vex_justification, detail: statement.vex_detail ?? statement.reason, requester: statement.requester, approver: statement.approver, approvedAt: statement.decided_at }
+            ? { justification: statement.vex_justification, detail: statement.vex_detail ?? statement.reason, requester: statement.requester, approver: statement.approver, approvedAt: statement.decided_at, selfApproved: statement.self_approved === true }
             : null,
         canRequest: available && args.canAct && transitionExposure(row.status, { type: "request_risk", actor: args.callerId }).ok,
         canRequestNotAffected: available && canApproveRisk(args.role) && transitionExposure(row.status, { type: "request_risk", actor: args.callerId, kind: "not_affected" }).ok,
-        // A statement can't be approved by whoever asked for it, even on an account of one.
-        canDecide: available && row.status === "risk_requested" && canApproveRisk(args.role) && !(pending?.kind === "not_affected" && pending.requester === args.callerId),
+        // Whoever asked for a statement approves it only when nobody else on the account could.
+        canDecide: available && row.status === "risk_requested" && canApproveRisk(args.role) && !(pending?.kind === "not_affected" && pending.requester === args.callerId && !noOtherApprover(people.assignees, args.callerId)),
         selfApproval: soleUser && pending?.requester === args.callerId && (pending?.kind ?? "accept_risk") === "accept_risk",
       },
       checklist: available && steps.length > 0 && everExposed(row.verdict, eventRows) ? buildChecklist(steps, (ticks.data ?? []) as ChecklistTick[]) : null,

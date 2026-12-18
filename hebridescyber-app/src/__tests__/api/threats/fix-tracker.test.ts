@@ -208,11 +208,33 @@ describe("POST /risk: not affected (phase 7b)", () => {
     expect(after.statusLabel).not.toMatch(/fixed/i);
   });
 
-  it("a sole owner can ask but nobody can approve it alone", async () => {
+  it("an owner alone on the account approves their own, recorded as self-approved", async () => {
     db.tables.team_members = [];
     await call(riskHandler, "POST", { body: STATEMENT });
-    expect((await call(trackerHandler, "GET")).body.tracker.risk).toMatchObject({ canDecide: false, selfApproval: false });
-    expect((await call(riskHandler, "POST", { body: { action: "approve", confirmation: "ACCEPT THE RISK" } })).body.code).toBe("same_person");
+    expect((await call(trackerHandler, "GET")).body.tracker.risk).toMatchObject({ canDecide: true, selfApproval: false, pending: { kind: "not_affected", mine: true } });
+    expect(await call(riskHandler, "POST", { body: { action: "approve" } })).toMatchObject({ status: 200, body: { status: "not_affected" } });
+    expect((await call(trackerHandler, "GET")).body.tracker.risk.statement).toMatchObject({ requester: OWNER, approver: OWNER, selfApproved: true });
+    expect(db.rows("audit_logs").find((a) => a.action === "threat_risk.not_affected_approved")!.metadata).toMatchObject({ self_approved: true });
+
+    // An admin joins: the statement already approved still stands, still marked self-approved.
+    db.tables.team_members = [{ team_id: "team", user_id: ADMIN, role: "admin" }];
+    expect((await call(trackerHandler, "GET")).body.tracker).toMatchObject({ status: "not_affected", risk: { statement: { selfApproved: true } } });
+  });
+
+  it("a team of developers can't approve, so the owner still may", async () => {
+    db.tables.team_members = [{ team_id: "team", user_id: DEV, role: "developer" }];
+    await call(riskHandler, "POST", { body: STATEMENT });
+    expect(await call(riskHandler, "POST", { body: { action: "approve" } })).toMatchObject({ status: 200, body: { status: "not_affected" } });
+  });
+
+  it("once the account gains an admin, a new statement needs a second person", async () => {
+    db.tables.team_members = [];
+    await call(riskHandler, "POST", { body: STATEMENT });
+    db.tables.team_members = [{ team_id: "team", user_id: ADMIN, role: "admin" }];
+    expect((await call(trackerHandler, "GET")).body.tracker.risk.canDecide).toBe(false);
+    expect((await call(riskHandler, "POST", { body: { action: "approve" } })).body.code).toBe("same_person");
+    expect(await call(riskHandler, "POST", { as: ADMIN, body: { action: "approve" } })).toMatchObject({ status: 200, body: { status: "not_affected" } });
+    expect((await call(trackerHandler, "GET")).body.tracker.risk.statement).toMatchObject({ requester: OWNER, approver: ADMIN, selfApproved: false });
   });
 });
 

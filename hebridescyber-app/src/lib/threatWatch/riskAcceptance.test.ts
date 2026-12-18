@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { canApproveRisk, decideRiskAcceptance, expireAcceptances, requestNotAffected, requestRiskAcceptance, riskActionSchema, SELF_APPROVE_PHRASE, withdrawStatement } from "./riskAcceptance";
+import { canApproveRisk, decideRiskAcceptance, expireAcceptances, noOtherApprover, requestNotAffected, requestRiskAcceptance, riskActionSchema, SELF_APPROVE_PHRASE, SELF_APPROVED_VEX_NOTE, withdrawStatement } from "./riskAcceptance";
 import { memoryDb, type MemoryDb } from "./testDb";
 
 const NOW = new Date("2026-12-15T09:00:00.000Z");
@@ -190,10 +190,37 @@ describe("not affected statements (phase 7b)", () => {
     expect(exposure().status).toBe("open");
   });
 
-  it("whoever asked can never approve it, not even alone on the account", async () => {
+  it("whoever asked can't approve it while someone else on the account could", async () => {
     await ask({ actorId: "o1", role: "owner" });
     expect(await decide({ soleUser: true, confirmation: SELF_APPROVE_PHRASE })).toMatchObject({ ok: false, status: 409, code: "same_person" });
+    expect(await decide({ noOtherApprover: false })).toMatchObject({ ok: false, status: 409, code: "same_person" });
     expect(exposure().status).toBe("risk_requested");
+  });
+
+  it("alone on the account, the owner approves their own, and it says self-approved everywhere", async () => {
+    await ask({ actorId: "o1", role: "owner" });
+    expect(await decide({ noOtherApprover: true })).toEqual({ ok: true, status: "not_affected" });
+    expect(db.rows("threat_risk_acceptances")[0]).toMatchObject({ decision: "approved", approver: "o1", requester: "o1", self_approved: true });
+    // The VEX export carries the exposure's detail, so the note goes there.
+    expect(exposure().vex_detail).toBe(`${DETAIL} ${SELF_APPROVED_VEX_NOTE}`);
+    const audit = db.rows("audit_logs").at(-1)!;
+    expect(audit).toMatchObject({ action: "threat_risk.not_affected_approved", metadata: { self_approved: true, requester: "o1" } });
+    expect(db.rows("threat_exposure_events").at(-1)!.detail).toMatchObject({ self_approved: true });
+  });
+
+  it("someone else's approval is recorded as not self-approved, and the detail is left as written", async () => {
+    await ask();
+    await decide({ noOtherApprover: true });
+    expect(db.rows("audit_logs").at(-1)!.metadata).toMatchObject({ self_approved: false });
+    expect(exposure().vex_detail).toBe(DETAIL);
+  });
+
+  it("nobody else could approve when the rest of the team are developers or viewers", () => {
+    const owner = { id: "o1", role: "owner" };
+    expect(noOtherApprover([owner], "o1")).toBe(true);
+    expect(noOtherApprover([owner, { id: "d1", role: "developer" }, { id: "v1", role: "viewer" }], "o1")).toBe(true);
+    expect(noOtherApprover([owner, { id: "a1", role: "admin" }], "o1")).toBe(false);
+    expect(noOtherApprover([owner, { id: "a1", role: "admin" }], "a1")).toBe(false);
   });
 
   it("a refusal reopens it", async () => {
