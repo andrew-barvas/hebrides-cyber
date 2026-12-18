@@ -90,9 +90,15 @@ ZIZMOR_VERSION=1.33.1
 BADSECRETS_VERSION=1.2.0
 ARJUN_VERSION=2.2.7
 SSH_AUDIT_VERSION=3.9.0
-# 3.8.28 is the newest wpscan that runs on Ruby 3.2 (ubuntu-latest) and 3.1
-# (Debian bookworm, the image): every 4.x release needs Ruby >= 3.3.
-WPSCAN_VERSION=3.8.28
+# Ruby is not installed here: every wpscan 4.x needs Ruby >= 3.3, newer than
+# either platform's own (Debian bookworm 3.1, ubuntu-24.04 3.2). The image
+# copies it from the official ruby image pinned by digest (Dockerfile's `ruby`
+# stage); the runners take it from ruby/setup-ruby pinned to a commit
+# (scheduled-scans.yml, tool-integration.yml). scanWorkerImage.test.ts keeps
+# all three on this version, and install_wpscan refuses any other Ruby.
+# 4.0.10 is the Ruby wpscan's own Docker image is built on.
+RUBY_VERSION=4.0.10
+WPSCAN_VERSION=4.2.1
 
 FAILED=()
 
@@ -136,14 +142,17 @@ install_apt() {
   # under the offensive profile and only when the owner has configured a
   # designated test account + wordlist + form spec, so installing it does not
   # by itself spray anything. libpcap lets naabu use its privileged path; it
-  # falls back to an unprivileged connect scan without raw sockets. ruby-dev
-  # and build-essential build wpscan's native gems; bsdextrautils (hexdump),
+  # falls back to an unprivileged connect scan without raw sockets.
+  # build-essential and the -dev libraries are what the official ruby image
+  # installs beside Ruby (its runtime libraries, plus building wpscan's native
+  # gems); libcurl is ethon's (wpscan's HTTP client). bsdextrautils (hexdump),
   # dnsutils and procps are testssl.sh's runtime dependencies. rsync is
   # WhatWaf's: its install_helper.sh rsyncs the plugins into ~/.whatwaf, and
   # without it the image build failed at the plugins check (#195, 2026-11-03).
   $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     nmap hydra python3 python3-pip python3-venv git curl ca-certificates unzip openssl \
-    libpcap-dev ruby ruby-dev build-essential zlib1g-dev libcurl4-openssl-dev \
+    libpcap-dev build-essential zlib1g-dev libcurl4-openssl-dev \
+    libffi-dev libgmp-dev libssl-dev libyaml-dev \
     bsdextrautils dnsutils procps rsync
 }
 
@@ -259,7 +268,24 @@ install_badsecrets() {
 }
 
 install_wpscan() {
-  $SUDO gem install wpscan -v "$WPSCAN_VERSION" --no-document
+  # The pinned Ruby must already be first on PATH (see RUBY_VERSION above).
+  local ruby_version gem
+  ruby_version="$(ruby -e 'print RUBY_VERSION')"
+  if [ "$ruby_version" != "$RUBY_VERSION" ]; then
+    echo "::error::wpscan needs the pinned Ruby ${RUBY_VERSION}; found ${ruby_version}"
+    return 1
+  fi
+  # That Ruby's own gem, by absolute path: sudo resets PATH, and a bare
+  # `sudo gem` would find the system Ruby's. setup-ruby's toolcache is
+  # writable by the runner user, so sudo is only for the image's /usr/local.
+  gem="$(command -v gem)"
+  if [ -w "$("$gem" environment gemdir)" ]; then
+    "$gem" install wpscan -v "$WPSCAN_VERSION" --no-document
+  else
+    $SUDO "$gem" install wpscan -v "$WPSCAN_VERSION" --no-document
+  fi
+  "$gem" list -i wpscan -v "$WPSCAN_VERSION"
+  command -v wpscan
 }
 
 install_cmsmap() {
@@ -323,7 +349,7 @@ install_prowler() {
 # photon is not installed either: the PyPI package puts no `photon` on PATH.
 
 system() {
-  step hard "apt packages (nmap, hydra, python3, ruby)" install_apt
+  step hard "apt packages (nmap, hydra, python3)" install_apt
   step soft "commix ${COMMIX_TAG}" install_commix
   step hard "dalfox ${DALFOX_VERSION}" install_dalfox
   step hard "nuclei ${NUCLEI_VERSION}" install_nuclei

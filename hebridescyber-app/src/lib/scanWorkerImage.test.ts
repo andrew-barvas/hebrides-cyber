@@ -79,6 +79,42 @@ describe("docker/scan-tools.sh pins", () => {
   ])("pins %s to what tool-integration.yml checks", (pin, inWorkflow) => {
     expect(toolIntegration).toContain(inWorkflow(pins.get(pin) ?? "missing"));
   });
+
+  describe("Ruby for wpscan 4.x (RUBY_VERSION)", () => {
+    const ruby = pins.get("RUBY_VERSION") ?? "missing";
+
+    it("is an exact release, refused by install_wpscan if any other Ruby is on PATH", () => {
+      expect(ruby).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(scanTools).toContain(`if [ "$ruby_version" != "$RUBY_VERSION" ]; then`);
+      // apt's ruby would be bookworm's 3.1 / the runner's 3.2: the pinned one only.
+      expect(scanTools).not.toMatch(/apt-get install[^\n]*(\\\n[^\n]*)*\bruby(-dev)?\b/);
+    });
+
+    it("is the image's ruby stage: the official image at that tag, pinned by digest, copied into the scan worker", () => {
+      expect(dockerfile).toMatch(new RegExp(`^FROM public\\.ecr\\.aws/docker/library/ruby:${ruby.replace(/\./g, "\\.")}-slim-bookworm@sha256:[0-9a-f]{64} AS ruby$`, "m"));
+      const stage = dockerfile.slice(dockerfile.indexOf("AS scan-worker"), dockerfile.indexOf("AS runner"));
+      expect(stage).toContain("COPY --from=ruby /usr/local/bin/ /usr/local/bin/");
+      expect(stage.indexOf("COPY --from=ruby")).toBeLessThan(stage.indexOf("scan-tools.sh system"));
+    });
+
+    it.each([
+      ["scheduled-scans.yml", scheduled],
+      ["tool-integration.yml", toolIntegration],
+    ])("is what %s sets up, through setup-ruby pinned to a commit", (_name, workflow) => {
+      expect(workflow).toMatch(/uses: ruby\/setup-ruby@[0-9a-f]{40} # v\d+\.\d+\.\d+\n\s+with:\n\s+ruby-version: "([^"]+)"/);
+      expect(workflow.match(/ruby-version: "([^"]+)"/)?.[1]).toBe(ruby);
+    });
+
+    it("uses the same setup-ruby commit in both workflows", () => {
+      const sha = (t: string) => t.match(/ruby\/setup-ruby@([0-9a-f]{40})/)?.[1];
+      expect(sha(scheduled)).toBeDefined();
+      expect(sha(scheduled)).toBe(sha(toolIntegration));
+    });
+
+    it("is the Ruby tool-integration.yml checks before installing wpscan", () => {
+      expect(toolIntegration).toContain(`test "$(ruby -e 'print RUBY_VERSION')" = "${ruby}"`);
+    });
+  });
 });
 
 describe("scheduled-scans.yml (the fallback path)", () => {
