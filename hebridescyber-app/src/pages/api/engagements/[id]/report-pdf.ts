@@ -4,7 +4,7 @@
 // admin preview (engagementReportPdf.ts via htmlPdf.ts, no browser), with the
 // owner's Agency branding when their plan grants it.
 import type { NextApiRequest, NextApiResponse } from "next";
-import { supabaseAdmin } from "@/lib/apiAuth";
+import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
 import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, renderEngagementReportHtml } from "@/lib/engagementReportPdf";
@@ -17,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "GET");
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const access = await resolveCustomerReport(req, res, ROUTE);
+  const access = await resolveCustomerReport(req, res, ROUTE, await authenticateApiRequest(req));
   if (!access) return;
 
   try {

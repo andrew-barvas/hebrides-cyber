@@ -7,7 +7,7 @@
 // acceptance of any risk.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
-import { supabaseAdmin } from "@/lib/apiAuth";
+import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
@@ -25,7 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "GET, POST");
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const access = await resolveCustomerReport(req, res, ROUTE);
+  const access = await resolveCustomerReport(req, res, ROUTE, await authenticateApiRequest(req));
   if (!access) return;
   const { report, engagement } = access;
 

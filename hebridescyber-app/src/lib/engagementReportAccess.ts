@@ -5,7 +5,7 @@
 // so a report's existence isn't revealed before it is published.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin } from "./adminAuth";
-import { authenticateApiRequest, supabaseAdmin } from "./apiAuth";
+import { supabaseAdmin, type ApiCaller } from "./apiAuth";
 import { respondInternalError } from "./apiError";
 import { loadEngagement, sendEngagementFailure, type EngagementRow } from "./engagements";
 import { isUuid } from "./exploitabilityApi";
@@ -16,9 +16,12 @@ export type CustomerReportAccess = { report: CustomerReport; engagement: Engagem
 
 const NOT_FOUND = { error: "Report not found" };
 
-/** The published report the caller may see, or null once an answer has been sent. */
-export async function resolveCustomerReport(req: NextApiRequest, res: NextApiResponse, route: string): Promise<CustomerReportAccess | null> {
-  const caller = await authenticateApiRequest(req);
+/**
+ * The published report the caller may see, or null once an answer has been sent.
+ * The route authenticates the caller itself (authenticateApiRequest), so the
+ * route-protection check (rate-limit-coverage.test.ts) sees it in the route.
+ */
+export async function resolveCustomerReport(req: NextApiRequest, res: NextApiResponse, route: string, caller: ApiCaller | null): Promise<CustomerReportAccess | null> {
   if (!caller) {
     res.status(401).json({ error: "Unauthorized" });
     return null;
