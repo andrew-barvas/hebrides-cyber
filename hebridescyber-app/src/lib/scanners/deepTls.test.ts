@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildFindings, PLATFORM_TLS_TECHNOLOGIES, PQ_KEX_CHECK_ID, pqKeyExchangeEvaluated, scanProblemOf, testsslScopeArgs, type TestsslEntry } from "./deepTls";
+import { buildFindings, PLATFORM_TLS_TECHNOLOGIES, incompleteChecksFor, PQ_KEX_CHECK_ID, pqKeyExchangeEvaluated, scanProblemOf, testsslScopeArgs, type TestsslEntry } from "./deepTls";
 import { DEEP_TLS_POST_QUANTUM } from "./remediationText";
 
 describe("deepTls scan problems", () => {
@@ -133,5 +133,13 @@ describe("deepTls post-quantum key exchange (FS_KEMs)", () => {
   it("never reads silence as evaluated when testssl skipped its forward-secrecy section", () => {
     const skipped: TestsslEntry = { id: "FS", severity: "WARN", finding: "tests skipped as you only have 3 FS ciphers on the client site. (70 are required)" };
     expect(pqKeyExchangeEvaluated([skipped], true)).toBe(false);
+  });
+});
+
+describe("deepTls incompleteChecks", () => {
+  it("flags the post-quantum check only when the run can't vouch for it", () => {
+    expect(incompleteChecksFor([], true)).toEqual({});
+    expect(incompleteChecksFor([], false)).toEqual({ incompleteChecks: [PQ_KEX_CHECK_ID] });
+    expect(incompleteChecksFor([{ id: "FS_KEMs", severity: "LOW", finding: "No KEMs offered" }], false)).toEqual({});
   });
 });

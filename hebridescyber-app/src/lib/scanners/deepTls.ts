@@ -659,7 +659,7 @@ export function buildFindings(
 
 // ---- Runner -----------------------------------------------------------------
 
-function incompleteChecksFor(entries: TestsslEntry[], exitedCleanly: boolean): { incompleteChecks?: string[] } {
+export function incompleteChecksFor(entries: TestsslEntry[], exitedCleanly: boolean): { incompleteChecks?: string[] } {
   return pqKeyExchangeEvaluated(entries, exitedCleanly) ? {} : { incompleteChecks: [PQ_KEX_CHECK_ID] };
 }
 
