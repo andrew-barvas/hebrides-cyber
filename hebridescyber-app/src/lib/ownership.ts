@@ -156,7 +156,22 @@ export async function isDomainVerified(
 ): Promise<boolean> {
   const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", ownerId).maybeSingle();
   if (user?.is_admin) return true;
+  return isDomainVerifiedByOwner(supabaseAdmin, ownerId, targetUrl);
+}
 
+/**
+ * Has this owner proven control of the target's domain? The same lookup as
+ * isDomainVerified with NO admin shortcut, for everything that sends attack
+ * traffic: offensive runs, their authorisations and Exploit engagements
+ * (audit gap G-03). An admin account is still an account, and a stolen admin
+ * session must not be able to aim the offensive tools at a site nobody proved
+ * they control.
+ */
+export async function isDomainVerifiedByOwner(
+  supabaseAdmin: SupabaseClient,
+  ownerId: string,
+  targetUrl: string
+): Promise<boolean> {
   let domain: string;
   try {
     domain = hostnameFromUrl(targetUrl);

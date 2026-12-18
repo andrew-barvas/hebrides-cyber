@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { EngagementScopeFacts } from "./exploitability/scope/scopeGuard";
 
-const m = vi.hoisted(() => ({ tier: vi.fn(), auth: vi.fn(), facts: vi.fn(), audit: vi.fn() }));
+const m = vi.hoisted(() => ({ tier: vi.fn(), auth: vi.fn(), facts: vi.fn(), audit: vi.fn(), killRows: vi.fn(), verified: vi.fn() }));
 vi.mock("./planAccess", () => ({ hasTierAAccess: m.tier }));
 vi.mock("./offensiveAuthorization", async (original) => ({ ...(await original<typeof import("./offensiveAuthorization")>()), loadCurrentOffensiveAuthorization: m.auth }));
 vi.mock("./exploitability/load", () => ({ loadEngagementScopeFacts: m.facts }));
 vi.mock("./audit", () => ({ logAuditEvent: m.audit }));
+vi.mock("./ownership", async (original) => ({ ...(await original<typeof import("./ownership")>()), isDomainVerifiedByOwner: m.verified }));
+vi.mock("./toolKillSwitch", async (original) => ({ ...(await original<typeof import("./toolKillSwitch")>()), loadKillSwitchRows: m.killRows }));
 
 import { auditOffensiveGate, describeRefusal, evaluateOffensiveGate, requireEngagementForOffensive, type OffensiveGateDecision } from "./offensiveGate";
 
@@ -44,6 +46,8 @@ beforeEach(() => {
   m.tier.mockResolvedValue(true);
   m.auth.mockResolvedValue({ engagementId: ENG });
   m.facts.mockResolvedValue(facts());
+  m.killRows.mockResolvedValue([]);
+  m.verified.mockResolvedValue(true);
 });
 
 describe("evaluateOffensiveGate", () => {
@@ -105,6 +109,34 @@ describe("evaluateOffensiveGate", () => {
   it("checks scope even when engagements aren't required: a link always binds", async () => {
     m.facts.mockResolvedValue(facts({ scopeHosts: [] }));
     expect((await gate({ requireEngagement: false })).allowed).toBe(false);
+  });
+});
+
+describe("evaluateOffensiveGate: the offensive.all switch and domain proof", () => {
+  it("refuses everything while offensive.all is switched off, and while the switch can't be read", async () => {
+    m.killRows.mockResolvedValue([{ tool_name: "offensive.all", disabled: true }]);
+    expect(await gate()).toEqual({ allowed: false, reason: "offensive_switched_off", engagementId: ENG });
+    m.killRows.mockResolvedValue(null);
+    expect(await gate()).toEqual({ allowed: false, reason: "offensive_switched_off", engagementId: ENG });
+    expect(m.facts).not.toHaveBeenCalled();
+  });
+
+  it("runs again once offensive.all is switched back on", async () => {
+    m.killRows.mockResolvedValue([{ tool_name: "offensive.all", disabled: false }]);
+    expect(await gate()).toEqual({ allowed: true, engagementId: ENG });
+  });
+
+  it("refuses when the owner hasn't proven the domain themselves, legacy authorisation or not", async () => {
+    m.verified.mockResolvedValue(false);
+    expect(await gate()).toEqual({ allowed: false, reason: "domain_not_verified", engagementId: ENG });
+    m.auth.mockResolvedValue({ engagementId: null });
+    expect(await gate({ requireEngagement: false })).toEqual({ allowed: false, reason: "domain_not_verified", engagementId: null });
+    expect(m.verified).toHaveBeenCalledWith(admin, OWNER, URL);
+  });
+
+  it("treats a failed ownership lookup as not verified", async () => {
+    m.verified.mockRejectedValue(new Error("db down"));
+    expect((await gate()).allowed).toBe(false);
   });
 });
 
