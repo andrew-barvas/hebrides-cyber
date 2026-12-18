@@ -11,6 +11,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { isDomainVerifiedByOwner } from "@/lib/ownership";
 import { planGate } from "@/lib/planAccess";
 import { parseBody } from "@/lib/validate";
 import { checkAuthorizationLink, linkedAuthorizationExpiry, sendEngagementFailure } from "@/lib/engagements";
@@ -77,6 +78,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const gate = await planGate(supabaseAdmin, caller.ownerId, "tier_a");
   if (gate === "error") return res.status(500).json({ error: "Could not check your plan — try again." });
   if (gate === "denied") return res.status(403).json({ error: "Offensive scanning is a Tier A feature." });
+
+  // The caller must have proven they control the domain themselves. No
+  // admin shortcut (isDomainVerifiedByOwner): this consents to attack traffic.
+  const verified = await isDomainVerifiedByOwner(supabaseAdmin, caller.ownerId, targetUrl).catch(() => null);
+  if (verified === null) return res.status(500).json({ error: "Could not check domain verification — try again." });
+  if (!verified) return res.status(409).json({ error: "Verify you control this domain before authorising offensive scanning.", reason: "domain_not_verified" });
 
   const post = body as z.infer<typeof postBodySchema>;
 
