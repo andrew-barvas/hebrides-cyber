@@ -92,7 +92,7 @@ export const SCANNER_TOOLS: readonly ScannerTool[] = [
  * by the script so nobody assumes they are covered.
  */
 export const NOT_AUTOMATED: ReadonlyArray<{ tool: string; reason: string }> = [
-  { tool: "wpscan", reason: "gem pin; every 4.x needs Ruby >= 3.3 and the runner has 3.2, so it is held at 3.8.28 (see tool-integration.yml)" },
+  { tool: "wpscan", reason: "gem pin that moves with the Ruby pin (RUBY_VERSION in docker/scan-tools.sh, the Dockerfile's ruby stage and setup-ruby in both workflows); bump them together by hand" },
   { tool: "zaproxy", reason: "Docker image pinned by digest; bump by hand from the release notes" },
   { tool: "nmap, hydra", reason: "installed from the runner's signed apt repository, not pinned" },
 ];

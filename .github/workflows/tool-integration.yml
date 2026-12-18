@@ -63,6 +63,12 @@ jobs:
           cache: npm
           cache-dependency-path: hebridescyber-app/package-lock.json
       - run: npm ci
+      # wpscan 4.x needs Ruby >= 3.3; the runner's own is 3.2. Same version as
+      # docker/scan-tools.sh's RUBY_VERSION (scanWorkerImage.test.ts checks).
+      - uses: ruby/setup-ruby@dded702b094698505298fa97dd589e6cd7f0db38 # v1.347.0
+        with:
+          ruby-version: "4.0.10"
+          bundler: none
 
       - name: Install sqlmap
         run: pip3 install --break-system-packages sqlmap==1.10.11
@@ -334,17 +340,30 @@ jobs:
       # run the way production runs it. always() so one failure doesn't hide the
       # others in the same run (whatwaf's install only looked fine until it was
       # actually run; these were in the same position). Running them found that
-      # wpscan 4.2.0 needs Ruby >= 3.3 (the runner has 3.2.3) and that PyPI
-      # `photon` installs no `photon` command, so the photon install was removed.
+      # wpscan 4.x needs Ruby >= 3.3 (the runner has 3.2.3; setup-ruby above
+      # now provides it) and that PyPI `photon` installs no `photon` command,
+      # so the photon install was removed.
       - name: Check the pinned wpscan install
         if: always()
         run: |
           mkdir -p /tmp/capture
-          sudo gem install wpscan -v 3.8.28 --no-document
+          test "$(ruby -e 'print RUBY_VERSION')" = "4.0.10"
+          # No sudo: setup-ruby's toolcache belongs to the runner user, as in
+          # docker/scan-tools.sh's install_wpscan.
+          gem install wpscan -v 4.2.1 --no-document
           command -v wpscan
-          gem list -i wpscan -v 3.8.28
+          gem list -i wpscan -v 4.2.1
           wpscan --version > /tmp/capture/wpscan.version.txt 2>&1 || true
           head -5 /tmp/capture/wpscan.version.txt
+
+      # The wrapper's own arguments against the (non-WordPress) test app: wpscan
+      # must accept every flag and abort with its scan_aborted reason, which
+      # the wrapper reports as an error rather than a clean completed scan.
+      - name: Real-binary wpscan test
+        if: always()
+        env:
+          RUN_TOOL_INTEGRATION: "1"
+        run: npx vitest run src/worker/tools/wpscan.integration.test.ts
 
       - name: Check the pinned subfinder, gitleaks, trivy, zizmor and prowler installs
         # These are pinned only in scheduled-scans.yml, whose installs fail soft

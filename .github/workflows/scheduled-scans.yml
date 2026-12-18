@@ -113,6 +113,13 @@ jobs:
       - name: Install dependencies
         working-directory: hebridescyber-app
         run: npm ci
+      # wpscan 4.x needs Ruby >= 3.3; the runner's own is 3.2. Same version as
+      # docker/scan-tools.sh's RUBY_VERSION, which install_wpscan insists on
+      # (scanWorkerImage.test.ts keeps them equal).
+      - uses: ruby/setup-ruby@dded702b094698505298fa97dd589e6cd7f0db38 # v1.347.0
+        with:
+          ruby-version: "4.0.10"
+          bundler: none
 
       # The base suite's playwright.ts launches Chromium, but npm ci doesn't
       # download browsers, so before this step every scan's page-load check
