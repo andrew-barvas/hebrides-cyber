@@ -320,4 +320,4 @@ flowchart TB
 > **Review findings referenced:** S-1/S-2 (plaintext credentials-at-rest, since
 > fixed in code: see "Secrets at rest" in `ARCHITECTURE-NOTES.md`) and the
 > dead org/RBAC/SSO schema are detailed in
-> [`PRODUCT-REVIEW-2026-10.md`](PRODUCT-REVIEW-2026-10.md) (Phase 6 / Phase 1).
+> [`PRODUCT-REVIEW-2026-10.md`](PRIVATE-DOCS.md) (Phase 6 / Phase 1).

@@ -42,7 +42,7 @@ So a tool fits only if it passes all seven gates:
 | 10 | **CSP Evaluator** (npm, in-process) | Google's bypass-aware CSP analysis (JSONP allowlisted hosts, `unsafe-inline`, missing `object-src`) on top of `headers.ts`'s parser. No traffic. | S |
 
 **Housekeeping found while checking versions:**
-- `attackMap.ts` says "Checked against ATT&CK v17". The current release is **v20.0** (2026-10-13), so the quarterly re-check is due.
+- ~~`attackMap.ts` says "Checked against ATT&CK v17"; the quarterly re-check is due.~~ Done 2026-12-12 against v20.1: all 29 technique ids are current, and none are revoked or deprecated.
 - Nuclei is pinned at **v3.3.9**; the latest is **v3.11.1**, and `exposure` depends on it. PRs #170–#172 and #175–#177 bump it along with httpx, subfinder, gitleaks, trivy and opengrep. Merge them before the OT-44 tag review, so the review covers the templates Lookout will actually run.
 
 ## All 50, scored
