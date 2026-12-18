@@ -37,33 +37,34 @@ if [ "$(id -u)" != "0" ]; then SUDO="sudo"; fi
 # --- Pins --------------------------------------------------------------------
 # Release binaries: version AND SHA-256 (publisher checksums file where one
 # exists, otherwise the digest of the asset we verified — noted per tool).
-DALFOX_VERSION=3.2.4
-DALFOX_SHA256=aaef3f3d26d2de6d4e61ef5295151d9de36e111981618136ac7ec54b578582b8
+DALFOX_VERSION=3.3.0
+DALFOX_SHA256=7b6deb400cda5a100b7a8978e46ef974133df61e9ad1df5ed014c37093037a1c
 NUCLEI_VERSION=v3.11.1
 NUCLEI_SHA256=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
-NUCLEI_TEMPLATES_VERSION=v10.5.1
+# v10.5.4 (2026-12-04) was under two weeks old when pinned on 2026-12-18.
+NUCLEI_TEMPLATES_VERSION=v10.5.3
 SUBFINDER_VERSION=v2.17.0
 SUBFINDER_SHA256=a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37
-HTTPX_VERSION=v1.12.0
-HTTPX_SHA256=9d8439e8b6c9aa7d1e2314817a392e00d5178da3af5652f7475f88868f418f76
-KATANA_VERSION=v1.8.0
-KATANA_SHA256=cb027ae99d0757061b70c07a15c7a80f62c5a535ab52c4a329f80c4b0a7309d2
-NAABU_VERSION=v2.6.1
-NAABU_SHA256=018c4c9884dea971eda860435ede3021d1150732f34cfd245498c6726d8cab90
-# networkExposure.ts helpers (exposureHelpers.ts). cdncheck v1.4.0 (2026-11-01)
-# was under two weeks old when pinned, so the release before it.
-CDNCHECK_VERSION=v1.3.3
-CDNCHECK_SHA256=2e8819c8d09ab2f118b9a55e959f3f09165b2fd7882919702aad6447def2e144
+# v1.13.1 (2026-12-07) was under two weeks old when pinned on 2026-12-18.
+HTTPX_VERSION=v1.13.0
+HTTPX_SHA256=8abb0789135f08b6f22033a3dd0506e5ac921634c938cc6f1f72416ebe76e4ec
+KATANA_VERSION=v1.9.0
+KATANA_SHA256=143281b738bfc745469447930529c085ac84122cf5c94ed25ed54542f1a8f59f
+NAABU_VERSION=v2.8.0
+NAABU_SHA256=6b93fd5d512fc571398cc1c3aae47afcd8573741a4cb9245ff6b30e88700b2e7
+# networkExposure.ts helpers (exposureHelpers.ts).
+CDNCHECK_VERSION=v1.4.0
+CDNCHECK_SHA256=88ea978937c2e8e8c658053c46800010a29a7747f4b6b9335355de62f41f4977
 DNSX_VERSION=v1.3.1
 DNSX_SHA256=438b964653056dd51dcfe614b1a16f8bced3cc48a1d27bc07cc6fdf2ef2a9533
-TLSX_VERSION=v1.4.0
-TLSX_SHA256=05628cec246e292e2f9afc6e7bc5de95aaa0fbe78fd556d5ad220b9f4702d364
+TLSX_VERSION=v1.5.0
+TLSX_SHA256=9458e2066d311f9d96973a6a103922fe2529ee98f1061eff464917f6f22809d4
 FFUF_VERSION=2.3.0
 FFUF_SHA256=b2a3c725fcb9da175159682f54d6e9149f2905b00d84d155e7efc5d599975ceb
 GITLEAKS_VERSION=8.30.1
 GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-TRIVY_VERSION=0.76.0
-TRIVY_SHA256=e24b1c51293c1b15e4ba8d45bbc7891ba053f90278ec2698f3562c993e145fe7
+TRIVY_VERSION=0.77.0
+TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
 OPENGREP_VERSION=1.31.0
 OPENGREP_SHA256=dbbe3c2058dbe600c449a8ba22ea79a1643a6660658400090d0323a8d0d31147
 GOSPIDER_VERSION=1.1.6
@@ -71,19 +72,20 @@ GOSPIDER_SHA256=41bdd76aff8d063655dc473f035ca7659f8549fbf264be5185f50d288666f93d
 KITERUNNER_VERSION=1.0.2
 KITERUNNER_SHA256=6f0b70aabf747de592445a690281897eebbc45927e9264185d34ffb11637613b
 # A PyPI wheel, downloaded from PyPI's file host and checked like a binary.
-PROWLER_VERSION=5.47.0
-PROWLER_SHA256=8921b03330bc17182d7ed7260afe285bb6096829cacb14a74baa9d6914aef5b6
+# 5.54.0 (2026-12-04) was under two weeks old when pinned on 2026-12-18.
+PROWLER_VERSION=5.53.0
+PROWLER_SHA256=d9b243c6f07c27c11d3518d1d1694de3957e72c9b8bd5a50860e384a669fb950
 # Git checkouts: a release tag or commit, never a default branch's HEAD — the
 # worker holds the Supabase service-role key, so what it runs must not change
 # whenever upstream pushes.
 COMMIX_TAG=v4.1
-TESTSSL_TAG=v3.2.4
+TESTSSL_TAG=v3.2.5
 WHATWAF_TAG=v1.9
 CMSMAP_COMMIT=59dd0e2b3b0c751c6da2b0565374ab83c736b0e6
 # Package indexes: pip checks the files against PyPI's hashes for the exact
 # pinned release, the equivalent guarantee of a SHA-256 check on a binary.
 SQLMAP_VERSION=1.10.10
-ZIZMOR_VERSION=1.31.1
+ZIZMOR_VERSION=1.33.1
 BADSECRETS_VERSION=1.2.0
 ARJUN_VERSION=2.2.7
 SSH_AUDIT_VERSION=3.9.0
@@ -155,9 +157,11 @@ install_commix() {
 }
 
 install_dalfox() {
-  # dalfox publishes no checksums.txt covering per-platform binaries; the hash
-  # is the real asset digest from the GitHub release (2026-10-23). dalfox.ts
-  # parses its real v3.2.4 `-f json` output (fixtures/dalfox/).
+  # SHA-256 from the release's own checksum.txt (published since v3.3.0),
+  # matching GitHub's asset digest. dalfox.ts parses its real v3.2.4
+  # `-f json` output (fixtures/dalfox/). v3.3.0's notes list only additions to
+  # that output (`filter`, `method`, a SCAN_TIMEOUT error code);
+  # tool-integration.yml's real-binary run checks it against the parser.
   fetch "https://github.com/hahwul/dalfox/releases/download/v${DALFOX_VERSION}/dalfox-v${DALFOX_VERSION}-linux-x86_64.tar.gz" \
     "$DALFOX_SHA256" /tmp/dalfox.tar.gz
   tar -xzf /tmp/dalfox.tar.gz -C /tmp
@@ -302,7 +306,7 @@ install_prowler() {
   # prowlerIam.ts reports an error (never a clean result) for an owner with a
   # role connected, so a silent non-install would be a permanently red check.
   local wheel="/tmp/prowler-${PROWLER_VERSION}-py3-none-any.whl"
-  fetch "https://files.pythonhosted.org/packages/23/fa/bf388f40a49322653af49a07d515354758f1915767448e56b1af4824ed38/prowler-${PROWLER_VERSION}-py3-none-any.whl"     "$PROWLER_SHA256" "$wheel"
+  fetch "https://files.pythonhosted.org/packages/ec/e9/bc3de3359b8ebe9dc936bd4f066d232ef7d772d42a48b6a65e9b84ded660/prowler-${PROWLER_VERSION}-py3-none-any.whl"     "$PROWLER_SHA256" "$wheel"
   $SUDO rm -rf /opt/prowler
   $SUDO python3 -m venv /opt/prowler
   $SUDO /opt/prowler/bin/pip install --quiet "$wheel"
