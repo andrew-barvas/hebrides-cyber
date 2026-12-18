@@ -6,16 +6,17 @@
 # (https://greenbone.github.io/docs/latest/_static/compose.yaml, fetched
 # 2026-11-01), with three changes:
 #   1. Every image is pinned by digest, resolved from
-#      registry.community.greenbone.net. The service images (gvmd, ospd,
-#      openvas-scanner, pg-gvm, redis, gpg-data, gvm-tools) were resolved
-#      2026-11-01 and stay valid. The seven feed images (vulnerability-tests,
-#      notus, scap, cert-bund, dfn-cert, data-objects, report-formats) are
-#      rebuilt daily, and Greenbone garbage-collects old digests within about
-#      a day: the 2026-11-01 pins returned "not found" on 2026-11-02. They
-#      were re-resolved 2026-11-02 and must be re-resolved before each manual
-#      run. That is a finding for OT-36: a production deployment cannot pin
-#      the feed this way and needs its own feed cache (see
-#      docs/DEFENSIVE-ASSESSMENT-PLAN.md, item 9).
+#      registry.community.greenbone.net (last on 2026-12-18). These pins do
+#      not stay valid: Greenbone garbage-collects digests that no tag points
+#      at any more. The seven feed images (vulnerability-tests, notus, scap,
+#      cert-bund, dfn-cert, data-objects, report-formats) are rebuilt daily,
+#      and their 2026-11-01 pins were already "not found" on 2026-11-02. By
+#      2026-12-18 most service images (gvmd, openvas-scanner, pg-gvm,
+#      pg-gvm-migrator, gpg-data) had gone the same way; only gvm-tools,
+#      ospd-openvas and redis-server kept their 2026-11-01 digests.
+#      Re-resolve every pin before a manual run. For OT-36 this means a
+#      production deployment must mirror the images it runs, and keep its own
+#      copy of the feed, rather than pin Greenbone's registry.
 #   2. The web UI (gsa, gsad, gvm-config, nginx) is dropped. The prototype
 #      drives gvmd over its unix socket with gvm-tools, so no port is opened.
 #   3. ospd-openvas runs on the host network so the scanner reaches the
@@ -26,7 +27,7 @@ name: openvas-prototype
 
 services:
   vulnerability-tests:
-    image: registry.community.greenbone.net/community/vulnerability-tests@sha256:69a43e31148e57dab49659d1bee9b24a2e6f988f12d7d90952ad747b22c7123a
+    image: registry.community.greenbone.net/community/vulnerability-tests@sha256:b8430216db778d47ee35c1482d43c92e1d360448fd794122ac189394d2110233
     environment:
       FEED_RELEASE: "24.10"
       KEEP_ALIVE: 1
@@ -34,28 +35,28 @@ services:
       - vt_data_vol:/mnt
 
   notus-data:
-    image: registry.community.greenbone.net/community/notus-data@sha256:89b0751e4256aaa1cd7fc320c8a49e535c9286973bd2914c899693955ef6cae6
+    image: registry.community.greenbone.net/community/notus-data@sha256:f4491a7242573e4b13b2f170d71f1c7f5b3f968c2966302be9b45ffe7c8c7fdf
     environment:
       KEEP_ALIVE: 1
     volumes:
       - notus_data_vol:/mnt
 
   scap-data:
-    image: registry.community.greenbone.net/community/scap-data@sha256:227f37bdc534e2cacce0b3e4f2987f7faee1c3e3574a96b8bca8dcfaf6f39ae2
+    image: registry.community.greenbone.net/community/scap-data@sha256:c9787b1f2fbe2ddd9de5e56f3d027b6867f29956ec0e1944131e3394bc1bf469
     environment:
       KEEP_ALIVE: 1
     volumes:
       - scap_data_vol:/mnt
 
   cert-bund-data:
-    image: registry.community.greenbone.net/community/cert-bund-data@sha256:36f01e23857170c302c426d5291038953be82483714d8ea77107dc24ada520de
+    image: registry.community.greenbone.net/community/cert-bund-data@sha256:b3e51b53599f6ca859090df8405f01e5cb915c5fc4b5daed34c5cfd007af0507
     environment:
       KEEP_ALIVE: 1
     volumes:
       - cert_data_vol:/mnt
 
   dfn-cert-data:
-    image: registry.community.greenbone.net/community/dfn-cert-data@sha256:45ab1bf5540f31a4ad89665cd669ba72b3ba6ef9ccb3aad6b7bdf1077b85094b
+    image: registry.community.greenbone.net/community/dfn-cert-data@sha256:6713d57b3bfb8deb31c1ff6b37fef42fa56949e39c34af636e643ce231aafc7c
     environment:
       KEEP_ALIVE: 1
     volumes:
@@ -65,7 +66,7 @@ services:
         condition: service_healthy
 
   data-objects:
-    image: registry.community.greenbone.net/community/data-objects@sha256:c3dd4192abacef50084cd294b41dc7026b4dfc078ef2925b968b017be5e36b37
+    image: registry.community.greenbone.net/community/data-objects@sha256:4da80249669d60ee2740ae389e73bb5c8fe843fdbe7259bd80cadafadb257893
     environment:
       FEED_RELEASE: "24.10"
       KEEP_ALIVE: 1
@@ -73,7 +74,7 @@ services:
       - data_objects_vol:/mnt
 
   report-formats:
-    image: registry.community.greenbone.net/community/report-formats@sha256:0936b63fa990f3aab2e53f8944b9ca605b099b313f62b91aba12092c763be0b3
+    image: registry.community.greenbone.net/community/report-formats@sha256:50539987775c07572f880059746049488162e37a1b09e2976a79712506c418cd
     environment:
       FEED_RELEASE: "24.10"
       KEEP_ALIVE: 1
@@ -84,7 +85,7 @@ services:
         condition: service_healthy
 
   gpg-data:
-    image: registry.community.greenbone.net/community/gpg-data@sha256:e97a385d72427b53e9f87162cae5dbaaeaa63ec9e5d7cb40f8c453939057b396
+    image: registry.community.greenbone.net/community/gpg-data@sha256:4b4ae066aa0db5d2a1991f9633627c2088a29ddf19fa133133779e8b5df87f66
     volumes:
       - gpg_data_vol:/mnt
 
@@ -95,7 +96,7 @@ services:
       - redis_socket_vol:/run/redis/
 
   pg-gvm:
-    image: registry.community.greenbone.net/community/pg-gvm@sha256:a18d9e2f0cbba7839e65547a2331ce8f984500e8c4fbe91d08f9a48036d03fa2
+    image: registry.community.greenbone.net/community/pg-gvm@sha256:4f03fb67e8d2fbe142402b5bbf78bda8c89ae5e2b0fa88d6c0a4aa0f72891ad0
     restart: always
     volumes:
       - psql_data_vol:/var/lib/postgresql
@@ -105,14 +106,14 @@ services:
         condition: service_completed_successfully
 
   pg-gvm-migrator:
-    image: registry.community.greenbone.net/community/pg-gvm-migrator@sha256:8fc1cc11cac0481674527e01ec7610a8195110cf117d700bd47fe3af7012b34d
+    image: registry.community.greenbone.net/community/pg-gvm-migrator@sha256:c46ff32b25a94c1ce8040183d2ae7c3ce5cee700a2388e89457c3170d0a348a7
     restart: "no"
     volumes:
       - psql_data_vol:/var/lib/postgresql
       - psql_socket_vol:/var/run/postgresql
 
   gvmd:
-    image: registry.community.greenbone.net/community/gvmd@sha256:e59a6a684b112ea77fe4ddd7e5ca35e6a07d36bf854f1b411d11d12f9b0c608a
+    image: registry.community.greenbone.net/community/gvmd@sha256:ddb290476ed422c0d36e9f22bb0e5a3f956230b6ba9fbe797042ab31d2af51fc
     restart: always
     volumes:
       - gvmd_data_vol:/var/lib/gvm
@@ -139,7 +140,7 @@ services:
         condition: service_healthy
 
   configure-openvas:
-    image: registry.community.greenbone.net/community/openvas-scanner@sha256:7a7c440cf675a83ca1b6d8284eb28450893a8b05f5fed1f98e997df605792632
+    image: registry.community.greenbone.net/community/openvas-scanner@sha256:02e2e2cd7e4c55ebc5c59ea808663aa4acd9cb162da85090258ab7bf57e24955
     volumes:
       - openvas_data_vol:/mnt
       - openvas_log_data_vol:/var/log/openvas
@@ -155,7 +156,7 @@ services:
         chmod 666 /var/log/openvas/openvas.log
 
   openvasd:
-    image: registry.community.greenbone.net/community/openvas-scanner@sha256:7a7c440cf675a83ca1b6d8284eb28450893a8b05f5fed1f98e997df605792632
+    image: registry.community.greenbone.net/community/openvas-scanner@sha256:02e2e2cd7e4c55ebc5c59ea808663aa4acd9cb162da85090258ab7bf57e24955
     restart: always
     environment:
       OPENVASD_MODE: service_notus

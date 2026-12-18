@@ -8,8 +8,9 @@ name: OpenVAS prototype
 # against the hermetic fixture app, and writes feed size, timings, peak disk and
 # memory and the result count to the job summary.
 #
-# Manual only: no schedule, no secrets, nothing in the product uses it. See
-# docs/DEFENSIVE-ASSESSMENT-PLAN.md (item 9) for the measured numbers.
+# Manual only: no schedule, no secrets, nothing in the product uses it. The
+# measured numbers are recorded with OT-36. Re-resolve the image digests in
+# compose.yaml before a run (its header says why).
 on:
   workflow_dispatch:
 
