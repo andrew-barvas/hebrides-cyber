@@ -40,9 +40,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!body) return;
 
     const loaded = await loadEngagement(supabaseAdmin, body.engagementId);
-    if (loaded.status === "not_found") return res.status(404).json({ error: "Engagement not found." });
-    if (loaded.status === "unavailable") return res.status(503).json({ error: "Engagements aren't available yet." });
-    if (loaded.status === "error") return res.status(500).json({ error: loaded.error.message ?? "Could not load the engagement" });
+    if (loaded.status !== "ok") {
+      if (loaded.status === "error") return res.status(500).json({ error: loaded.error.message ?? "Could not load the engagement" });
+      return loaded.status === "not_found" ? res.status(404).json({ error: "Engagement not found." }) : res.status(503).json({ error: "Engagements aren't available yet." });
+    }
     const engagement = loaded.data;
     if (!canDraftReport(engagement.state)) {
       return res.status(409).json({ error: "Nothing has been tested yet: a report can be drafted once the engagement's testing window is open.", state: engagement.state });
