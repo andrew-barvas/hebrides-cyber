@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "The terms that apply when you use Hebrides Cyber's scanning, audit, and penetration-testing services.",
 };
 
-const LAST_UPDATED = "16 December 2026";
+const LAST_UPDATED = "18 December 2026";
 const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
