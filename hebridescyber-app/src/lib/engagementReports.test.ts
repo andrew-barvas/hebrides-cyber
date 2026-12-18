@@ -121,7 +121,9 @@ describe("draftReportItems", () => {
   });
 
   it("attaches ATT&CK references as id and name only", () => {
-    const { items } = draftReportItems([collected({ checkId: "headers.hsts" })]);
+    const { items } = draftReportItems([collected({ checkId: "tls.cert-expired" })]);
+    expect(items[0].attack_refs.length).toBeGreaterThan(0);
+    expect(items[0].attack_refs[0].id).toBe("T1557");
     for (const ref of items[0].attack_refs) expect(Object.keys(ref).sort()).toEqual(["id", "name"]);
   });
 
