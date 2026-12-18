@@ -55,7 +55,10 @@ describe("exposureWorkStatus", () => {
       no_longer_seen: "resolved",
       risk_requested: "open",
       risk_accepted: "accepted_risk",
+      not_affected: "not_applicable",
     });
+    expect(storedStatuses(["not_applicable"])).toEqual(["not_affected"]);
+    expect(storedStatuses(["resolved"])).not.toContain("not_affected");
     expect(exposureWorkStatus("open", true)).toBe("mitigated");
     expect(exposureWorkStatus(null, true)).toBeNull();
   });

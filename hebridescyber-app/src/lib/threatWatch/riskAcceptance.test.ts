@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { canApproveRisk, decideRiskAcceptance, expireAcceptances, requestRiskAcceptance, riskActionSchema, SELF_APPROVE_PHRASE } from "./riskAcceptance";
+import { canApproveRisk, decideRiskAcceptance, expireAcceptances, noOtherApprover, requestNotAffected, requestRiskAcceptance, riskActionSchema, SELF_APPROVE_PHRASE, SELF_APPROVED_VEX_NOTE, withdrawStatement } from "./riskAcceptance";
 import { memoryDb, type MemoryDb } from "./testDb";
 
 const NOW = new Date("2026-12-15T09:00:00.000Z");
@@ -165,6 +165,84 @@ describe("expiry", () => {
     expect((await expireAcceptances(db.client, NOW)).errors[0]).toContain("boom");
     db.fail({ table: "threat_exposures", op: "select", message: "none", code: "42P01", once: true });
     expect(await expireAcceptances(db.client, NOW)).toEqual({ expired: 0, errors: [] });
+  });
+});
+
+describe("not affected statements (phase 7b)", () => {
+  const DETAIL = "We build without the vulnerable module; checked the build config.";
+  const ask = (over = {}) => requestNotAffected(db.client, { ownerId: "o1", actorId: "admin1", role: "admin", exposureId: "e1", justification: "vulnerable_code_not_present", detail: DETAIL, now: NOW, ...over });
+
+  it("the owner or an admin asks, someone else approves, and the statement goes on the exposure", async () => {
+    expect(await ask()).toEqual({ ok: true, status: "risk_requested" });
+    expect(db.rows("threat_risk_acceptances")[0]).toMatchObject({ kind: "not_affected", vex_justification: "vulnerable_code_not_present", vex_detail: DETAIL, requester: "admin1" });
+    expect(await decide()).toEqual({ ok: true, status: "not_affected" });
+    expect(exposure()).toMatchObject({ status: "not_affected", accepted_until: null, vex_justification: "vulnerable_code_not_present", vex_detail: DETAIL });
+    expect(db.rows("threat_risk_acceptances")[0]).toMatchObject({ decision: "approved", approver: "o1", expires_at: null, self_approved: false });
+    expect(events()).toEqual(["not_affected_requested", "not_affected_approved"]);
+    expect(audits()).toEqual(["threat_risk.not_affected_requested", "threat_risk.not_affected_approved"]);
+  });
+
+  it("a developer or viewer can't ask, and a bad reason is refused", async () => {
+    expect(await ask({ role: "developer" })).toMatchObject({ ok: false, status: 403 });
+    expect(await ask({ role: "viewer" })).toMatchObject({ ok: false, status: 403 });
+    expect(await ask({ detail: "short" })).toMatchObject({ ok: false, status: 400 });
+    expect(await ask({ justification: "trust_me" })).toMatchObject({ ok: false, status: 400 });
+    expect(exposure().status).toBe("open");
+  });
+
+  it("whoever asked can't approve it while someone else on the account could", async () => {
+    await ask({ actorId: "o1", role: "owner" });
+    expect(await decide({ soleUser: true, confirmation: SELF_APPROVE_PHRASE })).toMatchObject({ ok: false, status: 409, code: "same_person" });
+    expect(await decide({ noOtherApprover: false })).toMatchObject({ ok: false, status: 409, code: "same_person" });
+    expect(exposure().status).toBe("risk_requested");
+  });
+
+  it("alone on the account, the owner approves their own, and it says self-approved everywhere", async () => {
+    await ask({ actorId: "o1", role: "owner" });
+    expect(await decide({ noOtherApprover: true })).toEqual({ ok: true, status: "not_affected" });
+    expect(db.rows("threat_risk_acceptances")[0]).toMatchObject({ decision: "approved", approver: "o1", requester: "o1", self_approved: true });
+    // The VEX export carries the exposure's detail, so the note goes there.
+    expect(exposure().vex_detail).toBe(`${DETAIL} ${SELF_APPROVED_VEX_NOTE}`);
+    const audit = db.rows("audit_logs").at(-1)!;
+    expect(audit).toMatchObject({ action: "threat_risk.not_affected_approved", metadata: { self_approved: true, requester: "o1" } });
+    expect(db.rows("threat_exposure_events").at(-1)!.detail).toMatchObject({ self_approved: true });
+  });
+
+  it("someone else's approval is recorded as not self-approved, and the detail is left as written", async () => {
+    await ask();
+    await decide({ noOtherApprover: true });
+    expect(db.rows("audit_logs").at(-1)!.metadata).toMatchObject({ self_approved: false });
+    expect(exposure().vex_detail).toBe(DETAIL);
+  });
+
+  it("nobody else could approve when the rest of the team are developers or viewers", () => {
+    const owner = { id: "o1", role: "owner" };
+    expect(noOtherApprover([owner], "o1")).toBe(true);
+    expect(noOtherApprover([owner, { id: "d1", role: "developer" }, { id: "v1", role: "viewer" }], "o1")).toBe(true);
+    expect(noOtherApprover([owner, { id: "a1", role: "admin" }], "o1")).toBe(false);
+    expect(noOtherApprover([owner, { id: "a1", role: "admin" }], "a1")).toBe(false);
+  });
+
+  it("a refusal reopens it", async () => {
+    await ask();
+    expect(await decide({ approve: false })).toEqual({ ok: true, status: "open" });
+    expect(audits().at(-1)).toBe("threat_risk.not_affected_rejected");
+  });
+
+  it("never expires like an accepted risk, and is ended when new evidence reopens it", async () => {
+    await ask();
+    await decide();
+    expect(await expireAcceptances(db.client, new Date(plus(400)))).toEqual({ expired: 0, errors: [] });
+    expect(exposure().status).toBe("not_affected");
+    await withdrawStatement(db.client, "o1", "e1", plus(2));
+    expect(db.rows("threat_risk_acceptances")[0].expired_at).toBe(plus(2));
+    expect(audits().at(-1)).toBe("threat_risk.not_affected_reopened");
+  });
+
+  it("the schema takes a justification from the list and a real explanation", () => {
+    expect(riskActionSchema.safeParse({ action: "request_not_affected", justification: "component_not_present", detail: DETAIL }).success).toBe(true);
+    expect(riskActionSchema.safeParse({ action: "request_not_affected", justification: "code_not_present", detail: DETAIL }).success).toBe(false);
+    expect(riskActionSchema.safeParse({ action: "request_not_affected", justification: "component_not_present", detail: "short" }).success).toBe(false);
   });
 });
 

@@ -54,7 +54,7 @@ import {
 import { readThreatSwitches, threatWatchEnabled } from "./config";
 import { toExposureView, type ExposureDbRow, type ExposureView } from "./exposures";
 import type { AssetKind } from "./reasons";
-import { CLOSED_STATUSES, type ExposureStatus } from "./transitions";
+import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
 import { RUN_JOBS } from "./watermark";
 
 export { DEFAULT_ESCALATE_FIRST_HOURS, DEFAULT_ESCALATE_SECOND_HOURS };
@@ -70,7 +70,7 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 /** Events that make a change worth a threat.exposure.changed. */
-const CHANGE_KINDS = new Set(["verdict_changed", "status_changed", "risk_requested", "risk_accepted", "risk_rejected", "acceptance_expired", "reopened"]);
+const CHANGE_KINDS = new Set(["verdict_changed", "status_changed", "risk_requested", "risk_accepted", "risk_rejected", "acceptance_expired", "reopened", "not_affected_requested", "not_affected_approved", "not_affected_rejected"]);
 /** Events after which earlier alerts no longer stand: a reopen alerts afresh. */
 const RESET_KINDS = new Set(["verified", "closed", "reopened"]);
 
@@ -299,7 +299,7 @@ export type ExposureChange = {
 /** Folds a page of events into one change per exposure. */
 export function foldEvents(events: EventRow[]): Map<string, ExposureChange> {
   const out = new Map<string, ExposureChange>();
-  const STATUS_KINDS = new Set(["opened", "reopened", "verified", "closed", "status_changed", "risk_requested", "risk_accepted", "risk_rejected", "acceptance_expired"]);
+  const STATUS_KINDS = new Set(["opened", "reopened", "verified", "closed", "status_changed", "risk_requested", "risk_accepted", "risk_rejected", "acceptance_expired", "not_affected_requested", "not_affected_approved", "not_affected_rejected"]);
   for (const e of events) {
     let c = out.get(e.exposure_id);
     if (!c) {
@@ -323,7 +323,7 @@ export type LedgerPlan = {
 /** What one exposure's change means for the ledger and the machine events. Pure. */
 export function planLedger(exposure: Pick<ExposureRow, "id" | "owner" | "threat_id" | "asset_id" | "verdict" | "status">, change: ExposureChange, existing: Array<Pick<LedgerRow, "verdict_rank" | "route">>, threat: { severity: string; kev: boolean }): LedgerPlan {
   const rank = verdictRank(exposure.verdict);
-  const active = rank !== null && exposure.status !== null && !CLOSED_STATUSES.has(exposure.status as ExposureStatus);
+  const active = rank !== null && exposure.status !== null && !SETTLED_STATUSES.has(exposure.status as ExposureStatus);
   const reset = [...change.kinds].some((k) => RESET_KINDS.has(k));
   const standing = reset ? [] : existing;
   const highestRoute = (rows: Array<Pick<LedgerRow, "verdict_rank" | "route">>): AlertRoute | null =>

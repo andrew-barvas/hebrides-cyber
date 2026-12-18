@@ -32,6 +32,7 @@ import oneHandler from "@/pages/api/v1/threats/[slug]/index";
 import exposuresHandler from "@/pages/api/v1/threats/[slug]/exposures/index";
 import allExposuresHandler from "@/pages/api/v1/threats/exposures/index";
 import patchHandler from "@/pages/api/v1/threats/[slug]/exposures/[id]";
+import vexHandler from "@/pages/api/v1/threats/[slug]/vex";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as any;
@@ -112,6 +113,7 @@ describe("/api/v1/threats scopes and gates", () => {
       [oneHandler, { slug: "nemesiis" }],
       [exposuresHandler, { slug: "nemesiis" }],
       [allExposuresHandler, {}],
+      [vexHandler, { slug: "nemesiis" }],
     ] as const) {
       const res = await call(handler, noThreatsKey.plaintext, { query });
       expect(res._getStatusCode()).toBe(403);
@@ -163,6 +165,33 @@ describe("GET /api/v1/threats/{slug}/exposures", () => {
 
   it("is 404 for an unknown threat", async () => {
     expect((await call(exposuresHandler, readKey.plaintext, { query: { slug: "nope" } }))._getStatusCode()).toBe(404);
+  });
+});
+
+describe("GET /api/v1/threats/{slug}/vex", () => {
+  it("is a CycloneDX 1.5 document of the caller's assets only", async () => {
+    holder.db!.tables.threats[0] = { ...holder.db!.tables.threats[0], name: "NemesIIS", severity: "high", summary: "" };
+    holder.db!.tables.threat_cves = [{ threat_id: THREAT, cve_id: "CVE-2026-1111" }];
+    const res = await call(vexHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
+    expect(res._getStatusCode()).toBe(200);
+    expect(String(res.getHeader("Content-Type"))).toContain("application/vnd.cyclonedx+json");
+    const bom = JSON.parse(res._getData());
+    expect(bom).toMatchObject({ bomFormat: "CycloneDX", specVersion: "1.5" });
+    expect(bom.components.map((c: { name: string }) => c.name)).toEqual(["shop.example"]);
+    expect(bom.vulnerabilities).toHaveLength(1);
+    expect(bom.vulnerabilities[0]).toMatchObject({ id: "CVE-2026-1111", analysis: { state: "exploitable" } });
+    expect(JSON.stringify(bom)).not.toContain("other.example");
+  });
+
+  it("is 404 for an unknown threat, Agency only, and a failed read is a 500, not an empty document", async () => {
+    expect((await call(vexHandler, readKey.plaintext, { query: { slug: "nope" } }))._getStatusCode()).toBe(404);
+    expect((await call(vexHandler, readKey.plaintext, { query: { slug: "NOT A SLUG" } }))._getStatusCode()).toBe(404);
+    holder.db!.fail({ table: "threat_exposures", op: "select", message: "relation leaked", once: true });
+    const failed = await call(vexHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
+    expect(failed._getStatusCode()).toBe(500);
+    expect(failed._getData()).not.toContain("leaked");
+    seed("pro");
+    expect(json(await call(vexHandler, readKey.plaintext, { query: { slug: "nemesiis" } })).code).toBe("plan_required");
   });
 });
 

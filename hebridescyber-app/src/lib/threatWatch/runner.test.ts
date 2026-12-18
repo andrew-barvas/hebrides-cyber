@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rule } from "../../../bench/threatWatch/fixtures";
+const tickets = vi.hoisted(() => ({ closeVerifiedThreatTickets: vi.fn(async () => ({ closed: 0, failed: 0 })) }));
+vi.mock("./threatTickets", async (importOriginal) => ({ ...(await importOriginal<typeof import("./threatTickets")>()), ...tickets }));
 import { assetWrite, evaluateOwner, loadPublishedSnapshots, runThreatWatch } from "./runner";
 import { IIS_PRESENCE_RULES } from "./starters";
 import { memoryDb, type MemoryDb } from "./testDb";
@@ -221,6 +223,8 @@ describe("runThreatWatch", () => {
     await runThreatWatch(db.client, { now: at(2) });
     expect(exposure(db, "t-kb", "device")).toMatchObject({ verdict: "not_seen", reason: "fixed_evidence", status: "verified_fixed", verified_at: iso(2) });
     expect(db.rows("threat_owner_summaries").find((r) => r.owner === "o1" && r.threat_id === "t-kb")).toMatchObject({ exposed: 0, fixed: 1 });
+    // The confirmed fix closes its tickets (threatTickets.ts decides whether the account wants that).
+    expect(tickets.closeVerifiedThreatTickets).toHaveBeenCalledWith(db.client, "o1", [exposure(db, "t-kb", "device")!.id]);
   });
 
   it("removes a revoked device's records", async () => {

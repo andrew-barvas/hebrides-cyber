@@ -2,7 +2,7 @@
 // published threat: asset, verdict, confidence, reason in words, evidence
 // summary, status and dates (docs/THREAT-WATCH.md §7.2, docs/API.md).
 //   ?verdict=exposed|possibly_exposed|not_seen|error
-//   ?status=open|in_progress|patched_unverified|verified_fixed|no_longer_seen|risk_requested|risk_accepted
+//   ?status=open|in_progress|patched_unverified|verified_fixed|no_longer_seen|risk_requested|risk_accepted|not_affected
 //   ?asset_kind=web_host|service|device|kit_item
 //   ?limit=1..100&cursor=   newest change first
 // Scope threats:read, Agency and Lookout Assured. Only the caller's account.

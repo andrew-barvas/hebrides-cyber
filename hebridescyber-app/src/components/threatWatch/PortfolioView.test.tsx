@@ -21,7 +21,7 @@ const CLIENTS = [
   OWN,
 ];
 const portfolio = (p: Partial<Portfolio> = {}): Portfolio => ({ generatedAt: "2026-12-16T12:00:00Z", clientsRead: true, threats: [THREAT], clients: CLIENTS, ...p });
-const measured: PooledMetrics = { threats: 1, total: 4, open: 2, patchedUnconfirmed: 0, accepted: 0, gone: 0, fixed: 2, within14: 1, late: 1, medianTimeToFixMs: 3 * 86_400_000, medianTimeToAlertMs: 2 * 3_600_000 };
+const measured: PooledMetrics = { threats: 1, total: 4, open: 2, patchedUnconfirmed: 0, accepted: 0, gone: 0, notAffected: 0, fixed: 2, within14: 1, late: 1, medianTimeToFixMs: 3 * 86_400_000, medianTimeToAlertMs: 2 * 3_600_000 };
 const metrics: PortfolioMetricsView = {
   periodDays: 365,
   clientsRead: true,
@@ -36,7 +36,9 @@ const metrics: PortfolioMetricsView = {
 const fetchMock = vi.fn();
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body, blob: async () => new Blob(["csv"]) });
 function serve(p: () => unknown, m: () => unknown = () => json(200, { metrics }), c: () => unknown = () => json(200, {})) {
-  fetchMock.mockImplementation(async (url: string) => (url.endsWith("/metrics") ? m() : url.includes("format=csv") ? c() : p()));
+  fetchMock.mockImplementation(async (url: string) =>
+    url.endsWith("/schedules") ? json(200, { schedules: [] }) : url.endsWith("/options") ? json(200, { people: [] }) : url.endsWith("/metrics") ? m() : url.includes("format=csv") ? c() : p()
+  );
 }
 const row = (table: HTMLElement, name: string) => within(table).getByText(name).closest("tr")!;
 

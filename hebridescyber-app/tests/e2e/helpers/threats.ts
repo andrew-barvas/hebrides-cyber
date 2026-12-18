@@ -79,11 +79,13 @@ export function trackerView(status: ExposureStatus = "open", over: Partial<Track
     overdue: false,
     timeline: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", openedAt: OPENED, alertedAt: null, firstAlertedAt: null, patchedAt: null, verifiedAt: null, state: "open", within14: "pending", timeToFixMs: null },
     history: [{ at: OPENED, kind: "opened", from: null, to: "open", actor: null, detail: {} }],
-    risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: true, selfApproval: false },
+    risk: { available: true, pending: null, accepted: null, statement: null, canRequest: true, canRequestNotAffected: false, canDecide: true, selfApproval: false },
     checklist: null,
     // As the server: only someone who can act records a mitigation (tracker.ts).
     mitigations: { available: true, active: [], canEdit: over.canAct ?? true },
     recheck: { kind: "scan", available: true, description: "Reads the version your web server reports.", nextReportAt: null, latest: null },
+    // No tracker connected, as on most accounts (phase 7b).
+    ticket: { available: false, link: null, canCreate: false },
     people: [ME],
     canAct: true,
     ...over,
