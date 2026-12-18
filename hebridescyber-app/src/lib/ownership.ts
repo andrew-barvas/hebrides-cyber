@@ -8,6 +8,7 @@
 
 import { resolveTxt, resolve4, resolve6 } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isVerificationCurrent, type VerificationTimes } from "./verificationExpiry";
 
 // ---- SSRF protection -------------------------------------------------------
 // Resolves the target hostname and blocks private/loopback ranges before any
@@ -164,14 +165,31 @@ export async function isDomainVerified(
     return false;
   }
 
+  return isVerificationCurrent(await loadVerificationTimes(supabaseAdmin, ownerId, domain));
+}
+
+/**
+ * The verification's verified_at and expires_at (migration 106). Before 106
+ * is applied (the scan workers run master's code in the minutes before the
+ * deploy applies migrations) expires_at doesn't exist: read verified_at alone
+ * rather than refuse every scan.
+ */
+async function loadVerificationTimes(supabaseAdmin: SupabaseClient, ownerId: string, domain: string): Promise<VerificationTimes | null> {
+  const withExpiry = await supabaseAdmin
+    .from("verifications")
+    .select("verified_at, expires_at")
+    .eq("owner", ownerId)
+    .eq("domain", domain)
+    .maybeSingle();
+  if (!withExpiry.error) return withExpiry.data as VerificationTimes | null;
+  if ((withExpiry.error as { code?: string }).code !== "42703") return null;
   const { data } = await supabaseAdmin
     .from("verifications")
     .select("verified_at")
     .eq("owner", ownerId)
     .eq("domain", domain)
     .maybeSingle();
-
-  return Boolean(data?.verified_at);
+  return data as VerificationTimes | null;
 }
 
 /** What the DNS TXT lookup found: our record, someone else's records, or none. */

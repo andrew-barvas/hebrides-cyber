@@ -7,6 +7,7 @@
 // and www.example.com are different, which is worth pointing out.
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { isVerificationCurrent } from "@/lib/verificationExpiry";
 
 export type VerifiedDomains = { domains: Set<string>; isAdmin: boolean; loaded: boolean };
 
@@ -16,12 +17,17 @@ export function useVerifiedDomains(): VerifiedDomains {
     let cancelled = false;
     void (async () => {
       const [verified, user] = await Promise.all([
-        supabase.from("verifications").select("domain").not("verified_at", "is", null),
+        supabase.from("verifications").select("domain, verified_at, expires_at").not("verified_at", "is", null),
         supabase.from("users").select("is_admin").maybeSingle(),
       ]);
       if (cancelled) return;
       setState({
-        domains: new Set(((verified.data ?? []) as { domain: string }[]).map((v) => v.domain.toLowerCase())),
+        // A lapsed verification (migration 106) no longer lets a scan run.
+        domains: new Set(
+          ((verified.data ?? []) as { domain: string; verified_at: string | null; expires_at?: string | null }[])
+            .filter((v) => isVerificationCurrent(v))
+            .map((v) => v.domain.toLowerCase()),
+        ),
         isAdmin: Boolean((user.data as { is_admin?: boolean } | null)?.is_admin),
         // A failed read gives no hint rather than a wrong one.
         loaded: !verified.error,
