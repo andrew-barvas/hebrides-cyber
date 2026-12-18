@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { getSession } from "@/lib/auth";
+import { getSession, getMfaAssuranceLevel } from "@/lib/auth";
 import { useSessionToken } from "@/lib/useSessionToken";
 import dynamic from "next/dynamic";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -37,6 +37,9 @@ const ContactsTab = dynamic(() => import("./_tabs/ContactsTab"), { loading: () =
 
 export default function AdminPage() {
   const [authState, setAuthState] = useState<"loading" | "signed-out" | "unauthorized" | "ready">("loading");
+  // Admin routes refuse a one-factor session (requireAdmin), so a refused
+  // session that hasn't passed two-factor gets told how to step up.
+  const [needsTwoFactor, setNeedsTwoFactor] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("overview");
   // Every tab below sends this as a bearer token. Held in a hook that tracks
   // onAuthStateChange rather than captured once from the mount-time session —
@@ -65,7 +68,12 @@ export default function AdminPage() {
         clearTimeout(timeout);
       }
 
-      if (res.status === 403 || !res.ok) { setAuthState("unauthorized"); return; }
+      if (res.status === 403 || !res.ok) {
+        const { currentLevel } = await getMfaAssuranceLevel();
+        setNeedsTwoFactor(currentLevel !== "aal2");
+        setAuthState("unauthorized");
+        return;
+      }
 
       setAuthState("ready");
     })().catch(() => setAuthState("unauthorized"));
@@ -100,6 +108,13 @@ export default function AdminPage() {
           <div className="mt-4 space-y-2 text-sm text-cybertext/60">
             <p>Could not verify admin access. Common causes:</p>
             <ul className="list-disc pl-5 space-y-1 text-cybertext/50">
+              {needsTwoFactor && (
+                <li>
+                  This session hasn&apos;t passed two-factor, which the admin panel requires.{" "}
+                  <Link href="/login/mfa-challenge" className="text-neon underline">Enter your code</Link>, or{" "}
+                  <Link href="/account/security" className="text-neon underline">set up two-factor</Link> first.
+                </li>
+              )}
               <li>You&apos;re not signed in — <Link href="/login" className="text-neon underline">sign in first</Link></li>
               <li>Your account doesn&apos;t have <code className="font-mono bg-cyberpanel px-1 rounded-sm text-neon">is_admin = true</code> in Supabase</li>
               <li><code className="font-mono bg-cyberpanel px-1 rounded-sm text-neon">SUPABASE_SERVICE_ROLE_KEY</code> not set in Azure app settings</li>
