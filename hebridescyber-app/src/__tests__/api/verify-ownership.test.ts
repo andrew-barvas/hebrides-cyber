@@ -211,7 +211,35 @@ describe("POST /api/verify-ownership", () => {
       await handler(req, res);
 
       expect(res._getStatusCode()).toBe(200);
-      expect(res._getJSONData()).toEqual({ verified: true, alreadyVerified: true });
+      expect(res._getJSONData()).toEqual({ verified: true, alreadyVerified: true, expiresAt: null });
+      expect(verifyDomainMock).not.toHaveBeenCalled();
+    });
+
+    // Migration 106: a lapsed verification is checked again like a new one.
+    it("re-checks a lapsed verification, and a pass gives it a fresh 90-day expiry", async () => {
+      queues.verifications = [{ data: { id: "v1", token: "tok", verified_at: "2026-01-01T00:00:00Z", expires_at: "2026-02-01T00:00:00Z" }, error: null }];
+      verifyDomainMock.mockResolvedValue({ verified: true, method: "file" });
+      const { req, res } = mockReqRes({ action: "check", targetUrl: "https://example.com" });
+
+      await handler(req, res);
+
+      expect(res._getJSONData()).toEqual({ verified: true, method: "file" });
+      expect(verifyDomainMock).toHaveBeenCalledWith("example.com", "tok");
+      const patch = updated[0].payload as { expires_at: string; expiry_notice_stage: null };
+      const days = (Date.parse(patch.expires_at) - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(89);
+      expect(days).toBeLessThanOrEqual(90);
+      expect(patch.expiry_notice_stage).toBeNull();
+    });
+
+    it("still short-circuits a verification that hasn't lapsed, giving its expiry", async () => {
+      const expiresAt = new Date(Date.now() + 10 * 86_400_000).toISOString();
+      queues.verifications = [{ data: { id: "v1", token: "tok", verified_at: "2026-01-01T00:00:00Z", expires_at: expiresAt }, error: null }];
+      const { req, res } = mockReqRes({ action: "check", targetUrl: "https://example.com" });
+
+      await handler(req, res);
+
+      expect(res._getJSONData()).toEqual({ verified: true, alreadyVerified: true, expiresAt });
       expect(verifyDomainMock).not.toHaveBeenCalled();
     });
 

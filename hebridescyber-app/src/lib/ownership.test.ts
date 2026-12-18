@@ -11,7 +11,8 @@ vi.mock("node:dns/promises", () => {
   return { ...mod, default: mod };
 });
 
-import { checkDnsTxt, checkFileVerification, dnsTxtNames, inspectDnsTxt, inspectFile, preferredDnsTxtName, verificationHints, verifyDomain, validateNoSsrf, mappedIpv4, hostnameFromUrl } from "./ownership";
+import { checkDnsTxt, checkFileVerification, dnsTxtNames, inspectDnsTxt, inspectFile, preferredDnsTxtName, verificationHints, verifyDomain, validateNoSsrf, mappedIpv4, hostnameFromUrl, isDomainVerified } from "./ownership";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const FILE_URL = "https://example.com/.well-known/hebridescyber-verify.txt";
@@ -222,5 +223,45 @@ describe("mappedIpv4", () => {
 describe("hostnameFromUrl", () => {
   it("extracts the hostname", () => {
     expect(hostnameFromUrl("https://example.com/path?q=1")).toBe("example.com");
+  });
+});
+
+describe("isDomainVerified and verification expiry (migration 106)", () => {
+  // users answers is_admin; each verifications read takes the next answer.
+  const db = (verificationAnswers: { data: unknown; error: unknown }[], isAdmin = false) => {
+    const selects: string[] = [];
+    const client = {
+      from: (table: string) => {
+        const b: Record<string, unknown> = {};
+        b.select = (cols: string) => {
+          if (table === "verifications") selects.push(cols);
+          return b;
+        };
+        b.eq = () => b;
+        b.maybeSingle = async () => (table === "users" ? { data: { is_admin: isAdmin }, error: null } : (verificationAnswers.shift() ?? { data: null, error: null }));
+        return b;
+      },
+    } as unknown as SupabaseClient;
+    return { client, selects };
+  };
+  const future = new Date(Date.now() + 86_400_000).toISOString();
+  const past = new Date(Date.now() - 86_400_000).toISOString();
+
+  it("counts a verification until it expires, and not after", async () => {
+    await expect(isDomainVerified(db([{ data: { verified_at: "2026-09-01T00:00:00Z", expires_at: future }, error: null }]).client, "o1", "https://shop.example/")).resolves.toBe(true);
+    await expect(isDomainVerified(db([{ data: { verified_at: "2026-09-01T00:00:00Z", expires_at: past }, error: null }]).client, "o1", "https://shop.example/")).resolves.toBe(false);
+  });
+
+  it("before 106 is applied (column missing), falls back to verified_at alone", async () => {
+    const { client, selects } = db([
+      { data: null, error: { code: "42703", message: 'column verifications.expires_at does not exist' } },
+      { data: { verified_at: "2026-09-01T00:00:00Z" }, error: null },
+    ]);
+    await expect(isDomainVerified(client, "o1", "https://shop.example/")).resolves.toBe(true);
+    expect(selects).toEqual(["verified_at, expires_at", "verified_at"]);
+  });
+
+  it("treats any other read error as not verified", async () => {
+    await expect(isDomainVerified(db([{ data: null, error: { code: "57014", message: "timeout" } }]).client, "o1", "https://shop.example/")).resolves.toBe(false);
   });
 });

@@ -1,0 +1,53 @@
+name: Re-verify domain ownership
+
+# Daily: re-checks domain ownership verifications in their last 14 days
+# (migration 106). A DNS TXT record or /.well-known file still in place renews
+# the verification for 90 days; otherwise the owner is emailed 14 and 3 days
+# before it lapses, and on the day scans of it stop. One DNS lookup, and at most
+# one GET of that one file, per domain per day. See
+# hebridescyber-app/src/scripts/reverify-domains.ts.
+#
+# Requires:
+#   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY
+#   RESEND_API_KEY   - for the owner notices
+
+on:
+  schedule:
+    # 05:40 UTC daily.
+    - cron: "40 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Check and log only: write nothing, send nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reverify-domains
+  cancel-in-progress: false
+
+jobs:
+  reverify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+      - name: Install dependencies
+        working-directory: hebridescyber-app
+        run: npm ci
+      - name: Re-check verifications near expiry
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: npm run domains:reverify -- $DRY_RUN
