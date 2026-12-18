@@ -192,7 +192,7 @@ describe("/api/account/offensive-authorization and domain proof", () => {
     verifiedMock.mockResolvedValue(false);
     const res = await call("POST", body);
     expect(res._getStatusCode()).toBe(409);
-    expect(res._getJSONData().reason).toBe("domain_not_verified");
+    expect((res._getJSONData() as { reason?: string }).reason).toBe("domain_not_verified");
     expect(verifiedMock).toHaveBeenCalledWith(expect.anything(), "owner-1", URL_OK);
     expect(recordMock).not.toHaveBeenCalled();
   });
