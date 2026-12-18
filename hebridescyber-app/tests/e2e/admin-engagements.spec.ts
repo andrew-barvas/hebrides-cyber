@@ -78,6 +78,8 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean } = {}) {
   const api = await mockApi(page, {
     "GET /api/admin/metrics": { json: METRICS },
     "GET /api/admin/engagements": () => ({ json: { customer: null, engagements: row() } }),
+    // The engagement's Report panel (EngagementReportPanel): no report yet.
+    "GET /api/admin/engagement-reports": { json: { report: null, items: [] } },
     "POST /api/engagements": (call) => {
       engagement = newEngagement((call.body as { reference: string }).reference);
       return { status: 201, json: { engagement } };

@@ -14,25 +14,9 @@ import { escapeHtml, REPORT_MUTED, REPORT_TEXT, safeLogoUrl, type ReportBranding
 import { subscriptionGrants } from "./planAccess";
 import type { ReportStatus } from "./lookoutReports";
 import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
+import { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL } from "./engagementReportRules";
 
-export const OUTCOME_LABEL: Readonly<Record<string, string>> = {
-  confirmed: "Confirmed",
-  not_confirmed: "Not confirmed",
-  not_tested: "Not tested",
-  false_positive: "False positive",
-};
-export const RETEST_LABEL: Readonly<Record<string, string>> = {
-  not_retested: "Not retested yet",
-  fixed: "Fixed (verified)",
-  still_present: "Still present",
-};
-export const BAND_LABEL: Readonly<Record<string, string>> = {
-  reproduced: "Shown to be exploitable",
-  likely: "Likely exploitable",
-  plausible: "Plausibly exploitable",
-  theoretical: "Theoretical",
-  not_exploitable_as_observed: "Not exploitable as observed",
-};
+export { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL };
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 const OUTCOMES = ["confirmed", "not_confirmed", "not_tested", "false_positive"] as const;
