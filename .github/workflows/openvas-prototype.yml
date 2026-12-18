@@ -13,6 +13,14 @@ name: OpenVAS prototype
 # compose.yaml before a run (its header says why).
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label (ubuntu-24.04-arm approximates an Arm host such as Oracle Ampere A1)
+        type: choice
+        options:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+        default: ubuntu-latest
 
 permissions:
   contents: read
@@ -24,7 +32,7 @@ concurrency:
 jobs:
   prototype:
     name: GVM feed, safe config and one fixture scan
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
     timeout-minutes: 180
     env:
       COMPOSE_FILE: .github/openvas-prototype/compose.yaml
@@ -37,6 +45,7 @@ jobs:
           nproc; free -h; df -h / /mnt || true
           {
             echo "cpus=$(nproc)"
+            echo "arch=$(uname -m)"
             echo "mem_total_bytes=$(free -b | awk '/^Mem:/{print $2}')"
             echo "disk_free_before_cleanup_bytes=$(df -B1 --output=avail / | tail -1)"
           } > /tmp/openvas-out/runner.env
@@ -195,7 +204,7 @@ jobs:
           end, up = int(env["job_end"]), int(env.get("up_at", start))
           feed_vols = ["vt_data_vol", "notus_data_vol", "scap_data_vol", "cert_data_vol", "data_objects_vol", "gpg_data_vol"]
           rows = [
-              ("Runner", f"{env.get('cpus')} vCPU, {gb(env.get('mem_total_bytes', 0))} RAM"),
+              ("Runner", f"{env.get('cpus')} vCPU {env.get('arch', '')}, {gb(env.get('mem_total_bytes', 0))} RAM"),
               ("Disk free before / after cleanup", f"{gb(env.get('disk_free_before_cleanup_bytes', 0))} / {gb(env.get('disk_free_after_cleanup_bytes', 0))}"),
               ("Image pull", mins(env.get("pull_seconds", 0))),
               ("Images on disk", gb(env.get("images_bytes", 0))),
