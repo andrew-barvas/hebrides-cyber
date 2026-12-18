@@ -18,11 +18,12 @@ type Call = { table: string; op: "select" | "insert" | "update" | "delete"; filt
 let calls: Call[];
 let reportRow: Record<string, unknown> | null;
 let insertError: { code?: string; message: string } | null;
+let updateMissed: boolean;
 
 function respond(c: Call): { data: unknown; error: unknown } {
   if (c.table === "engagement_reports") {
     if (c.op === "insert") return insertError ? { data: null, error: insertError } : { data: { id: RID, status: "draft", ...(c.payload as object) }, error: null };
-    if (c.op === "update") return { data: { ...reportRow, ...(c.payload as object) }, error: null };
+    if (c.op === "update") return { data: updateMissed ? null : { ...reportRow, ...(c.payload as object) }, error: null };
     return { data: reportRow, error: null };
   }
   if (c.table === "engagement_report_items") return { data: c.op === "select" ? [{ id: ITEM, priority: 1 }] : null, error: null };
@@ -84,6 +85,7 @@ beforeEach(() => {
   calls = [];
   reportRow = null;
   insertError = null;
+  updateMissed = false;
   requireAdminMock.mockReset().mockResolvedValue("admin-1");
   auditMock.mockReset();
   loadEngagementMock.mockReset().mockResolvedValue(engagement("reported"));
@@ -201,6 +203,15 @@ describe("/api/admin/engagement-reports/<id>", () => {
     expect((await patch({ status: "draft" })).status).toBe(200);
     expect(reportUpdate()).toMatchObject({ status: "draft", published_at: null });
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.unpublished" }));
+  });
+
+  it("won't undo the customer's acknowledgement when it lands first", async () => {
+    reportRow = { ...reportRow, status: "published" };
+    updateMissed = true;
+    expect((await patch({ status: "draft", items: [{ id: ITEM, outcome: "confirmed" }] })).status).toBe(409);
+    expect(calls.find((c) => c.table === "engagement_reports" && c.op === "update")!.filters).toContainEqual(["eq", "status", "published"]);
+    expect(calls.some((c) => c.table === "engagement_report_items" && c.op === "update")).toBe(false);
+    expect(auditMock).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown outcome", async () => {

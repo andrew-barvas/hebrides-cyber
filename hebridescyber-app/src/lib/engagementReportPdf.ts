@@ -50,6 +50,8 @@ export type EngagementPdfInput = {
 };
 
 const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "not set");
+/** Escaped, with the analyst's line breaks kept (numbered fix steps, one path per line). */
+const lines = (text: string) => escapeHtml(text.trim()).replace(/\r?\n/g, "<br>");
 
 function paragraphs(text: string): string {
   return text
@@ -87,11 +89,11 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
       (it, n) => `<div class="item">
       <h3>${n + 1}. <span class="sev" style="background:${SEVERITY_COLOUR[it.severity] ?? SEVERITY_COLOUR.info}">${e(it.severity)}</span> ${e(it.title)}</h3>
       <div class="muted">${e(it.host)} · Outcome: ${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}${it.exploitability_band ? ` · ${e(BAND_LABEL[it.exploitability_band] ?? it.exploitability_band)}` : ""} · Retest: ${e(RETEST_LABEL[it.retest_status] ?? it.retest_status)}${it.retested_at ? ` (${e(day(it.retested_at))})` : ""}</div>
-      ${it.evidence.trim() ? `<p><b>Evidence:</b> ${e(it.evidence.trim())}</p>` : ""}
-      ${it.business_impact.trim() ? `<p><b>Why it matters:</b> ${e(it.business_impact.trim())}</p>` : ""}
-      ${it.remediation.trim() ? `<p><b>How to fix it:</b> ${e(it.remediation.trim())}</p>` : ""}
+      ${it.evidence.trim() ? `<p><b>Evidence:</b> ${lines(it.evidence)}</p>` : ""}
+      ${it.business_impact.trim() ? `<p><b>Why it matters:</b> ${lines(it.business_impact)}</p>` : ""}
+      ${it.remediation.trim() ? `<p><b>How to fix it:</b> ${lines(it.remediation)}</p>` : ""}
       ${it.attack_refs.length ? `<p><b>ATT&amp;CK references:</b> ${it.attack_refs.map((r) => `${e(r.id)} ${e(r.name)}`).join("; ")}</p>` : ""}
-      ${it.analyst_note.trim() ? `<p><b>Engineer's note:</b> ${e(it.analyst_note.trim())}</p>` : ""}
+      ${it.analyst_note.trim() ? `<p><b>Engineer's note:</b> ${lines(it.analyst_note)}</p>` : ""}
     </div>`,
     )
     .join("");

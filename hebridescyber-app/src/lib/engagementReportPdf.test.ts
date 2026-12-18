@@ -95,6 +95,13 @@ describe("renderEngagementReportHtml", () => {
     expect(html).toContain(escapeHtml(ATTACK_ATTRIBUTION));
   });
 
+  it("keeps the line breaks in an item's evidence, fix and note", () => {
+    const html = renderEngagementReportHtml(input({ items: [item({ remediation: "1. Update the server.\n2. Restart it.", evidence: "Seen on /a\nSeen on /b", analyst_note: "One\r\nTwo" })] }));
+    expect(html).toContain("1. Update the server.<br>2. Restart it.");
+    expect(html).toContain("Seen on /a<br>Seen on /b");
+    expect(html).toContain("One<br>Two");
+  });
+
   it("says so when nothing was found", () => {
     expect(renderEngagementReportHtml(input({ items: [] }))).toContain("No findings were recorded");
   });

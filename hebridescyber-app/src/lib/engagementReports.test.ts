@@ -180,10 +180,16 @@ function fakeDb(rows: Record<string, unknown[]>) {
       from(table: string) {
         const call = { table, filters: [] as Filter[] };
         calls.push(call);
+        let window: [number, number] | null = null;
         const b: Record<string, unknown> = {};
-        for (const op of ["select", "order", "limit"]) b[op] = () => b;
+        for (const op of ["select", "order"]) b[op] = () => b;
+        b.limit = (n: number) => ((window = [0, n - 1]), b);
+        b.range = (from: number, to: number) => ((window = [from, to]), b);
         for (const op of ["eq", "is", "gte", "lte", "in"]) b[op] = (col: string, val: unknown) => (call.filters.push([op, col, val]), b);
-        b.then = (r: (v: unknown) => void) => r({ data: rows[table] ?? [], error: null });
+        b.then = (r: (v: unknown) => void) => {
+          const all = rows[table] ?? [];
+          return r({ data: window ? all.slice(window[0], window[1] + 1) : all, error: null });
+        };
         return b;
       },
     } as unknown as SupabaseClient,
@@ -211,6 +217,18 @@ describe("loadEngagementFindings", () => {
     expect(scans).toEqual(
       expect.arrayContaining([["eq", "owner", "o1"], ["eq", "status", "completed"], ["gte", "created_at", engagement.window_start], ["lte", "created_at", engagement.window_end]]),
     );
+  });
+
+  it("reads every scan in the window, not just the first thousand", async () => {
+    const start = Date.parse(engagement.window_start);
+    const scans = Array.from({ length: 1001 }, (_, n) => ({ id: `s${n}`, target_url: "https://a.example/", created_at: new Date(start + n * 60_000).toISOString() }));
+    const { db } = fakeDb({
+      engagement_scope_hosts: [{ host: "a.example" }],
+      scans,
+      scan_results: [{ scan_id: "s1000", findings: [{ checkId: "late.finding", severity: "high", title: "Found on the last day" }] }],
+    });
+    const out = await loadEngagementFindings(db, engagement);
+    expect(out.ok && out.findings.map((f) => f.checkId)).toEqual(["late.finding"]);
   });
 
   it("refuses an engagement with no window", async () => {

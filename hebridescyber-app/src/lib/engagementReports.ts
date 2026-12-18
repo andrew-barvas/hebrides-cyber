@@ -25,7 +25,9 @@ export { ENGAGEMENT_OUTCOMES, RETEST_STATUSES, canDraftReport, publishProblem, t
 export const MAX_REPORT_ITEMS = 200;
 export const EVIDENCE_DRAFT_CHARS = 2000;
 const REMEDIATION_MAX = 6000;
-const SCANS_MAX = 1000;
+/** Rows per scans page (PostgREST's default cap), and the most pages read: 20,000 scans in one window. */
+const SCANS_PAGE = 1000;
+const SCANS_PAGES_MAX = 20;
 const IDS_PER_QUERY = 100;
 
 export const NO_WINDOW_ERROR = "This engagement has no testing window set.";
@@ -174,17 +176,27 @@ export async function loadEngagementFindings(admin: SupabaseClient, e: Pick<Enga
   if (includedHosts.length === 0) return { ok: true, findings: [], includedHosts };
   const included = new Set(includedHosts);
 
-  const { data: scanRows, error: scansError } = await admin
-    .from("scans")
-    .select("id, target_url, created_at")
-    .eq("owner", e.owner)
-    .eq("status", "completed")
-    .gte("created_at", e.window_start)
-    .lte("created_at", e.window_end)
-    .order("created_at", { ascending: true })
-    .limit(SCANS_MAX);
-  if (scansError) return { ok: false, error: scansError.message };
-  const scans = ((scanRows ?? []) as Array<{ id: string; target_url: string; created_at: string }>).flatMap((s) => {
+  // Every scan of the owner's in the window, page by page: an account with many
+  // monitored sites can run well over one page of scans in a fortnight, and the
+  // latest ones decide each finding's copy and whether it was still seen.
+  const scanRows: Array<{ id: string; target_url: string; created_at: string }> = [];
+  for (let page = 0; page < SCANS_PAGES_MAX; page++) {
+    const { data, error: scansError } = await admin
+      .from("scans")
+      .select("id, target_url, created_at")
+      .eq("owner", e.owner)
+      .eq("status", "completed")
+      .gte("created_at", e.window_start)
+      .lte("created_at", e.window_end)
+      .order("created_at", { ascending: true })
+      .order("id", { ascending: true })
+      .range(page * SCANS_PAGE, (page + 1) * SCANS_PAGE - 1);
+    if (scansError) return { ok: false, error: scansError.message };
+    const rows = (data ?? []) as typeof scanRows;
+    scanRows.push(...rows);
+    if (rows.length < SCANS_PAGE) break;
+  }
+  const scans = scanRows.flatMap((s) => {
     const host = hostOf(s.target_url);
     return host && included.has(host) ? [{ id: s.id, host, createdAt: s.created_at }] : [];
   });

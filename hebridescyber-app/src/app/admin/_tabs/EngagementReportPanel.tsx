@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BAND_LABEL, ENGAGEMENT_OUTCOMES, OUTCOME_LABEL, RETEST_LABEL, RETEST_STATUSES, canDraftReport } from "@/lib/engagementReportRules";
 import type { EngagementState } from "@/lib/exploitability/types";
@@ -35,7 +35,7 @@ type Item = {
   retest_status: string;
   found_at: string | null;
 };
-type Edit = Partial<Pick<Item, "included" | "outcome" | "evidence" | "business_impact" | "remediation" | "analyst_note" | "retest_status">>;
+type Edit = Partial<Pick<Item, "included" | "priority" | "outcome" | "evidence" | "business_impact" | "remediation" | "analyst_note" | "retest_status">>;
 type Notice = { variant: "success" | "danger" | "info"; text: string } | null;
 
 const TEXT_FIELDS: Array<[keyof Edit & ("evidence" | "business_impact" | "remediation" | "analyst_note"), string, number]> = [
@@ -83,12 +83,18 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
     }
   }
 
+  // A download, not a new tab: the render can take long enough that a browser
+  // no longer counts window.open as the click's and blocks it as a pop-up.
   async function preview(reportId: string) {
     setNotice(null);
     const res = await fetch(`/api/admin/engagement-report-pdf?id=${reportId}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) return setNotice({ variant: "danger", text: "The PDF preview failed. Try again." });
+    const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "engagement-report.pdf";
     const url = URL.createObjectURL(await res.blob());
-    window.open(url, "_blank", "noopener");
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
@@ -201,7 +207,22 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
                 <input type="checkbox" checked={value(item, "included")} disabled={frozen} onChange={(e) => edit(item.id, { included: e.target.checked })} />
                 Include in the report
               </label>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <Label htmlFor={`priority-${item.id}`}>Priority</Label>
+                  <Input
+                    id={`priority-${item.id}`}
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={value(item, "priority")}
+                    disabled={frozen}
+                    onChange={(e) => {
+                      const n = Number.parseInt(e.target.value, 10);
+                      if (Number.isInteger(n) && n >= 1 && n <= 1000) edit(item.id, { priority: n });
+                    }}
+                  />
+                </div>
                 <div className="space-y-1">
                   <Label htmlFor={`outcome-${item.id}`}>Outcome</Label>
                   <select id={`outcome-${item.id}`} className={cn(SELECT, "block w-full")} value={value(item, "outcome")} disabled={frozen} onChange={(e) => edit(item.id, { outcome: e.target.value })}>

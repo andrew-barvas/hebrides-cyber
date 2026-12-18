@@ -86,6 +86,35 @@ describe("EngagementReportPanel", () => {
     await waitFor(() => expect(bodyOf("POST")).toEqual({ url: "/api/admin/engagement-reports", body: { engagementId: EID, replace: true } }));
   });
 
+  it("lets the analyst reorder a finding", async () => {
+    current = { report: report("draft"), items: [ITEM] };
+    render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);
+    fireEvent.change(await screen.findByLabelText("Priority"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(bodyOf("PATCH")?.body).toEqual({ items: [{ id: ITEM.id, priority: 3 }] }));
+  });
+
+  it("downloads the PDF preview rather than opening a pop-up a browser may block", async () => {
+    current = { report: report("draft"), items: [ITEM] };
+    const fetchMock = vi.fn(async () => new Response("%PDF", { status: 200, headers: { "Content-Disposition": 'attachment; filename="draft-security-testing-report-eng-1.pdf"' } }));
+    const open = vi.fn();
+    const createObjectURL = vi.fn(() => "blob:preview");
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("open", open);
+    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    try {
+      render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Preview PDF" }));
+      await waitFor(() => expect(click).toHaveBeenCalled());
+      expect(fetchMock).toHaveBeenCalledWith(`/api/admin/engagement-report-pdf?id=${RID}`, { headers: { Authorization: "Bearer t" } });
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows when each finding's source scan ran", async () => {
     current = { report: report("draft"), items: [ITEM] };
     render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);

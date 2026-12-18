@@ -67,21 +67,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (problem) return res.status(409).json({ error: problem, state: loaded.data.state });
     }
 
-    for (const item of body.items ?? []) {
-      const { id: itemId, ...changes } = item;
-      if (Object.keys(changes).length === 0) continue;
-      const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
-      if (itemError) return res.status(500).json({ error: itemError.message });
-    }
-
+    // The report row first, and only if its status is still the one read above:
+    // a customer acknowledging meanwhile freezes it, and this must not undo that.
     const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (body.summary !== undefined) update.summary = body.summary;
     if (moving) {
       update.status = body.status;
       update.published_at = body.status === "published" ? new Date().toISOString() : null;
     }
-    const { data: saved, error: saveError } = await supabaseAdmin.from("engagement_reports").update(update).eq("id", id).select("*").single();
+    const { data: saved, error: saveError } = await supabaseAdmin.from("engagement_reports").update(update).eq("id", id).eq("status", report.status).select("*").maybeSingle();
     if (saveError) return res.status(500).json({ error: saveError.message });
+    if (!saved) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have acknowledged it). Reload and try again." });
+
+    for (const item of body.items ?? []) {
+      const { id: itemId, ...changes } = item;
+      if (Object.keys(changes).length === 0) continue;
+      const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
+      if (itemError) return res.status(500).json({ error: itemError.message });
+    }
     if (moving) {
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
