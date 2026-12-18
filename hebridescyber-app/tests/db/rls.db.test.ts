@@ -90,6 +90,8 @@ const KEY_TABLES: TableSpec[] = [
   { table: "threat_exposure_mitigations", ownerCol: "owner", insert: `insert into threat_exposure_mitigations (owner, exposure_id, description) values ($1, '${EXP_A}', 'Blocked at the firewall')` },
   { table: "exposure_rechecks", ownerCol: "owner", insert: "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'https://new.test', 'new.test', 'kev')" },
   { table: "kev_alerts", ownerCol: "owner", insert: "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-77')" },
+  { table: "engagement_contacts", ownerCol: "owner", insert: `insert into engagement_contacts (engagement_id, owner, kind, name, email, added_by) values ('${ENG_A}', $1, 'emergency', 'n', 'n@x.test', $1)` },
+  { table: "engagement_testing_windows", ownerCol: "owner", insert: `insert into engagement_testing_windows (engagement_id, owner, starts_at, ends_at, added_by) values ('${ENG_A}', $1, now(), now() + interval '1 hour', $1)` },
 ];
 
 // Tables a logged-in user may only READ (the server writes with the service
@@ -107,6 +109,7 @@ const SERVICE_WRITE_ONLY = [
   "assets", "asset_sources", "asset_events",
   "account_tags", "asset_tags", "saved_views", "threat_exposure_mitigations",
   "exposure_rechecks", "kev_alerts",
+  "engagement_contacts", "engagement_testing_windows",
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
@@ -175,6 +178,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into engagement_scope_hosts (engagement_id, owner, host, included, added_by) values ($1, $2, $3, true, $2)", [eng, o, h]);
       await q("insert into exploit_chains (owner, engagement_id, chain_set, chain_count, model_version, catalogue_version) values ($1, $2, '{}', 0, 'exp-v1', 'pc-test')", [o, eng]);
       await q("insert into exploit_simulations (owner, engagement_id, requested_by, plan, model_version) values ($1, $2, $1, '{}', 'exp-v1')", [o, eng]);
+      await q("insert into engagement_contacts (engagement_id, owner, kind, name, email, added_by) values ($1, $2, 'emergency', 'n', 'n@x.test', $2)", [eng, o]);
+      await q("insert into engagement_testing_windows (engagement_id, owner, starts_at, ends_at, added_by) values ($1, $2, now(), now() + interval '1 hour', $2)", [eng, o]);
       const qn = o === A ? QN_A : QN_B;
       await q("insert into questionnaires (id, owner, name, source_format, question_column) values ($1, $2, 'supplier.xlsx', 'xlsx', 1)", [qn, o]);
       await q("insert into questionnaire_answers (questionnaire_id, owner, row_index, question, status) values ($1, $2, 0, 'Do you enforce MFA?', 'accepted')", [qn, o]);
