@@ -57,9 +57,13 @@ own exposure is.
    affected by a specific CVE, so the page must never imply that it can.
 5. **A probe for other people's sites.** Nothing on the page lets a visitor
    test an arbitrary site for the specific vulnerability.
-6. **Cost.** No new paid service, no AI call, no new scheduled workflow, and
-   no extra Azure or Supabase tier (owner, 2026-12-19: keep this running as
-   free as possible until we go live or get funding).
+6. **A new bill.** Until launch or funding, nothing here may add a cost: no
+   new paid service, no extra Azure or Supabase tier, no AI call where
+   templated text does the job, and no usage that would push a free tier
+   over its limit (Supabase egress, Resend's daily email cap). The owner said
+   on 2026-12-19 to be mindful of costs, but not to drop functionality for
+   it. GitHub Actions are free here (public repo), so a workflow is fine if
+   one is needed.
 
 ## Constraints
 
