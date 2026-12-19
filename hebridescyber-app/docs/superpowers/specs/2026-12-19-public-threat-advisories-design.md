@@ -103,9 +103,11 @@ The owner chose A.
 
 ### Advisory page: `/threats/<slug>`
 
-Content comes from the published snapshot, which `toCard()` and
-`loadPublishedThreat()` in `src/lib/threatWatch/board.ts` already build into
-the `ThreatCard` shape, plus the live CVE intel. In order:
+Content comes from the published snapshot, which `toCard()` in
+`src/lib/threatWatch/board.ts` builds into the `ThreatCard` shape, plus the
+live CVE intel. The existing loaders (`loadBoard`, `loadPublishedThreat`)
+return published threats only, so the public page needs its own loader that
+also reads retired threats and `retired_at`. In order:
 
 1. **Header:**
    - a severity badge;
@@ -136,8 +138,9 @@ the `ThreatCard` shape, plus the live CVE intel. In order:
    - **When `checks` is empty:** "We can't check for this one automatically
      yet. Follow the fix steps above, and sign up to be alerted about threats
      we can check."
-   - **Signed in:** replace the box with "See whether you're affected" →
-     `/dashboard/threats/<slug>`. Whether the account's plan can open that
+   - **Signed in, published threat:** replace the box with "See whether
+     you're affected" → `/dashboard/threats/<slug>`. On a retired page the
+     dashboard page doesn't exist, so a signed-in visitor sees no box. Whether the account's plan can open that
      page is left to that page's existing gate.
 
 **Retired threats** keep their page, with a banner: "No longer tracked
@@ -152,10 +155,21 @@ published returns 404, and so does a draft.
 - an `Article` JSON-LD block carries `datePublished` and `dateModified`;
 - the canonical URL is `https://www.hebridescyber.co.uk/threats/<slug>`.
 
-**Never fetched, not merely hidden:** `threat_match_rules`,
-`threat_safe_checks`, exposure data, `threat_versions.change_note`,
-`created_by` and `published_by`. The public loader selects whitelisted
-columns only. A test proves the serialised page data contains none of them.
+**Never leaves the server:**
+- the snapshot's `rules`, `safeChecks` and `changeNote`;
+- `threat_match_rules` and `threat_safe_checks`;
+- exposure data;
+- `threat_versions.change_note`;
+- `created_by` and `published_by`.
+
+The loader reads the snapshot server-side, because `toCard` needs its `rules`
+to work out `checks`. It then maps it straight to a public data shape with an
+explicit list of fields; the kinds of asset in `checks` are fine to show.
+Only that shape goes into the page, the cache, the feed and the sitemap. A
+test proves the serialised page data contains none of the excluded fields.
+Builder's call after the check: the other reading, which never selects these
+fields at the database, would need a migration and a change to the publish
+path for no real gain.
 
 ### List page: `/threats`
 
@@ -176,24 +190,37 @@ columns only. A test proves the serialised page data contains none of them.
 - **Sitemap:** `/threats`, plus every published and retired threat page, with
   `lastModified` set to the latest version's date.
 - **Daily brief:** `generateDailyBlogPost` (`src/lib/newsletter.ts`) gets a
-  "New from Hebrides Cyber" section. It lists threats first published since
-  the previous brief, each as its name, a one-line summary and a link. The
-  section is plain templated text, not passed to the AI, so it costs nothing
-  and can't be reworded wrongly. When there's nothing new, the section is
-  left out.
+  "New from Hebrides Cyber" section. The brief for date D lists threats first
+  published on D−1 (a full UTC day), each as its name, a one-line summary and
+  a link. A full past day is used because a day's brief is written by its
+  first run, before later publishes. It also means catch-up briefs never
+  overlap and never leave a gap. The section is plain templated text, not
+  passed to the AI, so it costs nothing and can't be reworded wrongly. When
+  there's nothing new, the section is left out.
+
+  The brief runs in GitHub Actions, which can't see the Azure app setting.
+  `daily-blog.yml` therefore passes `THREAT_WATCH_ENABLED` from the
+  repository variable, as `emerging-threats.yml` does. The section appears
+  only when that variable is "true" and `threat_watch.public_pages` is on, so
+  a permanent blog post never links to a page that returns 404.
+- **Feed and sitemap access:** `feed.xml/route.ts` and `sitemap.ts` read
+  with the anon client today, which RLS blocks from `threats`. Their threat
+  part uses `supabaseAdmin`, through the same public loader.
 
 ### Admin Threats tab
 
 - **A banner in the editor:** "Publishing makes this public at
   www.hebridescyber.co.uk/threats/<slug>. Write it for anyone to read."
-- **Publish confirmation:** the confirm step names the public URL.
+- **Publish confirmation:** Publish currently fires on one click. Add a
+  confirm step that names the public URL.
 - **After publishing:** a "View public page" link.
 - **Automatic drafts:** they still need the owner's edit and Publish, as now.
 
 ### Caching and cost
 
-- Each view is one server-side read. A short in-process cache of about 5
-  minutes for the list and each page keeps reads down under a spike. The page
+- An uncached view costs about four small reads: `threats`,
+  `threat_versions`, `threat_cves` and the kill-switch row. A short
+  in-process cache of about 5 minutes for the list and each page keeps reads down under a spike. The page
   shows "Updated <date>", so a few minutes' staleness after a re-publish is
   acceptable.
 - No new workflow: the daily brief and the feed already run, and the sitemap
