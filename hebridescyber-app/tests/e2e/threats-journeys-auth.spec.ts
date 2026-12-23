@@ -228,7 +228,7 @@ test.describe("accepting a risk", () => {
       tracker: () => now,
       handlers: {
         [`POST ${trackerPath}/risk`]: () => {
-          now = trackerView("risk_requested", { nextStatuses: [], people: [ME, COLLEAGUE], risk: risk({ pending: { requester: ME.id, reason: REASON, requestedAt: OPENED, until, mine: true } }) });
+          now = trackerView("risk_requested", { nextStatuses: [], people: [ME, COLLEAGUE], risk: risk({ pending: { kind: "accept_risk", requester: ME.id, reason: REASON, requestedAt: OPENED, until, mine: true, justification: null } }) });
           return { json: { status: "risk_requested" } };
         },
       },
@@ -249,7 +249,7 @@ test.describe("accepting a risk", () => {
   });
 
   test("a second person approves it from the link, and it's never called a fix", async ({ page }) => {
-    const pending = { requester: COLLEAGUE.id, reason: REASON, requestedAt: OPENED, until, mine: false };
+    const pending = { kind: "accept_risk" as const, requester: COLLEAGUE.id, reason: REASON, requestedAt: OPENED, until, mine: false, justification: null };
     let now = trackerView("risk_requested", { ownerId: COLLEAGUE.id, nextStatuses: [], people: [ME, COLLEAGUE], risk: risk({ pending }) });
     const api = await mockThreatWatch(page, {
       tracker: () => now,
@@ -271,7 +271,7 @@ test.describe("accepting a risk", () => {
   });
 
   test("someone alone on the account has to type it out", async ({ page }) => {
-    const pending = { requester: ME.id, reason: REASON, requestedAt: OPENED, until, mine: true };
+    const pending = { kind: "accept_risk" as const, requester: ME.id, reason: REASON, requestedAt: OPENED, until, mine: true, justification: null };
     const api = await mockThreatWatch(page, {
       tracker: () => trackerView("risk_requested", { nextStatuses: [], risk: risk({ pending, selfApproval: true }) }),
       handlers: { [`POST ${trackerPath}/risk`]: { json: { status: "risk_accepted" } } },
@@ -346,7 +346,7 @@ test.describe("Cyber Essentials evidence", () => {
   }
 
   test("a late fix and an accepted risk count against the 14 days", async ({ page }) => {
-    const evidence: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 1, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 1, acceptedLate: 0, gone: 0 };
+    const evidence: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 1, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 1, acceptedLate: 0, notAffected: 0, gone: 0 };
     await openEvidence(page, { json: { evidence } });
     await expect(page.getByText(/1 asset still exposed to a major threat more than 14 days/)).toBeVisible();
     await expect(page.getByText(/Accepting a risk doesn't meet the 14-day requirement/)).toBeVisible();

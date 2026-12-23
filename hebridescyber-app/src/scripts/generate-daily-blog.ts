@@ -31,12 +31,19 @@
 // BRIEF_DATE=YYYY-MM-DD catches up a missed day (up to MAX_CATCH_UP_DAYS
 // back): sources are read as they stood at the end of that day, the post is
 // dated 07:00 UTC that day, and it opens by saying it was written later.
-// BRIEF_FORCE=true replaces a brief that is already published.
+// BRIEF_FORCE=true replaces a brief that already exists.
+//
+// Before saving, saveGuardedBlogPost (src/lib/blogPublishGuard.ts) scrubs the
+// post and checks it against every verified customer domain. A post that
+// names one is saved as a draft and the owner is emailed. A draft for the day
+// counts as "already written", so the later runs that day don't regenerate
+// it and email again.
 //
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/generate-daily-blog.ts
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
+import { saveGuardedBlogPost } from "../lib/blogPublishGuard";
 import { dailyBriefSlug, generateDailyBlogPost, resolveBriefDate } from "../lib/newsletter";
 
 async function main() {
@@ -46,44 +53,31 @@ async function main() {
 
   const { data: existing, error: lookupError } = await supabaseAdmin
     .from("blog_posts")
-    .select("slug")
+    .select("slug, status")
     .eq("slug", dailyBriefSlug(date))
-    .eq("status", "published")
     .maybeSingle();
   if (lookupError) {
     console.error(`Couldn't check for an existing brief for ${date}:`, lookupError.message);
     process.exit(1);
   }
   if (existing && !force) {
-    console.log(`A brief for ${date} is already published (${existing.slug}); nothing to do.`);
+    console.log(`A brief for ${date} already exists (${existing.slug}, ${existing.status}); nothing to do.`);
     return;
   }
 
   const post = await generateDailyBlogPost(supabaseAdmin, { date, catchUp });
 
-  const { error } = await supabaseAdmin.from("blog_posts").upsert(
-    {
-      slug: post.slug,
-      title: post.title,
-      excerpt: post.excerpt,
-      body: post.body,
-      // Both status and published_at are required to be publicly visible —
-      // sql/migrations/002_improvements.sql's RLS policy is
-      // `status = 'published' and published_at is not null`. status
-      // defaults to 'draft', so omitting this silently published nothing
-      // (the row existed but no anon reader could ever see it) — the same
-      // gap the original API route already fixed once, kept here.
-      status: "published",
-      published_at: catchUp ? `${date}T07:00:00.000Z` : new Date().toISOString(),
-    },
-    { onConflict: "slug" }
-  );
-
-  if (error) {
-    console.error(`Failed to publish daily blog post "${post.slug}":`, error.message);
+  const publishedAt = catchUp ? `${date}T07:00:00.000Z` : new Date().toISOString();
+  const saved = await saveGuardedBlogPost(supabaseAdmin, post, publishedAt, "daily brief");
+  if (!saved.ok) {
+    console.error(`Failed to save daily blog post "${post.slug}":`, saved.error);
     process.exit(1);
   }
-
+  if (saved.decision.scrubbed > 0) console.log(`Scrubbed ${saved.decision.scrubbed} issue line(s) from "${post.slug}".`);
+  if (!saved.published) {
+    console.warn(`Held daily blog post "${post.slug}" as a draft: ${saved.decision.holdReasons.join("; ")}`);
+    return;
+  }
   console.log(`Published daily blog post: ${post.slug} — "${post.title}"`);
 }
 

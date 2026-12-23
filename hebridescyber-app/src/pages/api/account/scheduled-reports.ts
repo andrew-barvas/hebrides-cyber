@@ -49,6 +49,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .from("scheduled_reports")
       .select("*")
       .eq("owner", caller.ownerId)
+      // Threat Watch reports share the table; they have their own route (/api/threats/report/schedules).
+      .eq("kind", "scan")
       .order("created_at", { ascending: false });
 
     // Migration 032 not applied to this database yet — degrade to "no
@@ -103,7 +105,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .from("scheduled_reports")
       .update(updates)
       .eq("id", body.id)
-      .eq("owner", caller.ownerId);
+      .eq("owner", caller.ownerId)
+      .eq("kind", "scan");
 
     if (error) {
       if (isMissingSchemaError(error)) {
@@ -122,7 +125,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .from("scheduled_reports")
       .delete()
       .eq("id", body.id)
-      .eq("owner", caller.ownerId);
+      .eq("owner", caller.ownerId)
+      .eq("kind", "scan");
 
     if (error) {
       if (isMissingSchemaError(error)) {

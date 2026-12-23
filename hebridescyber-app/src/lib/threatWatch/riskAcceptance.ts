@@ -7,6 +7,16 @@
 // An accepted risk is still an open hole. It never counts as fixed, for Cyber
 // Essentials or anything else, and it reopens by itself when it expires.
 //
+// A "not affected" statement (phase 7b, §3.8) uses the same request and the
+// same table (kind not_affected): the account owner or a team admin asks,
+// with one of the five justifications and a note, and someone else who can
+// approve says yes. It goes to others (the VEX export) as a fact, so the only
+// self-approval is on an account where nobody else could approve: worked out
+// from the team at approval time, never stored. A self-approved statement says
+// so in the audit log, on the tracker and in the VEX export, and stays valid
+// if the account later gains an approver. It has no end date; the engine
+// reopens it when new evidence shows the asset Exposed.
+//
 // Every status change goes through transitionExposure(), and is written only
 // if the exposure is still in the status that was read, so two people acting
 // at once can't both win.
@@ -15,7 +25,8 @@ import { z } from "zod";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
 import { refreshPrioritiesQuietly } from "./priorityWrite";
-import { MAX_ACCEPTANCE_DAYS, SELF_APPROVE_PHRASE, transitionExposure, type ExposureStatus, type TransitionEvent } from "./transitions";
+import { MAX_ACCEPTANCE_DAYS, SELF_APPROVE_PHRASE, transitionExposure, type ApprovalKind, type ExposureStatus, type TransitionEvent } from "./transitions";
+import { NOT_AFFECTED_JUSTIFICATIONS, VEX_DETAIL_MAX, VEX_DETAIL_MIN, type NotAffectedJustification } from "./vexJustifications";
 
 export const RISK_REASON_MIN = 10;
 export const RISK_REASON_MAX = 1000;
@@ -26,6 +37,7 @@ const isoTime = z.string().datetime({ offset: true });
 
 export const riskActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("request"), reason: z.string().trim().min(RISK_REASON_MIN).max(RISK_REASON_MAX), until: isoTime }).strict(),
+  z.object({ action: z.literal("request_not_affected"), justification: z.enum(NOT_AFFECTED_JUSTIFICATIONS), detail: z.string().trim().min(VEX_DETAIL_MIN).max(VEX_DETAIL_MAX) }).strict(),
   z.object({ action: z.literal("approve"), confirmation: z.string().max(60).optional() }).strict(),
   z.object({ action: z.literal("reject"), note: z.string().trim().max(RISK_REASON_MAX).optional() }).strict(),
 ]);
@@ -33,6 +45,9 @@ export const riskActionSchema = z.discriminatedUnion("action", [
 export type AcceptanceRow = {
   id: string;
   exposure_id: string;
+  kind: ApprovalKind;
+  vex_justification: NotAffectedJustification | null;
+  vex_detail: string | null;
   requester: string | null;
   reason: string;
   requested_at: string;
@@ -45,7 +60,7 @@ export type AcceptanceRow = {
   expires_at: string | null;
   expired_at: string | null;
 };
-export const ACCEPTANCE_COLUMNS = "id, exposure_id, requester, reason, requested_at, requested_until, decision, approver, decided_at, decision_note, self_approved, expires_at, expired_at";
+export const ACCEPTANCE_COLUMNS = "id, exposure_id, kind, vex_justification, vex_detail, requester, reason, requested_at, requested_until, decision, approver, decided_at, decision_note, self_approved, expires_at, expired_at";
 
 export type RiskFailure = { ok: false; status: 400 | 403 | 404 | 409 | 500 | 503; error: string; code?: string };
 export type RiskResult = { ok: true; status: ExposureStatus } | RiskFailure;
@@ -111,7 +126,7 @@ export async function requestRiskAcceptance(
   const stale = await supabase.from("threat_risk_acceptances").update({ decision: "superseded", decided_at: nowIso }).eq("exposure_id", exposure.id).is("decision", null);
   const { error } = stale.error ? stale : await supabase
     .from("threat_risk_acceptances")
-    .insert({ owner: exposure.owner, exposure_id: exposure.id, requester: args.actorId, reason: args.reason, requested_at: nowIso, requested_until: new Date(until).toISOString() });
+    .insert({ owner: exposure.owner, exposure_id: exposure.id, kind: "accept_risk", requester: args.actorId, reason: args.reason, requested_at: nowIso, requested_until: new Date(until).toISOString() });
   if (error) {
     const back = await moveStatus(supabase, { ...exposure, status: "risk_requested" }, exposure.status as ExposureStatus, {}, nowIso);
     if (back !== true) console.error(`[threatWatch] exposure ${exposure.id} is risk_requested without a request row; a reject reopens it.`);
@@ -124,6 +139,60 @@ export async function requestRiskAcceptance(
 /** Who may decide: the account owner or a team admin (§6.2). */
 export const canApproveRisk = (role: string | null) => role === "owner" || role === "admin";
 
+/** True when nobody on the account but the caller could approve. Read from the team as it is now. */
+export const noOtherApprover = (people: ReadonlyArray<{ id: string; role: string }>, callerId: string): boolean =>
+  !people.some((p) => p.id !== callerId && canApproveRisk(p.role));
+
+/** Added to the detail the VEX export carries, since CycloneDX has no field for who approved. */
+export const SELF_APPROVED_VEX_NOTE = "Self-approved: nobody else on this account could approve it.";
+
+/**
+ * Ask for an exposure to be marked not affected. The account owner or a team
+ * admin asks; someone else approves (decideRiskAcceptance).
+ */
+export async function requestNotAffected(
+  supabase: SupabaseClient,
+  args: { ownerId: string; actorId: string; role: string | null; exposureId: string; justification: NotAffectedJustification; detail: string; now?: Date }
+): Promise<RiskResult> {
+  const nowIso = (args.now ?? new Date()).toISOString();
+  if (!canApproveRisk(args.role)) return { ok: false, status: 403, error: "Only the account owner or a team admin can say an asset isn't affected." };
+  const detail = args.detail.trim();
+  if (!(NOT_AFFECTED_JUSTIFICATIONS as readonly string[]).includes(args.justification) || detail.length < VEX_DETAIL_MIN || detail.length > VEX_DETAIL_MAX) {
+    return { ok: false, status: 400, error: `Choose a reason and explain it in ${VEX_DETAIL_MIN} to ${VEX_DETAIL_MAX} characters.` };
+  }
+  const exposure = await readExposure(supabase, args.ownerId, args.exposureId);
+  if ("ok" in exposure) return exposure;
+  const t = transitionExposure(exposure.status, { type: "request_risk", actor: args.actorId, kind: "not_affected" });
+  if (!t.ok) return { ok: false, status: 409, error: t.message, code: t.code };
+
+  const ready = await supabase.from("threat_risk_acceptances").select("id").eq("exposure_id", exposure.id).limit(1);
+  if (ready.error) return dbFailure(ready.error);
+  const moved = await moveStatus(supabase, exposure, "risk_requested", {}, nowIso);
+  if (moved !== true) return moved === false ? CONFLICT : moved;
+  const stale = await supabase.from("threat_risk_acceptances").update({ decision: "superseded", decided_at: nowIso }).eq("exposure_id", exposure.id).is("decision", null);
+  // requested_until is required by the table; a statement has no end, so it is the request time.
+  const { error } = stale.error
+    ? stale
+    : await supabase.from("threat_risk_acceptances").insert({
+        owner: exposure.owner,
+        exposure_id: exposure.id,
+        kind: "not_affected",
+        vex_justification: args.justification,
+        vex_detail: detail,
+        requester: args.actorId,
+        reason: detail,
+        requested_at: nowIso,
+        requested_until: nowIso,
+      });
+  if (error) {
+    const back = await moveStatus(supabase, { ...exposure, status: "risk_requested" }, exposure.status as ExposureStatus, {}, nowIso);
+    if (back !== true) console.error(`[threatWatch] exposure ${exposure.id} is risk_requested without a request row; a reject reopens it.`);
+    return dbFailure(error);
+  }
+  await record(supabase, exposure, t.event!, args.actorId, nowIso, { justification: args.justification }, "threat_risk.not_affected_requested");
+  return { ok: true, status: "risk_requested" };
+}
+
 export async function decideRiskAcceptance(
   supabase: SupabaseClient,
   args: {
@@ -135,6 +204,8 @@ export async function decideRiskAcceptance(
     approve: boolean;
     /** True only when we know the account has no one else on it. */
     soleUser: boolean;
+    /** True only when we know nobody else on the account could approve (a "not affected" statement's test). */
+    noOtherApprover?: boolean;
     confirmation?: string;
     note?: string;
     now?: Date;
@@ -152,7 +223,8 @@ export async function decideRiskAcceptance(
     return { ok: false, status: 409, error: "We can't tell who asked for this. Reject it and ask again.", code: "no_request" };
   }
 
-  if (args.approve && request && Date.parse(request.requested_until) <= Date.parse(nowIso)) {
+  const kind: ApprovalKind = request?.kind ?? "accept_risk";
+  if (args.approve && kind === "accept_risk" && request && Date.parse(request.requested_until) <= Date.parse(nowIso)) {
     return { ok: false, status: 409, error: "The end date they asked for has passed. Reject it and ask again.", code: "acceptance_until_required" };
   }
   const confirmed = (args.confirmation ?? "").trim().toUpperCase() === SELF_APPROVE_PHRASE;
@@ -163,16 +235,23 @@ export async function decideRiskAcceptance(
     requester: request?.requester ?? "",
     acceptedUntil: request?.requested_until ?? null,
     now: nowIso,
-    selfApproval: { soleUser: args.soleUser, confirmed },
+    selfApproval: (request?.kind ?? "accept_risk") === "not_affected" ? { soleUser: args.noOtherApprover === true, confirmed: true } : { soleUser: args.soleUser, confirmed },
+    kind,
   });
   if (!t.ok) {
-    const error = t.code === "same_person" && args.soleUser ? `Type ${SELF_APPROVE_PHRASE} to approve your own request.` : t.message;
-    return { ok: false, status: 409, error, code: t.code === "same_person" && args.soleUser ? "confirmation_required" : t.code };
+    const askSelf = t.code === "same_person" && args.soleUser && kind === "accept_risk";
+    const error = askSelf ? `Type ${SELF_APPROVE_PHRASE} to approve your own request.` : t.message;
+    return { ok: false, status: 409, error, code: askSelf ? "confirmation_required" : t.code };
   }
 
-  const until = args.approve ? request!.requested_until : null;
+  const statement = kind === "not_affected";
+  const until = args.approve && !statement ? request!.requested_until : null;
   const self = args.approve && args.actorId === request!.requester;
-  const moved = await moveStatus(supabase, exposure, t.status as ExposureStatus, { accepted_until: until }, nowIso);
+  const patch =
+    statement && args.approve
+      ? { accepted_until: null, vex_justification: request!.vex_justification, vex_detail: self ? [request!.vex_detail, SELF_APPROVED_VEX_NOTE].filter(Boolean).join(" ") : request!.vex_detail }
+      : { accepted_until: until };
+  const moved = await moveStatus(supabase, exposure, t.status as ExposureStatus, patch, nowIso);
   if (moved !== true) return moved === false ? CONFLICT : moved;
   if (request) {
     const decided = await supabase
@@ -193,12 +272,34 @@ export async function decideRiskAcceptance(
     t.event!,
     args.actorId,
     nowIso,
-    args.approve ? { until, requester: request!.requester, self_approved: self } : { requester: request?.requester ?? null },
-    args.approve ? "threat_risk.approved" : "threat_risk.rejected"
+    statement
+      ? { requester: request?.requester ?? null, justification: request?.vex_justification ?? null, ...(args.approve ? { self_approved: self } : {}) }
+      : args.approve
+        ? { until, requester: request!.requester, self_approved: self }
+        : { requester: request?.requester ?? null },
+    statement ? (args.approve ? "threat_risk.not_affected_approved" : "threat_risk.not_affected_rejected") : args.approve ? "threat_risk.approved" : "threat_risk.rejected"
   );
-  // An accepted risk drops to the bottom of the list until it ends.
+  // An accepted risk drops to the bottom of the list until it ends; a statement for good.
   if (args.approve) await refreshPrioritiesQuietly(supabase, exposure.owner, { exposureIds: [exposure.id], now: args.now });
   return { ok: true, status: t.status as ExposureStatus };
+}
+
+/**
+ * New evidence showed an asset with an approved "not affected" statement
+ * Exposed, and the engine reopened it: the statement stops standing. The
+ * request row keeps it as history, stamped with when it ended. Best-effort:
+ * the exposure has already reopened, which is what matters.
+ */
+export async function withdrawStatement(supabase: SupabaseClient, ownerId: string, exposureId: string, nowIso: string): Promise<void> {
+  const { error } = await supabase
+    .from("threat_risk_acceptances")
+    .update({ expired_at: nowIso })
+    .eq("exposure_id", exposureId)
+    .eq("kind", "not_affected")
+    .eq("decision", "approved")
+    .is("expired_at", null);
+  if (error && !isMissingSchemaError(error)) console.error(`[threatWatch] exposure ${exposureId} reopened but its statement could not be marked ended: ${error.message}`);
+  await logAuditEvent(supabase, { actorId: null, ownerId, action: "threat_risk.not_affected_reopened", resourceType: "threat_exposure", resourceId: exposureId, metadata: { source: "threat-watch" } });
 }
 
 /** Reopen every acceptance that has run out (§4.3). Run by run-threat-watch.ts. */
@@ -217,7 +318,7 @@ export async function expireAcceptances(supabase: SupabaseClient, now: Date): Pr
       out.errors.push(`Could not reopen exposure ${row.id}: ${moved.error}`);
       continue;
     }
-    const closed = await supabase.from("threat_risk_acceptances").update({ expired_at: nowIso }).eq("exposure_id", row.id).eq("decision", "approved").is("expired_at", null);
+    const closed = await supabase.from("threat_risk_acceptances").update({ expired_at: nowIso }).eq("exposure_id", row.id).eq("kind", "accept_risk").eq("decision", "approved").is("expired_at", null);
     if (closed.error && !isMissingSchemaError(closed.error)) out.errors.push(`Could not stamp an expired acceptance: ${closed.error.message}`);
     await record(supabase, row, t.event, null, nowIso, { accepted_until: row.accepted_until, source: "threat-watch" }, "threat_risk.expired");
     out.expired++;

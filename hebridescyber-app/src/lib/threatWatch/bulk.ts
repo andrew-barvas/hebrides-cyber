@@ -5,7 +5,8 @@
 // and one row's failure is reported against that row and stops nothing else.
 //
 // Nothing here approves a risk or marks anything fixed: a bulk risk request
-// leaves every row waiting for its own second person.
+// or "not affected" request leaves every row waiting for its own second
+// person, and a ticket closes only when a check confirms the fix.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { RegisterRole } from "../assetRegister/access";
@@ -15,10 +16,14 @@ import { triggerOnDemandWorkflow, triggerPortToolsWorkflow } from "../onDemandSc
 import { registerAssets, type ThreatAsset } from "./assetContext";
 import { updateExposure } from "./exposureUpdate";
 import { requestRecheck, type RecheckDeps } from "./recheck";
-import { RISK_REASON_MAX, RISK_REASON_MIN, requestRiskAcceptance } from "./riskAcceptance";
+import { RISK_REASON_MAX, RISK_REASON_MIN, requestNotAffected, requestRiskAcceptance } from "./riskAcceptance";
+import { createThreatTicket, threatTracker } from "./threatTickets";
+import { NOT_AFFECTED_JUSTIFICATIONS, VEX_DETAIL_MAX, VEX_DETAIL_MIN } from "./vexJustifications";
 
 export const BULK_MAX = 100;
 export const BULK_RECHECK_MAX = 25;
+/** Each ticket is a call to someone else's tracker. */
+export const BULK_TICKET_MAX = 50;
 
 const ids = z
   .array(z.string().uuid())
@@ -38,12 +43,21 @@ export const bulkSchema = z.discriminatedUnion("action", [
       until: z.string().datetime({ offset: true }),
     })
     .strict(),
+  z
+    .object({
+      action: z.literal("request_not_affected"),
+      ids,
+      justification: z.enum(NOT_AFFECTED_JUSTIFICATIONS),
+      detail: z.string().trim().min(VEX_DETAIL_MIN).max(VEX_DETAIL_MAX),
+    })
+    .strict(),
+  z.object({ action: z.literal("create_ticket"), ids: ids.refine((v) => v.length <= BULK_TICKET_MAX, `at most ${BULK_TICKET_MAX} tickets at a time`) }).strict(),
   z.object({ action: z.literal("recheck"), ids: ids.refine((v) => v.length <= BULK_RECHECK_MAX, `at most ${BULK_RECHECK_MAX} at a time for a check`) }).strict(),
 ]);
 export type BulkAction = z.output<typeof bulkSchema>;
 
 export type BulkRow = { id: string; ok: true; /** False when it was already so. */ changed: boolean } | { id: string; ok: false; error: string };
-export type BulkResult = { ok: true; results: BulkRow[]; changed: number; failed: number } | { ok: false; status: 403 | 404 | 500 | 503; error: string };
+export type BulkResult = { ok: true; results: BulkRow[]; changed: number; failed: number } | { ok: false; status: 403 | 404 | 409 | 500 | 503; error: string; code?: string };
 
 const POOL = 10;
 const GENERIC = "Something went wrong with this one. Try it again.";
@@ -108,6 +122,30 @@ export async function runBulk(
         if (!found.has(id)) return missing(id);
         const r = await requestRiskAcceptance(supabase, { ownerId, actorId, exposureId: id, reason: action.reason, until: action.until, now });
         return r.ok ? { id, ok: true, changed: true } : refused(id, r);
+      },
+      (id) => id
+    );
+  } else if (action.action === "request_not_affected") {
+    results = await pooled(
+      action.ids,
+      POOL,
+      async (id) => {
+        if (!found.has(id)) return missing(id);
+        const r = await requestNotAffected(supabase, { ownerId, actorId, role: args.role, exposureId: id, justification: action.justification, detail: action.detail, now });
+        return r.ok ? { id, ok: true, changed: true } : refused(id, r);
+      },
+      (id) => id
+    );
+  } else if (action.action === "create_ticket") {
+    const tracker = await threatTracker(supabase, ownerId);
+    if ("ok" in tracker) return { ok: false, status: tracker.status === 409 ? 409 : 500, error: tracker.error, code: tracker.code };
+    results = await pooled(
+      action.ids,
+      3,
+      async (id) => {
+        if (!found.has(id)) return missing(id);
+        const r = await createThreatTicket(supabase, { ownerId, actorId, exposureId: id, tracker, source: "bulk" });
+        return r.ok ? { id, ok: true, changed: r.created } : refused(id, r);
       },
       (id) => id
     );

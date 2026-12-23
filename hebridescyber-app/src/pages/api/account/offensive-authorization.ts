@@ -11,9 +11,11 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { isDomainVerifiedByOwner } from "@/lib/ownership";
 import { planGate } from "@/lib/planAccess";
 import { parseBody } from "@/lib/validate";
-import { authorizationExpiryProblem, recordOffensiveAuthorization, revokeOffensiveAuthorization } from "@/lib/offensiveAuthorization";
+import { checkAuthorizationLink, linkedAuthorizationExpiry, sendEngagementFailure } from "@/lib/engagements";
+import { authHostFromUrl, authorizationExpiryProblem, recordOffensiveAuthorization, revokeOffensiveAuthorization } from "@/lib/offensiveAuthorization";
 
 const postBodySchema = z.object({
   targetUrl: z.string().url("targetUrl must be a valid URL"),
@@ -24,6 +26,8 @@ const postBodySchema = z.object({
   // Required ISO expiry, in the future and at most MAX_AUTHORIZATION_DAYS
   // away (audit M5): consent to attack traffic is never open-ended.
   expiresAt: z.string().datetime({ offset: true, message: "expiresAt must be an ISO date-time" }),
+  // The engagement this was signed for, when there is one. Omitted, it behaves as it always has.
+  engagementId: z.string().uuid().optional(),
 });
 
 const deleteBodySchema = z.object({
@@ -75,17 +79,40 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (gate === "error") return res.status(500).json({ error: "Could not check your plan — try again." });
   if (gate === "denied") return res.status(403).json({ error: "Offensive scanning is a Tier A feature." });
 
+  // The caller must have proven they control the domain themselves. No
+  // admin shortcut (isDomainVerifiedByOwner): this consents to attack traffic.
+  const verified = await isDomainVerifiedByOwner(supabaseAdmin, caller.ownerId, targetUrl).catch(() => null);
+  if (verified === null) return res.status(500).json({ error: "Could not check domain verification — try again." });
+  if (!verified) return res.status(409).json({ error: "Verify you control this domain before authorising offensive scanning.", reason: "domain_not_verified" });
+
   const post = body as z.infer<typeof postBodySchema>;
+
+  let expiresAt: string | null = post.expiresAt;
+  if (post.engagementId) {
+    const host = authHostFromUrl(targetUrl);
+    if (!host) return res.status(400).json({ error: "Could not record the authorization." });
+    const link = await checkAuthorizationLink(supabaseAdmin, caller.ownerId, post.engagementId, host);
+    if (link.status !== "ok") return sendEngagementFailure(res, "account/offensive-authorization", link);
+    if (!link.data.ok) {
+      return res.status(409).json({
+        error: link.data.reason === "host_not_in_scope" ? "That host isn't on this engagement's scope." : "This engagement can't take new authorisations in its current state.",
+        reason: link.data.reason,
+      });
+    }
+    expiresAt = linkedAuthorizationExpiry(post.expiresAt, link.data.engagementExpiresAt);
+  }
+
   const result = await recordOffensiveAuthorization(supabaseAdmin, {
     owner: caller.ownerId,
     authorizedBy: caller.ownerId,
     targetUrl,
     scope: post.scope ?? DEFAULT_SCOPE,
-    expiresAt: post.expiresAt,
+    expiresAt,
+    engagementId: post.engagementId,
   });
   if (!result.ok) {
     if (result.reason === "invalid_expiry") {
-      return res.status(400).json({ error: `expiresAt: ${authorizationExpiryProblem(post.expiresAt, new Date()) ?? "invalid"}` });
+      return res.status(400).json({ error: `expiresAt: ${authorizationExpiryProblem(expiresAt, new Date()) ?? "invalid"}` });
     }
     if (result.reason === "unavailable") return res.status(503).json({ error: "Offensive scanning isn't available yet." });
     return res.status(result.reason === "invalid_url" ? 400 : 500).json({ error: "Could not record the authorization." });

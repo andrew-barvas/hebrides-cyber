@@ -22,7 +22,8 @@ const base: TrackerView = {
   overdue: false,
   timeline: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", openedAt: "2026-12-14T00:00:00.000Z", alertedAt: null, firstAlertedAt: null, patchedAt: null, verifiedAt: null, state: "open", within14: "pending", timeToFixMs: null },
   history: [{ at: "2026-12-14T00:00:00.000Z", kind: "opened", from: null, to: "open", actor: null, detail: {} }],
-  risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
+  risk: { available: true, pending: null, accepted: null, statement: null, canRequest: true, canRequestNotAffected: false, canDecide: false, selfApproval: false },
+  ticket: { available: true, link: null, canCreate: false },
   checklist: [{ position: 0, text: "Rotate the machine keys.", linkUrl: "https://vendor.example/keys", done: null }],
   recheck: { kind: "scan", available: true, description: "Reads the server version.", nextReportAt: null, latest: null },
   people: [{ id: ME, email: "me@example.test", role: "owner" }, { id: OTHER, email: "other@example.test", role: "admin" }],
@@ -170,7 +171,7 @@ describe("Check it's fixed", () => {
 });
 
 describe("accepting a risk", () => {
-  const pending = { requester: ME, reason: "Vendor fix due in January.", requestedAt: "2026-12-15T10:00:00.000Z", until: "2027-01-14T12:00:00.000Z", mine: true };
+  const pending = { kind: "accept_risk" as const, justification: null, requester: ME, reason: "Vendor fix due in January.", requestedAt: "2026-12-15T10:00:00.000Z", until: "2027-01-14T12:00:00.000Z", mine: true };
   const asked = (over: Partial<TrackerView["risk"]>) => view({ status: "risk_requested", statusLabel: "Risk acceptance requested", nextStatuses: [], risk: { ...base.risk, canRequest: false, pending, ...over } });
 
   it("says it isn't a fix before anyone asks", async () => {
@@ -223,6 +224,113 @@ describe("accepting a risk", () => {
   });
 });
 
+describe("marking it not affected", () => {
+  const pending = { kind: "not_affected" as const, justification: "component_not_present" as const, requester: OTHER, reason: "The product isn't installed on this host.", requestedAt: "2026-12-15T10:00:00.000Z", until: "2026-12-15T10:00:00.000Z", mine: false };
+  const asked = (over: Partial<TrackerView["risk"]>) => view({ status: "risk_requested", statusLabel: "Not affected requested", nextStatuses: [], risk: { ...base.risk, canRequest: false, pending, ...over } });
+
+  it("asks with a reason and a note, says it isn't a fix, and can be cancelled", async () => {
+    const user = userEvent.setup();
+    await open(view({ risk: { ...base.risk, canRequestNotAffected: true } }));
+    await user.click(screen.getByRole("button", { name: "Not affected? Say why" }));
+    expect(screen.getAllByText(/Not affected isn't a fix/).length).toBeGreaterThan(0);
+    const submit = screen.getAllByRole("button", { name: "Ask for approval" }).at(-1)!;
+    expect(submit).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Why it isn't affected"), "component_not_present");
+    await user.type(screen.getByLabelText(/What you checked/), "short");
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText(/What you checked/), " but now long enough.");
+    current = asked({});
+    await user.click(submit);
+    await waitFor(() => expect(sent()).toEqual([["POST", "/risk", { action: "request_not_affected", justification: "component_not_present", detail: "short but now long enough." }]]));
+    expect(await screen.findByText(/asked to mark this asset not affected/)).toBeInTheDocument();
+  });
+
+  it("closes the form on cancel", async () => {
+    const user = userEvent.setup();
+    await open(view({ risk: { ...base.risk, canRequestNotAffected: true } }));
+    await user.click(screen.getByRole("button", { name: "Not affected? Say why" }));
+    await user.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
+    expect(screen.getByRole("button", { name: "Not affected? Say why" })).toBeInTheDocument();
+  });
+
+  it("someone else approves or refuses; the person who asked can't", async () => {
+    const user = userEvent.setup();
+    await open(asked({ canDecide: true }));
+    expect(screen.getByText(/other@example.test asked to mark this asset not affected: The affected product isn't installed on this asset/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await user.click(await screen.findByRole("button", { name: "Refuse" }));
+    await waitFor(() => expect(sent()).toEqual([["POST", "/risk", { action: "approve" }], ["POST", "/risk", { action: "reject" }]]));
+  });
+
+  it("alone on the account, whoever asked approves it themselves and is told it's recorded", async () => {
+    const user = userEvent.setup();
+    await open(asked({ canDecide: true, pending: { ...pending, requester: ME, mine: true } }));
+    expect(screen.getByText(/so you can approve it yourself. It's recorded as self-approved/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve it myself" }));
+    await waitFor(() => expect(sent()).toEqual([["POST", "/risk", { action: "approve" }]]));
+  });
+
+  it("a self-approved statement says so", async () => {
+    const statement = { justification: "component_not_present" as const, detail: "Not installed here.", requester: ME, approver: ME, approvedAt: "2026-12-16T09:00:00.000Z", selfApproved: true };
+    await open(view({ status: "not_affected", statusLabel: "Not affected", nextStatuses: [], risk: { ...base.risk, canRequest: false, statement } }));
+    expect(screen.getByText(/self-approved: nobody else on the account could approve it/)).toBeInTheDocument();
+  });
+
+  it("whoever asked is told someone else has to approve", async () => {
+    await open(asked({ canDecide: false, pending: { ...pending, requester: ME, mine: true, justification: null } }));
+    expect(screen.getByText(/no reason given/)).toBeInTheDocument();
+    expect(screen.getByText(/has to approve it, and not the person who asked/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("an approved statement names who asked and who approved, and isn't a fix", async () => {
+    const statement = { justification: "inline_mitigations_already_exist" as const, detail: "The WAF blocks the request.", requester: OTHER, approver: ME, approvedAt: "2026-12-16T09:00:00.000Z", selfApproved: false };
+    await open(view({ status: "not_affected", statusLabel: "Not affected", nextStatuses: [], risk: { ...base.risk, canRequest: false, statement } }));
+    expect(screen.getByText(/Marked not affected: Protections built into the product already block it/)).toBeInTheDocument();
+    expect(screen.getByText(/Asked for by other@example.test, approved by me@example.test on/)).toBeInTheDocument();
+    expect(screen.getByText(/Not affected isn't a fix/)).toBeInTheDocument();
+  });
+});
+
+describe("tickets", () => {
+  const link = { provider: "jira", issueKey: "SEC-7", issueUrl: "https://jira.example.test/SEC-7", closedAt: null, resolvedSeenAt: null };
+
+  it("makes a ticket", async () => {
+    const user = userEvent.setup();
+    await open(view({ ticket: { available: true, link: null, canCreate: true } }));
+    current = view({ ticket: { available: true, link, canCreate: true } });
+    await user.click(screen.getByRole("button", { name: "Make a ticket" }));
+    await waitFor(() => expect(sent()).toEqual([["POST", "/ticket", undefined]]));
+    expect(await screen.findByRole("link", { name: /SEC-7/ })).toHaveAttribute("href", link.issueUrl);
+    expect(screen.getByText(/Only that check confirms the fix/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Make a ticket" })).toBeNull();
+  });
+
+  it("says when it was resolved or closed, and offers a new one once closed", async () => {
+    await open(view({ ticket: { available: true, link: { ...link, provider: "linear", resolvedSeenAt: "2026-12-16T09:00:00.000Z" }, canCreate: false } }));
+    expect(screen.getByText(/in Linear, resolved there/)).toBeInTheDocument();
+  });
+
+  it("a closed one can be followed by another, and nothing shows without a tracker", async () => {
+    await open(view({ ticket: { available: true, link: { ...link, provider: "other", closedAt: "2026-12-16T09:00:00.000Z" }, canCreate: true } }));
+    expect(screen.getByText(/in other, closed/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make a ticket" })).toBeInTheDocument();
+  });
+
+  it("shows nothing without a tracker", async () => {
+    await open(view({ ticket: { available: false, link: null, canCreate: false } }));
+    expect(screen.queryByText(/Ticket/)).toBeNull();
+  });
+
+  it("an answer with no ticket field at all still shows the rest", async () => {
+    const older: Partial<TrackerView> = view();
+    delete older.ticket;
+    await open(older as TrackerView);
+    expect(screen.queryByRole("button", { name: "Make a ticket" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Start work" })).toBeInTheDocument();
+  });
+});
+
 describe("eventText", () => {
   it("has plain words for every kind of event", () => {
     const still = { detail: { still_exposed: true } };
@@ -247,7 +355,7 @@ describe("eventText", () => {
 describe("ThreatTimeline", () => {
   const item: ThreatReportItem = {
     threatId: "t1", slug: "big-one", name: "Big one", severity: "high", cves: [], dates: { disclosedAt: null, kevDateAdded: "2026-12-09", publishedAt: "2026-12-10T00:00:00Z" },
-    metrics: { timeToAlertMs: 7_200_000, firstAlertedAt: null, medianTimeToFixMs: null, total: 4, fixed: 1, patchedUnconfirmed: 1, open: 0, accepted: 1, gone: 1, within14: 1, late: 0 },
+    metrics: { timeToAlertMs: 7_200_000, firstAlertedAt: null, medianTimeToFixMs: null, total: 4, fixed: 1, patchedUnconfirmed: 1, open: 0, accepted: 1, gone: 1, notAffected: 0, within14: 1, late: 0 },
     assets: [{ exposureId: "e1", label: "www.example.test", kindLabel: "Website", verdict: "exposed", status: "risk_accepted", statusLabel: "Risk accepted", timeline: { ...base.timeline, state: "accepted" }, dueAt: null, acceptedUntil: null, checkFailingSince: null }],
   };
   const answer = (status: number, body: unknown) => fetchMock.mockResolvedValueOnce({ ok: status < 400, status, json: async () => body });

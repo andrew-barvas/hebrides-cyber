@@ -14,10 +14,11 @@ import { buildChecklist, everExposed, type ChecklistItem, type ChecklistTick } f
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "./reasons";
 import { OUTCOME_LABELS, RECHECK_COLUMNS, recheckKind, type RecheckKind, type RecheckOutcome, type RecheckRow } from "./recheck";
 import { MITIGATION_COLUMNS, type MitigationRow } from "./mitigations";
-import { ACCEPTANCE_COLUMNS, canApproveRisk, type AcceptanceRow } from "./riskAcceptance";
+import { ACCEPTANCE_COLUMNS, canApproveRisk, noOtherApprover, type AcceptanceRow } from "./riskAcceptance";
 import { checksForAsset } from "./safeChecks";
 import { EPISODE_KINDS, exposureTimeline, threatMetrics, type ExposureTimeline, type ThreatDates, type ThreatMetrics, type TimelineEvent } from "./timeline";
-import { CLOSED_STATUSES, STATUS_LABELS, transitionExposure, type ExposureStatus } from "./transitions";
+import { SETTLED_STATUSES, STATUS_LABELS, transitionExposure, type ApprovalKind, type ExposureStatus } from "./transitions";
+import type { NotAffectedJustification } from "./vexJustifications";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -40,9 +41,22 @@ export type TrackerView = {
   risk: {
     /** False before migration 097. */
     available: boolean;
-    pending: { requester: string | null; reason: string; requestedAt: string; until: string; mine: boolean } | null;
+    pending: {
+      /** A risk acceptance, or a "not affected" statement (phase 7b). */
+      kind: ApprovalKind;
+      requester: string | null;
+      reason: string;
+      requestedAt: string;
+      until: string;
+      mine: boolean;
+      justification: NotAffectedJustification | null;
+    } | null;
     accepted: { approver: string | null; requester: string | null; reason: string; until: string; selfApproved: boolean } | null;
+    /** The approved "not affected" statement. Never a fix. */
+    statement: { justification: NotAffectedJustification; detail: string; requester: string | null; approver: string | null; approvedAt: string | null; selfApproved: boolean } | null;
     canRequest: boolean;
+    /** The owner or a team admin can ask for a statement; someone else approves it. */
+    canRequestNotAffected: boolean;
     canDecide: boolean;
     /** The caller asked, and nobody else is on the account: they confirm by typing. */
     selfApproval: boolean;
@@ -56,6 +70,13 @@ export type TrackerView = {
     /** When the device agent is next due to report. */
     nextReportAt: string | null;
     latest: { id: string; state: "queued" | "running" | "done"; requestedAt: string; settledAt: string | null; outcome: RecheckOutcome | null; outcomeLabel: string | null; note: string | null } | null;
+  };
+  /** The ticket made for this exposure in the account's tracker, if any (phase 7b). */
+  ticket: {
+    /** False before migration 103. */
+    available: boolean;
+    link: { provider: string; issueKey: string; issueUrl: string; closedAt: string | null; resolvedSeenAt: string | null } | null;
+    canCreate: boolean;
   };
   /** Compensating controls. They lower the priority; none of them is a fix. */
   mitigations: {
@@ -122,7 +143,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   if (!data) return { ok: false, status: 404, error: "Exposure not found" };
   const row = data as TrackerDbRow;
 
-  const [facts, events, asset, risks, ticks, rechecks, people, controls] = await Promise.all([
+  const [facts, events, asset, risks, ticks, rechecks, people, controls, tickets] = await Promise.all([
     loadThreatFacts(supabase, [row.threat_id]),
     supabase.from("threat_exposure_events").select(EVENT_COLUMNS).eq("exposure_id", row.id).order("id", { ascending: false }).limit(200),
     supabase.from("threat_assets").select("id, kind, asset_key").eq("id", row.asset_id).maybeSingle(),
@@ -131,6 +152,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
     supabase.from("threat_rechecks").select(RECHECK_COLUMNS).eq("asset_id", row.asset_id).order("requested_at", { ascending: false }).limit(1),
     loadAssignees(supabase, args.ownerId),
     supabase.from("threat_exposure_mitigations").select(MITIGATION_COLUMNS).eq("exposure_id", row.id).is("removed_at", null).order("recorded_at", { ascending: true }).limit(20),
+    supabase.from("ticket_links").select("provider, issue_key, issue_url, closed_at, resolved_seen_at, first_seen_at").eq("exposure_id", row.id).order("first_seen_at", { ascending: false }).limit(1),
   ]);
   if (!facts.ok) return facts;
   if (events.error) return fail(events.error);
@@ -140,6 +162,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   if (trackerError && !isMissingSchemaError(trackerError)) return fail(trackerError);
   const available = !trackerError;
   if (controls.error && !isMissingSchemaError(controls.error)) return fail(controls.error);
+  if (tickets.error && !isMissingSchemaError(tickets.error)) return fail(tickets.error);
   if (!people.ok) return { ok: false, status: 500, error: "could not read the team" };
 
   const threat = facts.byId.get(row.threat_id);
@@ -147,7 +170,9 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
   const a = asset.data as { id: string; kind: AssetKind; asset_key: string } | null;
   const acceptances = available ? ((risks.data ?? []) as AcceptanceRow[]) : [];
   const pending = row.status === "risk_requested" ? (acceptances.find((r) => r.decision === null) ?? null) : null;
-  const accepted = row.status === "risk_accepted" ? (acceptances.find((r) => r.decision === "approved" && !r.expired_at) ?? null) : null;
+  const accepted = row.status === "risk_accepted" ? (acceptances.find((r) => (r.kind ?? "accept_risk") === "accept_risk" && r.decision === "approved" && !r.expired_at) ?? null) : null;
+  const statement = row.status === "not_affected" ? (acceptances.find((r) => r.kind === "not_affected" && r.decision === "approved" && !r.expired_at) ?? null) : null;
+  const ticketRow = ((tickets.data ?? []) as Array<{ provider: string; issue_key: string; issue_url: string; closed_at: string | null; resolved_seen_at: string | null }>)[0] ?? null;
   const soleUser = people.assignees.length === 1;
   const steps = threat?.snapshot.guidance.afterPatch ?? [];
   const last = available ? (((rechecks.data ?? []) as RecheckRow[])[0] ?? null) : null;
@@ -166,7 +191,7 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
     if (!Number.isNaN(seen)) nextReportAt = new Date(seen + DAY_MS).toISOString();
   }
 
-  const open = row.status !== null && !CLOSED_STATUSES.has(row.status);
+  const open = row.status !== null && !SETTLED_STATUSES.has(row.status);
   const nextStatuses = args.canAct ? (["open", "in_progress", "patched_unverified"] as const).filter((to) => to !== row.status && transitionExposure(row.status, { type: "set_status", to, actor: args.callerId }).ok) : [];
   return {
     ok: true,
@@ -185,11 +210,25 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
       history: eventRows.map((e) => ({ at: e.at, kind: e.kind, from: e.from_value, to: e.to_value, actor: e.actor, detail: e.detail ?? {} })),
       risk: {
         available,
-        pending: pending && { requester: pending.requester, reason: pending.reason, requestedAt: pending.requested_at, until: pending.requested_until, mine: pending.requester === args.callerId },
+        pending: pending && {
+          kind: pending.kind ?? "accept_risk",
+          requester: pending.requester,
+          reason: pending.reason,
+          requestedAt: pending.requested_at,
+          until: pending.requested_until,
+          mine: pending.requester === args.callerId,
+          justification: pending.vex_justification ?? null,
+        },
         accepted: accepted && { approver: accepted.approver, requester: accepted.requester, reason: accepted.reason, until: accepted.expires_at ?? accepted.requested_until, selfApproved: accepted.self_approved },
+        statement:
+          statement && statement.vex_justification
+            ? { justification: statement.vex_justification, detail: statement.vex_detail ?? statement.reason, requester: statement.requester, approver: statement.approver, approvedAt: statement.decided_at, selfApproved: statement.self_approved === true }
+            : null,
         canRequest: available && args.canAct && transitionExposure(row.status, { type: "request_risk", actor: args.callerId }).ok,
-        canDecide: available && row.status === "risk_requested" && canApproveRisk(args.role),
-        selfApproval: soleUser && pending?.requester === args.callerId,
+        canRequestNotAffected: available && canApproveRisk(args.role) && transitionExposure(row.status, { type: "request_risk", actor: args.callerId, kind: "not_affected" }).ok,
+        // Whoever asked for a statement approves it only when nobody else on the account could.
+        canDecide: available && row.status === "risk_requested" && canApproveRisk(args.role) && !(pending?.kind === "not_affected" && pending.requester === args.callerId && !noOtherApprover(people.assignees, args.callerId)),
+        selfApproval: soleUser && pending?.requester === args.callerId && (pending?.kind ?? "accept_risk") === "accept_risk",
       },
       checklist: available && steps.length > 0 && everExposed(row.verdict, eventRows) ? buildChecklist(steps, (ticks.data ?? []) as ChecklistTick[]) : null,
       recheck: {
@@ -198,6 +237,11 @@ export async function loadTracker(supabase: SupabaseClient, args: { exposureId: 
         description: a ? (checksForAsset(a.kind)[0]?.description ?? null) : null,
         nextReportAt,
         latest: last && { id: last.id, state: last.status === "settled" ? "done" : running ? "running" : "queued", requestedAt: last.requested_at, settledAt: last.settled_at, outcome: last.outcome, outcomeLabel: last.outcome && OUTCOME_LABELS[last.outcome], note: last.note },
+      },
+      ticket: {
+        available: !tickets.error,
+        link: ticketRow && { provider: ticketRow.provider, issueKey: ticketRow.issue_key, issueUrl: ticketRow.issue_url, closedAt: ticketRow.closed_at, resolvedSeenAt: ticketRow.resolved_seen_at },
+        canCreate: !tickets.error && open && args.canAct,
       },
       mitigations: {
         available: !controls.error,
@@ -316,7 +360,7 @@ export async function loadThreatReports(
   for (const r of rows) {
     if (!facts.byId.has(r.threat_id) || !r.status) continue;
     const timeline = exposureTimeline(r, events.get(r.id) ?? [], now);
-    const closed = CLOSED_STATUSES.has(r.status);
+    const closed = SETTLED_STATUSES.has(r.status);
     if (end !== null && Date.parse(timeline.openedAt) > end) continue;
     if (start !== null && closed && Date.parse(timeline.verifiedAt ?? r.last_changed_at) < start) continue;
     const asset = assets.get(r.asset_id);

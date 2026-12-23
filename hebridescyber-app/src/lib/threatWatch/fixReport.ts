@@ -13,7 +13,7 @@ import { readSnapshot } from "./catalogue";
 import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER, threatWatchEnabled } from "./config";
 import { FIX_COLUMNS, FIX_FOOTNOTE, FIX_INTRO, FIX_SECTION_TITLE, FIX_UNREADABLE, fixBlocks, moreText, type FixReport } from "./fixEvidence";
 import { loadThreatReport } from "./tracker";
-import { CLOSED_STATUSES, type ExposureStatus } from "./transitions";
+import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
 
 const HOUR_MS = 60 * 60 * 1000;
 const YEAR_MS = 365 * 24 * HOUR_MS;
@@ -87,7 +87,7 @@ export async function loadThreatNudge(supabase: SupabaseClient, ownerId: string,
   const cutoff = now.getTime() - COULDNT_CHECK_HOURS * HOUR_MS;
   const failed = new Map([...((errored.data ?? []) as Row[]), ...((failing.data ?? []) as Row[])].map((r) => [r.id, r]));
   const failedHits = [...failed.values()]
-    .filter((r) => r.status === null || !CLOSED_STATUSES.has(r.status))
+    .filter((r) => r.status === null || !SETTLED_STATUSES.has(r.status))
     .map((r) => ({ threatId: r.threat_id, since: r.check_error?.at ?? r.last_changed_at }))
     .filter((h) => Date.parse(h.since) <= cutoff);
   if (openHits.length + failedHits.length === 0) return none;

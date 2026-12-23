@@ -22,6 +22,7 @@ import { runThreatAlerts } from "../lib/threatWatch/alerts";
 import { runWebhookDeliveries } from "../lib/threatWatch/deliveries";
 import { runThreatWatch } from "../lib/threatWatch/runner";
 import { runFixTrackerSweep } from "../lib/threatWatch/sweep";
+import { pollResolvedThreatTickets } from "../lib/threatWatch/threatTickets";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -58,6 +59,12 @@ async function main() {
     console.log(`Fix tracker: ${sweep.rechecksSettled} recheck(s) settled, ${sweep.risksExpired} accepted risk(s) expired, ${sweep.breachesStamped} deadline(s) missed.`);
     for (const e of sweep.errors) console.error(`  - fix tracker: ${e}`);
     sweepErrors = sweep.errors.length;
+    // Tickets (phase 7b): a Threat Watch ticket resolved in the customer's
+    // tracker asks for "check it's fixed". Only that check can confirm a fix.
+    const tickets = await pollResolvedThreatTickets(supabase);
+    if (tickets.asked + tickets.closed > 0) console.log(`Tickets: ${tickets.asked} asked about, ${tickets.resolved} newly resolved, ${tickets.rechecks} recheck(s) queued, ${tickets.deferred} left for the next run, ${tickets.closed} closed after a confirmed fix.`);
+    for (const e of tickets.errors) console.error(`  - tickets: ${e}`);
+    sweepErrors += tickets.errors.length;
   }
 
   // Alerts (phase 3) run even when the engine had an error for some account:

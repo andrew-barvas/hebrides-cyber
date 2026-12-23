@@ -27,6 +27,8 @@ const OPEN_MITIGATED = "open+mitigated";
  *     deadline". Once someone is working on it (In progress) that says more,
  *     so it stays and the mitigation shows beside it.
  *   - a requested risk acceptance is still Open: nobody has accepted anything.
+ *     So is a requested "not affected" statement, until someone approves it.
+ *   - an approved statement is Not applicable (phase 7b), never Resolved.
  * Display and filtering only. The stored status and its moves are
  * transitions.ts's.
  */
@@ -37,7 +39,7 @@ export function exposureWorkStatus(status: ExposureStatus | null, mitigated: boo
 }
 
 /** The words an exposure can have, in the workflow's order. */
-export const WORK_STATUS_FILTERS = ["open", "in_progress", "mitigated", "awaiting_validation", "accepted_risk", "resolved"] as const satisfies readonly FindingStatus[];
+export const WORK_STATUS_FILTERS = ["open", "in_progress", "mitigated", "awaiting_validation", "accepted_risk", "not_applicable", "resolved"] as const satisfies readonly FindingStatus[];
 export type WorkStatusFilter = (typeof WORK_STATUS_FILTERS)[number];
 
 /** Everything still to fix. */

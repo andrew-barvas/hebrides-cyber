@@ -11,7 +11,7 @@
 // working look, becomes Couldn't check.
 import { asFailedCheck, type Assessment, type Evidence } from "./engine";
 import type { Confidence, Reason, Verdict } from "./reasons";
-import { CLOSED_STATUSES, transitionExposure, type ExposureStatus } from "./transitions";
+import { SETTLED_STATUSES, transitionExposure, type ExposureStatus } from "./transitions";
 
 export type CheckError = { reason: Reason; note: string | null; at: string };
 
@@ -37,6 +37,9 @@ export type ExposureRow = {
   due_at?: string | null;
   sla_breached_at?: string | null;
   accepted_until?: string | null;
+  // An approved "not affected" statement (phase 7b).
+  vex_justification?: string | null;
+  vex_detail?: string | null;
 };
 
 export type ExposurePatch = Partial<Omit<ExposureRow, "id" | "threat_id" | "asset_id">>;
@@ -59,13 +62,13 @@ const noteOf = (a: Assessment): string | null => (typeof a.evidence.observed.not
  * check of it.
  */
 function withheld(existing: ExposureRow | null, a: Assessment): Assessment {
-  const open = existing?.status && !CLOSED_STATUSES.has(existing.status);
+  const open = existing?.status && !SETTLED_STATUSES.has(existing.status);
   return open ? asFailedCheck(a) : a;
 }
 
 /** Evidence collected after the row last changed (so after "I've patched it") still shows it Exposed. */
 function patchDisproved(existing: ExposureRow, a: Assessment): boolean {
-  if (a.verdict !== "exposed" || !existing.status || CLOSED_STATUSES.has(existing.status)) return false;
+  if (a.verdict !== "exposed" || !existing.status || SETTLED_STATUSES.has(existing.status)) return false;
   if (existing.status !== "patched_unverified" && !existing.patched_at) return false;
   return a.evidence.observedAt !== null && Date.parse(a.evidence.observedAt) > Date.parse(existing.last_changed_at);
 }
@@ -108,7 +111,7 @@ export function planExposure(existing: ExposureRow | null, assessment: Assessmen
   }
 
   const disproved = patchDisproved(existing, a);
-  const t = transitionExposure(existing.status, { type: "assessment", verdict: a.verdict, fixEvidence: a.fixEvidence, patchDisproved: disproved });
+  const t = transitionExposure(existing.status, { type: "assessment", verdict: a.verdict, fixEvidence: a.fixEvidence, patchDisproved: disproved, evidenceChanged: existing.evidence_hash !== a.evidenceHash });
   const nextStatus = t.ok ? t.status : existing.status;
   const verdictChanged = existing.verdict !== a.verdict;
   const hashChanged = existing.evidence_hash !== a.evidenceHash;

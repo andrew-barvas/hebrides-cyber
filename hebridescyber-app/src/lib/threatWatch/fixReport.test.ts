@@ -28,7 +28,7 @@ function threat(assets: ReportAsset[], over: Partial<ThreatReportItem> = {}): Th
 }
 
 describe("Cyber Essentials lines", () => {
-  const none: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 0, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 0, acceptedLate: 0, gone: 0 };
+  const none: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 0, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 0, acceptedLate: 0, gone: 0, notAffected: 0 };
 
   it("counts each asset once, by what's confirmed", () => {
     const e = summariseThreatFixes([
@@ -42,9 +42,10 @@ describe("Cyber Essentials lines", () => {
         asset("risk_accepted"),
         asset("risk_accepted", { opened: day(28) }),
         asset("no_longer_seen"),
+        asset("not_affected", { opened: day(28) }),
       ]),
     ]);
-    expect(e).toEqual({ fixedInWindow: 1, fixedLate: 1, openLate: 1, possiblyLate: 1, openInWindow: 1, patchedUnconfirmed: 1, accepted: 2, acceptedLate: 1, gone: 1 });
+    expect(e).toEqual({ fixedInWindow: 1, fixedLate: 1, openLate: 1, possiblyLate: 1, openInWindow: 1, patchedUnconfirmed: 1, accepted: 2, acceptedLate: 1, gone: 1, notAffected: 1 });
   });
 
   it("covers critical and high threats, and any being exploited", () => {

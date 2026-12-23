@@ -251,8 +251,9 @@ assets, rather than a list to read.
   affected with one of the five CycloneDX justifications (component not
   present, vulnerable code not present, vulnerable code not in the execute
   path, vulnerable code can't be controlled by an attacker, inline mitigations
-  already exist) and a note. It needs a second person's approval, like a risk
-  acceptance. It reopens if later evidence shows the asset Exposed. Statements
+  already exist) and a note. It needs a second person's approval, unless
+  nobody else on the account could approve (§6.3). It reopens if later
+  evidence shows the asset Exposed. Statements
   export as a CycloneDX VEX document per threat.
 - **Tickets:** create a ticket (Jira, Linear, GitHub, ServiceNow, through the
   existing ticket integration) from one exposure or in bulk. The ticket is
@@ -627,6 +628,14 @@ The requester and approver must be different people. The approver is the
 account owner or a team admin. A single-user account approves its own request
 after a typed confirmation, and the record says "self-approved". Approving,
 rejecting and expiring are all audited.
+
+A "not affected" statement (phase 7b) follows the same rule, decided by
+whether anyone else on the account could approve: an owner whose team has no
+admin approves their own, with no typed confirmation. That is worked out from
+the team at approval time, never stored. A self-approved statement says so in
+the audit log, on the fix tracker and in the VEX export. It stays valid when
+the account later gains an admin; statements asked for after that need the
+admin.
 
 ### 6.4 RLS summary
 
@@ -1695,10 +1704,92 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The PDFs render without Chromium and pass the existing PDF tests'
     checks.
   - Verifying a fix closes its ticket; resolving a ticket queues a recheck.
-  - A `not_affected` statement needs a second person and reopens on new
-    Exposed evidence.
+  - A `not_affected` statement needs a second person (unless nobody else on
+    the account could approve; the user decided this on 2026-12-18) and
+    reopens on new Exposed evidence.
   - The VEX export validates against the CycloneDX 1.5 schema.
 - **Depends on:** phase 7a; phase 6 for reports across clients.
+- **Built (2026-12-17):**
+  - Migration 103: `not_affected` joins the exposure statuses; the statement
+    (`vex_justification`, `vex_detail`) is stored on the request and, once
+    approved, on the exposure; `ticket_links` gains `exposure_id` (cascades
+    with the exposure) and `resolved_seen_at`; `scheduled_reports` gains
+    `created_by` (ON DELETE SET NULL) and the `threat_portfolio` kind.
+    `threat_risk_approved_expires` (097)
+    now asks for an end date only on an accepted risk, since a statement has
+    none. `tests/db/threatNotAffected.db.test.ts` covers the checks and that a
+    deleted login or view leaves the report waiting rather than blocking.
+  - **"Not affected" statements** (`riskAcceptance.ts`, the fix tracker's
+    "Mark not affected"). A request is `threat_risk_acceptances.kind =
+    'not_affected'` and reuses the `risk_requested` status. The owner or a
+    team admin asks; someone else approves. **When nobody else on the account
+    could approve** (no team admin, read from the team at approval time;
+    `noOtherApprover()`), whoever asked approves it themselves, with no typed
+    confirmation. The audit entry carries `self_approved: true`, the tracker
+    shows "self-approved", and the VEX export adds a note to `detail`
+    (CycloneDX 1.5 has no approver field). An approval given that way stays
+    valid when an admin joins; new statements then need the admin. It reopens
+    only when a run sees the asset Exposed with changed evidence
+    (`evidenceChanged`), and gets a new deadline. `SETTLED_STATUSES` (closed
+    plus `not_affected`) replaces `CLOSED_STATUSES` wherever "no work left"
+    was meant; retention still deletes only closed rows. It is never counted
+    as fixed: fix rates, evidence, trends, VEX and reports count it on its own.
+  - **Justifications**: the five CISA/OpenVEX names are stored, because they
+    describe the asset rather than the code, and each is mapped to CycloneDX
+    1.5's list on export (`vexJustifications.ts`), the original kept as a
+    property. The plan said "CycloneDX justifications"; this keeps both.
+  - **Tickets** (`threatTickets.ts`): from the fix tracker or in bulk (50 at a
+    time), through `findTicketIntegration()` and the existing Jira/Linear
+    clients, on the `ticket_links` ledger (`check_id = threat_watch.<slug>`,
+    `target_host` the asset key). A verified fix closes the ticket with a
+    comment when the integration's auto-close is on. A ticket resolved in the
+    tracker asks for a recheck (`requestRecheck`, `source: "ticket_resolved"`,
+    phase 5's limits and allowlist): resolving a ticket never marks anything
+    fixed. The poll runs at the end of the Threat Watch job (50 open tickets
+    per account per run), not in the scan ticket sync, and retries closing a
+    ticket whose close failed. A recheck refused for the hourly limit or a
+    busy asset waits for the next run.
+  - **VEX**: `GET /api/v1/threats/{slug}/vex` (Agency, `threats:read`), one
+    entry per CVE per asset, validated in tests against the vendored
+    CycloneDX 1.5 schema (`tests/fixtures/cyclonedx-1.5/`, SHA-256 in its
+    README) with ajv. `not_affected` only for an approved statement,
+    `resolved` only for a verified fix, Couldn't check is `in_triage`.
+  - **Reports** (`reportBuilder.ts`, `/dashboard/threats/report`, linked from
+    the board as "Reports"): run now as PDF, CSV or JSON
+    (`GET /api/threats/report`, 20 an hour), or by email on a schedule. The
+    PDF is drawn by `htmlPdf.ts`, so it needs no browser, and the one-page
+    board summary is tested to stay one page at 400 rows. A report reads at
+    most 1,000 rows, counts the rest and says so; each list in the PDF prints
+    150 and points to the CSV. Every part that couldn't be read says
+    "Couldn't check" in its place, never zero.
+  - **Scheduled reports** are `scheduled_reports` rows with `kind =
+    'threat_watch'`, sent by the existing scheduled-reports job
+    (`threatReportSchedule.ts`). Each needs a saved view, which is read as
+    whoever chose it while they are still on the account; a deleted view
+    leaves it waiting for another, never widened to everything. The plan,
+    the Threat Watch switch and the recipients are checked again at each
+    send. **Recipients are the account owner and its team only** (the user's
+    decision): anyone else is refused on setup and skipped at send. The scan
+    report API now touches only `kind = 'scan'` rows, and a Threat Watch PDF
+    never makes the job install Chromium. The job runs on GitHub's schedule,
+    so the page promises "the first run after it falls due", not a time
+    (OT-87).
+  - **Trends** (`trends.ts`, on the board and the reports page): by month, the
+    share of confirmed fixes made within their deadline, the median time to
+    fix and how many exposures were open and Exposed at the month's end,
+    replayed from `threat_exposure_events`. A report whose view was cut at
+    its row limit has no trends rather than partial ones.
+  - **The internal all-clients report** (`portfolioReport.ts`; the user's
+    decision): `?format=pdf` on the portfolio route, and by email as
+    `scheduled_reports` kind `threat_portfolio` (migration 103 adds it), Agency
+    only. It is kept apart from the client-ready report: its own module,
+    route, file name (`internal-...`) and kind, no white-label branding, and
+    "Internal: lists all your clients, not for sending to a client" on every
+    page (`renderHtmlPdf`'s new `pageBanner`) and in the email. Recipients are
+    the account's own people; the plan, the Threat Watch switch, the clients
+    the account can see that day and the recipients are checked at every
+    send. A list of clients that can't be read fails the send and leaves it
+    due.
 
 **Order and size:** 1 (M) → 2 (L) → 3 (M–L) → 4 (M) → 5 (L) → 6 (M) →
 7a (M) → 7b (M). Phase 4 can run after phase 2 in parallel with phase 3, if

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { getSession, signInWithMagicLink, signInWithPassword } from "@/lib/auth";
 import { safeNextPath } from "@/lib/safeRedirect";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
+import { showsDeveloperHints } from "@/lib/siteEnv";
 
 // Magic link is the primary sign-in flow. Password sign-in is available so
 // the seeded demo accounts (admin, basic/pro/agency/no-plan customers from
@@ -144,10 +145,12 @@ function LoginForm() {
           <Link href="/signup" className="text-neon hover:underline">Create an account</Link>
         </p>
 
-        <p className="mt-10 text-center text-xs text-cybermuted">
-          Demo accounts: run <code className="text-neon">npm run seed:users</code> then sign in with the
-          printed credentials.
-        </p>
+        {showsDeveloperHints() && (
+          <p className="mt-10 text-center text-xs text-cybermuted">
+            Demo accounts: run <code className="text-neon">npm run seed:users</code>, then sign in with
+            one of the emails it prints and the SEED_USER_PASSWORD you set.
+          </p>
+        )}
       </div>
     </div>
   );
