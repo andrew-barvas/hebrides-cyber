@@ -174,6 +174,12 @@ export type DeepTlsResult =
       truncated: boolean;
       findings: Finding[];
       note?: string;
+      /**
+       * checkIds this run could not evaluate, read by findingLifecycle.ts's
+       * scanCoverage(): silence about them is not a fix. Set when the
+       * post-quantum check didn't run (see pqKeyExchangeEvaluated()).
+       */
+      incompleteChecks?: string[];
     }
   | { status: "not_configured"; host: string; findings: [] }
   | { status: "skipped"; host: string; findings: []; note: string }
@@ -273,7 +279,8 @@ export type DeepTlsOptions = {
 
 const PLATFORM_INFRA_IDS = new Set([
   "cert_trust_wildcard",  // Azure CDN shares a wildcard cert across customers on the platform
-  "FS_KEMs",              // Post-quantum key encapsulation — future-proofing concern, not a current threat
+  // FS_KEMs (post-quantum key exchange) is not here: it is always "info" on
+  // every target, see buildPostQuantumFinding().
   "FS_TLS12_sig_algs",    // RSA+SHA1 in TLS 1.2 signature algorithms — Azure platform TLS config
   "cipherlist_OBSOLETED", // CBC cipher suites in TLS 1.2 — Azure SWA platform; TLS 1.3 is available to modern clients
 ]);
@@ -514,6 +521,65 @@ function buildCipherFinding(entries: TestsslEntry[], platformManagedTls: boolean
   return finding;
 }
 
+// ---- Post-quantum key exchange ----------------------------------------------
+
+/**
+ * testssl.sh's post-quantum verdict. Under --fs, testssl.sh 3.2.4 offers the
+ * ML-KEM groups (X25519MLKEM768 0x11EC, SecP256r1MLKEM768, SecP384r1MLKEM1024,
+ * pure MLKEM512/768/1024) from its own sockets, with real key shares from
+ * etc/tls_data.txt and HelloRetryRequest handling, and reads the group the
+ * server picks from its ServerHello. So the verdict does not depend on the
+ * runner's OpenSSL supporting ML-KEM. It writes `FS_KEMs` as
+ *   LOW "No KEMs offered"      -> the finding below
+ *   OK  "<the groups offered>" -> dropped by --severity LOW, i.e. no finding
+ * and writes nothing at all when the server offers no ECDHE key exchange.
+ */
+const PQ_TESTSSL_ID = "FS_KEMs";
+
+/**
+ * The finding's stable identity. Kept as the generic `deep-tls.finding:<id>`
+ * shape this verdict already had before it got its own title and text, so
+ * existing findings carry over as "unchanged" rather than closing and
+ * reopening.
+ */
+export const PQ_KEX_CHECK_ID = `deep-tls.finding:${PQ_TESTSSL_ID}`;
+
+/**
+ * Not quantum-ready is a readiness gap, not a vulnerability: nothing today
+ * breaks the classical key exchange, and the risk is "harvest now, decrypt
+ * later" against long-lived secrets. So it is "info" on every target rather
+ * than testssl.sh's LOW, and carries its own migration-focused text instead of
+ * DEEP_TLS_VULNERABILITY's "update the TLS library" advice.
+ */
+function buildPostQuantumFinding(entry: TestsslEntry): Finding {
+  return {
+    checkId: PQ_KEX_CHECK_ID,
+    severity: "info",
+    title: "[testssl] Not quantum-ready: no hybrid post-quantum key exchange (ML-KEM) offered",
+    detail:
+      "The server did not accept any ML-KEM key exchange group, such as the hybrid X25519MLKEM768 that current " +
+      "browsers and CDNs use by default, so every session is protected by classical key exchange alone. This is not " +
+      "a vulnerability today; it means traffic recorded now could be decrypted once a large quantum computer exists " +
+      `("harvest now, decrypt later"). testssl.sh: ${entry.finding}`,
+    remediation: FIX.DEEP_TLS_POST_QUANTUM,
+  };
+}
+
+/**
+ * Whether this run evaluated the post-quantum check, so that no finding means
+ * "ML-KEM offered" rather than "never looked". It did when testssl.sh wrote an
+ * FS_KEMs entry. Without one, a clean exit means --fs ran and saw either ML-KEM
+ * (rated OK, so filtered) or no ECDHE at all, unless testssl.sh skipped its
+ * forward-secrecy section with a client-side WARN. A run that was killed or
+ * errored may never have reached --fs, so its silence is not evidence
+ * (CLAUDE.md rule 7).
+ */
+export function pqKeyExchangeEvaluated(entries: TestsslEntry[], exitedCleanly: boolean): boolean {
+  if (entries.some((e) => normaliseCheckId(e.id) === PQ_TESTSSL_ID)) return true;
+  if (!exitedCleanly) return false;
+  return !entries.some((e) => /^FS(_|$)/.test(normaliseCheckId(e.id)) && ["WARN", "FATAL"].includes(e.severity.toUpperCase()));
+}
+
 /**
  * Maps testssl.sh's flat JSON entries onto this codebase's Finding[]. Exported
  * so it can be exercised against captured testssl.sh output without needing
@@ -526,6 +592,7 @@ export function buildFindings(
   const platformManagedTls = options.platformManagedTls ?? false;
   const cipherEntries: TestsslEntry[] = [];
   const byCheckId = new Map<string, Finding>();
+  let postQuantum: Finding | null = null;
   let warnCount = 0;
 
   for (const entry of entries) {
@@ -540,6 +607,11 @@ export function buildFindings(
     const severity = SEVERITY_MAP[rawSeverity];
     if (!severity) continue; // OK / INFO / DEBUG — not a defect
     if (shouldSuppress(id, entry.finding)) continue;
+
+    if (id === PQ_TESTSSL_ID) {
+      postQuantum = buildPostQuantumFinding(entry);
+      continue;
+    }
 
     if (isCipherSuiteId(id)) {
       cipherEntries.push({ ...entry, id });
@@ -578,10 +650,18 @@ export function buildFindings(
     return (a.checkId ?? "").localeCompare(b.checkId ?? "");
   });
 
-  return { findings: all.slice(0, MAX_FINDINGS), truncated: all.length > MAX_FINDINGS, warnCount };
+  // The post-quantum finding sits outside the cap: as an "info" it would be
+  // the first cut on a busy host, and a cut finding reads as fixed next scan.
+  const findings = all.slice(0, MAX_FINDINGS);
+  if (postQuantum) findings.push(postQuantum);
+  return { findings, truncated: all.length > MAX_FINDINGS, warnCount };
 }
 
 // ---- Runner -----------------------------------------------------------------
+
+export function incompleteChecksFor(entries: TestsslEntry[], exitedCleanly: boolean): { incompleteChecks?: string[] } {
+  return pqKeyExchangeEvaluated(entries, exitedCleanly) ? {} : { incompleteChecks: [PQ_KEX_CHECK_ID] };
+}
 
 /**
  * The run's own failure: a FATAL entry with nothing rated alongside it. That
@@ -662,6 +742,7 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
       truncated,
       findings,
       note: warnCount > 0 ? `testssl.sh reported ${warnCount} scanner-side warning(s), not emitted as findings.` : undefined,
+      ...incompleteChecksFor(entries, true),
     };
   } catch (err) {
     const error = err as NodeJS.ErrnoException;
@@ -688,6 +769,7 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
           `testssl.sh did not exit cleanly (${error.message}); reporting the ${entries.length} check(s) it completed` +
           (warnCount > 0 ? `, excluding ${warnCount} scanner-side warning(s)` : "") +
           ".",
+        ...incompleteChecksFor(entries, false),
       };
     }
 
