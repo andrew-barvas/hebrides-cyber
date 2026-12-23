@@ -19,6 +19,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("abort_engagement() (real Postgres)", () => {
 
   beforeAll(async () => {
     db = await createTestDb();
+    await db.pool.query("insert into auth.users (id, email) values ($1, 'owner@example.test')", [OWNER]);
   });
 
   afterAll(async () => {
