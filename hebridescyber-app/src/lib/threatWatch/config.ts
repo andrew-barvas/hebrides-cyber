@@ -24,7 +24,7 @@ export function threatWatchEnabled(env: Record<string, string | undefined> = pro
   return env.THREAT_WATCH_ENABLED === "true";
 }
 
-export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks", "threat_watch.advisory_seed", "threat_watch.safe_checks", "threat_watch.public_pages", "threat_watch.exploited_list"] as const;
+export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks", "threat_watch.advisory_seed", "threat_watch.safe_checks", "threat_watch.public_pages", "threat_watch.auto_list"] as const;
 export type ThreatSwitch = (typeof THREAT_SWITCHES)[number];
 
 export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: string }> = {
@@ -56,9 +56,9 @@ export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: s
     label: "Public advisory pages",
     help: "Off: /threats and every advisory page return 404, and advisories leave the RSS feed, sitemap and daily brief.",
   },
-  "threat_watch.exploited_list": {
-    label: "Public \"Being exploited now\" list",
-    help: "Off: CISA's list leaves /threats, the RSS feed and the sitemap, and its CVE pages return 404. Our own advisories stay up.",
+  "threat_watch.auto_list": {
+    label: "Automatic vulnerability list",
+    help: "Off: automatic entries (CISA, Microsoft, Oracle, NCSC) leave /threats, the RSS feed and the sitemap, and their CVE pages return 404. Our own advisories stay up.",
   },
 };
 

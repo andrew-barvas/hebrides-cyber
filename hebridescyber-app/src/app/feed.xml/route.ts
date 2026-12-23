@@ -16,7 +16,8 @@
 import { supabase } from "@/lib/supabaseClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { listAdvisoriesFirstPublishedBetween, publicAdvisoriesEnabled, type AdvisoryLink } from "@/lib/threatWatch/publicAdvisories";
-import { exploitedListEnabled, groupExploited, listExploited, type ExploitedDay } from "@/lib/threatWatch/exploitedPublic";
+import { autoListEnabled, listVulns, vulnItem } from "@/lib/threatWatch/publicVulns";
+import { groupByDay, type ItemDay } from "@/lib/threatWatch/vulnFilter";
 import { advisoryDate, advisoryUrl, firstSentence } from "@/lib/threatWatch/advisoryText";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
@@ -58,36 +59,37 @@ export type FeedAdvisory = AdvisoryLink;
 /** How far back the feed announces advisories. Re-publishes never add an item: it is keyed on first publish. */
 export const ADVISORY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Days of CISA additions announced. One item a day, not one a CVE: five a day would push the blog out of the feed. */
-export const EXPLOITED_FEED_DAYS = 14;
+/** Days of automatic entries announced. One item a day, not one a CVE: five a day would push the blog out of the feed. */
+export const VULN_FEED_DAYS = 14;
 
-/** "4 vulnerabilities added to the exploited list", linking to that day on /threats. */
-function exploitedItem(day: ExploitedDay): FeedItem {
+/** "4 serious vulnerabilities, 23 Dec 2026", linking to that day on /threats. */
+function dayItem(day: ItemDay): FeedItem {
   const n = day.count;
+  const exploited = day.groups.flatMap((g) => g.items).filter((i) => i.exploited).length;
   return {
-    title: `Being exploited now: ${n} ${n === 1 ? "vulnerability" : "vulnerabilities"} added ${advisoryDate(day.date)}`,
+    title: `${n} serious ${n === 1 ? "vulnerability" : "vulnerabilities"}, ${advisoryDate(day.date)}`,
     url: `${SITE_URL}/threats#added-${day.date}`,
-    description: `Affected: ${day.groups.map((g) => g.product).join(", ")}. Added automatically from CISA's list.`,
+    description: `${exploited > 0 ? `${exploited} being exploited. ` : ""}Affected: ${day.groups.map((g) => g.product).join(", ")}.`,
     date: `${day.date}T12:00:00Z`,
   };
 }
 
 type FeedItem = { title: string; url: string; description: string; date: string };
 
-export function buildFeedXml(posts: FeedPost[], now: Date, advisories: FeedAdvisory[] = [], exploited: ExploitedDay[] = []): string {
+export function buildFeedXml(posts: FeedPost[], now: Date, advisories: FeedAdvisory[] = [], days: ItemDay[] = []): string {
   let entries: FeedItem[] = posts.map((post) => ({
     title: post.title,
     url: `${SITE_URL}/blog/${post.slug}`,
     description: post.meta_description || post.excerpt || "",
     date: post.published_at,
   }));
-  if (advisories.length > 0 || exploited.length > 0) {
-    // Posts arrive newest first; advisories and exploited days are merged in by date. A stable sort keeps same-date order.
+  if (advisories.length > 0 || days.length > 0) {
+    // Posts arrive newest first; advisories and days of vulnerabilities are merged in by date. A stable sort keeps same-date order.
     const time = (iso: string) => (Number.isFinite(Date.parse(iso)) ? Date.parse(iso) : 0);
     entries = [
       ...entries,
       ...advisories.map((a) => ({ title: `Advisory: ${a.name}`, url: advisoryUrl(a.slug), description: firstSentence(a.summary), date: a.firstPublishedAt })),
-      ...exploited.map(exploitedItem),
+      ...days.map(dayItem),
     ]
       .sort((x, y) => time(y.date) - time(x.date))
       .slice(0, MAX_ITEMS);
@@ -127,8 +129,8 @@ export async function GET(): Promise<Response> {
     .limit(MAX_ITEMS);
 
   const now = new Date();
-  const [advisories, exploited] = await Promise.all([recentAdvisories(now), recentExploited(now)]);
-  const xml = buildFeedXml((data ?? []) as FeedPost[], now, advisories, exploited);
+  const [advisories, days] = await Promise.all([recentAdvisories(now), recentVulns(now)]);
+  const xml = buildFeedXml((data ?? []) as FeedPost[], now, advisories, days);
   return new Response(xml, {
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
@@ -138,13 +140,13 @@ export async function GET(): Promise<Response> {
   });
 }
 
-/** The last EXPLOITED_FEED_DAYS days of CISA's list; none while it is off or can't be read. */
-async function recentExploited(now: Date): Promise<ExploitedDay[]> {
-  if (!(await exploitedListEnabled(supabaseAdmin))) return [];
-  const result = await listExploited(supabaseAdmin);
+/** The last VULN_FEED_DAYS days of the automatic list; none while it is off or can't be read. */
+async function recentVulns(now: Date): Promise<ItemDay[]> {
+  if (!(await autoListEnabled(supabaseAdmin))) return [];
+  const result = await listVulns(supabaseAdmin);
   if (!result.ok) return [];
-  const cutoff = new Date(now.getTime() - EXPLOITED_FEED_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  return groupExploited(result.value.entries.filter((e) => e.dateAdded >= cutoff));
+  const cutoff = new Date(now.getTime() - VULN_FEED_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return groupByDay(result.value.vulns.filter((v) => v.date >= cutoff).map((v) => vulnItem(v)));
 }
 
 /** Advisories first published in the last 30 days, through the service role; none while the pages are off or the read fails. */

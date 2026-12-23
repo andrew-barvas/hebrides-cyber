@@ -4,8 +4,8 @@
 // renders as plain text, never as HTML or markdown. No exploit links: CVEs
 // link to NVD, and public-exploit status is yes/no only.
 //
-// A CVE address (/threats/cve-2026-12345) with no advisory of ours shows CISA's
-// entry instead (docs/superpowers/specs/2026-12-23-exploited-now-design.md).
+// A CVE address (/threats/cve-2026-12345) with no advisory of ours shows the
+// automatic entry instead (docs/superpowers/specs/2026-12-23-exploited-now-design.md).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
@@ -13,42 +13,43 @@ import { notFound, redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { listPublicAdvisories, loadPublicAdvisory, publicAdvisoriesEnabled, type PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
 import { advisoryDate, advisoryUrl, epssWording, firstSentence } from "@/lib/threatWatch/advisoryText";
-import { exploitedListEnabled, exploitedSlug, isCveSlug, loadExploited, reviewedByCve, type ExploitedEntry } from "@/lib/threatWatch/exploitedPublic";
+import { autoListEnabled, isCveSlug, loadVuln, reviewedByCve, vulnSlug, type PublicVuln } from "@/lib/threatWatch/publicVulns";
+import { summaryOf } from "@/lib/threatWatch/vulnText";
 import { SeverityBadge } from "@/components/threatWatch/badges";
 import AdvisoryCta from "@/components/threatWatch/AdvisoryCta";
-import ExploitedEntryPage from "@/components/threatWatch/ExploitedEntryPage";
+import VulnPage from "@/components/threatWatch/VulnPage";
 
 // Rendered on every request: Azure Static Web Apps never refreshes a revalidated page (see feed.xml/route.ts).
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ slug: string }> };
 
-type Shown = { advisory: PublicAdvisory; entry: null } | { advisory: null; entry: ExploitedEntry };
+type Shown = { advisory: PublicAdvisory; vuln: null } | { advisory: null; vuln: PublicVuln };
 
-/** The advisory, or CISA's entry for a CVE address. notFound() when the pages are off or there is neither. A failed read throws. */
+/** The advisory, or the automatic entry for a CVE address. notFound() when the pages are off or there is neither. A failed read throws. */
 async function shownAt(slug: string): Promise<Shown> {
   if (!(await publicAdvisoriesEnabled(supabaseAdmin))) notFound();
   const result = await loadPublicAdvisory(supabaseAdmin, slug);
   if (!result.ok) throw new Error(`Couldn't load the advisory: ${result.error}`);
-  if (result.value) return { advisory: result.value, entry: null };
-  if (!isCveSlug(slug) || !(await exploitedListEnabled(supabaseAdmin))) notFound();
-  const exploited = await loadExploited(supabaseAdmin, slug);
-  if (!exploited.ok) throw new Error(`Couldn't load the vulnerability: ${exploited.error}`);
-  if (!exploited.value) notFound();
-  // Our own advisory says more, so it takes over the address. If the list can't be read, CISA's entry still stands.
+  if (result.value) return { advisory: result.value, vuln: null };
+  if (!isCveSlug(slug) || !(await autoListEnabled(supabaseAdmin))) notFound();
+  const found = await loadVuln(supabaseAdmin, slug);
+  if (!found.ok) throw new Error(`Couldn't load the vulnerability: ${found.error}`);
+  if (!found.value) notFound();
+  // Our own advisory says more, so it takes over the address. If the list can't be read, the automatic entry still stands.
   const ours = await listPublicAdvisories(supabaseAdmin);
-  const reviewed = ours.ok ? reviewedByCve(ours.value).get(exploited.value.cveId) : undefined;
+  const reviewed = ours.ok ? reviewedByCve(ours.value).get(found.value.cveId) : undefined;
   if (reviewed) redirect(`/threats/${reviewed}`);
-  return { advisory: null, entry: exploited.value };
+  return { advisory: null, vuln: found.value };
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const { advisory, entry } = await shownAt(slug);
-  if (entry) {
-    const title = `${entry.product}: ${entry.cveId} is being exploited`;
-    const description = `CISA says attackers are using ${entry.cveId} in ${entry.product}. What it is, and what to do.`;
-    const url = advisoryUrl(exploitedSlug(entry.cveId));
+  const { advisory, vuln } = await shownAt(slug);
+  if (vuln) {
+    const title = `${vuln.product}: ${vuln.cveId}${vuln.exploited ? " is being exploited" : ""}`;
+    const description = `${firstSentence(summaryOf(vuln)[0])} What it is, who's affected and how to fix it.`;
+    const url = advisoryUrl(vulnSlug(vuln.cveId));
     return {
       title: `${title} | Hebrides Cyber`,
       description,
@@ -100,8 +101,8 @@ function Steps({ steps }: { steps: PublicAdvisory["guidance"]["fix"] }) {
 
 export default async function ThreatAdvisoryPage({ params }: Props) {
   const { slug } = await params;
-  const { advisory: a, entry } = await shownAt(slug);
-  if (entry) return <ExploitedEntryPage entry={entry} />;
+  const { advisory: a, vuln } = await shownAt(slug);
+  if (vuln) return <VulnPage vuln={vuln} />;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   const kev = a.cves.map((c) => c.kevDateAdded).filter((d): d is string => Boolean(d)).sort()[0] ?? null;

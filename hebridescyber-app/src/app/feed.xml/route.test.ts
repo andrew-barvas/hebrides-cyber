@@ -9,10 +9,10 @@ const adv = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
 const exploited = vi.hoisted(() => ({ enabled: false, result: { ok: true, value: null } as { ok: boolean; value?: unknown; error?: string } }));
-vi.mock("@/lib/threatWatch/exploitedPublic", async (original) => ({
-  ...(await original<typeof import("@/lib/threatWatch/exploitedPublic")>()),
-  exploitedListEnabled: () => Promise.resolve(exploited.enabled),
-  listExploited: () => Promise.resolve(exploited.result),
+vi.mock("@/lib/threatWatch/publicVulns", async (original) => ({
+  ...(await original<typeof import("@/lib/threatWatch/publicVulns")>()),
+  autoListEnabled: () => Promise.resolve(exploited.enabled),
+  listVulns: () => Promise.resolve(exploited.result),
 }));
 vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
   publicAdvisoriesEnabled: () => Promise.resolve(adv.enabled),
@@ -201,20 +201,21 @@ describe("advisories in the feed", () => {
   });
 });
 
-describe("exploited vulnerabilities in the feed", () => {
-  const e = (cveId: string, dateAdded: string, product: string) => ({ cveId, dateAdded, product, name: null, description: null, ransomware: false, vendorLinks: [] });
+describe("automatic vulnerabilities in the feed", () => {
+  const v = (cveId: string, date: string, product: string, exploited = true) => ({ cveId, date, product, name: "n", kind: "other", vendor: null, exploited, ransomware: false, score: null, sources: ["cisa"], description: null, vendorLinks: [], vendorFacts: [] });
 
-  it("announces each of the last 14 days once, however many were added", async () => {
+  it("announces each of the last 14 days once, however many there were", async () => {
     fromMock.mockReturnValue({ select: () => ({ eq: () => ({ not: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [] }) }) }) }) }) });
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
     adv.enabled = false;
     exploited.enabled = true;
-    exploited.result = { ok: true, value: { entries: [e("CVE-2026-1", day(1), "Mitel MiCollab"), e("CVE-2026-2", day(1), "Acronis Backup"), e("CVE-2026-3", day(2), "Drupal Core"), e("CVE-2026-4", day(20), "Old")] } };
+    exploited.result = { ok: true, value: { vulns: [v("CVE-2026-1", day(1), "Mitel MiCollab"), v("CVE-2026-2", day(1), "Acronis Backup", false), v("CVE-2026-3", day(2), "Drupal Core", false), v("CVE-2026-4", day(20), "Old")] } };
     const xml = await (await GET()).text();
     expect(xml.match(/<item>/g)).toHaveLength(2);
-    expect(xml).toContain("Being exploited now: 2 vulnerabilities added");
-    expect(xml).toContain("Being exploited now: 1 vulnerability added");
-    expect(xml).toContain("Affected: Acronis Backup, Mitel MiCollab. Added automatically from CISA's list.");
+    expect(xml).toContain("<title>2 serious vulnerabilities, ");
+    expect(xml).toContain("<title>1 serious vulnerability, ");
+    expect(xml).toContain("<description>1 being exploited. Affected: Mitel MiCollab, Acronis Backup.</description>");
+    expect(xml).toContain("<description>Affected: Drupal Core.</description>");
     expect(xml).toContain(`<guid isPermaLink="true">https://www.hebridescyber.co.uk/threats#added-${day(1)}</guid>`);
 
     exploited.result = { ok: false, error: "down" };

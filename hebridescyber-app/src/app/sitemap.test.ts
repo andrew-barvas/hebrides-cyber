@@ -14,10 +14,10 @@ vi.mock("@/lib/supabaseClient", () => {
 });
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: { marker: "admin" } }));
 const exploited = vi.hoisted(() => ({ enabled: false, result: { ok: true, value: null } as { ok: boolean; value?: unknown; error?: string } }));
-vi.mock("@/lib/threatWatch/exploitedPublic", async (original) => ({
-  ...(await original<typeof import("@/lib/threatWatch/exploitedPublic")>()),
-  exploitedListEnabled: () => Promise.resolve(exploited.enabled),
-  allExploitedLinks: () => Promise.resolve(exploited.result),
+vi.mock("@/lib/threatWatch/publicVulns", async (original) => ({
+  ...(await original<typeof import("@/lib/threatWatch/publicVulns")>()),
+  autoListEnabled: () => Promise.resolve(exploited.enabled),
+  allVulnLinks: () => Promise.resolve(exploited.result),
 }));
 vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
   publicAdvisoriesEnabled: (client: { marker?: string }) => {
@@ -54,9 +54,9 @@ describe("sitemap", () => {
     expect(state.adminUsed).toBe(true);
   });
 
-  it("lists CISA's entries while that list is on, except one our advisory covers", async () => {
+  it("lists the automatic entries while that list is on, except one our advisory covers", async () => {
     exploited.enabled = true;
-    exploited.result = { ok: true, value: [{ cveId: "CVE-2026-1", dateAdded: "2026-12-16" }, { cveId: "CVE-2026-10001", dateAdded: "2026-12-18" }] };
+    exploited.result = { ok: true, value: [{ cveId: "CVE-2026-1", date: "2026-12-16" }, { cveId: "CVE-2026-10001", date: "2026-12-18" }] };
     const cves = async () => (await sitemap()).filter((e) => e.url.includes("/threats/cve-")).map((e) => [e.url, e.lastModified]);
     expect(await cves()).toEqual([["https://www.hebridescyber.co.uk/threats/cve-2026-10001", "2026-12-18"]]);
     exploited.result = { ok: false, error: "down" };
