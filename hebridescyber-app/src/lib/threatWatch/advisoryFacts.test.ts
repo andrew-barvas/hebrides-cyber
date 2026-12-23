@@ -4,7 +4,7 @@ import { NO_FILTER, factNotes, filterThreats, isRemoteUnauthenticated, sourceNam
 const row = (over: Partial<AdvisoryFactRow> = {}): AdvisoryFactRow => ({
   cve_id: "CVE-2026-1000",
   feed: "msrc",
-  advisory_url: "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-1000",
+  title: null, advisory_url: "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-1000",
   advisory_title: "Microsoft Security Update Guide: CVE-2026-1000",
   product: "Windows",
   signal: "critical",

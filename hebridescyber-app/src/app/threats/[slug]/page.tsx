@@ -3,33 +3,60 @@
 // which keeps detection logic and customer data on the server. Curator text
 // renders as plain text, never as HTML or markdown. No exploit links: CVEs
 // link to NVD, and public-exploit status is yes/no only.
+//
+// A CVE address (/threats/cve-2026-12345) with no advisory of ours shows the
+// automatic entry instead (docs/superpowers/specs/2026-12-23-exploited-now-design.md).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { loadPublicAdvisory, publicAdvisoriesEnabled, type PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
+import { listPublicAdvisories, loadPublicAdvisory, publicAdvisoriesEnabled, type PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
 import { advisoryDate, advisoryUrl, epssWording, firstSentence } from "@/lib/threatWatch/advisoryText";
+import { autoListEnabled, isCveSlug, loadVuln, reviewedByCve, vulnSlug, type PublicVuln } from "@/lib/threatWatch/publicVulns";
+import { summaryOf } from "@/lib/threatWatch/vulnText";
 import { SeverityBadge } from "@/components/threatWatch/badges";
 import AdvisoryCta from "@/components/threatWatch/AdvisoryCta";
+import VulnPage from "@/components/threatWatch/VulnPage";
 
 // Rendered on every request: Azure Static Web Apps never refreshes a revalidated page (see feed.xml/route.ts).
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ slug: string }> };
 
-/** The advisory, or notFound() when the pages are off or there is no such advisory. A failed read throws. */
-async function advisoryFor(slug: string): Promise<PublicAdvisory> {
+type Shown = { advisory: PublicAdvisory; vuln: null } | { advisory: null; vuln: PublicVuln };
+
+/** The advisory, or the automatic entry for a CVE address. notFound() when the pages are off or there is neither. A failed read throws. */
+async function shownAt(slug: string): Promise<Shown> {
   if (!(await publicAdvisoriesEnabled(supabaseAdmin))) notFound();
   const result = await loadPublicAdvisory(supabaseAdmin, slug);
   if (!result.ok) throw new Error(`Couldn't load the advisory: ${result.error}`);
-  if (!result.value) notFound();
-  return result.value;
+  if (result.value) return { advisory: result.value, vuln: null };
+  if (!isCveSlug(slug) || !(await autoListEnabled(supabaseAdmin))) notFound();
+  const found = await loadVuln(supabaseAdmin, slug);
+  if (!found.ok) throw new Error(`Couldn't load the vulnerability: ${found.error}`);
+  if (!found.value) notFound();
+  // Our own advisory says more, so it takes over the address. If the list can't be read, the automatic entry still stands.
+  const ours = await listPublicAdvisories(supabaseAdmin);
+  const reviewed = ours.ok ? reviewedByCve(ours.value).get(found.value.cveId) : undefined;
+  if (reviewed) redirect(`/threats/${reviewed}`);
+  return { advisory: null, vuln: found.value };
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const advisory = await advisoryFor(slug);
+  const { advisory, vuln } = await shownAt(slug);
+  if (vuln) {
+    const title = `${vuln.product}: ${vuln.cveId}${vuln.exploited ? " is being exploited" : ""}`;
+    const description = `${firstSentence(summaryOf(vuln)[0])} What it is, who's affected and how to fix it.`;
+    const url = advisoryUrl(vulnSlug(vuln.cveId));
+    return {
+      title: `${title} | Hebrides Cyber`,
+      description,
+      alternates: { canonical: url },
+      openGraph: { title, description, url, type: "article", images: [{ url: "/brand/social/share-1200x630.png" }] },
+    };
+  }
   const description = firstSentence(advisory.summary);
   const url = advisoryUrl(advisory.slug);
   return {
@@ -74,7 +101,8 @@ function Steps({ steps }: { steps: PublicAdvisory["guidance"]["fix"] }) {
 
 export default async function ThreatAdvisoryPage({ params }: Props) {
   const { slug } = await params;
-  const a = await advisoryFor(slug);
+  const { advisory: a, vuln } = await shownAt(slug);
+  if (vuln) return <VulnPage vuln={vuln} />;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   const kev = a.cves.map((c) => c.kevDateAdded).filter((d): d is string => Boolean(d)).sort()[0] ?? null;

@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { supabase } from "@/lib/supabaseClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { listPublicAdvisories, publicAdvisoriesEnabled } from "@/lib/threatWatch/publicAdvisories";
+import { allVulnLinks, autoListEnabled, reviewedByCve, vulnSlug } from "@/lib/threatWatch/publicVulns";
 
 // No sitemap existed before this — a real gap for a marketing site trying
 // to rank. Static marketing pages + every published blog post (blog/page.tsx
@@ -71,6 +72,10 @@ async function advisoryEntries(): Promise<MetadataRoute.Sitemap> {
   if (!(await publicAdvisoriesEnabled(supabaseAdmin))) return [];
   const result = await listPublicAdvisories(supabaseAdmin);
   if (!result.ok) return [];
+  // Automatic entries, except where our own advisory has taken over the address.
+  const vulns = (await autoListEnabled(supabaseAdmin)) ? await allVulnLinks(supabaseAdmin) : null;
+  const reviewed = reviewedByCve(result.value);
+  const cvePages = vulns?.ok ? vulns.value.filter((e) => !reviewed.has(e.cveId)) : [];
   return [
     { url: `${SITE_URL}/threats`, changeFrequency: "daily", priority: 0.7 },
     ...result.value.map((a) => ({
@@ -78,6 +83,12 @@ async function advisoryEntries(): Promise<MetadataRoute.Sitemap> {
       lastModified: a.versionPublishedAt,
       changeFrequency: "weekly" as const,
       priority: a.status === "published" ? 0.6 : 0.3,
+    })),
+    ...cvePages.map((e) => ({
+      url: `${SITE_URL}/threats/${vulnSlug(e.cveId)}`,
+      lastModified: e.date,
+      changeFrequency: "yearly" as const,
+      priority: 0.3,
     })),
   ];
 }
