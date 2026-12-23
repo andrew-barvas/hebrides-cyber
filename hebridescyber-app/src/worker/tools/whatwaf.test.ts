@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { execToolMock } = vi.hoisted(() => ({
+const { execToolMock, evidenceMock } = vi.hoisted(() => ({
   execToolMock: vi.fn(),
+  evidenceMock: vi.fn(),
 }));
 
+vi.mock("./wafEvidence", () => ({ gatherWafEvidence: evidenceMock }));
 vi.mock("../../lib/execTool", () => ({ execTool: (...args: unknown[]) => execToolMock(...args) }));
 
 import { parseWhatWafOutput, runWhatWaf } from "./whatwaf";
@@ -21,6 +23,8 @@ const ONE_WAF = [...START, line("FIREWALL", "detected website protection identif
 
 beforeEach(() => {
   execToolMock.mockReset();
+  evidenceMock.mockReset();
+  evidenceMock.mockResolvedValue({ status: "confirmed", name: null, evidence: "Attack refused." });
 });
 
 function stdout(text: string) {
@@ -82,9 +86,30 @@ describe("runWhatWaf", () => {
       status: "completed",
       waf: "Cloudflare Web Application Firewall (CloudFlare)",
       vendor: null,
-      evidence: `WhatWaf reported: "[FIREWALL] detected website protection identified as 'Cloudflare Web Application Firewall (CloudFlare)'".`,
+      evidence: `WhatWaf reported: "[FIREWALL] detected website protection identified as 'Cloudflare Web Application Firewall (CloudFlare)'". Attack refused.`,
     });
     expect(result).not.toHaveProperty("confidence");
+    expect(evidenceMock).toHaveBeenCalledWith("https://example.com");
+  });
+
+  it("uses the product a header names over WhatWaf's guess", async () => {
+    evidenceMock.mockResolvedValue({ status: "confirmed", name: "Sucuri", evidence: "Header." });
+    stdout(ONE_WAF);
+    expect(await runWhatWaf("https://example.com")).toMatchObject({ waf: "Sucuri" });
+  });
+
+  it("reports no WAF when the attack wasn't blocked and nothing names one", async () => {
+    evidenceMock.mockResolvedValue({ status: "refuted", evidence: "Attack served." });
+    stdout(ONE_WAF);
+    expect(await runWhatWaf("https://example.com")).toMatchObject({ status: "completed", waf: null, evidence: expect.stringContaining("Attack served.") });
+    failedExit(ONE_WAF);
+    expect(await runWhatWaf("https://example.com")).toMatchObject({ status: "completed", waf: null });
+  });
+
+  it("is an error, neither a WAF nor 'no WAF', when that couldn't be checked", async () => {
+    evidenceMock.mockResolvedValue({ status: "unknown", note: "timed out" });
+    stdout(ONE_WAF);
+    expect(await runWhatWaf("https://example.com")).toMatchObject({ status: "error", note: expect.stringContaining("timed out") });
   });
 
   it("reports no WAF only on WhatWaf's final 'no protection identified' verdict", async () => {
@@ -95,6 +120,7 @@ describe("runWhatWaf", () => {
       vendor: null,
       evidence: 'WhatWaf reported: "[SUCCESS] no protection identified on target".',
     });
+    expect(evidenceMock).not.toHaveBeenCalled();
   });
 
   it("is an error, not 'no WAF', for unparseable output", async () => {
