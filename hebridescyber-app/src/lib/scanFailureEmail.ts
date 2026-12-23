@@ -55,11 +55,13 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
  * scans of one site failing at the same moment can still send one each.
  */
 async function alreadyTold(supabase: SupabaseClient, job: FailedJob): Promise<boolean> {
-  const jobsForSite = () => supabase.from("scan_jobs").select("created_at").eq("owner", job.owner).eq("target_url", job.target_url).neq("id", job.id);
-  const { data: emailed } = await jobsForSite().eq("status", "failed").not("failure_emailed_at", "is", null).order("created_at", { ascending: false }).limit(1);
+  // Both queries are written out in full so unpagedReads.test.ts can see their .limit(1).
+  const { data: emailed } = await supabase.from("scan_jobs").select("created_at").eq("owner", job.owner).eq("target_url", job.target_url).neq("id", job.id)
+    .eq("status", "failed").not("failure_emailed_at", "is", null).order("created_at", { ascending: false }).limit(1);
   const since = (emailed as Array<{ created_at: string }> | null)?.[0]?.created_at;
   if (!since) return false;
-  const { data: finished, error } = await jobsForSite().eq("status", "completed").gte("created_at", since).limit(1);
+  const { data: finished, error } = await supabase.from("scan_jobs").select("created_at").eq("owner", job.owner).eq("target_url", job.target_url).neq("id", job.id)
+    .eq("status", "completed").gte("created_at", since).limit(1);
   return !error && !finished?.length;
 }
 
