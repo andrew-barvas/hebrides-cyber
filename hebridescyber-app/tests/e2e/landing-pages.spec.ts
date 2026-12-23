@@ -2,9 +2,9 @@ import { test, expect } from "@playwright/test";
 
 // The campaign landing pages must be reachable from the public site, not only
 // from a link someone was sent.
-test("home page links to the NCSC Web Check alternative", async ({ page }) => {
+test("the footer links to the NCSC Web Check alternative", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: /See what replaces them/i }).click();
+  await page.getByRole("link", { name: "NCSC Web Check alternative" }).click();
   await expect(page).toHaveURL(/\/web-check-alternative$/);
   await expect(page.getByRole("heading", { level: 1, name: /retired Web Check and Mail Check/i })).toBeVisible();
 });

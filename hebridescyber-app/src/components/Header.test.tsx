@@ -58,7 +58,7 @@ beforeEach(() => {
   signOutMock.mockReset().mockResolvedValue(undefined);
 });
 
-const MARKETING_LINKS = ["Services", "What We Check", "Pricing", "Threats", "Blog", "Contact"];
+const MARKETING_LINKS = ["Lookout", "What We Check", "Pricing", "Threats", "Blog", "Contact"];
 
 async function renderSignedOut() {
   render(<Header showThreats />);
@@ -150,6 +150,27 @@ describe("Header — marketing nav vs app-shell nav", () => {
       expect(within(drawer).queryByText(label)).not.toBeInTheDocument();
     }
     expect(within(drawer).getByText("Dashboard")).toBeInTheDocument();
+  });
+});
+
+describe("Header, free check button", () => {
+  it("links signed-out visitors to the free check, in the bar and in the mobile drawer", async () => {
+    await renderSignedOut();
+    expect(screen.getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+    fireEvent.click(screen.getByLabelText("Open navigation menu"));
+    const drawer = document.getElementById("mobile-nav")!;
+    expect(within(drawer).getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+  });
+
+  it("is hidden once signed in", async () => {
+    await renderSignedIn("/blog");
+    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
+  });
+
+  it("never shows on the app shell, even before the session check answers", () => {
+    state.pathname = "/dashboard";
+    render(<Header />);
+    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
   });
 });
 
