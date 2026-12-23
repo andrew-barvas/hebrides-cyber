@@ -10,6 +10,7 @@
 // a short curated list of common weak secrets — zero extra requests sent to
 // the target, and never a forged token sent anywhere.
 import { createHash, createHmac } from "node:crypto";
+import { haltableFetch } from "../../lib/toolHalt";
 
 export type JwtFinding = {
   type: "none-algorithm" | "no-expiration" | "weak-secret" | "sent-over-http" | "exposed-in-url";
@@ -199,7 +200,7 @@ export async function runJwtAnalysis(targetUrl: string): Promise<JwtAnalysisResu
   }
 
   try {
-    const res = await fetch(targetUrl, { redirect: "follow", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const res = await haltableFetch(targetUrl, { redirect: "follow", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
     const cookieValues = (res.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0] ?? "");
     const body = (await res.text()).slice(0, MAX_BODY_BYTES);
     const urls = [parsed.search, parsed.hash, res.url];

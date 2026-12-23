@@ -17,6 +17,7 @@
 import { isWithinDomain, ownerDomain } from "./registrableDomain";
 import { readCertificate, type CertificateRead } from "./tls";
 import type { SubdomainEntry } from "./recon";
+import { hostAllowedInRun } from "../toolHalt";
 
 export const MAX_SUBDOMAIN_CERT_HOSTS = 20;
 const CONCURRENCY = 8;
@@ -34,8 +35,8 @@ export type SubdomainCertIssue = {
 };
 
 export type SubdomainCertsResult =
-  | { status: "checked"; hostsChecked: number; hostsAnswering: number; issues: SubdomainCertIssue[] }
-  | { status: "not_applicable"; note: string }
+  | { status: "checked"; hostsChecked: number; hostsAnswering: number; issues: SubdomainCertIssue[]; incompleteChecks?: string[] }
+  | { status: "not_applicable"; note: string; incompleteChecks?: string[] }
   | { status: "error"; note: string };
 
 /** Subdomains to check: within the site owner's domain, not the site
@@ -94,8 +95,16 @@ export async function checkSubdomainCerts(
     return { status: "error", note: `Invalid target URL: ${targetUrl}` };
   }
 
-  const hosts = pickHosts(targetHost, subdomains);
-  if (hosts.length === 0) return { status: "not_applicable", note: "No other hostnames on this domain were found in Certificate Transparency logs." };
+  // An engagement run contacts only hosts in its signed scope. The rest weren't
+  // looked at, so findings about them must stay open (findingLifecycle.ts).
+  const known = pickHosts(targetHost, subdomains, Infinity);
+  const hosts = known.filter((h) => hostAllowedInRun(h)).slice(0, MAX_SUBDOMAIN_CERT_HOSTS);
+  const outOfScope = known.some((h) => !hostAllowedInRun(h));
+  const incomplete = outOfScope ? { incompleteChecks: ["subdomain-certs.expired", "subdomain-certs.expiring"] } : {};
+  if (hosts.length === 0) {
+    const note = outOfScope ? "The other hostnames on this domain are outside this engagement's scope." : "No other hostnames on this domain were found in Certificate Transparency logs.";
+    return { status: "not_applicable", note, ...incomplete };
+  }
 
   const certs: CertificateRead[] = [];
   for (let i = 0; i < hosts.length; i += CONCURRENCY) {
@@ -107,5 +116,5 @@ export async function checkSubdomainCerts(
   // ones flagged last time — so not "checked".
   if (certs.length === 0) return { status: "error", note: `None of the ${hosts.length} subdomains checked answered on port 443.` };
 
-  return { status: "checked", hostsChecked: hosts.length, hostsAnswering: certs.length, issues: groupCertIssues(certs, mainCertFingerprint) };
+  return { status: "checked", hostsChecked: hosts.length, hostsAnswering: certs.length, issues: groupCertIssues(certs, mainCertFingerprint), ...incomplete };
 }
