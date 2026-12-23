@@ -46,12 +46,23 @@ function view(state: string, hostAuthorised = state !== "scoped") {
   };
 }
 
-async function open(page: Page, initial: string) {
+const REPORT = { id: "r1", status: "published", summary: "Two issues need attention.", published_at: "2026-12-10T10:00:00Z", acknowledged_at: null as string | null };
+const REPORT_ITEMS = [
+  { id: "i1", host: "shop.example.com", severity: "high", title: "Outdated server software on the checkout", priority: 1, outcome: "confirmed", retest_status: "fixed", business_impact: "Customers could be shown a fake payment page." },
+];
+
+async function open(page: Page, initial: string, published = false) {
   let state = initial;
+  let report = { ...REPORT };
   let hostAuthorised = initial !== "scoped";
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {
     [`GET /api/engagements/${ID}`]: () => ({ json: view(state, hostAuthorised) }),
+    [`GET /api/engagements/${ID}/report`]: () => (published ? { json: { report, items: REPORT_ITEMS } } : { status: 404, json: { error: "Report not found" } }),
+    [`POST /api/engagements/${ID}/report`]: () => {
+      report = { ...report, status: "acknowledged", acknowledged_at: "2026-12-11T09:00:00Z" };
+      return { json: { report } };
+    },
     [`POST /api/engagements/${ID}/abort`]: () => {
       state = "aborted";
       return { json: { state: "aborted", authorisationsRevoked: 1, simulationsWithdrawn: 0 } };
@@ -112,6 +123,30 @@ test("authorising a host needs the acknowledgement and links it to this engageme
   const expiresAt = Date.parse((post.body as { expiresAt: string }).expiresAt);
   expect(expiresAt).toBeGreaterThan(Date.now() + 47 * HOUR);
   expect(expiresAt).toBeLessThan(Date.now() + 49 * HOUR);
+});
+
+test("no report shows until one is published", async ({ page }) => {
+  await open(page, "in_window");
+  await expect(page.getByRole("heading", { name: "Your security testing report" })).toHaveCount(0);
+});
+
+test("a published report shows its findings, offers the PDF and records that it was read", async ({ page }) => {
+  const api = await open(page, "reported", true);
+  await expect(page.getByRole("heading", { name: "Your security testing report" })).toBeVisible();
+  await expect(page.getByText("Outdated server software on the checkout")).toBeVisible();
+  await expect(page.getByText("Confirmed · Fixed (verified)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
+  await page.getByRole("button", { name: "I've read this report" }).click();
+  await expect(page.getByText("You confirmed you've read this report on 2026-12-11.")).toBeVisible();
+  expect(api.to("POST", `/api/engagements/${ID}/report`).map((c) => c.body)).toEqual([{ action: "acknowledge" }]);
+});
+
+test("the report fits a phone screen without sideways scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, "reported", true);
+  await expect(page.getByRole("button", { name: "Download PDF" })).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 test("a stopped engagement offers no stop and says when it stopped", async ({ page }) => {
