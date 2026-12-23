@@ -396,7 +396,8 @@ const CURATED_MAP: Record<string, ComplianceRef[]> = {
   "auth-check.cors-wildcard": [CE_ACCESS, OWASP_A01, OWASP_A05, CIS_4, PCI_REQ8, ISO_A9],
 
   // --- WAF detection ---
-  "whatwaf.no-waf": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, NIS2_ART21],
+  // No Cyber Essentials entry: the scheme doesn't ask for a WAF.
+  "whatwaf.no-waf": [OWASP_A05, CIS_4, NIS2_ART21],
   "whatwaf.waf-bypass": [CE_SECURE_CONFIG, OWASP_A05, CIS_4],
 
   // --- WPScan CLI ---
