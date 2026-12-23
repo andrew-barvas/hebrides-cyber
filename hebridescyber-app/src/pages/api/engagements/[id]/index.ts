@@ -192,6 +192,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     changes.state = body.to;
     if (body.to === "authorised") Object.assign(changes, { approved_by: adminId, approved_at: now.toISOString() });
+    if (body.to === "in_window") changes.testing_started_at = now.toISOString();
+    if (body.to === "reported") changes.testing_finished_at = now.toISOString();
     if (body.to === "closed") changes.closed_at = now.toISOString();
   }
 

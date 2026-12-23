@@ -7,9 +7,11 @@ vi.mock("../_shared", async (original) => ({ ...(await original<typeof import(".
 
 const RETEST = { id: "r1", status: "requested", customer_note: "Updated the server", authorised_by_name: "A Person", authorised_by_role: "Director", authorised_text: "I give permission", authorised_until: "2027-01-20T00:00:00Z", requested_at: "2026-12-21T00:00:00Z", tested_at: null, answer: "", answered_at: null, items: [{ item_id: "i1", result: null, note: "", host: "a.example", title: "Weak lock-out", severity: "high" }] };
 let retests: object[];
+let unproved: string[];
 beforeEach(() => {
   retests = [RETEST];
-  apiFetch.mockReset().mockImplementation(async (_u: string, _t: string, init?: RequestInit) => (init ? {} : { terms: { retests_included: 2, retest_days: 60 }, retests }));
+  unproved = [];
+  apiFetch.mockReset().mockImplementation(async (_u: string, _t: string, init?: RequestInit) => (init ? {} : { terms: { retests_included: 2, retest_days: 60 }, retests, unproved }));
 });
 const show = () => render(<EngagementRetestPanel engagementId="e1" token="t" />);
 const sent = () => {
@@ -27,6 +29,12 @@ it("shows the permission, and records only once every finding has a result, a no
   fireEvent.change(screen.getByLabelText("What you saw for Weak lock-out"), { target: { value: "Locked" } });
   fireEvent.click(save);
   await waitFor(() => expect(sent()).toMatchObject({ action: "record", retestId: "r1", results: [{ itemId: "i1", result: "fixed", note: "Locked" }], testedAt: expect.stringMatching(/^2026-12-22T.*Z$/) }));
+});
+
+it("warns against testing a system the customer may no longer control", async () => {
+  unproved = ["a.example"];
+  show();
+  expect(await screen.findByText(/Don't test a\.example/)).toBeInTheDocument();
 });
 
 it("declines only with a reason", async () => {

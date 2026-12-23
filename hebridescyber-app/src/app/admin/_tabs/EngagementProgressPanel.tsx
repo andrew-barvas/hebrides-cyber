@@ -67,7 +67,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
   return (
     <>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
-      <CoverageForm key={JSON.stringify(data.coverage)} entries={data.coverage} disabled={busy || state === "closed"} act={act} />
+      <CoverageForm key={JSON.stringify(data.coverage)} entries={data.coverage} disabled={busy} act={act} />
       <FindingsPanel findings={data.findings} hosts={hosts} disabled={busy || !recordable} act={act} />
       <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} />
     </>
@@ -112,6 +112,9 @@ function CoverageForm({ entries, disabled, act }: { entries: CoverageEntry[]; di
     </Panel>
   );
 }
+
+/** Said after an import when the list had no room for everything. */
+const roomNote = (leftOut: number | undefined) => (leftOut ? ` ${leftOut} more didn't fit: imports stop at 400, so there is room to add by hand.` : "");
 
 type FindingDraft = { host: string; title: string; severity: string; area: string; cvssVector: string; evidence: string; businessImpact: string; remediation: string };
 const EMPTY: FindingDraft = { host: "", title: "", severity: "medium", area: "", cvssVector: "", evidence: "", businessImpact: "", remediation: "" };
@@ -206,7 +209,7 @@ function FindingsPanel({ findings, hosts, disabled, act }: { findings: LiveFindi
   return (
     <Panel title="Findings" hint="Drafts are only for us. Confirming a finding shows it to the customer straight away, and it goes at the top of the report.">
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={disabled} onClick={() => void act("import_findings", {}, (r) => `${r.added} new finding${r.added === 1 ? "" : "s"} brought in as drafts.`)}>
+        <Button variant="secondary" disabled={disabled} onClick={() => void act("import_findings", {}, (r) => `${r.added} new finding${r.added === 1 ? "" : "s"} brought in as drafts.${roomNote(r.leftOut)}`)}>
           Bring in scan findings
         </Button>
         {!adding && (
@@ -297,7 +300,7 @@ function ActivityPanel({ activity, defence, hosts, disabled, act }: { activity: 
         {defence.shared} shared, {defence.answered} answered{defence.noticedPercent === null ? "." : `, ${defence.noticedPercent}% noticed.`}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={disabled} onClick={() => void act("import_activity", {}, (r) => `${r.added} scan${r.added === 1 ? "" : "s"} added to the log.`)}>
+        <Button variant="secondary" disabled={disabled} onClick={() => void act("import_activity", {}, (r) => `${r.added} scan${r.added === 1 ? "" : "s"} added to the log.${roomNote(r.leftOut)}`)}>
           Bring in scans
         </Button>
         {!adding && (

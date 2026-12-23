@@ -135,7 +135,9 @@ export default function EngagementStatusPage() {
           <CardDescription>
             {canStop(engagement.state)
               ? "If anything looks wrong, stop the engagement. Every authorisation for it is withdrawn at once, anything running stops within about half a minute, and nothing new starts. Restarting needs a new authorisation."
-              : "This engagement can no longer run any test."}
+              : engagement.state === "closed"
+                ? "This engagement can no longer run any test, except a retest you ask for. You can cancel one of those at any time before it is done."
+                : "This engagement can no longer run any test."}
           </CardDescription>
           {canStop(engagement.state) && (
             <div className="mt-4 space-y-3">
@@ -166,7 +168,7 @@ export default function EngagementStatusPage() {
 
       {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
       {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
-      {accessToken && reportPublished && <EngagementFollowUpSection engagementId={engagement.id} accessToken={accessToken} />}
+      {accessToken && reportPublished && <EngagementFollowUpSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}
       {accessToken && <EngagementHandlingSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}
 
       <section className="mt-6 space-y-2">

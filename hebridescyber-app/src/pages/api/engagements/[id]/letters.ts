@@ -11,7 +11,7 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
-import { MAX_LETTERS, buildLetter, issueLetter, letterProblem, letterUrl, lettersEnabled, loadLetters, renderLetterHtml, withdrawLetter } from "@/lib/engagementLetters";
+import { MAX_LETTERS, buildLetter, issueLetter, letterProblem, letterUrl, lettersEnabled, loadLetters, renderLetterHtml, testedDates, withdrawLetter } from "@/lib/engagementLetters";
 import { loadCoverage } from "@/lib/engagementProgress";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
@@ -71,20 +71,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (problem) return res.status(409).json({ error: problem });
   if (letters.data.length >= MAX_LETTERS) return res.status(409).json({ error: `This engagement already has ${MAX_LETTERS} letters. Contact us if you need another.` });
 
-  const [coverage, scope, items] = await Promise.all([
+  const [coverage, times, scope, items] = await Promise.all([
     loadCoverage(supabaseAdmin, engagement.id),
+    supabaseAdmin.from("engagements").select("testing_started_at, testing_finished_at").eq("id", engagement.id).maybeSingle(),
     supabaseAdmin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagement.id).eq("included", true).is("removed_at", null),
     supabaseAdmin.from("engagement_report_items").select("severity, outcome, retest_status, retested_at").eq("report_id", report.id).eq("included", true),
   ]);
-  const failed = coverage.ok ? (scope.error ?? items.error) : coverage.error;
-  if (failed || !coverage.ok) return respondInternalError(res, ROUTE, failed!, { publicMessage: "Could not prepare the letter" });
+  const failed = coverage.ok ? (times.error ?? scope.error ?? items.error) : coverage.error;
+  if (failed || !coverage.ok || !times.data) return respondInternalError(res, ROUTE, failed ?? { message: "no engagement row" }, { publicMessage: "Could not prepare the letter" });
 
   const saved = await issueLetter(supabaseAdmin, {
     engagementId: engagement.id,
     owner: engagement.owner,
     callerId: access.callerId,
     details: buildLetter({
-      engagement: { reference: engagement.reference, customer_name: engagement.customer_name!, window_start: engagement.window_start!, window_end: engagement.window_end! },
+      engagement: { reference: engagement.reference, customer_name: engagement.customer_name! },
+      tested: testedDates({ window_start: engagement.window_start!, window_end: engagement.window_end!, ...(times.data as { testing_started_at: string | null; testing_finished_at: string | null }) }),
       systems: ((scope.data ?? []) as Array<{ host: string }>).map((h) => h.host),
       coverage: coverage.data,
       items: (items.data ?? []) as Array<{ severity: string; outcome: string; retest_status: string; retested_at: string | null }>,

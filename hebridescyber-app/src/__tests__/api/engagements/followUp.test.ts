@@ -7,13 +7,15 @@ import type { NextApiHandler, NextApiRequest, NextApiResponse } from "next";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
 
 const h = vi.hoisted(() => {
-  const db: { current: null | { from: (t: string) => unknown } } = { current: null };
-  return { auth: vi.fn(), requireAdmin: vi.fn(), audit: vi.fn(), email: vi.fn(), db, client: { from: (t: string) => db.current!.from(t) } };
+  const db: { current: null | { from: (t: string) => unknown; rpc: (n: string, a: Record<string, unknown>) => unknown } } = { current: null };
+  return { auth: vi.fn(), requireAdmin: vi.fn(), audit: vi.fn(), email: vi.fn(), proved: vi.fn(), db, client: { from: (t: string) => db.current!.from(t), rpc: (n: string, a: Record<string, unknown>) => db.current!.rpc(n, a) } };
 });
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: h.auth, supabaseAdmin: h.client }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: h.requireAdmin, supabaseAdmin: h.client }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: h.audit }));
 vi.mock("@/lib/email", async (original) => ({ ...(await original<typeof import("@/lib/email")>()), sendEmail: h.email }));
+
+vi.mock("@/lib/ownership", async (original) => ({ ...(await original<typeof import("@/lib/ownership")>()), isDomainVerifiedByOwner: h.proved }));
 
 import retests from "@/pages/api/engagements/[id]/retests";
 import letters from "@/pages/api/engagements/[id]/letters";
@@ -49,6 +51,18 @@ beforeEach(() => {
     },
     { engagement_retests: { status: "requested", answer: "", tested_at: null, answered_at: null }, engagement_retest_items: { result: null, note: "" } },
   );
+  // What record_engagement_retest does, without the locking (tests/db has the real one).
+  db.functions.record_engagement_retest = (a) => {
+    const retest = db.tables.engagement_retests.find((r) => r.id === a.p_retest_id);
+    if (retest?.status !== a.p_from) return false;
+    for (const r of a.p_results as Array<{ item_id: string; result: string; note: string }>) {
+      Object.assign(db.tables.engagement_retest_items.find((i) => i.retest_id === a.p_retest_id && i.item_id === r.item_id)!, { result: r.result, note: r.note });
+      Object.assign(itemRow(r.item_id), { retest_status: r.result, retested_at: a.p_tested_at });
+    }
+    Object.assign(retest!, { status: "done", tested_at: a.p_tested_at, answer: a.p_answer, answered_at: new Date().toISOString() });
+    return true;
+  };
+  h.proved.mockReset().mockResolvedValue(true);
   h.db.current = db;
 });
 
@@ -127,6 +141,28 @@ describe("asking for a retest", () => {
     expect(db.tables.engagement_retests).toHaveLength(0);
   });
 
+  it("needs current proof of the domain, and warns our side when that runs out", async () => {
+    await ask();
+    h.proved.mockResolvedValue(false);
+    h.requireAdmin.mockResolvedValue("admin-1");
+    expect((await call(adminRetests, "GET", undefined, { engagementId: EID })).json.unproved).toEqual(["a.example"]);
+    db.tables.engagement_retests = [];
+    const refused = await ask();
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toMatch(/Prove you still control a\.example/);
+    expect(db.tables.engagement_retests).toHaveLength(0);
+  });
+
+  it("doesn't outlive a stop that lands while it is being sent", async () => {
+    h.proved.mockImplementation(async () => {
+      Object.assign(db.tables.engagements[0], { state: "aborted", aborted_at: new Date().toISOString() });
+      return true;
+    });
+    expect((await ask()).status).toBe(409);
+    expect(db.tables.engagement_retests).toMatchObject([{ status: "cancelled" }]);
+    expect(h.email).not.toHaveBeenCalled();
+  });
+
   it("can be cancelled while waiting, which gives the retest back and stops the analyst", async () => {
     const { json } = await ask();
     expect((await call(retests, "POST", { action: "cancel", retestId: json.id })).status).toBe(200);
@@ -184,6 +220,20 @@ describe("recording a retest", () => {
     expect((await record(first)).status).toBe(409);
   });
 
+  it("takes no result from after the engagement was stopped", async () => {
+    const { json } = await ask();
+    await record(json.id);
+    db.tables.engagements[0].aborted_at = new Date(Date.now() - 1000).toISOString();
+    expect((await record(json.id)).json.error).toMatch(/stopped before that time/);
+  });
+
+  it("changes nothing when the customer cancels at the same moment", async () => {
+    const { json } = await ask();
+    db.functions.record_engagement_retest = () => false;
+    expect((await record(json.id)).status).toBe(409);
+    expect(itemRow(HIGH).retest_status).toBe("not_retested");
+  });
+
   it("can be declined with a reason, at no cost to the customer", async () => {
     const { json } = await ask();
     expect((await asAdmin({ action: "decline", retestId: json.id, answer: " " })).status).toBe(400);
@@ -197,7 +247,7 @@ describe("recording a retest", () => {
     expect((await asAdmin({ action: "terms", retestsIncluded: 0, retestDays: 30 })).status).toBe(200);
     expect((await ask()).json.error).toMatch(/aren't included/);
     h.requireAdmin.mockResolvedValue("admin-1");
-    expect((await call(adminRetests, "GET", undefined, { engagementId: EID })).json).toEqual({ terms: { retests_included: 0, retest_days: 30 }, retests: [] });
+    expect((await call(adminRetests, "GET", undefined, { engagementId: EID })).json).toEqual({ terms: { retests_included: 0, retest_days: 30 }, retests: [], unproved: [] });
     expect((await call(adminRetests, "GET", undefined, { engagementId: "x" })).status).toBe(400);
     expect((await call(adminRetests, "GET", undefined, { engagementId: uuid(77) })).status).toBe(404);
     expect((await call(adminRetests, "PUT")).status).toBe(405);
@@ -205,7 +255,7 @@ describe("recording a retest", () => {
 
   it("leaves the retest open when saving a result fails, so it can be recorded again", async () => {
     const { json } = await ask();
-    db.failing.engagement_report_items = { message: "down" };
+    db.failing.record_engagement_retest = { message: "down" };
     expect((await record(json.id)).status).toBe(500);
     expect(db.tables.engagement_retests[0].status).toBe("requested");
     db.failing = {};
@@ -273,6 +323,10 @@ describe("taking a report back to draft", () => {
   it("is refused once a retest or a letter relies on it", async () => {
     await ask();
     expect((await unpublish()).json.error).toMatch(/retest/);
+    // An edit in place would rewrite it just as surely.
+    h.requireAdmin.mockResolvedValue("admin-1");
+    expect((await call(adminReport, "PATCH", { summary: "Rewritten" }, { id: RID })).status).toBe(409);
+    expect(db.tables.engagement_reports[0].summary).toBe("S");
     db.tables.engagement_retests = [];
     db.tables.engagement_letters = [{ id: uuid(50), engagement_id: EID, withdrawn_at: null }];
     expect((await unpublish()).json.error).toMatch(/Withdraw the letter/);

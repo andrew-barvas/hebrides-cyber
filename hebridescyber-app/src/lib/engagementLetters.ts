@@ -63,9 +63,19 @@ export function letterProblem(e: { state: EngagementState; customer_name: string
   return null;
 }
 
+/** The days testing could have taken place: inside the agreed window, and never after it really finished. */
+export function testedDates(e: { window_start: string; window_end: string; testing_started_at: string | null; testing_finished_at: string | null }, now = new Date()): { from: string; to: string } {
+  const time = (iso: string) => Date.parse(iso);
+  const finished = e.testing_finished_at ?? now.toISOString();
+  const to = time(finished) < time(e.window_end) ? finished : e.window_end;
+  const started = e.testing_started_at && time(e.testing_started_at) > time(e.window_start) ? e.testing_started_at : e.window_start;
+  return { from: time(started) < time(to) ? started : to, to };
+}
+
 /** Pure. The facts a letter states, from the published report. */
 export function buildLetter(input: {
-  engagement: { reference: string; customer_name: string; window_start: string; window_end: string };
+  engagement: { reference: string; customer_name: string };
+  tested: { from: string; to: string };
   systems: string[];
   coverage: Array<{ area: string; status: string }>;
   items: Array<{ severity: string; outcome: string; retest_status: string; retested_at: string | null }>;
@@ -79,8 +89,8 @@ export function buildLetter(input: {
   return {
     customer: engagement.customer_name.trim(),
     reference: engagement.reference,
-    tested_from: engagement.window_start,
-    tested_to: engagement.window_end,
+    tested_from: input.tested.from,
+    tested_to: input.tested.to,
     systems: input.showSystems ? [...input.systems].sort() : null,
     system_count: input.systems.length,
     areas_tested: areas("done"),
