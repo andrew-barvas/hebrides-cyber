@@ -16,6 +16,7 @@ import { normaliseScopeHost } from "./exploitability/scope/scopeGuard";
 import type { EngagementState } from "./exploitability/types";
 import { isAuthorizationCurrent } from "./offensiveAuthorization";
 import { isDomainVerifiedByOwner } from "./ownership";
+import { readAllRows } from "./pagedRead";
 
 export const ENGAGEMENT_COLUMNS =
   "id, owner, reference, state, scan_profile, window_start, window_end, contract_signed_at, contract_signed_by_name, contract_signed_by_role, created_at, closed_at, aborted_at, abort_reason, " +
@@ -81,12 +82,25 @@ export async function accountExists(admin: SupabaseClient, id: string): Promise<
 /**
  * Writes `changes` only if the engagement is still in the state the decision was
  * made from. A null result means someone else moved it first, so the caller
- * refuses rather than overwriting.
+ * refuses rather than overwriting. With `changedBy`, the same goes if anyone else
+ * has changed its details since.
  */
-export async function updateEngagement(admin: SupabaseClient, id: string, fromState: EngagementState, changes: Record<string, unknown>): Promise<EngagementResult<EngagementRow | null>> {
-  const { data, error } = await admin.from("engagements").update(changes).eq("id", id).eq("state", fromState).select(ENGAGEMENT_COLUMNS).maybeSingle();
+export async function updateEngagement(admin: SupabaseClient, id: string, fromState: EngagementState, changes: Record<string, unknown>, changedBy?: string | null): Promise<EngagementResult<EngagementRow | null>> {
+  let q = admin.from("engagements").update(changes).eq("id", id).eq("state", fromState);
+  if (changedBy !== undefined) q = changedBy === null ? q.is("details_changed_by", null) : q.eq("details_changed_by", changedBy);
+  const { data, error } = await q.select(ENGAGEMENT_COLUMNS).maybeSingle();
   if (error) return failure(error);
   return { status: "ok", data: (data ?? null) as unknown as EngagementRow | null };
+}
+
+/**
+ * Records who is about to change the scope, contacts or testing windows, before
+ * they do, so a change is never without a name when a second person has to
+ * approve it. False when the engagement has moved past where those can change.
+ */
+export async function markDetailsChanged(admin: SupabaseClient, engagement: Pick<EngagementRow, "id" | "state">, adminId: string): Promise<EngagementResult<boolean>> {
+  const updated = await updateEngagement(admin, engagement.id, engagement.state, { details_changed_by: adminId });
+  return updated.status === "ok" ? { status: "ok", data: updated.data !== null } : updated;
 }
 
 /** The facts for a move to `authorised`, fresh from the database. A failed read is a failure, never empty facts. */
@@ -370,15 +384,15 @@ export async function loadEngagementView(admin: SupabaseClient, engagement: Enga
   if (scope.error) return failure(scope.error);
   const auths = await admin.from("offensive_scan_authorizations").select("target_host, authorized_at, expires_at, revoked_at").eq("owner", engagement.owner).eq("engagement_id", engagement.id).is("revoked_at", null);
   if (auths.error) return failure(auths.error);
-  const targets = await admin.from("monitored_targets").select("target_url").eq("owner", engagement.owner);
-  if (targets.error) return failure(targets.error);
+  const targets = await readAllRows<{ id: string; target_url: string }>(() => admin.from("monitored_targets").select("id, target_url").eq("owner", engagement.owner));
+  if (!targets.ok) return failure(targets.error);
   const contacts = await loadContacts(admin, engagement.id);
   if (contacts.status !== "ok") return contacts;
   const windows = await loadTestingWindows(admin, engagement.id);
   if (windows.status !== "ok") return windows;
 
   const authRows = (auths.data ?? []) as { target_host: string; authorized_at: string; expires_at: string | null; revoked_at: string | null }[];
-  const targetUrls = ((targets.data ?? []) as { target_url: string }[]).map((t) => t.target_url);
+  const targetUrls = targets.rows.map((t) => t.target_url);
   const hostOf = (url: string) => normaliseScopeHost(safeHostname(url) ?? "");
   const view: ScopeHostView[] = ((scope.data ?? []) as { host: string; included: boolean }[]).map(({ host, included }) => {
     const current = authRows.filter((a) => a.target_host === host && isAuthorizationCurrent(a, now)).sort((a, b) => b.authorized_at.localeCompare(a.authorized_at))[0];

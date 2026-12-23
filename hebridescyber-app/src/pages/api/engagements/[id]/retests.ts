@@ -18,6 +18,7 @@ import { resolveCustomerReport } from "@/lib/engagementReportAccess";
 import { canRetestItem, retestPermission, retestTerms, retestUntil } from "@/lib/engagementRetestRules";
 import { closeRetest, loadRetests, requestRetest, unprovedHosts } from "@/lib/engagementRetests";
 import { loadEngagement } from "@/lib/engagements";
+import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements/[id]/retests";
@@ -81,6 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({ ok: true });
   }
 
+  if (holdsSecret(body.note)) return res.status(400).json({ error: HOLDS_SECRET });
   if (allowed.problem) return res.status(409).json({ error: allowed.problem });
   const chosen = choices.filter((i) => body.itemIds.includes(i.id));
   if (chosen.length !== new Set(body.itemIds).size) return res.status(400).json({ error: "One of those findings can't be tested again. Reload and choose from the list." });

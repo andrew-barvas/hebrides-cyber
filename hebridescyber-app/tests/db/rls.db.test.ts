@@ -417,6 +417,24 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_secrets", () => {
+    it("are service-role-only, and the database refuses one that isn't sealed or only half erased", async () => {
+      await seededEngagement(
+        "ref-secret",
+        async (eng) => {
+          await db.pool.query("insert into engagement_secrets (engagement_id, owner, kind, host, label, secret_sealed) values ($1, $2, 'found', 'a.example', 'L', 'enc:v1:a:b:c')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_secrets"]);
+          const plain = "insert into engagement_secrets (engagement_id, owner, kind, host, label, secret_sealed) values ($1, $2, 'found', 'a.example', 'L', 'Winter2026!')";
+          expect(await asActor(db, service, (c) => attempt(c, plain, [eng, A]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_secrets set erased_at = now()"))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_secrets set erased_at = now(), secret_sealed = null, username_sealed = null"))).toMatchObject({ ok: true });
+        },
+      );
+    });
+  });
+
   describe("fix_plans and fix_plan_items", () => {
     it("are service-role-only: owners manage plans and link holders read them through the API", async () => {
       await asActor(db, service, async (c) => {

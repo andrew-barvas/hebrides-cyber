@@ -4,6 +4,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin } from "./adminAuth";
 import { supabaseAdmin, type ApiCaller } from "./apiAuth";
+import { auditEvidenceRead } from "./engagementHandling";
 import { loadEngagement, sendEngagementFailure, type EngagementRow } from "./engagements";
 import { isUuid } from "./exploitabilityApi";
 
@@ -43,9 +44,12 @@ export async function resolveEngagementAccess(
     return null;
   }
   const isOwner = loaded.data.owner === caller.ownerId;
-  if (!isOwner && !(await requireAdmin(req))) {
-    res.status(404).json({ error: words.notFound });
-    return null;
+  if (!isOwner) {
+    if (!(await requireAdmin(req))) {
+      res.status(404).json({ error: words.notFound });
+      return null;
+    }
+    await auditEvidenceRead(supabaseAdmin, caller.ownerId, id, route);
   }
   return { engagement: loaded.data, callerId: caller.ownerId, isOwner };
 }

@@ -10,6 +10,7 @@ export { NEXT_STATE } from "./exploitability/scope/engagementState";
 /** Why a state change was refused, as the analyst should read it: what to do next. */
 export const REFUSAL_TEXT: Readonly<Record<TransitionRefusal, string>> = {
   transition_not_allowed: "That isn't the next step from the engagement's current state.",
+  second_approver_needed: "You were the last to set or change this engagement's details, so someone else has to authorise it. Ask another admin to check it and move it on.",
   contract_not_signed: "Record the signed contract first.",
   roe_not_signed: "Record the signed rules of engagement first.",
   window_not_set: "Set the engagement window, with an end after its start, first.",

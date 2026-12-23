@@ -15,6 +15,7 @@ import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { authenticateApiRequest } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { eraseSecretsAtEnd, lastSetBy, loadHandling, secondApproverRequired } from "@/lib/engagementHandling";
 import {
   checkTestingWindows,
   isEditableState,
@@ -152,11 +153,22 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (problem) return res.status(409).json({ error: "A testing window would fall outside the new engagement window. Change the testing windows first.", reason: problem.problem });
   }
 
+  if (detailFields.length > 0) changes.details_changed_by = adminId;
+
   const now = new Date();
+  let checked: string | null | undefined;
   if (body.to) {
     let includedHosts: Parameters<typeof checkTransition>[2]["includedHosts"] = [];
     let emergencyContacts = 0;
+    let secondApprover: Parameters<typeof checkTransition>[2]["secondApprover"];
     if (body.to === "authorised") {
+      if (secondApproverRequired()) {
+        const handling = await loadHandling(supabaseAdmin, id);
+        if (!handling.ok) return sendEngagementFailure(res, ROUTE, { status: "error", error: handling.error });
+        checked = handling.data.details_changed_by;
+        // Changing a detail and authorising in one request is still one person.
+        secondApprover = { lastSetBy: detailFields.length > 0 ? adminId : lastSetBy(handling.data), approver: adminId };
+      }
       const facts = await loadIncludedHostFacts(supabaseAdmin, engagement, now);
       if (facts.status !== "ok") return sendEngagementFailure(res, ROUTE, facts);
       includedHosts = facts.data;
@@ -174,6 +186,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         roeSignedAt: body.roe?.signedAt ?? engagement.roe_signed_at,
         roeDocumentRef: body.roe?.documentRef ?? engagement.roe_document_ref,
         expiresAt,
+        secondApprover,
         emergencyContacts,
         includedHosts,
       },
@@ -183,15 +196,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(409).json({ error: "The engagement can't move to that state.", reason: decision.reason, host: decision.host, state: engagement.state });
     }
     changes.state = body.to;
+    if (body.to === "authorised") Object.assign(changes, { approved_by: adminId, approved_at: now.toISOString() });
     if (body.to === "in_window") changes.testing_started_at = now.toISOString();
     if (body.to === "reported") changes.testing_finished_at = now.toISOString();
     if (body.to === "closed") changes.closed_at = now.toISOString();
   }
 
-  const updated = await updateEngagement(supabaseAdmin, id, engagement.state, changes);
+  const updated = await updateEngagement(supabaseAdmin, id, engagement.state, changes, checked);
   if (updated.status !== "ok") return sendEngagementFailure(res, ROUTE, updated);
   if (!updated.data) return res.status(409).json({ error: CONFLICT });
 
+  if (body.to === "closed") await eraseSecretsAtEnd(supabaseAdmin, engagement, adminId);
   if (detailFields.length > 0) {
     await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement.updated", resourceType: "engagement", resourceId: id, metadata: { fields: detailFields } });
   }

@@ -11,6 +11,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
+import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { logAuditEvent } from "@/lib/audit";
 import { loadLiveFindings, mergeLiveFindings } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
@@ -34,6 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!report) return res.status(200).json({ report: null, items: [] });
     const { data: items, error: itemsError } = await supabaseAdmin.from("engagement_report_items").select("*").eq("report_id", (report as { id: string }).id).order("priority", { ascending: true });
     if (itemsError) return res.status(500).json({ error: itemsError.message });
+    await auditEvidenceRead(supabaseAdmin, adminId, engagementId, "report");
     return res.status(200).json({ report, items: items ?? [] });
   }
 

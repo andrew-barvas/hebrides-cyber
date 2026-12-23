@@ -44,6 +44,7 @@ function fakeAdmin(replies: Record<string, Reply[]>, rpc?: Reply) {
         eq: (...args: unknown[]) => (filters.push(args), builder),
         is: (...args: unknown[]) => (filters.push(args), builder),
         not: (...args: unknown[]) => (filters.push(["not", ...args]), builder),
+        gt: (...args: unknown[]) => (filters.push(["gt", ...args]), builder),
         order: () => builder,
         limit: () => builder,
         maybeSingle: async () => next(),
@@ -353,7 +354,8 @@ describe("loadEngagementView", () => {
         ],
       },
     ],
-    monitored_targets: [{ data: [{ target_url: "https://shop.example.com" }, { target_url: "https://SHOP.example.com/app" }, { target_url: "https://legacy.example.com" }, { target_url: "not a url" }] }],
+    // Two pages: an account can have more sites than one read returns.
+    monitored_targets: [{ data: [{ id: "1", target_url: "https://shop.example.com" }] }, { data: [{ id: "2", target_url: "https://SHOP.example.com/app" }, { id: "3", target_url: "https://legacy.example.com" }, { id: "4", target_url: "not a url" }] }],
     engagement_contacts: [{ data: [{ id: "c1", kind: "emergency" }] }],
     engagement_testing_windows: [{ data: [] }],
   });

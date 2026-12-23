@@ -48,7 +48,7 @@ export type EngagementPdfItem = {
 };
 
 export type EngagementPdfInput = {
-  engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at">;
+  engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at"> & { evidence_deleted_at?: string | null };
   report: { status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   items: EngagementPdfItem[];
   inScope: string[];
@@ -199,6 +199,7 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
   ${coverageSection(input.coverage ?? [])}
 
   <h2>Findings</h2>
+  ${engagement.evidence_deleted_at ? `<p class="muted">The evidence for these findings was deleted on ${e(day(engagement.evidence_deleted_at))}, after the time agreed for this engagement.</p>` : ""}
   ${findings || '<p class="muted">No findings were recorded in this engagement.</p>'}
 
   ${defenceSection(input.activity ?? [])}
@@ -226,7 +227,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!report) return null;
   const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   const [engagement, scope, items, coverage, activity, retests] = await Promise.all([
-    admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at").eq("id", r.engagement_id).maybeSingle(),
+    admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
     loadCoverage(admin, r.engagement_id),

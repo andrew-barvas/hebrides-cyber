@@ -14,12 +14,14 @@ import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { coverageProblem } from "@/lib/engagementCoverage";
+import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { loadCoverage } from "@/lib/engagementProgress";
 import { reportReliedOn } from "@/lib/engagementRetests";
 import { loadEngagement } from "@/lib/engagements";
 import { ENGAGEMENT_OUTCOMES, MAX_REPORT_ITEMS, RETEST_STATUSES, publishProblem } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { canTransition, type ReportStatus } from "@/lib/lookoutReports";
+import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
 const itemSchema = z.object({
@@ -56,12 +58,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const { data: items, error: itemsError } = await supabaseAdmin.from("engagement_report_items").select("*").eq("report_id", id).order("priority", { ascending: true });
     if (itemsError) return res.status(500).json({ error: itemsError.message });
+    await auditEvidenceRead(supabaseAdmin, adminId, report.engagement_id, "report");
     return res.status(200).json({ report, items: items ?? [] });
   }
 
   if (req.method === "PATCH") {
     const body = parseBody(patchSchema, req.body, res);
     if (!body) return;
+    if (holdsSecret(body.summary, ...(body.items ?? []).flatMap((i) => [i.evidence, i.business_impact, i.remediation, i.analyst_note]))) return res.status(400).json({ error: HOLDS_SECRET });
     if (report.status === "acknowledged") return res.status(409).json({ error: "The customer has acknowledged this report, so it can't be changed." });
     const moving = body.status !== undefined && body.status !== report.status;
     if (moving && !canTransition(report.status, body.status!, "admin")) return res.status(409).json({ error: `A ${report.status} report can't move to ${body.status}.` });

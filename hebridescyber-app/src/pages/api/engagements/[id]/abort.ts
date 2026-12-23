@@ -15,6 +15,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { abortEngagement, loadEngagement, sendEngagementFailure } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
+import { eraseSecretsAtEnd } from "@/lib/engagementHandling";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements/[id]/abort";
@@ -63,5 +64,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       metadata: { from: result.from, reason: body.reason ?? null, authorisations_revoked: result.revokedHosts.length, simulations_withdrawn: result.simulationsWithdrawn },
     });
   }
+  await eraseSecretsAtEnd(supabaseAdmin, loaded.data, actorId);
   return res.status(200).json({ state: "aborted", authorisationsRevoked: result.revokedHosts.length, simulationsWithdrawn: result.simulationsWithdrawn });
 }

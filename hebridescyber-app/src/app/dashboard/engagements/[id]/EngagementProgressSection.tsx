@@ -115,7 +115,7 @@ function Findings({ findings }: { findings: CustomerProgress["findings"] }) {
                 {f.confirmed_at ? ` · confirmed ${formatWhen(f.confirmed_at)}` : ""}
               </p>
               {f.status === "withdrawn" ? (
-                <p className="mt-2 text-cybermuted">Withdrawn: {f.withdrawn_reason}</p>
+                <p className="mt-2 text-cybermuted">{f.withdrawn_reason ? `Withdrawn: ${f.withdrawn_reason}` : "Withdrawn."}</p>
               ) : (
                 <>
                   {f.business_impact && <p className="mt-2 whitespace-pre-line">{f.business_impact}</p>}
