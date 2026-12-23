@@ -67,7 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     return await handleScan(req, res);
   } catch (err) {
-    return res.status(500).json({ error: (err as Error).message });
+    return respondInternalError(res, "run-scan", err as Error);
   }
 }
 

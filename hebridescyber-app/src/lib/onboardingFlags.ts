@@ -17,6 +17,8 @@ export type OnboardingInput = {
   verifiedDomainCount: number;
   /** Scans past `pending`: queued, running, completed or failed. */
   startedScanCount: number;
+  /** The same without the failed ones. Left out: not known, so none is called failed. */
+  unfailedScanCount?: number;
   hasCompletedScan: boolean;
   /** The plan while its subscription is active, else "none". */
   activePlan: "none" | SubscriptionPlan;
@@ -30,6 +32,8 @@ export type OnboardingFlags = {
   verifiedDomain: boolean;
   hasScanned: boolean;
   hasReport: boolean;
+  /** Every scan so far failed, so no result is coming unless they start another. */
+  onlyFailedScans: boolean;
   hasAlertChannel: boolean;
   /** Which alert step to suggest: Slack/Teams on Pro and Agency, a webhook otherwise. */
   alertChannelIsSlackTeams: boolean;
@@ -41,6 +45,7 @@ export function deriveOnboardingFlags(input: OnboardingInput): OnboardingFlags {
     verifiedDomain: input.verifiedDomainCount > 0,
     hasScanned: input.startedScanCount > 0,
     hasReport: input.hasCompletedScan,
+    onlyFailedScans: input.startedScanCount > 0 && input.unfailedScanCount === 0 && !input.hasCompletedScan,
     hasAlertChannel: paid || input.webhookCount > 0 || Boolean(input.slackWebhookUrl) || Boolean(input.teamsWebhookUrl) || input.onCallCount > 0,
     alertChannelIsSlackTeams: planIncludes(input.activePlan, "pro"),
   };
