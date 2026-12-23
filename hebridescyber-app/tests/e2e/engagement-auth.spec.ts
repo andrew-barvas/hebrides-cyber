@@ -293,3 +293,41 @@ test("a sign-in can be handed over on a phone, and is never shown back", async (
   const [post] = api.to("POST", `/api/engagements/${ID}/handling`);
   expect(post.body).toMatchObject({ action: "add", host: "shop.example.com", secret: "Winter2026!" });
 });
+
+test("a customer asks for a test, and messages the team, on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const requests: object[] = [];
+  const messages: object[] = [];
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+  const api = await mockApi(page, {
+    "GET /api/engagements": { json: { engagements: [] } },
+    "GET /api/engagement-requests": () => ({ json: { enabled: true, requests } }),
+    "POST /api/engagement-requests": () => {
+      requests.push({ id: "q1", status: "open", organisation: "Acme Ltd", systems: ["a-long-system-name.shop.example.com"], goal: "G", timing: "", answer: "", engagement_id: null, created_at: "2026-12-20T00:00:00Z" });
+      return { status: 201, json: { id: "q1" } };
+    },
+    [`GET /api/engagements/${ID}`]: { json: view("in_window") },
+    [`GET /api/engagements/${ID}/messages`]: () => ({ json: { messages, alerts: [{ event: "testing_started", sent_to: ["email"], created_at: "2026-12-20T09:00:00Z" }], chatAlerts: false } }),
+    [`POST /api/engagements/${ID}/messages`]: () => {
+      messages.push({ id: "m1", from_team: false, body: "The shop is slow", created_at: "2026-12-20T10:00:00Z", read_at: null });
+      return { status: 201, json: { id: "m1" } };
+    },
+  });
+  await page.goto("/dashboard/engagements");
+  await page.getByRole("button", { name: "Ask for a test" }).click();
+  await page.getByLabel("Organisation").fill("Acme Ltd");
+  await page.getByLabel(/Websites or systems/).fill("a-long-system-name.shop.example.com");
+  await page.getByLabel("What do you want to find out?").fill("Can one customer see another's orders?");
+  await fits();
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText(/Waiting for our answer/)).toBeVisible();
+  expect(api.to("POST", "/api/engagement-requests")[0].body).toMatchObject({ systems: ["a-long-system-name.shop.example.com"] });
+
+  await page.goto(`/dashboard/engagements/${ID}`);
+  await expect(page.getByText(/Testing started, .* by email/)).toBeVisible();
+  await page.getByLabel("Message the testing team").fill("The shop is slow");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByRole("list", { name: "Messages" }).getByText("The shop is slow")).toBeVisible();
+  await fits();
+});

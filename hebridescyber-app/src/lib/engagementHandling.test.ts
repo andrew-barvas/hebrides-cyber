@@ -72,6 +72,7 @@ describe("the daily job", () => {
       engagement_findings: [{ id: "f1", engagement_id: "e1", title: "Keep", evidence: "screen", withdrawn_reason: null }, { id: "f2", engagement_id: "e1", evidence: "", withdrawn_reason: "Wrong server" }],
       engagement_activity: [{ id: "a1", engagement_id: "e1", source_ip: "192.0.2.1", description: "Keep", response_note: "Our alert" }],
       engagement_retests: [{ id: "t1", engagement_id: "e1", status: "done", authorised_until: "2026-12-01T00:00:00Z", answered_at: "2026-11-20T00:00:00Z", customer_note: "Patched", answer: "Done" }],
+      engagement_messages: [{ id: "m1", engagement_id: "e1", body: "private" }, { id: "m9", engagement_id: "e9", body: "someone else's" }],
       engagement_retest_items: [{ retest_id: "t1", item_id: "i1", note: "seen", result: "fixed" }],
     });
     await addSecret(client(db), secret());
@@ -86,7 +87,8 @@ describe("the daily job", () => {
   it("erases secrets at once, and evidence only on its date", async () => {
     const db = await seeded({ expires_at: "2026-12-20T00:00:00Z" });
     expect(await applyEngagementRetention(client(db), now)).toEqual({ secretsErased: 1, evidenceDeleted: 0, errors: [] });
-    expect(await applyEngagementRetention(client(db), new Date("2027-01-20T00:00:00Z"))).toEqual({ secretsErased: 0, evidenceDeleted: 9, errors: [] });
+    expect(await applyEngagementRetention(client(db), new Date("2027-01-20T00:00:00Z"))).toEqual({ secretsErased: 0, evidenceDeleted: 10, errors: [] });
+    expect(db.tables.engagement_messages.map((m) => m.id)).toEqual(["m9"]);
     expect(db.tables.engagement_report_items).toMatchObject([{ title: "Keep", evidence: "", remediation: "Fix it" }, { evidence: "someone else's" }]);
     expect(db.tables.engagement_retest_items[0]).toMatchObject({ note: "", result: "fixed" });
     expect(db.tables.engagement_activity[0]).toMatchObject({ source_ip: null, description: "Keep", response_note: "" });
@@ -116,7 +118,7 @@ describe("the daily job", () => {
   it("doesn't wait for a retest whose permission has run out", async () => {
     const db = await seeded({ state: "closed", closed_at: "2026-10-01T00:00:00Z" });
     Object.assign(db.tables.engagement_retests[0], { status: "requested", answered_at: null });
-    expect((await applyEngagementRetention(client(db), now)).evidenceDeleted).toBe(9);
+    expect((await applyEngagementRetention(client(db), now)).evidenceDeleted).toBe(10);
   });
 
   it("reports what it couldn't do, and never claims it was done", async () => {

@@ -435,6 +435,28 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_requests, engagement_messages and engagement_alerts", () => {
+    it("are service-role-only, with one open request an account and each alert once", async () => {
+      await seededEngagement(
+        "ref-talk",
+        async (eng) => {
+          await db.pool.query("insert into engagement_requests (owner, organisation, systems, goal) values ($1, 'Acme', '{a.example}', 'G')", [A]);
+          await db.pool.query("insert into engagement_messages (engagement_id, owner, from_team, body) values ($1, $2, false, 'Hello')", [eng, A]);
+          await db.pool.query("insert into engagement_alerts (engagement_id, owner, event) values ($1, $2, 'stopped')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_requests", "engagement_messages", "engagement_alerts"]);
+          const again = (sql: string, params: unknown[]) => asActor(db, service, (c) => attempt(c, sql, params));
+          expect(await again("insert into engagement_requests (owner, organisation, systems, goal) values ($1, 'Acme', '{b.example}', 'G')", [A])).toMatchObject({ ok: false, code: "23505" });
+          expect(await again("insert into engagement_requests (owner, organisation, systems, goal, status) values ($1, 'Acme', '{}', 'G', 'cancelled')", [A])).toMatchObject({ ok: false, code: "23514" });
+          expect(await again("insert into engagement_alerts (engagement_id, owner, event) values ($1, $2, 'stopped')", [eng, A])).toMatchObject({ ok: false, code: "23505" });
+          expect(await again("insert into engagement_alerts (engagement_id, owner, event, subject) values ($1, $2, 'stopped', 'again')", [eng, A])).toMatchObject({ ok: true });
+        },
+      );
+      await db.pool.query("delete from engagement_requests where owner = $1", [A]);
+    });
+  });
+
   describe("fix_plans and fix_plan_items", () => {
     it("are service-role-only: owners manage plans and link holders read them through the API", async () => {
       await asActor(db, service, async (c) => {

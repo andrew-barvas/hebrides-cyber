@@ -23,6 +23,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { scoreCvss31 } from "@/lib/cvss";
 import { COVERAGE_AREA_IDS, COVERAGE_STATUSES } from "@/lib/engagementCoverage";
 import { summariseDefence } from "@/lib/engagementDefence";
+import { alertCustomer } from "@/lib/engagementAlerts";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import {
   LIST_FULL,
@@ -215,11 +216,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // What the customer has already been shown can be withdrawn with a reason, but never quietly disappear.
       if (body.status === "draft") update = update.eq("status", "draft");
       if (body.status === "withdrawn") update = update.eq("status", "confirmed");
-      const { data, error } = await update.select("id, severity").maybeSingle();
+      const { data, error } = await update.select("id, severity, status").maybeSingle();
       if (error) return res.status(500).json({ error: error.message });
       if (!data) return res.status(409).json({ error: "That finding has changed or can't make that move. Only a confirmed finding can be withdrawn, and a confirmed one can't go back to draft." });
       const verb = body.status === "confirmed" ? "confirmed" : body.status === "withdrawn" ? "withdrawn" : "updated";
       await audit(`engagement_finding.${verb}`, { finding_id: body.findingId, severity: (data as { severity: string }).severity });
+      // Also when one already confirmed turns out to be critical. The alert goes once per finding.
+      const { severity, status } = data as { severity: string; status: string };
+      if (status === "confirmed" && severity === "critical") await alertCustomer(db, engagement, "critical_finding", body.findingId);
       return res.status(200).json({ ok: true });
     }
     case "add_activity": {

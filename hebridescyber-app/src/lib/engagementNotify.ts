@@ -22,10 +22,17 @@ export async function notifyTeam(reference: string, what: string): Promise<boole
   return send(process.env.CONTACT_EMAIL || "hello@hebridescyber.co.uk", `Engagement ${reference}: ${what}`, body([`${what}.`], { href: `${site()}/admin`, text: "Open the Engagements tab" }));
 }
 
-export async function notifyCustomer(admin: SupabaseClient, engagement: { id: string; owner: string; reference: string }, what: string, detail: string): Promise<boolean> {
-  const { data, error } = await admin.from("users").select("email").eq("id", engagement.owner).maybeSingle();
+export const engagementUrl = (id: string) => `${site()}/dashboard/engagements/${id}`;
+
+export function notifyCustomer(admin: SupabaseClient, engagement: { id: string; owner: string; reference: string }, what: string, detail: string): Promise<boolean> {
+  return notifyOwner(admin, engagement.owner, `Engagement ${engagement.reference}: ${what}`, detail, `/dashboard/engagements/${engagement.id}`);
+}
+
+/** An email to an account's owner, with a link to a page of ours. */
+export async function notifyOwner(admin: SupabaseClient, owner: string, subject: string, detail: string, path: string): Promise<boolean> {
+  const { data, error } = await admin.from("users").select("email").eq("id", owner).maybeSingle();
   if (error) console.error("[engagement-notify] could not read the customer's address:", error.message);
   const email = (data as { email: string | null } | null)?.email;
   if (!email) return false;
-  return send(email, `Engagement ${engagement.reference}: ${what}`, body([detail], { href: `${site()}/dashboard/engagements/${engagement.id}`, text: "Open your engagement" }));
+  return send(email, subject, body([detail], { href: `${site()}${path}`, text: "Open your engagement" }));
 }

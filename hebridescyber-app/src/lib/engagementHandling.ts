@@ -87,7 +87,7 @@ export async function eraseSecretsAtEnd(admin: SupabaseClient, engagement: { id:
 export const RETEST_NOTE_DAYS = 30;
 
 /**
- * Deletes the evidence and every note about it, keeping what was found, its
+ * Deletes the evidence, every note about it and the conversation, keeping what was found, its
  * result and what to do about it. The number of records it was deleted from.
  * Nothing goes while a retest is waiting under a live permission: it needs the
  * evidence, and that is 31 days at most.
@@ -104,6 +104,7 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
   const steps = [
     admin.from("engagement_findings").update({ evidence: "" }).eq("engagement_id", engagementId).neq("evidence", "").select("id"),
     admin.from("engagement_activity").update({ source_ip: null }).eq("engagement_id", engagementId).not("source_ip", "is", null).select("id"),
+    admin.from("engagement_messages").delete().eq("engagement_id", engagementId).select("id"),
     admin.from("engagement_findings").update({ withdrawn_reason: null }).eq("engagement_id", engagementId).not("withdrawn_reason", "is", null).select("id"),
     admin.from("engagement_activity").update({ response_note: "" }).eq("engagement_id", engagementId).neq("response_note", "").select("id"),
     ...(reportId

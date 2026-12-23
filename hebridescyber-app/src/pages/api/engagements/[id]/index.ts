@@ -15,6 +15,7 @@ import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { authenticateApiRequest } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { alertCustomer } from "@/lib/engagementAlerts";
 import { eraseSecretsAtEnd, lastSetBy, loadHandling, secondApproverRequired } from "@/lib/engagementHandling";
 import {
   checkTestingWindows,
@@ -206,6 +207,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (updated.status !== "ok") return sendEngagementFailure(res, ROUTE, updated);
   if (!updated.data) return res.status(409).json({ error: CONFLICT });
 
+  if (body.to === "in_window") await alertCustomer(supabaseAdmin, engagement, "testing_started");
   if (body.to === "closed") await eraseSecretsAtEnd(supabaseAdmin, engagement, adminId);
   if (detailFields.length > 0) {
     await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement.updated", resourceType: "engagement", resourceId: id, metadata: { fields: detailFields } });

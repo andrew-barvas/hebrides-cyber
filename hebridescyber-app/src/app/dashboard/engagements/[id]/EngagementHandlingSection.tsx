@@ -135,10 +135,10 @@ export default function EngagementHandlingSection({ engagementId, accessToken }:
 
       <p className="mt-4 text-sm text-cybermuted">
         {evidence.deletedAt
-          ? `Evidence from this test was deleted on ${evidence.deletedAt.slice(0, 10)}. What was found, and how to fix it, is kept.`
+          ? `Evidence and messages from this test were deleted on ${evidence.deletedAt.slice(0, 10)}. What was found, and how to fix it, is kept.`
           : evidence.deleteOn
-            ? `Evidence from this test will be deleted on ${evidence.deleteOn.slice(0, 10)}. Download your report before then if you need it.`
-            : `Evidence from this test is deleted ${evidence.days} days after the engagement ends.`}{" "}
+            ? `Evidence and messages from this test will be deleted on ${evidence.deleteOn.slice(0, 10)}. Download your report before then if you need it.`
+            : `Evidence and messages from this test are deleted ${evidence.days} days after the engagement ends.`}{" "}
         If you ask for a retest, deletion waits for it, and what we told you about it is kept for at least 30 days. Results of any scans are separate: like all scan results in your account, they&apos;re kept for 12 months.
       </p>
       {approval?.secondPerson && <p className="mt-1 text-sm text-cybermuted">A second member of our team checked this engagement before testing was authorised, on {approval.at.slice(0, 10)}.</p>}
