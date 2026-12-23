@@ -4,8 +4,9 @@ import { gatherWafEvidence } from "./wafEvidence";
 type Reply = { status: number; headers?: Record<string, string> };
 /** Replies, in order, to the plain, harmless and attack requests. */
 function site(...replies: Reply[]) {
+  let next = 0;
   const fetchMock = vi.fn<(url: URL, init: RequestInit) => Promise<Response>>(async () => {
-    const { status, headers } = replies[fetchMock.mock.calls.length - 1];
+    const { status, headers } = replies[next++];
     return new Response(null, { status, headers });
   });
   vi.stubGlobal("fetch", fetchMock);
