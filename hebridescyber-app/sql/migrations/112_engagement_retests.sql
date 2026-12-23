@@ -1,4 +1,4 @@
--- Migration 111: retests and testing letters, for after an Exploit engagement's
+-- Migration 112: retests and testing letters, for after an Exploit engagement's
 -- report is published (src/lib/engagementRetests.ts, engagementLetters.ts).
 --
 --   engagements.retests_included / retest_days
@@ -23,7 +23,7 @@
 --       changes after it is issued. `code` is stored as it is, not hashed: it
 --       opens only what the letter already says, and the PDF must print it again.
 --
--- Service-role only in both directions, as 106 and 110. RLS on, no policies.
+-- Service-role only in both directions, as 106 and 111. RLS on, no policies.
 --
 -- Idempotent — safe to re-run.
 

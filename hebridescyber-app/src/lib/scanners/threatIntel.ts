@@ -56,10 +56,13 @@ type KevEntry = {
   product?: string;
   vulnerabilityName?: string;
   dateAdded?: string;
+  shortDescription?: string;
+  notes?: string;
 };
 /**
  * `ransomware` is all the finding pass needs. The descriptive fields are kept
- * for src/lib/emergingThreats.ts, which alerts on catalog additions by date —
+ * for src/lib/emergingThreats.ts, which alerts on catalog additions by date, and
+ * src/lib/threatWatch/exploitedList.ts, which publishes them —
  * absent when the feed omits them, never filled with a placeholder.
  */
 export type KevRecord = {
@@ -69,6 +72,10 @@ export type KevRecord = {
   vulnerabilityName?: string;
   /** YYYY-MM-DD, the day CISA added the CVE to the catalog. */
   dateAdded?: string;
+  /** CISA's one-paragraph description. */
+  description?: string;
+  /** CISA's notes: links to the vendor's advisory, separated by semicolons. */
+  notes?: string;
 };
 export type KevIndex = Map<string, KevRecord>;
 export type EpssIndex = Map<string, { epss: number; percentile: number }>;
@@ -93,6 +100,8 @@ export function parseKev(body: unknown): KevIndex {
       product: text(entry.product),
       vulnerabilityName: text(entry.vulnerabilityName),
       dateAdded: dateAdded && KEV_DATE_RE.test(dateAdded) ? dateAdded : undefined,
+      description: text(entry.shortDescription),
+      notes: text(entry.notes),
     });
   }
   return index;
