@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import { MessageThread } from "@/components/engagements/MessageThread";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
@@ -167,6 +168,17 @@ export default function EngagementStatusPage() {
       {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
       {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
       {accessToken && reportPublished && <EngagementFollowUpSection engagementId={engagement.id} accessToken={accessToken} />}
+      {accessToken && (
+        <Card className="mt-6">
+          <CardHeader>
+            <div>
+              <CardTitle as="h2">Messages and alerts</CardTitle>
+              <CardDescription>Talk to the people testing your systems. We email you when testing starts or stops, when we confirm a critical finding, and when your report is ready. If something looks wrong now, use the stop button.</CardDescription>
+            </div>
+          </CardHeader>
+          <MessageThread key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />
+        </Card>
+      )}
       {accessToken && <EngagementHandlingSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}
 
       <section className="mt-6 space-y-2">

@@ -78,7 +78,7 @@ export async function eraseSecretsAtEnd(admin: SupabaseClient, engagement: { id:
   else if (erased.data > 0) await logAuditEvent(admin, { actorId, ownerId: engagement.owner, action: "engagement_secret.erased_at_end", resourceType: "engagement", resourceId: engagement.id, metadata: { erased: erased.data } });
 }
 
-/** Deletes the evidence, keeping what was found and what to do about it. The number of records it was deleted from. */
+/** Deletes the evidence and the conversation, keeping what was found and what to do about it. The number of records it was deleted from. */
 export async function deleteEvidence(admin: SupabaseClient, engagementId: string): Promise<Loaded<number>> {
   const report = await admin.from("engagement_reports").select("id").eq("engagement_id", engagementId).maybeSingle();
   if (report.error) return { ok: false, error: report.error };
@@ -89,6 +89,7 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
   const steps = [
     admin.from("engagement_findings").update({ evidence: "" }).eq("engagement_id", engagementId).neq("evidence", "").select("id"),
     admin.from("engagement_activity").update({ source_ip: null }).eq("engagement_id", engagementId).not("source_ip", "is", null).select("id"),
+    admin.from("engagement_messages").delete().eq("engagement_id", engagementId).select("id"),
     ...(reportId ? [admin.from("engagement_report_items").update({ evidence: "" }).eq("report_id", reportId).neq("evidence", "").select("id")] : []),
     ...(retestIds.length ? [admin.from("engagement_retest_items").update({ note: "" }).in("retest_id", retestIds).neq("note", "").select("item_id")] : []),
   ];

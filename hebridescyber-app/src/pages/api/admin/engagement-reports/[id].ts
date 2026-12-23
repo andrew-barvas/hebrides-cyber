@@ -14,6 +14,7 @@ import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { coverageProblem } from "@/lib/engagementCoverage";
+import { alertCustomer } from "@/lib/engagementAlerts";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { loadCoverage } from "@/lib/engagementProgress";
 import { reportReliedOn } from "@/lib/engagementRetests";
@@ -110,6 +111,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         resourceId: id,
         metadata: { engagement_id: report.engagement_id },
       });
+      if (body.status === "published") {
+        const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
+        // Published again after a correction is news too, so each time counts.
+        if (loaded.status === "ok") await alertCustomer(supabaseAdmin, loaded.data, "report_published", String(update.published_at));
+      }
     }
     return res.status(200).json({ report: saved });
   }

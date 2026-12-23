@@ -49,7 +49,7 @@ it("opens only what we found, and erases on request", async () => {
 it.each([
   [{ days: 90, deleteOn: null, deletedAt: null }, /deleted 90 days after/],
   [{ days: 90, deleteOn: "2027-03-01T00:00:00Z", deletedAt: null }, /will be deleted on 2027-03-01/],
-  [{ days: 90, deleteOn: "2027-03-01T00:00:00Z", deletedAt: "2027-03-02T00:00:00Z" }, /was deleted on 2027-03-02/],
+  [{ days: 90, deleteOn: "2027-03-01T00:00:00Z", deletedAt: "2027-03-02T00:00:00Z" }, /were deleted on 2027-03-02/],
 ])("says what happens to evidence (%#)", async (evidence, words) => {
   data = { ...data, canAdd: false, evidence };
   show();

@@ -68,6 +68,7 @@ describe("the daily job", () => {
       engagement_report_items: [{ id: "i1", report_id: "r1", title: "Keep", evidence: "screen", remediation: "Fix it" }, { id: "i9", report_id: "r9", evidence: "someone else's" }],
       engagement_findings: [{ id: "f1", engagement_id: "e1", title: "Keep", evidence: "screen" }],
       engagement_activity: [{ id: "a1", engagement_id: "e1", source_ip: "192.0.2.1", description: "Keep" }],
+      engagement_messages: [{ id: "m1", engagement_id: "e1", body: "private" }, { id: "m9", engagement_id: "e9", body: "someone else's" }],
       engagement_retests: [{ id: "t1", engagement_id: "e1" }],
       engagement_retest_items: [{ retest_id: "t1", item_id: "i1", note: "seen", result: "fixed" }],
     });
@@ -83,7 +84,8 @@ describe("the daily job", () => {
   it("erases secrets at once, and evidence only on its date", async () => {
     const db = await seeded({ expires_at: "2026-12-20T00:00:00Z" });
     expect(await applyEngagementRetention(client(db), now)).toEqual({ secretsErased: 1, evidenceDeleted: 0, errors: [] });
-    expect(await applyEngagementRetention(client(db), new Date("2027-01-20T00:00:00Z"))).toEqual({ secretsErased: 0, evidenceDeleted: 4, errors: [] });
+    expect(await applyEngagementRetention(client(db), new Date("2027-01-20T00:00:00Z"))).toEqual({ secretsErased: 0, evidenceDeleted: 5, errors: [] });
+    expect(db.tables.engagement_messages.map((m) => m.id)).toEqual(["m9"]);
     expect(db.tables.engagement_report_items).toMatchObject([{ title: "Keep", evidence: "", remediation: "Fix it" }, { evidence: "someone else's" }]);
     expect(db.tables.engagement_retest_items[0]).toMatchObject({ note: "", result: "fixed" });
     expect(db.tables.engagement_activity[0]).toMatchObject({ source_ip: null, description: "Keep" });
