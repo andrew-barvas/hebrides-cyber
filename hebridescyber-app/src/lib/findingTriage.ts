@@ -24,6 +24,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { hostOf } from "./findingLifecycle";
+import { readAllRows } from "./pagedRead";
 
 export const TRIAGE_STATES = ["accepted_risk", "false_positive", "snoozed", "not_applicable"] as const;
 export type TriageState = (typeof TRIAGE_STATES)[number];
@@ -197,14 +198,15 @@ async function loadTriage(
   host: string | null
 ): Promise<TriageLoad> {
   try {
-    let query = supabaseAdmin.from("finding_triage").select(TRIAGE_COLUMNS).eq("owner", ownerId);
-    if (host) query = query.eq("target_host", host);
-    const { data, error } = await query;
-    if (error) {
-      if (isMissingSchemaError(error)) return { rows: [], available: false, error: null };
-      return { rows: [], available: true, error: error.message };
+    const read = await readAllRows<TriageDbRow>(() => {
+      const query = supabaseAdmin.from("finding_triage").select(TRIAGE_COLUMNS).eq("owner", ownerId);
+      return host ? query.eq("target_host", host) : query;
+    });
+    if (!read.ok) {
+      if (isMissingSchemaError(read.error)) return { rows: [], available: false, error: null };
+      return { rows: [], available: true, error: read.error.message };
     }
-    return { rows: ((data ?? []) as TriageDbRow[]).filter((r) => isTriageState(r.state)), available: true, error: null };
+    return { rows: read.rows.filter((r) => isTriageState(r.state)), available: true, error: null };
   } catch (err) {
     return { rows: [], available: true, error: (err as Error).message };
   }

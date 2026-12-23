@@ -6,7 +6,7 @@ import { webHostKey } from "../assetRegister/keys";
 import { isMissingSchemaError } from "../dbErrors";
 import { kitItemName } from "../kitWatch/evaluate";
 import { loadExposureGroups } from "./exposureList";
-import { PAGE_ROWS, readAllById } from "./pages";
+import { PAGE_ROWS, readAllById } from "../pagedRead";
 import { recentRecheckRuns } from "./recheckRuns";
 
 const DAY_MS = 24 * 60 * 60 * 1000;

@@ -13,7 +13,7 @@ import { effectiveInternetFacing } from "../assetRegister/internetFacing";
 import { isMissingSchemaError } from "../dbErrors";
 import { DEFAULT_TARGET_CONTEXT, loadTargetContexts, type Criticality, type Environment, type TargetContext } from "../estatePriority";
 import { readSnapshot } from "./catalogue";
-import { PAGE_ROWS, readAllById } from "./pages";
+import { PAGE_ROWS, readAllById } from "../pagedRead";
 import { threatPriority } from "./priority";
 import type { AssetKind, Confidence, Verdict } from "./reasons";
 import type { ExposureStatus } from "./transitions";

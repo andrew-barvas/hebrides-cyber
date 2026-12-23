@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Row = Record<string, unknown>;
 type Filter = (r: Row) => boolean;
-type Failure = { table: string; op: string; message: string; code?: string; once?: boolean };
+type Failure = { table: string; op: string; message: string; code?: string; once?: boolean; /** Let this many matching calls through first: 1 fails the second page. */ after?: number };
 
 /** PostgREST's or=(...) logic tree, enough for col.op.value and and(...) terms. */
 function logicFilter(expr: string): Filter {
@@ -96,6 +96,8 @@ export type MemoryDb = {
   fail: (f: Failure) => void;
   /** Writes per table, to assert a re-run wrote nothing. */
   writes: Record<string, number>;
+  /** Rows one select may return, whatever it asks for: Supabase's max-rows (1,000 by default), which it applies silently. */
+  maxRows: number | null;
   /** The clock claim_threat_eval_jobs() and created_at use. */
   setNow: (iso: string) => void;
   /** Answers for SQL functions that only a real Postgres runs, by name. */
@@ -118,6 +120,10 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
     const i = failures.findIndex((f) => f.table === t && (f.op === op || f.op === "*"));
     if (i < 0) return null;
     const f = failures[i];
+    if (f.after) {
+      f.after--;
+      return null;
+    }
     if (f.once) failures.splice(i, 1);
     return { message: f.message, code: f.code ?? "XX000" };
   };
@@ -198,6 +204,7 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       if (order.length > 0) out = [...out].sort((a, b) => { for (const o of order) { const c = cmp(a[o.col], b[o.col]); if (c !== 0) return o.asc ? c : -c; } return 0; });
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limit !== null) out = out.slice(0, limit);
+      if (op === "select" && db.maxRows !== null) out = out.slice(0, db.maxRows);
       const project = (r: Row) => (columns ? Object.fromEntries(columns.map((c) => [c, r[c] ?? null])) : r);
       const copies = out.map((r) => structuredClone(project(r)));
       if (single) {
@@ -272,15 +279,17 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
     return Promise.resolve({ data: claimable.map((j) => structuredClone(j)), error: null });
   };
 
-  return {
+  const db: MemoryDb = {
     client: { from, rpc } as unknown as SupabaseClient,
     tables,
     rows: (name) => table(name),
     fail: (f) => failures.push(f),
     writes,
+    maxRows: null,
     functions,
     setNow: (iso) => {
       now = iso;
     },
   };
+  return db;
 }

@@ -146,6 +146,8 @@ describe("reasonLength", () => {
 });
 
 describe("loaders", () => {
+  /** The page after the last row: always empty here (pagedRead.ts asks for it). */
+  const emptyPage = { order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) };
   function client(result: { data: unknown; error: { code?: string; message: string } | null }, seen: string[] = []) {
     return {
       from: (table: string) => {
@@ -153,6 +155,9 @@ describe("loaders", () => {
         const b: Record<string, unknown> = {
           select: () => b,
           eq: (col: string, val: string) => (seen.push(`${col}=${val}`), b),
+          order: () => b,
+          limit: () => b,
+          gt: () => emptyPage,
           then: (resolve: (v: unknown) => unknown) => Promise.resolve(result).then(resolve),
         };
         return b;
@@ -165,7 +170,9 @@ describe("loaders", () => {
     const out = await loadTriageForHost(client({ data: [row("a")], error: null }, seen), "o1", "Shop.Example");
     expect(out).toMatchObject({ available: true, error: null });
     expect(out.rows).toHaveLength(1);
-    expect(seen).toEqual(["finding_triage", "owner=o1", "target_host=shop.example"]);
+    // Once per page, the last of them empty.
+    const page = ["finding_triage", "owner=o1", "target_host=shop.example"];
+    expect(seen).toEqual([...page, ...page]);
   });
 
   it("reports unavailable, not an error, before migration 046", async () => {
