@@ -18,3 +18,29 @@ describe("Privacy policy: software package lookups", () => {
     expect(section()).toMatch(/do not send them your source code/);
   });
 });
+
+// Where a scanned site is looked up: recon.ts, safeBrowsing.ts, waybackDiscovery.ts,
+// domainRegistration.ts, subdomains.ts, and nuclei's callback server (worker/tools/nuclei.ts).
+describe("Privacy policy: website lookups", () => {
+  const text = () => {
+    const parts: string[] = [];
+    for (let el = screen.getByRole("heading", { name: "Website lookups" }).nextElementSibling; el && !/^H[23]$/.test(el.tagName); el = el.nextElementSibling) parts.push(el.textContent ?? "");
+    return parts.join(" ");
+  };
+
+  it("names every outside service a scan looks the site up with", () => {
+    render(<PrivacyPage />);
+    for (const service of ["Google Safe Browsing", "Shodan", "crt.sh", "Internet Archive", "Cloudflare", "registry", "ProjectDiscovery"]) expect(text()).toContain(service);
+  });
+
+  it("says what is sent and what is not", () => {
+    render(<PrivacyPage />);
+    for (const sent of ["web address", "domain name", "IP address"]) expect(text()).toContain(sent);
+    expect(text()).toContain("do not send them your name, your account details or your scan results");
+  });
+
+  it("doesn't name a service that isn't switched on", () => {
+    render(<PrivacyPage />);
+    expect(text()).not.toMatch(/have i been pwned/i);
+  });
+});
