@@ -9,6 +9,7 @@
 // When ZAP_API_URL is not set, returns gracefully.
 
 import type { Finding } from "../../lib/scanners/index";
+import { zapFindings } from "./zapFindings";
 
 const ZAP_SPIDER_POLL_MS = 5_000;
 const ZAP_SPIDER_TIMEOUT_MS = 120_000;
@@ -24,6 +25,8 @@ export type ZapAlert = {
   url: string;
   /** The parameter ZAP attacked, when the alert has one. */
   param?: string;
+  /** What ZAP sent; for the User Agent Fuzzer, the browser name it tried. */
+  attack?: string;
   solution: string;
   reference: string;
 };
@@ -32,22 +35,6 @@ export type ZapResult =
   | { status: "completed"; alerts: ZapAlert[]; findings: Finding[] }
   | { status: "not_configured"; alerts: []; note?: string }
   | { status: "error"; alerts: []; note: string };
-
-function zapRiskToSeverity(risk: string): Finding["severity"] {
-  switch (risk.toLowerCase()) {
-    case "high":
-      return "high";
-    case "medium":
-      return "medium";
-    case "low":
-      return "low";
-    case "informational":
-    case "info":
-      return "info";
-    default:
-      return "info";
-  }
-}
 
 async function zapGet<T>(
   base: string,
@@ -178,21 +165,7 @@ export async function runZap(targetUrl: string, options: ZapOptions = {}): Promi
 
     const alerts: ZapAlert[] = alertsResp.alerts ?? [];
 
-    // alert.solution is ZAP's own real, evidenced fix guidance for this
-    // specific alert type — used directly as remediation rather than
-    // duplicated as static text, unlike nuclei/sqlmap/nmap (see
-    // remediationText.ts's header comment on the extended tool suite).
-    const findings: Finding[] = alerts.map((alert) => ({
-      checkId: `zap.alert:${alert.name}`,
-      severity: zapRiskToSeverity(alert.risk),
-      title: `[ZAP] ${alert.name}`,
-      detail: alert.description ?? alert.solution ?? "No additional detail.",
-      remediation: alert.solution || undefined,
-      // Lets proofOfExploit.ts re-check a reflected-XSS alert with one harmless probe.
-      ...(alert.url && alert.param ? { metadata: { url: alert.url, parameter: alert.param } } : {}),
-    }));
-
-    return { status: "completed", alerts, findings };
+    return { status: "completed", alerts, findings: zapFindings(alerts) };
   } catch (err) {
     return {
       status: "error",

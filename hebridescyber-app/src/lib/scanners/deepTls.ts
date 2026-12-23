@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Finding } from "./index";
 import * as FIX from "./remediationText";
+import { readTlsServing, type TlsServing } from "./tlsServing";
 
 const execFileAsync = execTool;
 
@@ -261,9 +262,10 @@ const SUPPRESSED_PREFIXES = ["cookie_", "overall_grade"];
  * testssl.sh check ids that represent Azure Static Web Apps / CDN platform
  * configuration that the app operator cannot change. When — and only when —
  * the target is detected as served by Azure's platform (PLATFORM_TLS_TECHNOLOGIES
- * in the fingerprint), these are demoted to "info": still in the report for
- * transparency, but not penalising a score for something the customer can't
- * fix.
+ * in the fingerprint, or Azure's own default certificate, see tlsServing.ts),
+ * these are demoted to "info": still in the report for transparency, but not
+ * penalising a score for something the customer can't fix. Their advice says
+ * the same instead of giving web-server settings the customer has no access to.
  *
  * Never demoted for other targets. On a self-hosted nginx, obsolete CBC
  * suites or SHA-1 signature algorithms are the operator's own configuration
@@ -273,6 +275,8 @@ export const PLATFORM_TLS_TECHNOLOGIES = ["Azure CDN", "Azure App Service"] as c
 
 export type DeepTlsOptions = {
   platformManagedTls?: boolean;
+  /** What plain handshakes saw. A null in it means unknown, and testssl's verdict stands. */
+  serving?: TlsServing | null;
   /** The profile promises no test payloads: skip INTRUSIVE_PROBE_ARGS. */
   nonIntrusive?: boolean;
 };
@@ -283,7 +287,25 @@ const PLATFORM_INFRA_IDS = new Set([
   // every target, see buildPostQuantumFinding().
   "FS_TLS12_sig_algs",    // RSA+SHA1 in TLS 1.2 signature algorithms — Azure platform TLS config
   "cipherlist_OBSOLETED", // CBC cipher suites in TLS 1.2 — Azure SWA platform; TLS 1.3 is available to modern clients
+  "OCSP_stapling",        // each Azure front-end node staples or not from its own cache
 ]);
+
+/** Verdicts plain handshakes can overturn or put down to the platform, so they are worth making. */
+function needsServingRead(entries: TestsslEntry[]): boolean {
+  return entries.some((e) => PLATFORM_INFRA_IDS.has(normaliseCheckId(e.id)) && SEVERITY_MAP[e.severity.toUpperCase()] !== undefined);
+}
+
+/**
+ * True when the handshakes disprove this entry. An id with a certificate
+ * suffix (" <hostCert#1>") means the host serves more than one certificate and
+ * we read only one of them, so nothing is disproved.
+ */
+function disprovedByServing(entry: TestsslEntry, serving: TlsServing | null | undefined): boolean {
+  if (!serving) return false;
+  if (entry.id === "cert_trust_wildcard") return serving.servesWildcard === false;
+  if (entry.id === "OCSP_stapling") return serving.ocspStapled === true;
+  return false;
+}
 
 /**
  * tls.ts already reports a self-signed certificate as `tls.self-signed`.
@@ -342,6 +364,8 @@ const TITLES: Record<string, string> = {
   cert_ocspRevoked: "Certificate has been revoked (OCSP)",
   cert_crlRevoked: "Certificate has been revoked (CRL)",
   OCSP_stapling: "OCSP stapling not enabled",
+  cert_trust_wildcard: "Wildcard certificate in use",
+  FS_TLS12_sig_algs: "SHA-1 signatures accepted in TLS 1.2 handshakes",
   certificate_transparency: "No Certificate Transparency information",
   cipher_order: "Server does not enforce its own cipher order",
 };
@@ -367,7 +391,10 @@ const CIPHER_CATEGORY_LABELS: Record<string, string> = {
 
 function remediationFor(id: string): string {
   if (id.startsWith("cipherlist_") || id.startsWith("cipher-")) return FIX.DEEP_TLS_CIPHERS;
-  if (id.startsWith("cert_") || id.startsWith("intermediate_cert") || id === "OCSP_stapling") {
+  if (id === "OCSP_stapling") return FIX.DEEP_TLS_OCSP_STAPLING;
+  if (id === "cert_trust_wildcard") return FIX.DEEP_TLS_WILDCARD_CERTIFICATE;
+  if (id === "FS_TLS12_sig_algs") return FIX.DEEP_TLS_SIGNATURE_ALGORITHMS;
+  if (id.startsWith("cert_") || id.startsWith("intermediate_cert")) {
     return FIX.DEEP_TLS_CERTIFICATE;
   }
   if (["SSLv2", "SSLv3", "TLS1", "TLS1_1", "TLS1_2", "TLS1_3"].includes(id)) return FIX.DEEP_TLS_PROTOCOL;
@@ -472,6 +499,7 @@ function buildCipherFinding(entries: TestsslEntry[], platformManagedTls: boolean
   if (entries.length === 0) return null;
 
   let worst: Finding["severity"] | null = null;
+  const allPlatform = platformManagedTls && entries.every((e) => PLATFORM_INFRA_IDS.has(e.id));
   const categoryParts: string[] = [];
   const suiteNames: string[] = [];
   const cves = new Set<string>();
@@ -515,7 +543,7 @@ function buildCipherFinding(entries: TestsslEntry[], platformManagedTls: boolean
     severity: worst,
     title: `[testssl] Weak cipher suites accepted (${groupCount} group${groupCount === 1 ? "" : "s"})`,
     detail: details.join(". "),
-    remediation: FIX.DEEP_TLS_CIPHERS,
+    remediation: allPlatform ? FIX.DEEP_TLS_PLATFORM_MANAGED : FIX.DEEP_TLS_CIPHERS,
   };
   if (cves.size > 0) finding.cveIds = [...cves].sort();
   return finding;
@@ -589,7 +617,7 @@ export function buildFindings(
   entries: TestsslEntry[],
   options: DeepTlsOptions = {}
 ): { findings: Finding[]; truncated: boolean; warnCount: number } {
-  const platformManagedTls = options.platformManagedTls ?? false;
+  const platformManagedTls = Boolean(options.platformManagedTls || options.serving?.azurePlatform);
   const cipherEntries: TestsslEntry[] = [];
   const byCheckId = new Map<string, Finding>();
   let postQuantum: Finding | null = null;
@@ -607,6 +635,7 @@ export function buildFindings(
     const severity = SEVERITY_MAP[rawSeverity];
     if (!severity) continue; // OK / INFO / DEBUG — not a defect
     if (shouldSuppress(id, entry.finding)) continue;
+    if (disprovedByServing(entry, options.serving)) continue;
 
     if (id === PQ_TESTSSL_ID) {
       postQuantum = buildPostQuantumFinding(entry);
@@ -618,7 +647,10 @@ export function buildFindings(
       continue;
     }
 
-    const effectiveSeverity: Finding["severity"] = platformManagedTls && PLATFORM_INFRA_IDS.has(id) ? "info" : severity;
+    // A wildcard certificate the customer brought to Azure is theirs to change.
+    const ownWildcard = id === "cert_trust_wildcard" && options.serving?.servesWildcard === true;
+    const platformOwned = platformManagedTls && PLATFORM_INFRA_IDS.has(id) && !ownWildcard;
+    const effectiveSeverity: Finding["severity"] = platformOwned ? "info" : severity;
     const cwe = entry.cwe?.trim();
     const checkId = `deep-tls.finding:${id}`;
     const finding: Finding = {
@@ -629,7 +661,7 @@ export function buildFindings(
       // ("offered (NOT ok)", "VULNERABLE, uses 64 bit block ciphers", ...) —
       // i.e. the evidence, carried through unedited.
       detail: cwe ? `${entry.finding} (${cwe})` : entry.finding,
-      remediation: remediationFor(id),
+      remediation: platformOwned ? FIX.DEEP_TLS_PLATFORM_MANAGED : remediationFor(id),
     };
     const cves = cveIdsFrom(entry);
     if (cves.length > 0) finding.cveIds = cves;
@@ -717,6 +749,14 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
 
   const args = [...TESTSSL_OUTPUT_ARGS, "--jsonfile", jsonFile, ...testsslScopeArgs(options.nonIntrusive), uri];
 
+  // Best-effort: a failed read is "don't know", so testssl's verdicts stand.
+  const buildFromRun = async (entries: TestsslEntry[]) => {
+    const serving = needsServingRead(entries)
+      ? await readTlsServing(host, Number(port), { checkStapling: entries.some((e) => normaliseCheckId(e.id) === "OCSP_stapling") })
+      : null;
+    return buildFindings(entries, { ...options, serving });
+  };
+
   const readEntries = async (): Promise<TestsslEntry[]> => {
     try {
       return parseTestsslJson(await readFile(jsonFile, "utf8"));
@@ -734,7 +774,7 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
     const entries = await readEntries();
     const problem = scanProblemOf(entries);
     if (problem) return { status: "error", host, findings: [], note: `testssl.sh could not test the server: ${problem}` };
-    const { findings, truncated, warnCount } = buildFindings(entries, options);
+    const { findings, truncated, warnCount } = await buildFromRun(entries);
     return {
       status: "completed",
       host,
@@ -758,7 +798,7 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
     const problem = scanProblemOf(entries);
     if (problem) return { status: "error", host, findings: [], note: `testssl.sh could not test the server: ${problem}` };
     if (entries.length > 0) {
-      const { findings, truncated, warnCount } = buildFindings(entries, options);
+      const { findings, truncated, warnCount } = await buildFromRun(entries);
       return {
         status: "completed",
         host,

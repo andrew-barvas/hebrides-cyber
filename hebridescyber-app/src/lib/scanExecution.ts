@@ -75,6 +75,7 @@ import { hostOf, syncFindingLifecycle } from "./findingLifecycle";
 import { assessFindings, attachExploitability, type ExploitabilityAssessment } from "./exploitability";
 import { persistAssessments, supersedeAssessments } from "./exploitability/persist";
 import { consolidateFindings } from "./findingConsolidation";
+import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
 import { triageIfEnabled } from "./scanners/aiTriage";
@@ -658,11 +659,12 @@ export async function runExtendedTools(
         detail: `A web application firewall (${waf.waf}${waf.vendor ? `, ${waf.vendor}` : ""}) is protecting this application. ${waf.evidence}`,
       });
     } else {
+      // Info: having no WAF is a missing extra layer, not a weakness in the site.
       findings.push({
         checkId: "whatwaf.no-waf",
-        severity: "medium",
+        severity: "info",
         title: "[WhatWaf] No Web Application Firewall detected",
-        detail: `No WAF was detected protecting this application. ${waf.evidence} A WAF provides defence-in-depth against common web attacks.`,
+        detail: `No WAF was detected protecting this application. ${waf.evidence} A WAF is an optional extra layer against common web attacks, so this doesn't affect the score.`,
         remediation: WAF_NOT_DETECTED,
       });
     }
@@ -1108,6 +1110,7 @@ export async function executeScan(
           : null;
       const toolOutcome = await runExtendedTools(targetUrl, repoConnection?.github_repo ?? null, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls);
       extended = toolOutcome.extended;
+      if ((extended.zap as { status?: string } | undefined)?.status === "completed") toolOutcome.findings.push(...redirectOnlyFindings(targetUrl, crawl));
       if (toolOutcome.supersedesReconSubdomains) {
         findings = findings.filter((f) => f.checkId !== "recon.subdomains-found");
       }
