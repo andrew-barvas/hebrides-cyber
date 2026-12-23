@@ -4,6 +4,7 @@ import { buildSnapshot, threatDraftSchema } from "./catalogue";
 import { toCard } from "./board";
 import { STARTER_THREATS } from "./starters";
 import {
+  advisoryCacheSize,
   clearAdvisoryCache,
   listAdvisoriesFirstPublishedBetween,
   listPublicAdvisories,
@@ -163,5 +164,18 @@ describe("cache", () => {
     await listPublicAdvisories(broken.client);
     await listPublicAdvisories(broken.client);
     expect(broken.calls.filter((c) => c.table === "threats")).toHaveLength(2);
+  });
+});
+
+describe("cache size", () => {
+  it("drops expired entries, so windows that change on every request can't grow it without limit", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-23T10:00:00Z"));
+    const sb = db([], {});
+    for (let i = 0; i < 5; i++) await listAdvisoriesFirstPublishedBetween(sb.client, `2026-11-2${i}T00:00:00.000Z`, "2026-12-23T10:00:00.000Z");
+    expect(advisoryCacheSize()).toBe(5);
+    vi.setSystemTime(new Date("2026-12-23T10:06:00Z"));
+    await listAdvisoriesFirstPublishedBetween(sb.client, "2026-11-30T00:00:00.000Z", "2026-12-23T10:06:00.000Z");
+    expect(advisoryCacheSize()).toBe(1);
   });
 });

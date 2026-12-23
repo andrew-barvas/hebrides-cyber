@@ -44,12 +44,22 @@ export function clearAdvisoryCache(): void {
   cache.clear();
 }
 
+/** Tests only: how many results are cached. */
+export function advisoryCacheSize(): number {
+  return cache.size;
+}
+
 async function cached<T>(key: string, load: () => Promise<AdvisoriesResult<T>>): Promise<AdvisoriesResult<T>> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as AdvisoriesResult<T>;
   const result = await load();
-  // A failure is never cached, so the next view tries again.
-  if (result.ok) cache.set(key, { at: Date.now(), value: result });
+  // A failure is never cached, so the next view tries again. Expired entries go whenever one is added,
+  // so keys that change on every request (the feed's rolling window) can't grow the map without limit.
+  if (result.ok) {
+    const now = Date.now();
+    for (const [k, v] of cache) if (now - v.at >= CACHE_TTL_MS) cache.delete(k);
+    cache.set(key, { at: now, value: result });
+  }
   return result;
 }
 

@@ -2,6 +2,19 @@ import { describe, it, expect, vi } from "vitest";
 
 const { fromMock } = vi.hoisted(() => ({ fromMock: vi.fn() }));
 vi.mock("@/lib/supabaseClient", () => ({ supabase: { from: fromMock } }));
+const adv = vi.hoisted(() => ({
+  enabled: false,
+  result: { ok: true, value: [] } as { ok: true; value: unknown[] } | { ok: false; error: string },
+  window: null as null | [string, string],
+}));
+vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
+vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
+  publicAdvisoriesEnabled: () => Promise.resolve(adv.enabled),
+  listAdvisoriesFirstPublishedBetween: (_c: unknown, from: string, to: string) => {
+    adv.window = [from, to];
+    return Promise.resolve(adv.result);
+  },
+}));
 
 import { buildFeedXml, dynamic, escapeXml, GET } from "./route";
 
@@ -131,5 +144,53 @@ describe("GET", () => {
 
     expect(res.ok).toBe(true);
     expect(body).not.toContain("<item>");
+  });
+});
+
+describe("advisories in the feed", () => {
+  const now = new Date("2026-12-20T12:00:00Z");
+  const advisory = { slug: "nemesiis", name: "NemesIIS <IIS> & co", summary: "Remote code execution in IIS. Patch now.", firstPublishedAt: "2026-12-18T09:00:00Z" };
+  const post = { slug: "cyber-brief-2026-12-19", title: "Daily Brief", excerpt: "Roundup", meta_description: null, published_at: "2026-12-19T07:00:00Z" };
+
+  it("turns an advisory into an item with its own title, link, first-sentence description and first-publish date", () => {
+    const xml = buildFeedXml([], now, [advisory]);
+    expect(xml).toContain("<title>Advisory: NemesIIS &lt;IIS&gt; &amp; co</title>");
+    expect(xml).toContain("<link>https://www.hebridescyber.co.uk/threats/nemesiis</link>");
+    expect(xml).toContain('<guid isPermaLink="true">https://www.hebridescyber.co.uk/threats/nemesiis</guid>');
+    expect(xml).toContain("<description>Remote code execution in IIS.</description>");
+    expect(xml).toContain(`<pubDate>${new Date("2026-12-18T09:00:00Z").toUTCString()}</pubDate>`);
+  });
+
+  it("merges posts and advisories newest first", () => {
+    const xml = buildFeedXml([post], now, [advisory, { ...advisory, slug: "newest", name: "Newest", firstPublishedAt: "2026-12-20T08:00:00Z" }]);
+    const order = [...xml.matchAll(/<link>(https:[^<]+)<\/link>/g)].map((m) => m[1]).slice(1);
+    expect(order).toEqual(["https://www.hebridescyber.co.uk/threats/newest", "https://www.hebridescyber.co.uk/blog/cyber-brief-2026-12-19", "https://www.hebridescyber.co.uk/threats/nemesiis"]);
+  });
+
+  it("caps the merged list at 50 items", () => {
+    const many = Array.from({ length: 60 }, (_, i) => ({ ...advisory, slug: `a${i}`, firstPublishedAt: new Date(Date.UTC(2026, 10, 1 + (i % 28))).toISOString() }));
+    expect(buildFeedXml([post], now, many).match(/<item>/g)).toHaveLength(50);
+  });
+
+  it("is byte-identical for posts alone", () => {
+    expect(buildFeedXml([post], now, [])).toBe(buildFeedXml([post], now));
+  });
+
+  it("GET asks for the last 30 days of advisories only when the pages are on", async () => {
+    fromMock.mockReturnValue({ select: () => ({ eq: () => ({ not: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [post] }) }) }) }) }) });
+    adv.enabled = true;
+    adv.result = { ok: true, value: [advisory] };
+    adv.window = null;
+    const xml = await (await GET()).text();
+    expect(xml).toContain("/threats/nemesiis");
+    const [from, to] = adv.window ?? ["", ""];
+    expect(Date.parse(to) - Date.parse(from)).toBe(30 * 24 * 60 * 60 * 1000);
+
+    adv.result = { ok: false, error: "boom" };
+    expect(await (await GET()).text()).not.toContain("/threats/");
+    adv.enabled = false;
+    adv.window = null;
+    expect(await (await GET()).text()).not.toContain("/threats/");
+    expect(adv.window).toBeNull();
   });
 });
