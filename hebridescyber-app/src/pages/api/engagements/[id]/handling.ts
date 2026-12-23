@@ -14,7 +14,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { ENCRYPTION_NOT_CONFIGURED_MESSAGE, isCredentialEncryptionConfigured } from "@/lib/credentialEncryption";
 import { resolveEngagementAccess } from "@/lib/engagementAccess";
-import { MAX_SECRETS, addSecret, endedAt, eraseSecrets, evidenceDeleteDate, listSecrets, loadHandling, openSecret } from "@/lib/engagementHandling";
+import { MAX_SECRETS, addSecret, endedAt, eraseSecrets, evidenceDeleteDate, lastSetBy, listSecrets, loadHandling, openSecret } from "@/lib/engagementHandling";
 import { holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
@@ -53,7 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       canAdd: !ended && hosts.length > 0,
       hosts,
       evidence: { days: h.evidence_retention_days, deleteOn: evidenceDeleteDate(engagement, h.evidence_retention_days, now), deletedAt: h.evidence_deleted_at },
-      approval: h.approved_at ? { at: h.approved_at, secondPerson: Boolean(h.created_by && h.approved_by && h.created_by !== h.approved_by) } : null,
+      approval: h.approved_at ? { at: h.approved_at, secondPerson: Boolean(lastSetBy(h) && h.approved_by && lastSetBy(h) !== h.approved_by) } : null,
     });
   }
 

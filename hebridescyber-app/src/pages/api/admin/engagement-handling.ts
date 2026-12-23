@@ -12,7 +12,7 @@ import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { ENCRYPTION_NOT_CONFIGURED_MESSAGE, isCredentialEncryptionConfigured } from "@/lib/credentialEncryption";
-import { EVIDENCE_DAYS, MAX_SECRETS, addSecret, endedAt, eraseSecrets, evidenceDeleteDate, listSecrets, loadHandling, openSecret, secondApproverRequired } from "@/lib/engagementHandling";
+import { EVIDENCE_DAYS, MAX_SECRETS, addSecret, endedAt, eraseSecrets, evidenceDeleteDate, lastSetBy, listSecrets, loadHandling, openSecret, secondApproverRequired } from "@/lib/engagementHandling";
 import { isIncludedHost } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
@@ -59,12 +59,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!secrets.ok) return res.status(500).json({ error: secrets.error.message });
     if (!handling.ok) return res.status(500).json({ error: handling.error.message });
     const h = handling.data;
-    const names = await people([h.created_by, h.approved_by]);
+    const names = await people([h.created_by, h.details_changed_by, h.approved_by]);
     return res.status(200).json({
       secrets: secrets.data,
       ended: endedAt(engagement, now) !== null,
       evidence: { days: h.evidence_retention_days, deleteOn: evidenceDeleteDate(engagement, h.evidence_retention_days, now), deletedAt: h.evidence_deleted_at },
-      approval: { required: secondApproverRequired(), createdBy: h.created_by ? (names.get(h.created_by) ?? null) : null, approvedBy: h.approved_by ? (names.get(h.approved_by) ?? null) : null, approvedAt: h.approved_at, youCreatedIt: h.created_by === adminId },
+      approval: { required: secondApproverRequired(), createdBy: h.created_by ? (names.get(h.created_by) ?? null) : null, changedBy: h.details_changed_by ? (names.get(h.details_changed_by) ?? null) : null, approvedBy: h.approved_by ? (names.get(h.approved_by) ?? null) : null, approvedAt: h.approved_at, yours: lastSetBy(h) === adminId },
     });
   }
 

@@ -2,7 +2,7 @@
 
 // The conversation on an engagement, for the customer and admin screens
 // (/api/engagements/<id>/messages, migration 114).
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import type { AlertRecord, EngagementEvent } from "@/lib/engagementAlerts";
 import type { EngagementMessage } from "@/lib/engagementMessages";
 import { formatWhen } from "@/lib/engagementStatus";
 
-type Data = { messages: EngagementMessage[]; alerts: AlertRecord[]; chatAlerts: boolean };
+type Data = { messages: EngagementMessage[]; alerts: AlertRecord[]; chatAlerts: boolean; closed: boolean };
 const EVENT_LABEL: Record<EngagementEvent, string> = { testing_started: "Testing started", stopped: "Testing stopped", critical_finding: "Critical finding confirmed", report_published: "Report ready" };
 const CHANNEL: Record<string, string> = { email: "email", slack: "Slack", teams: "Teams" };
 
@@ -22,8 +22,6 @@ export function MessageThread({ engagementId, accessToken, asTeam = false }: { e
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const url = `/api/engagements/${engagementId}/messages`;
-  // Reading is reported once per visit, for what was unread when it opened.
-  const reported = useRef(false);
 
   const post = useCallback(
     async (body: object): Promise<string | null> => {
@@ -40,10 +38,9 @@ export function MessageThread({ engagementId, accessToken, asTeam = false }: { e
     if (!r?.ok) return;
     const got = (await r.json()) as Data;
     setData(got);
-    if (!reported.current && got.messages.some((m) => m.from_team !== asTeam && !m.read_at)) {
-      reported.current = true;
-      await post({ action: "read" });
-    }
+    // Whatever is on screen has been read. Anything that arrives after this load
+    // stays unread, so the next one still sends an email.
+    if (got.messages.some((m) => m.from_team !== asTeam && !m.read_at)) await post({ action: "read", upTo: got.messages.at(-1)!.created_at });
   }, [url, accessToken, asTeam, post]);
   useEffect(() => {
     void load();
@@ -84,19 +81,22 @@ export function MessageThread({ engagementId, accessToken, asTeam = false }: { e
           })}
         </ol>
       )}
-      <form
-        className="space-y-2"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (await act({ action: "send", body: text })) setText("");
-        }}
-      >
-        <Label htmlFor={id}>{asTeam ? "Message the customer" : "Message the testing team"}</Label>
-        <Textarea id={id} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
-        <Button type="submit" variant="secondary" disabled={busy || !text.trim()}>
-          Send message
-        </Button>
-      </form>
+      {data.closed && <p className="text-sm text-cybermuted">This conversation is closed. Messages are deleted with the evidence, some time after an engagement ends. {asTeam ? "Email the customer if you need them." : "Email us if you need anything."}</p>}
+      {!data.closed && (
+        <form
+          className="space-y-2"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (await act({ action: "send", body: text })) setText("");
+          }}
+        >
+          <Label htmlFor={id}>{asTeam ? "Message the customer" : "Message the testing team"}</Label>
+          <Textarea id={id} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
+          <Button type="submit" variant="secondary" disabled={busy || !text.trim()}>
+            Send message
+          </Button>
+        </form>
+      )}
 
       {data.alerts.length > 0 && (
         <div>

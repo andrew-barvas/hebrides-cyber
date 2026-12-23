@@ -18,8 +18,8 @@ export async function addMessage(admin: SupabaseClient, m: { engagementId: strin
   return error ? { ok: false, error } : { ok: true, data: (data as { id: string }).id };
 }
 
-/** Marks what the other side wrote as read. */
-export async function markRead(admin: SupabaseClient, engagementId: string, readerIsTeam: boolean): Promise<Loaded<null>> {
-  const { error } = await admin.from("engagement_messages").update({ read_at: new Date().toISOString() }).eq("engagement_id", engagementId).eq("from_team", !readerIsTeam).is("read_at", null);
+/** Marks what the other side wrote as read, up to the last message the reader was shown. */
+export async function markRead(admin: SupabaseClient, engagementId: string, readerIsTeam: boolean, upTo: string): Promise<Loaded<null>> {
+  const { error } = await admin.from("engagement_messages").update({ read_at: new Date().toISOString() }).eq("engagement_id", engagementId).eq("from_team", !readerIsTeam).is("read_at", null).lte("created_at", upTo);
   return error ? { ok: false, error } : { ok: true, data: null };
 }

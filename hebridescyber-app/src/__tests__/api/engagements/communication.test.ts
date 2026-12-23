@@ -37,7 +37,7 @@ beforeEach(() => {
   db = fakeDb(
     {
       users: [{ id: "o1", email: "owner@example.test", is_admin: false }],
-      engagements: [{ id: EID, owner: "o1", reference: "ENG-1", state: "in_window", expires_at: "2099-01-01T00:00:00Z", chat_alerts: false }],
+      engagements: [{ id: EID, owner: "o1", reference: "ENG-1", state: "in_window", expires_at: "2099-01-01T00:00:00Z", chat_alerts: false, evidence_retention_days: 365 }],
       audit_logs: [],
     },
     { engagement_requests: { created_at: new Date().toISOString() } },
@@ -167,7 +167,8 @@ describe("messages", () => {
     expect(emails()[0]).toMatchObject({ to: "team@example.test" });
     expect(emails()[0].html).not.toContain("slow");
 
-    await asAdmin(messages, "POST", { action: "read" });
+    const { created_at } = db.tables.engagement_messages.at(-1)!;
+    await asAdmin(messages, "POST", { action: "read", upTo: created_at });
     await asAdmin(messages, "POST", { action: "send", body: "We've paused" });
     expect(emails().at(-1)).toMatchObject({ to: "owner@example.test" });
     await asCustomer(messages, "POST", { action: "send", body: "Thanks" });
@@ -199,7 +200,26 @@ describe("messages", () => {
     const r = await asCustomer(messages, "GET");
     expect(r.status).toBe(500);
     expect(r.raw).not.toContain("secret detail");
-    if (table === "engagement_messages") for (const body of [{ action: "read" }, { action: "send", body: "Hi" }]) expect((await asCustomer(messages, "POST", body)).status).toBe(500);
+    if (table === "engagement_messages") for (const body of [{ action: "read", upTo: "2026-12-20T09:00:00Z" }, { action: "send", body: "Hi" }]) expect((await asCustomer(messages, "POST", body)).status).toBe(500);
+  });
+});
+
+describe("the end of a conversation", () => {
+  it("leaves a message the reader hadn't been shown unread", async () => {
+    await asAdmin(messages, "POST", { action: "send", body: "First" });
+    const upTo = String(db.tables.engagement_messages[0].created_at);
+    db.tables.engagement_messages.push({ ...db.tables.engagement_messages[0], id: "later", created_at: new Date(Date.parse(upTo) + 5000).toISOString() });
+    await asCustomer(messages, "POST", { action: "read", upTo });
+    expect(db.tables.engagement_messages.map((m) => m.read_at !== null)).toEqual([true, false]);
+  });
+
+  it("comes with the evidence date, after which nothing new is taken", async () => {
+    expect((await asCustomer(messages, "GET")).json.closed).toBe(false);
+    Object.assign(db.tables.engagements[0], { state: "closed", closed_at: "2025-01-01T00:00:00Z" });
+    expect((await asCustomer(messages, "GET")).json.closed).toBe(true);
+    const refused = await asCustomer(messages, "POST", { action: "send", body: "Hello?" });
+    expect(refused.status).toBe(409);
+    expect(db.tables.engagement_messages ?? []).toHaveLength(0);
   });
 });
 

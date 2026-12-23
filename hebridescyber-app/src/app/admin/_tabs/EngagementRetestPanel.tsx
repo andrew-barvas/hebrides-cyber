@@ -21,13 +21,13 @@ type Terms = { retests_included: number; retest_days: number };
 type Act = (body: Record<string, unknown>, done: string) => Promise<void>;
 
 export default function EngagementRetestPanel({ engagementId, token }: { engagementId: string; token: string }) {
-  const [data, setData] = useState<{ terms: Terms; retests: Retest[] } | null>(null);
+  const [data, setData] = useState<{ terms: Terms; retests: Retest[]; unproved: string[] } | null>(null);
   const [notice, setNotice] = useState<{ variant: "success" | "danger"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      setData(await apiFetch<{ terms: Terms; retests: Retest[] }>(`/api/admin/engagement-retests?engagementId=${engagementId}`, token));
+      setData(await apiFetch<{ terms: Terms; retests: Retest[]; unproved: string[] }>(`/api/admin/engagement-retests?engagementId=${engagementId}`, token));
     } catch (e) {
       setNotice({ variant: "danger", text: `Couldn't load the retests: ${(e as Error).message}` });
     }
@@ -56,6 +56,7 @@ export default function EngagementRetestPanel({ engagementId, token }: { engagem
       <CardTitle as="h3">Retests</CardTitle>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
       <TermsForm key={`${data.terms.retests_included}-${data.terms.retest_days}`} terms={data.terms} busy={busy} act={act} />
+      {data.unproved.length > 0 && <Alert variant="danger">Don&apos;t test {data.unproved.join(", ")}. The customer&apos;s proof that they control it has run out. Ask them to prove it again.</Alert>}
       {data.retests.length === 0 && <p className="text-sm text-cybermuted">The customer hasn&apos;t asked for a retest.</p>}
       {data.retests.map((r, n) => (
         <RetestRow key={`${r.id}-${r.status}-${r.answered_at}`} retest={r} latest={n === 0} busy={busy} act={act} />

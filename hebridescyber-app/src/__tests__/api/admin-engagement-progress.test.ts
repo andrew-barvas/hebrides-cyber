@@ -88,12 +88,27 @@ describe("when changes are allowed", () => {
     expect((await post("coverage", { areas: [{ area: "APIT", status: "not_applicable", note: "No API" }] })).status).toBe(200);
   });
 
-  it("changes nothing once the engagement is closed", async () => {
+  it("once closed, takes only the test areas an unpublished report still needs", async () => {
     db.tables.engagements[0].state = "closed";
-    for (const r of [await post("import_findings"), await post("coverage", { areas: [{ area: "APIT", status: "done" }] })]) {
-      expect(r.status).toBe(409);
-      expect(r.json.error).toMatch(/closed/);
-    }
+    const r = await post("import_findings");
+    expect(r.status).toBe(409);
+    expect(r.json.error).toMatch(/closed/);
+    expect((await post("coverage", { areas: [{ area: "APIT", status: "done" }] })).status).toBe(200);
+  });
+
+  it("always leaves room to add by hand, and refuses rather than hide an entry", async () => {
+    db.tables.engagement_findings = Array.from({ length: 400 }, (_, i) => ({ id: `f${i}`, engagement_id: EID, host: "h", check_id: `c${i}`, severity: "info", status: "draft" }));
+    db.tables.scans = [{ id: "s1", owner: "o1", target_url: "https://a.example", status: "completed", created_at: "2026-12-03T00:00:00Z" }];
+    db.tables.scan_results = [{ scan_id: "s1", findings: [{ checkId: "x.y", title: "New", severity: "low", detail: "D", remediation: "R" }] }];
+    const imported = await post("import_findings");
+    expect(imported.json.added).toBe(0);
+    expect(imported.json.leftOut).toBeGreaterThan(0);
+    expect((await post("add_finding", { finding: { ...FINDING, severity: "critical" } })).status).toBe(201);
+    h.requireAdmin.mockResolvedValue("admin-1");
+    db.tables.engagement_findings.push(...Array.from({ length: 99 }, (_, i) => ({ id: `g${i}`, engagement_id: EID })));
+    const full = await post("add_finding", { finding: FINDING });
+    expect(full.status).toBe(409);
+    expect(full.json.error).toMatch(/full/);
   });
 
   it.each(["published", "acknowledged"])("holds coverage and findings still while the report is %s, but not the test log", async (status) => {
@@ -161,8 +176,8 @@ describe("findings", () => {
   it("imports the window's scan findings", async () => {
     db.tables.scans = [{ id: "s1", owner: "o1", status: "completed", target_url: "https://a.example/", created_at: "2026-12-02T09:00:00Z" }];
     db.tables.scan_results = [{ scan_id: "s1", findings: [{ checkId: "x", severity: "low", title: "X" }] }];
-    expect((await post("import_findings")).json).toEqual({ added: 1 });
-    expect((await post("import_activity")).json).toEqual({ added: 1 });
+    expect((await post("import_findings")).json).toEqual({ added: 1, leftOut: 0 });
+    expect((await post("import_activity")).json).toEqual({ added: 1, leftOut: 0 });
   });
 });
 

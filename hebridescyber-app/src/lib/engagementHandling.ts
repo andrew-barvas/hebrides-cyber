@@ -21,10 +21,15 @@ export type SecretKind = "for_testing" | "found";
 export type SecretEntry = { id: string; kind: SecretKind; host: string; label: string; created_at: string; erased_at: string | null };
 type Ending = Pick<EngagementRow, "state" | "closed_at" | "aborted_at" | "expires_at">;
 
-/** When the engagement ended: closed, stopped, or past its expiry. Null while it hasn't. */
+/**
+ * When the engagement ended: closed, stopped, or past its expiry, whichever came
+ * first, so closing one that had already expired doesn't put its evidence date
+ * back. Null while it hasn't ended.
+ */
 export function endedAt(e: Ending, now: Date): string | null {
-  if (e.state === "closed" || e.state === "aborted") return e.closed_at ?? e.aborted_at ?? e.expires_at ?? now.toISOString();
-  return e.expires_at && Date.parse(e.expires_at) <= now.getTime() ? e.expires_at : null;
+  const passed = [e.closed_at, e.aborted_at, e.expires_at].filter((d): d is string => d !== null && Date.parse(d) <= now.getTime());
+  if (passed.length > 0) return passed.reduce((first, d) => (Date.parse(d) < Date.parse(first) ? d : first));
+  return e.state === "closed" || e.state === "aborted" ? now.toISOString() : null;
 }
 
 /** True with EXPLOIT_SECOND_APPROVER=true. Off by default: a business with one admin couldn't authorise anything. */
@@ -78,20 +83,43 @@ export async function eraseSecretsAtEnd(admin: SupabaseClient, engagement: { id:
   else if (erased.data > 0) await logAuditEvent(admin, { actorId, ownerId: engagement.owner, action: "engagement_secret.erased_at_end", resourceType: "engagement", resourceId: engagement.id, metadata: { erased: erased.data } });
 }
 
-/** Deletes the evidence and the conversation, keeping what was found and what to do about it. The number of records it was deleted from. */
-export async function deleteEvidence(admin: SupabaseClient, engagementId: string): Promise<Loaded<number>> {
+/** What a retest said is kept at least this long, so the customer can read it whenever the evidence date falls. */
+export const RETEST_NOTE_DAYS = 30;
+
+/**
+ * Deletes the evidence, every note about it and the conversation, keeping what was found, its
+ * result and what to do about it. The number of records it was deleted from.
+ * Nothing goes while a retest is waiting under a live permission: it needs the
+ * evidence, and that is 31 days at most.
+ */
+export async function deleteEvidence(admin: SupabaseClient, engagementId: string, now = new Date()): Promise<Loaded<number>> {
   const report = await admin.from("engagement_reports").select("id").eq("engagement_id", engagementId).maybeSingle();
   if (report.error) return { ok: false, error: report.error };
-  const retests = await admin.from("engagement_retests").select("id").eq("engagement_id", engagementId);
+  const retests = await admin.from("engagement_retests").select("id, status, authorised_until, answered_at").eq("engagement_id", engagementId);
   if (retests.error) return { ok: false, error: retests.error };
+  const asked = (retests.data ?? []) as Array<{ id: string; status: string; authorised_until: string; answered_at: string | null }>;
+  if (asked.some((r) => r.status === "requested" && Date.parse(r.authorised_until) > now.getTime())) return { ok: true, data: 0 };
   const reportId = (report.data as { id: string } | null)?.id;
-  const retestIds = ((retests.data ?? []) as Array<{ id: string }>).map((r) => r.id);
+  const retestIds = asked.filter((r) => !r.answered_at || Date.parse(r.answered_at) + RETEST_NOTE_DAYS * DAY_MS <= now.getTime()).map((r) => r.id);
   const steps = [
     admin.from("engagement_findings").update({ evidence: "" }).eq("engagement_id", engagementId).neq("evidence", "").select("id"),
     admin.from("engagement_activity").update({ source_ip: null }).eq("engagement_id", engagementId).not("source_ip", "is", null).select("id"),
     admin.from("engagement_messages").delete().eq("engagement_id", engagementId).select("id"),
-    ...(reportId ? [admin.from("engagement_report_items").update({ evidence: "" }).eq("report_id", reportId).neq("evidence", "").select("id")] : []),
-    ...(retestIds.length ? [admin.from("engagement_retest_items").update({ note: "" }).in("retest_id", retestIds).neq("note", "").select("item_id")] : []),
+    admin.from("engagement_findings").update({ withdrawn_reason: null }).eq("engagement_id", engagementId).not("withdrawn_reason", "is", null).select("id"),
+    admin.from("engagement_activity").update({ response_note: "" }).eq("engagement_id", engagementId).neq("response_note", "").select("id"),
+    ...(reportId
+      ? [
+          admin.from("engagement_report_items").update({ evidence: "" }).eq("report_id", reportId).neq("evidence", "").select("id"),
+          admin.from("engagement_report_items").update({ analyst_note: "" }).eq("report_id", reportId).neq("analyst_note", "").select("id"),
+        ]
+      : []),
+    ...(retestIds.length
+      ? [
+          admin.from("engagement_retest_items").update({ note: "" }).in("retest_id", retestIds).neq("note", "").select("item_id"),
+          admin.from("engagement_retests").update({ customer_note: "" }).in("id", retestIds).neq("customer_note", "").select("id"),
+          admin.from("engagement_retests").update({ answer: "" }).in("id", retestIds).neq("answer", "").select("id"),
+        ]
+      : []),
   ];
   let count = 0;
   for (const step of steps) {
@@ -124,7 +152,7 @@ export async function applyEngagementRetention(admin: SupabaseClient, now = new 
       await audit("engagement_secret.erased_at_end", { erased: erased.data });
     }
     if (Date.parse(ended) + e.evidence_retention_days * DAY_MS > now.getTime()) continue;
-    const deleted = await deleteEvidence(admin, e.id);
+    const deleted = await deleteEvidence(admin, e.id, now);
     if (!deleted.ok) run.errors.push(`evidence of ${e.id}: ${deleted.error.message}`);
     else if (deleted.data > 0) {
       const stamped = await admin.from("engagements").update({ evidence_deleted_at: now.toISOString() }).eq("id", e.id);
@@ -141,10 +169,13 @@ export function auditEvidenceRead(admin: SupabaseClient, adminId: string, engage
   return logAuditEvent(admin, { actorId: adminId, action: "engagement_evidence.viewed", resourceType: "engagement", resourceId: engagementId, metadata: { what } });
 }
 
-export type Handling = { evidence_retention_days: number; evidence_deleted_at: string | null; approved_at: string | null; created_by: string | null; approved_by: string | null };
+export type Handling = { evidence_retention_days: number; evidence_deleted_at: string | null; approved_at: string | null; created_by: string | null; details_changed_by: string | null; approved_by: string | null };
+
+/** Whose work an approver checks: the last admin to change it, or whoever created it. */
+export const lastSetBy = (h: Pick<Handling, "created_by" | "details_changed_by">): string | null => h.details_changed_by ?? h.created_by;
 
 export async function loadHandling(admin: SupabaseClient, engagementId: string): Promise<Loaded<Handling>> {
-  const { data, error } = await admin.from("engagements").select("evidence_retention_days, evidence_deleted_at, approved_at, created_by, approved_by").eq("id", engagementId).maybeSingle();
+  const { data, error } = await admin.from("engagements").select("evidence_retention_days, evidence_deleted_at, approved_at, created_by, details_changed_by, approved_by").eq("id", engagementId).maybeSingle();
   if (error || !data) return { ok: false, error: error ?? { message: "no engagement row" } };
   return { ok: true, data: data as Handling };
 }

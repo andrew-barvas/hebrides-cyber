@@ -10,6 +10,9 @@ export type FakeDb = {
   /** Makes the next and every later call on a table fail with this error. */
   failing: Record<string, { code?: string; message: string }>;
   from: (table: string) => Record<string, unknown>;
+  /** Stand-ins for database functions, by name. The real ones are tested in tests/db. */
+  functions: Record<string, (args: Row) => unknown>;
+  rpc: (name: string, args: Row) => Promise<Answer>;
 };
 
 let seq = 0;
@@ -17,7 +20,7 @@ const newId = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`
 
 /** `defaults` fills what the database would: column defaults for a new row in that table. */
 export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<string, Row> = {}): FakeDb {
-  const db: FakeDb = { tables, failing: {}, from };
+  const db: FakeDb = { tables, failing: {}, from, functions: {}, rpc: async (name, args) => (db.failing[name] ? { data: null, error: db.failing[name] } : { data: db.functions[name](args), error: null }) };
 
   function from(table: string) {
     const rows = () => (db.tables[table] ??= []);
@@ -81,6 +84,11 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
       is: (c: string, v: null) => (filters.push((r) => (r[c] ?? null) === v), q),
       not: (c: string, how: string, v: unknown) => {
+        if (how === "in") {
+          const ids = String(v).slice(1, -1).split(",");
+          filters.push((r) => !ids.includes(String(r[c])));
+          return q;
+        }
         if (how !== "is" || v !== null) throw new Error(`fakeDb: not(${how}) isn't supported`);
         filters.push((r) => (r[c] ?? null) !== null);
         return q;

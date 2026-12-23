@@ -81,12 +81,25 @@ export async function accountExists(admin: SupabaseClient, id: string): Promise<
 /**
  * Writes `changes` only if the engagement is still in the state the decision was
  * made from. A null result means someone else moved it first, so the caller
- * refuses rather than overwriting.
+ * refuses rather than overwriting. With `changedBy`, the same goes if anyone else
+ * has changed its details since.
  */
-export async function updateEngagement(admin: SupabaseClient, id: string, fromState: EngagementState, changes: Record<string, unknown>): Promise<EngagementResult<EngagementRow | null>> {
-  const { data, error } = await admin.from("engagements").update(changes).eq("id", id).eq("state", fromState).select(ENGAGEMENT_COLUMNS).maybeSingle();
+export async function updateEngagement(admin: SupabaseClient, id: string, fromState: EngagementState, changes: Record<string, unknown>, changedBy?: string | null): Promise<EngagementResult<EngagementRow | null>> {
+  let q = admin.from("engagements").update(changes).eq("id", id).eq("state", fromState);
+  if (changedBy !== undefined) q = changedBy === null ? q.is("details_changed_by", null) : q.eq("details_changed_by", changedBy);
+  const { data, error } = await q.select(ENGAGEMENT_COLUMNS).maybeSingle();
   if (error) return failure(error);
   return { status: "ok", data: (data ?? null) as unknown as EngagementRow | null };
+}
+
+/**
+ * Records who is about to change the scope, contacts or testing windows, before
+ * they do, so a change is never without a name when a second person has to
+ * approve it. False when the engagement has moved past where those can change.
+ */
+export async function markDetailsChanged(admin: SupabaseClient, engagement: Pick<EngagementRow, "id" | "state">, adminId: string): Promise<EngagementResult<boolean>> {
+  const updated = await updateEngagement(admin, engagement.id, engagement.state, { details_changed_by: adminId });
+  return updated.status === "ok" ? { status: "ok", data: updated.data !== null } : updated;
 }
 
 /** The facts for a move to `authorised`, fresh from the database. A failed read is a failure, never empty facts. */

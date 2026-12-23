@@ -3,11 +3,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MessageThread } from "./MessageThread";
 
 const fetchMock = vi.fn();
-let data: { messages: object[]; alerts: object[]; chatAlerts: boolean };
+let data: { messages: object[]; alerts: object[]; chatAlerts: boolean; closed: boolean };
 let refuse: string | null;
 beforeEach(() => {
   refuse = null;
-  data = { messages: [], alerts: [], chatAlerts: false };
+  data = { messages: [], alerts: [], chatAlerts: false, closed: false };
   fetchMock.mockReset().mockImplementation(async (_u: string, init?: RequestInit) => (init?.method === "POST" ? { ok: !refuse, json: async () => ({ error: refuse }) } : { ok: true, json: async () => data }));
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -29,12 +29,29 @@ it("sends a message, keeps it on a refusal, and clears it once sent", async () =
   expect(posted().at(-1)).toEqual({ action: "send", body: "The shop is slow" });
 });
 
-it("marks the other side's messages read, once, and shows who wrote what", async () => {
+it("marks what it showed as read, and shows who wrote what", async () => {
   data.messages = [msg({}), msg({ id: "m2", from_team: false, body: "Thanks", read_at: "2026-12-20T10:00:00Z" })];
   render(<MessageThread engagementId="e1" accessToken="t" />);
   expect(await screen.findByText(/^Testing team/)).toBeInTheDocument();
   expect(screen.getByText(/^You .* read$/)).toBeInTheDocument();
-  await waitFor(() => expect(posted()).toEqual([{ action: "read" }]));
+  await waitFor(() => expect(posted()).toEqual([{ action: "read", upTo: "2026-12-20T09:00:00Z" }]));
+});
+
+it("marks a reply that arrives during the visit as read too", async () => {
+  data.messages = [msg({})];
+  render(<MessageThread engagementId="e1" accessToken="t" />);
+  await waitFor(() => expect(posted()).toHaveLength(1));
+  data.messages = [msg({ read_at: "2026-12-20T09:01:00Z" }), msg({ id: "m3", body: "One more thing", created_at: "2026-12-20T09:05:00Z" })];
+  fireEvent.change(screen.getByLabelText("Message the testing team"), { target: { value: "Thanks" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() => expect(posted().at(-1)).toEqual({ action: "read", upTo: "2026-12-20T09:05:00Z" }));
+});
+
+it("takes no message once the conversation is closed", async () => {
+  data.closed = true;
+  render(<MessageThread engagementId="e1" accessToken="t" />);
+  expect(await screen.findByText(/conversation is closed/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
 });
 
 it("lets the customer choose chat alerts, and says what that gives away", async () => {
