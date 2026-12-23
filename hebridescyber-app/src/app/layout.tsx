@@ -26,9 +26,9 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "Hebrides Cyber — Security Scanning & Penetration Testing, Scotland",
+  title: "Hebrides Cyber — Website Security Scanning & Monitoring, Scotland",
   description:
-    "Automated security scanning, penetration testing, and CI/CD hardening for small businesses and SaaS teams. Based in Scotland, serving the UK.",
+    "Automated security scanning, managed exposure reviews, and CI/CD hardening for small businesses and SaaS teams. Based in Scotland, serving the UK.",
   alternates: {
     types: {
       "application/rss+xml": `${SITE_URL}/feed.xml`,
@@ -104,7 +104,7 @@ function LocalBusinessJsonLd() {
     "@type": "ProfessionalService",
     name: "Hebrides Cyber",
     description:
-      "Automated security scanning, penetration testing, and CI/CD hardening for small businesses and SaaS teams.",
+      "Automated security scanning, managed exposure reviews, and CI/CD hardening for small businesses and SaaS teams.",
     url: SITE_URL,
     address: {
       "@type": "PostalAddress",

@@ -88,11 +88,11 @@ export default function HomePage() {
           />
           <Card
             title="Automation + human review"
-            body="Automated scanners for speed; manual testing for depth. You get both."
+            body="Automated scanners for speed. With Lookout, an engineer reads the results too."
           />
           <Card
-            title="Local trust, global reach"
-            body="Based in the Hebrides — trusted by local businesses — serving remote SaaS teams worldwide."
+            title="Based in the Hebrides"
+            body="We work remotely for small businesses across the UK and SaaS teams anywhere."
           />
         </div>
       </section>
@@ -103,10 +103,6 @@ export default function HomePage() {
           Core Services
         </h2>
         <div className="mx-auto grid max-w-5xl gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          <Card
-            title="Penetration Testing"
-            body="OWASP Top 10, API testing, auth &amp; session checks, RLS and database access reviews."
-          />
           <Card
             title="CI/CD &amp; DevOps Security"
             body="Pipeline secrets, artifact integrity, supply-chain checks, GitHub Actions hardening."
@@ -135,13 +131,13 @@ export default function HomePage() {
         <div className="bg-grid pointer-events-none absolute inset-0 opacity-40" />
         <div className="relative">
           <h2 className="text-2xl font-bold">
-            Book a free Security Score scan — get a one-page report in 24 hours.
+            See how secure your website looks. Free, with results in seconds.
           </h2>
           <Link
-            href="/contact"
+            href="/check"
             className="mt-6 inline-block rounded-md bg-neon px-6 py-3 font-semibold text-cyberbg shadow-glow hover:opacity-90 transition-opacity"
           >
-            Get started
+            Check my site free
           </Link>
         </div>
       </section>
