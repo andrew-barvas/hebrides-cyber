@@ -112,7 +112,7 @@ function FixFirst({ map }: { map: ChainSet }) {
             <ul className="list-disc space-y-1 pl-5">
               {c.findings.map((f) => (
                 <li key={`${f.host}|${f.checkId}`}>
-                  <span className="break-words font-medium">{titles.get(`${f.host}|${f.checkId}`) ?? f.checkId}</span> <span className="break-all text-cybermuted">on {f.host}</span>
+                  <span className="break-words font-medium">{titles.get(`${f.host}|${f.checkId}`) ?? f.checkId}</span> <span className="text-cybermuted">on <span className="break-words">{f.host}</span></span>
                 </li>
               ))}
             </ul>
