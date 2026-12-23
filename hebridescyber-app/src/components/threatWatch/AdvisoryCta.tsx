@@ -36,6 +36,21 @@ export default function AdvisoryCta({ slug, checks, retired }: { slug: string; c
     );
   }
 
+  // The engine stops evaluating a threat once it is retired, so this can't say we check for it.
+  if (retired) {
+    return (
+      <section aria-labelledby="advisory-cta" className="mt-10 rounded-lg border border-slate-200 p-6 dark:border-cyberborder">
+        <h2 id="advisory-cta" className="text-xl font-semibold text-slatedark dark:text-cybertext">
+          Stay ahead of new threats
+        </h2>
+        <p className="mt-2 text-slatedark/80 dark:text-cybermuted">We no longer check for this one. Sign up to be alerted about the threats we track now.</p>
+        <Link href="/signup" className={cn(buttonVariants(), "mt-4")}>
+          Start monitoring
+        </Link>
+      </section>
+    );
+  }
+
   const phrase = checksPhrase(checks);
   return (
     <section aria-labelledby="advisory-cta" className="mt-10 rounded-lg border border-slate-200 p-6 dark:border-cyberborder">

@@ -294,6 +294,12 @@ Retired threats keep their page with a "No longer tracked" banner.
 - **Call to action:** sign-up plus the general free check, with the line that
   the free check doesn't test for the vulnerability. Signed-in customers get a
   link to their own "Am I affected?" page.
+  Retired threats offer sign-up only, since the engine no longer checks them.
+- **Address:** a threat's slug is fixed at its first publish (`saveDraft`
+  answers `409`), because the brief and the feed link to it for good.
+- **Menu links:** the header and footer link to `/threats` only while the
+  pages are on (`advisoryNav.ts`, read at most once a minute, hidden if the
+  read fails or takes over a second).
 - **Also:** new advisories go into `/feed.xml` (30 days, keyed on first
   publish), the sitemap, and the daily brief's "New from Hebrides Cyber"
   section (threats first published the day before). Retired threats are never

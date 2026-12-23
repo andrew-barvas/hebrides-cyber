@@ -25,9 +25,10 @@ const resourceLinks = [
   { href: "/cyber-essentials", label: "Cyber Essentials readiness" },
   { href: "/ai-threats", label: "AI-driven threats" },
   { href: "/docs/ci", label: "CI/CD integration" },
-  { href: "/threats", label: "Threats" },
   { href: "/blog", label: "Blog" },
 ];
+
+const threatsLink = { href: "/threats", label: "Threats" };
 
 const companyLinks = [
   { href: "/contact", label: "Contact" },
@@ -70,7 +71,8 @@ function LinkColumn({ title, links }: { title: string; links: { href: string; la
   );
 }
 
-export default function Footer() {
+/** `showThreats`: only while the public advisory pages are on; they 404 otherwise. */
+export default function Footer({ showThreats = false }: { showThreats?: boolean }) {
   const status = statusPageUrl();
   return (
     <footer className="border-t border-cyberborder bg-cyberbg text-sm text-cybermuted">
@@ -90,7 +92,7 @@ export default function Footer() {
           </a>
         </div>
         <LinkColumn title="Product" links={productLinks} />
-        <LinkColumn title="Resources" links={resourceLinks} />
+        <LinkColumn title="Resources" links={showThreats ? [...resourceLinks.slice(0, -1), threatsLink, ...resourceLinks.slice(-1)] : resourceLinks} />
         <LinkColumn title="Company" links={companyLinks} />
       </div>
       <div className="border-t border-cyberborder">

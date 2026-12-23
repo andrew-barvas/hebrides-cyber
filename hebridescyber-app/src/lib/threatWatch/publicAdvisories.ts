@@ -53,9 +53,10 @@ async function cached<T>(key: string, load: () => Promise<AdvisoriesResult<T>>):
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as AdvisoriesResult<T>;
   const result = await load();
-  // A failure is never cached, so the next view tries again. Expired entries go whenever one is added,
+  // A failure is never cached, so the next view tries again. Nor is "not found": the advisory must show as
+  // soon as it is published, and made-up slugs mustn't fill the map. Expired entries go whenever one is added,
   // so keys that change on every request (the feed's rolling window) can't grow the map without limit.
-  if (result.ok) {
+  if (result.ok && result.value !== null) {
     const now = Date.now();
     for (const [k, v] of cache) if (now - v.at >= CACHE_TTL_MS) cache.delete(k);
     cache.set(key, { at: now, value: result });

@@ -15,9 +15,10 @@ test("the advisory list and an advisory page are not found while the switch can'
   }
 });
 
-test("the site menu links to the advisories", async ({ page }) => {
+test("no page links to the advisories while they are off", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("banner").getByRole("link", { name: "Threats" }).first()).toHaveAttribute("href", "/threats");
+  await expect(page.getByRole("banner").getByRole("link", { name: "Blog" }).first()).toBeAttached();
+  await expect(page.locator('a[href="/threats"]')).toHaveCount(0);
 });
 
 test("the RSS feed still works, with no advisory in it", async ({ request }) => {

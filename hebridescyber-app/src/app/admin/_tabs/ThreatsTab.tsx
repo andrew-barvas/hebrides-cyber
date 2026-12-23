@@ -321,8 +321,11 @@ export default function ThreatsTab({ token }: { token: string }) {
             {detail && <AdvisoryFactsPanel cves={detail.cves} facts={detail.facts} note={detail.factsNote} />}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name">{(id) => <input id={id} className={inputClass} value={form.name} onChange={set("name")} required maxLength={120} />}</Field>
-              <Field label="Slug" hint="The page address: lowercase letters, digits and hyphens.">
-                {(id) => <input id={id} className={inputClass} value={form.slug} onChange={set("slug")} required maxLength={80} />}
+              <Field
+                label="Slug"
+                hint={detail && detail.threat.current_version > 0 ? "Fixed once published: it is the public page's address." : "The page address: lowercase letters, digits and hyphens."}
+              >
+                {(id) => <input id={id} className={inputClass} value={form.slug} onChange={set("slug")} required maxLength={80} readOnly={Boolean(detail && detail.threat.current_version > 0)} />}
               </Field>
               <Field label="Severity">
                 {(id) => (

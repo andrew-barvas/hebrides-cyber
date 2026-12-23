@@ -19,8 +19,13 @@ describe("Footer layout", () => {
     expect(hrefsIn("Company")).toEqual(["/contact", "/agencies"]);
   });
 
-  it("links the public threat advisories next to the blog", () => {
+  it("leaves the advisories out while they are off", () => {
     render(<Footer />);
+    expect(hrefsIn("Resources")).not.toContain("/threats");
+  });
+
+  it("links the public threat advisories next to the blog", () => {
+    render(<Footer showThreats />);
     const resources = hrefsIn("Resources");
     expect(resources).toContain("/threats");
     expect(resources.indexOf("/threats")).toBe(resources.indexOf("/blog") - 1);

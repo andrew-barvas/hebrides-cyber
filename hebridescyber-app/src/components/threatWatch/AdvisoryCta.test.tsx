@@ -33,6 +33,15 @@ describe("AdvisoryCta", () => {
     expect(screen.queryByRole("link", { name: "Start monitoring" })).toBeNull();
   });
 
+  it("signed out on a retired advisory: offers sign-up without claiming we still check for it", () => {
+    const { container } = render(<AdvisoryCta slug="old" checks={["web_host"]} retired />);
+    expect(screen.getByRole("heading", { name: "Stay ahead of new threats" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start monitoring" })).toHaveAttribute("href", "/signup");
+    expect(container).toHaveTextContent("We no longer check for this one.");
+    expect(container).not.toHaveTextContent("Is your business affected?");
+    expect(screen.queryByRole("link", { name: "Free website health check" })).toBeNull();
+  });
+
   it("signed in on a retired advisory: shows nothing", async () => {
     auth.session = { user: { id: "u1" } };
     const { container } = render(<AdvisoryCta slug="old" checks={["web_host"]} retired />);

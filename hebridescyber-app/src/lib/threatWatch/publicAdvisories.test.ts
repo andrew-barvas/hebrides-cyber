@@ -167,6 +167,13 @@ describe("cache", () => {
   });
 });
 
+describe("not found", () => {
+  it("is never cached, so an advisory appears as soon as it is published", async () => {
+    expect(await loadPublicAdvisory(db([], {}).client, "nemesiis")).toEqual({ ok: true, value: null });
+    expect(advisoryCacheSize()).toBe(0);
+  });
+});
+
 describe("cache size", () => {
   it("drops expired entries, so windows that change on every request can't grow it without limit", async () => {
     vi.useFakeTimers();

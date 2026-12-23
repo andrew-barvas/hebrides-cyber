@@ -122,18 +122,20 @@ describe("ThreatsTab", () => {
     it("links a published threat's public page, and never a draft's", async () => {
       await open();
       expect(screen.queryByRole("link", { name: "View public page" })).toBeNull();
+      expect(screen.getByLabelText("Slug")).not.toHaveAttribute("readonly");
       cleanup();
       apiFetch.mockImplementation(async (url: string) =>
         url === "/api/admin/threats"
           ? { enabled: true, switches: [], switchesReadable: true, threats: [{ ...threats[0], status: "published" }], factsNote: null, engine: null }
           : String(url).endsWith("/publish")
             ? { version: 2 }
-            : { ...detail, threat: { ...detail.threat, status: "published", slug: "adv-iis" } }
+            : { ...detail, threat: { ...detail.threat, status: "published", slug: "adv-iis", current_version: 1 } }
       );
       await open();
       const link = screen.getByRole("link", { name: "View public page" });
       expect(link).toHaveAttribute("href", "/threats/adv-iis");
       expect(link).toHaveAttribute("target", "_blank");
+      expect(screen.getByLabelText("Slug")).toHaveAttribute("readonly");
     });
   });
 });

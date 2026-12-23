@@ -663,8 +663,14 @@ export const dailyBriefSlug = (date: string): string => `cyber-brief-${date}`;
  */
 export function newAdvisoriesSection(items: AdvisoryLink[]): string {
   if (items.length === 0) return "";
-  const escape = (text: string) => text.replace(/[[\]]/g, (c) => `\\${c}`);
-  return ["## New from Hebrides Cyber", "", ...items.map((a) => `- [${escape(a.name)}](${advisoryUrl(a.slug)}): ${firstSentence(a.summary)}`)].join("\n");
+  // Curator text shows as typed: HTML escaped like the other sections, then Markdown marks and the
+  // parts that make a bare link live turned into character references, which Markdown leaves alone.
+  const reference = (chars: string) => [...chars].map((c) => `&#${c.charCodeAt(0)};`).join("");
+  const escape = (text: string) =>
+    escapeHtml(text)
+      .replace(/[\\`*_[\]~]/g, reference)
+      .replace(/:(?=\/\/)|(?<=www)\./gi, reference);
+  return ["## New from Hebrides Cyber", "", ...items.map((a) => `- [${escape(a.name)}](${advisoryUrl(a.slug)}): ${escape(firstSentence(a.summary))}`)].join("\n");
 }
 
 /** The whole UTC day before a brief's date (YYYY-MM-DD), as [from, to). */
