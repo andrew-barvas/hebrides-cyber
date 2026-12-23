@@ -13,6 +13,12 @@ vi.mock("@/lib/supabaseClient", () => {
   return { supabase: { from: () => q } };
 });
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: { marker: "admin" } }));
+const exploited = vi.hoisted(() => ({ enabled: false, result: { ok: true, value: null } as { ok: boolean; value?: unknown; error?: string } }));
+vi.mock("@/lib/threatWatch/publicVulns", async (original) => ({
+  ...(await original<typeof import("@/lib/threatWatch/publicVulns")>()),
+  autoListEnabled: () => Promise.resolve(exploited.enabled),
+  allVulnLinks: () => Promise.resolve(exploited.result),
+}));
 vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
   publicAdvisoriesEnabled: (client: { marker?: string }) => {
     state.adminUsed = client?.marker === "admin";
@@ -29,8 +35,8 @@ beforeEach(() => {
   state.result = {
     ok: true,
     value: [
-      { slug: "nemesiis", status: "published", versionPublishedAt: "2026-12-14T00:00:00Z" },
-      { slug: "old-one", status: "retired", versionPublishedAt: "2026-11-01T00:00:00Z" },
+      { slug: "nemesiis", status: "published", versionPublishedAt: "2026-12-14T00:00:00Z", cves: [{ cveId: "CVE-2026-1" }] },
+      { slug: "old-one", status: "retired", versionPublishedAt: "2026-11-01T00:00:00Z", cves: [] },
     ],
   };
 });
@@ -46,6 +52,16 @@ describe("sitemap", () => {
     expect(byUrl.get("https://www.hebridescyber.co.uk/threats/old-one")?.lastModified).toBe("2026-11-01T00:00:00Z");
     expect(byUrl.has("https://www.hebridescyber.co.uk/blog/cyber-brief-2026-12-18")).toBe(true);
     expect(state.adminUsed).toBe(true);
+  });
+
+  it("lists the automatic entries while that list is on, except one our advisory covers", async () => {
+    exploited.enabled = true;
+    exploited.result = { ok: true, value: [{ cveId: "CVE-2026-1", date: "2026-12-16" }, { cveId: "CVE-2026-10001", date: "2026-12-18" }] };
+    const cves = async () => (await sitemap()).filter((e) => e.url.includes("/threats/cve-")).map((e) => [e.url, e.lastModified]);
+    expect(await cves()).toEqual([["https://www.hebridescyber.co.uk/threats/cve-2026-10001", "2026-12-18"]]);
+    exploited.result = { ok: false, error: "down" };
+    expect(await cves()).toEqual([]);
+    exploited.enabled = false;
   });
 
   it("lists no advisories when switched off or when the read fails, and keeps everything else", async () => {

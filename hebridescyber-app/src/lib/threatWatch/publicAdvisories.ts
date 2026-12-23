@@ -49,7 +49,8 @@ export function advisoryCacheSize(): number {
   return cache.size;
 }
 
-async function cached<T>(key: string, load: () => Promise<AdvisoriesResult<T>>): Promise<AdvisoriesResult<T>> {
+/** One result per key for CACHE_TTL_MS. Shared with publicVulns.ts. */
+export async function cached<T>(key: string, load: () => Promise<AdvisoriesResult<T>>): Promise<AdvisoriesResult<T>> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.value as AdvisoriesResult<T>;
   const result = await load();
