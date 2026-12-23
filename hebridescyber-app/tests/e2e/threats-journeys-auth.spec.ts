@@ -404,6 +404,11 @@ test.describe("an admin", () => {
     expect(api.to("POST", "/api/admin/threats")[0].body).toMatchObject({ draft: { slug: "example-flaw", name: "Example flaw", cves: ["CVE-2026-140097"] } });
 
     await expect(editor.getByText("Write a summary.", { exact: true })).toBeVisible();
+    // Publishing asks first, naming the public page.
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toContain("/threats/");
+      void dialog.accept();
+    });
     await editor.getByRole("button", { name: "Publish saved draft" }).click();
     await expect(page.getByText("Not ready to publish: Write a summary.")).toBeVisible();
     await expect(page.getByText(/Published as version/)).toHaveCount(0);

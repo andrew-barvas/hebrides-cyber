@@ -24,7 +24,7 @@ export function threatWatchEnabled(env: Record<string, string | undefined> = pro
   return env.THREAT_WATCH_ENABLED === "true";
 }
 
-export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks", "threat_watch.advisory_seed", "threat_watch.safe_checks"] as const;
+export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks", "threat_watch.advisory_seed", "threat_watch.safe_checks", "threat_watch.public_pages"] as const;
 export type ThreatSwitch = (typeof THREAT_SWITCHES)[number];
 
 export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: string }> = {
@@ -51,6 +51,10 @@ export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: s
   "threat_watch.safe_checks": {
     label: "Check it's fixed",
     help: "Off: customers can't ask for a recheck, and rechecks already queued end as Couldn't check. Regular scans aren't affected.",
+  },
+  "threat_watch.public_pages": {
+    label: "Public advisory pages",
+    help: "Off: /threats and every advisory page return 404, and advisories leave the RSS feed, sitemap and daily brief.",
   },
 };
 
