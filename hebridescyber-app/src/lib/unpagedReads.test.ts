@@ -49,6 +49,7 @@ const SAFE: Record<string, [number, string]> = {
   "lib/assetRegister/store.ts assets": [2, "200 keys at a time, unique per account and kind"],
   "lib/emergingThreatAlerts.ts subscriptions": [1, "our own admins without a paid plan, one row each"],
   "lib/emergingThreatAlerts.ts users": [1, "our own admins"],
+  "lib/engagementReports.ts scan_results": [1, "100 scans at a time, one row each"],
   "lib/exploitability/load.ts scan_results": [1, "one scan per host in one engagement's signed scope"],
   "lib/findingAssignments.ts users": [1, "the members of one team"],
   "lib/findingsView.ts scan_results": [1, "one scan per host, from at most 500 scans"],
