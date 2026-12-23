@@ -32,7 +32,7 @@ export function resourceLinks({ showThreats }: Pick<NavFlags, "showThreats">): N
     { href: "/sample-reports", label: "Sample reports", description: "What your results will look like" },
     // Only while the public advisory pages are on; they 404 otherwise.
     ...(showThreats ? [{ href: "/threats", label: "Threat advisories", description: "Current threats, and what to do about them" }] : []),
-    { href: "/blog", label: "Blog", description: "Security news for small businesses" },
+    { href: "/blog", label: "Blog", description: "Security news in plain English" },
     { href: "/ai-threats", label: "AI-driven threats", description: "How automated attacks work" },
     { href: "/docs/ci", label: "CI/CD integration", description: "Scan from your build pipeline" },
     { href: "/sbom", label: "Software inventory (SBOM)", description: "List every package your code depends on" },

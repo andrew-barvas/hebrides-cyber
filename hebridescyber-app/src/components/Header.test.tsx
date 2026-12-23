@@ -153,6 +153,27 @@ describe("Header — marketing nav vs app-shell nav", () => {
   });
 });
 
+describe("Header, free check button", () => {
+  it("links signed-out visitors to the free check, in the bar and in the mobile drawer", async () => {
+    await renderSignedOut();
+    expect(screen.getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+    fireEvent.click(screen.getByLabelText("Open navigation menu"));
+    const drawer = document.getElementById("mobile-nav")!;
+    expect(within(drawer).getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+  });
+
+  it("is hidden once signed in", async () => {
+    await renderSignedIn("/blog");
+    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
+  });
+
+  it("never shows on the app shell, even before the session check answers", () => {
+    state.pathname = "/dashboard";
+    render(<Header />);
+    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
+  });
+});
+
 describe("Header, threat advisories off", () => {
   it("leaves the advisories and Threat Watch out, so no page links to a 404", () => {
     render(<Header />);
@@ -204,9 +225,9 @@ describe("Header menus", () => {
     expect(screen.getByRole("link", { name: /^Scanner/ })).toHaveAttribute("aria-current", "page");
   });
 
-  it("offers a new visitor sign-up as well as sign-in", async () => {
+  it("offers a new visitor the free check as well as sign-in", async () => {
     await renderSignedOut();
-    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/signup");
+    expect(screen.getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
   });
 

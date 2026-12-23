@@ -229,8 +229,11 @@ describe("syncFindingLifecycle", () => {
       for (const m of ["select", "eq", "neq", "lt", "order"]) builder[m] = () => builder;
       if (table === "finding_lifecycle") {
         builder.eq = () => builder;
+        builder.limit = () => builder;
+        // The page after the last row: always empty here (pagedRead.ts asks for it).
+        builder.gt = () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) });
         builder.then = (resolve: (v: unknown) => unknown) =>
-          Promise.resolve(opts.loadError ? { data: null, error: opts.loadError } : { data: opts.existing ?? [], error: null }).then(resolve);
+          Promise.resolve(opts.loadError ? { data: null, error: opts.loadError } : { data: (opts.existing ?? []).map((r, i) => ({ id: `row-${i}`, ...(r as object) })), error: null }).then(resolve);
         builder.upsert = upsert;
       } else {
         builder.limit = () => Promise.resolve({ data: opts.history ?? [] });

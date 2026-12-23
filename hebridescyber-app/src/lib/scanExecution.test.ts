@@ -23,6 +23,7 @@ const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, 
   };
 });
 
+vi.mock("./scanners/aiTriage", () => ({ triageIfEnabled: vi.fn(async (_url: string, findings: unknown[]) => findings) }));
 vi.mock("./scanners", () => ({
   runAllChecks: vi.fn(async () => (calls.push("runAllChecks"), { fingerprint: { status: "error", note: "stub" }, recon: { status: "checked", ip: null, shodan: null, subdomains: [] } })),
   summariseResults: vi.fn(() => ({ findings: [{ checkId: "headers.hsts", severity: "medium", title: "No HSTS", detail: "", remediation: "" }] })),
@@ -45,6 +46,7 @@ vi.mock("./oncallAlerts", () => ({ triggerOncallAlerts: record("triggerOncallAle
 vi.mock("./siemIntegration", () => ({ forwardToSiem: record("forwardToSiem") }));
 vi.mock("./audit", () => ({ logAuditEvent: vi.fn(async (_db: unknown, e: { action: string }) => calls.push(`audit:${e.action}`)) }));
 vi.mock("../worker/tools/whatwaf", () => ({ runWhatWaf: whatwafMock }));
+vi.mock("../worker/tools/zap", () => ({ runZap: vi.fn(async () => ({ status: "completed", alerts: [], findings: [] })) }));
 vi.mock("./customChecks", () => ({ runCustomChecksForOwner: customChecksMock }));
 vi.mock("../worker/tools/nuclei", () => ({ runNuclei: nucleiMock }));
 vi.mock("./scanners/cloudPosture", () => ({ runCloudPostureChecks: posture.cloud }));
@@ -80,7 +82,7 @@ vi.mock("./exploitability", async (orig) => {
 });
 
 import { executeScan, confirmExploitable } from "./scanExecution";
-import { scoreFromFindings, summariseResults } from "./scanners";
+import { runAllChecks, scoreFromFindings, summariseResults } from "./scanners";
 import * as findingTriage from "./findingTriage";
 import { canDetectFromResults } from "./findingLifecycle";
 import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
@@ -181,6 +183,33 @@ describe("executeScan wiring", () => {
     expect(attackSurfaceMock).not.toHaveBeenCalled();
     expect(lookalikeMock).not.toHaveBeenCalled();
     expect(calls).not.toContain("syncAssetInventory");
+  });
+
+  it("makes no AI call when told to skip them, and stores the built-in summary", async () => {
+    const { generateAiSummary } = await import("./scanners");
+    const { triageIfEnabled } = await import("./scanners/aiTriage");
+    vi.mocked(generateAiSummary).mockClear();
+    vi.mocked(triageIfEnabled).mockClear();
+    const run = (skipAi: boolean) => executeScan(fakeSupabase().client, "scan-5", "owner-1", "https://shop.example", { confirmExploits: true, skipAi });
+
+    expect((await run(true)).ok).toBe(true);
+    expect(generateAiSummary).not.toHaveBeenCalled();
+    expect(triageIfEnabled).not.toHaveBeenCalled();
+
+    expect((await run(false)).ok).toBe(true);
+    expect(generateAiSummary).toHaveBeenCalledTimes(1);
+    expect(triageIfEnabled).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the scan's status alone on failure when the queue worker will settle it", async () => {
+    const { runAllChecks } = await import("./scanners");
+    vi.mocked(runAllChecks).mockRejectedValueOnce(new Error("fetch failed"));
+    const { client, scanUpdates } = fakeSupabase();
+
+    const result = await executeScan(client, "scan-4", "owner-1", "https://shop.example", { leaveFailureToCaller: true });
+
+    expect(result).toEqual({ ok: false, error: "fetch failed" });
+    expect(scanUpdates.some((u) => u.status === "failed")).toBe(false);
   });
 });
 
@@ -317,11 +346,11 @@ describe("executeScan extended findings: whatwaf", () => {
     expect(canDetect({ checkId: "whatwaf.waf-detected" })).toBe(false);
   });
 
-  it("emits a medium whatwaf.no-waf, quoting the evidence, only for a positive no-WAF report", async () => {
+  it("emits an info whatwaf.no-waf, which costs no points, quoting the evidence, only for a positive no-WAF report", async () => {
     const evidence = 'WhatWaf reported: "[SUCCESS] no protection identified on target".';
     const { findings, canDetect } = await scanWithWhatWaf({ status: "completed", waf: null, vendor: null, evidence });
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ checkId: "whatwaf.no-waf", severity: "medium", detail: expect.stringContaining(evidence) });
+    expect(findings[0]).toMatchObject({ checkId: "whatwaf.no-waf", severity: "info", detail: expect.stringContaining(evidence) });
     expect(canDetect({ checkId: "whatwaf.waf-detected" })).toBe(true);
   });
 
@@ -330,6 +359,21 @@ describe("executeScan extended findings: whatwaf", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ checkId: "whatwaf.waf-detected", severity: "info" });
     expect(findings[0].detail).not.toMatch(/confidence/i);
+  });
+});
+
+describe("executeScan: a target that only redirects", () => {
+  it.each([[true, 1], [false, 0]])("is reported when ZAP ran (%s)", async (zapOn, expected) => {
+    vi.mocked(runAllChecks).mockResolvedValueOnce({
+      fingerprint: { status: "error", note: "stub" },
+      recon: { status: "checked", ip: null, shodan: null, subdomains: [] },
+      crawl: { status: "checked", startUrl: "https://shop.example/", truncated: false, pages: [{ url: "https://shop.example/", status: 200, contentType: null, title: null, depth: 0 }] },
+    } as unknown as Awaited<ReturnType<typeof runAllChecks>>);
+    const { client, resultInserts } = fakeSupabase();
+    const toolOverrides = Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, zapOn && n === "zap"]));
+    await executeScan(client, "scan-redirect", "owner-1", "https://www.shop.example", { profile: "full", toolOverrides, confirmExploits: false });
+    const stored = resultInserts[0].results.findings as Array<{ checkId?: string }>;
+    expect(stored.filter((f) => f.checkId === "zap.redirect-only-target")).toHaveLength(expected);
   });
 });
 

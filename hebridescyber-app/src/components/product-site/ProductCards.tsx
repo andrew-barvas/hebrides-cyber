@@ -2,37 +2,9 @@
 // absolute main-site URLs because /lookout is also served from its own
 // subdomain, where only the product page itself exists (productSites.ts).
 import { mainSiteUrl } from "@/lib/productSites";
-import type { Product } from "@/lib/products";
 import { visibleProducts, type ProductId } from "@/lib/products";
 import { ProductIcon } from "./ProductIcon";
-import { SectionHeading, Tick } from "./ProductSite";
-
-export function ProductCard({ product }: { product: Product }) {
-  return (
-    <article className="flex flex-col rounded-xl border border-cyberborder bg-cyberpanel p-6 transition-colors hover:border-neon/50">
-      <div className="flex items-center gap-3">
-        <span className="flex size-10 items-center justify-center rounded-lg border border-neon/30 bg-neon/10 text-neon">
-          <ProductIcon id={product.id} className="size-5" />
-        </span>
-        <h3 className="text-xl font-bold text-cybertext">{product.name}</h3>
-      </div>
-      <p className="mt-4 font-semibold text-cybertext">{product.question}</p>
-      <p className="mt-2 text-sm leading-relaxed text-cybermuted">{product.summary}</p>
-      <ul className="mt-4 flex-1 space-y-2 text-sm text-cybertext/80">
-        {product.benefits.map((b) => (
-          <Tick key={b}>{b}</Tick>
-        ))}
-      </ul>
-      <p className="mt-5 border-t border-cyberborder pt-4 text-sm text-cybermuted">{product.price}</p>
-      <a
-        href={mainSiteUrl(product.href)}
-        className="mt-3 inline-flex items-center justify-center rounded-md border border-neon/60 px-4 py-2.5 text-sm font-semibold text-neon transition-colors hover:bg-neon hover:text-cyberbg"
-      >
-        {product.cta}
-      </a>
-    </article>
-  );
-}
+import { SectionHeading } from "./ProductSite";
 
 /** "Works with": the other products, at the foot of a product page. */
 export function RelatedProducts({ current, threatWatch }: { current: ProductId; threatWatch: boolean }) {

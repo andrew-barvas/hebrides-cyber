@@ -100,7 +100,8 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §5. Code in `src/lib/threatWatch/`
 | `threat_versions` | The immutable snapshot customers see (`snapshot` jsonb, `change_note`, `published_by`). An UPDATE raises | Readable while the threat is published |
 | `threat_guidance` / `threat_sources` | Fix and after-patch steps; vendor, CISA, NCSC, NVD and blog sources (https only) | Readable while the threat is published |
 | `threat_match_rules` / `threat_safe_checks` | Rules for the phase 2 engine; allowlisted safe checks | Service role only |
-| `threat_advisory_facts` (102) | What each vendor advisory says about a CVE, for the curator: score, vector, exploitation status, affected products, updates. One row per CVE and feed | Service role only |
+| `threat_advisory_facts` (102) | What each vendor advisory says about a CVE, for the curator and the automatic list on `/threats`: title (110), score, vector, exploitation status, affected products, updates. One row per CVE and feed | Service role only |
+| `exploited_vulnerabilities` (110) | CISA's KEV additions since 2026-12-15, for the automatic list on `/threats`: vendor, product, CISA's description, date added, ransomware use, vendor links. Never shown on a customer's board | Service role only |
 
 None of these hold customer data, so erasure doesn't touch them.
 
@@ -291,6 +292,11 @@ erDiagram
     scan_jobs {
         uuid scan_id FK "null => scheduled"
         text scan_profile "safe|full|offensive"
+        timestamptz run_after "null => now; a retry waits until then"
+        int retry_count "automatic retries, at most 2"
+        bool no_auto_retry "set before an offensive run; never requeued by a machine"
+        text failure_code "why it finally failed; scanFailure.ts has the words"
+        timestamptz failure_emailed_at "the owner was emailed; silences the site until a scan finishes"
     }
     cloud_credentials {
         text provider "aws|azure|gcp"

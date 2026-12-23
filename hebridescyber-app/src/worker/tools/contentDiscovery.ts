@@ -21,6 +21,7 @@
 // "content-type" }, …] }.
 
 import { execTool } from "../../lib/execTool";
+import { haltableFetch } from "../../lib/toolHalt";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -96,7 +97,7 @@ const PROBE_PATH = "hc-content-discovery-probe-x9f2a7";
  */
 export async function calibrateCatchAll(base: string): Promise<number | null> {
   try {
-    const res = await fetch(`${base}/${PROBE_PATH}`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
+    const res = await haltableFetch(`${base}/${PROBE_PATH}`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
     if (res.status >= 400) return null; // normal not-found — no catch-all to filter
     const body = await res.text();
     return body.length;

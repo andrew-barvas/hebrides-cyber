@@ -3,8 +3,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Services | Hebrides Cyber",
-  description: "Security scanning, managed exposure reviews, compliance help and incident response for UK small businesses.",
-  alternates: { canonical: "/services" },
+  description: "Security scanning, managed exposure reviews, compliance help and incident response for UK businesses.",
 };
 
 // Each service has a primary description, a bullet list of what's included,
@@ -21,24 +20,9 @@ type Service = {
 
 const coreServices: Service[] = [
   {
-    name: "Web Application Penetration Testing",
-    icon: "🔓",
-    tag: "Most requested",
-    desc: "Manual testing of your web app against the OWASP Top 10 and beyond — authentication, session management, injection, business logic, and API security.",
-    includes: [
-      "Full OWASP Top 10 coverage (SQLi, XSS, CSRF, IDOR, broken auth…)",
-      "API endpoint enumeration and security checks",
-      "Business logic review (price manipulation, privilege escalation)",
-      "Authenticated and unauthenticated test runs",
-      "Written report with reproduction steps, severity ratings, and fix snippets",
-      "One free retest of critical/high findings within 30 days",
-    ],
-    meta: "Report delivered within 5–10 business days",
-  },
-  {
     name: "CI/CD & DevOps Security Review",
     icon: "⚙️",
-    desc: "A full audit of your build pipeline, secrets management, and software supply chain — covering GitHub Actions, container builds, dependency pinning, and deployment config.",
+    desc: "A review of your build pipeline, secrets management, and software supply chain — covering GitHub Actions, container builds, dependency pinning, and deployment config.",
     includes: [
       "GitHub Actions / GitLab CI workflow audit (secret exposure, injection, trigger abuse)",
       "Secrets management review (are keys in env vars, committed to history, over-scoped?)",
@@ -97,14 +81,14 @@ const managedServices: Service[] = [
     name: "Scanner: automated website scanning",
     icon: "📊",
     tag: "Available now",
-    desc: "Weekly automated scans on Basic, daily on Pro and Agency — TLS health, security headers, DNS authentication, exposed paths, and dependency versions — with an AI-generated one-page executive summary emailed to you.",
+    desc: "Weekly automated scans on Basic, daily on Pro and Agency — TLS health, security headers, DNS authentication, exposed paths, and dependency versions — with a one-page executive summary and a monthly score email.",
     includes: [
       "TLS certificate monitoring and expiry alerts",
       "HTTP security header checks (HSTS, CSP, X-Frame-Options, and more)",
       "SPF, DKIM, and DMARC email authentication audit",
       "Sensitive path exposure scan (.env, .git, config files)",
       "Score out of 100 with trend tracking over time",
-      "Plain-English AI summary — no jargon",
+      "Plain-English explanations and fix steps, no jargon",
       "Slack or Microsoft Teams alerts on score change (Pro/Agency plan)",
     ],
     meta: "First scan runs within 24 hours of sign-up",
@@ -187,10 +171,10 @@ const irServices: Service[] = [
   {
     name: "Incident Response Retainer",
     icon: "🚨",
-    desc: "A defined response window and pre-agreed scope so that if something goes wrong, you're not cold-calling a stranger while the clock is ticking.",
+    desc: "A pre-agreed scope and a contact who already knows your setup, so that if something goes wrong, you're not cold-calling a stranger while the clock is ticking.",
     includes: [
-      "Named contact with guaranteed response SLA (8 business hours for retainer customers)",
-      "Initial triage call within the SLA window",
+      "Named contact during UK business hours",
+      "Initial triage call",
       "Containment advice and decision support",
       "Evidence preservation guidance (chain of custody, log collection)",
       "Communication support: what to say to customers, regulators, and staff",
@@ -201,9 +185,9 @@ const irServices: Service[] = [
   {
     name: "Remediation Pull Requests",
     icon: "🔧",
-    desc: "Findings from a scan or pentest become concrete GitHub PRs — actual code changes your team can review and merge, not just a list of recommendations.",
+    desc: "Findings from a scan become concrete GitHub PRs — actual code changes your team can review and merge, not just a list of recommendations.",
     includes: [
-      "Scan or pentest findings translated into actionable code changes",
+      "Scan findings translated into actionable code changes",
       "PRs opened against your repository with explanation comments",
       "Security headers added directly to your config files",
       "Outdated dependencies updated with test results",
@@ -339,7 +323,7 @@ export default function ServicesPage() {
             Services
           </h1>
           <p className="mx-auto mt-4 max-w-xl text-cybertext/70">
-            From an automated weekly Security Score to hands-on penetration testing and incident response —
+            Automated scanning, managed exposure reviews and practical help with fixes, compliance and incidents,
             sized and priced for businesses that don&apos;t have a full-time security team.
           </p>
           <p className="mt-3 text-sm text-cybertext/50">
@@ -366,7 +350,7 @@ export default function ServicesPage() {
           <p className="mb-6 font-mono text-xs text-neon/60 text-center" aria-hidden="true">// how it works</p>
           <div className="grid gap-6 sm:grid-cols-3 text-center">
             {[
-              { step: "01", title: "Book a free scan", body: "Run our automated Security Score against your site. Get a one-page report in 24 hours, no commitment." },
+              { step: "01", title: "Run a free scan", body: "Create an account, prove you own the site and run a full scan. Results are usually ready within minutes, no commitment." },
               { step: "02", title: "Review the findings", body: "We explain every finding in plain English — no jargon, no scare tactics. You decide what to fix first." },
               { step: "03", title: "We fix it or you do", body: "Ongoing monitoring keeps the score up. Or we can open PRs and fix findings directly in your codebase." },
             ].map(({ step, title, body }) => (
@@ -385,7 +369,7 @@ export default function ServicesPage() {
         <Section
           label="// 01"
           title="Core Assurance"
-          subtitle="One-off assessments with written reports, CVSS severity ratings, and a guaranteed retest on critical findings."
+          subtitle="One-off reviews with a written report that says what to fix first."
           items={coreServices}
         />
         <Section
@@ -418,7 +402,7 @@ export default function ServicesPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// ready?</p>
           <h2 className="mb-2 text-2xl font-bold">Not sure where to start?</h2>
           <p className="mb-6 text-cybertext/70">
-            Book a free Security Score scan — get a one-page report in 24 hours, no commitment.
+            Run a free scan of your site. Results are usually ready within minutes, no commitment.
             Or just{" "}
             <Link href="/contact" className="text-neon underline hover:text-cybertext">get in touch</Link>{" "}
             and we&apos;ll recommend the right starting point.

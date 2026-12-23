@@ -28,7 +28,7 @@ const SECTIONS = [
 ];
 
 const FEATURES = [
-  { title: "A short list, not a firehose", body: "We publish the threats a small business may need to act on, and leave out the rest." },
+  { title: "A short list, not a firehose", body: "Your board shows the threats you may need to act on, and leaves out the rest." },
   { title: "How likely it is to be used", body: "Whether attackers are already using it, according to the US agency CISA's list, and how likely that is in the next 30 days (the EPSS score)." },
   { title: "What to do about it", body: "The vendor's fix, what to do if you can't update yet, and what to check afterwards." },
   { title: "Your sites, compared", body: "Each threat is matched with the software your scans have found on your verified sites." },
@@ -37,7 +37,7 @@ const FEATURES = [
 ];
 
 const STEPS = [
-  { title: "A new threat appears", body: "We watch CISA, the NCSC and vendor announcements. A person reviews each threat before we publish it." },
+  { title: "A new threat appears", body: "We watch CISA, the NCSC and vendor announcements. A person reviews each threat before it reaches your board." },
   { title: "We compare it with your scans", body: "Affected products and versions are matched with what your own scans have already found." },
   { title: "You get an answer", body: "If you look exposed, we email you with how to fix it. On Pro and up you also see exactly where, and the evidence." },
   { title: "You confirm the fix", body: "Once you've updated, ask for a recheck or wait for the next scan." },

@@ -45,6 +45,7 @@ export function fakeSupabase(respond: (call: FakeCall) => FakeResult = () => ({}
       in: filter("in"),
       not: filter("not"),
       gte: filter("gte"),
+      gt: filter("gt"),
       lt: filter("lt"),
       order: filter("order"),
       limit: filter("limit"),

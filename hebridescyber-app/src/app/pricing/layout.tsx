@@ -4,9 +4,9 @@ import type { Metadata } from "next";
 // without this the page (priority 0.9 in the sitemap) inherits the home page's
 // title and description.
 export const metadata: Metadata = {
-  title: "Pricing — Security Scanning & Penetration Testing | Hebrides Cyber",
+  title: "Pricing: website security scanning and Lookout | Hebrides Cyber",
   description:
-    "Simple pricing for automated security scanning, monitoring and expert penetration testing for small businesses and SaaS teams. Start with a free scan.",
+    "Simple monthly pricing for automated website security scanning and managed exposure reviews for UK businesses. Start with a free scan.",
   alternates: { canonical: "/pricing" },
 };
 

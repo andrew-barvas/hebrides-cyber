@@ -142,6 +142,10 @@ export default function Header({ showThreats = false, threatWatch = false }: { s
     (p) => pathname === p || (pathname ?? "").startsWith(`${p}/`)
   );
 
+  // Also shown before the session check answers: most visitors are signed out,
+  // and the button shouldn't pop in late.
+  const showCheck = !isAppRoute && !authed;
+
   return (
     <header className="border-b border-cyberborder bg-cyberbg text-cybertext" ref={drawerRef}>
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6 sm:py-4">
@@ -178,12 +182,12 @@ export default function Header({ showThreats = false, threatWatch = false }: { s
             </NavMenu>
           )}
           {authed === false && (
-            <>
-              <TopLink href="/login" label="Sign in" pathname={pathname} />
-              <Link href="/signup" className="rounded-md bg-neon px-4 py-2 font-semibold text-cyberbg transition-opacity hover:opacity-90">
-                Get started
-              </Link>
-            </>
+            <TopLink href="/login" label="Sign in" pathname={pathname} />
+          )}
+          {showCheck && (
+            <Link href="/check" className="rounded-md bg-neon px-4 py-2 font-semibold text-cyberbg transition-opacity hover:opacity-90">
+              Check my site free
+            </Link>
           )}
           <ThemeToggle />
         </nav>
@@ -233,16 +237,23 @@ export default function Header({ showThreats = false, threatWatch = false }: { s
                 </button>
               </>
             )}
+            {showCheck && (
+              <div className="pt-3">
+                <Link
+                  href="/check"
+                  className="block w-full rounded-md bg-neon px-4 py-3 text-center text-base font-semibold text-cyberbg hover:opacity-90 transition-opacity"
+                >
+                  Check my site free
+                </Link>
+              </div>
+            )}
             {authed === false && (
-              <div className="grid grid-cols-2 gap-3 py-4">
+              <div className="grid py-3">
                 <Link
                   href="/login"
                   className="flex items-center justify-center rounded-md border border-cyberborder px-4 py-3 font-semibold text-cybertext transition-colors hover:border-neon hover:text-neon"
                 >
                   Sign in
-                </Link>
-                <Link href="/signup" className="flex items-center justify-center rounded-md bg-neon px-4 py-3 font-semibold text-cyberbg hover:opacity-90">
-                  Get started
                 </Link>
               </div>
             )}

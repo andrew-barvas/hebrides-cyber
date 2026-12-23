@@ -65,7 +65,7 @@ export default function Footer({ showThreats = false, threatWatch = false }: { s
             Hebrides_Cyber
           </Link>
           <p className="mt-3 max-w-xs">
-            One security platform for UK small businesses, with fixes in plain English.
+            Website and email security checks, with fixes in plain English.
           </p>
           <a href={`mailto:${CONTACT_EMAIL}`} className={`mt-3 inline-block ${linkClass}`}>
             {CONTACT_EMAIL}
@@ -80,7 +80,7 @@ export default function Footer({ showThreats = false, threatWatch = false }: { s
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 sm:px-6 sm:flex-row sm:items-center sm:justify-between">
           <p className="font-mono">
             <span aria-hidden="true" className="text-neon">$</span>{" "}
-            &copy; {new Date().getFullYear()} Hebrides Cyber — Scotland
+            &copy; {new Date().getFullYear()} Hebrides Cyber
           </p>
           <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-2">
             {legalLinks.map(({ href, label }) => (

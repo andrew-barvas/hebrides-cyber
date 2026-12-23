@@ -610,11 +610,8 @@ export default function WhatWeCheckPage() {
               </li>
             </ul>
             <p className="mt-5 text-xs text-cybertext/50">
-              For the things on this list, see{" "}
-              <Link href="/services" className="text-neon underline hover:text-cybertext">
-                manual penetration testing
-              </Link>{" "}
-              — a human tester, not a scanner, is what actually finds these.
+              Finding most of these takes a person, not a scanner: a penetration tester for the technical
+              ones, and your own policies and training for the rest.
             </p>
           </div>
         </div>
@@ -643,7 +640,7 @@ export default function WhatWeCheckPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// ready?</p>
           <h2 className="mb-2 text-2xl font-bold">See it run against your own site</h2>
           <p className="mb-6 text-cybertext/70">
-            Free scan, one-page report in 24 hours, no commitment.
+            Free automated scan, usually ready within minutes of proving you own the site. No commitment.
           </p>
           <Link
             href="/signup"

@@ -12,12 +12,18 @@ type Result = { data: unknown; error: { code?: string; message: string } | null 
 let results: { policy: Result; open: Result; resolved: Result; upsert: Result; triage: Result };
 let upserted: { row: Record<string, unknown>; options: unknown } | null;
 
+/** The page after the last row: always empty here (pagedRead.ts asks for it). */
+const emptyPage = { order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) };
+
 function builder(table: string) {
   let kind: "open" | "resolved" | null = null;
   const b: Record<string, unknown> = {
     select: () => b,
     eq: () => b,
     is: () => ((kind = "open"), b),
+    order: () => b,
+    limit: () => b,
+    gt: () => emptyPage,
     gte: () => ((kind = "resolved"), b),
     maybeSingle: () => Promise.resolve(results.policy),
     upsert: (row: Record<string, unknown>, options: unknown) => {

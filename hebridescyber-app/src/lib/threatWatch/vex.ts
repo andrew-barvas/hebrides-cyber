@@ -19,7 +19,7 @@
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CycloneDxBom, SbomAnalysisState, SbomVulnerability } from "../sbomExport";
-import { readAllById } from "./pages";
+import { readAllById } from "../pagedRead";
 import type { AssetKind, Verdict } from "./reasons";
 import type { ExposureStatus } from "./transitions";
 import { CYCLONEDX_JUSTIFICATION, isJustification } from "./vexJustifications";

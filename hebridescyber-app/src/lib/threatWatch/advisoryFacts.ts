@@ -1,10 +1,10 @@
-// What a vendor advisory says about a CVE, for the curator only
-// (docs/THREAT-WATCH.md §20.10). Pure, and safe to import in the browser: the
+// What a vendor advisory says about a CVE, for the curator and the automatic
+// public list (docs/THREAT-WATCH.md §20.10, §3.9). Pure, and safe to import in the browser: the
 // admin Threats tab uses the labels, notes and filters below.
 //
 // The facts live in threat_advisory_facts (migration 102), which only the
-// service role can read. They are never part of a published snapshot, so a
-// customer sees one only after a curator has written it into the draft.
+// service role can read. They are never part of a published snapshot. The
+// public pages show a chosen few of them through publicVulns.ts.
 
 export const ADVISORY_FEEDS = ["msrc", "oracle", "ncsc"] as const;
 export type AdvisoryFeed = (typeof ADVISORY_FEEDS)[number];
@@ -67,6 +67,8 @@ export const NO_FACTS: AdvisoryFacts = {
 export type AdvisoryFactRow = {
   cve_id: string;
   feed: AdvisoryFeed;
+  /** The vulnerability's own title. Null on rows from before migration 110. */
+  title: string | null;
   advisory_url: string;
   advisory_title: string;
   product: string | null;

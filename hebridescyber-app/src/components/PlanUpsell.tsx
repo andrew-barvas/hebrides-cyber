@@ -26,14 +26,13 @@ const COPY: Record<Plan, { label: string; message: string; cta: string; href: st
   },
   agency: {
     label: "Agency plan",
-    // Not Tier A: it isn't sold or shown on /pricing (owner decision 2026-10-23).
-    message: "Would you rather have an engineer read the results? Lookout adds a written report and review calls.",
+    message: "Want an engineer to read the results for you? Lookout adds a written report and review calls.",
     cta: "See Lookout",
     href: "/lookout",
   },
   tier_a: {
     label: "Tier A plan",
-    message: "You're on our top tier. Need deeper assurance? Ask about a manual penetration test or an incident response retainer.",
+    message: "You're on our top tier. Need something it doesn't cover? Tell us what you're trying to do.",
     cta: "Enquire",
     href: "/contact",
   },
