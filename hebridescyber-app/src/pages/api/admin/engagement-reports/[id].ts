@@ -74,7 +74,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (problem) return res.status(409).json({ error: problem, state: loaded.data.state });
     }
 
-    if (moving && body.status === "draft") {
+    // Whatever others already rely on can't be rewritten under them, by an edit
+    // as much as by going back to draft.
+    const editing = body.summary !== undefined || (body.items ?? []).length > 0;
+    if (report.status === "published" && (editing || moving)) {
       const relied = await reportReliedOn(supabaseAdmin, report.engagement_id);
       if (!relied.ok) return res.status(500).json({ error: relied.error.message });
       if (relied.data) return res.status(409).json({ error: relied.data });
@@ -97,6 +100,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (Object.keys(changes).length === 0) continue;
       const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
       if (itemError) return res.status(500).json({ error: itemError.message });
+    }
+    if (editing && report.status === "published") {
+      await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement_report.edited", resourceType: "engagement_report", resourceId: id, metadata: { engagement_id: report.engagement_id, items: (body.items ?? []).length, summary: body.summary !== undefined } });
     }
     if (moving) {
       await logAuditEvent(supabaseAdmin, {

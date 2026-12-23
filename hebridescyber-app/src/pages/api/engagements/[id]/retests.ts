@@ -16,7 +16,8 @@ import { logAuditEvent } from "@/lib/audit";
 import { notifyTeam } from "@/lib/engagementNotify";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
 import { canRetestItem, retestPermission, retestTerms, retestUntil } from "@/lib/engagementRetestRules";
-import { closeRetest, loadRetests, requestRetest } from "@/lib/engagementRetests";
+import { closeRetest, loadRetests, requestRetest, unprovedHosts } from "@/lib/engagementRetests";
+import { loadEngagement } from "@/lib/engagements";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements/[id]/retests";
@@ -85,7 +86,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (chosen.length !== new Set(body.itemIds).size) return res.status(400).json({ error: "One of those findings can't be tested again. Reload and choose from the list." });
 
   const until = retestUntil(now);
-  const permission = retestPermission([...new Set(chosen.map((i) => i.host))].sort(), until);
+  const hosts = [...new Set(chosen.map((i) => i.host))].sort();
+  // Proof runs out, and a domain can change hands, so it is checked again here.
+  const unproved = await unprovedHosts(supabaseAdmin, engagement.owner, hosts);
+  if (unproved.length > 0) return res.status(409).json({ error: `Prove you still control ${unproved.join(", ")} first. You can do that on the Assets page.` });
+  const permission = retestPermission(hosts, until);
   // The stored words must be the whole of what was agreed, never a cut-off list.
   if (permission.length > 2000) return res.status(400).json({ error: "That covers too many systems for one request. Choose findings on fewer systems." });
   const saved = await requestRetest(supabaseAdmin, {
@@ -103,6 +108,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!saved.ok) {
     if ("conflict" in saved) return res.status(409).json({ error: "A retest is already waiting. You can ask for another once it is done." });
     return respondInternalError(res, ROUTE, saved.error, { publicMessage: "Could not record your request" });
+  }
+  // A stop that landed since the check above cancelled only what it could see.
+  const still = await loadEngagement(supabaseAdmin, engagement.id);
+  if (still.status !== "ok" || still.data.state === "aborted") {
+    await closeRetest(supabaseAdmin, engagement.id, saved.data, "cancelled", access.callerId);
+    return res.status(409).json({ error: "This engagement was stopped, so testing again needs a new engagement." });
   }
   await logAuditEvent(supabaseAdmin, { actorId: access.callerId, action: "engagement_retest.requested", resourceType: "engagement", resourceId: engagement.id, metadata: { retest_id: saved.data, findings: chosen.length, authorised_until: until.toISOString() } });
   await notifyTeam(engagement.reference, `The customer asked for ${chosen.length} finding${chosen.length === 1 ? "" : "s"} to be tested again`);

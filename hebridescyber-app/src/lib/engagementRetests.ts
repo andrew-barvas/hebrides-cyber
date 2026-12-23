@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Loaded } from "./engagementProgress";
 import type { RetestStatus } from "./engagementReportRules";
+import { isDomainVerifiedByOwner } from "./ownership";
 
 export type RetestItem = { item_id: string; result: Exclude<RetestStatus, "not_retested"> | null; note: string; host: string; title: string; severity: string };
 export type Retest = {
@@ -82,29 +83,26 @@ export async function requestRetest(admin: SupabaseClient, r: RetestRequest): Pr
 }
 
 /**
- * Records every finding's result, then marks the retest done. Safe to repeat:
- * a failure part-way leaves it open with the results so far. False when the
- * customer cancelled it meanwhile.
+ * Records every finding's result and copies it to the report, all or nothing
+ * (record_engagement_retest). False when the customer cancelled it, or stopped
+ * the engagement, meanwhile.
  */
-export async function recordRetest(admin: SupabaseClient, retest: Retest, results: RetestResult[], by: { adminId: string; testedAt: string; answer: string }): Promise<Loaded<boolean>> {
-  const { data, error } = await admin
-    .from("engagement_retests")
-    .update({ tested_at: by.testedAt, answer: by.answer, answered_by: by.adminId, answered_at: new Date().toISOString() })
-    .eq("id", retest.id)
-    .eq("status", retest.status)
-    .select("id")
-    .maybeSingle();
-  if (error) return { ok: false, error };
-  if (!data) return { ok: true, data: false };
-  for (const r of results) {
-    const link = await admin.from("engagement_retest_items").update({ result: r.result, note: r.note }).eq("retest_id", retest.id).eq("item_id", r.itemId);
-    if (link.error) return { ok: false, error: link.error };
-    const item = await admin.from("engagement_report_items").update({ retest_status: r.result, retested_at: by.testedAt }).eq("id", r.itemId);
-    if (item.error) return { ok: false, error: item.error };
-  }
-  const done = await admin.from("engagement_retests").update({ status: "done" }).eq("id", retest.id).eq("status", retest.status).select("id").maybeSingle();
-  if (done.error) return { ok: false, error: done.error };
-  return { ok: true, data: Boolean(done.data) };
+export async function recordRetest(admin: SupabaseClient, retest: Pick<Retest, "id" | "status">, results: RetestResult[], by: { adminId: string; testedAt: string; answer: string }): Promise<Loaded<boolean>> {
+  const { data, error } = await admin.rpc("record_engagement_retest", {
+    p_retest_id: retest.id,
+    p_from: retest.status,
+    p_results: results.map((r) => ({ item_id: r.itemId, result: r.result, note: r.note })),
+    p_by: by.adminId,
+    p_tested_at: by.testedAt,
+    p_answer: by.answer,
+  });
+  return error ? { ok: false, error } : { ok: true, data: data === true };
+}
+
+/** The systems whose owner can no longer be shown to control them: nobody should test these. */
+export async function unprovedHosts(admin: SupabaseClient, owner: string, hosts: readonly string[]): Promise<string[]> {
+  const proved = await Promise.all(hosts.map((h) => isDomainVerifiedByOwner(admin, owner, `https://${h}/`)));
+  return hosts.filter((_, i) => !proved[i]);
 }
 
 /** Closes an open request without testing. False when it wasn't open any more. */
@@ -121,7 +119,7 @@ export async function closeRetest(admin: SupabaseClient, engagementId: string, r
   return { ok: true, data: Boolean(data) };
 }
 
-/** Why a published report can't go back to draft: others already rely on it. Null when it can. */
+/** Why a published report can't change any more: others already rely on it. Null when it can. */
 export async function reportReliedOn(admin: SupabaseClient, engagementId: string): Promise<Loaded<string | null>> {
   const [retests, letters] = await Promise.all([
     admin.from("engagement_retests").select("id").eq("engagement_id", engagementId).limit(1),
@@ -129,7 +127,7 @@ export async function reportReliedOn(admin: SupabaseClient, engagementId: string
   ]);
   const error = retests.error ?? letters.error;
   if (error) return { ok: false, error };
-  if (retests.data?.length) return { ok: true, data: "The customer has asked for a retest of this report, so it can't go back to draft. Record changes through the retest." };
-  if (letters.data?.length) return { ok: true, data: "A testing letter has been issued from this report. Withdraw the letter before taking the report back to draft." };
+  if (retests.data?.length) return { ok: true, data: "The customer has asked for a retest of this report, so it can't be changed. Record what you find through the retest." };
+  if (letters.data?.length) return { ok: true, data: "A testing letter has been issued from this report. Withdraw the letter before changing the report." };
   return { ok: true, data: null };
 }

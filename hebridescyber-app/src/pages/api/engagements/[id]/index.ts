@@ -183,6 +183,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(409).json({ error: "The engagement can't move to that state.", reason: decision.reason, host: decision.host, state: engagement.state });
     }
     changes.state = body.to;
+    if (body.to === "in_window") changes.testing_started_at = now.toISOString();
+    if (body.to === "reported") changes.testing_finished_at = now.toISOString();
     if (body.to === "closed") changes.closed_at = now.toISOString();
   }
 

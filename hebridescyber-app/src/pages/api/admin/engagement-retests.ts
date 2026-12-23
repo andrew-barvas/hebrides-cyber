@@ -15,7 +15,7 @@ import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { notifyCustomer } from "@/lib/engagementNotify";
-import { closeRetest, loadRetests, recordRetest } from "@/lib/engagementRetests";
+import { closeRetest, loadRetests, recordRetest, unprovedHosts } from "@/lib/engagementRetests";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { parseBody } from "@/lib/validate";
@@ -66,7 +66,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!body) {
     const { data, error } = await supabaseAdmin.from("engagements").select("retests_included, retest_days").eq("id", id).maybeSingle();
     if (error) return res.status(500).json({ error: error.message });
-    return res.status(200).json({ terms: data, retests: retests.data });
+    // Proof can run out while a request waits, and nobody may test without it.
+    const waiting = retests.data.find((r) => r.status === "requested");
+    const unproved = waiting ? await unprovedHosts(supabaseAdmin, engagement.owner, [...new Set(waiting.items.map((i) => i.host))]) : [];
+    return res.status(200).json({ terms: data, retests: retests.data, unproved });
   }
 
   if (body.action === "decline") {
@@ -88,6 +91,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (given.size !== body.results.length || given.size !== wanted.size || [...given].some((g) => !wanted.has(g))) return res.status(400).json({ error: "Give one result for each finding in the retest." });
   const tested = Date.parse(body.testedAt);
   if (tested < Date.parse(retest.requested_at) || tested > Date.parse(retest.authorised_until)) return res.status(400).json({ error: "That time is outside the customer's permission to test again." });
+  if (engagement.aborted_at && tested > Date.parse(engagement.aborted_at)) return res.status(400).json({ error: "The engagement was stopped before that time." });
   if (tested > Date.now() + 60_000) return res.status(400).json({ error: "The test time can't be in the future." });
 
   const saved = await recordRetest(supabaseAdmin, retest, body.results, { adminId, testedAt: body.testedAt, answer: body.answer });

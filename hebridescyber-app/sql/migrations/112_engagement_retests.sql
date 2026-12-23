@@ -29,6 +29,10 @@
 
 alter table public.engagements add column if not exists retests_included integer not null default 2;
 alter table public.engagements add column if not exists retest_days integer not null default 60;
+-- When testing really began and finished, so a letter never gives a planned date
+-- that hadn't come. Null for an engagement that moved on before this migration.
+alter table public.engagements add column if not exists testing_started_at timestamptz;
+alter table public.engagements add column if not exists testing_finished_at timestamptz;
 alter table public.engagements drop constraint if exists engagements_retest_terms_check;
 alter table public.engagements add constraint engagements_retest_terms_check check (retests_included between 0 and 20 and retest_days between 1 and 365);
 
@@ -83,3 +87,89 @@ alter table public.engagement_retest_items enable row level security;
 alter table public.engagement_letters enable row level security;
 
 -- No policies on purpose: service-role only.
+
+-- Records a retest and copies its results to the report, or changes nothing. The
+-- row lock makes a cancel, a stop and this take turns, so the report can't say
+-- "fixed" from a retest that was cancelled. False when it is no longer `p_from`.
+create or replace function public.record_engagement_retest(p_retest_id uuid, p_from text, p_results jsonb, p_by uuid, p_tested_at timestamptz, p_answer text)
+returns boolean
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_status text;
+begin
+  select status into v_status from engagement_retests where id = p_retest_id for update;
+  if v_status is distinct from p_from then
+    return false;
+  end if;
+  update engagement_retest_items i set result = r.result, note = r.note
+    from jsonb_to_recordset(p_results) as r (item_id uuid, result text, note text)
+    where i.retest_id = p_retest_id and i.item_id = r.item_id;
+  -- A finding left without a result fails here (not null), which undoes it all.
+  update engagement_report_items i set retest_status = r.result, retested_at = p_tested_at
+    from engagement_retest_items r
+    where r.retest_id = p_retest_id and i.id = r.item_id;
+  update engagement_retests set status = 'done', tested_at = p_tested_at, answer = p_answer, answered_by = p_by, answered_at = now()
+    where id = p_retest_id;
+  return true;
+end;
+$$;
+
+revoke all on function public.record_engagement_retest(uuid, text, jsonb, uuid, timestamptz, text) from public;
+revoke all on function public.record_engagement_retest(uuid, text, jsonb, uuid, timestamptz, text) from anon, authenticated;
+grant execute on function public.record_engagement_retest(uuid, text, jsonb, uuid, timestamptz, text) to service_role;
+
+-- The stop path (104), now also cancelling a retest that is waiting: the
+-- permission to test again ends with the engagement. Otherwise as 104.
+create or replace function public.abort_engagement(p_engagement_id uuid, p_reason text)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_state text;
+  v_hosts text[];
+  v_withdrawn integer;
+begin
+  select state into v_state from engagements where id = p_engagement_id for update;
+  if not found then
+    return jsonb_build_object('outcome', 'not_found');
+  end if;
+  if v_state = 'closed' then
+    return jsonb_build_object('outcome', 'closed');
+  end if;
+
+  if v_state <> 'aborted' then
+    update engagements set state = 'aborted', aborted_at = now(), abort_reason = p_reason where id = p_engagement_id;
+  end if;
+
+  with revoked as (
+    update offensive_scan_authorizations set revoked_at = now()
+    where engagement_id = p_engagement_id and revoked_at is null
+    returning target_host
+  )
+  select coalesce(array_agg(target_host order by target_host), '{}') into v_hosts from revoked;
+
+  with withdrawn as (
+    update exploit_simulations set status = 'withdrawn', status_changed_at = now()
+    where engagement_id = p_engagement_id and status in ('planned', 'accepted', 'validation_scheduled')
+    returning 1
+  )
+  select count(*) into v_withdrawn from withdrawn;
+
+  update engagement_retests set status = 'cancelled', answered_at = now()
+    where engagement_id = p_engagement_id and status = 'requested';
+
+  return jsonb_build_object(
+    'outcome', case when v_state = 'aborted' then 'already_aborted' else 'aborted' end,
+    'from', v_state,
+    'revoked_hosts', to_jsonb(v_hosts),
+    'simulations_withdrawn', v_withdrawn
+  );
+end;
+$$;
+
+revoke all on function public.abort_engagement(uuid, text) from public;
+revoke all on function public.abort_engagement(uuid, text) from anon, authenticated;
+grant execute on function public.abort_engagement(uuid, text) to service_role;

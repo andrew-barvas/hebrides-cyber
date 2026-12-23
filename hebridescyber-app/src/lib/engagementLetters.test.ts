@@ -2,13 +2,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
-import { buildLetter, checkLetter, letterProblem, letterStatements, letterUrl, lettersEnabled, newLetterCode, readLetterCode, renderLetterHtml } from "./engagementLetters";
+import { buildLetter, checkLetter, letterProblem, letterStatements, letterUrl, lettersEnabled, newLetterCode, readLetterCode, renderLetterHtml, testedDates } from "./engagementLetters";
 import { renderHtmlPdf } from "./htmlPdf";
 
 const item = (severity: string, outcome: string, retest_status = "not_retested", retested_at: string | null = null) => ({ severity, outcome, retest_status, retested_at });
 const details = (over: Partial<Parameters<typeof buildLetter>[0]> = {}) =>
   buildLetter({
-    engagement: { reference: "ENG-1", customer_name: " Acme & Sons ", window_start: "2026-12-01T09:00:00Z", window_end: "2026-12-05T17:00:00Z" },
+    engagement: { reference: "ENG-1", customer_name: " Acme & Sons " },
+    tested: { from: "2026-12-01T09:00:00Z", to: "2026-12-05T17:00:00Z" },
     systems: ["b.example", "a.example"],
     coverage: [{ area: "ATHN", status: "done" }, { area: "APIT", status: "not_applicable" }],
     items: [item("high", "confirmed", "fixed", "2026-12-20T00:00:00Z"), item("high", "confirmed"), item("low", "not_confirmed"), item("low", "false_positive")],
@@ -104,5 +105,17 @@ describe("checkLetter", () => {
     const db = fakeDb();
     db.failing.engagement_letters = { message: "down" };
     expect(await checkLetter(db as unknown as SupabaseClient, CODE)).toMatchObject({ ok: false });
+  });
+});
+
+describe("the dates on a letter", () => {
+  const e = { window_start: "2026-12-01T00:00:00.000Z", window_end: "2026-12-31T00:00:00.000Z", testing_started_at: null, testing_finished_at: null };
+  const now = new Date("2026-12-11T00:00:00.000Z");
+  it("never run past the day testing finished, or today", () => {
+    expect(testedDates({ ...e, testing_started_at: "2026-12-03T09:00:00.000Z", testing_finished_at: "2026-12-10T17:00:00.000Z" }, now)).toEqual({ from: "2026-12-03T09:00:00.000Z", to: "2026-12-10T17:00:00.000Z" });
+    expect(testedDates(e, now)).toEqual({ from: e.window_start, to: now.toISOString() });
+  });
+  it("stay inside the agreed window", () => {
+    expect(testedDates({ ...e, testing_started_at: "2026-11-30T00:00:00.000Z", testing_finished_at: "2027-01-05T00:00:00.000Z" }, new Date("2027-01-06"))).toEqual({ from: e.window_start, to: e.window_end });
   });
 });
