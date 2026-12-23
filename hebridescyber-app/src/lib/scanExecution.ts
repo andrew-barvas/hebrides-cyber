@@ -59,7 +59,7 @@ import { getComplianceRefs } from "./scanners/compliance";
 import { applyAttackRefs } from "./scanners/attackMap";
 import { getFixDifficulty, estimateFixMinutes } from "./scanners/fixDifficulty";
 import { resolveToolConfig, isNonIntrusiveProfile, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
-import { parseDisabledTools, applyKillSwitch, type KillSwitchRow } from "./toolKillSwitch";
+import { applyKillSwitch, disabledToolsForScan, loadKillSwitchRows } from "./toolKillSwitch";
 import { getCmsType } from "./scanners/fingerprint";
 import { syncAssetInventory } from "./assetInventory";
 import { registerScanHosts } from "./assetRegister/hooks";
@@ -83,6 +83,7 @@ import { EMPTY_TRIAGE_INDEX, excludeFalsePositives, loadTriageIndexForTarget, ty
 import { sendSlaAlerts } from "./slaAlerts";
 import { triggerOncallAlerts, resolveOncallAlerts } from "./oncallAlerts";
 import { logAuditEvent } from "./audit";
+import { assertNotHalted } from "./toolHalt";
 import { forwardToSiem } from "./siemIntegration";
 import { runCloudPostureChecks } from "./scanners/cloudPosture";
 import { runProwlerIam } from "../worker/tools/prowlerIam";
@@ -1091,15 +1092,13 @@ export async function executeScan(
       // Admin per-tool kill switch (migration 055): a tool an admin has
       // globally disabled is forced off here, after the profile resolves, so
       // a flapping or abusive tool stops running on every scan without a
-      // deploy. Best-effort — a read error or a missing table (pre-055)
-      // means "nothing disabled", never a failed scan.
-      let disabledTools = new Set<ExtendedToolName>();
-      try {
-        const { data: killRows } = await supabaseAdmin.from("tool_kill_switches").select("tool_name, disabled");
-        disabledTools = parseDisabledTools((killRows as KillSwitchRow[] | null) ?? []);
-      } catch (err) {
-        console.error("[scan] tool kill-switch read failed, treating as none disabled:", (err as Error).message);
-      }
+      // deploy. A read that fails (an error answer or a throw) never fails
+      // the scan: the passive tools still run, but the offensive-only tools
+      // are switched off, since we can't tell whether an admin stopped them
+      // (audit gap G-04). The offensive.all row switches all of them off.
+      const killRows = await loadKillSwitchRows(supabaseAdmin);
+      if (killRows === null) console.error("[scan] tool kill-switch read failed; offensive-only tools switched off for this scan");
+      const disabledTools = disabledToolsForScan(killRows);
       const toolConfig = applyKillSwitch(resolveToolConfig(profile, options.toolOverrides), disabledTools);
       // A partial crawl that found no documents can't say there are none.
       const crawl = results.crawl;
@@ -1298,6 +1297,13 @@ export async function executeScan(
         console.error("[exploitability] assessment failed:", err instanceof Error ? err.message : "unknown error");
       }
     }
+
+    // A run whose tools were stopped part-way (an engagement stopped, its window
+    // closed: src/lib/toolHalt.ts) fails here, before anything is stored. Its
+    // partial output must never reach finding lifecycle, which would read a
+    // tool that was killed as "no longer found" and mark last scan's findings
+    // fixed (CLAUDE.md rule 7).
+    assertNotHalted();
 
     // One result per scan: a re-run (admin retry, stale-job recovery, or a
     // job that was somehow enqueued twice) replaces the previous result

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   loadExistingAssets,
   mirrorTargetContext,
@@ -175,6 +175,12 @@ describe("recordSyncRuns", () => {
 
 describe("hooks", () => {
   it("register a device on enrolment, then on report, then on revocation", async () => {
+    // syncDevice reads the real clock, so pin it to this file's `now`; otherwise "seen today" goes stale a week after 14 Dec.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const db = seeded();
     await syncDevice(db.client, O, { id: "d9", name: "New PC", last_seen_at: null, revoked_at: null });
     expect(asset(db, "device:d9")).toMatchObject({ status: "unknown", status_reason: "never_observed" });

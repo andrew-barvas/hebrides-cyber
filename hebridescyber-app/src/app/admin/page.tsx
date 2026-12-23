@@ -26,6 +26,7 @@ const QueueTab = dynamic(() => import("./_tabs/QueueTab"), { loading: () => <Tab
 const LookoutReportsTab = dynamic(() => import("./_tabs/LookoutReportsTab"), { loading: () => <TabLoading /> });
 const PhishingTab = dynamic(() => import("./_tabs/PhishingTab"), { loading: () => <TabLoading /> });
 const ThreatsTab = dynamic(() => import("./_tabs/ThreatsTab"), { loading: () => <TabLoading /> });
+const EngagementsTab = dynamic(() => import("./_tabs/EngagementsTab"), { loading: () => <TabLoading /> });
 const BlogTab = dynamic(() => import("./_tabs/BlogTab"), { loading: () => <TabLoading /> });
 const AuditTab = dynamic(() => import("./_tabs/AuditTab"), { loading: () => <TabLoading /> });
 const ToolsTab = dynamic(() => import("./_tabs/ToolsTab"), { loading: () => <TabLoading /> });
@@ -125,6 +126,7 @@ export default function AdminPage() {
     { key: "lookout",   label: "Lookout reports" },
     { key: "phishing",  label: "Phishing" },
     { key: "threats",   label: "Threats" },
+    { key: "engagements", label: "Engagements" },
   ];
 
   return (
@@ -171,6 +173,7 @@ export default function AdminPage() {
             {activeTab === "lookout"   && <LookoutReportsTab token={token} />}
             {activeTab === "phishing"  && <PhishingTab token={token} />}
             {activeTab === "threats"   && <ThreatsTab token={token} />}
+            {activeTab === "engagements" && <EngagementsTab token={token} />}
             {activeTab === "blog"      && <BlogTab      token={token} />}
             {activeTab === "audit"     && <AuditTab     token={token} />}
             {activeTab === "tools"     && <ToolsTab     token={token} />}
