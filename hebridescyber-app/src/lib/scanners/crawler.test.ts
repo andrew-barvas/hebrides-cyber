@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { nextBuildManifestUrl, parseNextPages, CRAWLER_USER_AGENT, urlKey, extractTitle, checkCrawl, parseRobots, normaliseUrl, urlShape, skipReason, isSameSite, analysePage, extractLinks } from "./crawler";
+import { describeUnvisited, nextBuildManifestUrl, parseNextPages, CRAWLER_USER_AGENT, urlKey, extractTitle, checkCrawl, parseRobots, normaliseUrl, urlShape, skipReason, isSameSite, analysePage, extractLinks } from "./crawler";
 import { buildCrawlFindings, buildMalwareFindings } from "./crawlFindings";
 import { buildScriptInventory, checkScriptInventory, crawledPagesForInventory } from "./scriptInventory";
 import { scanCoverage, isCovered } from "../findingLifecycle";
@@ -151,6 +151,15 @@ describe("checkCrawl", () => {
     if (result.status === "error") return;
     expect(result.pages.length).toBeLessThanOrEqual(3);
     expect(result.truncated).toBe(true);
+    expect(result.note).toMatch(/3-page limit: \d+ known pages weren't visited\./);
+  });
+
+  it("says how much a stopped crawl missed, and names the section most of it is in", () => {
+    const urls = (...paths: string[]) => paths.map((p) => new URL(p, "https://x.test"));
+    expect(describeUnvisited(urls("/notices/a", "/notices/b", "/about"))).toBe("3 known pages weren't visited, 2 of them under /notices/.");
+    expect(describeUnvisited(urls("/notices/a", "/notices/b"))).toBe("2 known pages weren't visited, all of them under /notices/.");
+    expect(describeUnvisited(urls("/a", "/b", "/c", "/n/1", "/m/1"))).toBe("5 known pages weren't visited.");
+    expect(describeUnvisited(urls("/"))).toBe("1 known page wasn't visited.");
   });
 
   it("is partial when the time budget is spent", async () => {

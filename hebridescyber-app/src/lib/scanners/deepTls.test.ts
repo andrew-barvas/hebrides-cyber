@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { buildFindings, PLATFORM_TLS_TECHNOLOGIES, incompleteChecksFor, PQ_KEX_CHECK_ID, pqKeyExchangeEvaluated, scanProblemOf, testsslScopeArgs, type TestsslEntry } from "./deepTls";
-import { DEEP_TLS_POST_QUANTUM } from "./remediationText";
+import { DEEP_TLS_CERTIFICATE, DEEP_TLS_CIPHERS, DEEP_TLS_OCSP_STAPLING, DEEP_TLS_PLATFORM_MANAGED, DEEP_TLS_POST_QUANTUM, DEEP_TLS_WILDCARD_CERTIFICATE } from "./remediationText";
+import type { TlsServing } from "./tlsServing";
 
 describe("deepTls scan problems", () => {
   it("treats a file of only WARN/FATAL entries as a failed run", () => {
@@ -80,6 +81,57 @@ describe("deepTls platform demotion", () => {
 
   it("recognises both Azure fingerprints", () => {
     expect([...PLATFORM_TLS_TECHNOLOGIES]).toEqual(["Azure CDN", "Azure App Service"]);
+  });
+});
+
+describe("deepTls with what plain handshakes saw", () => {
+  const unknown: TlsServing = { azurePlatform: null, servesWildcard: null, ocspStapled: null };
+  const azure: TlsServing = { ...unknown, azurePlatform: "*.p.azurewebsites.net" };
+  const wildcard: TestsslEntry = { id: "cert_trust_wildcard", severity: "LOW", finding: "trust is via wildcard" };
+  const stapling: TestsslEntry = { id: "OCSP_stapling", severity: "LOW", finding: "not offered" };
+  const find = (entries: TestsslEntry[], serving: TlsServing | null) => buildFindings(entries, { serving }).findings;
+
+  it("puts all four platform verdicts down to Azure: info, and no web-server advice", () => {
+    const findings = find([...platformEntries, wildcard, stapling], azure);
+    expect(findings).toHaveLength(4);
+    for (const f of findings) {
+      expect(f.severity, f.checkId).toBe("info");
+      expect(f.remediation, f.checkId).toBe(DEEP_TLS_PLATFORM_MANAGED);
+    }
+    expect(DEEP_TLS_PLATFORM_MANAGED).not.toMatch(/nginx|reissue/i);
+  });
+
+  it("keeps a customer's own wildcard certificate theirs, on Azure too", () => {
+    expect(find([wildcard], { ...azure, servesWildcard: true })[0]).toMatchObject({ severity: "low", remediation: DEEP_TLS_WILDCARD_CERTIFICATE });
+  });
+
+  it("keeps the cipher list advice on Azure when a category Azure doesn't explain is offered", () => {
+    const [f] = find([...platformEntries.slice(0, 1), { id: "cipherlist_3DES_IDEA", severity: "MEDIUM", finding: "offered" }], azure);
+    expect(f).toMatchObject({ severity: "medium", remediation: DEEP_TLS_CIPHERS });
+  });
+
+  it("drops the wildcard verdict when the certificate visitors get has no wildcard", () => {
+    expect(find([wildcard], { ...unknown, servesWildcard: false })).toEqual([]);
+    expect(find([wildcard], { ...unknown, servesWildcard: true })[0].severity).toBe("low");
+  });
+
+  it("drops the stapling verdict when any connection was stapled, else advises on stapling, not the certificate", () => {
+    expect(find([stapling], { ...unknown, ocspStapled: true })).toEqual([]);
+    const [f] = find([stapling], { ...unknown, ocspStapled: false });
+    expect(f).toMatchObject({ severity: "low", remediation: DEEP_TLS_OCSP_STAPLING });
+    expect(f.remediation).not.toBe(DEEP_TLS_CERTIFICATE);
+  });
+
+  it("keeps testssl's verdicts when the handshakes failed", () => {
+    for (const serving of [unknown, null]) {
+      expect(find([wildcard, stapling, ...platformEntries], serving).every((f) => f.severity === "low")).toBe(true);
+    }
+  });
+
+  it("disproves nothing when the host serves several certificates, as only one was read", () => {
+    const serving = { ...unknown, servesWildcard: false, ocspStapled: true };
+    const findings = find([{ ...wildcard, id: "cert_trust_wildcard <hostCert#2>" }, { ...stapling, id: "OCSP_stapling <hostCert#1>" }], serving);
+    expect(findings).toHaveLength(2);
   });
 });
 

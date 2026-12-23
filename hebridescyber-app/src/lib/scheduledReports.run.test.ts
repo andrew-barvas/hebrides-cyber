@@ -29,6 +29,7 @@ function builder(table: string) {
     eq: () => b,
     order: () => b,
     limit: () => b,
+    gt: () => b,
     update: (row: Record<string, unknown>) => {
       updates.push(row);
       return b;

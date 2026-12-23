@@ -11,6 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { isMissingSchemaError } from "./dbErrors";
+import { chunk, readAllRows } from "./pagedRead";
 import { hasAgencyAccess } from "./planAccess";
 import { buildTriageIndex, loadTriageForHost } from "./findingTriage";
 import { policyFromRow, selectSlaAlerts, type LifecycleRow, type SlaItem, type SlaPolicyRow } from "./slaMonitoring";
@@ -85,23 +86,25 @@ export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: stri
   try {
     if (!(await hasSlaAccess(supabaseAdmin, ownerId))) return;
 
-    const [{ data: policyRow, error: policyError }, { data: rows, error: rowsError }, triage] = await Promise.all([
+    const [{ data: policyRow, error: policyError }, lifecycle, triage] = await Promise.all([
       supabaseAdmin
         .from("sla_policies")
         .select("critical_days, high_days, medium_days, low_days, warn_days, alerts_enabled")
         .eq("owner", ownerId)
         .maybeSingle(),
-      supabaseAdmin
-        .from("finding_lifecycle")
-        .select("id, target_host, check_id, severity, title, first_seen_at, last_seen_at, resolved_at, sla_warned_at, sla_breach_notified_at")
-        .eq("owner", ownerId)
-        .eq("target_host", host)
-        .is("resolved_at", null),
+      readAllRows<LifecycleRow>(() =>
+        supabaseAdmin
+          .from("finding_lifecycle")
+          .select("id, target_host, check_id, severity, title, first_seen_at, last_seen_at, resolved_at, sla_warned_at, sla_breach_notified_at")
+          .eq("owner", ownerId)
+          .eq("target_host", host)
+          .is("resolved_at", null)
+      ),
       loadTriageForHost(supabaseAdmin, ownerId, host),
     ]);
-    const loadError = policyError ?? rowsError;
-    if (loadError) {
-      if (!isMissingSchemaError(loadError)) console.error("[slaAlerts] load failed:", loadError.message);
+    if (policyError || !lifecycle.ok) {
+      const loadError = policyError ?? (lifecycle.ok ? null : lifecycle.error);
+      if (!isMissingSchemaError(loadError)) console.error("[slaAlerts] load failed:", loadError?.message);
       return;
     }
 
@@ -114,7 +117,7 @@ export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: stri
     }
 
     const alerts = selectSlaAlerts(
-      (rows ?? []) as LifecycleRow[],
+      lifecycle.rows,
       policyFromRow(policyRow as SlaPolicyRow | null),
       now,
       buildTriageIndex(triage.rows, now)
@@ -134,12 +137,16 @@ export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: stri
     }
 
     const stamp = now.toISOString();
-    if (alerts.breached.length > 0) {
-      await supabaseAdmin.from("finding_lifecycle").update({ sla_breach_notified_at: stamp }).in("id", alerts.breached.map((i) => i.id));
-    }
-    if (alerts.dueSoon.length > 0) {
-      await supabaseAdmin.from("finding_lifecycle").update({ sla_warned_at: stamp }).in("id", alerts.dueSoon.map((i) => i.id));
-    }
+    // In parts, or a long list of ids makes a URL the server refuses, and an
+    // unmarked finding is emailed about again after the next scan.
+    const mark = async (values: Record<string, string>, items: SlaItem[]) => {
+      for (const ids of chunk(items.map((i) => i.id))) {
+        const { error } = await supabaseAdmin.from("finding_lifecycle").update(values).in("id", ids);
+        if (error) console.error("[slaAlerts] could not mark findings as alerted:", error.message);
+      }
+    };
+    await mark({ sla_breach_notified_at: stamp }, alerts.breached);
+    await mark({ sla_warned_at: stamp }, alerts.dueSoon);
   } catch (err) {
     console.error("[slaAlerts] threw:", (err as Error).message);
   }

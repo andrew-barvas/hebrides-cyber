@@ -20,6 +20,7 @@
 // Everything except loadEstateDrift is pure.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { readAllRows } from "./pagedRead";
 import { buildTriageIndex, loadTriageForOwner, type TriageIndex } from "./findingTriage";
 
 export const DRIFT_WINDOWS = [7, 30, 90] as const;
@@ -138,7 +139,7 @@ export function buildEstateDrift(input: {
   };
 }
 
-const LIFECYCLE_SELECT = "target_host, check_id, severity, title, first_seen_at, resolved_at";
+const LIFECYCLE_SELECT = "id, target_host, check_id, severity, title, first_seen_at, resolved_at";
 
 export type DriftLoad = { ok: true; available: false } | { ok: true; available: true; drift: EstateDrift } | { ok: false; error: string };
 
@@ -146,18 +147,17 @@ export async function loadEstateDrift(supabaseAdmin: SupabaseClient, ownerId: st
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   const sinceIso = since.toISOString();
   const [openRes, resolvedRes, assetsRes, triage] = await Promise.all([
-    supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", ownerId).is("resolved_at", null),
-    supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", ownerId).gte("resolved_at", sinceIso),
-    supabaseAdmin.from("asset_inventory").select("hostname, first_seen_at").eq("owner", ownerId).gte("first_seen_at", sinceIso),
+    readAllRows<DriftLifecycleRow & { id: string }>(() => supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", ownerId).is("resolved_at", null)),
+    readAllRows<DriftLifecycleRow & { id: string }>(() => supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", ownerId).gte("resolved_at", sinceIso)),
+    readAllRows<DriftAssetRow & { id: string }>(() => supabaseAdmin.from("asset_inventory").select("id, hostname, first_seen_at").eq("owner", ownerId).gte("first_seen_at", sinceIso)),
     loadTriageForOwner(supabaseAdmin, ownerId),
   ]);
-  const lifecycleError = openRes.error ?? resolvedRes.error;
-  if (lifecycleError) {
-    if (isMissingSchemaError(lifecycleError)) return { ok: true, available: false };
+  if (!openRes.ok || !resolvedRes.ok) {
+    if (isMissingSchemaError(!openRes.ok ? openRes.error : !resolvedRes.ok ? resolvedRes.error : null)) return { ok: true, available: false };
     return { ok: false, error: "Could not load finding history" };
   }
   // A missing asset table only means no new-host list; any other failure is real.
-  if (assetsRes.error && !isMissingSchemaError(assetsRes.error)) return { ok: false, error: "Could not load the asset inventory" };
+  if (!assetsRes.ok && !isMissingSchemaError(assetsRes.error)) return { ok: false, error: "Could not load the asset inventory" };
   // Unlike a missing triage table, a failed read can't be shown as "nothing triaged".
   if (triage.error) return { ok: false, error: "Could not load triage" };
 
@@ -165,8 +165,8 @@ export async function loadEstateDrift(supabaseAdmin: SupabaseClient, ownerId: st
     ok: true,
     available: true,
     drift: buildEstateDrift({
-      lifecycle: [...((openRes.data ?? []) as DriftLifecycleRow[]), ...((resolvedRes.data ?? []) as DriftLifecycleRow[])],
-      assets: assetsRes.error ? [] : ((assetsRes.data ?? []) as DriftAssetRow[]),
+      lifecycle: [...openRes.rows, ...resolvedRes.rows],
+      assets: assetsRes.ok ? assetsRes.rows : [],
       triage: buildTriageIndex(triage.rows, now),
       since,
       until: now,

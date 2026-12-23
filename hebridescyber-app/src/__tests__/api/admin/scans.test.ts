@@ -189,7 +189,7 @@ describe("/api/admin/scans", () => {
       expect(res._getStatusCode()).toBe(200);
       expect(mock.updated).toEqual([
         { table: "scans", payload: { status: "queued" } },
-        { table: "scan_jobs", payload: { status: "pending", claimed_at: null, claimed_by: null, last_error: null } },
+        { table: "scan_jobs", payload: { status: "pending", claimed_at: null, claimed_by: null, last_error: null, run_after: null, retry_count: 0, no_auto_retry: false, failure_code: null } },
       ]);
       expect(mock.inserted).toEqual([]);
       expect(triggerOnDemandWorkflowMock).toHaveBeenCalledTimes(1);
@@ -197,6 +197,17 @@ describe("/api/admin/scans", () => {
         expect.anything(),
         expect.objectContaining({ action: "admin.scan_retried" })
       );
+    });
+
+    it("retry: answers 500, and queues no second job, when the existing one can't be reset", async () => {
+      requireAdminMock.mockResolvedValue("admin-1");
+      mock.setQueues({ scans: [{ error: null }], scan_jobs: [{ data: null, error: { message: "timeout" } }] });
+      const { req, res } = mockReqRes({ method: "PATCH", body: { scanId: "s1", action: "retry" } });
+
+      await handler(req, res);
+
+      expect(res._getStatusCode()).toBe(500);
+      expect(mock.inserted).toEqual([]);
     });
 
     // Regression: retry used to key on scans.job_id (a dead BullMQ column),

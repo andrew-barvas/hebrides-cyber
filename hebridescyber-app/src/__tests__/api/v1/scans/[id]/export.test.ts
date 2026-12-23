@@ -15,6 +15,8 @@ function makeQueryBuilder(result: unknown) {
     eq: () => builder,
     order: () => builder,
     limit: () => builder,
+    // The page after the last row: always empty here (pagedRead.ts asks for it).
+    gt: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }),
     maybeSingle: () => Promise.resolve(result),
     // finding_triage is read as a list (awaited directly), not .maybeSingle().
     then: (resolve: (v: unknown) => unknown) => Promise.resolve(result ?? { data: [], error: null }).then(resolve),

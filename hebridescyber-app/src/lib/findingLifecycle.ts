@@ -16,6 +16,7 @@
 // be tracked across scans and are skipped.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { readAllRows } from "./pagedRead";
 import type { Finding } from "./scanners";
 import { findingCheckIds } from "./findingConsolidation";
 import { isExtendedToolFinding } from "./extendedToolCheckIds";
@@ -362,13 +363,13 @@ export async function syncFindingLifecycle(
     const host = hostOf(input.targetUrl);
     if (!host) return null;
 
-    const { data: existing, error } = await supabaseAdmin
-      .from("finding_lifecycle")
-      .select(LIFECYCLE_COLUMNS)
-      .eq("owner", input.ownerId)
-      .eq("target_host", host);
-    if (error) {
-      if (!isMissingSchemaError(error)) console.error(`[findingLifecycle] load failed for ${host}:`, error.message);
+    // Every row, or none: a row left out would look like a new finding, and
+    // be written back with today as its first-seen date.
+    const existing = await readAllRows<LifecycleDbRow & { id: string }>(() =>
+      supabaseAdmin.from("finding_lifecycle").select(`id, ${LIFECYCLE_COLUMNS}`).eq("owner", input.ownerId).eq("target_host", host)
+    );
+    if (!existing.ok) {
+      if (!isMissingSchemaError(existing.error)) console.error(`[findingLifecycle] load failed for ${host}:`, existing.error.message);
       return null;
     }
 
@@ -387,7 +388,13 @@ export async function syncFindingLifecycle(
       for (const c of f.corroboratedBy ?? []) if (f.checkId) merged.set(c.checkId, f.checkId);
     }
 
-    const rows = (existing ?? []) as LifecycleDbRow[];
+    // Without the id: these rows are upserted beside new ones that have none,
+    // and every row in one upsert must have the same columns.
+    const rows = existing.rows.map((row): LifecycleDbRow => {
+      const copy: LifecycleDbRow & { id?: string } = { ...row };
+      delete copy.id;
+      return copy;
+    });
     const backfill =
       rows.length === 0
         ? backfillFirstSeen(current, await loadHistory(supabaseAdmin, input.ownerId, input.scanId, host, input.scanAt), input.scanAt)

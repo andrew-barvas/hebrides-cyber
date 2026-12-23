@@ -191,6 +191,21 @@ export function urlShape(url: URL): string {
   return keys ? `${path}?${keys}` : path;
 }
 
+/**
+ * What a crawl that stopped early left out, so a reader can tell "a long
+ * archive of similar pages" from "half the site". Expects at least one URL.
+ */
+export function describeUnvisited(urls: URL[]): string {
+  const bySection = new Map<string, number>();
+  for (const url of urls) {
+    const [first, second] = url.pathname.split("/").filter(Boolean);
+    if (second !== undefined) bySection.set(`/${first}/`, (bySection.get(`/${first}/`) ?? 0) + 1);
+  }
+  const [section, count] = [...bySection].sort((a, b) => b[1] - a[1])[0] ?? ["", 0];
+  const total = `${urls.length} known page${urls.length === 1 ? " wasn't" : "s weren't"} visited`;
+  return count > 1 && count >= urls.length / 2 ? `${total}, ${count === urls.length ? "all" : count} of them under ${section}.` : `${total}.`;
+}
+
 /** Why a URL must not be fetched, or null. */
 export function skipReason(url: URL, authenticated = false): string | null {
   if (BINARY_EXT_RE.test(url.pathname)) return "not a page";
@@ -720,7 +735,8 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
   const truncated = cursor < queue.length;
   const timedOut = Date.now() >= deadline && truncated;
   if (truncated) {
-    notes.push(timedOut ? "The crawl's time budget ran out before every page was visited." : `The crawl stopped at its ${maxPages}-page limit; more pages exist.`);
+    const missed = describeUnvisited(queue.slice(cursor).map((q) => q.url));
+    notes.push(timedOut ? `The crawl's time budget ran out before every page was visited: ${missed}` : `The crawl stopped at its ${maxPages}-page limit: ${missed}`);
   }
   if (throttled) notes.push("The site rate-limited the crawler (HTTP 429/503), so some pages weren't read.");
   if (failures > 0 && failures / attempted > 0.3) notes.push(`${failures} of ${attempted} page requests failed.`);

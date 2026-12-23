@@ -25,7 +25,7 @@ import { readSnapshot, type ThreatSnapshot } from "./catalogue";
 import { threatWatchEnabled } from "./config";
 import { evaluateThreat } from "./engine";
 import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe";
-import { PAGE_ROWS, readAllById } from "./pages";
+import { PAGE_ROWS, readAllById } from "../pagedRead";
 import { refreshPriorities } from "./priorityWrite";
 import { withdrawStatement } from "./riskAcceptance";
 import { closeVerifiedThreatTickets } from "./threatTickets";
