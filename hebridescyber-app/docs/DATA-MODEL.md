@@ -291,6 +291,10 @@ erDiagram
     scan_jobs {
         uuid scan_id FK "null => scheduled"
         text scan_profile "safe|full|offensive"
+        timestamptz run_after "null => now; a retry waits until then"
+        int retry_count "automatic retries, at most 2"
+        bool no_auto_retry "set before an offensive run; never requeued by a machine"
+        text failure_code "why it finally failed; scanFailure.ts has the words"
     }
     cloud_credentials {
         text provider "aws|azure|gcp"

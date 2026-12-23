@@ -217,8 +217,12 @@ app itself, so a web outage and a scan outage are independent.
    twice (`041_reset_stale_scan_jobs.sql`). It runs at the start of every worker
    run. To run it now: Admin → Queue → **Recover stuck jobs**. **Do not shorten
    the threshold** to speed recovery: it causes duplicate results, alerts,
-   pages and tickets.
-4. **One job failed:** Admin → Queue → **Retry** on that job.
+   pages and tickets. Since migration 108 it fails, rather than resets, a job
+   that asked for an offensive-only tool or was already retried twice.
+4. **One job failed:** a temporary failure retries itself, after 2 and then 10
+   minutes; `scan_jobs.retry_count` and `run_after` show where it is, and
+   `failure_code` and `last_error` why it finally failed. To run it again
+   anyway: Admin → Queue → **Retry** on that job.
 5. **Every scan is slow or one tool is in every error:** switch that tool off
    (6.4) so the rest complete.
 6. **Actions minutes or runners exhausted:** see 6.13.
@@ -569,7 +573,7 @@ LOCKED, so a job never runs twice); its scans come from GitHub's addresses.
    ```sql
    create role keda_queue_reader login password '<generate one>';
    grant usage on schema public to keda_queue_reader;
-   grant select (id, status) on public.scan_jobs to keda_queue_reader;
+   grant select (id, status, run_after) on public.scan_jobs to keda_queue_reader;
    create policy "KEDA counts the scan queue" on public.scan_jobs
      for select to keda_queue_reader using (true);
    ```
