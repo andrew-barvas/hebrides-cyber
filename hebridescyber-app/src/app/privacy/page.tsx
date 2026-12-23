@@ -140,6 +140,22 @@ export default function PrivacyPage() {
           </ul>
           <p>All processors are bound by data processing agreements and process data only on our instructions.</p>
 
+          <h3>Software package lookups</h3>
+          <p>
+            If you connect a code repository, or we find JavaScript libraries on your website, we check the
+            software packages you use against public databases to find known vulnerabilities, licence details
+            and suspicious packages. To do this we send the names and version numbers of those packages,
+            including any private packages listed in your repository, to{" "}
+            <a href="https://osv.dev" target="_blank" rel="noreferrer">OSV.dev</a> and{" "}
+            <a href="https://deps.dev" target="_blank" rel="noreferrer">deps.dev</a> (both run by Google), and
+            some of the names to the public package registries{" "}
+            <a href="https://www.npmjs.com" target="_blank" rel="noreferrer">npm</a> and{" "}
+            <a href="https://pypi.org" target="_blank" rel="noreferrer">PyPI</a>. We do not send them your source
+            code, your account details or the name of your repository. These are public services that answer
+            our lookups, not processors working on our instructions. If you don&apos;t want this check to run
+            on your code, don&apos;t connect a repository.
+          </p>
+
           <h2>5. International transfers</h2>
           <p>
             Some of our processors operate outside the UK/EEA. Where data is transferred internationally
