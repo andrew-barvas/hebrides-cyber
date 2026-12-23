@@ -16,6 +16,10 @@ vi.mock("@/lib/adminAuth", () => ({ requireAdmin: h.requireAdmin, supabaseAdmin:
 import customer from "@/pages/api/engagements/[id]/handling";
 import admin from "@/pages/api/admin/engagement-handling";
 import patch from "@/pages/api/engagements/[id]/index";
+import { updateEngagement } from "@/lib/engagements";
+import contacts from "@/pages/api/engagements/[id]/contacts";
+import scope from "@/pages/api/engagements/[id]/scope";
+import windows from "@/pages/api/engagements/[id]/windows";
 
 const EID = "e1000000-0000-4000-8000-000000000001";
 const NONE = "e9000000-0000-4000-8000-000000000009";
@@ -30,7 +34,7 @@ beforeEach(() => {
   h.requireAdmin.mockReset().mockResolvedValue(null);
   db = fakeDb({
     users: [{ id: ADMIN, email: "first@example.test" }, { id: "admin-2", email: "second@example.test" }],
-    engagements: [{ id: EID, owner: "o1", reference: "ENG-1", state: "in_window", expires_at: "2099-01-01T00:00:00Z", closed_at: null, aborted_at: null, evidence_retention_days: 365, evidence_deleted_at: null, created_by: ADMIN, approved_by: "admin-2", approved_at: "2026-12-01T00:00:00Z" }],
+    engagements: [{ id: EID, owner: "o1", reference: "ENG-1", state: "in_window", expires_at: "2099-01-01T00:00:00Z", closed_at: null, aborted_at: null, evidence_retention_days: 365, evidence_deleted_at: null, created_by: ADMIN, details_changed_by: null, approved_by: "admin-2", approved_at: "2026-12-01T00:00:00Z" }],
     engagement_scope_hosts: [{ engagement_id: EID, host: "a.example", included: true, removed_at: null }],
     engagement_secrets: [],
     audit_logs: [],
@@ -124,7 +128,7 @@ describe("the admin side", () => {
   });
 
   it("shows who set it up and who approved it, and sets the evidence date", async () => {
-    expect((await asAdmin("GET")).json.approval).toMatchObject({ createdBy: "first@example.test", approvedBy: "second@example.test", youCreatedIt: true, required: false });
+    expect((await asAdmin("GET")).json.approval).toMatchObject({ createdBy: "first@example.test", approvedBy: "second@example.test", yours: true, changedBy: null, required: false });
     expect((await asAdmin("POST", { action: "retention", days: 10 })).status).toBe(400);
     expect((await asAdmin("POST", { action: "retention", days: 90 })).status).toBe(200);
     expect((await asAdmin("GET")).json.evidence.days).toBe(90);
@@ -143,9 +147,36 @@ describe("the admin side", () => {
 });
 
 describe("authorising with two people required", () => {
-  it("refuses whoever set it up, and gets past that for someone else", async () => {
+  beforeEach(() => {
     vi.stubEnv("EXPLOIT_SECOND_APPROVER", "true");
     Object.assign(db.tables.engagements[0], { state: "scoped", approved_by: null, approved_at: null });
+  });
+
+  it.each([
+    ["the details", () => call(patch, "PATCH", { customerName: "Acme Ltd" })],
+    ["the contacts", () => call(contacts, "PUT", { contacts: [{ kind: "emergency", name: "On call", email: "oncall@a.example" }] })],
+    ["the testing windows", () => call(windows, "PUT", { windows: [] })],
+    ["the scope", () => call(scope, "POST", { remove: ["a.example"] })],
+  ])("refuses whoever last changed %s, even if someone else created it", async (_what, change) => {
+    h.requireAdmin.mockResolvedValue("admin-2");
+    expect((await change()).status).toBe(200);
+    expect(db.tables.engagements[0].details_changed_by).toBe("admin-2");
+    expect((await call(patch, "PATCH", { to: "authorised" })).json.reason).toBe("second_approver_needed");
+    h.requireAdmin.mockResolvedValue(ADMIN);
+    expect((await call(patch, "PATCH", { to: "authorised" })).json.reason).not.toBe("second_approver_needed");
+    expect((await call(patch, "PATCH", { to: "authorised", customerName: "Other Ltd" })).json.reason).toBe("second_approver_needed");
+  });
+
+  it("refuses an approval of details that changed while it was being made", async () => {
+    const approve = (checked: string | null) => updateEngagement(h.client as never, EID, "scoped", { state: "authorised" }, checked);
+    db.tables.engagements[0].details_changed_by = "admin-2";
+    expect(await approve(null)).toEqual({ status: "ok", data: null });
+    expect(await approve(ADMIN)).toEqual({ status: "ok", data: null });
+    expect(db.tables.engagements[0].state).toBe("scoped");
+    expect(await approve("admin-2")).toMatchObject({ data: { state: "authorised" } });
+  });
+
+  it("refuses whoever set it up, and gets past that for someone else", async () => {
     h.requireAdmin.mockResolvedValue(ADMIN);
     expect((await call(patch, "PATCH", { to: "authorised" })).json.reason).toBe("second_approver_needed");
     h.requireAdmin.mockResolvedValue("admin-2");

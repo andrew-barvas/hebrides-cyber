@@ -258,7 +258,7 @@ function FindingRow({ finding: f, disabled, valid, act }: { finding: LiveFinding
         </span>
       </summary>
       <div className="mt-3 space-y-3">
-        {fixed ? <p className="text-sm">Withdrawn: {f.withdrawn_reason}</p> : <FindingFields id={f.id} value={draft} onChange={setDraft} disabled={disabled} />}
+        {fixed ? <p className="text-sm">{f.withdrawn_reason ? `Withdrawn: ${f.withdrawn_reason}` : "Withdrawn."}</p> : <FindingFields id={f.id} value={draft} onChange={setDraft} disabled={disabled} />}
         <div className="flex flex-wrap items-end gap-2">
           {!fixed && (
             <Button variant="secondary" disabled={disabled || !changed || !valid(draft)} onClick={() => edit({}, "Finding saved.")}>

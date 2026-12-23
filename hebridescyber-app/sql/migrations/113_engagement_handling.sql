@@ -2,8 +2,11 @@
 -- (src/lib/engagementHandling.ts).
 --
 --   engagements.approved_by / approved_at
---       who moved it to `authorised`, next to created_by. With
---       EXPLOIT_SECOND_APPROVER=true they must be two people.
+--       who moved it to `authorised`, next to created_by.
+--   engagements.details_changed_by
+--       the admin who last changed its details, scope, contacts or windows (null:
+--       nobody since it was created). With EXPLOIT_SECOND_APPROVER=true that
+--       person can't be the one who authorises it.
 --   engagements.evidence_retention_days / evidence_deleted_at
 --       how long evidence is kept after the engagement ends, and when it was last
 --       deleted. The default matches how long scan results are kept.
@@ -20,6 +23,7 @@
 
 alter table public.engagements add column if not exists approved_by uuid;
 alter table public.engagements add column if not exists approved_at timestamptz;
+alter table public.engagements add column if not exists details_changed_by uuid;
 alter table public.engagements add column if not exists evidence_retention_days integer not null default 365;
 alter table public.engagements add column if not exists evidence_deleted_at timestamptz;
 alter table public.engagements drop constraint if exists engagements_evidence_retention_check;

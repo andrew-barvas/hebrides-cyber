@@ -199,7 +199,7 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
   ${coverageSection(input.coverage ?? [])}
 
   <h2>Findings</h2>
-  ${engagement.evidence_deleted_at ? `<p class="muted">The evidence for these findings was deleted on ${e(day(engagement.evidence_deleted_at))}, on the date agreed for this engagement.</p>` : ""}
+  ${engagement.evidence_deleted_at ? `<p class="muted">The evidence for these findings was deleted on ${e(day(engagement.evidence_deleted_at))}, after the time agreed for this engagement.</p>` : ""}
   ${findings || '<p class="muted">No findings were recorded in this engagement.</p>'}
 
   ${defenceSection(input.activity ?? [])}

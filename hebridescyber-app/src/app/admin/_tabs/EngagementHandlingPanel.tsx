@@ -16,7 +16,7 @@ type Data = {
   secrets: SecretEntry[];
   ended: boolean;
   evidence: { days: number; deleteOn: string | null; deletedAt: string | null };
-  approval: { required: boolean; createdBy: string | null; approvedBy: string | null; approvedAt: string | null; youCreatedIt: boolean };
+  approval: { required: boolean; createdBy: string | null; changedBy: string | null; approvedBy: string | null; approvedAt: string | null; yours: boolean };
 };
 const EMPTY = { host: "", label: "", username: "", secret: "" };
 const SELECT = "block h-10 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
@@ -68,10 +68,10 @@ export default function EngagementHandlingPanel({ engagementId, hosts, token }: 
       <CardTitle as="h3">Approval, passwords and evidence</CardTitle>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
       <p className="text-sm">
-        Set up by {approval.createdBy ?? "an unknown account"}.{" "}
+        Set up by {approval.createdBy ?? "an unknown account"}.{approval.changedBy ? ` Last changed by ${approval.changedBy}.` : ""}{" "}
         {approval.approvedAt ? `Authorised by ${approval.approvedBy ?? "an unknown account"} on ${approval.approvedAt.slice(0, 10)}.` : approval.required ? "Someone else must move it to authorised." : "Not authorised yet."}
       </p>
-      {approval.required && !approval.approvedAt && approval.youCreatedIt && <p className="text-sm text-warning">You set this up, so you can&apos;t authorise it. Ask another admin to check it and move it on.</p>}
+      {approval.required && !approval.approvedAt && approval.yours && <p className="text-sm text-warning">You were the last to set or change this, so you can&apos;t authorise it. Ask another admin to check it and move it on.</p>}
 
       <h4 className="text-sm font-medium">Passwords and keys</h4>
       <p className="text-sm text-cybermuted">Never put one in a finding, a note or a message. Each time you open one, it&apos;s recorded. They&apos;re erased when the engagement ends.</p>
@@ -116,7 +116,8 @@ export default function EngagementHandlingPanel({ engagementId, hosts, token }: 
 
       <h4 className="text-sm font-medium">Evidence</h4>
       <p className="text-sm text-cybermuted">
-        {evidence.deletedAt ? `Deleted on ${evidence.deletedAt.slice(0, 10)}.` : evidence.deleteOn ? `Will be deleted on ${evidence.deleteOn.slice(0, 10)}.` : "Deleted this long after the engagement ends. Use what the contract says."}
+        {evidence.deletedAt ? `Deleted on ${evidence.deletedAt.slice(0, 10)}.` : evidence.deleteOn ? `Will be deleted on ${evidence.deleteOn.slice(0, 10)}.` : "Deleted this long after the engagement ends. Use what the contract says."}{" "}
+        It waits for a retest that is under way, and what a retest said is kept for at least 30 days. Scan results in the customer&apos;s account are separate, and kept for 12 months.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">

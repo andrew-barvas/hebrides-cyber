@@ -7,7 +7,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
-import { checkTestingWindows, isEditableState, loadEngagement, replaceTestingWindows, sendEngagementFailure } from "@/lib/engagements";
+import { checkTestingWindows, isEditableState, loadEngagement, markDetailsChanged, replaceTestingWindows, sendEngagementFailure } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { parseBody } from "@/lib/validate";
 
@@ -44,6 +44,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       problem.problem === "window_not_set" ? "Set the engagement's overall window first." : problem.problem === "end_before_start" ? "Each testing window must end after it starts." : "Each testing window must sit inside the engagement's overall window.";
     return res.status(400).json({ error, reason: problem.problem, index: problem.index });
   }
+
+  const marked = await markDetailsChanged(supabaseAdmin, loaded.data, adminId);
+  if (marked.status !== "ok") return sendEngagementFailure(res, ROUTE, marked);
+  if (!marked.data) return res.status(409).json({ error: "The engagement changed while this request was running. Reload and try again." });
 
   const result = await replaceTestingWindows(supabaseAdmin, loaded.data, adminId, body.windows);
   if (result.status !== "ok") return sendEngagementFailure(res, ROUTE, result);

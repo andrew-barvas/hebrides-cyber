@@ -20,6 +20,7 @@ const m = vi.hoisted(() => ({
   windows: vi.fn(),
   replaceContacts: vi.fn(),
   replaceWindows: vi.fn(),
+  mark: vi.fn(),
   list: vi.fn(),
   view: vi.fn(),
 }));
@@ -44,6 +45,7 @@ vi.mock("@/lib/engagements", async (original) => ({
   loadTestingWindows: m.windows,
   replaceContacts: m.replaceContacts,
   replaceTestingWindows: m.replaceWindows,
+  markDetailsChanged: m.mark,
   listOwnerEngagements: m.list,
   loadEngagementView: m.view,
 }));
@@ -94,6 +96,7 @@ beforeEach(() => {
   m.hostFacts.mockResolvedValue({ status: "ok", data: [{ host: "a.test", domainVerified: true, authorizationLinkedAndCurrent: true }] });
   m.scope.mockResolvedValue({ status: "ok", data: { added: [], removed: [], refused: [] } });
   m.insert.mockResolvedValue({ data: { id: ID }, error: null });
+  m.mark.mockResolvedValue({ status: "ok", data: true });
   m.abort.mockResolvedValue({ status: "ok", data: { outcome: "aborted", from: "in_window", revokedHosts: ["a.test", "b.test"], simulationsWithdrawn: 1 } });
   m.contacts.mockResolvedValue({ status: "ok", data: [{ id: "c1", kind: "emergency", name: "On call", role: null, email: "oncall@a.test", phone: null }] });
   m.windows.mockResolvedValue({ status: "ok", data: [] });
@@ -157,7 +160,7 @@ describe("PATCH /api/engagements/{id}", () => {
   it("moves one state on when the facts hold, and audits from and to", async () => {
     const { status } = await call(patchHandler, "PATCH", { to: "authorised" });
     expect(status).toBe(200);
-    expect(m.update).toHaveBeenCalledWith(expect.anything(), ID, "scoped", { state: "authorised", approved_by: ADMIN, approved_at: expect.any(String) });
+    expect(m.update).toHaveBeenCalledWith(expect.anything(), ID, "scoped", { state: "authorised", approved_by: ADMIN, approved_at: expect.any(String) }, undefined);
     expect(m.audit.mock.calls[0][1]).toMatchObject({ action: "engagement.state_changed", metadata: { from: "scoped", to: "authorised" } });
   });
 

@@ -4,7 +4,7 @@ import EngagementHandlingPanel from "./EngagementHandlingPanel";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
 vi.mock("../_shared", async (original) => ({ ...(await original<typeof import("../_shared")>()), apiFetch }));
-const base = { secrets: [], ended: false, evidence: { days: 365, deleteOn: null, deletedAt: null }, approval: { required: true, createdBy: "first@example.test", approvedBy: null, approvedAt: null, youCreatedIt: true } };
+const base = { secrets: [], ended: false, evidence: { days: 365, deleteOn: null, deletedAt: null }, approval: { required: true, createdBy: "first@example.test", changedBy: null, approvedBy: null, approvedAt: null, yours: true } };
 let data: object;
 beforeEach(() => {
   data = base;
@@ -15,7 +15,7 @@ const sent = () => apiFetch.mock.calls.filter((c) => c[2]).map((c) => JSON.parse
 
 it("tells whoever set it up that someone else must authorise it", async () => {
   show();
-  expect(await screen.findByText(/You set this up, so you can't authorise it/)).toBeInTheDocument();
+  expect(await screen.findByText(/last to set or change this, so you can't authorise it/)).toBeInTheDocument();
 });
 
 it("saves a found secret and clears the form", async () => {

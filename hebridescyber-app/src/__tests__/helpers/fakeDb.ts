@@ -84,6 +84,11 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
       is: (c: string, v: null) => (filters.push((r) => (r[c] ?? null) === v), q),
       not: (c: string, how: string, v: unknown) => {
+        if (how === "in") {
+          const ids = String(v).slice(1, -1).split(",");
+          filters.push((r) => !ids.includes(String(r[c])));
+          return q;
+        }
         if (how !== "is" || v !== null) throw new Error(`fakeDb: not(${how}) isn't supported`);
         filters.push((r) => (r[c] ?? null) !== null);
         return q;
