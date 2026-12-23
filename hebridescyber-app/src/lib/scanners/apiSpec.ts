@@ -16,6 +16,7 @@
 // it returns status: "not_configured" with no findings.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Finding } from "./index";
+import { haltableFetch } from "../toolHalt";
 import {
   API_SPEC_AUTH_BYPASS,
   API_SPEC_METHOD_CONFUSION,
@@ -152,7 +153,7 @@ async function tryAutoDiscover(baseUrl: string): Promise<Record<string, unknown>
   const origin = baseUrl.replace(/\/+$/, "");
   for (const path of AUTO_DISCOVERY_PATHS) {
     try {
-      const res = await fetch(`${origin}${path}`, {
+      const res = await haltableFetch(`${origin}${path}`, {
         signal: AbortSignal.timeout(6_000),
         headers: { Accept: "application/json" },
         redirect: "follow",
@@ -246,7 +247,7 @@ export async function checkApiSpecPassive(
     for (const ep of authEndpoints.slice(0, MAX_ENDPOINTS_PER_CHECK)) {
       try {
         const url = resolveUrl(baseUrl, ep.path);
-        const res = await fetch(url, {
+        const res = await haltableFetch(url, {
           method: ep.method === "GET" || ep.method === "HEAD" ? ep.method : "HEAD",
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           redirect: "manual",
@@ -277,7 +278,7 @@ export async function checkApiSpecPassive(
         if (documented) continue;
         try {
           const url = resolveUrl(baseUrl, ep.path);
-          const res = await fetch(url, {
+          const res = await haltableFetch(url, {
             method,
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             redirect: "manual",
@@ -309,7 +310,7 @@ export async function checkApiSpecPassive(
       try {
         const url = resolveUrl(baseUrl, ep.path);
         // Send an empty JSON body when required fields exist
-        const res = await fetch(url, {
+        const res = await haltableFetch(url, {
           method: ep.method,
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           redirect: "manual",
@@ -339,7 +340,7 @@ export async function checkApiSpecPassive(
     for (const ep of responseCheckEndpoints) {
       try {
         const url = resolveUrl(baseUrl, ep.path);
-        const res = await fetch(url, {
+        const res = await haltableFetch(url, {
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
           redirect: "manual",
         });
@@ -452,7 +453,7 @@ export async function checkApiSpecInjection(
           try {
             const qs = `${encodeURIComponent(param.name)}=${encodeURIComponent(payload)}`;
             const url = `${resolveUrl(baseUrl, ep.path)}?${qs}`;
-            const res = await fetch(url, {
+            const res = await haltableFetch(url, {
               signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
               redirect: "manual",
             });
@@ -478,7 +479,7 @@ export async function checkApiSpecInjection(
         try {
           const qs = `${encodeURIComponent(param.name)}=${encodeURIComponent(xssPayload)}`;
           const url = `${resolveUrl(baseUrl, ep.path)}?${qs}`;
-          const res = await fetch(url, {
+          const res = await haltableFetch(url, {
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
             redirect: "manual",
           });
@@ -505,7 +506,7 @@ export async function checkApiSpecInjection(
           try {
             const injectedPath = ep.path.replace(`{${param.name}}`, encodeURIComponent(payload));
             const url = resolveUrl(baseUrl, injectedPath);
-            const res = await fetch(url, {
+            const res = await haltableFetch(url, {
               signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
               redirect: "manual",
             });
