@@ -1,7 +1,8 @@
 # Asset register: design and phased build plan
 
 **Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off by default),
-2026-12-14; phases 2 to 4 are design only.** No page, email, pricing or
+2026-12-14; account tags built with Threat Watch phase 7a (migration 101);
+the rest of phases 2 to 4, including CSV import and export, is design only.** No page, email, pricing or
 marketing copy may describe any part of the register until the phase that
 builds it has merged, deployed and the owner has switched the flag on. The owner's decisions are listed
 in §17 and tracked as OT-84 in the private repo's `docs/OWNER-TODO.md`.

@@ -273,8 +273,11 @@ Tier A unlocks the opt-in **`offensive` profile** — the only one enabling
 `run-queued-scan-jobs.ts` is the authoritative gate, deciding through
 `evaluateOffensiveGate` (`src/lib/offensiveGate.ts`) — an `offensive` job runs
 only when the owner is on Tier A **and** has a current
-`offensive_scan_authorizations` row for the target **and** the domain is
-verified **and**, when that row is linked to an engagement (Exploit, P-07), the
+`offensive_scan_authorizations` row for the target **and** the owner verified
+the domain themselves (`isDomainVerifiedByOwner`: no admin shortcut, here, in
+the authorisation route or in engagements) **and** the `offensive.all`
+kill-switch row isn't set (an unreadable kill-switch table counts as set, and
+also switches the offensive-only tools off in `executeScan`) **and**, when that row is linked to an engagement (Exploit, P-07), the
 target is inside the engagement's signed scope, window, testing windows and
 expiry (`checkScope`, "active"). `OFFENSIVE_REQUIRE_ENGAGEMENT=1` makes an
 engagement mandatory for every offensive run. Otherwise it is downgraded to

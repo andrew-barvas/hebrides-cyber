@@ -1,7 +1,7 @@
 # Threat Watch: design and phased build plan
 
-**Status: phases 1 to 6 and 7a built (2026-12-16), behind `THREAT_WATCH_ENABLED`
-(off by default); phase 7b is design only.** The "Built" note under
+**Status: phases 1 to 6, 7a (2026-12-16) and 7b (2026-12-17, migration 103)
+built, behind `THREAT_WATCH_ENABLED` (off by default).** The "Built" note under
 each phase in §18 says exactly what exists. No page, email, pricing or marketing copy may describe a part of
 Threat Watch until the phase that builds it has merged and deployed. Owner decisions are tracked as
 OT items in the private repo's `docs/OWNER-TODO.md` (see §17).

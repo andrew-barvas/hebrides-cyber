@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { buildFindings, PLATFORM_TLS_TECHNOLOGIES, scanProblemOf, testsslScopeArgs, type TestsslEntry } from "./deepTls";
+import { buildFindings, PLATFORM_TLS_TECHNOLOGIES, incompleteChecksFor, PQ_KEX_CHECK_ID, pqKeyExchangeEvaluated, scanProblemOf, testsslScopeArgs, type TestsslEntry } from "./deepTls";
+import { DEEP_TLS_POST_QUANTUM } from "./remediationText";
 
 describe("deepTls scan problems", () => {
   it("treats a file of only WARN/FATAL entries as a failed run", () => {
@@ -79,5 +80,66 @@ describe("deepTls platform demotion", () => {
 
   it("recognises both Azure fingerprints", () => {
     expect([...PLATFORM_TLS_TECHNOLOGIES]).toEqual(["Azure CDN", "Azure App Service"]);
+  });
+});
+
+describe("deepTls post-quantum key exchange (FS_KEMs)", () => {
+  const noKems: TestsslEntry = { id: "FS_KEMs", severity: "LOW", finding: "No KEMs offered" };
+
+  it("reports 'not quantum-ready' as an info finding with its own id and remediation", () => {
+    const { findings } = buildFindings([noKems]);
+    expect(findings).toHaveLength(1);
+    const [f] = findings;
+    expect(f.checkId).toBe(PQ_KEX_CHECK_ID);
+    expect(f.checkId).toBe("deep-tls.finding:FS_KEMs");
+    expect(f.severity).toBe("info");
+    expect(f.title).toMatch(/not quantum-ready/i);
+    expect(f.detail).toContain("No KEMs offered");
+    expect(f.remediation).toBe(DEEP_TLS_POST_QUANTUM);
+  });
+
+  it("is info on a self-hosted server too: a readiness gap, never a vulnerability", () => {
+    expect(buildFindings([noKems], { platformManagedTls: false }).findings[0].severity).toBe("info");
+    expect(buildFindings([noKems], { platformManagedTls: true }).findings[0].severity).toBe("info");
+  });
+
+  it("reports nothing when the server offers ML-KEM (testssl rates that OK)", () => {
+    const offered: TestsslEntry = { id: "FS_KEMs", severity: "OK", finding: "X25519MLKEM768 " };
+    expect(buildFindings([offered]).findings).toEqual([]);
+  });
+
+  it("survives the findings cap on a busy host", () => {
+    const many: TestsslEntry[] = Array.from({ length: 20 }, (_, i) => ({ id: `check_${String(i).padStart(2, "0")}`, severity: "HIGH", finding: "x" }));
+    const { findings, truncated } = buildFindings([...many, noKems]);
+    expect(truncated).toBe(true);
+    expect(findings.map((f) => f.checkId)).toContain(PQ_KEX_CHECK_ID);
+  });
+
+  it("counts as evaluated when testssl wrote a verdict, whatever the exit", () => {
+    expect(pqKeyExchangeEvaluated([noKems], true)).toBe(true);
+    expect(pqKeyExchangeEvaluated([noKems], false)).toBe(true);
+  });
+
+  it("reads silence after a clean exit as evaluated: ML-KEM offered (OK is filtered at LOW)", () => {
+    expect(pqKeyExchangeEvaluated([], true)).toBe(true);
+    expect(pqKeyExchangeEvaluated([{ id: "TLS1", severity: "LOW", finding: "offered" }], true)).toBe(true);
+  });
+
+  it("never reads silence from a killed or failed run as evaluated (rule 7)", () => {
+    expect(pqKeyExchangeEvaluated([{ id: "TLS1", severity: "LOW", finding: "offered" }], false)).toBe(false);
+    expect(pqKeyExchangeEvaluated([], false)).toBe(false);
+  });
+
+  it("never reads silence as evaluated when testssl skipped its forward-secrecy section", () => {
+    const skipped: TestsslEntry = { id: "FS", severity: "WARN", finding: "tests skipped as you only have 3 FS ciphers on the client site. (70 are required)" };
+    expect(pqKeyExchangeEvaluated([skipped], true)).toBe(false);
+  });
+});
+
+describe("deepTls incompleteChecks", () => {
+  it("flags the post-quantum check only when the run can't vouch for it", () => {
+    expect(incompleteChecksFor([], true)).toEqual({});
+    expect(incompleteChecksFor([], false)).toEqual({ incompleteChecks: [PQ_KEX_CHECK_ID] });
+    expect(incompleteChecksFor([{ id: "FS_KEMs", severity: "LOW", finding: "No KEMs offered" }], false)).toEqual({});
   });
 });

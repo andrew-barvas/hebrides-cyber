@@ -23,11 +23,18 @@ import { scanTargetHint, useVerifiedDomains } from "./verifiedDomains";
 
 describe("useVerifiedDomains", () => {
   beforeEach(() => {
-    replies.verifications = { data: [{ domain: "Example.com" }, { domain: "shop.test" }], error: null };
+    replies.verifications = {
+      data: [
+        { domain: "Example.com", verified_at: "2026-09-01T00:00:00Z", expires_at: null },
+        { domain: "shop.test", verified_at: "2026-09-01T00:00:00Z", expires_at: "2999-01-01T00:00:00Z" },
+        { domain: "lapsed.test", verified_at: "2026-01-01T00:00:00Z", expires_at: "2026-02-01T00:00:00Z" },
+      ],
+      error: null,
+    };
     replies.users = { data: { is_admin: false }, error: null };
   });
 
-  it("loads the user's verified hostnames, lower-cased, and whether they are an admin", async () => {
+  it("loads the user's verified hostnames, lower-cased, and whether they are an admin, leaving out a lapsed one", async () => {
     const { result } = renderHook(() => useVerifiedDomains());
     expect(result.current.loaded).toBe(false);
     await waitFor(() => expect(result.current.loaded).toBe(true));
