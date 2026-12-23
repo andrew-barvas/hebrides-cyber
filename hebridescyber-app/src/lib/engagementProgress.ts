@@ -17,8 +17,16 @@ import type { EngagementState } from "./exploitability/types";
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message: string } };
 type EngagementRef = Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">;
 
-/** Most entries one engagement's log or findings list holds. */
-export const MAX_ACTIVITY = 500;
+/** Most entries one engagement's findings list, or its test log, holds. */
+export const MAX_ENTRIES = 500;
+/** Imports stop here, so there is always room to add what was found by hand. */
+export const MAX_IMPORTED = 400;
+export const LIST_FULL = `This list holds ${MAX_ENTRIES} at most, and it's full.`;
+
+export async function countEntries(admin: SupabaseClient, table: "engagement_findings" | "engagement_activity", engagementId: string): Promise<Result<number>> {
+  const { data, error } = await admin.from(table).select("id").eq("engagement_id", engagementId).limit(MAX_ENTRIES);
+  return error ? { ok: false, error } : { ok: true, data: (data ?? []).length };
+}
 
 const RECORDABLE: ReadonlySet<EngagementState> = new Set(["in_window", "reported", "aborted"]);
 
@@ -86,7 +94,7 @@ export async function saveCoverage(admin: SupabaseClient, engagementId: string, 
 export async function loadLiveFindings(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Result<LiveFinding[]>> {
   let query = admin.from("engagement_findings").select(FINDING_COLUMNS).eq("engagement_id", engagementId);
   if (audience === "customer") query = query.in("status", ["confirmed", "withdrawn"]);
-  const { data, error } = await query.order("created_at", { ascending: true }).limit(MAX_REPORT_ITEMS);
+  const { data, error } = await query.order("created_at", { ascending: true }).limit(MAX_ENTRIES);
   if (error) return { ok: false, error };
   const rows = (data ?? []) as unknown as LiveFinding[];
   return { ok: true, data: [...rows].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.host.localeCompare(b.host)) };
@@ -95,7 +103,7 @@ export async function loadLiveFindings(admin: SupabaseClient, engagementId: stri
 export async function loadActivity(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Result<ActivityEntry[]>> {
   let query = admin.from("engagement_activity").select(ACTIVITY_COLUMNS).eq("engagement_id", engagementId);
   if (audience === "customer") query = query.not("shared_at", "is", null);
-  const { data, error } = await query.order("started_at", { ascending: true }).limit(MAX_ACTIVITY);
+  const { data, error } = await query.order("started_at", { ascending: true }).limit(MAX_ENTRIES);
   if (error) return { ok: false, error };
   return { ok: true, data: (data ?? []) as unknown as ActivityEntry[] };
 }
@@ -117,13 +125,20 @@ export async function isIncludedHost(admin: SupabaseClient, engagementId: string
 /**
  * Adds every finding from the window's scans that isn't already listed, as a
  * draft for the analyst to check. Findings already listed are left exactly as
- * they are, so importing again never undoes an edit.
+ * they are, so importing again never undoes an edit. `leftOut` counts the ones
+ * there was no room for, the least severe first.
  */
-export async function importScanFindings(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Result<{ added: number }>> {
+export async function importScanFindings(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Result<{ added: number; leftOut: number }>> {
   const found = await loadEngagementFindings(admin, engagement);
   if (!found.ok) return { ok: false, error: { message: found.error } };
-  const { items } = draftReportItems(found.findings);
-  if (items.length === 0) return { ok: true, data: { added: 0 } };
+  const listed = await admin.from("engagement_findings").select("host, check_id").eq("engagement_id", engagement.id).limit(MAX_ENTRIES);
+  if (listed.error) return { ok: false, error: listed.error };
+  const have = ((listed.data ?? []) as Array<{ host: string; check_id: string }>).map((f) => `${f.host} ${f.check_id}`);
+  const known = new Set(have);
+  const fresh = found.findings.filter((f) => !known.has(`${f.host} ${f.checkId}`));
+  const { items } = draftReportItems(fresh.slice(0, Math.max(0, MAX_IMPORTED - have.length)));
+  const leftOut = fresh.length - items.length;
+  if (items.length === 0) return { ok: true, data: { added: 0, leftOut } };
   const { data, error } = await admin
     .from("engagement_findings")
     .upsert(
@@ -146,15 +161,21 @@ export async function importScanFindings(admin: SupabaseClient, engagement: Enga
     )
     .select("id");
   if (error) return { ok: false, error };
-  return { ok: true, data: { added: data?.length ?? 0 } };
+  return { ok: true, data: { added: data?.length ?? 0, leftOut } };
 }
 
 /** Adds one log entry per completed scan of an in-scope system in the window. Scans already logged are skipped. */
-export async function importScanActivity(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Result<{ added: number }>> {
+export async function importScanActivity(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Result<{ added: number; leftOut: number }>> {
   const loaded = await loadEngagementScans(admin, engagement);
   if (!loaded.ok) return { ok: false, error: { message: loaded.error } };
-  const scans = loaded.scans.slice(-MAX_ACTIVITY);
-  if (scans.length === 0) return { ok: true, data: { added: 0 } };
+  const listed = await admin.from("engagement_activity").select("scan_id").eq("engagement_id", engagement.id).limit(MAX_ENTRIES);
+  if (listed.error) return { ok: false, error: listed.error };
+  const have = (listed.data ?? []) as Array<{ scan_id: string | null }>;
+  const known = new Set(have.map((a) => a.scan_id));
+  const fresh = loaded.scans.filter((s) => !known.has(s.id));
+  const scans = fresh.slice(0, Math.max(0, MAX_IMPORTED - have.length));
+  const leftOut = fresh.length - scans.length;
+  if (scans.length === 0) return { ok: true, data: { added: 0, leftOut } };
   const { data, error } = await admin
     .from("engagement_activity")
     .upsert(
@@ -177,7 +198,7 @@ export async function importScanActivity(admin: SupabaseClient, engagement: Enga
     )
     .select("id");
   if (error) return { ok: false, error };
-  return { ok: true, data: { added: data?.length ?? 0 } };
+  return { ok: true, data: { added: data?.length ?? 0, leftOut } };
 }
 
 export type CustomerFinding = Omit<LiveFinding, "source" | "scan_id" | "check_id">;
