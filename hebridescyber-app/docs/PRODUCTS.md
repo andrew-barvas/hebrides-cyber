@@ -12,7 +12,7 @@ service (rule OT-14); planned work is labelled as planned.
 | [Lookout](#lookout) | Managed exposure review: daily checks plus an engineer-written report | Page live, sold by hand; checkout built (#199), switched on once the Stripe prices exist |
 | [Exploit](#exploit) | Authorised, contracted penetration testing by engagement | **Not launched. Do not market.** |
 | [Phishing awareness](#planned-phishing-awareness) | Simulated phishing and staff training | Built behind `PHISHING_ENABLED` (off); not sending. Do not market |
-| Threat Watch and asset register | Which newly exploited flaws affect this customer's estate | Built behind `THREAT_WATCH_ENABLED` / `ASSET_REGISTER_ENABLED` (off). Do not market. See [`THREAT-WATCH.md`](THREAT-WATCH.md), [`ASSET-REGISTER.md`](ASSET-REGISTER.md) |
+| Threat Watch and asset register | Which newly exploited flaws affect this customer's estate | Built. Threat Watch is on (`THREAT_WATCH_ENABLED`, since 2026-12-14); the asset register is behind `ASSET_REGISTER_ENABLED` (off). Do not market. See [`THREAT-WATCH.md`](THREAT-WATCH.md), [`ASSET-REGISTER.md`](ASSET-REGISTER.md) |
 
 Detail lives elsewhere and is linked rather than repeated: per-check detail in
 [`SCANNER-INVENTORY.md`](SCANNER-INVENTORY.md), gating in
