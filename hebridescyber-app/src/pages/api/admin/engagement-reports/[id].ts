@@ -5,14 +5,17 @@
 //           priority?, outcome?, evidence?, business_impact?, remediation?,
 //           analyst_note?, retest_status?, retested_at? }] }
 // Publishing needs a finished engagement (reported, closed or stopped), an
-// executive summary, and every test area accounted for (engagementCoverage.ts). A published report can go back to draft until the
-// customer acknowledges it; after that it is frozen. Admins only.
+// executive summary, and every test area accounted for (engagementCoverage.ts). A
+// published report can go back to draft until the customer acknowledges it, asks
+// for a retest or issues a letter from it. Once acknowledged it is frozen, except
+// for what a retest records (engagement-retests.ts). Admins only.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { coverageProblem } from "@/lib/engagementCoverage";
 import { loadCoverage } from "@/lib/engagementProgress";
+import { reportReliedOn } from "@/lib/engagementRetests";
 import { loadEngagement } from "@/lib/engagements";
 import { ENGAGEMENT_OUTCOMES, MAX_REPORT_ITEMS, RETEST_STATUSES, publishProblem } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
@@ -71,6 +74,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (problem) return res.status(409).json({ error: problem, state: loaded.data.state });
     }
 
+    // Whatever others already rely on can't be rewritten under them, by an edit
+    // as much as by going back to draft.
+    const editing = body.summary !== undefined || (body.items ?? []).length > 0;
+    if (report.status === "published" && (editing || moving)) {
+      const relied = await reportReliedOn(supabaseAdmin, report.engagement_id);
+      if (!relied.ok) return res.status(500).json({ error: relied.error.message });
+      if (relied.data) return res.status(409).json({ error: relied.data });
+    }
+
     // The report row first, and only if its status is still the one read above:
     // a customer acknowledging meanwhile freezes it, and this must not undo that.
     const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -88,6 +100,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (Object.keys(changes).length === 0) continue;
       const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
       if (itemError) return res.status(500).json({ error: itemError.message });
+    }
+    if (editing && report.status === "published") {
+      await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement_report.edited", resourceType: "engagement_report", resourceId: id, metadata: { engagement_id: report.engagement_id, items: (body.items ?? []).length, summary: body.summary !== undefined } });
     }
     if (moving) {
       await logAuditEvent(supabaseAdmin, {

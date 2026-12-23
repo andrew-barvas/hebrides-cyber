@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { downloadFile } from "@/lib/downloadFile";
 import { OUTCOME_LABEL, RETEST_LABEL } from "@/lib/engagementReportRules";
 
 type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null };
@@ -50,16 +51,9 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
   async function download() {
     setBusy(true);
     setError(null);
-    const r = await fetch(`/api/engagements/${engagementId}/report-pdf`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
+    const ok = await downloadFile(`/api/engagements/${engagementId}/report-pdf`, accessToken, "security-testing-report.pdf");
     setBusy(false);
-    if (!r?.ok) return setError("The PDF couldn't be produced. Try again in a minute.");
-    const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "security-testing-report.pdf";
-    const url = URL.createObjectURL(await r.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (!ok) setError("The PDF couldn't be produced. Try again in a minute.");
   }
 
   if (!data) return failed ? <p className="mt-6 text-sm text-cybermuted">Your report couldn&apos;t be loaded. Refresh to try again.</p> : null;

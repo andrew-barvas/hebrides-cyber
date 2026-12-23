@@ -392,6 +392,31 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_retests, engagement_retest_items and engagement_letters", () => {
+    const RETEST = "insert into engagement_retests (engagement_id, owner, authorised_by_name, authorised_by_role, authorised_text, authorised_until) values ($1, $2, 'N', 'R', 'T', now() + interval '30 days') returning id";
+
+    it("are service-role-only, allow one open retest at a time, and hold their findings in place", async () => {
+      await seededEngagement(
+        "ref-retest",
+        async (eng) => {
+          const report = (await db.pool.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng, A])).rows[0].id;
+          const item = (await db.pool.query("insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'x', 'low', 'T', 1) returning id", [report])).rows[0].id;
+          const retest = (await db.pool.query(RETEST, [eng, A])).rows[0].id;
+          await db.pool.query("insert into engagement_retest_items (retest_id, item_id) values ($1, $2)", [retest, item]);
+          await db.pool.query("insert into engagement_letters (engagement_id, owner, code, details) values ($1, $2, 'ABCDE-FGHJK-MNPQR-STVWX', '{}')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_retests", "engagement_retest_items", "engagement_letters"]);
+          expect(await asActor(db, service, (c) => attempt(c, RETEST, [eng, A]))).toMatchObject({ ok: false, code: "23505" });
+          const replaceItems = "delete from engagement_report_items where report_id = (select id from engagement_reports where engagement_id = $1)";
+          expect(await asActor(db, service, (c) => attempt(c, replaceItems, [eng]))).toMatchObject({ ok: false, code: "23503" });
+        },
+      );
+      // seededEngagement deleted the engagement, retests and all: erasure still works.
+      expect(await count(service, "select 1 from engagement_retests")).toBe(0);
+    });
+  });
+
   describe("fix_plans and fix_plan_items", () => {
     it("are service-role-only: owners manage plans and link holders read them through the API", async () => {
       await asActor(db, service, async (c) => {

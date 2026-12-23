@@ -18,6 +18,7 @@ import { scoreCvss31 } from "./cvss";
 import { COVERAGE_LABEL, areaName, type CoverageEntry } from "./engagementCoverage";
 import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementDefence";
 import { loadActivity, loadCoverage, type ActivityEntry } from "./engagementProgress";
+import { loadRetests } from "./engagementRetests";
 import { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL } from "./engagementReportRules";
 
 export { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL };
@@ -41,6 +42,8 @@ export type EngagementPdfItem = {
   attack_refs: Array<{ id: string; name: string }>;
   retest_status: string;
   retested_at: string | null;
+  /** What the engineer saw when it was last tested again (migration 112). */
+  retest_note?: string;
   cvss_vector?: string | null;
 };
 
@@ -136,6 +139,7 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
       <h3>${n + 1}. <span class="sev" style="background:${SEVERITY_COLOUR[it.severity] ?? SEVERITY_COLOUR.info}">${e(it.severity)}</span> ${e(it.title)}</h3>
       <div class="muted">${e(it.host)} · Outcome: ${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}${it.exploitability_band ? ` · ${e(BAND_LABEL[it.exploitability_band] ?? it.exploitability_band)}` : ""} · Retest: ${e(RETEST_LABEL[it.retest_status] ?? it.retest_status)}${it.retested_at ? ` (${e(day(it.retested_at))})` : ""}${cvssText(it.cvss_vector)}</div>
       ${it.evidence.trim() ? `<p><b>Evidence:</b> ${lines(it.evidence)}</p>` : ""}
+      ${it.retest_note?.trim() ? `<p><b>When tested again:</b> ${lines(it.retest_note)}</p>` : ""}
       ${it.business_impact.trim() ? `<p><b>Why it matters:</b> ${lines(it.business_impact)}</p>` : ""}
       ${it.remediation.trim() ? `<p><b>How to fix it:</b> ${lines(it.remediation)}</p>` : ""}
       ${it.attack_refs.length ? `<p><b>ATT&amp;CK references:</b> ${it.attack_refs.map((r) => `${e(r.id)} ${e(r.name)}`).join("; ")}</p>` : ""}
@@ -213,7 +217,7 @@ export async function loadReportBranding(admin: SupabaseClient, owner: string): 
 
 export type EngagementReportForPdf = EngagementPdfInput & { owner: string; engagementId: string };
 
-const ITEM_COLUMNS = "host, check_id, severity, title, priority, outcome, exploitability_band, evidence, business_impact, remediation, analyst_note, attack_refs, cvss_vector, retest_status, retested_at";
+const ITEM_COLUMNS = "id, host, check_id, severity, title, priority, outcome, exploitability_band, evidence, business_impact, remediation, analyst_note, attack_refs, cvss_vector, retest_status, retested_at";
 
 /** The report, its engagement, scope and included items; null when there's no such report. Throws on a read error. */
 export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId: string): Promise<EngagementReportForPdf | null> {
@@ -221,16 +225,20 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (error) throw new Error(error.message);
   if (!report) return null;
   const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
-  const [engagement, scope, items, coverage, activity] = await Promise.all([
+  const [engagement, scope, items, coverage, activity, retests] = await Promise.all([
     admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
     loadCoverage(admin, r.engagement_id),
     loadActivity(admin, r.engagement_id, "customer"),
+    loadRetests(admin, r.engagement_id),
   ]);
   for (const res of [engagement, scope, items]) if (res.error) throw new Error(res.error.message);
   if (!coverage.ok) throw new Error(coverage.error.message);
   if (!activity.ok) throw new Error(activity.error.message);
+  if (!retests.ok) throw new Error(retests.error.message);
+  // Oldest first, so the newest retest of a finding is the one that stands.
+  const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
   if (!engagement.data) return null;
   const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean }>;
   return {
@@ -238,7 +246,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     engagementId: r.engagement_id,
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
-    items: ((items.data ?? []) as EngagementPdfItem[]).map((i) => ({ ...i, attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
+    items: ((items.data ?? []) as Array<EngagementPdfItem & { id: string }>).map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included).map((h) => h.host).sort(),
     coverage: coverage.data,
