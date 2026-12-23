@@ -45,6 +45,7 @@
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { saveGuardedBlogPost } from "../lib/blogPublishGuard";
 import { dailyBriefSlug, generateDailyBlogPost, resolveBriefDate } from "../lib/newsletter";
+import { newAdvisoriesForBrief } from "../lib/threatWatch/briefAdvisories";
 
 async function main() {
   const supabaseAdmin = createScriptSupabase();
@@ -65,7 +66,10 @@ async function main() {
     return;
   }
 
-  const post = await generateDailyBlogPost(supabaseAdmin, { date, catchUp });
+  // Public advisories first published the day before (only while THREAT_WATCH_ENABLED and the
+  // public-pages switch are on); a failed read leaves the section out rather than stopping the brief.
+  const newAdvisories = await newAdvisoriesForBrief(supabaseAdmin, date);
+  const post = await generateDailyBlogPost(supabaseAdmin, { date, catchUp, newAdvisories });
 
   const publishedAt = catchUp ? `${date}T07:00:00.000Z` : new Date().toISOString();
   const saved = await saveGuardedBlogPost(supabaseAdmin, post, publishedAt, "daily brief");
