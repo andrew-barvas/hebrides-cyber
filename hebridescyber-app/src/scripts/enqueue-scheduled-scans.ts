@@ -13,26 +13,37 @@
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/enqueue-scheduled-scans.ts
 
+import { chunk, readAllRows } from "../lib/pagedRead";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { isScanDue, type Plan } from "../lib/scanCadence";
 import { isWithinScanWindow } from "../lib/scanWindows";
 import { recentRecheckRuns, type RecheckRuns } from "../lib/threatWatch/recheckRuns";
 
+type SubscriptionRow = { id: string; owner: string; plan: string };
+type TargetRow = {
+  id: string;
+  owner: string;
+  target_url: string;
+  scan_window_start: string | null;
+  scan_window_end: string | null;
+  scan_window_tz: string | null;
+};
+
 async function main() {
   const supabaseAdmin = createScriptSupabase();
 
-  const { data: activeSubs, error: subsError } = await supabaseAdmin
-    .from("subscriptions")
-    .select("owner, plan")
-    .eq("status", "active");
-
-  if (subsError) {
-    console.error("Failed to fetch active subscriptions:", subsError.message);
-    process.exit(1);
+  // Both lists are read in full or not at all: a list cut short at Supabase's
+  // row cap would leave the rest of the sites unscanned with nothing to show it.
+  const activeSubs = await readAllRows<SubscriptionRow>(() =>
+    supabaseAdmin.from("subscriptions").select("id, owner, plan").eq("status", "active")
+  );
+  if (!activeSubs.ok) {
+    console.error("Failed to fetch active subscriptions:", activeSubs.error.message);
+    return process.exit(1);
   }
 
-  const activeOwners = (activeSubs ?? []).map((s) => s.owner);
+  const activeOwners = activeSubs.rows.map((s) => s.owner);
   if (activeOwners.length === 0) {
     console.log("No active subscriptions — nothing to enqueue.");
     return;
@@ -40,16 +51,21 @@ async function main() {
 
   // owner -> plan, so the per-target interval check below knows which
   // cadence (see src/lib/scanCadence.ts) applies without a second lookup.
-  const ownerPlans = new Map<string, Plan>((activeSubs ?? []).map((s) => [s.owner, s.plan as Plan]));
+  const ownerPlans = new Map<string, Plan>(activeSubs.rows.map((s) => [s.owner, s.plan as Plan]));
 
-  const { data: targets, error: targetsError } = await supabaseAdmin
-    .from("monitored_targets")
-    .select("owner, target_url, scan_window_start, scan_window_end, scan_window_tz")
-    .in("owner", activeOwners);
-
-  if (targetsError) {
-    console.error("Failed to fetch monitored targets:", targetsError.message);
-    process.exit(1);
+  const targets: TargetRow[] = [];
+  for (const owners of chunk(activeOwners)) {
+    const read = await readAllRows<TargetRow>(() =>
+      supabaseAdmin
+        .from("monitored_targets")
+        .select("id, owner, target_url, scan_window_start, scan_window_end, scan_window_tz")
+        .in("owner", owners)
+    );
+    if (!read.ok) {
+      console.error("Failed to fetch monitored targets:", read.error.message);
+      return process.exit(1);
+    }
+    for (const row of read.rows) targets.push(row);
   }
 
   // A recheck (Threat Watch's or E-79's) is a narrowed look at one asset:
@@ -67,7 +83,7 @@ async function main() {
   let skippedTooRecent = 0;
   let skippedOutsideWindow = 0;
 
-  for (const target of targets ?? []) {
+  for (const target of targets) {
     if (!(await isDomainVerified(supabaseAdmin, target.owner, target.target_url))) {
       skippedUnverified++;
       continue;
@@ -123,7 +139,8 @@ async function main() {
       .insert({ owner: target.owner, target_url: target.target_url });
 
     if (insertError) {
-      console.error(`Failed to enqueue ${target.target_url} for ${target.owner}:`, insertError.message);
+      // The id, not the address: Actions logs are public.
+      console.error(`Failed to enqueue monitored target ${target.id}:`, insertError.message);
       continue;
     }
     enqueued++;

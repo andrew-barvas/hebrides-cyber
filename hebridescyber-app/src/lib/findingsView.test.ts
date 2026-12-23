@@ -345,6 +345,8 @@ function fakeClient(t: Tables): SupabaseClient {
       ({ finding_lifecycle: t.lifecycle, finding_triage: t.triage, sla_policies: t.policy, scans: t.scans, scan_results: t.results, finding_work_status: t.work ?? ok([]) })[table] as Res;
     const b: Record<string, unknown> = {};
     for (const m of ["select", "eq", "is", "order", "limit", "in"]) b[m] = () => b;
+    // The page after the last row: always empty here (pagedRead.ts asks for it).
+    b.gt = () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) });
     b.maybeSingle = () => Promise.resolve(res());
     b.then = (resolve: (v: unknown) => unknown) => Promise.resolve(res()).then(resolve);
     return b;
