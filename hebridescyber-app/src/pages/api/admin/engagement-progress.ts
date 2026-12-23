@@ -1,5 +1,5 @@
 // /api/admin/engagement-progress — the analyst's side of an engagement under way
-// (migration 110).
+// (migration 111).
 //   GET  ?engagementId=<id>  → { coverage, findings, activity, defence }, drafts
 //        and unshared log entries included
 //   POST { engagementId, action, ... }:

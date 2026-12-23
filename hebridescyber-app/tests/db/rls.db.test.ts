@@ -957,6 +957,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await c.query("insert into threat_safe_checks (threat_id, check_key) values ($1, 'http.banner')", [t]);
       }
       await c.query("insert into threat_advisory_facts (cve_id, feed, advisory_url, advisory_title, signal, score) values ('CVE-2099-1', 'msrc', 'https://vendor.test/advisory', 'Advisory', 'critical', 9.8)");
+      await c.query("insert into exploited_vulnerabilities (cve_id, product, date_added) values ('CVE-2099-10001', 'Mitel MiCollab', '2026-12-18')");
       await c.query("insert into threat_versions (threat_id, version, snapshot) values ($1, 1, '{}'::jsonb), ($2, 1, '{}'::jsonb)", [PUB, RETIRED]);
     });
 
@@ -990,6 +991,18 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       for (const actor of [asA, anon]) expect((await asActor(db, actor, (c) => attempt(c, ins))).ok).toBe(false);
       const upd = await asActor(db, asA, (c) => attempt(c, "update threat_advisory_facts set score = 1"));
       expect(upd.ok ? upd.rowCount : 0).toBe(0);
+    });
+
+    it("keeps the exploited list (110) service-role-only, one row per CVE", async () => {
+      const ins = (cve: string) => `insert into exploited_vulnerabilities (cve_id, product, date_added) values ('${cve}', 'Mitel MiCollab', '2026-12-18')`;
+      expect(await count(service, "select 1 from exploited_vulnerabilities")).toBe(1);
+      expect((await asActor(db, service, (c) => attempt(c, ins("CVE-2099-10002")))).ok).toBe(true);
+      // Not a CVE, a CVE number that is too short, and one already listed.
+      for (const bad of ["not-a-cve", "CVE-2099-1", "CVE-2099-10001"]) expect((await asActor(db, service, (c) => attempt(c, ins(bad)))).ok).toBe(false);
+      for (const actor of [asA, asB, asM, anon]) {
+        expect(await count(actor, "select 1 from exploited_vulnerabilities")).toBe(0);
+        expect((await asActor(db, actor, (c) => attempt(c, ins("CVE-2099-10003")))).ok).toBe(false);
+      }
     });
 
     it("refuses every client write", async () => {

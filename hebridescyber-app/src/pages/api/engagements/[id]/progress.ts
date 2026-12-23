@@ -1,5 +1,5 @@
 // GET /api/engagements/{id}/progress — what the customer may see of the test so
-// far (migration 110): the coverage checklist, findings the analyst has
+// far (migration 111): the coverage checklist, findings the analyst has
 // confirmed, the log entries shared for the defence check, and its result.
 // Drafts and unshared entries are never included, for an admin either: this is
 // the customer's view. The owner or an admin, session only. Reads only.

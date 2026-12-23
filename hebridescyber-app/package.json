@@ -44,6 +44,7 @@
     "threats:check": "tsx src/scripts/check-emerging-threats.ts",
     "threats:watch": "tsx src/scripts/run-threat-watch.ts",
     "threats:advisories": "tsx src/scripts/check-vendor-advisories.ts",
+    "threats:exploited": "tsx src/scripts/sync-exploited-list.ts",
     "webhooks:deliver": "tsx src/scripts/deliver-webhooks.ts",
     "outreach:snapshot": "tsx src/scripts/outreach-snapshot.ts",
     "easm:discover": "tsx src/scripts/run-easm-discovery.ts",
