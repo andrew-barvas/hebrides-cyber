@@ -65,7 +65,7 @@ jobs:
       - run: npm ci
 
       - name: Install sqlmap
-        run: pip3 install --break-system-packages sqlmap==1.10.10
+        run: pip3 install --break-system-packages sqlmap==1.10.11
 
       - name: Install whatwaf (pinned to v1.9; not on PyPI)
         # WhatWaf has no PyPI package; install from the pinned v1.9 tag, whose
@@ -110,8 +110,8 @@ jobs:
         # Same pin as scheduled-scans.yml, so the integration test exercises
         # exactly what production installs.
         env:
-          DALFOX_VERSION: 3.2.4
-          DALFOX_SHA256: aaef3f3d26d2de6d4e61ef5295151d9de36e111981618136ac7ec54b578582b8
+          DALFOX_VERSION: 3.3.0
+          DALFOX_SHA256: 7b6deb400cda5a100b7a8978e46ef974133df61e9ad1df5ed014c37093037a1c
         run: |
           curl -fsSL \
             "https://github.com/hahwul/dalfox/releases/download/v${DALFOX_VERSION}/dalfox-v${DALFOX_VERSION}-linux-x86_64.tar.gz" \
@@ -127,19 +127,19 @@ jobs:
           NUCLEI_VERSION: v3.11.1
           NUCLEI_SHA256: ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
           # Same pinned templates release as scheduled-scans.yml.
-          NUCLEI_TEMPLATES_VERSION: v10.5.1
+          NUCLEI_TEMPLATES_VERSION: v10.5.3
           GOSPIDER_VERSION: 1.1.6
           GOSPIDER_SHA256: 41bdd76aff8d063655dc473f035ca7659f8549fbf264be5185f50d288666f93d
           KITERUNNER_VERSION: 1.0.2
           KITERUNNER_SHA256: 6f0b70aabf747de592445a690281897eebbc45927e9264185d34ffb11637613b
-          HTTPX_VERSION: v1.12.0
-          HTTPX_SHA256: 9d8439e8b6c9aa7d1e2314817a392e00d5178da3af5652f7475f88868f418f76
+          HTTPX_VERSION: v1.13.0
+          HTTPX_SHA256: 8abb0789135f08b6f22033a3dd0506e5ac921634c938cc6f1f72416ebe76e4ec
           FFUF_VERSION: 2.3.0
           FFUF_SHA256: b2a3c725fcb9da175159682f54d6e9149f2905b00d84d155e7efc5d599975ceb
-          KATANA_VERSION: v1.8.0
-          KATANA_SHA256: cb027ae99d0757061b70c07a15c7a80f62c5a535ab52c4a329f80c4b0a7309d2
-          NAABU_VERSION: v2.6.1
-          NAABU_SHA256: 018c4c9884dea971eda860435ede3021d1150732f34cfd245498c6726d8cab90
+          KATANA_VERSION: v1.9.0
+          KATANA_SHA256: 143281b738bfc745469447930529c085ac84122cf5c94ed25ed54542f1a8f59f
+          NAABU_VERSION: v2.8.0
+          NAABU_SHA256: 6b93fd5d512fc571398cc1c3aae47afcd8573741a4cb9245ff6b30e88700b2e7
         run: |
           # Same pins as scheduled-scans.yml, so the integration tests exercise
           # exactly what production installs.
@@ -199,9 +199,9 @@ jobs:
         # which is what lets deepTls run under the `exposure` profile (rule 15).
         run: |
           mkdir -p /tmp/capture
-          sudo git clone --depth 1 --branch v3.2.4 https://github.com/testssl/testssl.sh.git /opt/testssl.sh
+          sudo git clone --depth 1 --branch v3.2.5 https://github.com/testssl/testssl.sh.git /opt/testssl.sh
           test -x /opt/testssl.sh/testssl.sh
-          test "$(sudo git -C /opt/testssl.sh describe --tags --exact-match)" = "v3.2.4"
+          test "$(sudo git -C /opt/testssl.sh describe --tags --exact-match)" = "v3.2.5"
           /opt/testssl.sh/testssl.sh --version > /tmp/capture/testssl.version.txt 2>&1 || true
           head -5 /tmp/capture/testssl.version.txt
           echo "TESTSSL_PATH=/opt/testssl.sh/testssl.sh" >> "$GITHUB_ENV"
@@ -358,10 +358,10 @@ jobs:
           SUBFINDER_SHA256: a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37
           GITLEAKS_VERSION: 8.30.1
           GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
-          TRIVY_VERSION: 0.76.0
-          TRIVY_SHA256: e24b1c51293c1b15e4ba8d45bbc7891ba053f90278ec2698f3562c993e145fe7
-          PROWLER_VERSION: 5.47.0
-          PROWLER_SHA256: 8921b03330bc17182d7ed7260afe285bb6096829cacb14a74baa9d6914aef5b6
+          TRIVY_VERSION: 0.77.0
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          PROWLER_VERSION: 5.53.0
+          PROWLER_SHA256: d9b243c6f07c27c11d3518d1d1694de3957e72c9b8bd5a50860e384a669fb950
         run: |
           set -euo pipefail
           mkdir -p /tmp/capture /tmp/pins
@@ -384,11 +384,11 @@ jobs:
           /tmp/pins/trivy --version 2>&1 | tee /tmp/capture/trivy.version.txt | grep -F "${TRIVY_VERSION}"
 
           python3 -m venv /tmp/pins/zizmor
-          /tmp/pins/zizmor/bin/pip install --quiet zizmor==1.31.1
+          /tmp/pins/zizmor/bin/pip install --quiet zizmor==1.33.1
           /tmp/pins/zizmor/bin/zizmor --version 2>&1 | tee /tmp/capture/zizmor.version.txt
 
           curl -fsSL -o "/tmp/pins/prowler-${PROWLER_VERSION}-py3-none-any.whl" \
-            "https://files.pythonhosted.org/packages/23/fa/bf388f40a49322653af49a07d515354758f1915767448e56b1af4824ed38/prowler-${PROWLER_VERSION}-py3-none-any.whl"
+            "https://files.pythonhosted.org/packages/ec/e9/bc3de3359b8ebe9dc936bd4f066d232ef7d772d42a48b6a65e9b84ded660/prowler-${PROWLER_VERSION}-py3-none-any.whl"
           echo "${PROWLER_SHA256}  /tmp/pins/prowler-${PROWLER_VERSION}-py3-none-any.whl" | sha256sum -c -
           # The system Python (3.12), as scan-tools.sh's `sudo python3` gets: the
           # runner's default python3 became 3.14 in Nov 2026, which prowler rejects.
