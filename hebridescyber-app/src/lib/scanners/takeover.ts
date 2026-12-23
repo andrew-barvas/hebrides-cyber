@@ -18,6 +18,7 @@
 // Certificate Transparency logs, scoped to the site's registrable domain.
 import { resolve4, resolveCname } from "node:dns/promises";
 import { isWithinDomain, ownerDomain } from "./registrableDomain";
+import { hostAllowedInRun } from "../toolHalt";
 
 export type TakeoverEvidence = { kind: "nxdomain" } | { kind: "body"; marker: string };
 
@@ -64,7 +65,7 @@ export type DanglingRecord = {
 };
 
 export type TakeoverResult =
-  | { status: "checked"; hostsChecked: number; dangling: DanglingRecord[] }
+  | { status: "checked"; hostsChecked: number; dangling: DanglingRecord[]; incompleteChecks?: string[] }
   | { status: "not_applicable"; note: string }
   | { status: "error"; note: string };
 
@@ -82,7 +83,7 @@ export function matchProvider(cname: string): TakeoverProvider | null {
 /** The hosts worth checking: the site itself plus CT-log subdomains inside
  *  its owner's domain (never a hosting platform's shared one), wildcards
  *  dropped, de-duplicated, capped. */
-export function candidateHosts(targetHost: string, subdomains: string[]): string[] {
+export function candidateHosts(targetHost: string, subdomains: string[], max = MAX_HOSTS): string[] {
   const domain = ownerDomain(targetHost);
   if (!domain) return [];
   const hosts = new Set<string>([targetHost.toLowerCase()]);
@@ -93,7 +94,7 @@ export function candidateHosts(targetHost: string, subdomains: string[]): string
       hosts.add(host);
     }
   }
-  return [...hosts].sort().slice(0, MAX_HOSTS);
+  return [...hosts].sort().slice(0, max);
 }
 
 /** node:dns/promises lookups take no AbortSignal, so bound them here. The
@@ -164,7 +165,11 @@ export async function checkTakeover(targetUrl: string, subdomains: string[]): Pr
   } catch {
     return { status: "error", note: "Invalid target URL" };
   }
-  const hosts = candidateHosts(targetHost, subdomains);
+  // An engagement run contacts only hosts in its signed scope. The rest weren't
+  // looked at, so findings about them must stay open (findingLifecycle.ts).
+  const known = candidateHosts(targetHost, subdomains, Infinity);
+  const hosts = known.filter((h) => hostAllowedInRun(h)).slice(0, MAX_HOSTS);
+  const incomplete = known.some((h) => !hostAllowedInRun(h)) ? { incompleteChecks: ["takeover.dangling-cname"] } : {};
   if (hosts.length === 0) return { status: "not_applicable", note: "No registrable domain to check (e.g. a bare IP address)." };
 
   const dangling: DanglingRecord[] = [];
@@ -172,5 +177,5 @@ export async function checkTakeover(targetUrl: string, subdomains: string[]): Pr
     const batch = await Promise.all(hosts.slice(i, i + CONCURRENCY).map((h) => checkHost(h).catch(() => null)));
     for (const record of batch) if (record) dangling.push(record);
   }
-  return { status: "checked", hostsChecked: hosts.length, dangling };
+  return { status: "checked", hostsChecked: hosts.length, dangling, ...incomplete };
 }

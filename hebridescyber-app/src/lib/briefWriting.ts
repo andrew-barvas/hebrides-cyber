@@ -134,9 +134,12 @@ function grouped(stories: readonly Story[]): Group[] {
   return groups.sort((a, b) => RANK[a.kind] - RANK[b.kind]);
 }
 
+/** "Apple devices" reads well in a sentence, but not in "Apple devices security flaw". */
+const titleName = (story: Story): string => (story.name === "Apple devices" ? "Apple" : story.name);
+
 function titleClause({ kind, stories }: Group, max: number): string {
   const used = stories.slice(0, max);
-  const names = listOf(used.map((s) => s.name));
+  const names = listOf(used.map(titleName));
   const plural = used.length > 1 || used[0].several;
   switch (kind) {
     case "attacked":
@@ -173,7 +176,7 @@ export function briefTitle(stories: readonly Story[], { date, recent = [], weekl
     if (quiet) return `Small business security check-in, ${longDate(date)}`;
     return `${weekly ? "Week in security" : "Security news"} ${weekly ? "to" : "for"} ${longDate(date)}`;
   }
-  const fresh = stories.filter((s) => !recent.some((t) => t.includes(s.name)));
+  const fresh = stories.filter((s) => !recent.some((t) => t.includes(titleName(s))));
   const [first, second] = grouped(fresh.length > 0 ? fresh : stories);
 
   // The fullest wording that fits: two names a side, then fewer.

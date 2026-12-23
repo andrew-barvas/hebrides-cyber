@@ -124,6 +124,13 @@ export default function ScanList({ scans, onDelete }: Props) {
                       >
                         View report →
                       </Link>
+                    ) : scan.status === "failed" ? (
+                      <Link
+                        href={`/dashboard/scans/${scan.id}`}
+                        className="text-xs font-medium text-cybermuted hover:text-neon whitespace-nowrap"
+                      >
+                        See why →
+                      </Link>
                     ) : isNeverStarted(scan) ? (
                       <Link
                         href="/dashboard/assets#domain-verification"

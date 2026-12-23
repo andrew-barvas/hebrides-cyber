@@ -1,3 +1,4 @@
+import { customerFailureText } from "@/lib/scanFailure";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -247,24 +248,21 @@ describe("POST /api/run-scan", () => {
       expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
     });
 
-    it("falls back to a generic message when no scan_jobs row has a last_error", async () => {
+    it("falls back to a generic message when no scan_jobs row has a failure code", async () => {
       queues.scans = [{ data: { id: "scan-1", owner: "owner-1", target_url: "https://example.com", status: "failed" }, error: null }];
       queues.scan_jobs = [{ data: null, error: null }];
       const { req, res } = mockReqRes({ scanId: "scan-1" });
 
       await handler(req, res);
 
-      expect(res._getJSONData()).toMatchObject({ ok: false, status: "failed", error: "Scan failed — try running it again." });
+      expect(res._getJSONData()).toMatchObject({ ok: false, status: "failed", error: customerFailureText(null) });
     });
 
-    // Regression test: scan_jobs.last_error was captured by
-    // run-queued-scan-jobs.ts's failJob() but never read back here, so a
-    // customer whose scan failed for a specific, actionable reason (target
-    // unreachable, SSRF rejection, runner timeout) only ever saw a generic
-    // "try again" with no indication of what actually went wrong.
-    it("surfaces scan_jobs.last_error as the failure reason when present", async () => {
+    // The customer gets the reason in plain words, from scan_jobs.failure_code.
+    // last_error is raw internal text and never leaves the server.
+    it("says why the scan failed in plain words, without the raw error", async () => {
       queues.scans = [{ data: { id: "scan-1", owner: "owner-1", target_url: "https://example.com", status: "failed" }, error: null }];
-      queues.scan_jobs = [{ data: { last_error: "target unreachable: ECONNREFUSED" }, error: null }];
+      queues.scan_jobs = [{ data: { failure_code: "temporary", last_error: "target unreachable: ECONNREFUSED" }, error: null }];
       const { req, res } = mockReqRes({ scanId: "scan-1" });
 
       await handler(req, res);
@@ -273,7 +271,7 @@ describe("POST /api/run-scan", () => {
       expect(res._getJSONData()).toMatchObject({
         ok: false,
         status: "failed",
-        error: "Scan failed: target unreachable: ECONNREFUSED",
+        error: customerFailureText("temporary"),
       });
     });
 
