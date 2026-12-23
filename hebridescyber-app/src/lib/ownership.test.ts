@@ -11,7 +11,8 @@ vi.mock("node:dns/promises", () => {
   return { ...mod, default: mod };
 });
 
-import { checkDnsTxt, checkFileVerification, dnsTxtNames, inspectDnsTxt, inspectFile, preferredDnsTxtName, verificationHints, verifyDomain, validateNoSsrf, mappedIpv4, hostnameFromUrl } from "./ownership";
+import { checkDnsTxt, checkFileVerification, dnsTxtNames, inspectDnsTxt, inspectFile, preferredDnsTxtName, verificationHints, verifyDomain, validateNoSsrf, mappedIpv4, hostnameFromUrl, isDomainVerified, isDomainVerifiedByOwner } from "./ownership";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 const TOKEN = "0123456789abcdef0123456789abcdef";
 const FILE_URL = "https://example.com/.well-known/hebridescyber-verify.txt";
@@ -222,5 +223,31 @@ describe("mappedIpv4", () => {
 describe("hostnameFromUrl", () => {
   it("extracts the hostname", () => {
     expect(hostnameFromUrl("https://example.com/path?q=1")).toBe("example.com");
+  });
+});
+
+describe("isDomainVerified / isDomainVerifiedByOwner (audit gap G-03)", () => {
+  // users answers is_admin; verifications answers verified_at.
+  const db = (isAdmin: boolean, verifiedAt: string | null) =>
+    ({
+      from: (table: string) => {
+        const answer = table === "users" ? { data: { is_admin: isAdmin } } : { data: verifiedAt ? { verified_at: verifiedAt } : null };
+        const b: Record<string, unknown> = {};
+        b.select = () => b;
+        b.eq = () => b;
+        b.maybeSingle = async () => answer;
+        return b;
+      },
+    }) as unknown as SupabaseClient;
+
+  it("lets an admin through isDomainVerified, but not through isDomainVerifiedByOwner", async () => {
+    await expect(isDomainVerified(db(true, null), "admin-1", "https://unproven.example/")).resolves.toBe(true);
+    await expect(isDomainVerifiedByOwner(db(true, null), "admin-1", "https://unproven.example/")).resolves.toBe(false);
+  });
+
+  it("answers from the owner's own verification row", async () => {
+    await expect(isDomainVerifiedByOwner(db(false, "2026-12-01T00:00:00Z"), "owner-1", "https://shop.example/")).resolves.toBe(true);
+    await expect(isDomainVerifiedByOwner(db(false, null), "owner-1", "https://shop.example/")).resolves.toBe(false);
+    await expect(isDomainVerifiedByOwner(db(false, "2026-12-01T00:00:00Z"), "owner-1", "not a url")).resolves.toBe(false);
   });
 });

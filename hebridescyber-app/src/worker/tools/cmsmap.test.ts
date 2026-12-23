@@ -40,6 +40,14 @@ describe("runCmsMap", () => {
     expect(result).toEqual({ status: "not_configured", findings: [] });
   });
 
+  it("always passes --noedb, so CMSmap never runs its Exploit-DB lookups", async () => {
+    execFileMock.mockResolvedValueOnce({ stdout: "" });
+    await runCmsMap("https://example.com", "wordpress");
+    const [file, args] = execFileMock.mock.calls[0] as [string, string[]];
+    expect(file).toBe("cmsmap");
+    expect(args).toContain("--noedb");
+  });
+
   it("returns not_applicable for unsupported CMS type", async () => {
     const result = await runCmsMap("https://example.com", "ghost");
     expect(result.status).toBe("not_applicable");

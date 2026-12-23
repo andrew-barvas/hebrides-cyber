@@ -15,7 +15,7 @@ import type { TransitionFacts } from "./exploitability/scope/engagementState";
 import { normaliseScopeHost } from "./exploitability/scope/scopeGuard";
 import type { EngagementState } from "./exploitability/types";
 import { isAuthorizationCurrent } from "./offensiveAuthorization";
-import { isDomainVerified } from "./ownership";
+import { isDomainVerifiedByOwner } from "./ownership";
 
 export const ENGAGEMENT_COLUMNS =
   "id, owner, reference, state, scan_profile, window_start, window_end, contract_signed_at, contract_signed_by_name, contract_signed_by_role, created_at, closed_at, aborted_at, abort_reason, " +
@@ -102,7 +102,7 @@ export async function loadIncludedHostFacts(admin: SupabaseClient, engagement: P
   for (const { host } of (scope.data ?? []) as { host: string }[]) {
     hosts.push({
       host,
-      domainVerified: await isDomainVerified(admin, engagement.owner, `https://${host}/`),
+      domainVerified: await isDomainVerifiedByOwner(admin, engagement.owner, `https://${host}/`),
       authorizationLinkedAndCurrent: authRows.some((a) => a.target_host === host && isAuthorizationCurrent(a, now)),
       authorizationExpiresAt: latestExpiry(authRows.filter((a) => a.target_host === host && isAuthorizationCurrent(a, now))),
     });
@@ -168,7 +168,7 @@ export async function applyScopeChanges(
       await refuse(entry.host, "invalid_host");
       continue;
     }
-    if (entry.included && !(await isDomainVerified(admin, engagement.owner, `https://${host}/`))) {
+    if (entry.included && !(await isDomainVerifiedByOwner(admin, engagement.owner, `https://${host}/`))) {
       await refuse(host, "domain_not_verified");
       continue;
     }

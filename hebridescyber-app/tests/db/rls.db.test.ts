@@ -341,6 +341,25 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_reports and engagement_report_items", () => {
+    it("are service-role-only: admins write and owners read through the API", async () => {
+      await asActor(db, service, async (c) => {
+        const eng = await c.query("insert into engagements (owner, reference, created_by) values ($1, 'ref-report', $1) returning id", [A]);
+        const report = await c.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng.rows[0].id, A]);
+        await c.query(
+          "insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)",
+          [report.rows[0].id],
+        );
+      });
+      for (const table of ["engagement_reports", "engagement_report_items"]) {
+        expect(await count(asA, `select 1 from ${table}`)).toBe(0);
+        expect(await count(anon, `select 1 from ${table}`)).toBe(0);
+      }
+      const ins = "insert into engagement_reports (engagement_id, owner) values (gen_random_uuid(), gen_random_uuid())";
+      expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
+    });
+  });
+
   describe("fix_plans and fix_plan_items", () => {
     it("are service-role-only: owners manage plans and link holders read them through the API", async () => {
       await asActor(db, service, async (c) => {

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const { verified, audit } = vi.hoisted(() => ({ verified: vi.fn(), audit: vi.fn() }));
-vi.mock("./ownership", () => ({ isDomainVerified: verified }));
+vi.mock("./ownership", () => ({ isDomainVerifiedByOwner: verified }));
 vi.mock("./audit", () => ({ logAuditEvent: audit }));
 
 import {

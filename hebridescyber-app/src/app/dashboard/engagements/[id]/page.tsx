@@ -17,6 +17,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Textarea } from "@/components/ui/textarea";
 import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
 import type { EngagementView } from "@/lib/engagements";
+import EngagementReportSection from "./EngagementReportSection";
 
 export default function EngagementStatusPage() {
   const { accessToken } = useAppSession();
@@ -158,6 +159,8 @@ export default function EngagementStatusPage() {
           )}
         </Card>
       </div>
+
+      {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} />}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">When testing may run</h2>
