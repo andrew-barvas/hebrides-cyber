@@ -182,6 +182,17 @@ describe("executeScan wiring", () => {
     expect(lookalikeMock).not.toHaveBeenCalled();
     expect(calls).not.toContain("syncAssetInventory");
   });
+
+  it("leaves the scan's status alone on failure when the queue worker will settle it", async () => {
+    const { runAllChecks } = await import("./scanners");
+    vi.mocked(runAllChecks).mockRejectedValueOnce(new Error("fetch failed"));
+    const { client, scanUpdates } = fakeSupabase();
+
+    const result = await executeScan(client, "scan-4", "owner-1", "https://shop.example", { leaveFailureToCaller: true });
+
+    expect(result).toEqual({ ok: false, error: "fetch failed" });
+    expect(scanUpdates.some((u) => u.status === "failed")).toBe(false);
+  });
 });
 
 describe("executeScan Threat Watch snapshot", () => {

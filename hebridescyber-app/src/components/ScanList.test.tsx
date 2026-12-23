@@ -38,6 +38,11 @@ describe("ScanList", () => {
     expect(screen.queryByText(/\/100/)).not.toBeInTheDocument();
   });
 
+  it("links a failed scan to the page that says why", () => {
+    render(<ScanList scans={[scan({ status: "failed", score: null })]} />);
+    expect(screen.getByRole("link", { name: /See why/i })).toHaveAttribute("href", "/dashboard/scans/scan-1");
+  });
+
   it("only shows the 'View report' link for a completed scan", () => {
     const { rerender } = render(<ScanList scans={[scan({ status: "completed" })]} />);
     expect(screen.getByText(/View report/i)).toBeInTheDocument();

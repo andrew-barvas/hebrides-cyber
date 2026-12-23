@@ -147,6 +147,12 @@ export type ExecuteScanOptions = {
    * `DISABLE_PROOF_OF_EXPLOIT=1` turns it off everywhere. See proofOfExploit.ts.
    */
   confirmExploits?: boolean;
+  /**
+   * Don't mark the scan failed when it fails: the queue worker decides whether
+   * it is tried again first (scanJobFailure.ts), and a page polling the scan
+   * would otherwise see "failed" for one that is about to be retried.
+   */
+  leaveFailureToCaller?: boolean;
 };
 
 /** Best-effort: never fails a scan, and a failed or skipped check leaves a finding unconfirmed (never "disproved"). */
@@ -1394,14 +1400,16 @@ export async function executeScan(
       });
     }
   } catch (err) {
-    await supabaseAdmin
-      .from("scans")
-      .update({ status: "failed", error_detail: (err as Error)?.message?.slice(0, 2000) ?? "unknown error" })
-      .eq("id", scanId)
-      .then(
-        () => {},
-        () => {}
-      );
+    if (!options.leaveFailureToCaller) {
+      await supabaseAdmin
+        .from("scans")
+        .update({ status: "failed", error_detail: (err as Error)?.message?.slice(0, 2000) ?? "unknown error" })
+        .eq("id", scanId)
+        .then(
+          () => {},
+          () => {}
+        );
+    }
     await logAuditEvent(supabaseAdmin, {
       actorId: ownerId,
       action: "scan.failed",
