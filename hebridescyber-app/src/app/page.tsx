@@ -130,8 +130,6 @@ export default function HomePage() {
         </div>
       </section>
 
-      <Testimonials />
-
       {/* CTA footer */}
       <section className="relative overflow-hidden bg-cyberbg px-6 py-16 text-center text-cybertext">
         <div className="bg-grid pointer-events-none absolute inset-0 opacity-40" />
@@ -160,29 +158,6 @@ function Card({ title, body }: { title: string; body: string }) {
   );
 }
 
-const testimonials = [
-  {
-    quote:
-      "The Security Score scan flagged a missing HSTS header and an outdated plugin within minutes — both fixed the same afternoon. Straightforward and no jargon.",
-    role: "Owner, tourism operator — Scotland",
-  },
-  {
-    quote:
-      "We needed a Cyber Essentials-adjacent check before a funding application. Got a clear report and a PR with the actual fixes, not just a PDF telling us we had problems.",
-    role: "Trustee, local charity",
-  },
-  {
-    quote:
-      "As a two-person SaaS team we don't have time for a big security audit. The automated monthly monitoring plus the odd Slack alert is exactly the right amount of attention.",
-    role: "Founder, small SaaS team",
-  },
-  {
-    quote:
-      "First developer we've worked with who explained the CI/CD pipeline risk in terms our committee actually understood.",
-    role: "Administrator, church website",
-  },
-];
-
 const trustBadges = [
   { label: "OWASP Top 10", desc: "Aligned checks" },
   { label: "Cyber Essentials", desc: "Readiness mapping" },
@@ -205,31 +180,6 @@ function TrustBadges() {
               {b.label}
             </span>
             <span className="text-[10px] text-cybermuted">{b.desc}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Testimonials() {
-  return (
-    <section className="bg-cyberpanel px-6 py-16 text-cybertext">
-      <h2 className="mx-auto mb-10 max-w-5xl text-center text-3xl font-bold">
-        What early customers say
-      </h2>
-      <p className="mx-auto -mt-6 mb-10 max-w-2xl text-center text-xs text-cybertext/60">
-        Sample quotes from early engagements.
-      </p>
-      <div className="mx-auto grid max-w-5xl gap-6 sm:grid-cols-2">
-        {testimonials.map((t) => (
-          <div
-            key={t.role}
-            className="rounded-lg border border-cyberborder bg-cyberbg p-6 transition hover:border-neon/50 hover:shadow-glowsm"
-          >
-            <p className="mb-4 font-mono text-2xl text-neon" aria-hidden="true">&ldquo;</p>
-            <p className="text-sm text-cybertext/80">{t.quote}</p>
-            <p className="mt-4 font-mono text-xs text-cybertext/60">{t.role}</p>
           </div>
         ))}
       </div>
