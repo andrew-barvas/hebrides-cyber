@@ -193,6 +193,44 @@ test("the customer sees progress and confirmed findings, and answers the defence
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
+test("after the report, the customer asks for a retest and creates a letter", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const day = (n: number) => new Date(Date.now() + n * 24 * HOUR).toISOString();
+  const finding = { id: "i1", host: "a-long-system-name.shop.example.com", severity: "high", title: "Sign-in has no lock-out" };
+  const terms = { included: 2, left: 2, askBefore: day(50), problem: null as string | null };
+  const retests: object[] = [];
+  const letters: object[] = [];
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+  const api = await mockApi(page, {
+    [`GET /api/engagements/${ID}`]: { json: view("reported") },
+    [`GET /api/engagements/${ID}/report`]: { json: { report: { id: "r1", status: "acknowledged", summary: "One issue.", published_at: day(-1), acknowledged_at: day(-1) }, items: [{ ...finding, priority: 1, outcome: "confirmed", retest_status: "not_retested", business_impact: "" }] } },
+    [`GET /api/engagements/${ID}/progress`]: { json: { coverage: [], findings: [], activity: [], defence: { shared: 0, answered: 0, scored: 0, noticed: 0, logged: 0, missed: 0, unsure: 0, noticedPercent: null, medianMinutesToNotice: null, gaps: [] } } },
+    [`GET /api/engagements/${ID}/retests`]: () => ({ json: { terms, retests, items: [finding], until: day(30) } }),
+    [`POST /api/engagements/${ID}/retests`]: () => {
+      Object.assign(terms, { left: 1, problem: "A retest is already waiting." });
+      retests.push({ id: "t1", status: "requested", customer_note: "", authorised_by_name: "A Person", authorised_by_role: "Director", authorised_text: "", authorised_until: day(30), requested_at: day(0), tested_at: null, answer: "", answered_at: null, items: [{ item_id: "i1", result: null, note: "", ...finding }] });
+      return { status: 201, json: { id: "t1" } };
+    },
+    [`GET /api/engagements/${ID}/letters`]: () => ({ json: { enabled: true, problem: null, letters } }),
+    [`POST /api/engagements/${ID}/letters`]: () => {
+      letters.push({ id: "l1", code: "ABCDE-FGHJK-MNPQR-STVWX", details: {}, issued_at: day(0), withdrawn_at: null, url: "https://www.example.test/verify/ABCDE-FGHJK-MNPQR-STVWX" });
+      return { status: 201, json: {} };
+    },
+  });
+  await page.goto(`/dashboard/engagements/${ID}`);
+  await page.getByRole("button", { name: "Ask for a retest" }).click();
+  await page.getByRole("checkbox", { name: /Sign-in has no lock-out/ }).check();
+  await page.getByLabel("Your full name").fill("A Person");
+  await page.getByLabel("Your role").fill("Director");
+  await page.getByRole("checkbox", { name: /I give Hebrides Cyber permission/ }).check();
+  await page.getByRole("button", { name: "Give permission and ask" }).click();
+  await expect(page.getByText(/A Person \(Director\) gave permission until/)).toBeVisible();
+  expect(api.to("POST", `/api/engagements/${ID}/retests`)[0].body).toMatchObject({ action: "request", itemIds: ["i1"], agree: true });
+  await page.getByRole("button", { name: "Create a letter" }).click();
+  await expect(page.getByRole("link", { name: /verify\/ABCDE/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test("the engagements list links each engagement to its status page", async ({ page }) => {
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {

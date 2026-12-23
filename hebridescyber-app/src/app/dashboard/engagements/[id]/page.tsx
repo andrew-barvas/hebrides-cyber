@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
+import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementReportSection from "./EngagementReportSection";
 
 export default function EngagementStatusPage() {
@@ -164,6 +165,7 @@ export default function EngagementStatusPage() {
 
       {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
       {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
+      {accessToken && reportPublished && <EngagementFollowUpSection engagementId={engagement.id} accessToken={accessToken} />}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">When testing may run</h2>

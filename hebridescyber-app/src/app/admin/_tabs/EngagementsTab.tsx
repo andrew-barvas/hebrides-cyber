@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
 import EngagementProgressPanel from "./EngagementProgressPanel";
 import EngagementReportPanel from "./EngagementReportPanel";
+import EngagementRetestPanel from "./EngagementRetestPanel";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
 type Customer = { id: string; email: string | null };
@@ -362,6 +363,8 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
       <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
 
       <EngagementReportPanel engagementId={id} state={e.state} token={token} />
+
+      <EngagementRetestPanel engagementId={id} token={token} />
     </Card>
   );
 }

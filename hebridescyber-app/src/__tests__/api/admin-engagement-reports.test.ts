@@ -43,6 +43,7 @@ function builder(table: string) {
     order: () => b,
     limit: () => b,
     eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
+    is: () => b,
     insert: (p: unknown) => ((call.op = "insert"), (call.payload = p), b),
     update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
     delete: () => ((call.op = "delete"), b),

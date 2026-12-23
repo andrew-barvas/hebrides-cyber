@@ -14,7 +14,8 @@ import type { EngagementRow } from "./engagements";
 import type { FindingSeverity } from "./findingsView";
 import type { EngagementState } from "./exploitability/types";
 
-type Result<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message: string } };
+/** A database read or write that either worked or says why it didn't. */
+export type Loaded<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message: string } };
 type EngagementRef = Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">;
 
 /** Most entries one engagement's log or findings list holds. */
@@ -68,13 +69,13 @@ const FINDING_COLUMNS = "id, source, host, check_id, area, severity, cvss_vector
 const ACTIVITY_COLUMNS = "id, host, area, kind, description, source_ip, started_at, ended_at, shared_at, response, noticed_at, response_note, responded_at";
 const SEVERITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
-export async function loadCoverage(admin: SupabaseClient, engagementId: string): Promise<Result<CoverageEntry[]>> {
+export async function loadCoverage(admin: SupabaseClient, engagementId: string): Promise<Loaded<CoverageEntry[]>> {
   const { data, error } = await admin.from("engagement_coverage").select("area, status, note").eq("engagement_id", engagementId);
   if (error) return { ok: false, error };
   return { ok: true, data: fullCoverage((data ?? []) as CoverageRow[]) };
 }
 
-export async function saveCoverage(admin: SupabaseClient, engagementId: string, actorId: string, rows: readonly CoverageRow[]): Promise<Result<null>> {
+export async function saveCoverage(admin: SupabaseClient, engagementId: string, actorId: string, rows: readonly CoverageRow[]): Promise<Loaded<null>> {
   const now = new Date().toISOString();
   const { error } = await admin
     .from("engagement_coverage")
@@ -83,7 +84,7 @@ export async function saveCoverage(admin: SupabaseClient, engagementId: string, 
 }
 
 /** Worst first, then by system. `customer` leaves out drafts. */
-export async function loadLiveFindings(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Result<LiveFinding[]>> {
+export async function loadLiveFindings(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Loaded<LiveFinding[]>> {
   let query = admin.from("engagement_findings").select(FINDING_COLUMNS).eq("engagement_id", engagementId);
   if (audience === "customer") query = query.in("status", ["confirmed", "withdrawn"]);
   const { data, error } = await query.order("created_at", { ascending: true }).limit(MAX_REPORT_ITEMS);
@@ -92,7 +93,7 @@ export async function loadLiveFindings(admin: SupabaseClient, engagementId: stri
   return { ok: true, data: [...rows].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.host.localeCompare(b.host)) };
 }
 
-export async function loadActivity(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Result<ActivityEntry[]>> {
+export async function loadActivity(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Loaded<ActivityEntry[]>> {
   let query = admin.from("engagement_activity").select(ACTIVITY_COLUMNS).eq("engagement_id", engagementId);
   if (audience === "customer") query = query.not("shared_at", "is", null);
   const { data, error } = await query.order("started_at", { ascending: true }).limit(MAX_ACTIVITY);
@@ -101,14 +102,14 @@ export async function loadActivity(admin: SupabaseClient, engagementId: string, 
 }
 
 /** The status of the engagement's report, or null when none has been drafted. */
-export async function loadReportStatus(admin: SupabaseClient, engagementId: string): Promise<Result<"draft" | "published" | "acknowledged" | null>> {
+export async function loadReportStatus(admin: SupabaseClient, engagementId: string): Promise<Loaded<"draft" | "published" | "acknowledged" | null>> {
   const { data, error } = await admin.from("engagement_reports").select("status").eq("engagement_id", engagementId).maybeSingle();
   if (error) return { ok: false, error };
   return { ok: true, data: (data as { status: "draft" | "published" | "acknowledged" } | null)?.status ?? null };
 }
 
 /** Is this one of the engagement's current in-scope systems? */
-export async function isIncludedHost(admin: SupabaseClient, engagementId: string, host: string): Promise<Result<boolean>> {
+export async function isIncludedHost(admin: SupabaseClient, engagementId: string, host: string): Promise<Loaded<boolean>> {
   const { data, error } = await admin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagementId).eq("host", host).eq("included", true).is("removed_at", null).maybeSingle();
   if (error) return { ok: false, error };
   return { ok: true, data: Boolean(data) };
@@ -119,7 +120,7 @@ export async function isIncludedHost(admin: SupabaseClient, engagementId: string
  * draft for the analyst to check. Findings already listed are left exactly as
  * they are, so importing again never undoes an edit.
  */
-export async function importScanFindings(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Result<{ added: number }>> {
+export async function importScanFindings(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Loaded<{ added: number }>> {
   const found = await loadEngagementFindings(admin, engagement);
   if (!found.ok) return { ok: false, error: { message: found.error } };
   const { items } = draftReportItems(found.findings);
@@ -150,7 +151,7 @@ export async function importScanFindings(admin: SupabaseClient, engagement: Enga
 }
 
 /** Adds one log entry per completed scan of an in-scope system in the window. Scans already logged are skipped. */
-export async function importScanActivity(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Result<{ added: number }>> {
+export async function importScanActivity(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Loaded<{ added: number }>> {
   const loaded = await loadEngagementScans(admin, engagement);
   if (!loaded.ok) return { ok: false, error: { message: loaded.error } };
   const scans = loaded.scans.slice(-MAX_ACTIVITY);
@@ -184,7 +185,7 @@ export type CustomerFinding = Omit<LiveFinding, "source" | "scan_id" | "check_id
 export type CustomerProgress = { coverage: CoverageEntry[]; findings: CustomerFinding[]; activity: ActivityEntry[]; defence: DefenceSummary };
 
 /** Everything the customer may see about the test so far. A failed read is a failure, never an empty list. */
-export async function loadCustomerProgress(admin: SupabaseClient, engagementId: string): Promise<Result<CustomerProgress>> {
+export async function loadCustomerProgress(admin: SupabaseClient, engagementId: string): Promise<Loaded<CustomerProgress>> {
   const [coverage, findings, activity] = await Promise.all([loadCoverage(admin, engagementId), loadLiveFindings(admin, engagementId, "customer"), loadActivity(admin, engagementId, "customer")]);
   if (!coverage.ok) return coverage;
   if (!findings.ok) return findings;
