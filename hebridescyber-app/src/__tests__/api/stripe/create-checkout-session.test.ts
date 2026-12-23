@@ -117,7 +117,7 @@ describe("POST /api/stripe/create-checkout-session", () => {
 
       expect(subscriptionRowMock).toHaveBeenCalledWith("user-1");
       expect(res._getStatusCode()).toBe(409);
-      expect(res._getJSONData().code).toBe("already_subscribed");
+      expect((res._getJSONData() as { code: string }).code).toBe("already_subscribed");
       expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
     });
 
