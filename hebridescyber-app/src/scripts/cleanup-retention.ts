@@ -123,7 +123,7 @@ async function main() {
     console.log(`[retention] deleted ${deletedEvents?.length ?? 0} asset_events row(s) older than ${ASSET_EVENTS_RETENTION_DAYS} days.`);
   }
 
-  // Exploit engagements (migration 112): passwords and keys once the engagement
+  // Exploit engagements (migration 113): passwords and keys once the engagement
   // has ended, and evidence on the date agreed for each one.
   const engagements = await applyEngagementRetention(supabaseAdmin);
   for (const e of engagements.errors) console.error("[retention] engagements:", e);

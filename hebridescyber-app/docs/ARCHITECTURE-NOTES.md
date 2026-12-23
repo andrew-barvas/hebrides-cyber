@@ -186,7 +186,7 @@ Five distinct, non-overlapping "help me fix this" features — don't conflate th
 - A published report can't go back to draft once a retest has been asked for or while a letter issued from it stands (`reportReliedOn`).
 - **Emails** (`engagementNotify.ts`) say what happened and link to sign in. They never carry a finding, a system's name or a credential, and a failed one never fails the action.
 
-**Handling an engagement's sensitive parts** (`112_engagement_handling.sql`, `src/lib/engagementHandling.ts`, `secretText.ts`).
+**Handling an engagement's sensitive parts** (`113_engagement_handling.sql`, `src/lib/engagementHandling.ts`, `secretText.ts`).
 
 - **Two people to authorise:** `approved_by` is recorded next to `created_by` on every move to `authorised`. With `EXPLOIT_SECOND_APPROVER=true`, `checkTransition` refuses when they are the same person or the creator is unknown. Off by default, because a business with one admin couldn't authorise anything.
 - **Passwords and keys** (`engagement_secrets`): sign-in details the owner hands over (never shown back to them) and secrets found in the test (which the owner can open, to change them). Sealed with `CREDENTIALS_ENC_KEY`, and the table refuses a value that isn't. Each opening is audited without the value. All are erased when the engagement is closed or stopped, and by the daily retention job when it expires; one that has ended can't be opened even before then. Nothing uses them automatically.
