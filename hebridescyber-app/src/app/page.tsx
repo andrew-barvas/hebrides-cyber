@@ -1,26 +1,56 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { BadgeCheck, BellRing, FileText, ListOrdered, ShieldCheck, Wrench, type LucideIcon } from "lucide-react";
 import ProductPreview from "@/components/ProductPreview";
+import { ProductCard } from "@/components/product-site/ProductCards";
+import { ProductIcon } from "@/components/product-site/ProductIcon";
+import { CtaLink } from "@/components/product-site/ProductSite";
+import { visibleProducts } from "@/lib/products";
+import { threatWatchEnabled } from "@/lib/threatWatch/config";
+import { cn } from "@/lib/utils";
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
+
+export const metadata: Metadata = {
+  title: "Hebrides Cyber: website security for UK small businesses",
+  description:
+    "Find the weak spots in your website, see what to fix first, and know when a new threat affects you. One security platform for UK small businesses, from £20 a month.",
+  // A page's `alternates` replaces the layout's, so the feed is repeated here.
+  alternates: { canonical: "/", types: { "application/rss+xml": `${SITE_URL}/feed.xml` } },
+};
+
+// Every entry must describe something built and on sale (OT-14, docs/PRODUCTS.md).
+const FEATURES: { icon: LucideIcon; title: string; body: string }[] = [
+  { icon: ListOrdered, title: "Know what to fix first", body: "Open problems across all your sites are ranked, with flaws that attackers are already using at the top." },
+  { icon: Wrench, title: "Fixes you can follow", body: "Every finding explains what it means and how to fix it, with steps for your platform where we have them." },
+  { icon: BellRing, title: "Told when it matters", body: "An email when a critical problem appears. Slack and Microsoft Teams alerts on Pro and Agency." },
+  { icon: FileText, title: "Reports you can share", body: "PDF reports, share links and CSV or JSON exports for your IT supplier, insurer or board." },
+  { icon: ShieldCheck, title: "Mapped to the standards", body: "Findings are matched to Cyber Essentials, OWASP Top 10, CIS Controls, ISO 27001 and others. Matched to, not certified by." },
+  { icon: BadgeCheck, title: "Checks you can inspect", body: "We publish the full list of what we test, and we only run full scans on sites you have proved you own." },
+];
+
+const AUDIENCES = [
+  { href: "/scanner", title: "Small businesses", body: "Look after your own website without needing a security team." },
+  { href: "/churches", title: "Churches and charities", body: "Protect donation pages, shared logins and your good name." },
+  { href: "/tourism", title: "Tourism and hospitality", body: "Keep bookings and guest details safe through the season." },
+  { href: "/agencies", title: "Agencies and MSPs", body: "Watch up to 15 client sites, with reports under your brand." },
+];
 
 export default function HomePage() {
+  const threatWatch = threatWatchEnabled();
+  const products = visibleProducts({ threatWatch });
   return (
-    <div>
+    <div className="bg-cyberbg text-cybertext">
       {/* Hero */}
-      <section className="relative overflow-hidden bg-cyberbg px-6 py-28 text-center text-cybertext">
+      <section className="relative overflow-hidden px-4 py-16 text-center sm:px-6 sm:py-24">
         <div className="bg-grid pointer-events-none absolute inset-0 opacity-60" />
         <div className="relative">
-          <p className="mb-4 font-mono text-sm text-neon" aria-hidden="true">
-            <span className="text-cybertext/60">$</span> whoami{" "}
-            <span className="text-cybertext/60">&gt;</span> security-first
-          </p>
-          <h1 className="mx-auto max-w-3xl text-4xl font-bold sm:text-5xl">
-            Professional security for UK small businesses
+          <h1 className="mx-auto max-w-3xl text-4xl font-bold leading-tight sm:text-5xl">
+            Find the weak spots in your website. Fix what matters first.
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg text-cybertext/80">
-            Automated scanning. Real expertise. Clear fixes. Know your attack
-            surface and stay ahead of threats — from Scotland.
-          </p>
-          <p className="mt-4 font-mono text-xs uppercase tracking-wide text-cybermuted">
-            OWASP-aligned checks &middot; Powered by Azure &middot; UK-based, GDPR compliant
+            Hebrides Cyber is one security platform for UK small businesses. Scan your own sites{threatWatch ? ", see whether new threats affect you," : ""} or
+            have an engineer review it all for you.
           </p>
           {/* A plain GET form, so it works without JavaScript: /check runs the
               check for ?url= on arrival (InstantCheck's initialUrl). */}
@@ -39,21 +69,14 @@ export default function HomePage() {
               placeholder="yourbusiness.co.uk"
               className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-4 py-3 text-base text-cybertext placeholder:text-cybermuted/70 focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
             />
-            <button
-              type="submit"
-              className="rounded-md bg-neon px-6 py-3 font-semibold text-cyberbg shadow-glow hover:opacity-90 transition-opacity"
-            >
+            <button type="submit" className="rounded-md bg-neon px-6 py-3 font-semibold text-cyberbg transition-opacity hover:opacity-90">
               Check my site free
             </button>
           </form>
           <p className="mt-3 text-sm text-cybermuted">
             Results in seconds, no account needed. Or{" "}
-            <Link href="/contact" className="font-semibold text-neon underline-offset-2 hover:underline">
-              book a free Security Score scan
-            </Link>{" "}
-            or{" "}
-            <Link href="/pricing" className="font-semibold text-neon underline-offset-2 hover:underline">
-              see services and pricing
+            <Link href="#products" className="font-semibold text-neon">
+              explore our products
             </Link>
             .
           </p>
@@ -69,170 +92,120 @@ export default function HomePage() {
         </Link>
       </section>
 
-      {/* Product preview — device mockups showing the real dashboard
-          (illustrative data), not just prose claims about what it does. */}
-      <section className="bg-cyberbg px-6 py-16">
-        <h2 className="sr-only">See the dashboard</h2>
+      <section id="products" aria-labelledby="products-heading" className="mx-auto max-w-6xl scroll-mt-4 px-4 py-16 sm:px-6">
+        <Heading id="products-heading" title="Choose where to start" intro="Each product answers a different question. They share one account, so you can add another when you need it." />
+        <div className={cn("grid gap-5", products.length === 3 ? "lg:grid-cols-3" : "md:grid-cols-2", products.length > 3 && "xl:grid-cols-4")}>
+          {products.map((p) => (
+            <ProductCard key={p.id} product={p} />
+          ))}
+        </div>
+      </section>
+
+      <section aria-labelledby="together-heading" className="border-y border-cyberborder bg-cyberpanel py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <Heading
+            id="together-heading"
+            title="How they work together"
+            intro="Scan results are shared, so nothing is entered twice. You don't need every product, and you can stop at any step."
+          />
+          <ol className={cn("grid gap-8", products.length === 3 ? "md:grid-cols-3" : "md:grid-cols-2", products.length > 3 && "lg:grid-cols-4")}>
+            {products.map((p, i) => (
+              <li key={p.id} className="border-t-2 border-neon/60 pt-4">
+                <p className="flex items-center gap-2 text-sm text-cybermuted">
+                  <ProductIcon id={p.id} className="size-4 text-neon" />
+                  {p.name}
+                </p>
+                <h3 className="mt-2 text-lg font-bold">
+                  {i + 1}. {p.step}
+                </h3>
+                <p className="mt-1 text-sm leading-relaxed text-cybertext/80">{TOGETHER[p.id]}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      {/* Device mockups of the real dashboard, with illustrative data. */}
+      <section aria-labelledby="features-heading" className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+        <Heading id="features-heading" title="What you get" intro="Written for the person who has to act on it, not just the person who runs the server." />
         <ProductPreview />
+        <ul className="mt-12 grid gap-x-8 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+          {FEATURES.map(({ icon: Icon, title, body }) => (
+            <li key={title} className="flex gap-4">
+              <Icon className="mt-1 size-5 shrink-0 text-neon" aria-hidden="true" />
+              <div>
+                <h3 className="font-semibold">{title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-cybermuted">{body}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-10 text-center text-sm text-cybermuted">
+          See <Link href="/what-we-check" className="text-neon">everything we check</Link> or read a{" "}
+          <Link href="/sample-reports" className="text-neon">sample report</Link>.
+        </p>
       </section>
 
-      <TrustBadges />
-
-      {/* Why us — sr-only h2 keeps heading hierarchy: h1 → h2 → h3 */}
-      <section className="mx-auto max-w-5xl px-6 py-16">
-        <h2 className="sr-only">Why choose Hebrides Cyber</h2>
-        <div className="grid gap-8 sm:grid-cols-3">
-          <Card
-            title="Real engineering expertise"
-            body="We're software engineers who test like attackers and explain like developers."
-          />
-          <Card
-            title="Automation + human review"
-            body="Automated scanners for speed; manual testing for depth. You get both."
-          />
-          <Card
-            title="Local trust, global reach"
-            body="Based in the Hebrides — trusted by local businesses — serving remote SaaS teams worldwide."
-          />
+      <section aria-labelledby="audience-heading" className="border-t border-cyberborder py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <Heading id="audience-heading" title="Who it's for" />
+          <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {AUDIENCES.map((a) => (
+              <li key={a.href}>
+                <Link href={a.href} className="block h-full rounded-lg border border-cyberborder bg-cyberpanel p-5 transition-colors hover:border-neon/50">
+                  <span className="font-semibold text-neon">
+                    {a.title} <span aria-hidden="true">→</span>
+                  </span>
+                  <span className="mt-2 block text-sm leading-relaxed text-cybermuted">{a.body}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-6 text-center text-sm text-cybermuted">
+            Need hands-on help instead? See{" "}
+            <Link href="/services" className="text-neon">
+              all our services
+            </Link>
+            .
+          </p>
         </div>
       </section>
 
-      {/* Services */}
-      <section className="bg-white dark:bg-cyberpanel px-6 py-16">
-        <h2 className="mx-auto mb-10 max-w-5xl text-center text-3xl font-bold text-slatedark dark:text-cybertext">
-          Core Services
+      <section aria-labelledby="cta-heading" className="border-t border-cyberborder bg-cyberpanel px-4 py-16 text-center sm:px-6">
+        <h2 id="cta-heading" className="text-2xl font-bold sm:text-3xl">
+          Your first full scan is free
         </h2>
-        <div className="mx-auto grid max-w-5xl gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          <Card
-            title="Penetration Testing"
-            body="OWASP Top 10, API testing, auth &amp; session checks, RLS and database access reviews."
-          />
-          <Card
-            title="CI/CD &amp; DevOps Security"
-            body="Pipeline secrets, artifact integrity, supply-chain checks, GitHub Actions hardening."
-          />
-          <Card
-            title="Cloud &amp; Hosting Reviews"
-            body="Supabase, Vercel, Azure, S3/Blob permissions, IAM roles, logging and monitoring."
-          />
-          <Card
-            title="Security Score (SaaS)"
-            body="Automated monthly scans, dependency checks, header &amp; TLS checks, AI-summarised risk report."
-          />
-          <Card
-            title="Lookout Exposure Review"
-            body="Daily checks of what the internet can see of your business, read by an engineer and turned into a plain-English fix list. Not a penetration test, no exploitation, no test payloads. <a href='/services' class='text-atlantic dark:text-neon underline underline-offset-2'>See Lookout</a>"
-          />
-          <Card
-            title="Local Business Package"
-            body="Website security, email authentication (SPF/DKIM/DMARC), backups, staff training, GDPR basics."
-          />
-        </div>
-      </section>
-
-      <Testimonials />
-
-      {/* CTA footer */}
-      <section className="relative overflow-hidden bg-cyberbg px-6 py-16 text-center text-cybertext">
-        <div className="bg-grid pointer-events-none absolute inset-0 opacity-40" />
-        <div className="relative">
-          <h2 className="text-2xl font-bold">
-            Book a free Security Score scan — get a one-page report in 24 hours.
-          </h2>
-          <Link
-            href="/contact"
-            className="mt-6 inline-block rounded-md bg-neon px-6 py-3 font-semibold text-cyberbg shadow-glow hover:opacity-90 transition-opacity"
-          >
-            Get started
-          </Link>
+        <p className="mx-auto mt-3 max-w-xl text-cybertext/80">
+          Create an account, prove you own the site, and run it. Paid plans start at £20 a month if you want us to keep watching.
+        </p>
+        <div className="mt-7 flex flex-wrap justify-center gap-3">
+          <CtaLink href="/signup">Create a free account</CtaLink>
+          <CtaLink href="/pricing" variant="secondary">
+            See pricing
+          </CtaLink>
         </div>
       </section>
     </div>
   );
 }
 
-function Card({ title, body }: { title: string; body: string }) {
+// Each line describes a hand-over that exists in the code: Threat Watch reads
+// stored scan results (and shows its answers in the scan report), and a Lookout
+// report is drafted from the same ranked findings.
+const TOGETHER = {
+  scanner: "Scans your verified sites and keeps a record of every problem, from first seen to fixed.",
+  "threat-watch": "Compares each new threat with those scan results, and shows the answer in your scan report too.",
+  lookout: "An engineer starts from the same ranked findings, then decides what matters for your business.",
+  exploit: "Tests, with your written authorisation, whether a weakness could really be used.",
+} as const;
+
+function Heading({ id, title, intro }: { id: string; title: string; intro?: string }) {
   return (
-    <div className="rounded-lg border border-slate-200 dark:border-cyberborder p-6 shadow-xs transition hover:border-atlantic/40 dark:hover:border-neon/40 hover:shadow-md bg-white dark:bg-cyberpanel">
-      <h3 className="mb-2 font-mono text-lg font-semibold text-atlantic dark:text-neon">{title}</h3>
-      <p className="text-sm text-slatedark/80 dark:text-cybertext/70" dangerouslySetInnerHTML={{ __html: body }} />
-    </div>
-  );
-}
-
-const testimonials = [
-  {
-    quote:
-      "The Security Score scan flagged a missing HSTS header and an outdated plugin within minutes — both fixed the same afternoon. Straightforward and no jargon.",
-    role: "Owner, tourism operator — Scotland",
-  },
-  {
-    quote:
-      "We needed a Cyber Essentials-adjacent check before a funding application. Got a clear report and a PR with the actual fixes, not just a PDF telling us we had problems.",
-    role: "Trustee, local charity",
-  },
-  {
-    quote:
-      "As a two-person SaaS team we don't have time for a big security audit. The automated monthly monitoring plus the odd Slack alert is exactly the right amount of attention.",
-    role: "Founder, small SaaS team",
-  },
-  {
-    quote:
-      "First developer we've worked with who explained the CI/CD pipeline risk in terms our committee actually understood.",
-    role: "Administrator, church website",
-  },
-];
-
-const trustBadges = [
-  { label: "OWASP Top 10", desc: "Aligned checks" },
-  { label: "Cyber Essentials", desc: "Readiness mapping" },
-  { label: "CIS Controls v8", desc: "Compliance coverage" },
-  { label: "ISO 27001", desc: "Control mapping" },
-  { label: "NIS2 / DORA", desc: "EU compliance" },
-  { label: "PCI DSS", desc: "Payment security" },
-];
-
-function TrustBadges() {
-  return (
-    <section className="border-t border-cyberborder bg-cyberbg px-6 py-12">
-      <p className="mx-auto mb-6 max-w-5xl text-center font-mono text-xs uppercase tracking-widest text-cybermuted">
-        Compliance frameworks we map to
-      </p>
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-8 gap-y-4">
-        {trustBadges.map((b) => (
-          <div key={b.label} className="flex flex-col items-center gap-1">
-            <span className="rounded-sm border border-neon/30 bg-neon/10 px-3 py-1 font-mono text-xs font-semibold text-neon">
-              {b.label}
-            </span>
-            <span className="text-[10px] text-cybermuted">{b.desc}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Testimonials() {
-  return (
-    <section className="bg-cyberpanel px-6 py-16 text-cybertext">
-      <h2 className="mx-auto mb-10 max-w-5xl text-center text-3xl font-bold">
-        What early customers say
+    <div className="mx-auto mb-10 max-w-2xl text-center">
+      <h2 id={id} className="text-3xl font-bold">
+        {title}
       </h2>
-      <p className="mx-auto -mt-6 mb-10 max-w-2xl text-center text-xs text-cybertext/60">
-        Sample quotes from early engagements.
-      </p>
-      <div className="mx-auto grid max-w-5xl gap-6 sm:grid-cols-2">
-        {testimonials.map((t) => (
-          <div
-            key={t.role}
-            className="rounded-lg border border-cyberborder bg-cyberbg p-6 transition hover:border-neon/50 hover:shadow-glowsm"
-          >
-            <p className="mb-4 font-mono text-2xl text-neon" aria-hidden="true">&ldquo;</p>
-            <p className="text-sm text-cybertext/80">{t.quote}</p>
-            <p className="mt-4 font-mono text-xs text-cybertext/60">{t.role}</p>
-          </div>
-        ))}
-      </div>
-    </section>
+      {intro && <p className="mt-3 text-cybertext/80">{intro}</p>}
+    </div>
   );
 }

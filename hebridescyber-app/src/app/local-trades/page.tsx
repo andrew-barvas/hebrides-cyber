@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "Security for Local Trades — Hebrides Cyber",
   description:
     "Plain-English security scanning for Highland and Islands electricians, plumbers, joiners, and small retailers — quote forms, invoice fraud, and Google Business Profile hygiene, with no IT department required.",
+  alternates: { canonical: "/local-trades" },
 };
 
 // Concerns are framed around the real Security Score scan (see
@@ -96,7 +97,7 @@ export default function LocalTradesPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -153,7 +154,7 @@ export default function LocalTradesPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan

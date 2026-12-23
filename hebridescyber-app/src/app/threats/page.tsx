@@ -55,6 +55,10 @@ export default async function ThreatAdvisoriesPage() {
           <a href="/feed.xml" className="text-atlantic underline-offset-2 hover:underline dark:text-neon">
             Follow new advisories by RSS
           </a>
+          {" · "}
+          <Link href="/threat-watch" className="text-atlantic underline-offset-2 hover:underline dark:text-neon">
+            See how Threat Watch checks your own sites
+          </Link>
         </p>
 
         <ul className="mt-8">

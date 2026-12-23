@@ -47,7 +47,7 @@ describe("/trust", () => {
 describe("/trust discovery", () => {
   it("is linked from the footer", () => {
     render(<Footer />);
-    const nav = screen.getByRole("navigation", { name: "Legal" });
+    const nav = screen.getByRole("navigation", { name: "Company" });
     const hrefs = [...nav.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toContain("/trust");
   });

@@ -3,19 +3,23 @@ import { test, expect } from "@playwright/test";
 // Homepage renders with no Supabase/Azure configuration required — it's
 // static marketing content. This is the cheapest possible smoke test that
 // the app builds and serves correctly.
-test("homepage shows the hero and links to pricing", async ({ page }) => {
+test("homepage shows the hero, every live product and a link to pricing", async ({ page }) => {
   await page.goto("/");
 
   await expect(
-    page.getByRole("heading", { name: /Professional security for UK small businesses/i })
+    page.getByRole("heading", { name: /Find the weak spots in your website/i })
   ).toBeVisible();
 
-  await expect(page.getByRole("link", { name: /see services and pricing/i })).toHaveAttribute("href", "/pricing");
+  const products = page.getByRole("region", { name: "Choose where to start" });
+  for (const name of ["Scanner", "Threat Watch", "Lookout"]) {
+    await expect(products.getByRole("heading", { name, exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole("link", { name: "See pricing" })).toHaveAttribute("href", "/pricing");
 });
 
-test("services and pricing pages are reachable from the homepage", async ({ page }) => {
+test("pricing is reachable from the homepage", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: /see services and pricing/i }).click();
+  await page.getByRole("link", { name: "See pricing" }).click();
   await expect(page).toHaveURL(/\/pricing$/);
 });
 

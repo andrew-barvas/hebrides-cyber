@@ -5,6 +5,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import { Telescope } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 
 type Row = { id: string; period_start: string; period_end: string; status: string; published_at: string | null; acknowledged_at: string | null };
@@ -24,13 +27,24 @@ export default function LookoutReportsPage() {
 
   return (
     <>
-      <PageHeader title="Reports" description="Your Lookout exposure review reports, written by our engineers." />
+      <PageHeader title="Lookout reports" description="Your Lookout exposure review reports, written by our engineers." />
       {error && (
         <p role="alert" className="text-sm text-danger">
           Couldn&apos;t load your reports. Refresh to try again.
         </p>
       )}
-      {rows && rows.length === 0 && <p className="text-sm text-cybermuted">No reports yet. With Lookout, your engineer&apos;s report appears here each period.</p>}
+      {rows && rows.length === 0 && (
+        <EmptyState
+          icon={<Telescope />}
+          title="No reports yet"
+          description="With Lookout, your engineer's report appears here each period."
+          action={
+            <Button asChild variant="secondary">
+              <Link href="/lookout">What Lookout includes</Link>
+            </Button>
+          }
+        />
+      )}
       {rows && rows.length > 0 && (
         <ul className="divide-y divide-cyberborder">
           {rows.map((r) => (

@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { ChevronDown, Menu, Moon, Sun, X } from "lucide-react";
 import { mayHaveSupabaseSession } from "@/lib/supabase/sessionHint";
+import { FREE_CHECK_LINK, SOLUTION_LINKS, isCurrent, productLinks, resourceLinks, type NavLink } from "@/lib/siteNav";
+import { NavMenu } from "@/components/site-nav/NavMenu";
+import { cn } from "@/lib/utils";
 
 function ThemeToggle() {
   const [dark, setDark] = useState(true);
@@ -31,12 +35,19 @@ function ThemeToggle() {
       className="flex items-center justify-center w-10 h-10 rounded-md border border-cyberborder text-cybertext/70 hover:text-neon hover:border-neon/50 transition-colors font-mono text-sm"
       title={dark ? "Light mode" : "Dark mode"}
     >
-      {dark ? "☀" : "◑"}
+      {dark ? <Sun className="size-4" aria-hidden="true" /> : <Moon className="size-4" aria-hidden="true" />}
     </button>
   );
 }
 
-export default function Header({ showThreats = false }: { showThreats?: boolean }) {
+const ACCOUNT_LINKS: NavLink[] = [
+  { href: "/account", label: "Account and billing" },
+  { href: "/account/security", label: "Sign-in security" },
+];
+const ADMIN_LINK: NavLink = { href: "/admin", label: "Admin" };
+
+/** `showThreats`: the public advisory pages are on. `threatWatch`: the Threat Watch product is on. */
+export default function Header({ showThreats = false, threatWatch = false }: { showThreats?: boolean; threatWatch?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -44,11 +55,12 @@ export default function Header({ showThreats = false }: { showThreats?: boolean 
   const [loadAuth, setLoadAuth] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   // Close mobile menu on route change
   useEffect(() => { setMenuOpen(false); }, [pathname]);
 
-  // Close on outside click
+  // Close on outside click, or on Escape
   useEffect(() => {
     if (!menuOpen) return;
     function handler(e: MouseEvent) {
@@ -56,8 +68,17 @@ export default function Header({ showThreats = false }: { showThreats?: boolean 
         setMenuOpen(false);
       }
     }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    }
     document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handler);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [menuOpen]);
 
   // The Supabase client is loaded only for a visitor who may have a session, so
@@ -105,15 +126,9 @@ export default function Header({ showThreats = false }: { showThreats?: boolean 
     router.push("/");
   }
 
-  const navItems = [
-    { href: "/services",       label: "Services" },
-    { href: "/what-we-check",  label: "What We Check" },
-    { href: "/pricing",        label: "Pricing" },
-    // Only while the public advisory pages are on; they 404 otherwise.
-    ...(showThreats ? [{ href: "/threats", label: "Threats" }] : []),
-    { href: "/blog",           label: "Blog" },
-    { href: "/contact",        label: "Contact" },
-  ];
+  const products = productLinks({ threatWatch });
+  const resources = resourceLinks({ showThreats });
+  const accountLinks = isAdmin ? [...ACCOUNT_LINKS, ADMIN_LINK] : ACCOUNT_LINKS;
 
   // Pathname-based, not session-based: a signed-in user browsing the
   // marketing site (reading /blog, checking /pricing before upgrading)
@@ -133,133 +148,155 @@ export default function Header({ showThreats = false }: { showThreats?: boolean 
         {/* Logo */}
         <Link
           href="/"
-          className="font-mono text-base font-bold tracking-tight text-cybertext sm:text-lg"
+          className="inline-flex items-center font-mono text-base font-bold tracking-tight text-cybertext sm:text-lg"
         >
-          <span className="text-neon" aria-hidden="true">&gt;</span>{" "}
+          <span className="mr-2 text-neon" aria-hidden="true">&gt;</span>
           Hebrides<span className="text-neon" aria-hidden="true">_</span>Cyber
         </Link>
 
         {/* Desktop nav */}
-        <nav
-          aria-label="Main navigation"
-          className="hidden md:flex items-center gap-5 text-sm font-medium text-cybertext/80"
-        >
-          {!isAppRoute && navItems.map(({ href, label }) => (
-            <Link key={href} href={href} className="py-1 hover:text-neon transition-colors">
-              {label}
-            </Link>
-          ))}
-          {authed && (
-            <Link href="/dashboard" className="py-1 hover:text-neon transition-colors">
-              Dashboard
-            </Link>
+        <nav aria-label="Main navigation" className="hidden items-center gap-5 text-sm font-medium text-cybertext/80 lg:flex">
+          {!isAppRoute && (
+            <>
+              <NavMenu label="Products" links={[...products, FREE_CHECK_LINK]} pathname={pathname} />
+              <NavMenu label="Solutions" links={SOLUTION_LINKS} pathname={pathname} wide />
+              <TopLink href="/pricing" label="Pricing" pathname={pathname} />
+              <NavMenu label="Resources" links={resources} pathname={pathname} wide />
+              <TopLink href="/contact" label="Contact" pathname={pathname} />
+            </>
           )}
+          {authed && <TopLink href="/dashboard" label="Dashboard" pathname={pathname} />}
           {authed && (
-            <Link href="/account" className="py-1 text-cybertext/60 hover:text-neon transition-colors">
-              Account
-            </Link>
-          )}
-          {isAdmin && (
-            <Link href="/admin" className="py-1 text-cybertext/60 hover:text-neon transition-colors">
-              Admin
-            </Link>
+            <NavMenu label="Account" links={accountLinks} pathname={pathname} align="right">
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="block w-full rounded-lg px-3 py-2 text-left font-semibold text-cybertext transition-colors hover:bg-cyberborder/50"
+              >
+                Sign out
+              </button>
+            </NavMenu>
           )}
           {authed === false && (
-            <Link
-              href="/login"
-              className="rounded-md border border-neon/60 bg-neon/10 px-3 py-2 font-mono text-sm text-neon shadow-glowsm hover:bg-neon/20 transition-colors"
-            >
-              Sign in
-            </Link>
-          )}
-          {authed === true && (
-            <button
-              onClick={handleSignOut}
-              className="py-1 text-cybertext/60 hover:text-neon transition-colors"
-            >
-              Sign out
-            </button>
+            <>
+              <TopLink href="/login" label="Sign in" pathname={pathname} />
+              <Link href="/signup" className="rounded-md bg-neon px-4 py-2 font-semibold text-cyberbg transition-opacity hover:opacity-90">
+                Get started
+              </Link>
+            </>
           )}
           <ThemeToggle />
         </nav>
 
-        {/* Mobile: always-visible controls */}
-        <div className="flex items-center gap-2 md:hidden">
+        {/* Below lg: always-visible controls */}
+        <div className="flex items-center gap-2 lg:hidden">
           <ThemeToggle />
           <button
+            ref={menuButtonRef}
+            type="button"
             onClick={() => setMenuOpen((v) => !v)}
             aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
             aria-expanded={menuOpen}
             aria-controls="mobile-nav"
-            className="flex items-center justify-center w-10 h-10 rounded-md border border-cyberborder text-cybertext/70 hover:text-neon hover:border-neon/50 transition-colors font-mono text-base"
+            className="flex h-10 w-10 items-center justify-center rounded-md border border-cyberborder text-cybertext/70 transition-colors hover:border-neon/50 hover:text-neon"
           >
-            {menuOpen ? "✕" : "☰"}
+            {menuOpen ? <X className="size-5" aria-hidden="true" /> : <Menu className="size-5" aria-hidden="true" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile nav drawer */}
+      {/* Menu drawer below lg */}
       {menuOpen && (
-        <nav
-          id="mobile-nav"
-          aria-label="Mobile navigation"
-          className="md:hidden border-t border-cyberborder bg-cyberbg"
-        >
-          <div className="mx-auto max-w-6xl px-4 py-2">
-            {!isAppRoute && navItems.map(({ href, label }) => (
-              <Link
-                key={href}
-                href={href}
-                className="flex items-center px-2 py-3.5 text-base font-medium text-cybertext/80 hover:text-neon border-b border-cyberborder/50 last:border-0 transition-colors"
-              >
-                {label}
-              </Link>
-            ))}
-            {authed && (
-              <Link
-                href="/dashboard"
-                className="flex items-center px-2 py-3.5 text-base font-medium text-cybertext/80 hover:text-neon border-b border-cyberborder/50 transition-colors"
-              >
-                Dashboard
-              </Link>
+        <nav id="mobile-nav" aria-label="Mobile navigation" className="border-t border-cyberborder bg-cyberbg lg:hidden">
+          <div className="mx-auto max-w-6xl px-4 py-2 sm:px-6">
+            {!isAppRoute && (
+              <>
+                <DrawerGroup label="Products" links={[...products, FREE_CHECK_LINK]} pathname={pathname} open />
+                <DrawerGroup label="Solutions" links={SOLUTION_LINKS} pathname={pathname} />
+                <DrawerGroup label="Resources" links={resources} pathname={pathname} />
+                <DrawerLink href="/pricing" label="Pricing" pathname={pathname} />
+                <DrawerLink href="/contact" label="Contact" pathname={pathname} />
+              </>
             )}
             {authed && (
-              <Link
-                href="/account"
-                className="flex items-center px-2 py-3.5 text-base font-medium text-cybertext/60 hover:text-neon border-b border-cyberborder/50 transition-colors"
-              >
-                My account
-              </Link>
-            )}
-            {isAdmin && (
-              <Link
-                href="/admin"
-                className="flex items-center px-2 py-3.5 text-base font-medium text-cybertext/60 hover:text-neon border-b border-cyberborder/50 transition-colors"
-              >
-                Admin
-              </Link>
+              <>
+                <DrawerLink href="/dashboard" label="Dashboard" pathname={pathname} />
+                {accountLinks.map((l) => (
+                  <DrawerLink key={l.href} href={l.href} label={l.label} pathname={pathname} />
+                ))}
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="flex w-full items-center px-2 py-3 text-base font-medium text-cybertext/80 transition-colors hover:text-neon"
+                >
+                  Sign out
+                </button>
+              </>
             )}
             {authed === false && (
-              <div className="py-3">
+              <div className="grid grid-cols-2 gap-3 py-4">
                 <Link
                   href="/login"
-                  className="block w-full rounded-md border border-neon/60 bg-neon/10 px-4 py-3 text-center font-mono text-base text-neon hover:bg-neon/20 transition-colors"
+                  className="flex items-center justify-center rounded-md border border-cyberborder px-4 py-3 font-semibold text-cybertext transition-colors hover:border-neon hover:text-neon"
                 >
                   Sign in
                 </Link>
+                <Link href="/signup" className="flex items-center justify-center rounded-md bg-neon px-4 py-3 font-semibold text-cyberbg hover:opacity-90">
+                  Get started
+                </Link>
               </div>
-            )}
-            {authed === true && (
-              <button
-                onClick={handleSignOut}
-                className="flex w-full items-center px-2 py-3.5 text-base font-medium text-cybertext/60 hover:text-neon transition-colors"
-              >
-                Sign out
-              </button>
             )}
           </div>
         </nav>
       )}
     </header>
+  );
+}
+
+type LinkProps = { href: string; label: string; pathname: string | null };
+
+function TopLink({ href, label, pathname }: LinkProps) {
+  return (
+    <Link
+      href={href}
+      aria-current={pathname === href ? "page" : undefined}
+      className={cn("py-2 transition-colors hover:text-neon", isCurrent(pathname, href) && "text-neon")}
+    >
+      {label}
+    </Link>
+  );
+}
+
+function DrawerLink({ href, label, pathname, nested = false }: LinkProps & { nested?: boolean }) {
+  const current = pathname === href;
+  return (
+    <Link
+      href={href}
+      aria-current={current ? "page" : undefined}
+      className={cn(
+        "flex items-center py-3 text-base font-medium transition-colors hover:text-neon",
+        nested ? "px-4" : "border-b border-cyberborder/50 px-2",
+        current ? "text-neon" : "text-cybertext/80"
+      )}
+    >
+      {label}
+    </Link>
+  );
+}
+
+/** A native <details>, so it is keyboard- and screen-reader-ready as it stands. Opens itself on the group holding this page. */
+function DrawerGroup({ label, links, pathname, open = false }: { label: string; links: NavLink[]; pathname: string | null; open?: boolean }) {
+  return (
+    <details className="group border-b border-cyberborder/50" open={open || links.some((l) => isCurrent(pathname, l.href))}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-2 py-3 text-base font-semibold text-cybertext [&::-webkit-details-marker]:hidden">
+        {label}
+        <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="pb-2">
+        {links.map((l) => (
+          <DrawerLink key={l.href} href={l.href} label={l.label} pathname={pathname} nested />
+        ))}
+      </div>
+    </details>
   );
 }

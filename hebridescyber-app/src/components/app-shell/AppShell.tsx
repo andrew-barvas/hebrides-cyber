@@ -121,7 +121,7 @@ export default function AppShell({ children, threatWatch = false }: { children: 
       <div className="relative mx-auto flex max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:py-10 print:block print:max-w-none print:p-0">
         <AppSidebar summary={summary} threatWatch={threatWatch} className="hidden lg:block print:hidden" />
         <div className="min-w-0 flex-1">
-          <AppMobileNav threatWatch={threatWatch} className="mb-6 lg:hidden print:hidden" />
+          <AppMobileNav summary={summary} threatWatch={threatWatch} className="mb-6 lg:hidden print:hidden" />
           {status === "loading" && <ShellLoading />}
           {status === "signed-out" && (
             <EmptyState

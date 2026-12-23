@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: "Trust — Hebrides Cyber",
   description:
     "What security controls Hebrides Cyber runs today, who processes your data, and a plain statement that we are not yet SOC 2 or ISO 27001 certified.",
+  alternates: { canonical: "/trust" },
 };
 
 const LAST_UPDATED = "October 2026";

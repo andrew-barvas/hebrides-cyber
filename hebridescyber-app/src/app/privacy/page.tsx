@@ -4,6 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Privacy Policy — Hebrides Cyber",
   description: "How Hebrides Cyber collects, uses, and protects your personal data.",
+  alternates: { canonical: "/privacy" },
 };
 
 const LAST_UPDATED = "December 2026";

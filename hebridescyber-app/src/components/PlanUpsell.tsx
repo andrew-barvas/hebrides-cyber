@@ -26,9 +26,10 @@ const COPY: Record<Plan, { label: string; message: string; cta: string; href: st
   },
   agency: {
     label: "Agency plan",
-    message: "Need deeper assurance? Tier A adds opt-in offensive readiness testing on sites you authorise.",
-    cta: "See Tier A",
-    href: "/pricing",
+    // Not Tier A: it isn't sold or shown on /pricing (owner decision 2026-10-23).
+    message: "Would you rather have an engineer read the results? Lookout adds a written report and review calls.",
+    cta: "See Lookout",
+    href: "/lookout",
   },
   tier_a: {
     label: "Tier A plan",
@@ -40,7 +41,7 @@ const COPY: Record<Plan, { label: string; message: string; cta: string; href: st
     label: "Lookout Essentials plan",
     message: "Want a monthly report, fix confirmation within the month and help with security questionnaires? Lookout Assured adds them.",
     cta: "See Lookout Assured",
-    href: "/services",
+    href: "/pricing#lookout",
   },
   lookout_assured: {
     label: "Lookout Assured plan",

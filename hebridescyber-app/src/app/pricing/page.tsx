@@ -157,40 +157,23 @@ export default function PricingPage() {
           </p>
           <h1 className="text-4xl font-bold text-cybertext">Pricing</h1>
           <p className="mx-auto mt-4 max-w-xl text-cybertext/70">
-            Transparent pricing for predictable security. Choose a one-off audit
-            or a monthly plan for continuous protection.
+            Scan your sites yourself, have an engineer review them for you, or book a one-off audit.
           </p>
+          <ul className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm">
+            <li><a href="#scanner" className="inline-flex items-center text-neon hover:underline">Scanner, from £20 a month</a></li>
+            <li><a href="#lookout" className="inline-flex items-center text-neon hover:underline">Lookout, from £149 a month</a></li>
+            <li><a href="#audits" className="inline-flex items-center text-neon hover:underline">One-off audits, from £300</a></li>
+          </ul>
         </div>
       </section>
 
       <div className="mx-auto max-w-5xl px-6 pb-20 pt-12">
-        {/* One-off audits */}
-        <h2 className="mb-6 font-mono text-xs uppercase tracking-widest text-cybertext/70">
-          One-off audits
-        </h2>
-        <div className="mb-14 grid gap-5 sm:grid-cols-3">
-          {oneOff.map((p) => (
-            <div
-              key={p.name}
-              className="flex flex-col rounded-xl border border-cyberborder bg-cyberpanel p-6"
-            >
-              <h3 className="text-base font-semibold text-cybertext">{p.name}</h3>
-              <p className="my-3 font-mono text-3xl font-bold text-neon">{p.price}</p>
-              <p className="flex-1 text-sm text-cybertext/60">{p.desc}</p>
-              <Link
-                href="/contact"
-                className="mt-5 rounded-md border border-neon px-4 py-2 text-center text-sm font-semibold text-neon hover:bg-neon hover:text-cyberbg transition-colors"
-              >
-                Enquire
-              </Link>
-            </div>
-          ))}
-        </div>
-
         {/* Monthly subscriptions */}
-        <h2 className="mb-6 font-mono text-xs uppercase tracking-widest text-cybertext/70">
-          Monthly subscriptions — Security Score
-        </h2>
+        <h2 id="scanner" className="mb-2 scroll-mt-16 text-2xl font-bold text-cybertext">Scanner plans</h2>
+        <p className="mb-6 text-sm text-cybermuted">
+          Self-serve monitoring of your own websites, billed monthly. Your first scan is free, before you choose a plan.{" "}
+          <Link href="/scanner" className="text-neon">What Scanner does</Link>
+        </p>
         <Suspense fallback={null}>
           <CheckoutCancelledNotice />
           <ResumeCheckout onResume={subscribe} />
@@ -285,15 +268,38 @@ export default function PricingPage() {
             other path (the checkout API included) and carries no sign-in
             session, so /lookout's plan buttons link here instead. */}
         <section id="lookout" aria-labelledby="lookout-heading" className="mt-16 scroll-mt-16">
-          <h2 id="lookout-heading" className="mb-2 font-mono text-xs uppercase tracking-widest text-cybertext/70">
-            Lookout — managed exposure review
+          <h2 id="lookout-heading" className="mb-2 text-2xl font-bold text-cybertext">
+            Lookout plans
           </h2>
           <p className="mb-6 text-sm text-cybermuted">
             The same checks across your whole estate, reviewed by an engineer, with a written report and review calls.{" "}
-            <Link href="/lookout">What Lookout includes</Link>
+            <Link href="/lookout" className="text-neon">What Lookout includes</Link>
           </p>
           <LookoutCheckout />
         </section>
+
+        {/* One-off audits */}
+        <h2 id="audits" className="mb-6 mt-16 scroll-mt-16 text-2xl font-bold text-cybertext">
+          One-off audits
+        </h2>
+        <div className="grid gap-5 sm:grid-cols-3">
+          {oneOff.map((p) => (
+            <div
+              key={p.name}
+              className="flex flex-col rounded-xl border border-cyberborder bg-cyberpanel p-6"
+            >
+              <h3 className="text-base font-semibold text-cybertext">{p.name}</h3>
+              <p className="my-3 font-mono text-3xl font-bold text-neon">{p.price}</p>
+              <p className="flex-1 text-sm text-cybertext/60">{p.desc}</p>
+              <Link
+                href="/contact"
+                className="mt-5 rounded-md border border-neon px-4 py-2 text-center text-sm font-semibold text-neon hover:bg-neon hover:text-cyberbg transition-colors"
+              >
+                Enquire
+              </Link>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

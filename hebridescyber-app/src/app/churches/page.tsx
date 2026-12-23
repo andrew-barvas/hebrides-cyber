@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "Security for Churches & Charities — Hebrides Cyber",
   description:
     "Cost-conscious security scanning for Highland and Islands churches and charities — donation pages, email impersonation, and volunteer access explained without the jargon.",
+  alternates: { canonical: "/churches" },
 };
 
 // Concerns are framed around the real Security Score scan (see
@@ -96,7 +97,7 @@ export default function ChurchesPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -151,7 +152,7 @@ export default function ChurchesPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan

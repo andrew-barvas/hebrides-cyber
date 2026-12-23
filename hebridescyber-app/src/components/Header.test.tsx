@@ -58,7 +58,7 @@ beforeEach(() => {
   signOutMock.mockReset().mockResolvedValue(undefined);
 });
 
-const MARKETING_LINKS = ["Services", "What We Check", "Pricing", "Threats", "Blog", "Contact"];
+const MARKETING_LINKS = ["Products", "Solutions", "Pricing", "Resources", "Contact"];
 
 async function renderSignedOut() {
   render(<Header showThreats />);
@@ -154,9 +154,67 @@ describe("Header — marketing nav vs app-shell nav", () => {
 });
 
 describe("Header, threat advisories off", () => {
-  it("leaves the Threats link out, so no page links to a 404", () => {
+  it("leaves the advisories and Threat Watch out, so no page links to a 404", () => {
     render(<Header />);
-    expect(screen.queryByText("Threats")).not.toBeInTheDocument();
+    expect(screen.queryByText("Threat advisories")).not.toBeInTheDocument();
+    expect(screen.queryByText("Threat Watch")).not.toBeInTheDocument();
     expect(screen.getByText("Blog")).toBeInTheDocument();
+  });
+});
+
+describe("Header menus", () => {
+  const hrefs = (el: HTMLElement) => within(el).getAllByRole("link").map((a) => a.getAttribute("href"));
+
+  it("opens Products to every live product, and never to unlaunched Exploit", async () => {
+    render(<Header showThreats threatWatch />);
+    const button = screen.getByRole("button", { name: "Products" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: /^Scanner/ })).not.toBeInTheDocument();
+
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(hrefs(document.getElementById(button.getAttribute("aria-controls")!)!)).toEqual(["/scanner", "/threat-watch", "/lookout", "/check"]);
+    expect(document.querySelector('a[href*="/exploit"]')).toBeNull();
+  });
+
+  it("closes on Escape and puts focus back on the button", () => {
+    render(<Header />);
+    const button = screen.getByRole("button", { name: "Resources" });
+    fireEvent.click(button);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+  });
+
+  it("closes when focus or a click moves elsewhere", () => {
+    render(<Header />);
+    const products = screen.getByRole("button", { name: "Products" });
+    fireEvent.click(products);
+    fireEvent.pointerDown(document.body);
+    expect(products).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(products);
+    fireEvent.blur(products, { relatedTarget: screen.getByRole("button", { name: "Solutions" }) });
+    expect(products).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("marks the current page", () => {
+    state.pathname = "/scanner";
+    render(<Header />);
+    fireEvent.click(screen.getByRole("button", { name: "Products" }));
+    expect(screen.getByRole("link", { name: /^Scanner/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("offers a new visitor sign-up as well as sign-in", async () => {
+    await renderSignedOut();
+    expect(screen.getByRole("link", { name: "Get started" })).toHaveAttribute("href", "/signup");
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+  });
+
+  it("closes the mobile menu on Escape", () => {
+    render(<Header />);
+    fireEvent.click(screen.getByLabelText("Open navigation menu"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.getElementById("mobile-nav")).toBeNull();
+    expect(screen.getByLabelText("Open navigation menu")).toHaveFocus();
   });
 });

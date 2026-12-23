@@ -9,6 +9,7 @@ import CookieConsent from "@/components/CookieConsent";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { showAdvisoryLinks } from "@/lib/threatWatch/advisoryNav";
+import { threatWatchEnabled } from "@/lib/threatWatch/config";
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
@@ -128,8 +129,12 @@ function LocalBusinessJsonLd() {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   const showThreats = await showAdvisoryLinks(supabaseAdmin);
+  const threatWatch = threatWatchEnabled();
+  // suppressHydrationWarning: ThemeScript adds the `dark` class before React
+  // starts, so <html> never matches what the server sent. It covers this
+  // element's own attributes only, not anything inside it.
   return (
-    <html lang="en" className={jetbrainsMono.variable}>
+    <html lang="en" className={jetbrainsMono.variable} suppressHydrationWarning>
       <head>
         <ThemeScript nonce={nonce} />
         <LocalBusinessJsonLd />
@@ -147,11 +152,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Suspense fallback={null}>
           <GoogleAnalytics nonce={nonce} />
         </Suspense>
-        <Header showThreats={showThreats} />
+        <Header showThreats={showThreats} threatWatch={threatWatch} />
         <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-hidden">
           {children}
         </main>
-        <Footer showThreats={showThreats} />
+        <Footer showThreats={showThreats} threatWatch={threatWatch} />
         <CookieConsent />
       </body>
     </html>

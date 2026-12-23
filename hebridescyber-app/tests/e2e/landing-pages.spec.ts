@@ -9,9 +9,9 @@ test("home page links to the NCSC Web Check alternative", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: /retired Web Check and Mail Check/i })).toBeVisible();
 });
 
-test("footer resources reach the Cyber Essentials page", async ({ page }) => {
+test("footer solutions reach the Cyber Essentials page", async ({ page }) => {
   await page.goto("/pricing");
-  await page.getByRole("navigation", { name: "Resources" }).getByRole("link", { name: "Cyber Essentials readiness" }).click();
+  await page.getByRole("navigation", { name: "Solutions" }).getByRole("link", { name: "Cyber Essentials readiness" }).click();
   await expect(page).toHaveURL(/\/cyber-essentials$/);
   await expect(page.getByRole("heading", { level: 1, name: "Cyber Essentials readiness scan" })).toBeVisible();
 });
