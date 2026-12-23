@@ -1,4 +1,4 @@
-// Retests (migration 111): the customer asks for findings from a published
+// Retests (migration 112): the customer asks for findings from a published
 // report to be checked again, and the analyst records what they saw. Records
 // only: nothing here sends traffic or starts a scan.
 import type { SupabaseClient } from "@supabase/supabase-js";

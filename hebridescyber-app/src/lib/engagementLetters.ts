@@ -1,4 +1,4 @@
-// The testing letter (migration 111): one page a customer can show an insurer
+// The testing letter (migration 112): one page a customer can show an insurer
 // or a client to prove a test took place, with a code anyone can check at
 // /verify/<code>.
 //

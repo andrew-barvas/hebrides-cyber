@@ -42,7 +42,7 @@ export type EngagementPdfItem = {
   attack_refs: Array<{ id: string; name: string }>;
   retest_status: string;
   retested_at: string | null;
-  /** What the engineer saw when it was last tested again (migration 111). */
+  /** What the engineer saw when it was last tested again (migration 112). */
   retest_note?: string;
   cvss_vector?: string | null;
 };
