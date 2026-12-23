@@ -26,6 +26,7 @@
 //     applies robots.txt, the action-link rules and the page cap.
 //   - stdin must be closed (execTool does) or katana waits on it.
 import { execTool } from "../../lib/execTool";
+import { haltableFetch } from "../../lib/toolHalt";
 import type { Finding } from "../../lib/scanners";
 import { ACTION_URL_PATTERN, CRAWLER_USER_AGENT, checkCrawl, isSameSite, normaliseUrl, skipReason, urlKey, type CrawlResult } from "../../lib/scanners/crawler";
 import { buildCrawlFindings } from "../../lib/scanners/crawlFindings";
@@ -143,7 +144,7 @@ export async function runKatana(targetUrl: string, alreadyCrawled: string[] = []
 
   // katana prints the input URL and exits 0 even when it can't connect.
   try {
-    const res = await fetch(targetUrl, { headers: { "User-Agent": CRAWLER_USER_AGENT }, signal: AbortSignal.timeout(15_000) });
+    const res = await haltableFetch(targetUrl, { headers: { "User-Agent": CRAWLER_USER_AGENT }, signal: AbortSignal.timeout(15_000) });
     await res.body?.cancel();
   } catch (err) {
     return { status: "error", findings: [], note: `Target unreachable, so katana's output would mean nothing: ${(err as Error).message}` };

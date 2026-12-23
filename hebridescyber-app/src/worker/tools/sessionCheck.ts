@@ -5,6 +5,7 @@
 // indicators. These are lightweight HTTP-based checks that complement
 // the heavier active scanning tools.
 
+import { haltableFetch } from "../../lib/toolHalt";
 import { postShowsCredentialHandling } from "../../lib/scanners/businessLogic";
 import { analyseTokens, describeTokenIssues, MIN_TOKEN_SAMPLES } from "../../lib/scanners/tokenEntropy";
 
@@ -31,7 +32,7 @@ async function checkRateLimiting(targetUrl: string): Promise<SessionFinding[]> {
   for (const path of loginPaths) {
     try {
       const url = new URL(path, targetUrl).href;
-      const firstRes = await fetch(url, {
+      const firstRes = await haltableFetch(url, {
         method: "HEAD",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
@@ -40,7 +41,7 @@ async function checkRateLimiting(targetUrl: string): Promise<SessionFinding[]> {
       let blocked = false;
       let handlesCredentials = false;
       for (let i = 0; i < RATE_LIMIT_BURST_COUNT; i++) {
-        const res = await fetch(url, {
+        const res = await haltableFetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username: "test@example.com", password: "testpassword123" }),
@@ -84,7 +85,7 @@ async function checkSessionFixation(targetUrl: string): Promise<SessionFinding[]
   const findings: SessionFinding[] = [];
 
   try {
-    const res1 = await fetch(targetUrl, {
+    const res1 = await haltableFetch(targetUrl, {
       redirect: "follow",
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -95,7 +96,7 @@ async function checkSessionFixation(targetUrl: string): Promise<SessionFinding[]
     );
 
     if (sessionCookies1.length > 0) {
-      const res2 = await fetch(targetUrl, {
+      const res2 = await haltableFetch(targetUrl, {
         redirect: "follow",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         headers: {
@@ -136,7 +137,7 @@ async function checkIdorIndicators(targetUrl: string): Promise<SessionFinding[]>
   for (const path of idorPaths) {
     try {
       const url = new URL(path, targetUrl).href;
-      const res = await fetch(url, {
+      const res = await haltableFetch(url, {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (res.status === 200) {
@@ -170,7 +171,7 @@ export async function checkSessionTokenQuality(targetUrl: string): Promise<Sessi
   const samples = new Map<string, string[]>();
   for (let i = 0; i < TOKEN_SAMPLE_COUNT; i++) {
     try {
-      const res = await fetch(targetUrl, { redirect: "manual", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      const res = await haltableFetch(targetUrl, { redirect: "manual", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
       for (const raw of res.headers.getSetCookie?.() ?? []) {
         const [pair] = raw.split(";");
         const eq = pair.indexOf("=");

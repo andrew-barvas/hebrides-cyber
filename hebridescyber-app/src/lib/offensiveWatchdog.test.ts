@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { startOffensiveWatchdog } from "./offensiveWatchdog";
+import { CHECK_TIMEOUT_MS, startOffensiveWatchdog } from "./offensiveWatchdog";
 import { HaltController } from "./toolHalt";
 
 beforeEach(() => {
@@ -67,5 +67,14 @@ describe("startOffensiveWatchdog", () => {
     resolve(REFUSED);
     await vi.advanceTimersByTimeAsync(0);
     expect(controller.halted).toBe(true);
+  });
+
+  it("treats a check that never answers as a refusal", async () => {
+    const controller = new HaltController();
+    const onHalt = vi.fn();
+    startOffensiveWatchdog({ controller, check: () => new Promise(() => {}), onHalt, intervalMs: 1000 });
+    await vi.advanceTimersByTimeAsync(1000 + CHECK_TIMEOUT_MS);
+    expect(controller.halted).toBe(true);
+    expect(onHalt).toHaveBeenCalledWith({ allowed: false, reason: "check_failed" });
   });
 });

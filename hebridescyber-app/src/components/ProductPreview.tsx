@@ -3,9 +3,7 @@
 // dashboard requires a session), but built from the exact same visual
 // language and layout as the real FleetOverview.tsx/ComplianceTrend.tsx/
 // ScoreTrend.tsx components rather than an invented mockup. Explicitly
-// labelled illustrative, matching this same page's existing testimonials
-// disclaimer convention ("Sample quotes from early engagements") — the
-// standing rule this whole codebase's docs follow (never claim what isn't
+// labelled illustrative: the standing rule this whole codebase's docs follow (never claim what isn't
 // true) applies to marketing content too.
 //
 // Two device frames (desktop + mobile) built with plain CSS, not an image

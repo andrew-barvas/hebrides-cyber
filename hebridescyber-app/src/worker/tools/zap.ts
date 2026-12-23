@@ -9,6 +9,7 @@
 // When ZAP_API_URL is not set, returns gracefully.
 
 import type { Finding } from "../../lib/scanners/index";
+import { assertNotHalted, currentHalt } from "../../lib/toolHalt";
 import { zapFindings } from "./zapFindings";
 
 const ZAP_SPIDER_POLL_MS = 5_000;
@@ -80,11 +81,33 @@ async function pollUntilDone(
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    assertNotHalted();
     const resp = await zapGet<{ status: string }>(base, statusPath, apiKey);
     if (parseInt(resp.status, 10) >= 100) return;
     await new Promise((r) => setTimeout(r, intervalMs));
   }
   throw new Error("ZAP scan timed out");
+}
+
+/**
+ * Runs one ZAP scan to its end. ZAP scans from its own long-running service, so
+ * if we stop waiting, for a halt or a timeout, it has to be told to stop or it
+ * goes on sending requests to the customer's site.
+ */
+async function runZapScan(base: string, kind: "spider" | "ascan", targetUrl: string, apiKey: string, intervalMs: number, timeoutMs: number): Promise<void> {
+  assertNotHalted();
+  const { scan } = await zapPost<{ scan: string }>(base, `/JSON/${kind}/action/scan/`, { url: targetUrl }, apiKey);
+  const stop = () => zapPost(base, `/JSON/${kind}/action/stop/`, { scanId: scan }, apiKey);
+  const release = currentHalt()?.onHalt(stop);
+  try {
+    await pollUntilDone(base, `/JSON/${kind}/view/status/?scanId=${encodeURIComponent(scan)}`, apiKey, intervalMs, timeoutMs);
+  } catch (err) {
+    // On a halt the controller has already sent the stop.
+    if (!currentHalt()?.halted) await stop().catch(() => undefined);
+    throw err;
+  } finally {
+    release?.();
+  }
 }
 
 // The passive scanner works through a queue of recorded messages; its alerts
@@ -118,42 +141,14 @@ export async function runZap(targetUrl: string, options: ZapOptions = {}): Promi
 
   try {
     // --- Spider scan --------------------------------------------------------
-    const spiderResp = await zapPost<{ scan: string }>(
-      zapApiUrl,
-      "/JSON/spider/action/scan/",
-      { url: targetUrl },
-      zapApiKey
-    );
-    const spiderScanId = spiderResp.scan;
-
-    await pollUntilDone(
-      zapApiUrl,
-      `/JSON/spider/view/status/?scanId=${encodeURIComponent(spiderScanId)}`,
-      zapApiKey,
-      ZAP_SPIDER_POLL_MS,
-      ZAP_SPIDER_TIMEOUT_MS
-    );
+    await runZapScan(zapApiUrl, "spider", targetUrl, zapApiKey, ZAP_SPIDER_POLL_MS, ZAP_SPIDER_TIMEOUT_MS);
 
     if (options.passiveOnly) {
       // --- Passive scan only ------------------------------------------------
       await pollPassiveQueue(zapApiUrl, zapApiKey);
     } else {
       // --- Active scan ------------------------------------------------------
-      const ascanResp = await zapPost<{ scan: string }>(
-        zapApiUrl,
-        "/JSON/ascan/action/scan/",
-        { url: targetUrl },
-        zapApiKey
-      );
-      const ascanScanId = ascanResp.scan;
-
-      await pollUntilDone(
-        zapApiUrl,
-        `/JSON/ascan/view/status/?scanId=${encodeURIComponent(ascanScanId)}`,
-        zapApiKey,
-        ZAP_ASCAN_POLL_MS,
-        ZAP_ASCAN_TIMEOUT_MS
-      );
+      await runZapScan(zapApiUrl, "ascan", targetUrl, zapApiKey, ZAP_ASCAN_POLL_MS, ZAP_ASCAN_TIMEOUT_MS);
     }
 
     // --- Collect alerts -----------------------------------------------------
