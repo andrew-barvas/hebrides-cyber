@@ -33,6 +33,10 @@ name: Emerging Threat Alerts
 # threat (migration 096), before KEV lists it. A feed that can't be read fails
 # the step; it runs even when the KEV check failed, and vice versa.
 #
+# Then, in its own step with the same flag, CISA's KEV list is copied into the
+# public "Being exploited now" list on /threats (migration 110,
+# src/scripts/sync-exploited-list.ts). It never alerts customers.
+#
 # GitHub delivers this repository's scheduled runs only 1-2 times a day
 # whatever the cron (§20.8), so schedule-watchdog.yml dispatches this workflow
 # when no run has started in the last 3 hours.
@@ -122,6 +126,15 @@ jobs:
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: npm run threats:advisories -- $DRY_RUN
+      - name: Update the public exploited list
+        if: ${{ !cancelled() }}
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: npm run threats:exploited -- $DRY_RUN
       # E-79: rechecks need the port and service tools, which only
       # scheduled-scans.yml's worker installs (the Azure scan-worker job, once
       # applied, also starts on its own from the pending rows). Queue only, so

@@ -8,6 +8,12 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
+const exploited = vi.hoisted(() => ({ enabled: false, result: { ok: true, value: null } as { ok: boolean; value?: unknown; error?: string } }));
+vi.mock("@/lib/threatWatch/exploitedPublic", async (original) => ({
+  ...(await original<typeof import("@/lib/threatWatch/exploitedPublic")>()),
+  exploitedListEnabled: () => Promise.resolve(exploited.enabled),
+  listExploited: () => Promise.resolve(exploited.result),
+}));
 vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
   publicAdvisoriesEnabled: () => Promise.resolve(state.enabled),
   listPublicAdvisories: () => Promise.resolve(state.result),
@@ -41,7 +47,10 @@ const advisory = (slug: string, over: Partial<PublicAdvisory> = {}): PublicAdvis
   ...over,
 });
 
+const entry = (cveId: string, over: Record<string, unknown> = {}) => ({ cveId, product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", description: "CISA words.", dateAdded: "2026-12-18", ransomware: false, vendorLinks: ["https://www.mitel.com/advisory"], ...over });
+
 beforeEach(() => {
+  exploited.enabled = false;
   state.enabled = true;
   state.result = {
     ok: true,
@@ -63,7 +72,8 @@ describe("/threats", () => {
     expect(container.textContent).not.toContain("Then more.");
     expect(container.textContent).toContain("Known exploited");
     expect(screen.getByRole("link", { name: /RSS/ })).toHaveAttribute("href", "/feed.xml");
-    expect(container.textContent).toContain("Plain-English advisories on the vulnerabilities that matter to UK businesses, with what to do about each.");
+    expect(container.textContent).toContain("The vulnerabilities attackers are using now, and our plain-English advisories on the ones that matter to UK businesses.");
+    expect(screen.queryByRole("heading", { name: "Being exploited now" })).toBeNull();
   });
 
   it("has no retired heading when nothing is retired", async () => {
@@ -83,5 +93,40 @@ describe("/threats", () => {
   it("has its own title and canonical URL", () => {
     expect(metadata.title).toBe("Threat advisories | Hebrides Cyber");
     expect(metadata.alternates?.canonical).toBe("https://www.hebridescyber.co.uk/threats");
+  });
+});
+
+describe("being exploited now", () => {
+  const show = async (value: Record<string, unknown>) => {
+    exploited.enabled = true;
+    exploited.result = { ok: true, value: { entries: [], lastCheckedAt: new Date().toISOString(), lastCheckFailed: false, ...value } };
+    return render(await ThreatAdvisoriesPage());
+  };
+
+  it("groups CISA's entries by day and product, and links to our own advisory where there is one", async () => {
+    const { container } = await show({ entries: [entry("CVE-2026-10002"), entry("CVE-2026-10001"), entry("CVE-2026-1", { product: "Microsoft Windows", dateAdded: "2026-12-16", ransomware: true })] });
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Threat advisories", "Being exploited now", "Added 18 Dec 2026", "Added 16 Dec 2026", "Our advisories", "No longer tracked"]);
+    expect(container.textContent).toContain("Mitel MiCollab2 vulnerabilities");
+    expect(container.textContent).toContain("Added automatically from CISA's list");
+    expect(container.textContent).toMatch(/Last checked \d+ \w+ \d{4}/);
+    expect(screen.getByRole("link", { name: "CVE-2026-10001" })).toHaveAttribute("href", "/threats/cve-2026-10001");
+    expect(screen.getByRole("link", { name: "CVE-2026-1" })).toHaveAttribute("href", "/threats/nemesiis");
+    expect(screen.getByRole("link", { name: "Being exploited now (3)" })).toHaveAttribute("href", "#exploited-now");
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("says when the last check failed, and when nothing was added", async () => {
+    const { container } = await show({ lastCheckFailed: true });
+    expect(screen.getByRole("note")).toHaveTextContent("the newest entries may be missing");
+    expect(container.textContent).toContain("Nothing added in the last 30 days.");
+  });
+
+  it("stays hidden until the first check, and keeps our advisories when the list can't be read", async () => {
+    await show({ lastCheckedAt: null });
+    expect(screen.queryByRole("heading", { name: "Being exploited now" })).toBeNull();
+    exploited.result = { ok: false, error: "down" };
+    render(await ThreatAdvisoriesPage());
+    expect(screen.getByRole("note")).toHaveTextContent("couldn't load");
+    expect(screen.getAllByRole("link", { name: "NEMESIIS" }).length).toBeGreaterThan(0);
   });
 });

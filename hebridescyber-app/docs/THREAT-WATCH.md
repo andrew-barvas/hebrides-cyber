@@ -308,6 +308,28 @@ Retired threats keep their page with a "No longer tracked" banner.
   kill switch. An unreadable switch counts as off, and the pages return 404.
   Results are cached in process for 5 minutes.
 
+#### Being exploited now
+
+Design: `docs/superpowers/specs/2026-12-23-exploited-now-design.md`. The first
+part of `/threats` is automatic: every CVE CISA has added to its KEV list since
+2026-12-15, by day and product, for 30 days. Each CVE keeps its own page at
+`/threats/cve-...`.
+
+- **Separate from threats:** entries live in `exploited_vulnerabilities`
+  (migration 110), never in `threats`, so nothing here reaches a customer's
+  board, the engine or an alert.
+- **Sync:** `src/scripts/sync-exploited-list.ts` (logic in `exploitedList.ts`),
+  the last step of `emerging-threats.yml`. It adds, updates, and removes what
+  CISA withdraws, and stamps `threat_watch_runs.exploited_list`. The page shows
+  that time, and warns after a failed check or 12 hours without one.
+- **Text:** CISA's description, quoted, and fixed fix wording. No AI, no
+  severity, and vendor links only (no exploit archives).
+- **Our advisory wins:** the list links to a published threat with the same
+  CVE, and the CVE's address redirects to it.
+- **RSS** gets one item a day (14 days); the **sitemap** gets every CVE page.
+- **Switch:** `threat_watch.exploited_list` hides it without touching our own
+  advisories. `threat_watch.public_pages` hides both.
+
 ## 4. Data model
 
 All tables have RLS on (rule 23). There are six new migrations, named but not
@@ -866,8 +888,9 @@ workflows can be skipped or delayed without warning. So:
   (`404`) and stops the jobs. This lets each phase merge dark.
 - An admin kill switch row (the `tool_kill_switches` pattern) has separate
   switches for `threat_watch.alerts`, `threat_watch.safe_checks`,
-  `threat_watch.webhooks` and `threat_watch.public_pages` (the public advisory
-  pages, feed items, sitemap entries and brief section, §3.9), so one
+  `threat_watch.webhooks`, `threat_watch.public_pages` (the public advisory
+  pages, feed items, sitemap entries and brief section, §3.9) and
+  `threat_watch.exploited_list` (the automatic list, §3.9), so one
   misbehaving part can be stopped without a deploy.
 
 ### 10.5 Errors and monitoring

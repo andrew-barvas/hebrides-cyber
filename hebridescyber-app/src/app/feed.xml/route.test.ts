@@ -8,6 +8,12 @@ const adv = vi.hoisted(() => ({
   window: null as null | [string, string],
 }));
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
+const exploited = vi.hoisted(() => ({ enabled: false, result: { ok: true, value: null } as { ok: boolean; value?: unknown; error?: string } }));
+vi.mock("@/lib/threatWatch/exploitedPublic", async (original) => ({
+  ...(await original<typeof import("@/lib/threatWatch/exploitedPublic")>()),
+  exploitedListEnabled: () => Promise.resolve(exploited.enabled),
+  listExploited: () => Promise.resolve(exploited.result),
+}));
 vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
   publicAdvisoriesEnabled: () => Promise.resolve(adv.enabled),
   listAdvisoriesFirstPublishedBetween: (_c: unknown, from: string, to: string) => {
@@ -192,5 +198,27 @@ describe("advisories in the feed", () => {
     adv.window = null;
     expect(await (await GET()).text()).not.toContain("/threats/");
     expect(adv.window).toBeNull();
+  });
+});
+
+describe("exploited vulnerabilities in the feed", () => {
+  const e = (cveId: string, dateAdded: string, product: string) => ({ cveId, dateAdded, product, name: null, description: null, ransomware: false, vendorLinks: [] });
+
+  it("announces each of the last 14 days once, however many were added", async () => {
+    fromMock.mockReturnValue({ select: () => ({ eq: () => ({ not: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [] }) }) }) }) }) });
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    adv.enabled = false;
+    exploited.enabled = true;
+    exploited.result = { ok: true, value: { entries: [e("CVE-2026-1", day(1), "Mitel MiCollab"), e("CVE-2026-2", day(1), "Acronis Backup"), e("CVE-2026-3", day(2), "Drupal Core"), e("CVE-2026-4", day(20), "Old")] } };
+    const xml = await (await GET()).text();
+    expect(xml.match(/<item>/g)).toHaveLength(2);
+    expect(xml).toContain("Being exploited now: 2 vulnerabilities added");
+    expect(xml).toContain("Being exploited now: 1 vulnerability added");
+    expect(xml).toContain("Affected: Acronis Backup, Mitel MiCollab. Added automatically from CISA's list.");
+    expect(xml).toContain(`<guid isPermaLink="true">https://www.hebridescyber.co.uk/threats#added-${day(1)}</guid>`);
+
+    exploited.result = { ok: false, error: "down" };
+    expect(await (await GET()).text()).not.toContain("<item>");
+    exploited.enabled = false;
   });
 });

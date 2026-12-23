@@ -3,33 +3,59 @@
 // which keeps detection logic and customer data on the server. Curator text
 // renders as plain text, never as HTML or markdown. No exploit links: CVEs
 // link to NVD, and public-exploit status is yes/no only.
+//
+// A CVE address (/threats/cve-2026-12345) with no advisory of ours shows CISA's
+// entry instead (docs/superpowers/specs/2026-12-23-exploited-now-design.md).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { loadPublicAdvisory, publicAdvisoriesEnabled, type PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
+import { listPublicAdvisories, loadPublicAdvisory, publicAdvisoriesEnabled, type PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
 import { advisoryDate, advisoryUrl, epssWording, firstSentence } from "@/lib/threatWatch/advisoryText";
+import { exploitedListEnabled, exploitedSlug, isCveSlug, loadExploited, reviewedByCve, type ExploitedEntry } from "@/lib/threatWatch/exploitedPublic";
 import { SeverityBadge } from "@/components/threatWatch/badges";
 import AdvisoryCta from "@/components/threatWatch/AdvisoryCta";
+import ExploitedEntryPage from "@/components/threatWatch/ExploitedEntryPage";
 
 // Rendered on every request: Azure Static Web Apps never refreshes a revalidated page (see feed.xml/route.ts).
 export const dynamic = "force-dynamic";
 
 type Props = { params: Promise<{ slug: string }> };
 
-/** The advisory, or notFound() when the pages are off or there is no such advisory. A failed read throws. */
-async function advisoryFor(slug: string): Promise<PublicAdvisory> {
+type Shown = { advisory: PublicAdvisory; entry: null } | { advisory: null; entry: ExploitedEntry };
+
+/** The advisory, or CISA's entry for a CVE address. notFound() when the pages are off or there is neither. A failed read throws. */
+async function shownAt(slug: string): Promise<Shown> {
   if (!(await publicAdvisoriesEnabled(supabaseAdmin))) notFound();
   const result = await loadPublicAdvisory(supabaseAdmin, slug);
   if (!result.ok) throw new Error(`Couldn't load the advisory: ${result.error}`);
-  if (!result.value) notFound();
-  return result.value;
+  if (result.value) return { advisory: result.value, entry: null };
+  if (!isCveSlug(slug) || !(await exploitedListEnabled(supabaseAdmin))) notFound();
+  const exploited = await loadExploited(supabaseAdmin, slug);
+  if (!exploited.ok) throw new Error(`Couldn't load the vulnerability: ${exploited.error}`);
+  if (!exploited.value) notFound();
+  // Our own advisory says more, so it takes over the address. If the list can't be read, CISA's entry still stands.
+  const ours = await listPublicAdvisories(supabaseAdmin);
+  const reviewed = ours.ok ? reviewedByCve(ours.value).get(exploited.value.cveId) : undefined;
+  if (reviewed) redirect(`/threats/${reviewed}`);
+  return { advisory: null, entry: exploited.value };
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const advisory = await advisoryFor(slug);
+  const { advisory, entry } = await shownAt(slug);
+  if (entry) {
+    const title = `${entry.product}: ${entry.cveId} is being exploited`;
+    const description = `CISA says attackers are using ${entry.cveId} in ${entry.product}. What it is, and what to do.`;
+    const url = advisoryUrl(exploitedSlug(entry.cveId));
+    return {
+      title: `${title} | Hebrides Cyber`,
+      description,
+      alternates: { canonical: url },
+      openGraph: { title, description, url, type: "article", images: [{ url: "/brand/social/share-1200x630.png" }] },
+    };
+  }
   const description = firstSentence(advisory.summary);
   const url = advisoryUrl(advisory.slug);
   return {
@@ -74,7 +100,8 @@ function Steps({ steps }: { steps: PublicAdvisory["guidance"]["fix"] }) {
 
 export default async function ThreatAdvisoryPage({ params }: Props) {
   const { slug } = await params;
-  const a = await advisoryFor(slug);
+  const { advisory: a, entry } = await shownAt(slug);
+  if (entry) return <ExploitedEntryPage entry={entry} />;
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   const kev = a.cves.map((c) => c.kevDateAdded).filter((d): d is string => Boolean(d)).sort()[0] ?? null;
