@@ -153,10 +153,10 @@ describe.skipIf(!DB_TESTS_ENABLED)("claim_scan_job() (real Postgres)", () => {
     } finally {
       c.release();
     }
-    await db.pool.query("update scan_jobs set run_after = now() - interval '1 second', scan_created_by_worker = true where target_url = 'https://t1.test'");
+    await db.pool.query("update scan_jobs set run_after = now() - interval '1 second', scan_created_by_worker = true, retry_count = 1 where target_url = 'https://t1.test'");
     const c2 = await asService(db);
     try {
-      expect((await c2.query("select target_url, scan_created_by_worker from claim_scan_job('w1')")).rows).toEqual([{ target_url: "https://t1.test", scan_created_by_worker: true }]);
+      expect((await c2.query("select target_url, scan_created_by_worker, retry_count from claim_scan_job('w1')")).rows).toEqual([{ target_url: "https://t1.test", scan_created_by_worker: true, retry_count: 1 }]);
     } finally {
       await c2.query("rollback");
       c2.release();

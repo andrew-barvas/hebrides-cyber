@@ -103,6 +103,11 @@ describe("temporary failures", () => {
     expect(d.rows("scans")[0]).toMatchObject({ status: "failed" });
   });
 
+  it("makes no billed AI call again on a retry", async () => {
+    await work(setup());
+    expect(executeScanMock.mock.calls.map((c) => c[4].skipAi)).toEqual([false, true, true]);
+  });
+
   it("sends nothing when a retry succeeds", async () => {
     executeScanMock.mockResolvedValueOnce({ ok: false, error: "read ECONNRESET" }).mockResolvedValueOnce({ ok: true, score: 90 });
     const d = setup({ scan_id: "scan-1" });

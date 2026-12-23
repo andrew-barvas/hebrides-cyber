@@ -99,6 +99,6 @@ describe("runOne with a KEV recheck", () => {
 
   it("leaves an ordinary exposure scan in full", async () => {
     await runOne(db(null).client, JOB);
-    expect(executeScanMock.mock.calls[0][4]).toEqual({ profile: "exposure", toolOverrides: undefined, leaveFailureToCaller: true });
+    expect(executeScanMock.mock.calls[0][4]).toEqual({ profile: "exposure", toolOverrides: undefined, leaveFailureToCaller: true, skipAi: false });
   });
 });

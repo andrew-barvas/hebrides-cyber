@@ -50,7 +50,7 @@ const TIME_BUDGET_MS = 25 * 60 * 1000; // 25 minutes
 // a scan queued in the meantime isn't held up by the wait.
 const RETRY_POLL_MS = 30_000;
 
-type QueuedJob = { id: string; owner: string; target_url: string; scan_id: string | null; scan_profile: string | null; scan_created_by_worker?: boolean | null };
+type QueuedJob = { id: string; owner: string; target_url: string; scan_id: string | null; scan_profile: string | null; scan_created_by_worker?: boolean | null; retry_count?: number | null };
 
 type Clock = { now: () => number; sleep: (ms: number) => Promise<void> };
 const REAL_CLOCK: Clock = { now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
@@ -480,6 +480,7 @@ export async function runOne(
       profile: scanConfig.profile,
       toolOverrides: scanConfig.toolOverrides,
       leaveFailureToCaller: true,
+      skipAi: (job.retry_count ?? 0) > 0,
     });
   // An offensive run carries on only while the gate keeps passing: the
   // watchdog asks it again every WATCHDOG_INTERVAL_MS and, the moment it

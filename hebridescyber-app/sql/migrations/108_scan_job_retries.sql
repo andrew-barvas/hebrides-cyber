@@ -22,11 +22,11 @@ alter table public.scan_jobs
   add column if not exists failure_code text,
   add column if not exists failure_notified_at timestamptz;
 
--- The return type gains a column, which CREATE OR REPLACE can't do (42P13).
+-- The return type gains columns, which CREATE OR REPLACE can't do (42P13).
 drop function if exists public.claim_scan_job(text);
 
 create or replace function public.claim_scan_job(worker_id text)
-returns table (id uuid, owner uuid, target_url text, scan_id uuid, scan_profile text, scan_created_by_worker boolean)
+returns table (id uuid, owner uuid, target_url text, scan_id uuid, scan_profile text, scan_created_by_worker boolean, retry_count integer)
 language plpgsql
 as $$
 declare
@@ -48,7 +48,7 @@ begin
     update public.scan_jobs
     set status = 'running', claimed_at = now(), claimed_by = worker_id, attempts = attempts + 1
     where scan_jobs.id = next_id
-    returning scan_jobs.id, scan_jobs.owner, scan_jobs.target_url, scan_jobs.scan_id, scan_jobs.scan_profile, scan_jobs.scan_created_by_worker;
+    returning scan_jobs.id, scan_jobs.owner, scan_jobs.target_url, scan_jobs.scan_id, scan_jobs.scan_profile, scan_jobs.scan_created_by_worker, scan_jobs.retry_count;
 end;
 $$;
 
