@@ -1,6 +1,7 @@
 // Reads and writes threat_advisory_facts (migration 102, docs/THREAT-WATCH.md
 // §20.10). Service-role only: the vendor-advisory job writes, and the admin
-// threat routes read. Never call this from a customer route.
+// threat routes read. Never call this from a customer route: the public pages
+// have their own reader, publicVulns.ts.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import type { AdvisoryFactRow } from "./advisoryFacts";
@@ -8,7 +9,7 @@ import type { AdvisoryCandidate } from "./advisoryFeeds";
 
 const CHUNK = 200;
 const COLUMNS =
-  "cve_id, feed, advisory_url, advisory_title, product, signal, score, vector, exploited, publicly_disclosed, exploitability, cwes, affected, affected_total, fixes, disclosed_at, revised_at, retrieved_at";
+  "cve_id, feed, title, advisory_url, advisory_title, product, signal, score, vector, exploited, publicly_disclosed, exploitability, cwes, affected, affected_total, fixes, disclosed_at, revised_at, retrieved_at";
 
 /** Pure: one row per CVE and feed. When two advisories from one feed name the same CVE, the later revision wins. */
 export function factRows(candidates: AdvisoryCandidate[], now: Date): AdvisoryFactRow[] {
@@ -21,6 +22,7 @@ export function factRows(candidates: AdvisoryCandidate[], now: Date): AdvisoryFa
     rows.set(key, {
       cve_id: c.cveId,
       feed: c.feed,
+      title: c.title.slice(0, 200) || null,
       advisory_url: c.source.url,
       advisory_title: c.source.title,
       product: c.product,

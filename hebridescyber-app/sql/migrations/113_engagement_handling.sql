@@ -1,4 +1,4 @@
--- Migration 112: how an Exploit engagement's sensitive parts are handled
+-- Migration 113: how an Exploit engagement's sensitive parts are handled
 -- (src/lib/engagementHandling.ts).
 --
 --   engagements.approved_by / approved_at

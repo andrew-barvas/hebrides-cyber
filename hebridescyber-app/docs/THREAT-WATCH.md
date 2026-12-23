@@ -308,6 +308,36 @@ Retired threats keep their page with a "No longer tracked" banner.
   kill switch. An unreadable switch counts as off, and the pages return 404.
   Results are cached in process for 5 minutes.
 
+#### The automatic list
+
+Design: `docs/superpowers/specs/2026-12-23-exploited-now-design.md`. The first
+part of `/threats` is automatic: every CVE CISA has added to its KEV list since
+2026-12-15, plus the vendor and NCSC advisories that qualify for a draft
+(§20.3), one entry per CVE, for 60 days. Each keeps its own page at
+`/threats/cve-...`.
+
+- **Separate from threats:** it reads `exploited_vulnerabilities` (migration
+  110) and `threat_advisory_facts` (102), never `threats`, so nothing here
+  reaches a customer's board, the engine or an alert. Drafts stay drafts.
+- **Sync:** `emerging-threats.yml`, every six hours. The vendor step stores the
+  facts; the last step, `sync-exploited-list.ts` (`exploitedList.ts`), copies
+  CISA's list and removes what CISA withdraws. Both stamp `threat_watch_runs`.
+  The page shows CISA's last check, and warns when either failed or CISA's is
+  over 12 hours old.
+- **Text:** `vulnText.ts` picks fixed sentences by stored fact: who reports it,
+  what that kind of flaw can do (`vulnKinds.ts`), the score, the affected
+  versions and the named updates. CISA's description is quoted. No AI, and a
+  vendor's silence is reported as such.
+- **Search and filters** (`vulnFilter.ts`, `ThreatBrowser.tsx`): status, vendor,
+  type of flaw, date, source and order, over the automatic entries and our own
+  advisories. Kept in the address. Misspellings are forgiven only when nothing
+  matches as typed, never for a term with a digit in it.
+- **Our advisory wins:** the list links to a published threat with the same
+  CVE, and the CVE's address redirects to it.
+- **RSS** gets one item a day (14 days); the **sitemap** gets every CVE page.
+- **Switch:** `threat_watch.auto_list` hides it without touching our own
+  advisories. `threat_watch.public_pages` hides both.
+
 ## 4. Data model
 
 All tables have RLS on (rule 23). There are six new migrations, named but not
@@ -866,8 +896,9 @@ workflows can be skipped or delayed without warning. So:
   (`404`) and stops the jobs. This lets each phase merge dark.
 - An admin kill switch row (the `tool_kill_switches` pattern) has separate
   switches for `threat_watch.alerts`, `threat_watch.safe_checks`,
-  `threat_watch.webhooks` and `threat_watch.public_pages` (the public advisory
-  pages, feed items, sitemap entries and brief section, §3.9), so one
+  `threat_watch.webhooks`, `threat_watch.public_pages` (the public advisory
+  pages, feed items, sitemap entries and brief section, §3.9) and
+  `threat_watch.auto_list` (the automatic list, §3.9), so one
   misbehaving part can be stopped without a deploy.
 
 ### 10.5 Errors and monitoring

@@ -5,16 +5,27 @@ import type { PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
 const state = vi.hoisted(() => ({
   enabled: true,
   result: { ok: true, value: null } as { ok: true; value: unknown } | { ok: false; error: string },
+  list: { ok: true, value: [] } as { ok: boolean; value?: unknown; error?: string },
 }));
 
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
+const exploited = vi.hoisted(() => ({ enabled: false, result: { ok: true, value: null } as { ok: boolean; value?: unknown; error?: string } }));
+vi.mock("@/lib/threatWatch/publicVulns", async (original) => ({
+  ...(await original<typeof import("@/lib/threatWatch/publicVulns")>()),
+  autoListEnabled: () => Promise.resolve(exploited.enabled),
+  loadVuln: () => Promise.resolve(exploited.result),
+}));
 vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
+  listPublicAdvisories: () => Promise.resolve(state.list),
   publicAdvisoriesEnabled: () => Promise.resolve(state.enabled),
   loadPublicAdvisory: () => Promise.resolve(state.result),
 }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
+  },
+  redirect: (to: string) => {
+    throw new Error(`REDIRECT ${to}`);
   },
 }));
 vi.mock("next/headers", () => ({ headers: () => Promise.resolve(new Map([["x-nonce", "test-nonce"]])) }));
@@ -121,5 +132,57 @@ describe("/threats/[slug]", () => {
     expect(meta.title).toBe("NemesIIS: what it is and how to fix it | Hebrides Cyber");
     expect(meta.description).toBe("Remote code execution in Microsoft IIS.");
     expect(meta.alternates?.canonical).toBe("https://www.hebridescyber.co.uk/threats/nemesiis");
+  });
+});
+
+const vuln = (cveId: string, over: Record<string, unknown> = {}) => ({ cveId, vendor: "Mitel", product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", kind: "sql-injection", date: "2026-12-18", exploited: true, ransomware: false, score: null, sources: ["cisa"], description: "CISA words.", vendorLinks: ["https://www.mitel.com/advisory"], vendorFacts: [], ...over });
+
+describe("/threats/cve-...", () => {
+  beforeEach(() => {
+    state.result = { ok: true, value: null };
+    state.list = { ok: true, value: [advisory()] };
+    exploited.enabled = true;
+    exploited.result = { ok: true, value: vuln("CVE-2026-10001") };
+  });
+
+  it("shows the entry, labelled automatic, with a summary, a fix and its sources", async () => {
+    const { container } = await page("cve-2026-10001");
+    expect(screen.getByRole("heading", { level: 1, name: "Mitel MiCollab SQL Injection Vulnerability" })).toBeInTheDocument();
+    expect(container.querySelector("blockquote")?.textContent).toBe("CISA words.");
+    expect(container.textContent).toContain("Automatic, from CISA");
+    expect(container.textContent).toContain("We haven't reviewed it.");
+    expect(container.textContent).toContain("It could let an attacker read or change the database behind it.");
+    expect(container.textContent).toContain("install the vendor's security update as soon as you can");
+    expect(container.textContent).not.toContain("Used in ransomware");
+    expect(screen.getByRole("link", { name: "Vendor information (mitel.com)" })).toHaveAttribute("rel", "noopener noreferrer nofollow");
+    expect(screen.getByRole("link", { name: /US National Vulnerability Database/ })).toHaveAttribute("href", "https://nvd.nist.gov/vuln/detail/CVE-2026-10001");
+    const meta = await generateMetadata({ params: Promise.resolve({ slug: "cve-2026-10001" }) });
+    expect(meta.title).toBe("Mitel MiCollab: CVE-2026-10001 is being exploited | Hebrides Cyber");
+    expect(meta.alternates?.canonical).toBe("https://www.hebridescyber.co.uk/threats/cve-2026-10001");
+  });
+
+  it("shows a vendor's score, affected versions and updates", async () => {
+    const facts = { feed: "msrc", url: "https://msrc.microsoft.com/x", exploited: false, exploitability: "less_likely", remote: true, affected: ["Exchange SE RTM"], affectedTotal: 3, fixes: [{ kb: "5133455", build: "15.2", restart: "yes", products: ["Exchange SE RTM"] }] };
+    exploited.result = { ok: true, value: vuln("CVE-2026-10001", { product: "Microsoft Exchange Server", exploited: false, ransomware: true, score: 9.8, sources: ["msrc"], description: null, vendorLinks: [], vendorFacts: [facts] }) };
+    const { container } = await page("cve-2026-10001");
+    expect(container.querySelector("blockquote")).toBeNull();
+    for (const text of ["Severity 9.8", "Used in ransomware", "published 18 Dec 2026", "And 2 more, listed", "KB5133455 (build 15.2): Exchange SE RTM", "You'll need to restart afterwards."]) expect(container.textContent).toContain(text);
+    expect(screen.queryByRole("link", { name: /on CISA's list/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Microsoft's advisory" })).toHaveAttribute("href", "https://msrc.microsoft.com/x");
+    expect((await generateMetadata({ params: Promise.resolve({ slug: "cve-2026-10001" }) })).title).toBe("Microsoft Exchange Server: CVE-2026-10001 | Hebrides Cyber");
+  });
+
+  it("goes to our own advisory for the CVE when there is one", async () => {
+    exploited.result = { ok: true, value: vuln("CVE-2026-142748") };
+    await expect(page("cve-2026-142748")).rejects.toThrow("REDIRECT /threats/nemesiis");
+  });
+
+  it("is not found when off or not listed, and errors on a failed read", async () => {
+    exploited.result = { ok: true, value: null };
+    await expect(page("cve-2026-10001")).rejects.toThrow("NEXT_NOT_FOUND");
+    exploited.result = { ok: false, error: "down" };
+    await expect(page("cve-2026-10001")).rejects.toThrow(/vulnerability: down/);
+    exploited.enabled = false;
+    await expect(page("cve-2026-10001")).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
