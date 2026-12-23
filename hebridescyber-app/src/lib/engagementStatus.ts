@@ -25,6 +25,11 @@ export function canAuthorise(state: EngagementState): boolean {
   return state === "booked" || state === "scoped";
 }
 
+/** Can stored results be analysed now (attack path map)? From an agreed scope until the engagement closes. */
+export function canAnalyse(state: EngagementState): boolean {
+  return state === "scoped" || state === "authorised" || state === "in_window" || state === "reported";
+}
+
 export type TestingNow = { allowed: true } | { allowed: false; why: string };
 
 /** Could testing run at this moment, by the engagement's state, window, testing windows and expiry? */
