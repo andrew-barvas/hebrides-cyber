@@ -52,7 +52,8 @@ export type ThreatCard = {
   yourStatus?: YourStatus | null;
 };
 
-type PublishedRow = { id: string; slug: string; published_at: string | null; current_version: number };
+/** A threat row cardsFor can turn into a card. The public advisory loader adds status and retired_at, which pass through untouched. */
+export type PublishedRow = { id: string; slug: string; published_at: string | null; current_version: number; status?: string; retired_at?: string | null };
 
 /** Pure: one card from the snapshot and the live intel rows. CVEs keep the snapshot's order. */
 export function toCard(row: PublishedRow, snapshot: ThreatSnapshot, cveRows: ThreatCveRow[]): ThreatCard {
@@ -92,7 +93,7 @@ export function toCard(row: PublishedRow, snapshot: ThreatSnapshot, cveRows: Thr
 
 export type BoardResult = { ok: true; threats: ThreatCard[] } | { ok: false; status: 500 | 503; error: string };
 
-async function cardsFor(supabase: SupabaseClient, rows: PublishedRow[], ownerId: string | null): Promise<BoardResult> {
+export async function cardsFor(supabase: SupabaseClient, rows: PublishedRow[], ownerId: string | null): Promise<BoardResult> {
   if (rows.length === 0) return { ok: true, threats: [] };
   const ids = rows.map((r) => r.id);
   const [versions, cves] = await Promise.all([

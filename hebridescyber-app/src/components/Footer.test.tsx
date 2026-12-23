@@ -19,6 +19,18 @@ describe("Footer layout", () => {
     expect(hrefsIn("Company")).toEqual(["/contact", "/agencies"]);
   });
 
+  it("leaves the advisories out while they are off", () => {
+    render(<Footer />);
+    expect(hrefsIn("Resources")).not.toContain("/threats");
+  });
+
+  it("links the public threat advisories next to the blog", () => {
+    render(<Footer showThreats />);
+    const resources = hrefsIn("Resources");
+    expect(resources).toContain("/threats");
+    expect(resources.indexOf("/threats")).toBe(resources.indexOf("/blog") - 1);
+  });
+
   it("no longer links the sector landing pages", () => {
     render(<Footer />);
     const hrefs = [...document.querySelectorAll("footer a")].map((a) => a.getAttribute("href"));

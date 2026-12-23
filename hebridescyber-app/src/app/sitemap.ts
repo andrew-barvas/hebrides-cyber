@@ -1,5 +1,7 @@
 import type { MetadataRoute } from "next";
 import { supabase } from "@/lib/supabaseClient";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { listPublicAdvisories, publicAdvisoriesEnabled } from "@/lib/threatWatch/publicAdvisories";
 
 // No sitemap existed before this — a real gap for a marketing site trying
 // to rank. Static marketing pages + every published blog post (blog/page.tsx
@@ -59,5 +61,23 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.5,
   }));
 
-  return [...staticEntries, ...postEntries];
+  return [...staticEntries, ...postEntries, ...(await advisoryEntries())];
+}
+
+// Public threat advisories (docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md):
+// the list and every published and retired advisory, only while the pages are on. They're read through
+// the service role, which RLS needs for threats; blog posts keep the anon client above.
+async function advisoryEntries(): Promise<MetadataRoute.Sitemap> {
+  if (!(await publicAdvisoriesEnabled(supabaseAdmin))) return [];
+  const result = await listPublicAdvisories(supabaseAdmin);
+  if (!result.ok) return [];
+  return [
+    { url: `${SITE_URL}/threats`, changeFrequency: "daily", priority: 0.7 },
+    ...result.value.map((a) => ({
+      url: `${SITE_URL}/threats/${a.slug}`,
+      lastModified: a.versionPublishedAt,
+      changeFrequency: "weekly" as const,
+      priority: a.status === "published" ? 0.6 : 0.3,
+    })),
+  ];
 }

@@ -20,6 +20,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { publicFindingTitle } from "./blogSafety";
 import { DETECTABLE_TECHNOLOGIES } from "./scanners/fingerprint";
 import { escapeHtml } from "./email";
+import { advisoryUrl, firstSentence } from "./threatWatch/advisoryText";
+import type { AdvisoryLink } from "./threatWatch/publicAdvisories";
 
 export type NewsletterPost = {
   slug: string;
@@ -610,7 +612,7 @@ async function collectRecentScanStats(supabaseAdmin: SupabaseClient, asOf?: numb
  */
 export async function generateDailyBlogPost(
   supabaseAdmin: SupabaseClient,
-  options: { date?: string; catchUp?: boolean } = {}
+  options: { date?: string; catchUp?: boolean; newAdvisories?: AdvisoryLink[] } = {}
 ): Promise<NewsletterPost> {
   // date: the day this brief is for (the script works it out once, so a run that crosses midnight
   // can't check one day's slug and write the next). catchUp: that day has passed, so every source is
@@ -633,7 +635,10 @@ export async function generateDailyBlogPost(
 
   const hasRealEventContent = kevMatches.length > 0 || nvdCves.length > 0 || news.length > 0;
   const drafted = await draftBody(stats, kevMatches, nvdCves, news, "daily", catchUpDate);
-  const body = catchUpDate ? `${catchUpNote(catchUpDate, new Date().toISOString().slice(0, 10))}\n\n${drafted}` : drafted;
+  const briefBody = catchUpDate ? `${catchUpNote(catchUpDate, new Date().toISOString().slice(0, 10))}\n\n${drafted}` : drafted;
+  // Our own advisories first published the day before: fixed text, never passed to the AI.
+  const advisories = newAdvisoriesSection(options.newAdvisories ?? []);
+  const body = advisories ? `${briefBody.trimEnd()}\n\n${advisories}` : briefBody;
   const title = hasRealEventContent
     ? `Cyber Security Brief — ${dateLabel}`
     : `Small Business Security Check-In — ${dateLabel}`;
@@ -650,6 +655,29 @@ export async function generateDailyBlogPost(
 }
 
 export const dailyBriefSlug = (date: string): string => `cyber-brief-${date}`;
+
+/**
+ * The brief's "New from Hebrides Cyber" section: one linked bullet per public advisory, with its first
+ * sentence (docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md). Empty when there is
+ * nothing new, so the brief leaves the section out.
+ */
+export function newAdvisoriesSection(items: AdvisoryLink[]): string {
+  if (items.length === 0) return "";
+  // Curator text shows as typed: HTML escaped like the other sections, then Markdown marks and the
+  // parts that make a bare link live turned into character references, which Markdown leaves alone.
+  const reference = (chars: string) => [...chars].map((c) => `&#${c.charCodeAt(0)};`).join("");
+  const escape = (text: string) =>
+    escapeHtml(text)
+      .replace(/[\\`*_[\]~]/g, reference)
+      .replace(/:(?=\/\/)|(?<=www)\./gi, reference);
+  return ["## New from Hebrides Cyber", "", ...items.map((a) => `- [${escape(a.name)}](${advisoryUrl(a.slug)}): ${escape(firstSentence(a.summary))}`)].join("\n");
+}
+
+/** The whole UTC day before a brief's date (YYYY-MM-DD), as [from, to). */
+export function previousUtcDay(date: string): { fromIso: string; toIso: string } {
+  const to = Date.parse(`${date}T00:00:00.000Z`);
+  return { fromIso: new Date(to - 86_400_000).toISOString(), toIso: new Date(to).toISOString() };
+}
 
 /** The line a catch-up brief opens with, so a reader knows it was written after the day it covers. */
 export function catchUpNote(date: string, writtenOn: string): string {

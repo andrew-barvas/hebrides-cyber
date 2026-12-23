@@ -264,8 +264,18 @@ export async function createDraft(
   return { ok: true, id };
 }
 
-/** Saves the draft rows. Customers keep seeing the last published snapshot until the next publish. */
+const SLUG_FIXED = "The slug can't change once a threat has been published: it is the address of its public page, which the daily brief and the RSS feed link to.";
+
+/**
+ * Saves the draft rows. Customers keep seeing the last published snapshot until the next publish.
+ * The slug is the exception: it is read from the threat itself, so it is fixed at the first publish.
+ */
 export async function saveDraft(supabase: SupabaseClient, id: string, draft: ThreatDraft): Promise<Result<{ id: string }>> {
+  const { data: current, error: readError } = await supabase.from("threats").select("slug, current_version").eq("id", id).maybeSingle();
+  if (readError) return dbFail(readError);
+  if (!current) return fail(404, "Threat not found");
+  const { slug, current_version } = current as { slug: string; current_version: number };
+  if (current_version > 0 && slug !== draft.slug) return fail(409, SLUG_FIXED);
   const { data, error } = await supabase
     .from("threats")
     .update({ ...threatFields(draft), updated_at: new Date().toISOString() })
