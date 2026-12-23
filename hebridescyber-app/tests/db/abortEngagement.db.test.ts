@@ -70,7 +70,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("abort_engagement() (real Postgres)", () => {
     const ITEM = "c1000000-0000-0000-0000-000000000001";
     const RETEST = "d1000000-0000-0000-0000-000000000001";
     await db.pool.query("insert into engagement_reports (id, engagement_id, owner) values ($1, $2, $3)", [REPORT, ENGAGEMENT, OWNER]);
-    await db.pool.query("insert into engagement_report_items (id, report_id, host, check_id, severity, title) values ($1, $2, 'a.test', 'x', 'high', 'T')", [ITEM, REPORT]);
+    await db.pool.query("insert into engagement_report_items (id, report_id, host, check_id, severity, title, priority) values ($1, $2, 'a.test', 'x', 'high', 'T', 1)", [ITEM, REPORT]);
     await db.pool.query("insert into engagement_retests (id, engagement_id, owner, authorised_by_name, authorised_by_role, authorised_text, authorised_until) values ($1, $2, $3, 'A', 'B', 'C', now() + interval '30 days')", [RETEST, ENGAGEMENT, OWNER]);
     await db.pool.query("insert into engagement_retest_items (retest_id, item_id) values ($1, $2)", [RETEST, ITEM]);
     const record = (from: string, results: object[]) => db.pool.query("select record_engagement_retest($1, $2, $3, $4, now(), '') as ok", [RETEST, from, JSON.stringify(results), OWNER]).then((r) => r.rows[0].ok);
