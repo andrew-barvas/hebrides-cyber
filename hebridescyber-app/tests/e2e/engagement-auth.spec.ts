@@ -156,6 +156,43 @@ test("a stopped engagement offers no stop and says when it stopped", async ({ pa
   await expect(page.getByText(/: the site is slow$/)).toBeVisible();
 });
 
+test("the customer sees progress and confirmed findings, and answers the defence check", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const started = "2026-12-02T09:00:00.000Z";
+  const area = (id: string, name: string, status: string, note = "") => ({ area: id, name, plain: "What it covers.", status, note });
+  const entry = { id: "a1", host: "shop.example.com", area: "ATHN", kind: "manual", description: "Repeated failed sign-ins", source_ip: null, started_at: started, ended_at: null, shared_at: started, response: null as string | null, noticed_at: null, response_note: "", responded_at: null as string | null };
+  const defence = { shared: 1, answered: 0, scored: 0, noticed: 0, logged: 0, missed: 0, unsure: 0, noticedPercent: null as number | null, medianMinutesToNotice: null, gaps: [] as object[] };
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+  const api = await mockApi(page, {
+    [`GET /api/engagements/${ID}`]: { json: view("in_window") },
+    [`GET /api/engagements/${ID}/report`]: { status: 404, json: { error: "Report not found" } },
+    [`GET /api/engagements/${ID}/progress`]: () => ({
+      json: {
+        coverage: [area("ATHN", "Sign-in", "done"), area("SESS", "Sessions", "in_progress"), area("APIT", "APIs", "not_applicable", "There is no API")],
+        findings: [{ id: "f1", host: "shop.example.com", area: "ATHN", severity: "high", cvss_vector: null, title: "Sign-in has no lock-out", evidence: "Seen.", business_impact: "Accounts could be taken over.", remediation: "Limit attempts.", attack_refs: [], status: "confirmed", withdrawn_reason: null, found_at: started, confirmed_at: started, updated_at: started }],
+        activity: [entry],
+        defence,
+      },
+    }),
+    [`POST /api/engagements/${ID}/activity`]: () => {
+      Object.assign(entry, { response: "not_noticed", responded_at: started });
+      Object.assign(defence, { answered: 1, scored: 1, missed: 1, noticedPercent: 0, gaps: [{ area: "ATHN", name: "Sign-in", count: 1, advice: "Alert on repeated failed sign-ins." }] });
+      return { json: { ok: true } };
+    },
+  });
+  await page.goto(`/dashboard/engagements/${ID}`);
+  await expect(page.getByText(/1 of 2 areas done/)).toBeVisible();
+  await expect(page.getByText("Sign-in has no lock-out")).toBeVisible();
+  await page.getByRole("button", { name: /^Answer: Repeated failed sign-ins/ }).click();
+  await page.getByLabel("What happened?").selectOption("not_noticed");
+  await page.getByRole("button", { name: "Save answer" }).click();
+  await expect(page.getByText(/Noticed 0 of 1 \(0%\)/)).toBeVisible();
+  await expect(page.getByText("Where to improve first")).toBeVisible();
+  expect(api.to("POST", `/api/engagements/${ID}/activity`)[0].body).toMatchObject({ activityId: "a1", response: "not_noticed" });
+  // Nothing on the page is wider than the phone it is read on.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test("the engagements list links each engagement to its status page", async ({ page }) => {
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {

@@ -18,6 +18,7 @@ import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeRe
 import { CONTACT_LABEL, STATE_LABEL, canStop, formatWhen } from "@/lib/engagementStatus";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
+import EngagementProgressPanel from "./EngagementProgressPanel";
 import EngagementReportPanel from "./EngagementReportPanel";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
@@ -357,6 +358,8 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
       <ContactsSection key={`c-${view.contacts.map((c) => c.id).join()}`} view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
 
       <WindowsSection key={`w-${view.testingWindows.map((w) => w.id).join()}`} view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
+
+      <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
 
       <EngagementReportPanel engagementId={id} state={e.state} token={token} />
     </Card>

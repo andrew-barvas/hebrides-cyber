@@ -65,12 +65,12 @@ export type DraftEngagementItem = {
   outcome: EngagementOutcome;
   exploitability_band: string | null;
   evidence: string;
-  business_impact: "";
+  business_impact: string;
   remediation: string;
   analyst_note: string;
   attack_refs: Array<{ id: string; name: string }>;
   retest_status: "not_retested";
-  scan_id: string;
+  scan_id: string | null;
   found_at: string;
 };
 
@@ -166,24 +166,27 @@ export function draftReportSummary(items: DraftEngagementItem[], hostCount: numb
 
 type LoadResult = { ok: true; findings: CollectedFinding[]; includedHosts: string[] } | { ok: false; error: string };
 
-/** The engagement's findings, ranked, from completed scans of its in-scope hosts inside its window. */
-export async function loadEngagementFindings(admin: SupabaseClient, e: Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">): Promise<LoadResult> {
+export type EngagementScan = { id: string; host: string; createdAt: string; startedAt: string | null; completedAt: string | null };
+type ScansResult = { ok: true; scans: EngagementScan[]; includedHosts: string[] } | { ok: false; error: string };
+
+/** Completed scans of the engagement's in-scope hosts inside its window, oldest first. */
+export async function loadEngagementScans(admin: SupabaseClient, e: Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">): Promise<ScansResult> {
   if (!e.window_start || !e.window_end) return { ok: false, error: NO_WINDOW_ERROR };
 
   const { data: scope, error: scopeError } = await admin.from("engagement_scope_hosts").select("host").eq("engagement_id", e.id).eq("included", true).is("removed_at", null);
   if (scopeError) return { ok: false, error: scopeError.message };
   const includedHosts = [...new Set(((scope ?? []) as Array<{ host: string }>).map((r) => r.host.toLowerCase()))].sort();
-  if (includedHosts.length === 0) return { ok: true, findings: [], includedHosts };
+  if (includedHosts.length === 0) return { ok: true, scans: [], includedHosts };
   const included = new Set(includedHosts);
 
   // Every scan of the owner's in the window, page by page: an account with many
   // monitored sites can run well over one page of scans in a fortnight, and the
   // latest ones decide each finding's copy and whether it was still seen.
-  const scanRows: Array<{ id: string; target_url: string; created_at: string }> = [];
+  const scanRows: Array<{ id: string; target_url: string; created_at: string; started_at?: string | null; completed_at?: string | null }> = [];
   for (let page = 0; page < SCANS_PAGES_MAX; page++) {
     const { data, error: scansError } = await admin
       .from("scans")
-      .select("id, target_url, created_at")
+      .select("id, target_url, created_at, started_at, completed_at")
       .eq("owner", e.owner)
       .eq("status", "completed")
       .gte("created_at", e.window_start)
@@ -198,8 +201,16 @@ export async function loadEngagementFindings(admin: SupabaseClient, e: Pick<Enga
   }
   const scans = scanRows.flatMap((s) => {
     const host = hostOf(s.target_url);
-    return host && included.has(host) ? [{ id: s.id, host, createdAt: s.created_at }] : [];
+    return host && included.has(host) ? [{ id: s.id, host, createdAt: s.created_at, startedAt: s.started_at ?? null, completedAt: s.completed_at ?? null }] : [];
   });
+  return { ok: true, scans, includedHosts };
+}
+
+/** The engagement's findings, ranked, from completed scans of its in-scope hosts inside its window. */
+export async function loadEngagementFindings(admin: SupabaseClient, e: Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">): Promise<LoadResult> {
+  const loaded = await loadEngagementScans(admin, e);
+  if (!loaded.ok) return loaded;
+  const { scans, includedHosts } = loaded;
   if (scans.length === 0) return { ok: true, findings: [], includedHosts };
 
   const findingsByScan = new Map<string, ReportScan["findings"]>();
@@ -212,5 +223,5 @@ export async function loadEngagementFindings(admin: SupabaseClient, e: Pick<Enga
     }
   }
   const reportScans = scans.map((s) => ({ ...s, findings: findingsByScan.get(s.id) ?? [] }));
-  return { ok: true, findings: rankCollected(collectEngagementFindings(reportScans, included)), includedHosts };
+  return { ok: true, findings: rankCollected(collectEngagementFindings(reportScans, new Set(includedHosts))), includedHosts };
 }

@@ -360,6 +360,24 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_coverage, engagement_findings and engagement_activity", () => {
+    const tables = ["engagement_coverage", "engagement_findings", "engagement_activity"];
+    it("are service-role-only, so a draft finding or an unshared log entry can't be read around the API", async () => {
+      await asActor(db, service, async (c) => {
+        const eng = (await c.query("insert into engagements (owner, reference, created_by) values ($1, 'ref-progress', $1) returning id", [A])).rows[0].id;
+        await c.query("insert into engagement_coverage (engagement_id, area, status) values ($1, 'ATHN', 'done')", [eng]);
+        await c.query("insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:1', 'high', 'Draft')", [eng, A]);
+        await c.query("insert into engagement_activity (engagement_id, owner, host, kind, description, started_at) values ($1, $2, 'a.example', 'manual', 'D', now())", [eng, A]);
+      });
+      for (const table of tables) {
+        expect(await count(asA, `select 1 from ${table}`)).toBe(0);
+        expect(await count(anon, `select 1 from ${table}`)).toBe(0);
+      }
+      const ins = "insert into engagement_coverage (engagement_id, area) values (gen_random_uuid(), 'ATHN')";
+      expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
+    });
+  });
+
   describe("fix_plans and fix_plan_items", () => {
     it("are service-role-only: owners manage plans and link holders read them through the API", async () => {
       await asActor(db, service, async (c) => {

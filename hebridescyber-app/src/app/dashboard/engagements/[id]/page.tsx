@@ -17,6 +17,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Textarea } from "@/components/ui/textarea";
 import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
 import type { EngagementView } from "@/lib/engagements";
+import EngagementProgressSection from "./EngagementProgressSection";
 import EngagementReportSection from "./EngagementReportSection";
 
 export default function EngagementStatusPage() {
@@ -30,6 +31,7 @@ export default function EngagementStatusPage() {
   const [busy, setBusy] = useState(false);
   const [authorising, setAuthorising] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [reportPublished, setReportPublished] = useState(false);
 
   const load = useCallback(async () => {
     if (!accessToken || !params?.id) return;
@@ -160,7 +162,8 @@ export default function EngagementStatusPage() {
         </Card>
       </div>
 
-      {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} />}
+      {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
+      {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">When testing may run</h2>
