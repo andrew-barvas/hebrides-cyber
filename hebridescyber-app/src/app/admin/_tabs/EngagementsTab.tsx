@@ -19,6 +19,7 @@ import { CONTACT_LABEL, STATE_LABEL, canStop, formatWhen } from "@/lib/engagemen
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
 import EngagementReportPanel from "./EngagementReportPanel";
+import RecheckPlanPanel from "./RecheckPlanPanel";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
 type Customer = { id: string; email: string | null };
@@ -359,6 +360,8 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
       <WindowsSection key={`w-${view.testingWindows.map((w) => w.id).join()}`} view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
 
       <EngagementReportPanel engagementId={id} state={e.state} token={token} />
+
+      <RecheckPlanPanel engagementId={id} state={e.state} token={token} />
     </Card>
   );
 }

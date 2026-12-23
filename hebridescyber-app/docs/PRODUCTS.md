@@ -322,7 +322,8 @@ under way (#266).
 - **Exploitability analysis engine.** Pure analysis of findings a scan already
   holds; it sends nothing (enforced by lint rules and tests). Its summary band
   already appears in Scanner for Pro and up. Inside an engagement it also
-  maps how findings could combine, on the customer's engagement page.
+  maps how findings could combine, on the customer's engagement page, and
+  plans which findings are worth a safe re-check, in the admin Engagements tab.
 - **The product page.** `/exploit`, noindex, with the "not yet available"
   banner.
 
