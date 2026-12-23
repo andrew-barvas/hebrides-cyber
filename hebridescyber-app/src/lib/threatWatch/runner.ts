@@ -25,7 +25,8 @@ import { readSnapshot, type ThreatSnapshot } from "./catalogue";
 import { threatWatchEnabled } from "./config";
 import { evaluateThreat } from "./engine";
 import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe";
-import { PAGE_ROWS, readAllById } from "../pagedRead";
+import { PAGE_ROWS, readAllById, readAllRows, type ReadAll } from "../pagedRead";
+import { readForThreats, readPublishedThreats } from "./catalogueReads";
 import { refreshPriorities } from "./priorityWrite";
 import { withdrawStatement } from "./riskAcceptance";
 import { closeVerifiedThreatTickets } from "./threatTickets";
@@ -52,14 +53,12 @@ export type PublishedThreat = {
  * can't cost it the matches.
  */
 export async function loadPublishedSnapshots(supabase: SupabaseClient, opts: { kevDates?: boolean } = {}): Promise<PublishedThreat[]> {
-  const { data, error } = await supabase.from("threats").select("id, slug, current_version").eq("status", "published").limit(500);
-  if (error) throw new Error(`Could not load published threats: ${error.message}`);
-  const rows = (data ?? []) as Array<{ id: string; slug: string; current_version: number }>;
+  const rows = await readPublishedThreats(supabase);
   if (rows.length === 0) return [];
-  const { data: versions, error: vError } = await supabase.from("threat_versions").select("threat_id, version, snapshot").in("threat_id", rows.map((r) => r.id));
-  if (vError) throw new Error(`Could not load threat versions: ${vError.message}`);
+  const versions = await readForThreats<{ id: string; threat_id: string; version: number; snapshot: unknown }>(supabase, "threat_versions", "id, threat_id, version, snapshot", rows.map((r) => r.id));
+  if (!versions.ok) throw new Error(`Could not load threat versions: ${versions.error.message}`);
   const kev = opts.kevDates === false ? null : await loadKevDates(supabase, rows.map((r) => r.id));
-  const byKey = new Map(((versions ?? []) as Array<{ threat_id: string; version: number; snapshot: unknown }>).map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
+  const byKey = new Map(versions.rows.map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
   const out: PublishedThreat[] = [];
   for (const r of rows) {
     const snapshot = readSnapshot(byKey.get(`${r.id}:${r.current_version}`));
@@ -70,10 +69,10 @@ export async function loadPublishedSnapshots(supabase: SupabaseClient, opts: { k
 
 /** Each threat's earliest KEV listing. Throws when it can't be read: a deadline set without it would be too late. */
 async function loadKevDates(supabase: SupabaseClient, threatIds: string[]): Promise<Map<string, string>> {
-  const { data, error } = await supabase.from("threat_cves").select("threat_id, kev_date_added").in("threat_id", threatIds);
-  if (error) throw new Error(`Could not load KEV dates: ${error.message}`);
+  const read = await readForThreats<{ id: string; threat_id: string; kev_date_added: string | null }>(supabase, "threat_cves", "id, threat_id, kev_date_added", threatIds);
+  if (!read.ok) throw new Error(`Could not load KEV dates: ${read.error.message}`);
   const kev = new Map<string, string>();
-  for (const c of (data ?? []) as Array<{ threat_id: string; kev_date_added: string | null }>) {
+  for (const c of read.rows) {
     const known = kev.get(c.threat_id);
     if (c.kev_date_added && (!known || c.kev_date_added < known)) kev.set(c.threat_id, c.kev_date_added);
   }
@@ -355,26 +354,27 @@ export type ThreatWatchRunSummary = {
 /** Accounts whose inputs changed since `since`: scans finished, agents reported, kit edited. */
 async function changedOwners(supabase: SupabaseClient, since: string): Promise<Set<string>> {
   const owners = new Set<string>();
-  const reads: Array<[string, PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>]> = [
-    ["scans", supabase.from("scans").select("owner").in("status", EVIDENCE_STATUSES).gte("completed_at", since).limit(5000)],
-    ["agent_devices", supabase.from("agent_devices").select("owner").gte("last_seen_at", since).limit(5000)],
-    ["kit_items", supabase.from("kit_items").select("owner").gte("updated_at", since).limit(5000)],
+  type Changed = { id: string; owner: string };
+  const reads: Array<[string, () => Promise<ReadAll<Changed>>]> = [
+    ["scans", () => readAllRows<Changed>(() => supabase.from("scans").select("id, owner").in("status", EVIDENCE_STATUSES).gte("completed_at", since))],
+    ["agent_devices", () => readAllRows<Changed>(() => supabase.from("agent_devices").select("id, owner").gte("last_seen_at", since))],
+    ["kit_items", () => readAllRows<Changed>(() => supabase.from("kit_items").select("id, owner").gte("updated_at", since))],
   ];
-  for (const [table, read] of reads) {
-    const { data, error } = await read;
-    if (error) {
-      if (isMissingSchemaError(error)) continue;
-      throw new Error(`Could not read changes in ${table}: ${error.message}`);
+  for (const [table, readAll] of reads) {
+    const read = await readAll();
+    if (!read.ok) {
+      if (isMissingSchemaError(read.error)) continue;
+      throw new Error(`Could not read changes in ${table}: ${read.error.message}`);
     }
-    for (const r of (data ?? []) as Array<{ owner: string }>) owners.add(r.owner);
+    for (const r of read.rows) owners.add(r.owner);
   }
   return owners;
 }
 
 async function versionsSince(supabase: SupabaseClient, since: string): Promise<Array<{ threat_id: string; version: number }>> {
-  const { data, error } = await supabase.from("threat_versions").select("threat_id, version").gte("published_at", since).limit(500);
-  if (error) throw new Error(`Could not read new threat versions: ${error.message}`);
-  return (data ?? []) as Array<{ threat_id: string; version: number }>;
+  const read = await readAllRows<{ id: string; threat_id: string; version: number }>(() => supabase.from("threat_versions").select("id, threat_id, version").gte("published_at", since));
+  if (!read.ok) throw new Error(`Could not read new threat versions: ${read.error.message}`);
+  return read.rows;
 }
 
 export async function runThreatWatch(supabase: SupabaseClient, opts: RunOptions = {}): Promise<ThreatWatchRunSummary> {

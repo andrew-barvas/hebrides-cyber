@@ -88,6 +88,9 @@ const DEFAULTS: Record<string, () => Row> = {
   webhook_deliveries: () => ({ status: "pending", attempt: 0, response_code: null, error: null, duration_ms: null, claimed_by: null, claimed_at: null, delivered_at: null, redelivered_at: null }),
 };
 
+/** Seeded rows of these get an id if the test gives none, as the database would: reads page on it. */
+const GENERATED_ID = new Set(["threat_versions", "threat_cves", "scans", "agent_devices", "kit_items"]);
+
 export type MemoryDb = {
   client: SupabaseClient;
   tables: Record<string, Row[]>;
@@ -106,7 +109,7 @@ export type MemoryDb = {
 
 export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
   const tables: Record<string, Row[]> = {};
-  for (const [t, rows] of Object.entries(seed)) tables[t] = rows.map((r) => ({ ...r }));
+  for (const [t, rows] of Object.entries(seed)) tables[t] = rows.map((r, i) => (GENERATED_ID.has(t) ? { id: `${t}-seed-${String(i).padStart(4, "0")}`, ...r } : { ...r }));
   const failures: Failure[] = [];
   const writes: Record<string, number> = {};
   const functions: MemoryDb["functions"] = {};
