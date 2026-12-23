@@ -270,11 +270,21 @@ payments". The rules that break things silently:
 Tier A unlocks the opt-in **`offensive` profile** — the only one enabling
 `OFFENSIVE_ONLY_TOOLS` (`contentDiscovery`, `credentialSpray`, `strix`,
 `cairn`). Being on Tier A is necessary but not sufficient:
-`run-queued-scan-jobs.ts` is the authoritative gate — an `offensive` job runs
+`run-queued-scan-jobs.ts` is the authoritative gate, deciding through
+`evaluateOffensiveGate` (`src/lib/offensiveGate.ts`) — an `offensive` job runs
 only when the owner is on Tier A **and** has a current
-`offensive_scan_authorizations` row for the target **and** the domain is
-verified. Otherwise it is downgraded to `safe` and audited
-(`offensive_scan.refused`). This reverses the default "no destructive payloads"
+`offensive_scan_authorizations` row for the target **and** the owner verified
+the domain themselves (`isDomainVerifiedByOwner`: no admin shortcut, here, in
+the authorisation route or in engagements) **and** the `offensive.all`
+kill-switch row isn't set (an unreadable kill-switch table counts as set, and
+also switches the offensive-only tools off in `executeScan`) **and**, when that row is linked to an engagement (Exploit, P-07), the
+target is inside the engagement's signed scope, window, testing windows and
+expiry (`checkScope`, "active"). `OFFENSIVE_REQUIRE_ENGAGEMENT=1` makes an
+engagement mandatory for every offensive run. Otherwise it is downgraded to
+`safe` and audited (`offensive_scan.refused`, plus `engagement_scope.refused`
+on the engagement). A run that starts is re-checked every 20 seconds and its
+tools killed on a refusal (`runOffensiveScan`, `toolHalt.ts`); every tool must
+go through `execTool` (rule 10) or a stop can't reach it. This reverses the default "no destructive payloads"
 posture for Tier A only, per-scan and per-target. **Owner action before
 enabling the destructive tools: customer contracts/ToS must authorise real
 attack traffic.**

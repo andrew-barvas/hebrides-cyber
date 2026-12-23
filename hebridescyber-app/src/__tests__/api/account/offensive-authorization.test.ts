@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { authMock, gateMock, recordMock, revokeMock, target } = vi.hoisted(() => ({
+const { authMock, gateMock, recordMock, revokeMock, linkMock, verifiedMock, target } = vi.hoisted(() => ({
+  linkMock: vi.fn(),
+  verifiedMock: vi.fn(),
   authMock: vi.fn(),
   gateMock: vi.fn(),
   recordMock: vi.fn(),
@@ -17,7 +19,9 @@ vi.mock("@/lib/apiAuth", () => {
   return { authenticateApiRequest: authMock, supabaseAdmin: { from: () => b } };
 });
 vi.mock("@/lib/planAccess", () => ({ planGate: gateMock }));
+vi.mock("@/lib/ownership", () => ({ isDomainVerifiedByOwner: verifiedMock }));
 vi.mock("@/lib/offensiveAuthorization", async (original) => ({ ...(await original<typeof import("@/lib/offensiveAuthorization")>()), recordOffensiveAuthorization: recordMock, revokeOffensiveAuthorization: revokeMock }));
+vi.mock("@/lib/engagements", async (original) => ({ ...(await original<typeof import("@/lib/engagements")>()), checkAuthorizationLink: linkMock }));
 
 import handler from "@/pages/api/account/offensive-authorization";
 
@@ -36,7 +40,57 @@ beforeEach(() => {
   gateMock.mockReset().mockResolvedValue("ok");
   recordMock.mockReset().mockResolvedValue({ ok: true, host: "shop.example.com", expiresAt: EXP });
   revokeMock.mockReset().mockResolvedValue({ ok: true });
+  verifiedMock.mockReset().mockResolvedValue(true);
   target.current = { data: { id: "t1", owner: "owner-1" }, error: null };
+});
+
+describe("/api/account/offensive-authorization with an engagement", () => {
+  const ENGAGEMENT = "e1000000-0000-4000-8000-000000000001";
+  const body = { targetUrl: URL_OK, acknowledge: true, expiresAt: EXP, engagementId: ENGAGEMENT };
+
+  it("links the authorisation once the engagement accepts this host", async () => {
+    linkMock.mockReset().mockResolvedValue({ status: "ok", data: { ok: true, engagementExpiresAt: null } });
+    expect((await call("POST", body)).statusCode).toBe(200);
+    expect(linkMock.mock.calls[0].slice(1)).toEqual(["owner-1", ENGAGEMENT, "shop.example.com"]);
+    expect(recordMock.mock.calls[0][1]).toMatchObject({ engagementId: ENGAGEMENT });
+  });
+
+  it("never lets a linked authorisation outlast the engagement", async () => {
+    const days = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+    const engagementEnds = days(5);
+    linkMock.mockReset().mockResolvedValue({ status: "ok", data: { ok: true, engagementExpiresAt: engagementEnds } });
+    await call("POST", { ...body, expiresAt: days(20) });
+    expect(recordMock.mock.calls.at(-1)?.[1]).toMatchObject({ expiresAt: engagementEnds });
+    const sooner = days(2);
+    await call("POST", { ...body, expiresAt: sooner });
+    expect(recordMock.mock.calls.at(-1)?.[1]).toMatchObject({ expiresAt: sooner });
+  });
+
+  it.each([
+    ["host_not_in_scope", 409],
+    ["state_disallows", 409],
+  ])("records nothing on %s", async (reason, status) => {
+    linkMock.mockReset().mockResolvedValue({ status: "ok", data: { ok: false, reason } });
+    const res = await call("POST", body);
+    expect(res.statusCode).toBe(status);
+    expect((res._getJSONData() as { reason?: string }).reason).toBe(reason);
+    expect(recordMock).not.toHaveBeenCalled();
+  });
+
+  it("is 404 for someone else's engagement and records nothing on a failed read", async () => {
+    linkMock.mockReset().mockResolvedValue({ status: "not_found" });
+    expect((await call("POST", body)).statusCode).toBe(404);
+    linkMock.mockReset().mockResolvedValue({ status: "error", error: { message: "down" } });
+    expect((await call("POST", body)).statusCode).toBe(500);
+    expect(recordMock).not.toHaveBeenCalled();
+  });
+
+  it("doesn't consult an engagement when none is named", async () => {
+    linkMock.mockReset();
+    expect((await call("POST", { targetUrl: URL_OK, acknowledge: true, expiresAt: EXP })).statusCode).toBe(200);
+    expect(linkMock).not.toHaveBeenCalled();
+    expect(recordMock.mock.calls[0][1].engagementId).toBeUndefined();
+  });
 });
 
 describe("/api/account/offensive-authorization", () => {
@@ -126,5 +180,33 @@ describe("/api/account/offensive-authorization", () => {
   it("DELETE maps a revoke failure to its status", async () => {
     revokeMock.mockResolvedValue({ ok: false, reason: "unavailable" });
     expect((await call("DELETE", { targetUrl: URL_OK })).statusCode).toBe(503);
+  });
+});
+
+// Audit gap G-03: consent to attack traffic needs the caller's own proof of
+// the domain, with no admin shortcut.
+describe("/api/account/offensive-authorization and domain proof", () => {
+  const body = { targetUrl: URL_OK, acknowledge: true, expiresAt: EXP };
+
+  it("409s, recording nothing, when the caller hasn't verified the domain", async () => {
+    verifiedMock.mockResolvedValue(false);
+    const res = await call("POST", body);
+    expect(res._getStatusCode()).toBe(409);
+    expect((res._getJSONData() as { reason?: string }).reason).toBe("domain_not_verified");
+    expect(verifiedMock).toHaveBeenCalledWith(expect.anything(), "owner-1", URL_OK);
+    expect(recordMock).not.toHaveBeenCalled();
+  });
+
+  it("500s, recording nothing, when the verification lookup fails", async () => {
+    verifiedMock.mockRejectedValue(new Error("db down"));
+    const res = await call("POST", body);
+    expect(res._getStatusCode()).toBe(500);
+    expect(recordMock).not.toHaveBeenCalled();
+  });
+
+  it("lets a revoke through without domain proof", async () => {
+    verifiedMock.mockResolvedValue(false);
+    const res = await call("DELETE", { targetUrl: URL_OK });
+    expect(res._getStatusCode()).toBe(200);
   });
 });

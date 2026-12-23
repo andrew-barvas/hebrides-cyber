@@ -1065,6 +1065,27 @@ openssl dhparam -out /etc/ssl/dhparam.pem 4096
 then point \`ssl_dhparam\` (nginx) or \`SSLOpenSSLConfCmd DHParameters\`
 (Apache) at it. TLS 1.3 gives forward secrecy unconditionally.`;
 
+export const DEEP_TLS_POST_QUANTUM = `Not urgent, and not a vulnerability: plan it into your next TLS upgrade.
+Turning on a hybrid post-quantum key exchange protects today's traffic from
+being recorded now and decrypted later by a quantum computer. NIST IR 8547
+deprecates classical-only key exchange from 2030, and the NCSC's timeline
+has organisations complete migration by 2035. Clients that don't support it
+keep using classical key exchange as before.
+
+- **Behind a CDN or managed platform** (Cloudflare, Azure Front Door, AWS
+  CloudFront, Akamai): this is the provider's setting. Most now offer
+  X25519MLKEM768 by default or as an option, so check its TLS settings or
+  ask the provider when it will.
+- **nginx / Apache / HAProxy on OpenSSL 3.5 or later:** X25519MLKEM768 is
+  built in and on by default. Upgrade OpenSSL and the web server, and if you
+  set an explicit groups list, put it first, e.g.
+  \`ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;\` (nginx).
+- **Older OpenSSL (3.0 to 3.4):** upgrade rather than adding a third-party
+  provider. OpenSSL 3.0's long-term support ended in September 2026.
+
+Re-scan afterwards: the check offers the hybrid groups directly, so a clean
+result confirms the server negotiates one.`;
+
 export const DEEP_TLS_CERTIFICATE = `Fix the certificate itself rather than the protocol configuration.
 
 - **Chain of trust / incomplete chain:** serve the full chain, not just the
