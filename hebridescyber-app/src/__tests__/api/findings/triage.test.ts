@@ -22,6 +22,10 @@ function builder(table: string) {
     select: () => b,
     eq: (col: string, val: unknown) => (op.filters.push(["eq", col, val]), b),
     in: (col: string, val: unknown) => (op.filters.push(["in", col, val]), b),
+    order: () => b,
+    limit: () => b,
+    // The page after the last row: always empty here (pagedRead.ts asks for it).
+    gt: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }),
     upsert: (payload: unknown, options: unknown) => ((op.kind = "upsert"), (op.payload = payload), (op.options = options), b),
     delete: () => ((op.kind = "delete"), b),
     then: (resolve: (v: unknown) => unknown) => {

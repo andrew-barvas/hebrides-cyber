@@ -7,6 +7,8 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import CookieConsent from "@/components/CookieConsent";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { showAdvisoryLinks } from "@/lib/threatWatch/advisoryNav";
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
@@ -125,6 +127,7 @@ function LocalBusinessJsonLd() {
 // into a statically generated page.
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const showThreats = await showAdvisoryLinks(supabaseAdmin);
   return (
     <html lang="en" className={jetbrainsMono.variable}>
       <head>
@@ -144,11 +147,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Suspense fallback={null}>
           <GoogleAnalytics nonce={nonce} />
         </Suspense>
-        <Header />
+        <Header showThreats={showThreats} />
         <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-hidden">
           {children}
         </main>
-        <Footer />
+        <Footer showThreats={showThreats} />
         <CookieConsent />
       </body>
     </html>

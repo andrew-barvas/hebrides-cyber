@@ -377,7 +377,7 @@ Begin in monitor mode so no legitimate mail is affected:
 \`\`\`
 Type: TXT
 Name: _dmarc
-Value: v=DMARC1; p=none; rua=mailto:dmarc@example.com; pct=100
+Value: v=DMARC1; p=none; rua=mailto:<an address you read>
 \`\`\`
 
 Review the aggregate reports for a few weeks, confirm all your legitimate
@@ -386,25 +386,55 @@ senders pass, then tighten to \`p=quarantine\` and finally \`p=reject\`.
 DMARC requires a working SPF or DKIM record first — publish those before
 enforcing.`;
 
-export const DMARC_NONE = `Move DMARC from monitoring to enforcement. With \`p=none\`, spoofed mail is
+/**
+ * The site's own DMARC record with some tags changed (null removes one), so the
+ * advice can be published as it stands instead of overwriting a working rua=
+ * with an example. Backticks and control characters go: the text lands in a
+ * Markdown code block. With no record (older stored scans) it starts from a bare one.
+ */
+export function withDmarcTags(record: string | null, changes: Record<string, string | null>): string {
+  const clean = (record ?? "v=DMARC1; p=none").replace(/[`\x00-\x1f]/g, "");
+  const tags = clean.split(";").map((t) => t.trim()).filter(Boolean);
+  const nameOf = (tag: string) => tag.split("=")[0].trim().toLowerCase();
+  const kept = tags.flatMap((tag) => {
+    const change = changes[nameOf(tag)];
+    if (change === undefined) return [tag];
+    return change === null ? [] : [`${nameOf(tag)}=${change}`];
+  });
+  const added = Object.entries(changes).filter(([name, value]) => value !== null && !tags.some((t) => nameOf(t) === name));
+  return [...kept, ...added.map(([name, value]) => `${name}=${value}`)].join("; ");
+}
+
+const hasTag = (record: string | null, tag: RegExp) => (record ?? "").split(";").some((t) => tag.test(t.trim()));
+
+export const dmarcNoneRemediation = (record: string | null): string => `Move DMARC from monitoring to enforcement. With \`p=none\`, spoofed mail is
 reported but still delivered.
 
-\`\`\`
-v=DMARC1; p=quarantine; rua=mailto:dmarc@example.com; pct=100
-\`\`\`
+This is your current record with only the policy changed:
 
+\`\`\`
+${withDmarcTags(record, { p: "quarantine", pct: null })}
+\`\`\`
+${hasTag(record, /^rua\s*=/i) ? "" : `
+Your record has no \`rua=\` address, so you get no reports. Add \`; rua=mailto:<an address you read>\` first, and
+leave \`p=none\` until the reports have come in.
+`}${hasTag(record, /^sp\s*=\s*none/i) ? `
+It also has \`sp=none\`, which leaves your subdomains unprotected. Remove it once they are ready too.
+` : ""}
 Check your aggregate reports first — every legitimate sender must be passing SPF
 or DKIM, or their mail will start going to spam. Once clean, move to \`p=reject\`.
 You can ease in with \`pct=25\` to apply the policy to a quarter of failing mail.`;
 
-export const DMARC_PARTIAL_ENFORCEMENT = `Your DMARC policy enforces (p=quarantine or p=reject), but \`pct\` is below 100,
+export const dmarcPartialRemediation = (record: string | null): string => `Your DMARC policy enforces (p=quarantine or p=reject), but \`pct\` is below 100,
 so the policy is only applied to that percentage of failing messages — the
 remainder are delivered exactly as if you had no policy at all. \`pct\` is meant
 as a temporary ramp while you confirm legitimate senders pass, not a permanent
 setting.
 
+Your record without it:
+
 \`\`\`
-v=DMARC1; p=reject; pct=100; rua=mailto:dmarc@example.com
+${withDmarcTags(record, { pct: null })}
 \`\`\`
 
 1. Review your aggregate (rua) reports and confirm every legitimate sender is
@@ -415,13 +445,13 @@ v=DMARC1; p=reject; pct=100; rua=mailto:dmarc@example.com
 Leaving a reduced \`pct\` in place indefinitely means spoofed mail still gets
 through a fraction of the time, which is the exact gap DMARC exists to close.`;
 
-export const DMARC_NO_REPORTING = `Your DMARC policy enforces, but has no \`rua=\` aggregate-reporting address, so
+export const dmarcNoReportingRemediation = (record: string | null): string => `Your DMARC policy enforces, but has no \`rua=\` aggregate-reporting address, so
 you get no feedback at all: no visibility into who is sending mail as your
 domain, which of your own senders are failing authentication, or whether a
 spoofing campaign is underway. Add one:
 
 \`\`\`
-v=DMARC1; p=reject; rua=mailto:dmarc@example.com
+${withDmarcTags(record, { rua: "mailto:<an address you read>" })}
 \`\`\`
 
 A plain mailbox is the simplest start; the reports arrive as periodic XML
@@ -1086,6 +1116,57 @@ keep using classical key exchange as before.
 Re-scan afterwards: the check offers the hybrid groups directly, so a clean
 result confirms the server negotiates one.`;
 
+export const redirectOnlyTargetRemediation = (host: string | null): string =>
+  host
+    ? `Scan https://${host} as well: that is where your site is. It needs its own ownership check first.`
+    : "If the site it leads to is yours, add that address and scan it. Nothing needs changing here.";
+
+export const DEEP_TLS_PLATFORM_MANAGED = `Nothing to change on your side. Microsoft Azure handles the encrypted connection
+for this site, and Azure Static Web Apps has no setting for this. It isn't a fault in your site, it
+doesn't lower your score, and moving host just to clear it isn't worthwhile.
+
+If the site runs on Azure App Service instead, look under Configuration > General
+settings for the minimum TLS version and, on Premium plans, the minimum TLS
+cipher suite.`;
+
+export const DEEP_TLS_OCSP_STAPLING = `Turn on OCSP stapling, so the server itself proves its certificate hasn't been
+revoked instead of leaving each browser to ask the certificate authority. The
+certificate is fine as it is: this is a server setting.
+
+**nginx:**
+\`\`\`nginx
+ssl_stapling on;
+ssl_stapling_verify on;
+resolver 1.1.1.1 8.8.8.8;
+\`\`\`
+
+**Apache:**
+\`\`\`apache
+SSLUseStapling on
+SSLStaplingCache "shmcb:logs/ssl_stapling(32768)"
+\`\`\`
+
+On a managed host or CDN this is the provider's setting, not yours.`;
+
+export const DEEP_TLS_WILDCARD_CERTIFICATE = `Your certificate covers every name under the domain (\`*.\`). That is valid and
+common, but anyone who obtains its key can pose as any of those names, so it
+matters more where the key is kept.
+
+If only a few names are in use, ask for a certificate listing just those. If you
+keep the wildcard, limit which servers hold its key.`;
+
+export const DEEP_TLS_SIGNATURE_ALGORITHMS = `The server is willing to sign TLS 1.2 handshakes with SHA-1 when a visitor's
+software offers nothing newer. Current browsers never do.
+
+List the signature algorithms the server may use, leaving SHA-1 out. In nginx
+(1.19.4 or later):
+\`\`\`nginx
+ssl_conf_command SignatureAlgorithms ECDSA+SHA256:RSA-PSS+SHA256:RSA+SHA256:ECDSA+SHA384:RSA-PSS+SHA384:RSA+SHA384;
+\`\`\`
+
+Keeping OpenSSL up to date also helps: version 3 refuses SHA-1 signatures by
+default.`;
+
 export const DEEP_TLS_CERTIFICATE = `Fix the certificate itself rather than the protocol configuration.
 
 - **Chain of trust / incomplete chain:** serve the full chain, not just the
@@ -1491,6 +1572,56 @@ export function typosquatRiskRemediation(ecosystemLabel: string, packageName: st
 3. If \`${packageName}\` really is what you intended (an unrelated, legitimately small package that happens to be one character off), no action is needed beyond double-checking it is the package you expect at https://www.npmjs.com/package/${packageName} or https://pypi.org/project/${packageName}/.
 
 This is a heuristic signal from name similarity plus registry release history, not a confirmed-malicious verdict — it will not catch every typosquat, and a small number of genuinely unrelated packages may be flagged. If this package is in fact malicious, consider reporting it to the registry's security team (npm: security@npmjs.com; PyPI: https://pypi.org/security/).`;
+}
+
+/**
+ * An unclaimed private package name (src/lib/scanners/unclaimedPackage.ts).
+ * The fix is to tie the package to its private registry, so a public package
+ * of the same name is never considered. Deliberately says nothing about
+ * registering the name: it may not be the reader's to register.
+ */
+export function unclaimedPackageRemediation(ecosystem: "npm" | "PyPI", packageName: string, scope: string | null): string {
+  const check = `Check first that \`${packageName}\` is one of your own private packages. If nobody recognises it, find out how it was added (\`git log -S "${packageName}"\`) and remove it if it isn't needed.`;
+  const upstream = "If your private registry also mirrors the public one, set it to never fetch your internal names from upstream (often called routing rules, exclude patterns or upstream blocking).";
+  if (ecosystem === "PyPI") {
+    return `${check}
+
+Then make sure Python installs only ever take it from your private index:
+
+1. **pip:** don't use \`--extra-index-url\` for private packages. pip treats every index equally and installs the highest version it finds on any of them. Use one \`--index-url\` that points at your private index, and let that index serve public packages too.
+2. **Poetry:** add the private index with \`priority = "explicit"\` and name it on the package: \`${packageName} = { version = "...", source = "your-index" }\`.
+3. **Pipenv:** set \`index = "your-index"\` on the package in your Pipfile.
+4. ${upstream}
+5. Pin versions with hashes (\`pip install --require-hashes\`, or a committed lockfile) so a different package can't be swapped in.
+
+If the setting already exists outside the repository (on developer machines or in CI), add it to the repository too, so that every install uses it. Then re-scan.`;
+  }
+  const scopeStep = scope
+    ? `Tie the \`${scope}\` scope to your private registry in a \`.npmrc\` committed at the root of the repository:
+
+\`\`\`
+${scope}:registry=https://your-private-registry.example/
+\`\`\`
+
+   (Yarn 2 and later use \`npmScopes\` in \`.yarnrc.yml\` instead.) Keep access tokens out of this file.
+2. Confirm that your organisation owns \`${scope}\` on npmjs.com. Only the owner of a scope can publish under it. If someone else owns it, move your packages to a scope you do own.`
+    : `Move the package under an npm scope your organisation owns (for example \`@your-company/${packageName}\`). A name without a scope can't be tied to one registry in \`.npmrc\`, but a scope can:
+
+\`\`\`
+@your-company:registry=https://your-private-registry.example/
+\`\`\`
+
+   (Yarn 2 and later use \`npmScopes\` in \`.yarnrc.yml\` instead.) Keep access tokens out of this file.
+2. Until then, set \`registry=\` in the repository's \`.npmrc\` to your private registry, so that installs don't ask the public one directly.`;
+  return `${check}
+
+Then make sure installs only ever take it from your private registry:
+
+1. ${scopeStep}
+3. ${upstream}
+4. Commit your lockfile and install with \`npm ci\` (or \`--frozen-lockfile\` for Yarn and pnpm) in CI, so that builds use the exact packages you reviewed.
+
+If the setting already exists outside the repository (on developer machines or in CI), add it to the repository too, so that every install uses it. Then re-scan.`;
 }
 
 // ---------------------------------------------------------------------------

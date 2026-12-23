@@ -27,9 +27,12 @@ export type GuardDecision = {
 };
 
 const PAGE = 1000;
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
+/** Our own site isn't a customer, even though an account of ours has verified it: briefs link to it. */
+const OWN_DOMAIN = new URL(SITE_URL).hostname.replace(/^www\./, "");
 
 /**
- * Every verified customer domain, lower-cased and without a leading "www.",
+ * Every verified customer domain (not our own), lower-cased and without a leading "www.",
  * or null when the table can't be read: the caller must then hold the post.
  */
 export async function loadCustomerDomains(db: SupabaseClient): Promise<Set<string> | null> {
@@ -46,7 +49,7 @@ export async function loadCustomerDomains(db: SupabaseClient): Promise<Set<strin
       const rows = (data ?? []) as { domain: string | null }[];
       for (const row of rows) {
         const domain = row.domain?.trim().toLowerCase().replace(/^www\./, "");
-        if (domain) domains.add(domain);
+        if (domain && domain !== OWN_DOMAIN) domains.add(domain);
       }
       if (rows.length < PAGE) return domains;
     }
@@ -90,8 +93,6 @@ export function guardBlogPost(post: BlogPostDraft, domains: Set<string> | null):
   }
   return { post: cleaned, holdReasons, scrubbed };
 }
-
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
 /**
  * Saves the post: published (at publishedAt) when the guard passes, otherwise

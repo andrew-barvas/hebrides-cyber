@@ -75,6 +75,7 @@ import { hostOf, syncFindingLifecycle } from "./findingLifecycle";
 import { assessFindings, attachExploitability, type ExploitabilityAssessment } from "./exploitability";
 import { persistAssessments, supersedeAssessments } from "./exploitability/persist";
 import { consolidateFindings } from "./findingConsolidation";
+import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
 import { triageIfEnabled } from "./scanners/aiTriage";
@@ -147,6 +148,14 @@ export type ExecuteScanOptions = {
    * `DISABLE_PROOF_OF_EXPLOIT=1` turns it off everywhere. See proofOfExploit.ts.
    */
   confirmExploits?: boolean;
+  /**
+   * Don't mark the scan failed when it fails: the queue worker decides whether
+   * it is tried again first (scanJobFailure.ts), and a page polling the scan
+   * would otherwise see "failed" for one that is about to be retried.
+   */
+  leaveFailureToCaller?: boolean;
+  /** Make none of the scan's AI calls (summary, triage), which are billed per use. Set on an automatic retry. */
+  skipAi?: boolean;
 };
 
 /** Best-effort: never fails a scan, and a failed or skipped check leaves a finding unconfirmed (never "disproved"). */
@@ -658,11 +667,12 @@ export async function runExtendedTools(
         detail: `A web application firewall (${waf.waf}${waf.vendor ? `, ${waf.vendor}` : ""}) is protecting this application. ${waf.evidence}`,
       });
     } else {
+      // Info: having no WAF is a missing extra layer, not a weakness in the site.
       findings.push({
         checkId: "whatwaf.no-waf",
-        severity: "medium",
+        severity: "info",
         title: "[WhatWaf] No Web Application Firewall detected",
-        detail: `No WAF was detected protecting this application. ${waf.evidence} A WAF provides defence-in-depth against common web attacks.`,
+        detail: `No WAF was detected protecting this application. ${waf.evidence} A WAF is an optional extra layer against common web attacks, so this doesn't affect the score.`,
         remediation: WAF_NOT_DETECTED,
       });
     }
@@ -1108,6 +1118,7 @@ export async function executeScan(
           : null;
       const toolOutcome = await runExtendedTools(targetUrl, repoConnection?.github_repo ?? null, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls);
       extended = toolOutcome.extended;
+      if ((extended.zap as { status?: string } | undefined)?.status === "completed") toolOutcome.findings.push(...redirectOnlyFindings(targetUrl, crawl));
       if (toolOutcome.supersedesReconSubdomains) {
         findings = findings.filter((f) => f.checkId !== "recon.subdomains-found");
       }
@@ -1262,7 +1273,7 @@ export async function executeScan(
     if (options.confirmExploits ?? !isNonIntrusiveProfile(profile)) {
       findings = await confirmExploitable(targetUrl, findings);
       // Runs after the deterministic proofs so it only sees what they couldn't prove.
-      findings = await triageIfEnabled(targetUrl, findings);
+      if (!options.skipAi) findings = await triageIfEnabled(targetUrl, findings);
     }
 
     // Exploitability verdict (confirmed / theoretical / unknown): a final,
@@ -1279,7 +1290,7 @@ export async function executeScan(
     // — the risk exists. Never fails the scan: no triage means a normal score.
     const scoredFindings = triageLoad.host ? excludeFalsePositives(findings, triageLoad.host, triage) : findings;
 
-    summary = await generateAiSummary(results, scoredFindings);
+    summary = options.skipAi ? summariseResults(results).summary : await generateAiSummary(results, scoredFindings);
     score = scoreFromFindings(scoredFindings);
 
     // Exploitability (src/lib/exploitability): pure, sends nothing, so it runs
@@ -1394,14 +1405,16 @@ export async function executeScan(
       });
     }
   } catch (err) {
-    await supabaseAdmin
-      .from("scans")
-      .update({ status: "failed", error_detail: (err as Error)?.message?.slice(0, 2000) ?? "unknown error" })
-      .eq("id", scanId)
-      .then(
-        () => {},
-        () => {}
-      );
+    if (!options.leaveFailureToCaller) {
+      await supabaseAdmin
+        .from("scans")
+        .update({ status: "failed", error_detail: (err as Error)?.message?.slice(0, 2000) ?? "unknown error" })
+        .eq("id", scanId)
+        .then(
+          () => {},
+          () => {}
+        );
+    }
     await logAuditEvent(supabaseAdmin, {
       actorId: ownerId,
       action: "scan.failed",
