@@ -1,10 +1,10 @@
-// isDomainVerified and verification expiry (migration 106), apart from
+// isDomainVerified and verification expiry (migration 107), apart from
 // ownership.test.ts, whose DNS module mock these reads don't need.
 import { describe, it, expect } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isDomainVerified } from "./ownership";
 
-describe("isDomainVerified and verification expiry (migration 106)", () => {
+describe("isDomainVerified and verification expiry (migration 107)", () => {
   // users answers is_admin; each verifications read takes the next answer.
   const db = (verificationAnswers: { data: unknown; error: unknown }[], isAdmin = false) => {
     const selects: string[] = [];
@@ -30,7 +30,7 @@ describe("isDomainVerified and verification expiry (migration 106)", () => {
     await expect(isDomainVerified(db([{ data: { verified_at: "2026-09-01T00:00:00Z", expires_at: past }, error: null }]).client, "o1", "https://shop.example/")).resolves.toBe(false);
   });
 
-  it("before 106 is applied (column missing), falls back to verified_at alone", async () => {
+  it("before 107 is applied (column missing), falls back to verified_at alone", async () => {
     const { client, selects } = db([
       { data: null, error: { code: "42703", message: 'column verifications.expires_at does not exist' } },
       { data: { verified_at: "2026-09-01T00:00:00Z" }, error: null },

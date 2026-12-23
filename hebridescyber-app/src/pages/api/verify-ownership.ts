@@ -75,7 +75,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(404).json({ error: "No pending verification for this domain — call action=start first" });
     }
 
-    // A lapsed verification (migration 106) is checked again like a new one.
+    // A lapsed verification (migration 107) is checked again like a new one.
     if (isVerificationCurrent(existing)) {
       return res.status(200).json({ verified: true, alreadyVerified: true, expiresAt: existing.expires_at ?? null });
     }

@@ -184,7 +184,7 @@ export async function isDomainVerifiedByOwner(
 }
 
 /**
- * The verification's verified_at and expires_at (migration 106). Before 106
+ * The verification's verified_at and expires_at (migration 107). Before 107
  * is applied (the scan workers run master's code in the minutes before the
  * deploy applies migrations) expires_at doesn't exist: read verified_at alone
  * rather than refuse every scan.

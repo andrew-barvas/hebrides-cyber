@@ -1,4 +1,4 @@
--- Migration 106: domain ownership verification expires (audit task
+-- Migration 107: domain ownership verification expires (audit task
 -- SC-01). A verification used to last for ever: a domain that was sold, or
 -- whose DNS record was taken down, stayed "verified" and kept being scanned.
 -- Now a verification is good until expires_at. A daily job

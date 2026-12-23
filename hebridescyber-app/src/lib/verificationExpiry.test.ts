@@ -19,7 +19,7 @@ describe("isVerificationCurrent", () => {
     expect(isVerificationCurrent(null, NOW)).toBe(false);
   });
 
-  it("still counts a row with no expiry yet (written before migration 106 was backfilled)", () => {
+  it("still counts a row with no expiry yet (written before migration 107 was backfilled)", () => {
     expect(isVerificationCurrent({ verified_at: "2026-09-01T00:00:00Z", expires_at: null }, NOW)).toBe(true);
     expect(isVerificationCurrent({ verified_at: "2026-09-01T00:00:00Z" }, NOW)).toBe(true);
   });

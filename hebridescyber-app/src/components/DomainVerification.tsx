@@ -28,7 +28,7 @@ type StartResponse = {
 type CheckResponse = { verified: boolean; hints?: string[] };
 
 // lapsed: was verified, but the daily re-check couldn't find the record or
-// file and the verification expired (migration 106), so scans have stopped.
+// file and the verification expired (migration 107), so scans have stopped.
 type KnownDomain = { domain: string; verified: boolean; lapsed: boolean; expiresAt: string | null };
 
 function CopyButton({ text, label }: { text: string; label: string }) {

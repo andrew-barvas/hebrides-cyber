@@ -1,4 +1,4 @@
-// Daily: re-checks domain ownership before it lapses (migration 106, audit
+// Daily: re-checks domain ownership before it lapses (migration 107, audit
 // task SC-01). Run by .github/workflows/reverify-domains.yml.
 //
 // For each verified domain within 14 days of expiry (or up to 30 days past
@@ -7,7 +7,10 @@
 // and, only when that misses, one GET of that one file). Found: the
 // verification is good for another 90 days. Not found: the owner is emailed 14
 // and 3 days before, and on the day it lapses, when scans of it stop. Rows
-// with no expiry yet (written before 106 reached the deploy) get one.
+// with no expiry yet (written before 107 reached the deploy) get one.
+//
+// Actions logs of this repo are public: log a row's id, never its domain, its
+// owner's email, or an error message that could carry either.
 //
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/reverify-domains.ts [--dry-run]
@@ -79,7 +82,7 @@ async function main() {
   const db = createScriptSupabase();
   const now = new Date();
 
-  // Rows verified before migration 106 reached the deploy have no expiry.
+  // Rows verified before migration 107 reached the deploy have no expiry.
   if (!dryRun) {
     const { error } = await db
       .from("verifications")
@@ -98,17 +101,17 @@ async function main() {
     let passed = false;
     try {
       passed = (await verifyDomain(row.domain, row.token)).verified;
-    } catch (err) {
-      console.warn(`[reverify] ${row.domain}: check threw (${(err as Error).message}); counted as not found`);
+    } catch {
+      console.warn(`[reverify] ${row.id}: check threw; counted as not found`);
     }
     const decision = decideReverification(row, passed, now);
-    console.log(`[reverify] ${row.domain}: ${passed ? "renewed" : `not found${decision.notice ? `, notice ${decision.notice}` : ""}`}`);
+    console.log(`[reverify] ${row.id}: ${passed ? "renewed" : `not found${decision.notice ? `, notice ${decision.notice}` : ""}`}`);
     if (dryRun) continue;
 
     const { error } = await db.from("verifications").update(decision.patch).eq("id", row.id);
     if (error) {
       failures++;
-      console.error(`[reverify] ${row.domain}: couldn't save (${error.message})`);
+      console.error(`[reverify] ${row.id}: couldn't save (${error.message})`);
       continue;
     }
     if (decision.renewed) {
@@ -122,12 +125,12 @@ async function main() {
       const { data: user } = await db.from("users").select("email").eq("id", row.owner).maybeSingle();
       const to = (user as { email?: string | null } | null)?.email;
       if (!to) {
-        console.warn(`[reverify] ${row.domain}: owner has no email on file; notice not sent`);
+        console.warn(`[reverify] ${row.id}: owner has no email on file; notice not sent`);
         continue;
       }
       const sent = await sendEmail({ to, ...noticeEmail(row.domain, decision.notice, row.expires_at, now) });
       if (sent.ok) notices++;
-      else console.error(`[reverify] ${row.domain}: notice not sent (${sent.error ?? "unknown error"})`);
+      else console.error(`[reverify] ${row.id}: notice not sent`);
     }
   }
 

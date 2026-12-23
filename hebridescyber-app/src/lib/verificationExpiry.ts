@@ -1,5 +1,5 @@
 // When a domain ownership verification stops counting, and what the daily
-// re-check does about it (migration 106, audit task SC-01). Pure, so
+// re-check does about it (migration 107, audit task SC-01). Pure, so
 // the rules are tested without Supabase; src/scripts/reverify-domains.ts does
 // the reads, the live DNS/file check and the emails.
 
@@ -21,7 +21,7 @@ export type VerificationTimes = { verified_at: string | null; expires_at?: strin
 
 /**
  * Does this verification count now? It needs verified_at, and expires_at in
- * the future. A row with no expires_at was written before migration 106 and
+ * the future. A row with no expires_at was written before migration 107 and
  * not yet backfilled; it still counts, and the daily job gives it an expiry.
  */
 export function isVerificationCurrent(row: VerificationTimes | null | undefined, now: Date = new Date()): boolean {

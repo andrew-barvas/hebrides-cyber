@@ -215,7 +215,7 @@ describe("POST /api/verify-ownership", () => {
       expect(verifyDomainMock).not.toHaveBeenCalled();
     });
 
-    // Migration 106: a lapsed verification is checked again like a new one.
+    // Migration 107: a lapsed verification is checked again like a new one.
     it("re-checks a lapsed verification, and a pass gives it a fresh 90-day expiry", async () => {
       queues.verifications = [{ data: { id: "v1", token: "tok", verified_at: "2026-01-01T00:00:00Z", expires_at: "2026-02-01T00:00:00Z" }, error: null }];
       verifyDomainMock.mockResolvedValue({ verified: true, method: "file" });

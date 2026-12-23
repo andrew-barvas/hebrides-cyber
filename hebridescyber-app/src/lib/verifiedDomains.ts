@@ -22,7 +22,7 @@ export function useVerifiedDomains(): VerifiedDomains {
       ]);
       if (cancelled) return;
       setState({
-        // A lapsed verification (migration 106) no longer lets a scan run.
+        // A lapsed verification (migration 107) no longer lets a scan run.
         domains: new Set(
           ((verified.data ?? []) as { domain: string; verified_at: string | null; expires_at?: string | null }[])
             .filter((v) => isVerificationCurrent(v))
