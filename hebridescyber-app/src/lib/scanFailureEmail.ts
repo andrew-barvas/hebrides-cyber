@@ -1,9 +1,13 @@
 // The one email an owner gets when a scan has finally failed (S2).
 //
+// One per site, too: once an email about a site has gone out, later failures of
+// it are silent until a scan of it finishes. Without that, a site that is down
+// under a daily schedule means a daily email.
+//
 // Claim first, send second: failure_notified_at is set by a conditional update,
 // so two workers (or a worker and the sweep) can never both send. The price is
-// that an email the provider refuses isn't tried again; the dashboard still
-// shows the failure. Never throws, and logs no address, site or error text
+// that an email the provider refuses isn't tried again for that job; the
+// dashboard still shows the failure, and the site's next failure is emailed. Never throws, and logs no address, site or error text
 // (the Actions logs are public).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
@@ -31,16 +35,34 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
 
     const { data: sub } = await supabase.from("subscriptions").select("notify_email").eq("owner", job.owner).maybeSingle();
     if (sub?.notify_email === false) return false;
+    if (await alreadyTold(supabase, job)) return false;
     const { data: user } = await supabase.from("users").select("email").eq("id", job.owner).maybeSingle();
     if (!user?.email) return false;
 
     const result = await sendEmail({ to: user.email as string, ...buildScanFailedEmail(job, siteUrl) });
-    if (!result.ok) console.error(`[scanFailureEmail] job ${job.id}: the email was not accepted`);
+    if (result.ok) await supabase.from("scan_jobs").update({ failure_emailed_at: new Date().toISOString() }).eq("id", job.id);
+    else console.error(`[scanFailureEmail] job ${job.id}: the email was not accepted`);
     return result.ok;
   } catch {
     console.error(`[scanFailureEmail] job ${jobId}: could not send the failure email`);
     return false;
   }
+}
+
+/**
+ * Has the owner been emailed about this site since a scan of it last finished?
+ * An unreadable answer counts as no: a second email is better than none. Two
+ * scans of one site failing at the same moment can still send one each.
+ */
+async function alreadyTold(supabase: SupabaseClient, job: FailedJob): Promise<boolean> {
+  // Both queries are written out in full so unpagedReads.test.ts can see their .limit(1).
+  const { data: emailed } = await supabase.from("scan_jobs").select("created_at").eq("owner", job.owner).eq("target_url", job.target_url).neq("id", job.id)
+    .eq("status", "failed").not("failure_emailed_at", "is", null).order("created_at", { ascending: false }).limit(1);
+  const since = (emailed as Array<{ created_at: string }> | null)?.[0]?.created_at;
+  if (!since) return false;
+  const { data: finished, error } = await supabase.from("scan_jobs").select("created_at").eq("owner", job.owner).eq("target_url", job.target_url).neq("id", job.id)
+    .eq("status", "completed").gte("created_at", since).limit(1);
+  return !error && !finished?.length;
 }
 
 /** Failures recorded without an email: those reset_stale_scan_jobs() gave up on, or a worker that died in between. */
@@ -76,7 +98,7 @@ export function buildScanFailedEmail(job: FailedJob, siteUrl: string): { subject
         </a>
       </p>
       <p style="margin:0;color:#9ca3af;font-size:12px;">
-        You can turn scan emails off in your dashboard notification settings.
+        We won't email you about this site again until a scan of it finishes. You can turn scan emails off in your dashboard notification settings.
       </p>
     </div>
   `,

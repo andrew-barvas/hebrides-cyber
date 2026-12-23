@@ -314,3 +314,57 @@ describe("the final-failure email", () => {
     expect(lines.join("\n")).not.toMatch(/shop\.test|owner@x\.test/);
   });
 });
+
+describe("one failure email per site until a scan of it finishes", () => {
+  const EMAILED = "2026-12-22T03:20:00.000Z";
+  const past = (over: Row): Row => ({ owner: "o1", target_url: `https://${HOST}/`, status: "failed", created_at: "2026-12-22T03:00:00.000Z", retry_count: 2, failure_code: "temporary", failure_notified_at: EMAILED, failure_emailed_at: EMAILED, ...over });
+  /** A scan failing today, after these earlier jobs. */
+  const failsAfter = async (...earlier: Row[]) => {
+    const d = setup({ created_at: "2026-12-23T03:00:00.000Z" });
+    d.rows("scan_jobs").push(...earlier.map((e, i) => past({ id: `old-${i}`, ...e })));
+    await work(d);
+    expect(job(d)).toMatchObject({ status: "failed" });
+    return d;
+  };
+
+  it("says nothing more about a site it has already emailed about", async () => {
+    const d = await failsAfter({});
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    // Settled, so the sweep doesn't pick it up again.
+    expect(job(d).failure_notified_at).toBeTruthy();
+    expect(job(d).failure_emailed_at ?? null).toBeNull();
+  });
+
+  it("stays quiet through a run of failures, not just the second", async () => {
+    await failsAfter({}, { created_at: "2026-12-22T15:00:00.000Z", failure_emailed_at: null });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("emails again once a scan of the site has finished in between", async () => {
+    const d = await failsAfter({}, { status: "completed", created_at: "2026-12-22T15:00:00.000Z", failure_code: null, failure_notified_at: null, failure_emailed_at: null });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+    expect(job(d).failure_emailed_at).toBeTruthy();
+  });
+
+  it("counts the emailed job itself finishing, after an admin ran it again", async () => {
+    await failsAfter({ status: "completed" });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("isn't silenced by another site, another owner, or an email that never went out", async () => {
+    await failsAfter({ target_url: "https://other.test/" }, { owner: "o2" }, { failure_emailed_at: null });
+    expect(sendEmailMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't count an email the provider refused", async () => {
+    sendEmailMock.mockResolvedValue({ ok: false });
+    const d = setup();
+    await work(d);
+    expect(job(d).failure_emailed_at ?? null).toBeNull();
+  });
+
+  it("tells the owner that it won't email about the site again until then", async () => {
+    await work(setup());
+    expect(sendEmailMock.mock.calls[0][0].html).toContain("We won't email you about this site again until a scan of it finishes.");
+  });
+});
