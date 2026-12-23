@@ -14,6 +14,9 @@
 // same blog/<slug> URL construction, so a feed item never points at a post
 // the site itself would 404 on.
 import { supabase } from "@/lib/supabaseClient";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { listAdvisoriesFirstPublishedBetween, publicAdvisoriesEnabled, type AdvisoryLink } from "@/lib/threatWatch/publicAdvisories";
+import { advisoryUrl, firstSentence } from "@/lib/threatWatch/advisoryText";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 const FEED_TITLE = "Security Weekly — Hebrides Cyber";
@@ -48,17 +51,39 @@ function rfc822(iso: string): string | null {
   return Number.isFinite(t) ? new Date(t).toUTCString() : null;
 }
 
-export function buildFeedXml(posts: FeedPost[], now: Date): string {
-  const items = posts
-    .map((post) => {
-      const pubDate = rfc822(post.published_at);
-      const url = `${SITE_URL}/blog/${post.slug}`;
-      const description = post.meta_description || post.excerpt || "";
+/** A public threat advisory first published recently (docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md). */
+export type FeedAdvisory = AdvisoryLink;
+
+/** How far back the feed announces advisories. Re-publishes never add an item: it is keyed on first publish. */
+export const ADVISORY_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+type FeedItem = { title: string; url: string; description: string; date: string };
+
+export function buildFeedXml(posts: FeedPost[], now: Date, advisories: FeedAdvisory[] = []): string {
+  let entries: FeedItem[] = posts.map((post) => ({
+    title: post.title,
+    url: `${SITE_URL}/blog/${post.slug}`,
+    description: post.meta_description || post.excerpt || "",
+    date: post.published_at,
+  }));
+  if (advisories.length > 0) {
+    // Posts arrive newest first; advisories are merged in by date. A stable sort keeps same-date order.
+    const time = (iso: string) => (Number.isFinite(Date.parse(iso)) ? Date.parse(iso) : 0);
+    entries = [
+      ...entries,
+      ...advisories.map((a) => ({ title: `Advisory: ${a.name}`, url: advisoryUrl(a.slug), description: firstSentence(a.summary), date: a.firstPublishedAt })),
+    ]
+      .sort((x, y) => time(y.date) - time(x.date))
+      .slice(0, MAX_ITEMS);
+  }
+  const items = entries
+    .map((item) => {
+      const pubDate = rfc822(item.date);
       return `    <item>
-      <title>${escapeXml(post.title)}</title>
-      <link>${escapeXml(url)}</link>
-      <guid isPermaLink="true">${escapeXml(url)}</guid>
-      <description>${escapeXml(description)}</description>${pubDate ? `\n      <pubDate>${pubDate}</pubDate>` : ""}
+      <title>${escapeXml(item.title)}</title>
+      <link>${escapeXml(item.url)}</link>
+      <guid isPermaLink="true">${escapeXml(item.url)}</guid>
+      <description>${escapeXml(item.description)}</description>${pubDate ? `\n      <pubDate>${pubDate}</pubDate>` : ""}
     </item>`;
     })
     .join("\n");
@@ -85,7 +110,8 @@ export async function GET(): Promise<Response> {
     .order("published_at", { ascending: false })
     .limit(MAX_ITEMS);
 
-  const xml = buildFeedXml((data ?? []) as FeedPost[], new Date());
+  const now = new Date();
+  const xml = buildFeedXml((data ?? []) as FeedPost[], now, await recentAdvisories(now));
   return new Response(xml, {
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
@@ -93,4 +119,13 @@ export async function GET(): Promise<Response> {
       "Cache-Control": "public, max-age=900",
     },
   });
+}
+
+/** Advisories first published in the last 30 days, through the service role; none while the pages are off or the read fails. */
+async function recentAdvisories(now: Date): Promise<FeedAdvisory[]> {
+  if (!(await publicAdvisoriesEnabled(supabaseAdmin))) return [];
+  // The window ends at the next whole minute, so repeated requests share one cached read.
+  const to = Math.ceil(now.getTime() / 60_000) * 60_000;
+  const result = await listAdvisoriesFirstPublishedBetween(supabaseAdmin, new Date(to - ADVISORY_WINDOW_MS).toISOString(), new Date(to).toISOString());
+  return result.ok ? result.value : [];
 }

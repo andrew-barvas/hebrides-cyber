@@ -18,7 +18,7 @@ const { authenticateApiRequestMock, checkRateLimitMock, tables, launchMock, pdfS
 function builder(table: string) {
   const reply = () => Promise.resolve(tables[table]?.shift() ?? { data: null, error: null });
   const b: Record<string, unknown> = {};
-  for (const op of ["select", "eq", "order", "limit", "in"]) b[op] = () => b;
+  for (const op of ["select", "eq", "order", "limit", "in", "gt"]) b[op] = () => b;
   b.maybeSingle = reply;
   b.then = (resolve: (v: unknown) => void, reject: (e: unknown) => void) => reply().then(resolve, reject);
   return b;
@@ -58,7 +58,7 @@ function portfolio(brand: { brand_name?: string; brand_logo_url?: string } | nul
     error: null,
   }];
   tables.subscriptions.push({ data: brand, error: null });
-  tables.finding_triage = [{ data: [{ target_host: "b.example", check_id: "fp", state: "false_positive", reason: "not a real issue", expires_at: null }], error: null }];
+  tables.finding_triage = [{ data: [{ id: "t1", target_host: "b.example", check_id: "fp", state: "false_positive", reason: "not a real issue", expires_at: null }], error: null }];
   tables.scan_results = [{
     data: [
       { scan_id: "s-a2", score: 45, findings: [{ checkId: "hsts", severity: "high", title: "Missing HSTS", detail: "d" }] },

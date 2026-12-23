@@ -58,10 +58,10 @@ beforeEach(() => {
   signOutMock.mockReset().mockResolvedValue(undefined);
 });
 
-const MARKETING_LINKS = ["Services", "What We Check", "Pricing", "Blog", "Contact"];
+const MARKETING_LINKS = ["Services", "What We Check", "Pricing", "Threats", "Blog", "Contact"];
 
 async function renderSignedOut() {
-  render(<Header />);
+  render(<Header showThreats />);
   await waitFor(() => expect(screen.getByText("Sign in")).toBeInTheDocument());
 }
 
@@ -70,7 +70,7 @@ async function renderSignedIn(pathname: string, isAdmin = false) {
   state.session = { user: { id: "user-1" } };
   state.isAdmin = isAdmin;
   document.cookie = `${SESSION_COOKIE}=x`;
-  render(<Header />);
+  render(<Header showThreats />);
   await waitFor(() => expect(screen.getByText("Sign out")).toBeInTheDocument());
 }
 
@@ -82,20 +82,20 @@ describe("Header — loading the Supabase client only when needed", () => {
   });
 
   it("picks up a sign-in on the next navigation, without a page reload", async () => {
-    const { rerender } = render(<Header />);
+    const { rerender } = render(<Header showThreats />);
     await waitFor(() => expect(screen.getByText("Sign in")).toBeInTheDocument());
 
     state.session = { user: { id: "user-1" } };
     document.cookie = `${SESSION_COOKIE}=x`;
     state.pathname = "/dashboard";
-    rerender(<Header />);
+    rerender(<Header showThreats />);
 
     await waitFor(() => expect(screen.getByText("Sign out")).toBeInTheDocument());
   });
 
   it("loads the client on a sign-in callback URL so it can finish the sign-in", async () => {
     window.history.replaceState(null, "", "/?code=abc");
-    render(<Header />);
+    render(<Header showThreats />);
     await waitFor(() => expect(onAuthStateChangeMock).toHaveBeenCalled());
   });
 
@@ -150,5 +150,13 @@ describe("Header — marketing nav vs app-shell nav", () => {
       expect(within(drawer).queryByText(label)).not.toBeInTheDocument();
     }
     expect(within(drawer).getByText("Dashboard")).toBeInTheDocument();
+  });
+});
+
+describe("Header, threat advisories off", () => {
+  it("leaves the Threats link out, so no page links to a 404", () => {
+    render(<Header />);
+    expect(screen.queryByText("Threats")).not.toBeInTheDocument();
+    expect(screen.getByText("Blog")).toBeInTheDocument();
   });
 });

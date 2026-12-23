@@ -129,6 +129,7 @@ describe("/api/admin/threats", () => {
         { name: "threat_watch.webhooks", disabled: false },
         { name: "threat_watch.advisory_seed", disabled: false },
         { name: "threat_watch.safe_checks", disabled: false },
+        { name: "threat_watch.public_pages", disabled: false },
       ],
     });
     state.respond = () => ({ error: { message: "x" } });

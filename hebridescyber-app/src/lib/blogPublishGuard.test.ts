@@ -92,6 +92,14 @@ describe("loadCustomerDomains", () => {
     expect(ranges).toEqual([[0, 999], [1000, 1999]]);
   });
 
+  it("leaves out our own site, which every brief may link to", async () => {
+    const { db } = fakeDb([{ data: [{ domain: "www.hebridescyber.co.uk" }, { domain: "hebridescyber.co.uk" }, { domain: CUSTOMER }], error: null }]);
+    const domains = await loadCustomerDomains(db);
+    expect([...(domains ?? [])]).toEqual([CUSTOMER]);
+    const body = "New advisory: https://www.hebridescyber.co.uk/threats/example-flaw";
+    expect(guardBlogPost(post({ body }), domains).holdReasons).toEqual([]);
+  });
+
   it("is null on an error answer or a throw", async () => {
     await expect(loadCustomerDomains(fakeDb([{ data: null, error: { message: "boom" } }]).db)).resolves.toBeNull();
     await expect(loadCustomerDomains(fakeDb([new Error("network")]).db)).resolves.toBeNull();

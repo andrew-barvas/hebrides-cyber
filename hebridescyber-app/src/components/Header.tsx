@@ -36,7 +36,7 @@ function ThemeToggle() {
   );
 }
 
-export default function Header() {
+export default function Header({ showThreats = false }: { showThreats?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -109,6 +109,8 @@ export default function Header() {
     { href: "/services",       label: "Services" },
     { href: "/what-we-check",  label: "What We Check" },
     { href: "/pricing",        label: "Pricing" },
+    // Only while the public advisory pages are on; they 404 otherwise.
+    ...(showThreats ? [{ href: "/threats", label: "Threats" }] : []),
     { href: "/blog",           label: "Blog" },
     { href: "/contact",        label: "Contact" },
   ];
