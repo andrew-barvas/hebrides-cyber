@@ -62,6 +62,29 @@ describe("/api/admin/tool-flags", () => {
     expect(body.tools.find((t) => t.tool === "zap")).toEqual({ tool: "zap", disabled: false });
   });
 
+  it("GET reports the offensive.all switch apart from the tool list", async () => {
+    requireAdminMock.mockResolvedValue("admin-1");
+    mock.setQueues({ tool_kill_switches: [{ data: [{ tool_name: "offensive.all", disabled: true }], error: null }] });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    const body = res._getJSONData() as { tools: { tool: string }[]; offensiveAll: { disabled: boolean } };
+    expect(body.offensiveAll).toEqual({ disabled: true });
+    expect(body.tools.some((t) => t.tool === "offensive.all")).toBe(false);
+  });
+
+  it("PATCH accepts the offensive.all switch and audits it", async () => {
+    requireAdminMock.mockResolvedValue("admin-1");
+    mock.setQueues({ tool_kill_switches: [{ data: null, error: null }] });
+    const { req, res } = mockReqRes({ method: "PATCH", body: { tool: "offensive.all", disabled: true } });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(200);
+    expect(mock.upserted[0].payload).toMatchObject({ tool_name: "offensive.all", disabled: true });
+    expect(logAuditEventMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ action: "admin.tool_disabled", resourceId: "offensive.all" })
+    );
+  });
+
   it("PATCH rejects an unknown tool", async () => {
     requireAdminMock.mockResolvedValue("admin-1");
     const { req, res } = mockReqRes({ method: "PATCH", body: { tool: "not_a_tool", disabled: true } });

@@ -5,16 +5,21 @@
 // offensive suite is unlocked.
 //
 // An offensive run needs, all at once:
+//   0. the offensive suite not switched off (the offensive.all kill-switch row,
+//      read fresh each time, so the watchdog's 20-second re-check stops a run
+//      under way within one tick; an unreadable table counts as switched off),
 //   1. the owner on Tier A (planAccess, status-aware),
 //   2. a current per-target authorisation (offensive_scan_authorizations),
+//   2a. the owner's own proof of the target's domain (isDomainVerifiedByOwner,
+//      with no admin shortcut: audit gap G-03),
 //   3. when that authorisation was signed for an engagement: the target inside
 //      that engagement's signed scope, now (checkScope "active": state
 //      authorised/in_window, inside the window and any testing window, before
 //      the expiry, host listed and not excluded, domain verified, authorisation
 //      linked to this engagement), and the engagement allowing the offensive
 //      profile.
-// Domain ownership is checked by the worker before this runs, and again by
-// checkScope for an engagement.
+// The worker's own ownership check runs before this, but it lets an admin
+// account through; 2a does not.
 //
 // A legacy Tier A authorisation with no engagement keeps today's behaviour
 // unless OFFENSIVE_REQUIRE_ENGAGEMENT=1, which makes an engagement mandatory for
@@ -28,9 +33,18 @@ import { loadEngagementScopeFacts } from "./exploitability/load";
 import { checkScope } from "./exploitability/scope/scopeGuard";
 import type { ScopeRefusal } from "./exploitability/types";
 import { authHostFromUrl, loadCurrentOffensiveAuthorization } from "./offensiveAuthorization";
+import { isDomainVerifiedByOwner } from "./ownership";
 import { hasTierAAccess } from "./planAccess";
+import { loadKillSwitchRows, offensiveSuiteSwitchedOff } from "./toolKillSwitch";
 
-export type OffensiveRefusal = "not_tier_a" | "no_authorization" | "engagement_required" | "out_of_engagement_scope" | "engagement_profile_disallows";
+export type OffensiveRefusal =
+  | "offensive_switched_off"
+  | "not_tier_a"
+  | "no_authorization"
+  | "domain_not_verified"
+  | "engagement_required"
+  | "out_of_engagement_scope"
+  | "engagement_profile_disallows";
 
 export type OffensiveGateDecision =
   | { allowed: true; engagementId: string | null }
@@ -42,6 +56,8 @@ export function requireEngagementForOffensive(env: Record<string, string | undef
 }
 
 const REASON_TEXT: Record<OffensiveRefusal, string> = {
+  offensive_switched_off: "offensive tools are switched off platform-wide, or the switch couldn't be read",
+  domain_not_verified: "the owner hasn't verified this domain",
   not_tier_a: "owner is not on Tier A",
   no_authorization: "no current offensive-scan authorization for this target",
   engagement_required: "offensive runs need an engagement and this authorization has none",
@@ -62,12 +78,18 @@ export async function evaluateOffensiveGate(
   options: { requireEngagement?: boolean } = {},
 ): Promise<OffensiveGateDecision> {
   const requireEngagement = options.requireEngagement ?? requireEngagementForOffensive();
-  const [tierOk, authorization] = await Promise.all([
+  const [killRows, tierOk, authorization, domainVerified] = await Promise.all([
+    loadKillSwitchRows(admin),
     hasTierAAccess(admin, owner).catch(() => false),
     loadCurrentOffensiveAuthorization(admin, owner, targetUrl, now),
+    isDomainVerifiedByOwner(admin, owner, targetUrl).catch(() => false),
   ]);
+  if (killRows === null || offensiveSuiteSwitchedOff(killRows)) {
+    return { allowed: false, reason: "offensive_switched_off", engagementId: authorization?.engagementId ?? null };
+  }
   if (!tierOk) return { allowed: false, reason: "not_tier_a", engagementId: authorization?.engagementId ?? null };
   if (!authorization) return { allowed: false, reason: "no_authorization", engagementId: null };
+  if (!domainVerified) return { allowed: false, reason: "domain_not_verified", engagementId: authorization.engagementId };
 
   const { engagementId } = authorization;
   if (!engagementId) {
