@@ -25,6 +25,7 @@
 import { execTool } from "../../lib/execTool";
 import { readFile, writeFile, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { agentEnv, keepInScope, refuseTarget } from "./agentRun";
 
 const execFileAsync = execTool;
 
@@ -69,6 +70,9 @@ function buildCairnInput(targetUrl: string): object {
 }
 
 export async function runCairn(targetUrl: string): Promise<CairnResult> {
+  const refused = refuseTarget(targetUrl);
+  if (refused) return { status: "error", findings: [], note: refused };
+
   const inputFile = `/tmp/cairn-input-${randomUUID()}.json`;
   const outputFile = `/tmp/cairn-output-${randomUUID()}.json`;
 
@@ -84,7 +88,7 @@ export async function runCairn(targetUrl: string): Promise<CairnResult> {
         "--format", "json",
         "--no-interactive",
       ],
-      { timeout: CAIRN_TIMEOUT_MS }
+      { timeout: CAIRN_TIMEOUT_MS, env: agentEnv("CAIRN_") }
     );
 
     let raw: string;
@@ -112,7 +116,7 @@ export async function runCairn(targetUrl: string): Promise<CairnResult> {
       }
     }
 
-    for (const entry of entries) {
+    for (const entry of keepInScope("cairn", targetUrl, entries, (e) => e.endpoint ?? e.matched_at)) {
       findings.push({
         severity: entry.severity ?? "medium",
         title: entry.title ?? entry.vulnerability_type ?? "Unknown finding",
