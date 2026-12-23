@@ -1493,6 +1493,56 @@ export function typosquatRiskRemediation(ecosystemLabel: string, packageName: st
 This is a heuristic signal from name similarity plus registry release history, not a confirmed-malicious verdict — it will not catch every typosquat, and a small number of genuinely unrelated packages may be flagged. If this package is in fact malicious, consider reporting it to the registry's security team (npm: security@npmjs.com; PyPI: https://pypi.org/security/).`;
 }
 
+/**
+ * An unclaimed private package name (src/lib/scanners/unclaimedPackage.ts).
+ * The fix is to tie the package to its private registry, so a public package
+ * of the same name is never considered. Deliberately says nothing about
+ * registering the name: it may not be the reader's to register.
+ */
+export function unclaimedPackageRemediation(ecosystem: "npm" | "PyPI", packageName: string, scope: string | null): string {
+  const check = `Check first that \`${packageName}\` is one of your own private packages. If nobody recognises it, find out how it was added (\`git log -S "${packageName}"\`) and remove it if it isn't needed.`;
+  const upstream = "If your private registry also mirrors the public one, set it to never fetch your internal names from upstream (often called routing rules, exclude patterns or upstream blocking).";
+  if (ecosystem === "PyPI") {
+    return `${check}
+
+Then make sure Python installs only ever take it from your private index:
+
+1. **pip:** don't use \`--extra-index-url\` for private packages. pip treats every index equally and installs the highest version it finds on any of them. Use one \`--index-url\` that points at your private index, and let that index serve public packages too.
+2. **Poetry:** add the private index with \`priority = "explicit"\` and name it on the package: \`${packageName} = { version = "...", source = "your-index" }\`.
+3. **Pipenv:** set \`index = "your-index"\` on the package in your Pipfile.
+4. ${upstream}
+5. Pin versions with hashes (\`pip install --require-hashes\`, or a committed lockfile) so a different package can't be swapped in.
+
+If the setting already exists outside the repository (on developer machines or in CI), add it to the repository too, so that every install uses it. Then re-scan.`;
+  }
+  const scopeStep = scope
+    ? `Tie the \`${scope}\` scope to your private registry in a \`.npmrc\` committed at the root of the repository:
+
+\`\`\`
+${scope}:registry=https://your-private-registry.example/
+\`\`\`
+
+   (Yarn 2 and later use \`npmScopes\` in \`.yarnrc.yml\` instead.) Keep access tokens out of this file.
+2. Confirm that your organisation owns \`${scope}\` on npmjs.com. Only the owner of a scope can publish under it. If someone else owns it, move your packages to a scope you do own.`
+    : `Move the package under an npm scope your organisation owns (for example \`@your-company/${packageName}\`). A name without a scope can't be tied to one registry in \`.npmrc\`, but a scope can:
+
+\`\`\`
+@your-company:registry=https://your-private-registry.example/
+\`\`\`
+
+   (Yarn 2 and later use \`npmScopes\` in \`.yarnrc.yml\` instead.) Keep access tokens out of this file.
+2. Until then, set \`registry=\` in the repository's \`.npmrc\` to your private registry, so that installs don't ask the public one directly.`;
+  return `${check}
+
+Then make sure installs only ever take it from your private registry:
+
+1. ${scopeStep}
+3. ${upstream}
+4. Commit your lockfile and install with \`npm ci\` (or \`--frozen-lockfile\` for Yarn and pnpm) in CI, so that builds use the exact packages you reviewed.
+
+If the setting already exists outside the repository (on developer machines or in CI), add it to the repository too, so that every install uses it. Then re-scan.`;
+}
+
 // ---------------------------------------------------------------------------
 // Google Safe Browsing (src/lib/scanners/safeBrowsing.ts) — the site itself
 // is currently on Google's malware/phishing/unwanted-software threat list.
