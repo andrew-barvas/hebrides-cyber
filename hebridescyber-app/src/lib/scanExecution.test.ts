@@ -419,12 +419,12 @@ describe("executeScan: authenticated-scan credential and the tool kill switch", 
     errors.mockRestore();
   });
 
-  it("treats an unreadable kill-switch table as nothing disabled", async () => {
+  it("still completes the scan when the kill-switch table is unreadable, with offensive tools off", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const { client } = fakeSupabase({ failTable: "tool_kill_switches" });
     const result = await executeScan(client, "scan-ks", "owner-1", "https://shop.example", { profile: "full", toolOverrides: noTools, confirmExploits: false });
     expect(result.ok).toBe(true);
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining("tool kill-switch read failed"), expect.any(String));
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("offensive-only tools switched off"));
     errors.mockRestore();
   });
 });
