@@ -21,6 +21,7 @@ import { ScorePlanner } from "@/components/ScorePlanner";
 import FixWizard from "@/components/FixWizard";
 import CeReadinessPanel from "@/components/CeReadinessPanel";
 import { RecheckNotice } from "@/components/RecheckNotice";
+import { ScanFailedNotice } from "@/components/ScanFailedNotice";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
 import { findPreviousFindingsClient, findScoreHistoryClient } from "@/lib/clientScanHistory";
 import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
@@ -456,6 +457,8 @@ export default function ScanDetailPage() {
   const [error, setError] = useState<string | null>(null);
   /** The site, when this id is a recheck: those keep no report. */
   const [recheckOf, setRecheckOf] = useState<string | null>(null);
+  /** The site and stored reason, when this scan failed. */
+  const [failed, setFailed] = useState<{ targetUrl: string; code: string | null } | null>(null);
   const [diff, setDiff] = useState<FindingsDiff | null>(null);
   const [filter, setFilter] = useState<"all" | "new" | "fixed">("all");
   const [scoreHistory, setScoreHistory] = useState<ScorePoint[]>([]);
@@ -509,6 +512,11 @@ export default function ScanDetailPage() {
         // A recheck keeps no report (versionRecheck.ts), so say so rather than wait for one.
         const { data: scan } = await supabase.from("scans").select("status, target_url").eq("id", params.id).maybeSingle();
         setRecheckOf(scan?.status === "rechecked" ? (scan.target_url as string) : null);
+        if (scan?.status === "failed") {
+          // No reason (an older scan, or one shared by someone else) reads as a general sentence.
+          const { data: job } = await supabase.from("scan_jobs").select("failure_code").eq("scan_id", params.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+          setFailed({ targetUrl: scan.target_url as string, code: (job?.failure_code as string | null | undefined) ?? null });
+        } else setFailed(null);
       }
       setLoading(false);
     })().catch((err) => {
@@ -626,6 +634,7 @@ export default function ScanDetailPage() {
   }
 
   if (!result && recheckOf) return <RecheckNotice targetUrl={recheckOf} />;
+  if (!result && failed) return <ScanFailedNotice targetUrl={failed.targetUrl} code={failed.code} />;
 
   if (!result) {
     return (

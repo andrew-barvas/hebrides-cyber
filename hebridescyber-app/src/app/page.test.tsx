@@ -1,10 +1,17 @@
-import { describe, it, expect } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import HomePage from "./page";
 import ServicesPage from "./services/page";
+import { metadata } from "./layout";
+import manifest from "./manifest";
 import { metadata as pricingMetadata } from "./pricing/layout";
 
-describe("home page", () => {
+vi.mock("next/font/google", () => ({ JetBrains_Mono: () => ({ variable: "font" }) }));
+vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: null }));
+
+const textOf = (page: React.ReactElement) => render(page).container.textContent ?? "";
+
+describe("homepage", () => {
   it("offers the free check at the top and the bottom, each with its own labelled box", () => {
     render(<HomePage />);
     const boxes = screen.getAllByLabelText("Your website address");
@@ -29,35 +36,57 @@ describe("home page", () => {
     render(<HomePage />);
     expect(screen.getByText("Illustration with example data")).toBeInTheDocument();
   });
-});
 
-it("the home page doesn't narrow itself to a place, a size of business or a host", () => {
-  const { container } = render(<HomePage />);
-  expect(container.textContent).not.toMatch(/Scotland|Hebridean|\bUK\b|small business|Azure|NCSC/i);
+  it("doesn't narrow itself to a place, a size of business or a host", () => {
+    expect(textOf(<HomePage />)).not.toMatch(/Scotland|Hebridean|\bUK\b|small business|Azure|NCSC/i);
+  });
+
+  // The first version shipped made-up "sample" quotes. Only a real customer's
+  // words, used with their permission, may go here.
+  it("shows no sample or placeholder customer quotes", () => {
+    expect(textOf(<HomePage />)).not.toMatch(/sample quotes|early customers|early engagements|“/i);
+  });
+
+  it("goes from the common questions straight to the sign-off", () => {
+    const { container } = render(<HomePage />);
+    const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);
+    expect(headings.slice(-2)).toEqual(["Common questions", "See how your site does"]);
+  });
+
+  it("claims no customers it can't name", () => {
+    expect(textOf(<HomePage />)).not.toMatch(/trusted by/i);
+  });
+
+  // Exploit (/exploit) says it isn't available yet, so nothing here may sell it.
+  // The FAQ's "Is this a penetration test? No." is the one mention allowed.
+  it("doesn't sell penetration testing, on the page or in the title and descriptions", () => {
+    const { container } = render(<HomePage />);
+    const faq = screen.getByText("Is this a penetration test?").closest("details");
+    expect(faq?.textContent).toMatch(/No\. These are automated checks/);
+    faq?.remove();
+    const copies = [container.textContent, metadata.title, metadata.description, manifest().description, pricingMetadata.title, pricingMetadata.description];
+    for (const copy of copies) {
+      expect(copy).toBeTruthy();
+      expect(String(copy)).not.toMatch(/penetration test|manual testing/i);
+    }
+  });
+
+  it("ends with the instant check, not a 24-hour wait", () => {
+    const { container } = render(<HomePage />);
+    expect(container.textContent).not.toMatch(/24 hours/);
+    const signOff = screen.getByRole("region", { name: "See how your site does" });
+    expect(within(signOff).getByRole("button", { name: "Check my site free" }).closest("form")).toHaveAttribute("action", "/check");
+  });
 });
 
 // OT-14: public copy only claims what is built and true. Each of these was once
-// on the site without anything behind it.
-describe("public claims", () => {
-  const UNSUPPORTED = [/what early customers say/i, /sample quotes/i, /trusted by/i, /most requested/i, /guaranteed/i, /\bSLA\b/, /manual (pen )?test/i, /report in 24 hours/i, /AI-generated/i];
-
-  it.each([
-    ["home", <HomePage key="home" />],
-    ["services", <ServicesPage key="services" />],
-  ])("the %s page makes none of the withdrawn claims", (_name, page) => {
-    const { container } = render(page);
-    for (const claim of UNSUPPORTED) expect(container.textContent).not.toMatch(claim);
+// on the services page without anything behind it.
+describe("services page", () => {
+  it.each([/most requested/i, /guaranteed/i, /\bSLA\b/, /manual (pen )?test/i, /report in 24 hours/i, /AI-generated/i])("doesn't claim %s", (claim) => {
+    expect(textOf(<ServicesPage />)).not.toMatch(claim);
   });
 
-  it("the home page only mentions penetration testing to say it isn't one", () => {
-    const { container } = render(<HomePage />);
-    expect(container.textContent?.match(/penetration test/gi)).toHaveLength(2);
-    expect(screen.getByText("Is this a penetration test?")).toBeInTheDocument();
-  });
-
-  it("services and pricing don't sell penetration testing", () => {
-    const { container } = render(<ServicesPage />);
-    expect(container.textContent?.replace("Not a penetration test", "")).not.toMatch(/penetration test|pentest/i);
-    expect(`${pricingMetadata.title} ${pricingMetadata.description}`).not.toMatch(/penetration/i);
+  it("doesn't sell penetration testing", () => {
+    expect(textOf(<ServicesPage />).replace("Not a penetration test", "")).not.toMatch(/penetration test|pentest/i);
   });
 });

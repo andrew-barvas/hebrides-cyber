@@ -26,6 +26,7 @@ import { isFreeTierExhausted, FREE_TIER_EXHAUSTED_MESSAGE } from "@/lib/freeTier
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { parseBody } from "@/lib/validate";
+import { customerFailureText } from "@/lib/scanFailure";
 import { respondInternalError } from "@/lib/apiError";
 
 const bodySchema = z.object({
@@ -196,15 +197,12 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (scan.status === "failed") {
-    // scan_jobs.last_error carries the real failure reason (set by
-    // run-queued-scan-jobs.ts's failJob()) but was never read back here —
-    // the dashboard always showed a generic "try again" with no indication
-    // of what actually went wrong (e.g. SSRF rejection, target unreachable,
-    // GitHub Actions runner timeout). Most recent job row wins in case a
-    // scan was retried and failed more than once.
+    // scan_jobs.failure_code (migration 108) says why, and customerFailureText()
+    // puts it in plain words. last_error is raw internal text, for admins only.
+    // Most recent job row wins in case a scan had more than one.
     const { data: job } = await supabaseAdmin
       .from("scan_jobs")
-      .select("last_error")
+      .select("failure_code")
       .eq("scan_id", scanId)
       .order("created_at", { ascending: false })
       .limit(1)
@@ -214,7 +212,7 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
       ok: false,
       scanId,
       status: "failed",
-      error: job?.last_error ? `Scan failed: ${job.last_error}` : "Scan failed — try running it again.",
+      error: customerFailureText(job?.failure_code),
     });
   }
 

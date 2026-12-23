@@ -140,6 +140,46 @@ export default function PrivacyPage() {
           </ul>
           <p>All processors are bound by data processing agreements and process data only on our instructions.</p>
 
+          <h3>Website lookups</h3>
+          <p>
+            When we scan a website, some checks look it up with outside services that hold public security
+            and internet records. Depending on the scan, we send:
+          </p>
+          <ul>
+            <li>the web address to <strong>Google Safe Browsing</strong>, to see if it is listed for malware or phishing</li>
+            <li>the site&apos;s IP address to <strong>Shodan</strong>, to see which services and known weaknesses are publicly recorded for it</li>
+            <li>
+              the domain name to <strong>Cloudflare</strong> (to find its IP address), <strong>crt.sh</strong> and
+              similar public certificate and DNS databases (to find its subdomains), the{" "}
+              <strong>Internet Archive</strong> (to find old pages) and the domain&apos;s own <strong>registry</strong>{" "}
+              (to check its registration)
+            </li>
+          </ul>
+          <p>
+            Some deeper scans also test whether your site can be made to contact an outside server. By default
+            that server is run by <strong>ProjectDiscovery</strong>, which can then see that your site contacted it.
+          </p>
+          <p>
+            We do not send them your name, your account details or your scan results. Like the services below, they
+            answer our lookups and are not processors working on our instructions.
+          </p>
+
+          <h3>Software package lookups</h3>
+          <p>
+            If you connect a code repository, or we find JavaScript libraries on your website, we check the
+            software packages you use against public databases to find known vulnerabilities, licence details
+            and suspicious packages. To do this we send the names and version numbers of those packages,
+            including any private packages listed in your repository, to{" "}
+            <a href="https://osv.dev" target="_blank" rel="noreferrer">OSV.dev</a> and{" "}
+            <a href="https://deps.dev" target="_blank" rel="noreferrer">deps.dev</a> (both run by Google), and
+            some of the names to the public package registries{" "}
+            <a href="https://www.npmjs.com" target="_blank" rel="noreferrer">npm</a> and{" "}
+            <a href="https://pypi.org" target="_blank" rel="noreferrer">PyPI</a>. We do not send them your source
+            code, your account details or the name of your repository. These are public services that answer
+            our lookups, not processors working on our instructions. If you don&apos;t want this check to run
+            on your code, don&apos;t connect a repository.
+          </p>
+
           <h2>5. International transfers</h2>
           <p>
             Some of our processors operate outside the UK/EEA. Where data is transferred internationally

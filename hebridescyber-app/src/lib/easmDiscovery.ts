@@ -23,6 +23,7 @@
 // profile's other active-discovery tool (contentDiscovery.ts/ffuf) — callers
 // must only pass bruteForce: true once that gate has already cleared.
 
+import { hostAllowedInRun } from "./toolHalt";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchCrtSh } from "./scanners/recon";
 import { registerEasmHosts } from "./assetRegister/hooks";
@@ -204,7 +205,8 @@ export async function runEasmDiscovery(
     for (const h of crt.hosts) if (!allHosts.has(h)) allHosts.set(h, "crt.sh");
     for (const h of bruteHosts) if (!allHosts.has(h)) allHosts.set(h, "dns-brute");
 
-    const newHostnames = [...allHosts.keys()].filter((h) => !existingHosts.has(h)).slice(0, MAX_NEW_HOSTS_PROBED);
+    // In an engagement run, hosts outside its signed scope aren't contacted; an ordinary scan registers them.
+    const newHostnames = [...allHosts.keys()].filter((h) => !existingHosts.has(h) && hostAllowedInRun(h)).slice(0, MAX_NEW_HOSTS_PROBED);
     const probes = new Map(
       await Promise.all(newHostnames.map(async (h) => [h, await probeHttp(h)] as const))
     );

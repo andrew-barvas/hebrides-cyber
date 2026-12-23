@@ -83,6 +83,14 @@ describe("briefTitle", () => {
     expect(briefTitle(DAY20, { date: "2026-12-21", recent })).toBe("Drupal flaw under attack, plus Coinbase data breach");
   });
 
+  it("says Apple in a title and Apple devices in a sentence, and still knows it as the same story", () => {
+    const apple = stories("Apple Patches iPhone Zero-Day Vulnerability", "Coinbase data breach exposes x");
+    const title = briefTitle(apple, { date: "2026-12-23" });
+    expect(title).toBe("Apple security flaw, plus Coinbase data breach");
+    expect(leadParagraph(apple)).toContain("A security flaw has been reported in Apple devices.");
+    expect(briefTitle(apple, { date: "2026-12-24", recent: ["Apple security flaw"] })).toBe("Coinbase data breach");
+  });
+
   it("is never the same as a recent title", () => {
     const only = stories("Hackers Exploit Two GeoServer Flaws");
     const first = briefTitle(only, { date: "2026-11-25" });

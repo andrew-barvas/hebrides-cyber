@@ -89,11 +89,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (action === "retry") {
       await supabaseAdmin.from("scans").update({ status: "queued" }).eq("id", scanId);
-      const { data: resetJobs } = await supabaseAdmin
+      // A person asking is what a job marked no_auto_retry was waiting for, so
+      // that mark goes too (the worker sets it again for an offensive run), and
+      // the automatic retries start afresh. failure_notified_at stays: the
+      // owner is emailed about a job once.
+      const { data: resetJobs, error: resetError } = await supabaseAdmin
         .from("scan_jobs")
-        .update({ status: "pending", claimed_at: null, claimed_by: null, last_error: null })
+        .update({ status: "pending", claimed_at: null, claimed_by: null, last_error: null, run_after: null, retry_count: 0, no_auto_retry: false, failure_code: null })
         .eq("scan_id", scanId)
         .select("id");
+      if (resetError) return res.status(500).json({ error: resetError.message });
       // A scan that failed before it was ever enqueued has no job to reset —
       // queue a fresh one, exactly as run-scan.ts does, or it would sit at
       // "queued" forever.
