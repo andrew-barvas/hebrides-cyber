@@ -16,6 +16,7 @@ import { normaliseScopeHost } from "./exploitability/scope/scopeGuard";
 import type { EngagementState } from "./exploitability/types";
 import { isAuthorizationCurrent } from "./offensiveAuthorization";
 import { isDomainVerifiedByOwner } from "./ownership";
+import { readAllRows } from "./pagedRead";
 
 export const ENGAGEMENT_COLUMNS =
   "id, owner, reference, state, scan_profile, window_start, window_end, contract_signed_at, contract_signed_by_name, contract_signed_by_role, created_at, closed_at, aborted_at, abort_reason, " +
@@ -383,15 +384,15 @@ export async function loadEngagementView(admin: SupabaseClient, engagement: Enga
   if (scope.error) return failure(scope.error);
   const auths = await admin.from("offensive_scan_authorizations").select("target_host, authorized_at, expires_at, revoked_at").eq("owner", engagement.owner).eq("engagement_id", engagement.id).is("revoked_at", null);
   if (auths.error) return failure(auths.error);
-  const targets = await admin.from("monitored_targets").select("target_url").eq("owner", engagement.owner);
-  if (targets.error) return failure(targets.error);
+  const targets = await readAllRows<{ id: string; target_url: string }>(() => admin.from("monitored_targets").select("id, target_url").eq("owner", engagement.owner));
+  if (!targets.ok) return failure(targets.error);
   const contacts = await loadContacts(admin, engagement.id);
   if (contacts.status !== "ok") return contacts;
   const windows = await loadTestingWindows(admin, engagement.id);
   if (windows.status !== "ok") return windows;
 
   const authRows = (auths.data ?? []) as { target_host: string; authorized_at: string; expires_at: string | null; revoked_at: string | null }[];
-  const targetUrls = ((targets.data ?? []) as { target_url: string }[]).map((t) => t.target_url);
+  const targetUrls = targets.rows.map((t) => t.target_url);
   const hostOf = (url: string) => normaliseScopeHost(safeHostname(url) ?? "");
   const view: ScopeHostView[] = ((scope.data ?? []) as { host: string; included: boolean }[]).map(({ host, included }) => {
     const current = authRows.filter((a) => a.target_host === host && isAuthorizationCurrent(a, now)).sort((a, b) => b.authorized_at.localeCompare(a.authorized_at))[0];
