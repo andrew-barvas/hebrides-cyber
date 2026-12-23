@@ -295,6 +295,7 @@ erDiagram
         int retry_count "automatic retries, at most 2"
         bool no_auto_retry "set before an offensive run; never requeued by a machine"
         text failure_code "why it finally failed; scanFailure.ts has the words"
+        timestamptz failure_emailed_at "the owner was emailed; silences the site until a scan finishes"
     }
     cloud_credentials {
         text provider "aws|azure|gcp"
