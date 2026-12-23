@@ -289,6 +289,11 @@ test("an admin dry-runs and publishes a KEV draft as version 1", async ({ page }
   await expect(editor.getByText(/would make 3 assets Exposed and 1 Possibly exposed across 2 accounts/)).toBeVisible();
 
   await editor.getByLabel("Change note (optional, shown in the version history)").fill("First version");
+  // Publishing asks first, naming the public page.
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("/threats/");
+    void dialog.accept();
+  });
   await editor.getByRole("button", { name: "Publish saved draft" }).click();
   await expect(page.getByText("Published as version 1.")).toBeVisible();
   await expect(editor.getByText(/v1 · 2026-12-14 10:00/)).toBeVisible();
