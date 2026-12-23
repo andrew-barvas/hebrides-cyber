@@ -109,6 +109,7 @@ export default function Header() {
     { href: "/services",       label: "Services" },
     { href: "/what-we-check",  label: "What We Check" },
     { href: "/pricing",        label: "Pricing" },
+    { href: "/threats",        label: "Threats" },
     { href: "/blog",           label: "Blog" },
     { href: "/contact",        label: "Contact" },
   ];

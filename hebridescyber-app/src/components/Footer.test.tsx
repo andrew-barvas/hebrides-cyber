@@ -19,6 +19,13 @@ describe("Footer layout", () => {
     expect(hrefsIn("Company")).toEqual(["/contact", "/agencies"]);
   });
 
+  it("links the public threat advisories next to the blog", () => {
+    render(<Footer />);
+    const resources = hrefsIn("Resources");
+    expect(resources).toContain("/threats");
+    expect(resources.indexOf("/threats")).toBe(resources.indexOf("/blog") - 1);
+  });
+
   it("no longer links the sector landing pages", () => {
     render(<Footer />);
     const hrefs = [...document.querySelectorAll("footer a")].map((a) => a.getAttribute("href"));

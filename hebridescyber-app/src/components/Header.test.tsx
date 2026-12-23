@@ -58,7 +58,7 @@ beforeEach(() => {
   signOutMock.mockReset().mockResolvedValue(undefined);
 });
 
-const MARKETING_LINKS = ["Services", "What We Check", "Pricing", "Blog", "Contact"];
+const MARKETING_LINKS = ["Services", "What We Check", "Pricing", "Threats", "Blog", "Contact"];
 
 async function renderSignedOut() {
   render(<Header />);

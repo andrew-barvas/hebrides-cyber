@@ -25,6 +25,7 @@ const resourceLinks = [
   { href: "/cyber-essentials", label: "Cyber Essentials readiness" },
   { href: "/ai-threats", label: "AI-driven threats" },
   { href: "/docs/ci", label: "CI/CD integration" },
+  { href: "/threats", label: "Threats" },
   { href: "/blog", label: "Blog" },
 ];
 
