@@ -280,6 +280,28 @@ assets, rather than a list to read.
   open Exposed over time, by month, from `threat_exposure_events`. They
   appear on the dashboard and in reports.
 
+### 3.9 Public advisory pages
+
+Design: `docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md`.
+Every published threat is public at `/threats/<slug>`, and listed at
+`/threats` (owner decision 2026-12-19: always public, no per-threat switch).
+Retired threats keep their page with a "No longer tracked" banner.
+
+- **Content:** the published snapshot only, read server-side through
+  `src/lib/threatWatch/publicAdvisories.ts`. The snapshot's rules, safe checks
+  and change note, exposure data and authors never leave the server. No anon
+  RLS policy is added.
+- **Call to action:** sign-up plus the general free check, with the line that
+  the free check doesn't test for the vulnerability. Signed-in customers get a
+  link to their own "Am I affected?" page.
+- **Also:** new advisories go into `/feed.xml` (30 days, keyed on first
+  publish), the sitemap, and the daily brief's "New from Hebrides Cyber"
+  section (threats first published the day before). Retired threats are never
+  announced.
+- **Gated** by `THREAT_WATCH_ENABLED` and the `threat_watch.public_pages`
+  kill switch. An unreadable switch counts as off, and the pages return 404.
+  Results are cached in process for 5 minutes.
+
 ## 4. Data model
 
 All tables have RLS on (rule 23). There are six new migrations, named but not
@@ -837,9 +859,10 @@ workflows can be skipped or delayed without warning. So:
 - `THREAT_WATCH_ENABLED` (env, default off) hides every page and route
   (`404`) and stops the jobs. This lets each phase merge dark.
 - An admin kill switch row (the `tool_kill_switches` pattern) has separate
-  switches for `threat_watch.alerts`, `threat_watch.safe_checks` and
-  `threat_watch.webhooks`, so one misbehaving part can be stopped without a
-  deploy.
+  switches for `threat_watch.alerts`, `threat_watch.safe_checks`,
+  `threat_watch.webhooks` and `threat_watch.public_pages` (the public advisory
+  pages, feed items, sitemap entries and brief section, §3.9), so one
+  misbehaving part can be stopped without a deploy.
 
 ### 10.5 Errors and monitoring
 
@@ -974,6 +997,10 @@ product (OT-74, closed):
 | Mitigations, "not affected" statements, tickets (phase 7) | – | ✓ | ✓ | ✓ | ✓ |
 | Report builder, scheduled reports, trends (phase 7) | – | ✓ | ✓ | ✓ | ✓ |
 | Cross-threat exposures API and VEX export (phase 7) | – | – | ✓ | – | ✓ |
+
+Since the public advisory pages (§3.9), a threat's card content (summary,
+fixes, sources) is public. What the plans pay for is "Am I affected?", the
+alerts and the fix tracking. No public pricing copy mentions the board.
 
 Phase 7's rows follow the confirmed split: per-host tools on Pro and up and
 both Lookout plans, API on Agency and Lookout Assured.
