@@ -24,6 +24,7 @@
     "seed:users": "tsx src/scripts/seed-users.ts",
     "queue:enqueue-scheduled-scans": "tsx src/scripts/enqueue-scheduled-scans.ts",
     "queue:run-worker": "tsx src/scripts/run-queued-scan-jobs.ts",
+    "domains:reverify": "tsx src/scripts/reverify-domains.ts",
     "queue:verify-run": "tsx src/scripts/verify-scan-run.ts",
     "tools:check": "tsx src/scripts/update-scanner-tools.ts",
     "tools:update": "tsx src/scripts/update-scanner-tools.ts --write",
