@@ -18,6 +18,7 @@ import type { DryRunCounts } from "@/lib/threatWatch/dryRun";
 import { NO_FILTER, filterThreats, type AdvisoryFactRow, type ListFilter } from "@/lib/threatWatch/advisoryFacts";
 import { AdvisoryFactsPanel } from "@/components/threatWatch/AdvisoryFactsPanel";
 import { EMPTY_FORM, draftFromForm, formFromDraft, type EditorForm } from "@/lib/threatWatch/editorText";
+import { advisoryUrl } from "@/lib/threatWatch/advisoryText";
 
 type Switch = { name: string; label: string; help: string; disabled: boolean };
 type ListResponse = {
@@ -140,14 +141,17 @@ export default function ThreatsTab({ token }: { token: string }) {
       setCounts(c);
     });
 
-  const publish = () =>
-    run("publish", async () => {
+  // Publishing also puts the threat on the public site (docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md).
+  const publish = () => {
+    if (!confirm(`Publish this threat? It goes live for customers and on the public site at ${advisoryUrl(publicSlug)}.`)) return;
+    return run("publish", async () => {
       const { version } = await apiFetch<{ version: number }>(`/api/admin/threats/${selected}/publish`, token, { method: "POST", body: JSON.stringify({ changeNote: changeNote || null }) });
       setChangeNote("");
       loadList();
       await open(selected as string);
       setNotice(`Published as version ${version}.`);
     });
+  };
 
   const retire = () =>
     run("retire", async () => {
@@ -172,6 +176,7 @@ export default function ThreatsTab({ token }: { token: string }) {
   const groups = (["draft", "published", "retired"] as const).map((status) => ({ status, items: shown.filter((t) => t.status === status) }));
   const sourceNames = [...new Set(all.flatMap((t) => t.sources))].sort();
   const status = detail?.threat.status;
+  const publicSlug = detail?.threat.slug ?? detail?.draft.slug ?? form.slug;
 
   return (
     <div className="space-y-4">
@@ -387,6 +392,14 @@ export default function ThreatsTab({ token }: { token: string }) {
 
             {detail && (
               <div className="space-y-4 border-t border-cyberborder pt-4">
+                <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm text-warning">
+                  Publishing makes this public at www.hebridescyber.co.uk/threats/{publicSlug}. Write it for anyone to read.
+                </p>
+                {status === "published" && (
+                  <a href={`/threats/${publicSlug}`} target="_blank" rel="noopener noreferrer" className="text-sm text-neon underline-offset-2 hover:underline">
+                    View public page
+                  </a>
+                )}
                 {detail.problems.length > 0 && (
                   <div className="text-sm text-warning">
                     <p className="font-medium">Before it can be published (saved draft):</p>

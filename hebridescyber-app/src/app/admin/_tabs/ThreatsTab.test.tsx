@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import ThreatsTab from "./ThreatsTab";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -94,5 +94,46 @@ describe("ThreatsTab", () => {
     fireEvent.click(screen.getByText("IIS flaw"));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn't be read");
     expect(screen.queryByText(/No details stored/)).toBeNull();
+  });
+
+  describe("public advisory pages", () => {
+    const open = async () => {
+      render(<ThreatsTab token="t" />);
+      fireEvent.click(await screen.findByText("IIS flaw"));
+      return screen.findByText(/Publishing makes this public/);
+    };
+
+    it("warns in the editor that publishing makes the text public", async () => {
+      expect(await open()).toHaveTextContent("Publishing makes this public at www.hebridescyber.co.uk/threats/adv-iis. Write it for anyone to read.");
+    });
+
+    it("asks to confirm, naming the public URL, and sends nothing when cancelled", async () => {
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "Publish saved draft" }));
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("https://www.hebridescyber.co.uk/threats/adv-iis"));
+      expect(apiFetch.mock.calls.some(([url]) => String(url).endsWith("/publish"))).toBe(false);
+      confirm.mockReturnValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Publish saved draft" }));
+      await vi.waitFor(() => expect(apiFetch.mock.calls.some(([url]) => String(url).endsWith("/publish"))).toBe(true));
+      confirm.mockRestore();
+    });
+
+    it("links a published threat's public page, and never a draft's", async () => {
+      await open();
+      expect(screen.queryByRole("link", { name: "View public page" })).toBeNull();
+      cleanup();
+      apiFetch.mockImplementation(async (url: string) =>
+        url === "/api/admin/threats"
+          ? { enabled: true, switches: [], switchesReadable: true, threats: [{ ...threats[0], status: "published" }], factsNote: null, engine: null }
+          : String(url).endsWith("/publish")
+            ? { version: 2 }
+            : { ...detail, threat: { ...detail.threat, status: "published", slug: "adv-iis" } }
+      );
+      await open();
+      const link = screen.getByRole("link", { name: "View public page" });
+      expect(link).toHaveAttribute("href", "/threats/adv-iis");
+      expect(link).toHaveAttribute("target", "_blank");
+    });
   });
 });
