@@ -71,6 +71,7 @@ describe("GET", () => {
     expect(json.activity).toHaveLength(1);
     expect(json.defence.shared).toBe(0);
     expect(json.coverage).toHaveLength(12);
+    expect(h.audit.mock.calls[0][1]).toMatchObject({ action: "engagement_evidence.viewed", resourceId: EID });
   });
 
   it.each(["engagement_coverage", "engagement_findings", "engagement_activity"])("fails when %s can't be read", async (t) => {
@@ -121,6 +122,12 @@ describe("findings", () => {
   it.each(["b.example", "elsewhere.example", "not a host"])("refuses one on %s, which isn't in scope", async (host) => {
     expect((await post("add_finding", { finding: { ...FINDING, host } })).status).toBe(400);
     expect(db.tables.engagement_findings).toHaveLength(1);
+  });
+
+  it("refuses a password pasted into evidence, new or edited", async () => {
+    expect((await post("add_finding", { finding: { ...FINDING, evidence: "The password is Winter2026!" } })).json.error).toMatch(/Passwords and keys/);
+    expect((await post("edit_finding", { findingId: FID, changes: { evidence: "api_key=9f8e7d6c5b" } })).status).toBe(400);
+    expect(JSON.stringify(db.tables)).not.toMatch(/Winter2026|9f8e7d/);
   });
 
   it("refuses a CVSS vector it can't score", async () => {

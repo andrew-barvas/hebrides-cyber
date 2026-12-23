@@ -55,6 +55,7 @@ async function open(page: Page, initial: string, published = false) {
   let state = initial;
   let report = { ...REPORT };
   let hostAuthorised = initial !== "scoped";
+  const secrets: object[] = [];
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {
     [`GET /api/engagements/${ID}`]: () => ({ json: view(state, hostAuthorised) }),
@@ -62,6 +63,11 @@ async function open(page: Page, initial: string, published = false) {
     [`POST /api/engagements/${ID}/report`]: () => {
       report = { ...report, status: "acknowledged", acknowledged_at: "2026-12-11T09:00:00Z" };
       return { json: { report } };
+    },
+    [`GET /api/engagements/${ID}/handling`]: () => ({ json: { secrets, canAdd: true, hosts: ["shop.example.com"], evidence: { days: 365, deleteOn: null, deletedAt: null }, approval: null } }),
+    [`POST /api/engagements/${ID}/handling`]: () => {
+      secrets.push({ id: "s1", kind: "for_testing", host: "shop.example.com", label: "Standard user", created_at: "2026-12-20T00:00:00Z", erased_at: null });
+      return { status: 201, json: { id: "s1" } };
     },
     [`POST /api/engagements/${ID}/abort`]: () => {
       state = "aborted";
@@ -268,4 +274,22 @@ test("signing early shows the 30-day warning", async ({ page }) => {
   await mockApi(page, { [`GET /api/engagements/${ID}`]: { json: far } });
   await page.goto(`/dashboard/engagements/${ID}`);
   await expect(page.getByText(/one signed today would end before the testing window does/)).toBeVisible();
+});
+
+test("a sign-in can be handed over on a phone, and is never shown back", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const api = await open(page, "in_window");
+  await page.getByRole("button", { name: "Hand over a sign-in" }).click();
+  await page.getByLabel("System", { exact: true }).selectOption("shop.example.com");
+  await page.getByLabel("What is it for?").fill("Standard user");
+  await page.getByLabel("Password or key").fill("Winter2026!");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Save it encrypted" }).click();
+
+  await expect(page.getByText("Standard user")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Erase Standard user" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Show/ })).toHaveCount(0);
+  expect(await page.content()).not.toContain("Winter2026!");
+  const [post] = api.to("POST", `/api/engagements/${ID}/handling`);
+  expect(post.body).toMatchObject({ action: "add", host: "shop.example.com", secret: "Winter2026!" });
 });

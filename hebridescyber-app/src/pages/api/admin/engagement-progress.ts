@@ -23,6 +23,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { scoreCvss31 } from "@/lib/cvss";
 import { COVERAGE_AREA_IDS, COVERAGE_STATUSES } from "@/lib/engagementCoverage";
 import { summariseDefence } from "@/lib/engagementDefence";
+import { auditEvidenceRead } from "@/lib/engagementHandling";
 import {
   canRecordProgress,
   importScanActivity,
@@ -37,6 +38,7 @@ import {
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { normaliseScopeHost } from "@/lib/exploitability/scope/scopeGuard";
+import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
 const area = z.enum(COVERAGE_AREA_IDS).nullable();
@@ -116,6 +118,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!coverage.ok) return res.status(500).json({ error: coverage.error.message });
     if (!findings.ok) return res.status(500).json({ error: findings.error.message });
     if (!activity.ok) return res.status(500).json({ error: activity.error.message });
+    await auditEvidenceRead(db, adminId, id, "progress");
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).json({ coverage: coverage.data, findings: findings.data, activity: activity.data, defence: summariseDefence(activity.data.filter((a) => a.shared_at)) });
   }
@@ -126,6 +129,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const body = parseBody(bodySchema, req.body, res);
   if (!body) return;
+  const written = body.action === "add_finding" ? body.finding : body.action === "edit_finding" ? body.changes : body.action === "add_activity" ? { evidence: body.entry.description } : undefined;
+  if (written && holdsSecret(...Object.values(written).filter((v) => typeof v === "string"))) return res.status(400).json({ error: HOLDS_SECRET });
   const loaded = await loadEngagement(db, body.engagementId);
   if (loaded.status === "not_found") return res.status(404).json({ error: "Engagement not found." });
   if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Engagements aren't available yet." });

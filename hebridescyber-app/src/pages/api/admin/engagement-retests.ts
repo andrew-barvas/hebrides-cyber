@@ -14,10 +14,12 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { notifyCustomer } from "@/lib/engagementNotify";
 import { closeRetest, loadRetests, recordRetest } from "@/lib/engagementRetests";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
+import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
 const engagementId = z.string().uuid();
@@ -66,8 +68,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!body) {
     const { data, error } = await supabaseAdmin.from("engagements").select("retests_included, retest_days").eq("id", id).maybeSingle();
     if (error) return res.status(500).json({ error: error.message });
+    await auditEvidenceRead(supabaseAdmin, adminId, id, "retests");
     return res.status(200).json({ terms: data, retests: retests.data });
   }
+
+  if (holdsSecret(body.answer, ...(body.action === "record" ? body.results.map((r) => r.note) : []))) return res.status(400).json({ error: HOLDS_SECRET });
 
   if (body.action === "decline") {
     const closed = await closeRetest(supabaseAdmin, id, body.retestId, "declined", adminId, body.answer);

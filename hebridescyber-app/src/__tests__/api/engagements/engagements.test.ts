@@ -157,7 +157,7 @@ describe("PATCH /api/engagements/{id}", () => {
   it("moves one state on when the facts hold, and audits from and to", async () => {
     const { status } = await call(patchHandler, "PATCH", { to: "authorised" });
     expect(status).toBe(200);
-    expect(m.update).toHaveBeenCalledWith(expect.anything(), ID, "scoped", { state: "authorised" });
+    expect(m.update).toHaveBeenCalledWith(expect.anything(), ID, "scoped", { state: "authorised", approved_by: ADMIN, approved_at: expect.any(String) });
     expect(m.audit.mock.calls[0][1]).toMatchObject({ action: "engagement.state_changed", metadata: { from: "scoped", to: "authorised" } });
   });
 

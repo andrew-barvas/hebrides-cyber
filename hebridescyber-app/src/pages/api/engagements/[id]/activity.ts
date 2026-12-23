@@ -10,6 +10,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { resolveEngagementAccess } from "@/lib/engagementAccess";
 import { DEFENCE_RESPONSES } from "@/lib/engagementDefence";
+import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements/[id]/activity";
@@ -32,6 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!access.isOwner) return res.status(403).json({ error: "Only the customer can answer the defence check." });
   const body = parseBody(bodySchema, req.body, res);
   if (!body) return;
+  if (holdsSecret(body.note)) return res.status(400).json({ error: HOLDS_SECRET });
 
   const { data, error } = await supabaseAdmin
     .from("engagement_activity")

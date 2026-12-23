@@ -18,6 +18,7 @@ import type { EngagementOutcome } from "./engagementReportRules";
 import { hostOf } from "./findingLifecycle";
 import { SEVERITIES, type FindingSeverity } from "./findingsView";
 import { getAttackRefs } from "./scanners/attackMap";
+import { hideSecrets } from "./secretText";
 
 export { ENGAGEMENT_OUTCOMES, RETEST_STATUSES, canDraftReport, publishProblem, type EngagementOutcome, type RetestStatus } from "./engagementReportRules";
 
@@ -138,7 +139,7 @@ export function draftReportItems(ranked: CollectedFinding[]): { items: DraftEnga
       priority: i + 1,
       outcome: draftOutcome(f.band),
       exploitability_band: f.band,
-      evidence: f.detail.slice(0, EVIDENCE_DRAFT_CHARS),
+      evidence: hideSecrets(f.detail).slice(0, EVIDENCE_DRAFT_CHARS),
       business_impact: "",
       remediation: f.remediation.slice(0, REMEDIATION_MAX),
       analyst_note: f.inHostLastScan ? "" : `Not seen in the last scan of this host on ${f.hostLastScanAt.slice(0, 10)}.`,

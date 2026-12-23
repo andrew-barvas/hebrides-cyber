@@ -19,6 +19,7 @@ import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisatio
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
+import EngagementHandlingSection from "./EngagementHandlingSection";
 import EngagementReportSection from "./EngagementReportSection";
 
 export default function EngagementStatusPage() {
@@ -166,6 +167,7 @@ export default function EngagementStatusPage() {
       {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
       {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
       {accessToken && reportPublished && <EngagementFollowUpSection engagementId={engagement.id} accessToken={accessToken} />}
+      {accessToken && <EngagementHandlingSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">When testing may run</h2>
