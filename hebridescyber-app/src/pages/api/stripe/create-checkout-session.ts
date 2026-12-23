@@ -1,7 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { isSubscriptionPlan, type SubscriptionPlan } from "@/lib/planAccess";
+import { isSubscriptionPlan } from "@/lib/planAccess";
+import { BILLING_PERIODS, PRICE_ENV, type BillingPeriod } from "@/lib/stripePrices";
 
 // Creates a real Stripe Checkout Session for one of the subscription plans.
 // Called by src/app/pricing/page.tsx and src/app/services/page.tsx. The
@@ -24,28 +25,36 @@ const CHECKOUT_UNAVAILABLE = {
   code: "checkout_unavailable",
 };
 
-const BILLING_PERIODS = ["monthly", "quarterly", "annual"] as const;
-type BillingPeriod = (typeof BILLING_PERIODS)[number];
-
-type PriceEnv = { env: string; id: string | undefined };
-const price = (env: string): PriceEnv => ({ env, id: process.env[env] });
-
-const PRICE_IDS: Record<SubscriptionPlan, Partial<Record<BillingPeriod, PriceEnv>>> = {
-  basic: { monthly: price("STRIPE_PRICE_BASIC") },
-  pro: { monthly: price("STRIPE_PRICE_PRO") },
-  agency: { monthly: price("STRIPE_PRICE_AGENCY") },
-  tier_a: { monthly: price("STRIPE_PRICE_TIER_A") },
-  lookout_essentials: {
-    monthly: price("STRIPE_PRICE_LOOKOUT_ESSENTIALS_MONTHLY"),
-    quarterly: price("STRIPE_PRICE_LOOKOUT_ESSENTIALS_QUARTERLY"),
-    annual: price("STRIPE_PRICE_LOOKOUT_ESSENTIALS_ANNUAL"),
-  },
-  lookout_assured: {
-    monthly: price("STRIPE_PRICE_LOOKOUT_ASSURED_MONTHLY"),
-    quarterly: price("STRIPE_PRICE_LOOKOUT_ASSURED_QUARTERLY"),
-    annual: price("STRIPE_PRICE_LOOKOUT_ASSURED_ANNUAL"),
-  },
+const ALREADY_SUBSCRIBED = {
+  error: "You already have a subscription. To change or cancel it, open Manage billing on your account page.",
+  code: "already_subscribed",
 };
+
+const CHECKOUT_FAILED = { error: "We couldn't start checkout. Please try again, or contact us if it keeps happening." };
+
+/** Stripe statuses of a subscription that is still running, or that can start charging again. */
+const LIVE_STATUSES: readonly string[] = ["active", "trialing", "past_due", "unpaid", "paused"];
+
+/**
+ * Whether this account already has a running Stripe subscription. The
+ * subscriptions table holds one row per account, so paying for a second one
+ * would overwrite the first one's ID: both would charge the card, and nothing
+ * here could show or cancel the first. Stripe is asked, not our copy of the
+ * status, because a missed event leaves our copy wrong. Throws when it can't
+ * be told.
+ */
+async function hasLiveSubscription(ownerId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.from("subscriptions").select("stripe_subscription_id").eq("owner", ownerId).maybeSingle();
+  if (error) throw new Error(`could not read the current subscription: ${error.message}`);
+  const id = (data as { stripe_subscription_id: string | null } | null)?.stripe_subscription_id;
+  if (!id) return false;
+  try {
+    return LIVE_STATUSES.includes((await getStripe().subscriptions.retrieve(id)).status);
+  } catch (err) {
+    if ((err as { code?: string }).code === "resource_missing") return false;
+    throw err;
+  }
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -77,19 +86,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Only a missing period means monthly; null or any other value is a 400.
   const rawPeriod = (req.body?.period === undefined ? "monthly" : req.body.period) as unknown;
   const period = (BILLING_PERIODS as readonly unknown[]).includes(rawPeriod) ? (rawPeriod as BillingPeriod) : undefined;
-  const priceEnv = period ? PRICE_IDS[plan][period] : undefined;
+  const priceEnv = period ? PRICE_ENV[plan][period] : undefined;
   if (!period || !priceEnv) {
     return res.status(400).json({ error: "That billing period isn't available for this plan." });
   }
-  const priceId = priceEnv.id;
+  const priceId = process.env[priceEnv];
   if (!priceId) {
-    console.error(`[create-checkout-session] ${priceEnv.env} is not set; checkout for "${plan}" (${period}) is unavailable.`);
+    console.error(`[create-checkout-session] ${priceEnv} is not set; checkout for "${plan}" (${period}) is unavailable.`);
     return res.status(503).json(CHECKOUT_UNAVAILABLE);
   }
 
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
   try {
+    if (await hasLiveSubscription(userData.user.id)) return res.status(409).json(ALREADY_SUBSCRIBED);
+
     const session = await getStripe().checkout.sessions.create({
       mode: "subscription",
       line_items: [{ price: priceId, quantity: 1 }],
@@ -112,6 +123,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } catch (err) {
     console.error("[create-checkout-session] Stripe error:", err);
     if (/STRIPE_SECRET_KEY/.test((err as Error).message)) return res.status(503).json(CHECKOUT_UNAVAILABLE);
-    return res.status(502).json({ error: "We couldn't start checkout. Please try again, or contact us if it keeps happening." });
+    return res.status(502).json(CHECKOUT_FAILED);
   }
 }

@@ -27,6 +27,7 @@ const insertedAuditLogs: unknown[] = [];
 // can assert that plan:"basic" is never written on a missing-metadata event.
 const upsertedSubscriptions: unknown[] = [];
 const updatedSubscriptions: unknown[] = [];
+const updatedUsers: unknown[] = [];
 
 function makeBuilder(table: string) {
   const next = () => Promise.resolve(queues[table]?.shift() ?? { data: null, error: null });
@@ -39,6 +40,7 @@ function makeBuilder(table: string) {
     },
     update: (payload: unknown) => {
       if (table === "subscriptions") updatedSubscriptions.push(payload);
+      if (table === "users") updatedUsers.push(payload);
       return builder;
     },
     insert: (payload: unknown) => {
@@ -89,10 +91,12 @@ describe("POST /api/stripe/webhook", () => {
     insertedAuditLogs.length = 0;
     upsertedSubscriptions.length = 0;
     updatedSubscriptions.length = 0;
+    updatedUsers.length = 0;
+    delete process.env.STRIPE_PRICE_PRO;
     constructEventMock.mockReset();
     subscriptionsRetrieveMock.mockReset();
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
-    delete process.env.SENDGRID_API_KEY;
+    delete process.env.RESEND_API_KEY;
   });
 
   afterEach(() => {
@@ -214,8 +218,8 @@ describe("POST /api/stripe/webhook", () => {
       // mirror update (result unused), then the select for the welcome-email
       // decision — each consumes its own queue slot in call order.
       queues.users = [{}, { data: { email: "owner@example.com", onboarding_email_sent: false } }];
-      process.env.SENDGRID_API_KEY = "SG.test";
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+      process.env.RESEND_API_KEY = "re_test";
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}), text: async () => "" });
       vi.stubGlobal("fetch", fetchMock);
 
       const { req, res } = mockReqRes();
@@ -225,6 +229,9 @@ describe("POST /api/stripe/webhook", () => {
       expect(subscriptionsRetrieveMock).toHaveBeenCalledWith("sub_123");
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(String(fetchMock.mock.calls[0][1].body)).toContain("Pro Plan");
+      // Paying doesn't start a scan: a site has to be added and verified first.
+      expect(String(fetchMock.mock.calls[0][1].body)).not.toContain("within the next 24 hours");
+      expect(updatedUsers).toContainEqual({ onboarding_email_sent: true });
       expect(insertedAuditLogs).toHaveLength(1);
       expect(insertedAuditLogs[0]).toMatchObject({ action: "stripe.checkout.completed", actor: "owner-1" });
 
@@ -243,8 +250,8 @@ describe("POST /api/stripe/webhook", () => {
       subscriptionsRetrieveMock.mockResolvedValue({ current_period_end: 1_700_000_000 });
       queues.audit_logs = [{ data: null }];
       queues.users = [{}, { data: { email: "owner@example.com", onboarding_email_sent: false } }];
-      process.env.SENDGRID_API_KEY = "SG.test";
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+      process.env.RESEND_API_KEY = "re_test";
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}), text: async () => "" });
       vi.stubGlobal("fetch", fetchMock);
 
       const { req, res } = mockReqRes();
@@ -267,8 +274,8 @@ describe("POST /api/stripe/webhook", () => {
       );
       queues.audit_logs = [{ data: null }];
       queues.users = [{ data: { email: "owner@example.com", onboarding_email_sent: true } }];
-      process.env.SENDGRID_API_KEY = "SG.test";
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+      process.env.RESEND_API_KEY = "re_test";
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}), text: async () => "" });
       vi.stubGlobal("fetch", fetchMock);
 
       const { req, res } = mockReqRes();
@@ -361,6 +368,59 @@ describe("POST /api/stripe/webhook", () => {
 
     expect(res._getStatusCode()).toBe(200);
     expect(insertedAuditLogs).toHaveLength(0);
+  });
+
+  // Stripe retries an event that isn't answered with a 2xx. Answering 200 after
+  // a failed write leaves a customer who has paid with no plan, for good.
+  describe("a database write that fails", () => {
+    const failed = { data: null, error: { message: "connection reset" } };
+    it.each([
+      ["checkout.session.completed", { client_reference_id: "owner-1", metadata: { plan: "pro" }, customer: "cus_1" }],
+      ["customer.subscription.updated", { id: "sub_1", status: "active", current_period_end: 1_700_000_000, metadata: { plan: "pro" } }],
+      ["invoice.payment_failed", { subscription: "sub_1" }],
+      ["customer.subscription.deleted", { id: "sub_1" }],
+    ])("%s answers 500 and is not marked processed", async (type, object) => {
+      constructEventMock.mockReturnValue(stripeEvent("evt_fail", type, object));
+      queues.audit_logs = [{ data: null }];
+      queues.subscriptions = [failed];
+      const { req, res } = mockReqRes();
+
+      await callHandler(req, res);
+
+      expect(res._getStatusCode()).toBe(500);
+      expect(insertedAuditLogs).toHaveLength(0);
+    });
+  });
+
+  it("takes the plan from the price, so a change made in the billing portal counts", async () => {
+    process.env.STRIPE_PRICE_PRO = "price_pro";
+    constructEventMock.mockReturnValue(
+      stripeEvent("evt_portal", "customer.subscription.updated", {
+        id: "sub_1",
+        status: "active",
+        current_period_end: 1_700_000_000,
+        metadata: { plan: "basic" },
+        items: { data: [{ price: { id: "price_pro" } }] },
+      })
+    );
+    queues.audit_logs = [{ data: null }];
+    const { req, res } = mockReqRes();
+
+    await callHandler(req, res);
+
+    expect(updatedSubscriptions[0]).toMatchObject({ plan: "pro", source: "stripe" });
+  });
+
+  it("doesn't record a welcome email as sent when it wasn't", async () => {
+    constructEventMock.mockReturnValue(stripeEvent("evt_w", "checkout.session.completed", { client_reference_id: "owner-1", metadata: { plan: "basic" } }));
+    queues.audit_logs = [{ data: null }];
+    queues.users = [{ data: { email: "owner@example.com", onboarding_email_sent: false } }];
+    const { req, res } = mockReqRes(); // no RESEND_API_KEY
+
+    await callHandler(req, res);
+
+    expect(res._getStatusCode()).toBe(200);
+    expect(updatedUsers).toEqual([]);
   });
 
   it("returns 500 without throwing when processing fails mid-event", async () => {

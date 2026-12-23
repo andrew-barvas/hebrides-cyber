@@ -3,17 +3,22 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { NextApiHandler } from "next";
 
-const { checkoutSessionsCreateMock, getUserMock } = vi.hoisted(() => ({
+const { checkoutSessionsCreateMock, getUserMock, subscriptionRowMock, subscriptionsRetrieveMock } = vi.hoisted(() => ({
+  subscriptionRowMock: vi.fn(),
+  subscriptionsRetrieveMock: vi.fn(),
   checkoutSessionsCreateMock: vi.fn(),
   getUserMock: vi.fn(),
 }));
 
 vi.mock("@/lib/stripeClient", () => ({
-  getStripe: () => ({ checkout: { sessions: { create: checkoutSessionsCreateMock } } }),
+  getStripe: () => ({ checkout: { sessions: { create: checkoutSessionsCreateMock } }, subscriptions: { retrieve: subscriptionsRetrieveMock } }),
 }));
 
 vi.mock("@/lib/supabaseAdmin", () => ({
-  supabaseAdmin: { auth: { getUser: getUserMock } },
+  supabaseAdmin: {
+    auth: { getUser: getUserMock },
+    from: () => ({ select: () => ({ eq: (_column: string, owner: string) => ({ maybeSingle: () => subscriptionRowMock(owner) }) }) }),
+  },
 }));
 
 function mockReqRes(body: Record<string, unknown>) {
@@ -44,6 +49,8 @@ describe("POST /api/stripe/create-checkout-session", () => {
       data: { user: { id: "user-1", email: "owner@example.com" } },
       error: null,
     });
+    subscriptionRowMock.mockReset().mockResolvedValue({ data: null, error: null });
+    subscriptionsRetrieveMock.mockReset();
     delete process.env.STRIPE_PRICE_BASIC;
     delete process.env.STRIPE_PRICE_PRO;
     delete process.env.STRIPE_PRICE_AGENCY;
@@ -89,6 +96,60 @@ describe("POST /api/stripe/create-checkout-session", () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining("STRIPE_PRICE_BASIC"));
     expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
     log.mockRestore();
+  });
+
+  // subscriptions holds one row per account, so a second checkout would
+  // overwrite the first subscription's ID and leave it billing unseen.
+  describe("an account that already has a subscription", () => {
+    const start = async () => {
+      process.env.STRIPE_PRICE_PRO = "price_pro_123";
+      const handler = await loadHandler();
+      const { req, res } = mockReqRes({ plan: "pro" });
+      await handler(req, res);
+      return res;
+    };
+
+    it.each(["active", "trialing", "past_due", "unpaid", "paused"])("refuses a second one while the first is %s", async (status) => {
+      subscriptionRowMock.mockResolvedValue({ data: { stripe_subscription_id: "sub_1" }, error: null });
+      subscriptionsRetrieveMock.mockResolvedValue({ status });
+
+      const res = await start();
+
+      expect(subscriptionRowMock).toHaveBeenCalledWith("user-1");
+      expect(res._getStatusCode()).toBe(409);
+      expect(res._getJSONData().code).toBe("already_subscribed");
+      expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+    });
+
+    it.each(["canceled", "incomplete_expired"])("allows a new one once the first is %s", async (status) => {
+      subscriptionRowMock.mockResolvedValue({ data: { stripe_subscription_id: "sub_1" }, error: null });
+      subscriptionsRetrieveMock.mockResolvedValue({ status });
+
+      expect((await start())._getStatusCode()).toBe(200);
+    });
+
+    it("allows one when Stripe has no such subscription, or an admin set the plan by hand", async () => {
+      subscriptionRowMock.mockResolvedValueOnce({ data: { stripe_subscription_id: "sub_gone" }, error: null });
+      subscriptionsRetrieveMock.mockRejectedValueOnce(Object.assign(new Error("No such subscription"), { code: "resource_missing" }));
+      expect((await start())._getStatusCode()).toBe(200);
+
+      subscriptionRowMock.mockResolvedValueOnce({ data: { stripe_subscription_id: null }, error: null });
+      expect((await start())._getStatusCode()).toBe(200);
+      expect(subscriptionsRetrieveMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't start a checkout when it can't tell", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      subscriptionRowMock.mockResolvedValueOnce({ data: null, error: { message: "timeout" } });
+      expect((await start())._getStatusCode()).toBe(502);
+
+      subscriptionRowMock.mockResolvedValueOnce({ data: { stripe_subscription_id: "sub_1" }, error: null });
+      subscriptionsRetrieveMock.mockRejectedValueOnce(new Error("network"));
+      expect((await start())._getStatusCode()).toBe(502);
+
+      expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+      log.mockRestore();
+    });
   });
 
   it("returns 400 for a plan that doesn't exist", async () => {
