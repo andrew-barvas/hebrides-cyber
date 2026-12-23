@@ -24,7 +24,10 @@ import { scoreCvss31 } from "@/lib/cvss";
 import { COVERAGE_AREA_IDS, COVERAGE_STATUSES } from "@/lib/engagementCoverage";
 import { summariseDefence } from "@/lib/engagementDefence";
 import {
+  LIST_FULL,
+  MAX_ENTRIES,
   canRecordProgress,
+  countEntries,
   importScanActivity,
   importScanFindings,
   isIncludedHost,
@@ -131,7 +134,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Engagements aren't available yet." });
   const engagement = loaded.data;
 
-  if (body.action === "coverage" ? engagement.state === "closed" : !canRecordProgress(engagement.state)) {
+  // Test areas stay open after closing: until each is accounted for the report
+  // can't be published, and nothing moves an engagement back from closed.
+  if (body.action !== "coverage" && !canRecordProgress(engagement.state)) {
     return res.status(409).json({ error: engagement.state === "closed" ? "This engagement is closed, so its record can't change." : "Nothing has been tested yet: this can be recorded once the testing window is open.", state: engagement.state });
   }
   if (REPORT_ACTIONS.has(body.action)) {
@@ -157,6 +162,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     return host;
   };
+
+  if (body.action === "add_finding" || body.action === "add_activity") {
+    const count = await countEntries(db, body.action === "add_finding" ? "engagement_findings" : "engagement_activity", engagement.id);
+    if (!count.ok) return res.status(500).json({ error: count.error.message });
+    if (count.data >= MAX_ENTRIES) return res.status(409).json({ error: LIST_FULL });
+  }
 
   switch (body.action) {
     case "coverage": {

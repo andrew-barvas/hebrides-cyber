@@ -52,7 +52,7 @@ const scans = () =>
 describe("importScanFindings", () => {
   it("brings in the window's scan findings for in-scope systems as drafts", async () => {
     const db = scans();
-    expect(await importScanFindings(client(db), ENG, "admin-1")).toEqual({ ok: true, data: { added: 1 } });
+    expect(await importScanFindings(client(db), ENG, "admin-1")).toEqual({ ok: true, data: { added: 1, leftOut: 0 } });
     expect(db.tables.engagement_findings).toMatchObject([{ host: "a.example", check_id: "headers.hsts", status: "draft", source: "scan", owner: "o1", evidence: "No header" }]);
   });
 
@@ -60,7 +60,7 @@ describe("importScanFindings", () => {
     const db = scans();
     await importScanFindings(client(db), ENG, "admin-1");
     Object.assign(db.tables.engagement_findings[0], { title: "Edited", status: "confirmed" });
-    expect(await importScanFindings(client(db), ENG, "admin-1")).toEqual({ ok: true, data: { added: 0 } });
+    expect(await importScanFindings(client(db), ENG, "admin-1")).toEqual({ ok: true, data: { added: 0, leftOut: 0 } });
     expect(db.tables.engagement_findings).toMatchObject([{ title: "Edited", status: "confirmed" }]);
   });
 
@@ -77,8 +77,8 @@ describe("importScanFindings", () => {
 describe("importScanActivity", () => {
   it("logs each in-scope scan in the window once, unshared, with its real times", async () => {
     const db = scans();
-    expect(await importScanActivity(client(db), ENG, "admin-1")).toEqual({ ok: true, data: { added: 2 } });
-    expect(await importScanActivity(client(db), ENG, "admin-1")).toEqual({ ok: true, data: { added: 0 } });
+    expect(await importScanActivity(client(db), ENG, "admin-1")).toEqual({ ok: true, data: { added: 2, leftOut: 0 } });
+    expect(await importScanActivity(client(db), ENG, "admin-1")).toEqual({ ok: true, data: { added: 0, leftOut: 0 } });
     expect(db.tables.engagement_activity).toMatchObject([
       { scan_id: "s1", host: "a.example", started_at: "2026-12-02T09:01:00Z", ended_at: "2026-12-02T09:20:00Z", shared_at: null },
       { scan_id: "s4", started_at: "2026-12-03T09:00:00Z", ended_at: null },
@@ -88,8 +88,8 @@ describe("importScanActivity", () => {
   it("does nothing without scans, and reports failures", async () => {
     const empty = scans();
     empty.tables.scans = [];
-    expect(await importScanActivity(client(empty), ENG, "a")).toEqual({ ok: true, data: { added: 0 } });
-    expect(await importScanFindings(client(empty), ENG, "a")).toEqual({ ok: true, data: { added: 0 } });
+    expect(await importScanActivity(client(empty), ENG, "a")).toEqual({ ok: true, data: { added: 0, leftOut: 0 } });
+    expect(await importScanFindings(client(empty), ENG, "a")).toEqual({ ok: true, data: { added: 0, leftOut: 0 } });
     const down = scans();
     down.failing.engagement_scope_hosts = { message: "down" };
     expect(await importScanActivity(client(down), ENG, "a")).toMatchObject({ ok: false });
