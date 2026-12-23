@@ -19,6 +19,9 @@ let calls: Call[];
 let reportRow: Record<string, unknown> | null;
 let insertError: { code?: string; message: string } | null;
 let updateMissed: boolean;
+/** Every test area done, unless a test says otherwise. */
+let coverage: Array<{ area: string; status: string; note: string }>;
+let liveFindings: object[];
 
 function respond(c: Call): { data: unknown; error: unknown } {
   if (c.table === "engagement_reports") {
@@ -27,6 +30,8 @@ function respond(c: Call): { data: unknown; error: unknown } {
     return { data: reportRow, error: null };
   }
   if (c.table === "engagement_report_items") return { data: c.op === "select" ? [{ id: ITEM, priority: 1 }] : null, error: null };
+  if (c.table === "engagement_coverage") return { data: coverage, error: null };
+  if (c.table === "engagement_findings") return { data: liveFindings, error: null };
   return { data: null, error: null };
 }
 
@@ -53,6 +58,7 @@ vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
 vi.mock("@/lib/engagements", () => ({ loadEngagement: loadEngagementMock }));
 vi.mock("@/lib/engagementReports", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/engagementReports")>()), loadEngagementFindings: findingsMock }));
 
+import { COVERAGE_AREAS } from "@/lib/engagementCoverage";
 import indexHandler from "@/pages/api/admin/engagement-reports/index";
 import itemHandler from "@/pages/api/admin/engagement-reports/[id]";
 
@@ -62,6 +68,11 @@ async function call(handler: Handler, method: RequestMethod, opts: { body?: unkn
   await handler(req, res);
   return { status: res._getStatusCode(), body: JSON.parse(res._getData() || "{}") as Record<string, unknown> };
 }
+
+beforeEach(() => {
+  coverage = COVERAGE_AREAS.map((a) => ({ area: a.id, status: "done", note: "" }));
+  liveFindings = [];
+});
 
 function engagement(state: string) {
   return { status: "ok", data: { id: EID, owner: OWNER, state, window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-05T00:00:00Z" } };
@@ -189,6 +200,20 @@ describe("/api/admin/engagement-reports/<id>", () => {
     reportRow = { ...reportRow, summary: "" };
     expect((await patch({ status: "published" })).status).toBe(409);
     expect((await patch({ status: "published", summary: "  " })).status).toBe(409);
+  });
+
+  it("won't publish while a test area is unaccounted for, and names it", async () => {
+    coverage = coverage.filter((c) => c.area !== "SESS");
+    const { status, body } = await patch({ status: "published" });
+    expect(status).toBe(409);
+    expect(String(body.error)).toContain("Sessions");
+    expect(reportUpdate()).toBeUndefined();
+  });
+
+  it("publishes a stopped engagement with areas not reached", async () => {
+    coverage = [];
+    loadEngagementMock.mockResolvedValue(engagement("aborted"));
+    expect((await patch({ status: "published" })).status).toBe(200);
   });
 
   it("publishes and audits it", async () => {

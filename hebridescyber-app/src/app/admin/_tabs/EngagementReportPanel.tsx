@@ -108,7 +108,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
         {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
         <p className="text-sm text-cybermuted">
           {draftable
-            ? "No report yet. Drafting collects every finding on the in-scope systems from completed scans inside the testing window."
+            ? "No report yet. Drafting starts with the findings you confirmed, then adds the rest from completed scans of the in-scope systems inside the testing window."
             : "A report can be drafted once the testing window is open."}
         </p>
         <Button disabled={!draftable || busy} onClick={() => run("/api/admin/engagement-reports", { method: "POST", body: JSON.stringify({ engagementId }) }, "Draft created.")}>
@@ -165,7 +165,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
 
       {confirmingRebuild && (
         <Alert variant="info">
-          <p>Rebuilding replaces every item with the current findings from the testing window. Your edits to the items are lost; the summary is replaced with a fresh starting sentence.</p>
+          <p>Rebuilding replaces every item with your confirmed findings and the current scan findings from the testing window. Your edits to the items are lost; the summary is replaced with a fresh starting sentence.</p>
           <div className="mt-2 flex gap-2">
             <Button disabled={busy} onClick={() => run("/api/admin/engagement-reports", { method: "POST", body: JSON.stringify({ engagementId, replace: true }) }, "Draft rebuilt.")}>
               Yes, rebuild

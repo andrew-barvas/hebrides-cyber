@@ -15,7 +15,7 @@ type Item = { id: string; host: string; severity: string; title: string; priorit
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
-export default function EngagementReportSection({ engagementId, accessToken }: { engagementId: string; accessToken: string }) {
+export default function EngagementReportSection({ engagementId, accessToken, onLoaded }: { engagementId: string; accessToken: string; onLoaded?: (published: boolean) => void }) {
   const [data, setData] = useState<{ report: Report; items: Item[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -25,7 +25,8 @@ export default function EngagementReportSection({ engagementId, accessToken }: {
     const r = await fetch(`/api/engagements/${engagementId}/report`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
     if (r?.ok) setData((await r.json()) as { report: Report; items: Item[] });
     else setFailed(r?.status !== 404);
-  }, [engagementId, accessToken]);
+    onLoaded?.(r?.ok === true);
+  }, [engagementId, accessToken, onLoaded]);
 
   useEffect(() => {
     void load();

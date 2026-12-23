@@ -4,13 +4,15 @@
 //   PATCH { summary?, status?: "published" | "draft", items?: [{ id, included?,
 //           priority?, outcome?, evidence?, business_impact?, remediation?,
 //           analyst_note?, retest_status?, retested_at? }] }
-// Publishing needs a finished engagement (reported, closed or stopped) and an
-// executive summary. A published report can go back to draft until the
+// Publishing needs a finished engagement (reported, closed or stopped), an
+// executive summary, and every test area accounted for (engagementCoverage.ts). A published report can go back to draft until the
 // customer acknowledges it; after that it is frozen. Admins only.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { coverageProblem } from "@/lib/engagementCoverage";
+import { loadCoverage } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { ENGAGEMENT_OUTCOMES, MAX_REPORT_ITEMS, RETEST_STATUSES, publishProblem } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
@@ -63,7 +65,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (moving && body.status === "published") {
       const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
       if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Could not load the engagement" });
-      const problem = publishProblem(loaded.data.state, body.summary ?? report.summary);
+      const coverage = await loadCoverage(supabaseAdmin, report.engagement_id);
+      if (!coverage.ok) return res.status(500).json({ error: coverage.error.message });
+      const problem = publishProblem(loaded.data.state, body.summary ?? report.summary) ?? coverageProblem(loaded.data.state, coverage.data);
       if (problem) return res.status(409).json({ error: problem, state: loaded.data.state });
     }
 
