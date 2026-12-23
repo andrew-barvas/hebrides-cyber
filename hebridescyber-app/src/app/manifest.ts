@@ -12,7 +12,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Hebrides Cyber — Security Scanning",
     short_name: "Hebrides Cyber",
-    description: "Automated security scanning, managed exposure reviews, and CI/CD hardening.",
+    description: "Automated website security checks, explained in plain English.",
     start_url: "/dashboard",
     display: "standalone",
     background_color: "#070B14",

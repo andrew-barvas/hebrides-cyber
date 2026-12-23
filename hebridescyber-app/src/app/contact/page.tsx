@@ -102,7 +102,7 @@ export default function ContactPage() {
           {[
             { label: "Response time", value: "< 24 hrs" },
             { label: "First scan", value: "Free" },
-            { label: "No commitment", value: "Required" },
+            { label: "Commitment", value: "None" },
           ].map(({ label, value }) => (
             <div key={label} className="rounded-lg border border-cyberborder bg-cyberpanel p-4">
               <p className="font-mono text-sm font-bold text-neon">{value}</p>

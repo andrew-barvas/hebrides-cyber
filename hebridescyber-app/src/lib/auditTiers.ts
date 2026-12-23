@@ -1,8 +1,10 @@
-// Shared source of truth for the three one-off audit tiers — the same
-// name/price/description src/app/pricing/page.tsx's `oneOff` array shows
-// publicly, kept here too so the dashboard's in-app "Request an audit" flow
-// (src/pages/api/account/request-audit.ts) and its UI don't hand-copy those
-// numbers a second place they could drift from.
+// Single source of truth for the one-off audits: src/app/pricing/page.tsx shows
+// them publicly, and the dashboard's "Request an audit" flow
+// (src/pages/api/account/request-audit.ts) uses the same list.
+//
+// The £800 and £1,800 audits were withdrawn on 2026-12-23 because they promised
+// manual penetration testing, which isn't offered until the owner's legal and
+// insurance items are closed (OT-13, OT-51, OT-99).
 //
 // Each tier maps to the budget_range bucket contactOptions.ts already
 // defines for it (see that file's header) — a request for one of these
@@ -17,20 +19,6 @@ export const AUDIT_TIERS = [
     price: "£300",
     desc: "Automated scan, headers & TLS checks, dependency scan, 1-page Security Score.",
     budgetRange: "under_300" as BudgetRange,
-  },
-  {
-    id: "standard",
-    name: "Standard Web App Audit",
-    price: "£800",
-    desc: "OWASP Top 10 manual testing, API testing, auth/session checks, 8–12 page report.",
-    budgetRange: "300_800" as BudgetRange,
-  },
-  {
-    id: "full",
-    name: "Full SaaS Audit",
-    price: "£1,800",
-    desc: "Full manual pen test, CI/CD review, cloud permissions review, 20+ page report.",
-    budgetRange: "800_1800" as BudgetRange,
   },
 ] as const;
 
