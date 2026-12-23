@@ -194,7 +194,7 @@ Five distinct, non-overlapping "help me fix this" features — don't conflate th
 - **Evidence** is deleted a set number of days after the engagement ends (`evidence_retention_days`, 365 unless changed, 30 to 730) by `applyEngagementRetention` in the daily retention job. That clears finding and report evidence, messages, retest notes and test source addresses. Titles, severity, results and fixes stay, and the report says the evidence was deleted. PDFs already downloaded, and the account's own scan results (kept 12 months), aren't affected.
 - **Every admin read of a customer's engagement evidence** is audited as `engagement_evidence.viewed`, on the admin routes and when an admin opens a customer route (`resolveEngagementAccess`).
 
-**Asking for an engagement, and talking during one** (`113_engagement_communication.sql`, `engagementRequests.ts`, `engagementMessages.ts`, `engagementAlerts.ts`).
+**Asking for an engagement, and talking during one** (`114_engagement_communication.sql`, `engagementRequests.ts`, `engagementMessages.ts`, `engagementAlerts.ts`).
 
 - **Requests** are a table of their own, so one can't start, schedule or authorise anything. Booking one makes an ordinary `booked` engagement and puts in scope only the systems whose domain the customer has proved. Off unless `EXPLOIT_REQUESTS_ENABLED=true`. One open request an account, three a day.
 - **Messages** are private to the engagement, capped at 500, and deleted with its evidence. An email says one is waiting, never what it says, and only for the first one unread.

@@ -1,5 +1,5 @@
 // /api/engagements/<id>/messages — a private conversation with the testing team,
-// and what the customer has been alerted to (migration 113).
+// and what the customer has been alerted to (migration 114).
 //   GET  → { messages, alerts, chatAlerts }
 //   POST { action: "send", body } | { action: "read" }
 //   POST { action: "chat_alerts", on } the customer's own choice
