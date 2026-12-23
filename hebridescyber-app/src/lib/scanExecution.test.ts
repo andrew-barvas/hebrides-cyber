@@ -23,6 +23,7 @@ const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, 
   };
 });
 
+vi.mock("./scanners/aiTriage", () => ({ triageIfEnabled: vi.fn(async (_url: string, findings: unknown[]) => findings) }));
 vi.mock("./scanners", () => ({
   runAllChecks: vi.fn(async () => (calls.push("runAllChecks"), { fingerprint: { status: "error", note: "stub" }, recon: { status: "checked", ip: null, shodan: null, subdomains: [] } })),
   summariseResults: vi.fn(() => ({ findings: [{ checkId: "headers.hsts", severity: "medium", title: "No HSTS", detail: "", remediation: "" }] })),
@@ -182,6 +183,33 @@ describe("executeScan wiring", () => {
     expect(attackSurfaceMock).not.toHaveBeenCalled();
     expect(lookalikeMock).not.toHaveBeenCalled();
     expect(calls).not.toContain("syncAssetInventory");
+  });
+
+  it("makes no AI call when told to skip them, and stores the built-in summary", async () => {
+    const { generateAiSummary } = await import("./scanners");
+    const { triageIfEnabled } = await import("./scanners/aiTriage");
+    vi.mocked(generateAiSummary).mockClear();
+    vi.mocked(triageIfEnabled).mockClear();
+    const run = (skipAi: boolean) => executeScan(fakeSupabase().client, "scan-5", "owner-1", "https://shop.example", { confirmExploits: true, skipAi });
+
+    expect((await run(true)).ok).toBe(true);
+    expect(generateAiSummary).not.toHaveBeenCalled();
+    expect(triageIfEnabled).not.toHaveBeenCalled();
+
+    expect((await run(false)).ok).toBe(true);
+    expect(generateAiSummary).toHaveBeenCalledTimes(1);
+    expect(triageIfEnabled).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the scan's status alone on failure when the queue worker will settle it", async () => {
+    const { runAllChecks } = await import("./scanners");
+    vi.mocked(runAllChecks).mockRejectedValueOnce(new Error("fetch failed"));
+    const { client, scanUpdates } = fakeSupabase();
+
+    const result = await executeScan(client, "scan-4", "owner-1", "https://shop.example", { leaveFailureToCaller: true });
+
+    expect(result).toEqual({ ok: false, error: "fetch failed" });
+    expect(scanUpdates.some((u) => u.status === "failed")).toBe(false);
   });
 });
 
