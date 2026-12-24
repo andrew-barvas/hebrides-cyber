@@ -97,7 +97,6 @@ const KNOWN_GAPS: Record<string, [number, string]> = {
   "lib/scheduledReports.ts monitored_targets": [1, "sites past the cap are left out of the report"],
   "lib/threatWatch/exposures.ts threat_assets": [1, "a filter by asset kind, 5,000 asked for"],
   "lib/threatWatch/fixReport.ts threat_exposures": [1, "three reads of 5,000 through one helper"],
-  "lib/threatWatch/runner.ts scans": [1, "accounts scanned recently, 5,000 rows asked for"],
   "lib/threatWatch/threatTickets.ts ticket_links": [1, "tickets past the cap stay open until a later poll"],
   "lib/ticketLinks.ts ticket_links": [1, "tickets on one site past the cap are not closed"],
   "lib/uptimeService.ts monitored_targets": [1, "a site past the cap reads as not monitored"],
