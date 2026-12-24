@@ -416,6 +416,8 @@ describe("FindingsExplorer", () => {
     render(<FindingsExplorer token="tok" />);
     expect(await screen.findByText("Some detail is missing")).toBeInTheDocument();
     expect(screen.getByText("Showing part of your findings")).toBeInTheDocument();
+    // The list is cut before any filter runs, so a filter can't bring the rest back.
+    expect(screen.getByText(/the least severe are left out/)).toBeInTheDocument();
   });
 
   it("exports the filtered list as a CSV download", async () => {

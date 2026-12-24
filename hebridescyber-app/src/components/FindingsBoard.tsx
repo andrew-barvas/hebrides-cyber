@@ -283,7 +283,7 @@ export default function FindingsBoard({ token, account = "" }: { token: string |
       {data.workAvailable && !data.canAct && <Alert>Your team role can read this board but not move cards.</Alert>}
       {data.truncated && (
         <Alert variant="warning" title="Showing part of your findings">
-          You have more open findings than one board can hold. The list view can filter by site.
+          You have more open findings than one board can hold, so the least severe are left out.
         </Alert>
       )}
       <p role="status" className={cn("min-h-5 text-sm", announcement?.kind === "error" ? "text-danger" : "text-cybertext")}>

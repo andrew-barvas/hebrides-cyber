@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
-import { csvCell, readWindow, toCsv } from "@/lib/auditExport";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { AUDIT_EXPORT_MAX_ROWS, csvCell, loadAuditExport, readWindow, toCsv } from "@/lib/auditExport";
 
 const { holder, authMock } = vi.hoisted(() => ({ holder: { db: null as MemoryDb | null }, authMock: vi.fn() }));
 
@@ -43,6 +44,21 @@ beforeEach(() => {
   authMock.mockResolvedValue({ ownerId: OWNER, via: "session" });
 });
 
+/** An audit log that answers as Supabase does: never more than 1,000 rows, whatever is asked for. */
+function cappedAuditLog(rows: Array<Record<string, unknown>>): SupabaseClient {
+  const from = () => {
+    let first = 0;
+    let last = Infinity;
+    const b: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "like", "gte", "lte", "order"]) b[m] = () => b;
+    b.limit = (n: number) => ((last = n - 1), b);
+    b.range = (a: number, z: number) => ((first = a), (last = z), b);
+    b.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows.slice(first, Math.min(last + 1, first + 1000)), error: null }).then(resolve);
+    return b;
+  };
+  return { from } as unknown as SupabaseClient;
+}
+
 function call(query: Record<string, string>) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query });
   return Promise.resolve(handler(req, res)).then(() => res);
@@ -66,6 +82,23 @@ describe("GET /api/account/audit-export", () => {
     expect(csv).toContain("threat_alert.sent");
     expect(csv).not.toContain("t9");
     expect(holder.db!.rows("audit_logs").some((r) => r.action === "audit_log.exported" && r.owner === OWNER)).toBe(true);
+  });
+
+  it("exports every event past the 1,000 rows Supabase sends at once, and says when it had to stop", async () => {
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `a-${String(i).padStart(5, "0")}`, owner: OWNER, actor: null, actor_email: null, action: "threat_alert.sent", resource_type: "threat", resource_id: `r${i}`, metadata: null, created_at: new Date(NOW - 86_400_000 - i * 1000).toISOString() }));
+    const load = async (n: number) => {
+      const answered = await loadAuditExport(cappedAuditLog(rows(n)), OWNER, "threat", { from: ago(30), to: ago(0) });
+      if (!answered.ok) throw new Error(answered.error);
+      return answered;
+    };
+    const all = await load(2500);
+    expect(all.rows).toHaveLength(2500);
+    expect(new Set(all.rows.map((r) => r.resource_id)).size).toBe(2500);
+    expect(all.rows[0].resource_id).toBe("r0"); // newest first
+    expect(all.truncated).toBe(false);
+    const cut = await load(AUDIT_EXPORT_MAX_ROWS + 1);
+    expect(cut.rows).toHaveLength(AUDIT_EXPORT_MAX_ROWS);
+    expect(cut.truncated).toBe(true);
   });
 
   it("lets a team admin export the account, but no other role", async () => {

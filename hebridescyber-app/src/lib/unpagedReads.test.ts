@@ -75,16 +75,9 @@ const SAFE: Record<string, [number, string]> = {
 /**
  * Reads that CAN be cut short on a large account and still need paging, with
  * what goes wrong past 1,000 rows. Not safe, only known: this list may shrink
- * but never grow. Each one left has a fix waiting in its own pull request:
- * 411 (findings, assignments, work statuses), 413 (runner), 415 (erasure).
+ * but never grow. Empty now: keep it that way.
  */
-const KNOWN_GAPS: Record<string, [number, string]> = {
-  "lib/accountErasure.ts scans": [1, "an erased account's older scans are left out of the plan"],
-  "lib/findingAssignments.ts finding_assignments": [1, "assignments past the cap show as nobody"],
-  "lib/findingsView.ts finding_lifecycle": [1, "asks for 5,001 and gets 1,000, so `truncated` is never set"],
-  "lib/findingWork.ts finding_work_status": [1, "work statuses past the cap show as open"],
-  "lib/threatWatch/runner.ts scans": [1, "accounts scanned recently, 5,000 rows asked for"],
-};
+const KNOWN_GAPS: Record<string, [number, string]> = {};
 
 type Read = { table: string; line: number; text: string };
 
