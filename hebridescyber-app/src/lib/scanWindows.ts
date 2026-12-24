@@ -25,42 +25,35 @@ function toMinuteOfDay(hours: number, minutes: number): number {
   return hours * 60 + minutes;
 }
 
+/** Where `now` is in the window's day, or null when no usable window is set. */
+function place(window: ScanWindow, now: Date): { now: number; start: number; end: number } | null {
+  const start = window.startTime ? parseHHMM(window.startTime) : null;
+  const end = window.endTime ? parseHHMM(window.endTime) : null;
+  if (!start || !end) return null;
+  try {
+    const local = parseHHMM(now.toLocaleTimeString("en-GB", { timeZone: window.timezone, hour12: false, hour: "2-digit", minute: "2-digit" }));
+    return local && { now: toMinuteOfDay(local.hours, local.minutes), start: toMinuteOfDay(start.hours, start.minutes), end: toMinuteOfDay(end.hours, end.minutes) };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * True when `now` falls within the target's scan window (or when no window is set).
  *
  * Supports overnight windows (e.g. 22:00–06:00) where start > end.
  */
 export function isWithinScanWindow(window: ScanWindow, now: Date): boolean {
-  if (!window.startTime || !window.endTime) return true;
+  const at = place(window, now);
+  if (!at) return true;
+  return at.start <= at.end ? at.now >= at.start && at.now < at.end : at.now >= at.start || at.now < at.end;
+}
 
-  const start = parseHHMM(window.startTime);
-  const end = parseHHMM(window.endTime);
-  if (!start || !end) return true;
-
-  let localTimeStr: string;
-  try {
-    localTimeStr = now.toLocaleTimeString("en-GB", {
-      timeZone: window.timezone,
-      hour12: false,
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  } catch {
-    return true;
-  }
-
-  const localParsed = parseHHMM(localTimeStr);
-  if (!localParsed) return true;
-
-  const nowMins = toMinuteOfDay(localParsed.hours, localParsed.minutes);
-  const startMins = toMinuteOfDay(start.hours, start.minutes);
-  const endMins = toMinuteOfDay(end.hours, end.minutes);
-
-  if (startMins <= endMins) {
-    return nowMins >= startMins && nowMins < endMins;
-  }
-  // Overnight window (e.g. 22:00–06:00)
-  return nowMins >= startMins || nowMins < endMins;
+/** When the window that is open now opened, or null when none is set or it's shut. */
+export function windowOpenedAt(window: ScanWindow, now: Date): Date | null {
+  const at = place(window, now);
+  if (!at || !isWithinScanWindow(window, now)) return null;
+  return new Date(now.getTime() - (((at.now - at.start + 1440) % 1440) + 1) * 60_000);
 }
 
 /**
@@ -81,10 +74,12 @@ export function windowMinutes(window: ScanWindow): number | null {
 /**
  * How much sooner than the plan's interval a site with a window counts as due.
  * Without it the start creeps later each day until it falls out of the window
- * and a day is missed. Six hours at most, so one window can't hold two scans.
+ * and a day is missed. Six hours at most, and never more than the window is
+ * shut for, so one window can't hold two scans.
  */
 export function windowSlackMs(window: ScanWindow): number {
-  return Math.min(windowMinutes(window) ?? 0, 360) * 60_000;
+  const open = windowMinutes(window) ?? 0;
+  return Math.min(open, 360, 1440 - open) * 60_000;
 }
 
 /** Why a window can't be saved, in words for the customer, or null when it can. */

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { MIN_WINDOW_MINUTES, isWithinScanWindow, scanWindowProblem, windowMinutes, type ScanWindow } from "./scanWindows";
+import { MIN_WINDOW_MINUTES, isWithinScanWindow, scanWindowProblem, windowMinutes, type ScanWindow, windowOpenedAt, windowSlackMs } from "./scanWindows";
 
 describe("isWithinScanWindow", () => {
   it("returns true when no window is set", () => {
@@ -91,5 +91,21 @@ describe("scanWindowProblem", () => {
   });
   it("refuses a time zone it doesn't know, which would otherwise mean no window at all", () => {
     expect(w("22:00", "06:00", "Mars/Base")).toMatch(/time zone/);
+  });
+});
+
+describe("windowOpenedAt", () => {
+  const night = { startTime: "22:00", endTime: "06:00", timezone: "UTC" };
+  it("finds the evening before for an overnight window, and nothing when it's shut or unset", () => {
+    expect(windowOpenedAt(night, new Date("2026-12-24T03:00:00Z"))?.toISOString()).toBe("2026-12-23T21:59:00.000Z");
+    expect(windowOpenedAt(night, new Date("2026-12-24T12:00:00Z"))).toBeNull();
+    expect(windowOpenedAt({ startTime: null, endTime: null, timezone: "UTC" }, new Date("2026-12-24T03:00:00Z"))).toBeNull();
+  });
+});
+
+describe("windowSlackMs", () => {
+  it("is never so long that one window holds two daily scans", () => {
+    expect(windowSlackMs({ startTime: "22:00", endTime: "06:00", timezone: "UTC" })).toBe(6 * 3_600_000);
+    expect(windowSlackMs({ startTime: "00:00", endTime: "23:00", timezone: "UTC" })).toBe(3_600_000);
   });
 });

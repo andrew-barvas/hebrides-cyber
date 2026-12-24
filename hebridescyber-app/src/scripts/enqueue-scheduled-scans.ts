@@ -22,7 +22,7 @@ import { chunk, readAllRows } from "../lib/pagedRead";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { isScanDue, type Plan } from "../lib/scanCadence";
-import { isWithinScanWindow, windowMinutes, windowSlackMs, type ScanWindow } from "../lib/scanWindows";
+import { isWithinScanWindow, windowMinutes, windowOpenedAt, windowSlackMs, type ScanWindow } from "../lib/scanWindows";
 import { recentRecheckRuns, type RecheckRuns } from "../lib/threatWatch/recheckRuns";
 
 type SubscriptionRow = { id: string; owner: string; plan: string };
@@ -88,6 +88,7 @@ async function main() {
   let skippedAlreadyQueued = 0;
   let skippedTooRecent = 0;
   let skippedOutsideWindow = 0;
+  let skippedFailedTonight = 0;
 
   for (const target of targets) {
     const window: ScanWindow = {
@@ -119,6 +120,26 @@ async function main() {
     if ((existing ?? []).some((j) => !rechecks.jobIds.has(j.id))) {
       skippedAlreadyQueued++;
       continue;
+    }
+
+    // One failed attempt per opening of the window. scan-windows.yml looks every
+    // hour, so a scan that can't work would otherwise start again each time, and
+    // an offensive one must never restart by itself.
+    const openedAt = windowOpenedAt(window, new Date());
+    if (openedAt) {
+      const { data: failed, error: failedError } = await supabaseAdmin
+        .from("scan_jobs")
+        .select("id")
+        .eq("owner", target.owner)
+        .eq("target_url", target.target_url)
+        .eq("status", "failed")
+        .gte("created_at", openedAt.toISOString())
+        .limit(50);
+      if (failedError || (failed ?? []).some((j) => !rechecks.jobIds.has(j.id))) {
+        if (failedError) console.error(`Failed to read earlier jobs of monitored target ${target.id}:`, failedError.message);
+        skippedFailedTonight++;
+        continue;
+      }
     }
 
     // Plan-tier cadence gate (see src/lib/scanCadence.ts): skip targets that
@@ -159,7 +180,7 @@ async function main() {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `enqueued=${enqueued}\n`);
   console.log(
     `Enqueued ${enqueued} scan job(s). Skipped ${skippedUnverified} unverified, ` +
-      `${skippedAlreadyQueued} already-queued, ${skippedTooRecent} not-yet-due, ${skippedOutsideWindow} outside-window.`
+      `${skippedAlreadyQueued} already-queued, ${skippedTooRecent} not-yet-due, ${skippedOutsideWindow} outside-window, ${skippedFailedTonight} already-failed-this-window.`
   );
 }
 

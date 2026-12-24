@@ -44,7 +44,7 @@ export default function HowScoringWorksPage() {
         <header>
           <h1 className="text-4xl font-bold">How scoring works</h1>
           <p className="mt-4 text-cybertext/80">
-            Your score starts at 100. Each issue we find takes points off, and it never goes below 0. The same issues always give the same score: no person or AI adjusts it.
+            Your score starts at 100. Each issue we find takes points off, and it never goes below 0. The same issues always give the same score, and no AI is involved. An issue you mark as a false positive stops counting from the next scan.
           </p>
         </header>
 

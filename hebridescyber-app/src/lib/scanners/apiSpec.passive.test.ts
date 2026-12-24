@@ -85,6 +85,15 @@ describe("checkApiSpecPassive", () => {
     expect(canDetect({ checkId: "api-spec.auth-bypass:GET:/ok" })).toBe(true);
   });
 
+  it("keeps a sign-in finding open when a harmless request can't answer for a write", async () => {
+    replies["GET /items"] = () => json([]);
+    replies["HEAD /items"] = () => new Response(null, { status: 200 });
+    const r = await scan({ "/login": { post: auth }, "/items": { get: op(), post: auth } });
+    expect(r.findings).toEqual([]);
+    expect(r.incompleteChecks).toEqual(expect.arrayContaining(["api-spec.auth-bypass:POST:/login", "api-spec.auth-bypass:POST:/items"]));
+    expect(r.coverage?.filter((c) => c.method === "POST").map((c) => c.state)).toEqual(["skipped", "skipped"]);
+  });
+
   it("doesn't call data safe when it was turned away before seeing any", async () => {
     replies["GET /me"] = () => new Response(null, { status: 401 });
     const r = await scan({ "/me": { get: { ...auth, ...reads("id") } } });
@@ -123,5 +132,23 @@ describe("checkApiSpecInjection", () => {
     const paths = { "/orders": { post: { requestBody: { required: true, content: { "application/json": { schema: { properties: { a: {} } } } } } } } };
     const r = await checkApiSpecInjection(SITE, db([{ target_url: SITE, spec_content: spec(paths) }]), "o1");
     expect(r.findings.map((f) => f.checkId)).toEqual(["api-spec.schema-violation:POST:/orders"]);
+  });
+
+  const inject = (paths: Record<string, unknown>) => checkApiSpecInjection(SITE, db([{ target_url: SITE, spec_content: spec(paths) }]), "o1") as Promise<Extract<ApiSpecResult, { status: "completed" }>>;
+  const q = (...names: string[]) => ({ parameters: names.map((name) => ({ name, in: "query" })) });
+
+  it("finds a database error, and a reflected script in every parameter", async () => {
+    replies["GET /find"] = () => new Response("You have an error in your SQL syntax <script>alert(1)</script>", { status: 500 });
+    expect((await inject({ "/find": { get: q("a", "b") } })).findings.map((f) => f.checkId).sort()).toEqual(["a", "b"].flatMap((p) => [`api-spec.sqli:GET:/find:${p}`, `api-spec.xss:GET:/find:${p}`]).sort());
+  });
+
+  it("closes nothing when the API was down, or for what is past its limits", async () => {
+    replies["GET /find"] = () => new Error("timeout");
+    replies["POST /orders"] = () => new Response(null, { status: 503 });
+    const r = await inject({ "/find": { get: q("a", "b", "c", "d") }, "/orders": { post: { requestBody: { required: true, content: { "application/json": { schema: { properties: { a: {} } } } } } } } });
+    const could = canDetectFromResults({ extended: { apiSpecInjection: r } });
+    expect(["sqli:GET:/find:a", "xss:GET:/find:d", "schema-violation:POST:/orders"].map((id) => could({ checkId: `api-spec.${id}` }))).toEqual([false, false, false]);
+    replies["GET /find"] = () => json({});
+    expect(canDetectFromResults({ extended: { apiSpecInjection: await inject({ "/find": { get: q("a") } }) } })({ checkId: "api-spec.sqli:GET:/find:a" })).toBe(true);
   });
 });

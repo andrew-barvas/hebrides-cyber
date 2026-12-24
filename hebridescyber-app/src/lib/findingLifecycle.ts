@@ -140,6 +140,8 @@ export function extendedToolOf(checkId: string): ExtendedToolName | null {
 /** Could a scan with this coverage have detected `checkId`, a finding from `source`? */
 export function isCovered(source: string, coverage: ScanCoverage, checkId?: string): boolean {
   if (isIncomplete(checkId, coverage.incompleteChecks)) return false;
+  // A check that moved out of the base suite: rows from before still say "base".
+  if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId);
   if (source === "base") return !checkId || (!coverage.failedBaseChecks.has(baseCheckKey(checkId)) && !isIncomplete(checkId, coverage.incompleteBaseChecks));
   if (source === "extended") return coverage.extendedRan;
   return coverage.completedTools.has(source);

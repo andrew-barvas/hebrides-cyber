@@ -107,7 +107,7 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean } = {}) {
   await mockSupabase(page, {});
   const api = await mockApi(page, {
     "GET /api/admin/metrics": { json: METRICS },
-    "GET /api/admin/engagements": () => ({ json: { customer: null, engagements: row() } }),
+    "GET /api/admin/engagements": () => ({ json: { customer: null, engagements: row(), totals: { settingUp: 3, testing: 2, endingSoon: 1, overdue: 0, reporting: 0 } } }),
     // The engagement's Report panel (EngagementReportPanel): no report yet.
     "GET /api/admin/engagement-reports": { json: { report: null, items: [] } },
     // Its Re-check plan panel (RecheckPlanPanel): no plan yet.
@@ -237,6 +237,13 @@ test("an analyst books an engagement, sets its scope, sees why authorising was r
   const [abort] = api.to("POST", `/api/engagements/${ID}/abort`);
   expect(abort.authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
   expect(abort.body).toEqual({ reason: "customer asked us to stop" });
+});
+
+test("the open engagements are counted above the list", async ({ page }) => {
+  await open(page);
+  await expect(page.getByText("Being set up")).toBeVisible();
+  await expect(page.getByText("1 ending within 7 days")).toBeVisible();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/totals.png` });
 });
 
 test("a re-check plan shows what is worth confirming and what is in the way, on a phone too", async ({ page }) => {

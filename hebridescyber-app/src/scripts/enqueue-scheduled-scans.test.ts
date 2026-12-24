@@ -81,6 +81,14 @@ describe("enqueue-scheduled-scans and scan windows", () => {
     expect(await run({ monitored_targets: [{ ...ANY, target_url: "https://open.test/" }], scans: [last] })).toHaveLength(0);
   });
 
+  it.each([
+    ["doesn't start a failed scan again in the same window", "2026-12-15T22:05:00Z", 0],
+    ["tries a failed scan again the next night", "2026-12-15T03:00:00Z", 1],
+  ])("%s", async (_name, created_at, queued) => {
+    const failed = { id: "job-f", owner: "o1", target_url: "https://open.test/", status: "failed", created_at };
+    expect((await run({ monitored_targets: [OPEN], scan_jobs: [failed] })).filter((j) => j.id !== "job-f")).toHaveLength(queued);
+  });
+
   it("doesn't scan twice in one window", async () => {
     const last = { ...scan("s1", "2026-12-15T22:05:00Z"), target_url: "https://open.test/" };
     expect(await run({ monitored_targets: [OPEN], scans: [last] })).toHaveLength(0);

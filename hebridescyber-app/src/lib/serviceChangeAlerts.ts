@@ -19,6 +19,8 @@ import { firstSeenServices, loadEvidence, type FirstSeen, type ScanEvidence } fr
 
 /** Earlier scans of the site to compare with. */
 const COMPARED_SCANS = 5;
+/** How far back to look for a deep port scan when none of those had one. */
+const DEEP_SEARCH = 60;
 const MAX_LISTED = 10;
 
 const WHY =
@@ -69,14 +71,22 @@ export async function sendServiceChangeAlerts(
       .lt("created_at", (self.data as { created_at: string }).created_at)
       .or(`target_url.ilike.*://${host},target_url.ilike.*://${host}/*,target_url.ilike.*://${host}:*`)
       .order("created_at", { ascending: false })
-      .limit(COMPARED_SCANS * 2);
+      .limit(DEEP_SEARCH);
     if (error) throw new Error(`could not load earlier scans: ${error.message}`);
-    const ids = ((data ?? []) as Array<{ id: string; target_url: string }>).filter((s) => hostOf(s.target_url) === host).slice(0, COMPARED_SCANS).map((s) => s.id);
+    const ids = ((data ?? []) as Array<{ id: string; target_url: string }>).filter((s) => hostOf(s.target_url) === host).map((s) => s.id);
     if (ids.length === 0) return result;
-    const evidence = await loadEvidence(supabase, ids);
-    if (!evidence.ok) throw new Error(`could not load earlier results: ${evidence.error.message}`);
+    const load = async (scanIds: string[]): Promise<ScanEvidence[]> => {
+      const evidence = await loadEvidence(supabase, scanIds);
+      if (!evidence.ok) throw new Error(`could not load earlier results: ${evidence.error.message}`);
+      return scanIds.flatMap((id) => evidence.byScan.get(id) ?? []);
+    };
+    const earlier = await load(ids.slice(0, COMPARED_SCANS));
+    // A run of quick scans would leave nothing to compare a deep one with, and
+    // what it found would count as known from then on without anyone being told.
+    const isDeep = (e: ScanEvidence) => e.networkExposure?.status === "completed" && Boolean(e.networkExposure.ports?.length);
+    if (isDeep(current) && !earlier.some(isDeep) && ids.length > COMPARED_SCANS) earlier.push(...(await load(ids.slice(COMPARED_SCANS))).filter(isDeep).slice(0, 1));
 
-    const seen = firstSeenServices(current, [...evidence.byScan.values()]);
+    const seen = firstSeenServices(current, earlier);
     if (seen.ports.length === 0 && seen.software.length === 0) return result;
     const { owner, email, alerting } = await loadOwner(supabase, ownerId);
     if (!alerting) return result;

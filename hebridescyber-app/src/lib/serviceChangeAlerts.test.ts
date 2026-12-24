@@ -56,6 +56,14 @@ describe("sendServiceChangeAlerts", () => {
     expect(asked).toContainEqual(["scans", "lt", ["created_at", "2026-12-24T00:00:00Z"]]);
   });
 
+  it("compares a deep scan with the last deep one, however many quick scans came since", async () => {
+    const deep = (...n: number[]) => ({ status: "completed", ports: n.map((port) => ({ port, service: "db" })) });
+    const ids = ["q1", "q2", "q3", "q4", "q5", "d1"];
+    replies.scans = { data: ids.map((id) => ({ id, target_url: "https://shop.test", created_at: "2026-12-20T00:00:00Z" })), error: null };
+    replies.scan_results = { data: ids.map((id) => ({ scan_id: id, ports: ports(443), ...(id === "d1" ? { networkExposure: deep(443, 9000) } : {}) })), error: null };
+    expect((await run({ ports: ports(443), networkExposure: deep(443, 9000, 9999) })).seen?.ports.map((p) => p.port)).toEqual([9999]);
+  });
+
   it("ignores another site whose address merely looks alike", async () => {
     replies.scans = { data: [{ id: "s0", target_url: "https://shop.test:x", created_at: "2026-12-20T00:00:00Z" }], error: null };
     await run({ ports: ports(443, 3306) });

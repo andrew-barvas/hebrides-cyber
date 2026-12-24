@@ -12,7 +12,8 @@
 //     runExtendedTools), and only against a spec the customer uploaded: SQL
 //     injection and XSS probes, and requests with an empty body.
 //
-// Both say what they did to each endpoint (`coverage`): checked, failed or
+// Both name what they couldn't test (`incompleteChecks`), so its findings stay
+// open. The first also lists each endpoint (`coverage`): checked, failed or
 // skipped, with the reason. An endpoint that wasn't looked at is never "fine".
 //
 // If no stored spec exists, checkApiSpecPassive attempts auto-discovery at
@@ -237,6 +238,7 @@ const FAILED_REASON = "It didn't answer, or answered with a server error.";
 const LIMIT_REASON = `We check up to ${MAX_ENDPOINTS_PER_CHECK} endpoints of this kind in one scan.`;
 const WRITES_REASON = "It changes data, so we can't check it without sending it something.";
 const NO_HARMLESS_ANSWER_REASON = "It doesn't answer a harmless request, so we can't tell whether it asks for sign-in.";
+const SHARED_PATH_REASON = "Reading and writing share this address, so a harmless request only shows whether reading asks for sign-in.";
 
 /** A very large spec would store thousands of ids: name the kinds of check instead, which keeps more findings open, never fewer. */
 const compact = (ids: Set<string>): string[] => (ids.size <= MAX_COVERAGE_ROWS ? [...ids] : [...new Set([...ids].map((id) => id.split(":")[0]))]);
@@ -388,6 +390,11 @@ export async function checkApiSpecPassive(
     // Endpoints that write: HEAD can show one answering without sign-in.
     const writesBehindAuth = endpoints.filter((e) => !readable.includes(e) && e.requiresAuth);
     for (const [n, ep] of writesBehindAuth.entries()) {
+      // The server would answer HEAD as it answers GET, which may be public on purpose.
+      if (readable.some((e) => e.path === ep.path)) {
+        notChecked(ep, "skipped", SHARED_PATH_REASON);
+        continue;
+      }
       if (n >= MAX_ENDPOINTS_PER_CHECK) {
         notChecked(ep, "skipped", LIMIT_REASON);
         continue;
@@ -397,7 +404,7 @@ export async function checkApiSpecPassive(
         notChecked(ep, "failed", FAILED_REASON);
         continue;
       }
-      if (res.status === 404 || res.status === 405) states.set(ep, { state: "skipped", reason: NO_HARMLESS_ANSWER_REASON });
+      if (res.status === 404 || res.status === 405) notChecked(ep, "skipped", NO_HARMLESS_ANSWER_REASON);
       else states.set(ep, { state: "checked" });
       checkAuth(ep, res);
     }
@@ -447,128 +454,106 @@ export async function checkApiSpecInjection(
     // XSS payload — harmless canary
     const xssPayload = "<script>alert(1)</script>";
 
-    const queryEndpoints = endpoints
-      .filter((e) => e.parameters.some((p) => p.in === "query" || p.in === "path"))
-      .slice(0, MAX_ENDPOINTS_PER_CHECK);
+    // What this run couldn't test. No answer, or a server error with no database text in it, proves nothing.
+    const incomplete = new Set<string>();
+    const send = async (url: string, init: RequestInit = {}): Promise<{ status: number; body: string } | null> => {
+      try {
+        const res = await haltableFetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), redirect: "manual" });
+        return { status: res.status, body: await res.text() };
+      } catch {
+        return null;
+      }
+    };
+    const unclear = (r: { status: number } | null) => !r || r.status === 429 || r.status >= 500;
+    /** Sends each until one draws a database error. */
+    const drawsSqlError = async (id: string, urls: string[]): Promise<boolean> => {
+      let missed = false;
+      for (const url of urls) {
+        const r = await send(url);
+        if (r && sqliErrorPatterns.some((p) => p.test(r.body))) return true;
+        missed ||= unclear(r);
+      }
+      if (missed) incomplete.add(id);
+      return false;
+    };
+
+    const withParams = endpoints.filter((e) => e.parameters.some((p) => p.in === "query" || p.in === "path"));
+    const queryEndpoints = withParams.slice(0, MAX_ENDPOINTS_PER_CHECK);
+    for (const ep of withParams.slice(MAX_ENDPOINTS_PER_CHECK)) for (const kind of ["sqli", "xss", "sqli-path"]) incomplete.add(`api-spec.${kind}:${ep.method}:${ep.path}`);
 
     for (const ep of queryEndpoints) {
       const queryParams = ep.parameters.filter((p) => p.in === "query");
       const pathParams = ep.parameters.filter((p) => p.in === "path");
+      const id = (kind: string, param: string) => `api-spec.${kind}:${ep.method}:${ep.path}:${param}`;
+      const withQuery = (name: string, value: string) => `${resolveUrl(baseUrl, ep.path)}?${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
+      for (const param of queryParams.slice(3)) for (const kind of ["sqli", "xss"]) incomplete.add(id(kind, param.name));
+      for (const param of pathParams.slice(2)) incomplete.add(id("sqli-path", param.name));
 
       // (d.1) SQL injection on query parameters
       for (const param of queryParams.slice(0, 3)) {
-        for (const payload of sqliPayloads) {
-          try {
-            const qs = `${encodeURIComponent(param.name)}=${encodeURIComponent(payload)}`;
-            const url = `${resolveUrl(baseUrl, ep.path)}?${qs}`;
-            const res = await haltableFetch(url, {
-              signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-              redirect: "manual",
-            });
-            const body = await res.text();
-            if (sqliErrorPatterns.some((p) => p.test(body))) {
-              findings.push({
-                severity: "critical",
-                title: `Possible SQL injection: ${ep.method} ${ep.path} (param: ${param.name})`,
-                detail: `SQL error message detected in response when testing query parameter "${param.name}" with injection payload.`,
-                checkId: `api-spec.sqli:${ep.method}:${ep.path}:${param.name}`,
-                remediation: API_SPEC_SQLI,
-              });
-              break; // one finding per param is enough
-            }
-          } catch {
-            // skip
-          }
+        const checkId = id("sqli", param.name);
+        if (await drawsSqlError(checkId, sqliPayloads.map((payload) => withQuery(param.name, payload)))) {
+          findings.push({
+            severity: "critical",
+            title: `Possible SQL injection: ${ep.method} ${ep.path} (param: ${param.name})`,
+            detail: `SQL error message detected in response when testing query parameter "${param.name}" with injection payload.`,
+            checkId,
+            remediation: API_SPEC_SQLI,
+          });
         }
       }
 
       // (d.2) XSS reflection on query parameters
       for (const param of queryParams.slice(0, 3)) {
-        try {
-          const qs = `${encodeURIComponent(param.name)}=${encodeURIComponent(xssPayload)}`;
-          const url = `${resolveUrl(baseUrl, ep.path)}?${qs}`;
-          const res = await haltableFetch(url, {
-            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-            redirect: "manual",
+        const checkId = id("xss", param.name);
+        const r = await send(withQuery(param.name, xssPayload));
+        // Only flag if the payload is reflected unescaped
+        if (r?.body.includes(xssPayload)) {
+          findings.push({
+            severity: "high",
+            title: `Reflected XSS: ${ep.method} ${ep.path} (param: ${param.name})`,
+            detail: `The XSS payload was reflected unescaped in the response body for parameter "${param.name}".`,
+            checkId,
+            remediation: API_SPEC_XSS,
           });
-          const body = await res.text();
-          // Only flag if the payload is reflected unescaped
-          if (body.includes(xssPayload)) {
-            findings.push({
-              severity: "high",
-              title: `Reflected XSS: ${ep.method} ${ep.path} (param: ${param.name})`,
-              detail: `The XSS payload was reflected unescaped in the response body for parameter "${param.name}".`,
-              checkId: `api-spec.xss:${ep.method}:${ep.path}:${param.name}`,
-              remediation: API_SPEC_XSS,
-            });
-            break;
-          }
-        } catch {
-          // skip
-        }
+        } else if (unclear(r)) incomplete.add(checkId);
       }
 
       // (d.3) SQL injection on path parameters
       for (const param of pathParams.slice(0, 2)) {
-        for (const payload of sqliPayloads.slice(0, 1)) {
-          try {
-            const injectedPath = ep.path.replace(`{${param.name}}`, encodeURIComponent(payload));
-            const url = resolveUrl(baseUrl, injectedPath);
-            const res = await haltableFetch(url, {
-              signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-              redirect: "manual",
-            });
-            const body = await res.text();
-            if (sqliErrorPatterns.some((p) => p.test(body))) {
-              findings.push({
-                severity: "critical",
-                title: `Possible SQL injection in path: ${ep.method} ${ep.path} (param: ${param.name})`,
-                detail: `SQL error message detected when injecting into path parameter "${param.name}".`,
-                checkId: `api-spec.sqli-path:${ep.method}:${ep.path}:${param.name}`,
-                remediation: API_SPEC_SQLI,
-              });
-              break;
-            }
-          } catch {
-            // skip
-          }
+        const checkId = id("sqli-path", param.name);
+        const url = resolveUrl(baseUrl, ep.path.replace(`{${param.name}}`, encodeURIComponent(sqliPayloads[0])));
+        if (await drawsSqlError(checkId, [url])) {
+          findings.push({
+            severity: "critical",
+            title: `Possible SQL injection in path: ${ep.method} ${ep.path} (param: ${param.name})`,
+            detail: `SQL error message detected when injecting into path parameter "${param.name}".`,
+            checkId,
+            remediation: API_SPEC_SQLI,
+          });
         }
       }
     }
 
     // (d.4) No input validation: an empty body where fields are required. This can create a record, which is why it isn't in the passive suite
-    const bodyEndpoints = endpoints
-      .filter((e): e is ApiEndpoint & { requestBodyProperties: string[] } =>
-        !!e.requestBodyRequired && !!e.requestBodyProperties && e.requestBodyProperties.length > 0 && ["POST", "PUT", "PATCH"].includes(e.method))
-      .slice(0, MAX_ENDPOINTS_PER_CHECK);
-    for (const ep of bodyEndpoints) {
-      try {
-        const url = resolveUrl(baseUrl, ep.path);
-        // Send an empty JSON body when required fields exist
-        const res = await haltableFetch(url, {
-          method: ep.method,
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-          redirect: "manual",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
+    const bodyEndpoints = endpoints.filter((e): e is ApiEndpoint & { requestBodyProperties: string[] } =>
+      !!e.requestBodyRequired && !!e.requestBodyProperties && e.requestBodyProperties.length > 0 && ["POST", "PUT", "PATCH"].includes(e.method));
+    for (const [n, ep] of bodyEndpoints.entries()) {
+      const checkId = `api-spec.schema-violation:${ep.method}:${ep.path}`;
+      const r = n < MAX_ENDPOINTS_PER_CHECK ? await send(resolveUrl(baseUrl, ep.path), { method: ep.method, headers: { "Content-Type": "application/json" }, body: "{}" }) : null;
+      // A 200/201 for an empty body when required fields exist = no validation
+      if (r && r.status >= 200 && r.status < 300) {
+        findings.push({
+          severity: "medium",
+          title: `No input validation: ${ep.method} ${ep.path}`,
+          detail: `Endpoint accepted an empty JSON body despite documenting required fields: ${ep.requestBodyProperties.join(", ")}. Missing server-side validation can lead to data integrity issues and bypass business logic.`,
+          checkId,
+          remediation: API_SPEC_SCHEMA_VIOLATION,
         });
-        // A 200/201 for an empty body when required fields exist = no validation
-        if (res.status >= 200 && res.status < 300) {
-          findings.push({
-            severity: "medium",
-            title: `No input validation: ${ep.method} ${ep.path}`,
-            detail: `Endpoint accepted an empty JSON body despite documenting required fields: ${ep.requestBodyProperties.join(", ")}. Missing server-side validation can lead to data integrity issues and bypass business logic.`,
-            checkId: `api-spec.schema-violation:${ep.method}:${ep.path}`,
-            remediation: API_SPEC_SCHEMA_VIOLATION,
-          });
-        }
-      } catch {
-        // skip
-      }
+      } else if (unclear(r)) incomplete.add(checkId);
     }
 
-    const endpointsTested = Math.min(queryEndpoints.length, MAX_ENDPOINTS_PER_CHECK);
-    return { status: "completed", findings, endpointsTested, specSource: "stored" };
+    return { status: "completed", findings, endpointsTested: queryEndpoints.length, specSource: "stored", ...(incomplete.size ? { incompleteChecks: compact(incomplete) } : {}) };
   } catch (err) {
     return { status: "error", note: (err as Error).message, findings: [], endpointsTested: 0, specSource: "none" };
   }

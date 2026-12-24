@@ -60,6 +60,13 @@ describe("buildSiteChanges", () => {
     expect(texts([scan({ ports: ports(443), networkExposure: deep(443) }), scan({ ports: ports(443, 22), networkExposure: deep(443, 22) })])).toEqual(["Port 22 (svc22) now answers"]);
   });
 
+  it("follows a port that quick and deep scans saw at different times", () => {
+    const both = scan({ ports: ports(443, 22), networkExposure: deep(443, 22) });
+    const shut = scan({ ports: ports(443) });
+    expect(texts([both, shut, scan({ ports: ports(443), networkExposure: deep(443) })])).toEqual(["Port 22 (svc22) no longer answers"]);
+    expect(texts([both, shut, scan({ ports: ports(443, 22) })])).toEqual(["Port 22 (svc22) now answers", "Port 22 (svc22) no longer answers"]);
+  });
+
   it("keeps sites apart", () => {
     expect(texts([scan({ ports: ports(443) }, "a.test"), scan({ ports: ports(22) }, "b.test")])).toEqual([]);
   });
@@ -112,6 +119,15 @@ describe("loadSiteChanges", () => {
       ["new.shop.test", "host", "Hostname seen for the first time"],
       ["shop.test", "port", "Port 22 (svc22) now answers"],
     ]);
+  });
+
+  it("looks further back when the last scan's check failed, and lists nothing from before the window", async () => {
+    const r = await loadSiteChanges(db({
+      scans: [{ data: [row("s3", "2026-12-20T00:00:00Z")], error: null }, { data: [row("s2", "2026-11-02T00:00:00Z"), row("s1", "2026-11-01T00:00:00Z"), row("s0", "2026-10-31T00:00:00Z")], error: null }],
+      scan_results: [{ data: [{ scan_id: "s0", ports: ports(443, 21) }, { scan_id: "s1", ports: ports(443) }, { scan_id: "s2", ports: error }, { scan_id: "s3", ports: ports(443, 22) }], error: null }],
+    }), "o1", 30, NOW);
+    expect(r.ok && r.changes.map((c) => c.text)).toEqual(["Port 22 (svc22) now answers"]);
+    expect(r.ok && r.gaps).toEqual([]);
   });
 
   it.each(["scans", "scan_results", "asset_inventory"])("fails when %s can't be read, rather than showing no changes", async (table) => {

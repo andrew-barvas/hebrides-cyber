@@ -92,6 +92,7 @@ export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]
     const now = { everyday: everydayPorts(scan), deep: deepPorts(scan), software: software(scan), certificate: certificate(scan), dns: dnsRecords(scan) };
 
     const reported = new Set<number>();
+    const closed: number[] = [];
     for (const [mine, other] of [["everyday", "deep"], ["deep", "everyday"]] as const) {
       const [was, is] = [before[mine], now[mine]];
       if (!was || !is) continue;
@@ -103,6 +104,7 @@ export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]
       for (const [port, service] of was) {
         if (is.has(port) || now[other]?.has(port) || reported.has(port)) continue;
         reported.add(port);
+        closed.push(port);
         add("port", `${portName(port, service)} no longer answers`);
       }
     }
@@ -135,9 +137,11 @@ export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]
     if (before.dns && !now.dns) missing.push("dns");
     if (missing.length > 0) gaps.push({ site: scan.site, at: scan.at, kinds: missing });
 
+    // One kind of scan saw it close, so the other's older sighting no longer counts: it would be reported twice, or hide it opening again.
+    const without = (ports: Ports | undefined) => ports && new Map([...ports].filter(([port]) => !closed.includes(port)));
     last.set(scan.site, {
-      everyday: now.everyday ?? before.everyday,
-      deep: now.deep ?? before.deep,
+      everyday: now.everyday ?? without(before.everyday),
+      deep: now.deep ?? without(before.deep),
       software: now.software ?? before.software,
       certificate: now.certificate ?? before.certificate,
       dns: dns ?? before.dns,
@@ -178,6 +182,8 @@ export function firstSeenServices(current: ScanEvidence, earlier: ScanEvidence[]
 export const MAX_SCANS = 300;
 /** Earlier scans searched for each site's starting point. */
 const MAX_BASELINE_SCANS = 100;
+/** How many of them per site: in the last one alone, a check may have failed. */
+const BASELINES_PER_SITE = 5;
 const RESULTS_PER_READ = 50;
 const DAY_MS = 86_400_000;
 
@@ -201,12 +207,15 @@ export async function loadSiteChanges(supabase: SupabaseClient, ownerId: string,
   if (earlier.error) return { ok: false, error: earlier.error };
   if (!hosts.ok && !isMissingSchemaError(hosts.error)) return { ok: false, error: hosts.error };
 
-  const baselines = new Map<string, ScanRow>();
-  for (const s of (earlier.data ?? []) as ScanRow[]) {
+  const perSite = new Map<string, number>();
+  const baselines = ((earlier.data ?? []) as ScanRow[]).filter((s) => {
     const site = hostOf(s.target_url);
-    if (site && !baselines.has(site)) baselines.set(site, s);
-  }
-  const scans = [...baselines.values(), ...recent].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    const seen = perSite.get(site ?? "") ?? 0;
+    if (!site || seen >= BASELINES_PER_SITE) return false;
+    perSite.set(site, seen + 1);
+    return true;
+  });
+  const scans = [...baselines, ...recent].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const evidence = await loadEvidence(supabase, scans.map((s) => s.id));
   if (!evidence.ok) return evidence;
 
@@ -217,7 +226,8 @@ export async function loadSiteChanges(supabase: SupabaseClient, ownerId: string,
     })
   );
   const newHosts: SiteChange[] = (hosts.ok ? hosts.rows : []).map((h) => ({ site: h.hostname.toLowerCase(), at: h.first_seen_at, kind: "host", text: "Hostname seen for the first time" }));
-  return { ok: true, changes: newestFirst([...built.changes, ...newHosts]), gaps: built.gaps, since, truncated };
+  const inTime = (x: { at: string }) => Date.parse(x.at) >= Date.parse(since);
+  return { ok: true, changes: newestFirst([...built.changes.filter(inTime), ...newHosts]), gaps: built.gaps.filter(inTime), since, truncated };
 }
 
 /** Each scan's evidence by scan id. */
