@@ -15,7 +15,7 @@ type CheckCategory = {
   id: string;
   icon: string;
   name: string;
-  badge?: "Runs on every scan" | "Runs when detected" | "Optional (ZAP)" | "Optional (Agency)" | "Connected repository";
+  badge?: "Runs on every scan" | "Runs when detected" | "Scheduled scans" | "Optional (Agency)" | "Connected repository";
   desc: string;
   checks: string[];
 };
@@ -232,8 +232,8 @@ const categories: CheckCategory[] = [
     id: "zap",
     icon: "⚡",
     name: "Active Application Scanning (OWASP ZAP)",
-    badge: "Optional (ZAP)",
-    desc: "Where a ZAP instance is configured, an active spider/scan can be triggered against the target for deeper coverage than passive checks alone. Off by default — active scanning sends real attack payloads, so it only runs where explicitly enabled for a verified target.",
+    badge: "Scheduled scans",
+    desc: "Crawls the site, then sends test attack input to its pages and forms to find weaknesses passive checks can't see. Part of the default scheduled scan, so it only runs on domains you've proved you control. To leave it out, choose the Safe or Exposure scan type for that site.",
     checks: ["Spidering and active vulnerability scanning via a connected ZAP daemon"],
   },
   {
@@ -355,9 +355,11 @@ export default function WhatWeCheckPage() {
         <div className="mb-8">
           <p className="mb-1 font-mono text-xs text-neon/60">// scan categories</p>
           <p className="text-sm text-cybertext/50">
-            Every check is read-only and passive by default — no exploit payloads, no destructive
-            requests. The one exception is the optional ZAP active scan, which only runs where
-            it&apos;s explicitly configured against a domain you&apos;ve already verified you own.
+            A scan you start from the dashboard is read-only: at most it sends a few harmless test
+            requests, never an attack payload. Scheduled scans go further: by default they include
+            active testing, which sends test attack input to your site, so they only run on a domain
+            you&apos;ve proved you control. You can choose a scan type without active testing for any
+            site.
           </p>
         </div>
 

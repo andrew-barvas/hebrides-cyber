@@ -16,6 +16,8 @@ import { isVerificationCurrent } from "@/lib/verificationExpiry";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
+import type { MonitoringStatus } from "@/lib/startMonitoring";
+import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
 type StartResponse = {
   domain: string;
@@ -25,7 +27,24 @@ type StartResponse = {
   file: { url: string; contents: string };
 };
 
-type CheckResponse = { verified: boolean; hints?: string[] };
+type Monitoring = { status: MonitoringStatus | "failed"; limit?: number };
+type CheckResponse = { verified: boolean; hints?: string[]; monitoring?: Monitoring };
+
+/** What happens to a newly proved site, or null when there's nothing to add. */
+function monitoringMessage(m: Monitoring | undefined): string | null {
+  switch (m?.status) {
+    case "monitored":
+      return "We'll scan it automatically on your plan's schedule, starting within a day. You can stop that, or choose lighter checks, under Monitored sites.";
+    case "at_limit":
+      return `It won't be scanned automatically: your plan's ${m.limit === 1 ? "one monitored site is" : `${m.limit} monitored sites are`} in use. Remove one under Monitored sites, or upgrade.`;
+    case "by_arrangement":
+      return "We'll agree on your onboarding call which sites Lookout checks, and when they start.";
+    case "failed":
+      return "We couldn't set up its automatic scans just now. Add it under Monitored sites.";
+    default:
+      return null;
+  }
+}
 
 // lapsed: was verified, but the daily re-check couldn't find the record or
 // file and the verification expired (migration 107), so scans have stopped.
@@ -117,7 +136,11 @@ export default function DomainVerification() {
     try {
       const body = (await callVerifyOwnership("check", `https://${instructions.domain}`)) as CheckResponse;
       setCheck(body);
-      if (body.verified) await loadKnown();
+      if (body.verified) {
+        // The Monitored sites card is on the same page and may have a new row.
+        window.dispatchEvent(new Event(MONITORED_TARGETS_CHANGED));
+        await loadKnown();
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -136,6 +159,11 @@ export default function DomainVerification() {
         <p className="text-sm text-cybermuted">
           We only scan sites you control. Scanning a site tests it the way an attacker would, so we ask for proof first:
           add a DNS record, or upload a small file. Leave it in place: we re-check it every few months.
+        </p>
+        <p className="text-sm text-cybermuted">
+          On a paid plan, scheduled scans then start by themselves. They send test attack input to the site, which can
+          leave test entries in forms or set off security alerts. For lighter checks, choose the Safe or Exposure scan
+          profile under Monitored sites.
         </p>
 
         {known.length > 0 && (
@@ -221,6 +249,7 @@ export default function DomainVerification() {
                       Run a scan →
                     </Link>
                   </p>
+                  {monitoringMessage(check?.monitoring) && <p className="mt-1">{monitoringMessage(check?.monitoring)}</p>}
                 </Alert>
               ) : check ? (
                 <Alert variant="warning" title="Not verified yet">

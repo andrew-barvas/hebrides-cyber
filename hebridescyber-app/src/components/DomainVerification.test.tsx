@@ -97,6 +97,35 @@ describe("DomainVerification", () => {
     expect(container.textContent).not.toMatch(/dev token/i);
   });
 
+  it.each([
+    [{ status: "monitored", limit: 1 }, /scan it automatically on your plan's schedule/],
+    [{ status: "at_limit", limit: 1 }, /your plan's one monitored site is in use/],
+    [{ status: "at_limit", limit: 3 }, /your plan's 3 monitored sites are in use/],
+    [{ status: "by_arrangement", limit: 3 }, /agree on your onboarding call/],
+    [{ status: "failed" }, /Add it under Monitored sites/],
+  ])("says what happens to a newly proved site (%o)", async (monitoring, text) => {
+    stubApi({ body: START }, { body: { verified: true, method: "dns", monitoring } });
+    render(<DomainVerification />);
+    await getInstructions();
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+  it("says before any proof that scheduled scans test the site actively", () => {
+    stubApi({ body: START });
+    const { container } = render(<DomainVerification />);
+    expect(container.textContent).toMatch(/send test attack input to the site/);
+  });
+
+  it("promises no automatic scan without a plan", async () => {
+    stubApi({ body: START }, { body: { verified: true, method: "dns", monitoring: { status: "no_plan", limit: 0 } } });
+    const { container } = render(<DomainVerification />);
+    await getInstructions();
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    await screen.findByText("example.com is verified");
+    expect(container.textContent).not.toMatch(/automatically/);
+  });
+
   it("shows the server's error, such as a rate limit, and a lapsed session", async () => {
     stubApi({ status: 429, body: { error: "Too many attempts. Try again in 3 minutes." } });
     render(<DomainVerification />);

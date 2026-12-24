@@ -17,6 +17,7 @@ import { useAppSession } from "@/components/app-shell/AppShell";
 import PlanUpsell from "@/components/PlanUpsell";
 import { planIncludes } from "@/lib/planAccess";
 import OnboardingChecklist from "@/components/OnboardingChecklist";
+import MonitoringNotice from "@/components/MonitoringNotice";
 import FleetOverview from "@/components/FleetOverview";
 import PartnerPortalPanel from "@/components/PartnerPortalPanel";
 import PulsePanel from "@/components/PulsePanel";
@@ -134,9 +135,9 @@ function CheckoutBanner() {
   if (result === "success") {
     return (
       <Alert variant="success" title="Subscription activated">
-        Welcome aboard. Scans start once you&apos;ve{" "}
+        Welcome aboard. See{" "}
         <Link href="/dashboard/assets" className="font-medium text-neon hover:underline">
-          added your site and shown it&apos;s yours
+          which of your sites are monitored
         </Link>
         .
       </Alert>
@@ -247,6 +248,8 @@ export default function DashboardPage() {
           {billing.error && <p className="mt-2 text-danger">{billing.error}</p>}
         </Alert>
       )}
+
+      <MonitoringNotice ownerId={userId} plan={plan} />
 
       <OnboardingChecklist {...flags} />
 
