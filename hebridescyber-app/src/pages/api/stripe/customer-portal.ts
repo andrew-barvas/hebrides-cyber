@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { sessionMeetsTwoFactor } from "@/lib/sessionAssurance";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -18,10 +19,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // supabaseAdmin's client is constructed lazily on first access — a
     // missing SUPABASE_URL/SERVICE_ROLE_KEY throws here rather than at
     // import, so it's caught below instead of an unhandled 500.
-    const { data: userData, error: authError } = await supabaseAdmin.auth.getUser(
-      authHeader.slice("Bearer ".length)
-    );
-    if (authError || !userData.user) {
+    const token = authHeader.slice("Bearer ".length);
+    const { data: userData, error: authError } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !userData.user || !sessionMeetsTwoFactor(userData.user, token)) {
       return res.status(401).json({ error: "Invalid session" });
     }
 

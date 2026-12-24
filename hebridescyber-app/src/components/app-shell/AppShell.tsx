@@ -103,6 +103,21 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     };
   }, [router, refreshSubscription]);
 
+  // The token changes when it's refreshed (hourly) and when two-step sign-in is
+  // completed. Pages must send the current one: the API refuses an expired
+  // token, and one from before the second step.
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) return;
+      setIdentity((prev) =>
+        prev && prev.userId === session.user.id && prev.accessToken !== session.access_token
+          ? { ...prev, accessToken: session.access_token }
+          : prev
+      );
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
   const value = useMemo<AppSession | null>(() => {
     if (!identity || !sub) return null;
     return {
