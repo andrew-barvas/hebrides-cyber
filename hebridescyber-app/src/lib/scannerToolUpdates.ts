@@ -237,7 +237,7 @@ export function prBody(tool: ScannerTool, from: string, to: string, release: Rel
     `Release notes: https://github.com/${tool.repo}/releases/tag/${release.tag}`,
     sha256 ? `New SHA-256 (computed from the downloaded asset): \`${sha256}\`` : "",
     "",
-    "Opened by `.github/workflows/scanner-tool-updates.yml`. The tool's real-binary integration tests (`tool-integration.yml`) run on this PR; a parser or flag change shows up there. If they fail, the weekly Claude maintenance routine (or a session) fixes the wrapper and fixtures on this branch. Never merged automatically.",
+    "Opened by `.github/workflows/scanner-tool-updates.yml`. The checks that run the real tool start on this PR by themselves (`sast-rules.yml` for opengrep, `db-tests.yml` for postgrest, `tool-integration.yml` for the rest); a parser or flag change shows up there. If they fail, the weekly Claude maintenance routine (or a session) fixes the wrapper and fixtures on this branch. Never merged automatically.",
   ]
     .filter((l, i, a) => l !== "" || a[i - 1] !== "")
     .join("\n");
