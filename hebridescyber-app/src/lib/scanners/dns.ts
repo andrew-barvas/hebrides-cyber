@@ -5,6 +5,7 @@
 // MTA-STS policy-file fetch is the one exception, a plain HTTPS GET.
 import { resolveTxt, resolveCaa, resolve6, resolveMx } from "node:dns/promises";
 import type { CaaRecord } from "node:dns";
+import { validateNoSsrf } from "../ownership";
 import { registrableDomain } from "./registrableDomain";
 
 export type DnsResult =
@@ -487,11 +488,30 @@ async function checkMtaSts(domain: string): Promise<MtaStsAnalysis> {
     return { dnsRecordPresent: false, policyFetched: false, mode: null, issues: [] };
   }
 
+  const policyUrl = `https://mta-sts.${domain}/.well-known/mta-sts.txt`;
   try {
-    const res = await fetch(`https://mta-sts.${domain}/.well-known/mta-sts.txt`, {
-      redirect: "follow",
-      signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
-    });
+    // The domain's owner chooses where this name points.
+    await validateNoSsrf(policyUrl);
+  } catch {
+    return {
+      dnsRecordPresent: true,
+      policyFetched: false,
+      mode: null,
+      issues: [`_mta-sts DNS record exists but mta-sts.${domain} has no public address to fetch the policy file from`],
+    };
+  }
+
+  try {
+    // Never followed: RFC 8461 section 3.3 says senders must not either.
+    const res = await fetch(policyUrl, { redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
+    if (res.status >= 300 && res.status < 400) {
+      return {
+        dnsRecordPresent: true,
+        policyFetched: false,
+        mode: null,
+        issues: [`_mta-sts DNS record exists but the policy file redirects (HTTP ${res.status}). Mail servers don't follow redirects for this file, so the policy is ignored`],
+      };
+    }
     if (!res.ok) {
       return {
         dnsRecordPresent: true,
