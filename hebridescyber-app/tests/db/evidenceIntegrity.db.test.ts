@@ -14,6 +14,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("evidence and host decisions (migrations 121 
 
   beforeAll(async () => {
     db = await createTestDb();
+    await q("insert into auth.users (id, email) values ($1, 'owner@example.test')", [OWNER]);
   });
   afterAll(async () => {
     await db?.drop();
