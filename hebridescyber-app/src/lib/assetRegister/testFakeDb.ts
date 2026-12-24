@@ -145,6 +145,10 @@ export function createFakeDb(initial: Record<string, Row[]> = {}): FakeDb {
         if (operator === "is" && v === null) filters.push((r) => r[col] !== null && r[col] !== undefined);
         return q;
       },
+      gt(col: string, v: string) {
+        filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) > v);
+        return q;
+      },
       gte(col: string, v: string) {
         filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) >= v);
         return q;

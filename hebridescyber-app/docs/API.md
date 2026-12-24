@@ -1065,6 +1065,10 @@ to detect that case.
 Enforced per account. On `429`, back off for the seconds given in
 `Retry-After`/`retry_after_seconds` rather than retrying immediately.
 
+## `GET /api/pulse`
+
+The estate summary at the top of the Overview: always the caller's own account, every plan, 300 an hour. Answers `sites`, `findings`, `certificates`, `uptime`, `threats` and `tests` counts, `attention` (what needs a person, most urgent first: `{ key, count, text, href }`), `couldNotCheck` and `generatedAt`. A section is `null` when the account doesn't use it, or when it couldn't be read, in which case `couldNotCheck` names it. `findings.complete: false` means the counts are minimums. What each number counts: [`PULSE.md`](PULSE.md).
+
 ## `GET /api/estate/changes`
 
 Session-authenticated (the dashboard's own route, like `/api/findings`). `days` is 7, 30 or 90 (default 30). Answers what changed across every site you monitor in that window: `opened`, `fixed` and `openNow` finding counts by severity (critical, high, medium, low, total), `newHosts` (hostnames first seen in the window), the `hosts` with the most change, and up to ten `notableOpened` critical and high findings. Active false positives are left out; accepted and snoozed findings still count. A finding that was fixed and came back keeps its original first-seen date, so it appears in `openNow`, not `opened`. Before finding history exists the response is `{ "available": false }`.
