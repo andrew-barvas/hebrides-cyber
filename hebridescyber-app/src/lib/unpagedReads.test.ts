@@ -60,7 +60,7 @@ const SAFE: Record<string, [number, string]> = {
   "lib/planAccess.ts users": [1, "the linked accounts of one partner, one row each"],
   "lib/reportTrends.ts scan_results": [1, "200 scans at a time, one row each"],
   "lib/scanEvidence.ts scan_results": [1, "one scan per host, from at most 500 scans"],
-  "lib/scanEvidence.ts version_reads": [1, "one scan per host, from at most 500 scans"],
+  "lib/scanEvidence.ts version_reads": [2, "one scan per host, from at most 500 scans; and one row each for a batch of scan ids"],
   "lib/siteChanges.ts scan_results": [1, "50 scans at a time, one row each"],
   "lib/siteChanges.ts scans": [1, "both uses take at most 300, and the answer says when there were more"],
   "lib/teamAccess.ts users": [1, "the owners of the teams one person belongs to"],

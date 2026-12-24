@@ -304,6 +304,8 @@ erDiagram
     scan_jobs {
         uuid scan_id FK "null => scheduled"
         text scan_profile "safe|full|offensive"
+        text_array retest_check_ids "set => recheck one finding (120)"
+        text retest_outcome "still_present|fixed|not_checked"
         timestamptz run_after "null => now; a retry waits until then"
         int retry_count "automatic retries, at most 2"
         bool no_auto_retry "set before an offensive run; never requeued by a machine"

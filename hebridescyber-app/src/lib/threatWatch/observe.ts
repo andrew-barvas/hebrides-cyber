@@ -7,7 +7,7 @@
 // stored from earlier runs that it didn't see, with the right health.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
-import { EVIDENCE_STATUSES, loadScanEvidence } from "../scanEvidence";
+import { EVIDENCE_STATUSES, loadScanEvidence, scansWithEvidence } from "../scanEvidence";
 import { latestScanPerHost, SCAN_LOOKBACK_DAYS, type ScanCandidate } from "../emergingThreats";
 import type { OwnerContext } from "../emergingThreatAlerts";
 import type { KitItem } from "../kitWatch/evaluate";
@@ -47,18 +47,19 @@ async function readWeb(supabase: SupabaseClient, ownerId: string, now: Date): Pr
   const since = new Date(now.getTime() - SCAN_LOOKBACK_DAYS * DAY_MS).toISOString();
   const { data: scans, error } = await supabase
     .from("scans")
-    .select("id, target_url, created_at")
+    .select("id, target_url, created_at, status")
     .eq("owner", ownerId)
     .in("status", EVIDENCE_STATUSES)
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(MAX_SCANS);
   if (error) return { ok: false, note: "we couldn't read this account's scans" };
-  const latest = latestScanPerHost((scans ?? []) as ScanCandidate[]);
-  if (latest.size === 0) return { ok: true, value: [] };
-  const ids = [...latest.values()].map((s) => s.id);
+  let latest: Map<string, ScanCandidate>;
   let byScan: Map<string, StoredScanResults>;
   try {
+    latest = latestScanPerHost(await scansWithEvidence(supabase, (scans ?? []) as Array<ScanCandidate & { status: string }>));
+    if (latest.size === 0) return { ok: true, value: [] };
+    const ids = [...latest.values()].map((s) => s.id);
     byScan = await loadScanEvidence<StoredScanResults>(supabase, ids);
   } catch {
     return { ok: false, note: "we couldn't read this account's scan results" };

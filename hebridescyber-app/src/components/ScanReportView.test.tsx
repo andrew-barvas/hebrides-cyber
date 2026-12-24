@@ -121,11 +121,23 @@ describe("FindingCard — RetestFindingButton (E-30)", () => {
 
   it("says a deep-check finding needs a full scan, and that one is queued", async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true, json: async () => ({ scanId: null, status: "queued", mode: "full" }) });
-    render(<FindingCard finding={finding({ checkId: "nuclei.cve-1" })} scanId="scan-1" token="tok" />);
+    render(<FindingCard finding={finding({ checkId: "metadataLeak.author:u" })} scanId="scan-1" token="tok" />);
     expect(screen.getByText(/runs a full scan of the site/)).toBeInTheDocument();
     fireEvent.click(screen.getByText("Check it's fixed"));
     expect(await screen.findByRole("status")).toHaveTextContent("A full scan of this site is queued");
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs just the one check for a finding one tool can answer", async () => {
+    (fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ scanId: "new-1", status: "queued", mode: "tool" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ outcome: "fixed" }) });
+    render(<FindingCard finding={finding({ checkId: "nuclei.finding:x" })} scanId="scan-1" token="tok" />);
+    expect(screen.getByText(/runs only that check/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Check it's fixed"));
+    expect(await screen.findByText(/confirmed just now/)).toBeInTheDocument();
+    // A single check keeps no report to link to.
+    expect(screen.queryByText(/View full scan/)).toBeNull();
   });
 
   it("never says 'Fixed' when the check that found it didn't run", async () => {
