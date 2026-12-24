@@ -12,6 +12,7 @@ import {
   syncMonitoredHosts,
 } from "./store";
 import { createFakeDb, type FakeDb } from "./testFakeDb";
+import { pagedAnswer } from "../threatWatch/testDb";
 
 const O = "owner-1";
 const now = new Date("2026-12-14T12:00:00Z");
@@ -115,11 +116,8 @@ describe("reconcileOwner: the phase 1 back-fill", () => {
     (db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => {
       if (t === "monitored_targets") {
         targetReads++;
-        const result =
-          targetReads === 1
-            ? { data: null, error: { code: "42703", message: "column does not exist" } }
-            : { data: [{ id: "mt1", target_url: "https://shop.example" }], error: null };
-        return { select: () => ({ eq: () => Promise.resolve(result) }) };
+        const answer = targetReads === 1 ? pagedAnswer(null, { code: "42703", message: "column does not exist" }) : pagedAnswer([{ id: "mt1", target_url: "https://shop.example" }]);
+        return { select: () => ({ eq: () => answer }) };
       }
       return realFrom(t);
     };
@@ -261,7 +259,7 @@ describe("loadExistingAssets", () => {
   it("pages through every asset and its links", async () => {
     const db = seeded();
     for (let i = 0; i < 1005; i++) db.tables.assets.push({ id: `a-${String(i).padStart(5, "0")}`, owner: O, kind: "web_host", asset_key: `h${i}.example`, label: `h${i}.example`, status: "active", criticality: "normal" });
-    db.tables.asset_sources.push({ asset_id: "a-01000", owner: O, source: "scan_inventory", source_id: "x", first_linked_at: daysAgo(1) });
+    db.tables.asset_sources.push({ id: "src-1", asset_id: "a-01000", owner: O, source: "scan_inventory", source_id: "x", first_linked_at: daysAgo(1) });
     const all = await loadExistingAssets(db.client, O);
     expect(all).toHaveLength(1005);
     expect(all.find((a) => a.id === "a-01000")?.sources).toHaveLength(1);

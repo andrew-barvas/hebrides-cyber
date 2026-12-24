@@ -20,6 +20,7 @@ import {
   resolveBriefDate,
   scoreNewsArticle,
 } from "./newsletter";
+import { memoryDb } from "./threatWatch/testDb";
 
 const NOW = Date.parse("2026-10-23T12:00:00Z");
 const iso = (hoursAgo: number) => new Date(NOW - hoursAgo * 3_600_000).toISOString();
@@ -278,8 +279,8 @@ describe("generateDailyBlogPost (end to end, offline)", () => {
         throw new Error("dead feed");
       }),
     );
-    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: [] }) }) }) };
-    const post = await generateDailyBlogPost(supabase as never);
+    const supabase = memoryDb().client;
+    const post = await generateDailyBlogPost(supabase);
     expect(post.body).toContain("CVE-2026-109618");
     expect(post.body).toContain("PHP2Shell");
     expect(post.body).toContain("europe-west2");
@@ -379,26 +380,31 @@ describe("generateDailyBlogPost (catch-up)", () => {
         throw new Error("feed gone");
       })
     );
-    const lte = vi.fn(() => Promise.resolve({ data: [] }));
-    const supabase = { from: () => ({ select: () => ({ gte: () => ({ lte }) }) }) };
+    // One scan on the missed day, one after it: the brief is written as things stood that day.
+    const supabase = memoryDb({
+      scan_results: [
+        { id: "on-the-day", created_at: "2026-12-01T20:00:00.000Z", results: { findings: [] } },
+        { id: "since-then", created_at: "2026-12-02T08:00:00.000Z", results: { findings: [] } },
+      ],
+    }).client;
 
-    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-01", catchUp: true });
+    const post = await generateDailyBlogPost(supabase, { date: "2026-12-01", catchUp: true });
 
     expect(post.slug).toBe("cyber-brief-2026-12-01");
     expect(post.title).toBe("Small business security check-in, 1 December 2026");
     expect(post.body.startsWith("*Catch-up brief: our scheduled run missed 2026-12-01")).toBe(true);
     expect(post.body).not.toContain("Nothing major broke in the news");
     expect(post.excerpt).toContain("Catch-up brief for 2026-12-01");
-    expect(lte).toHaveBeenCalledWith("created_at", "2026-12-01T23:59:59.000Z");
+    expect(post.body).toContain("We ran **1** Security Score scans");
   });
 
   it("uses the date it is given for an ordinary run, so a run crossing midnight can't write the next day", async () => {
     vi.stubEnv("NVD_PAUSE_MS", "0");
     delete process.env.AZURE_OPENAI_ENDPOINT;
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ vulnerabilities: [] }))));
-    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: [] }) }) }) };
+    const supabase = memoryDb().client;
 
-    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-14" });
+    const post = await generateDailyBlogPost(supabase, { date: "2026-12-14" });
 
     expect(post.slug).toBe("cyber-brief-2026-12-14");
     expect(post.body).not.toContain("Catch-up brief");
@@ -425,10 +431,10 @@ describe("generateDailyBlogPost (what our scan stats may say in public)", () => 
       { severity: "medium", title: "[ZAP] Missing Anti-clickjacking Header" },
       { severity: "low", title: "DNSSEC not detected" },
     ];
-    const rows = [{ results: { findings } }, { results: { findings } }];
-    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: rows }) }) }) };
+    const created_at = new Date().toISOString();
+    const supabase = memoryDb({ scan_results: [{ id: "r1", created_at, results: { findings } }, { id: "r2", created_at, results: { findings } }] }).client;
 
-    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-14" });
+    const post = await generateDailyBlogPost(supabase, { date: "2026-12-14" });
 
     expect(post.body).not.toContain("example-church");
     expect(post.body).not.toContain("[ZAP]");
@@ -462,8 +468,8 @@ describe("generateDailyBlogPost (what a reader gets)", () => {
         throw new Error("dead feed");
       }),
     );
-    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: [] }) }) }) };
-    return generateDailyBlogPost(supabase as never, { date: "2026-12-21", ...options });
+    const supabase = memoryDb().client;
+    return generateDailyBlogPost(supabase, { date: "2026-12-21", ...options });
   };
 
   it("has a title and summary about the day's stories, and says what to do", async () => {

@@ -52,6 +52,15 @@ function andOf(expr: string): Filter {
   return (r) => terms.every((f) => f(r));
 }
 
+/** One selected column: a name, or alias:column->key->key into its JSON. */
+function pick(r: Row, column: string): [string, unknown] {
+  const m = /^([a-z_]+):([a-z_]+)((?:->[A-Za-z_]+)+)$/.exec(column);
+  if (!m) return [column, r[column] ?? null];
+  let value: unknown = r[m[2]];
+  for (const key of m[3].split("->").slice(1)) value = (value as Row | null | undefined)?.[key];
+  return [m[1], value ?? null];
+}
+
 /** Unique keys per table (besides id). */
 const UNIQUE: Record<string, string[][]> = {
   threat_assets: [["owner", "kind", "asset_key"]],
@@ -88,8 +97,21 @@ const DEFAULTS: Record<string, () => Row> = {
   webhook_deliveries: () => ({ status: "pending", attempt: 0, response_code: null, error: null, duration_ms: null, claimed_by: null, claimed_at: null, delivered_at: null, redelivered_at: null }),
 };
 
-/** Seeded rows of these get an id if the test gives none, as the database would: reads page on it. */
-const GENERATED_ID = new Set(["threat_versions", "threat_cves", "scans", "agent_devices", "kit_items"]);
+/**
+ * For a hand-written fake client: a query that answers these rows, then the
+ * empty page readAllRows (pagedRead.ts) stops at. Rows without an id get one.
+ */
+export function pagedAnswer(rows: Row[] | null, error: { code?: string; message: string } | null = null) {
+  let after = false;
+  const q = {
+    gt: () => ((after = true), q),
+    order: () => q,
+    limit: () => q,
+    then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+      Promise.resolve({ data: after ? [] : (rows?.map((r, i) => ({ id: `row-${i}`, ...r })) ?? null), error }).then(resolve, reject),
+  };
+  return q;
+}
 
 export type MemoryDb = {
   client: SupabaseClient;
@@ -109,7 +131,8 @@ export type MemoryDb = {
 
 export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
   const tables: Record<string, Row[]> = {};
-  for (const [t, rows] of Object.entries(seed)) tables[t] = rows.map((r, i) => (GENERATED_ID.has(t) ? { id: `${t}-seed-${String(i).padStart(4, "0")}`, ...r } : { ...r }));
+  // Every real table read in pages has an id, so a seeded row without one gets it.
+  for (const [t, rows] of Object.entries(seed)) tables[t] = rows.map((r, i) => (r.id === undefined && t !== "threat_exposure_events" ? { id: `seed-${String(i).padStart(6, "0")}`, ...r } : { ...r }));
   const failures: Failure[] = [];
   const writes: Record<string, number> = {};
   const functions: MemoryDb["functions"] = {};
@@ -208,7 +231,7 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limit !== null) out = out.slice(0, limit);
       if (op === "select" && db.maxRows !== null) out = out.slice(0, db.maxRows);
-      const project = (r: Row) => (columns ? Object.fromEntries(columns.map((c) => [c, r[c] ?? null])) : r);
+      const project = (r: Row) => (columns ? Object.fromEntries(columns.map((c) => pick(r, c))) : r);
       const copies = out.map((r) => structuredClone(project(r)));
       if (single) {
         if (copies.length > 1) return { data: null, error: { message: "more than one row", code: "PGRST116" } };

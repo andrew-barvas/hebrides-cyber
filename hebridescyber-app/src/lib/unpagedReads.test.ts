@@ -75,32 +75,9 @@ const SAFE: Record<string, [number, string]> = {
 /**
  * Reads that CAN be cut short on a large account and still need paging, with
  * what goes wrong past 1,000 rows. Not safe, only known: this list may shrink
- * but never grow.
+ * but never grow. Empty now: keep it that way.
  */
-const KNOWN_GAPS: Record<string, [number, string]> = {
-  "lib/assetRegister/store.ts asset_sources": [1, "200 assets at a time, but an asset can have several sources"],
-  "lib/assetRegister/store.ts monitored_targets": [2, "sites past the cap look removed to the register"],
-  "lib/easmDiscovery.ts asset_inventory": [1, "known hostnames past the cap look new"],
-  "lib/easmPipeline.ts monitored_targets": [1, "sites past the cap are never swept"],
-  "lib/easmPipeline.ts subscriptions": [1, "accounts past the cap are never swept"],
-  "lib/emergingThreatAlerts.ts subscriptions": [1, "accounts past the cap get no alerts"],
-  "lib/estatePriority.ts assets": [1, "context past the cap reads as normal"],
-  "lib/estatePriority.ts monitored_targets": [1, "context past the cap reads as normal"],
-  "lib/kevRecheck/service.ts emerging_threat_alerts": [1, "one CVE across every site of an account"],
-  "lib/monthlyDigest.ts monitored_targets": [1, "sites past the cap are left out of the email"],
-  "lib/monthlyDigest.ts scans": [1, "45 days of scans: older ones, and the comparison, drop out first"],
-  "lib/monthlyDigest.ts subscriptions": [1, "accounts past the cap get no email"],
-  "lib/newsletter.ts scan_results": [1, "a week of every scan: the published figures come out low"],
-  "lib/reportTrends.ts monitored_targets": [1, "sites past the cap have no trend"],
-  "lib/reportTrends.ts scans": [1, "asks for 3,000 and gets 1,000, so trends are shorter"],
-  "lib/scheduledReports.ts monitored_targets": [1, "sites past the cap are left out of the report"],
-  "lib/threatWatch/exposures.ts threat_assets": [1, "a filter by asset kind, 5,000 asked for"],
-  "lib/threatWatch/fixReport.ts threat_exposures": [1, "three reads of 5,000 through one helper"],
-  "lib/threatWatch/threatTickets.ts ticket_links": [1, "tickets past the cap stay open until a later poll"],
-  "lib/ticketLinks.ts ticket_links": [1, "tickets on one site past the cap are not closed"],
-  "lib/uptimeService.ts monitored_targets": [1, "a site past the cap reads as not monitored"],
-  "lib/weeklyFixEmail.ts subscriptions": [1, "accounts past the cap get no email"],
-};
+const KNOWN_GAPS: Record<string, [number, string]> = {};
 
 type Read = { table: string; line: number; text: string };
 
