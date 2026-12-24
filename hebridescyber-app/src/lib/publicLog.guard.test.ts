@@ -70,7 +70,7 @@ describe("what the jobs print to the public Actions logs", () => {
   it("never names a customer's site or address, or an error that could", () => {
     const found = files.filter((f) => !(f.name in LOCAL_ONLY) && !MASKED.has(f.name)).flatMap((f) => leaks(f.name, fs.readFileSync(f.full, "utf8")));
     expect(found, "Log the row or account id, and pass error text through forPublicLog").toEqual([]);
-  });
+  }, 60_000); // it parses every file
 
   const workflows = fs.readdirSync(WORKFLOWS).map((f) => fs.readFileSync(path.join(WORKFLOWS, f), "utf8").replace(/^\s*#.*$/gm, ""));
 

@@ -21,6 +21,7 @@ import type { Finding } from "./scanners";
 import { findingCheckIds } from "./findingConsolidation";
 import { isExtendedToolFinding } from "./extendedToolCheckIds";
 import { EXTENDED_TOOL_NAMES, type ExtendedToolName } from "./scanProfiles";
+import { forPublicLog } from "./publicLog";
 
 /** A finding resolved this recently that shows up again is the same
  *  occurrence (a flapping check, a transient scanner error), not a new one:
@@ -379,7 +380,7 @@ export async function syncFindingLifecycle(
       supabaseAdmin.from("finding_lifecycle").select(`id, ${LIFECYCLE_COLUMNS}`).eq("owner", input.ownerId).eq("target_host", host)
     );
     if (!existing.ok) {
-      if (!isMissingSchemaError(existing.error)) console.error(`[findingLifecycle] load failed for scan ${input.scanId}:`, existing.error.message);
+      if (!isMissingSchemaError(existing.error)) console.error(`[findingLifecycle] load failed for scan ${input.scanId}:`, forPublicLog(existing.error.message));
       return null;
     }
 
@@ -427,7 +428,7 @@ export async function syncFindingLifecycle(
         .from("finding_lifecycle")
         .upsert(upserts.slice(i, i + 500), { onConflict: "owner,target_host,check_id" });
       if (upsertError) {
-        console.error(`[findingLifecycle] upsert failed for scan ${input.scanId}:`, upsertError.message);
+        console.error(`[findingLifecycle] upsert failed for scan ${input.scanId}:`, forPublicLog(upsertError.message));
         return null;
       }
     }
