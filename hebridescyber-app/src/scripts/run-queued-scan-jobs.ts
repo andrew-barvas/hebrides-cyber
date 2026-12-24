@@ -25,7 +25,11 @@ import { pathToFileURL } from "node:url";
 import { validateNoSsrf, isDomainVerified } from "../lib/ownership";
 import { executeScan } from "../lib/scanExecution";
 import { executeVersionRecheck } from "../lib/versionRecheck";
-import { profileAllowedForPlan } from "../lib/planAccess";
+import { executeFindingRecheck } from "../lib/findingRecheck";
+import { fullRetestRefusal, toolsForRecheck } from "../lib/findingRetest";
+import { loadRetestSite } from "../lib/retestSite";
+import { isMissingSchemaError } from "../lib/dbErrors";
+import { planGate, profileAllowedForPlan } from "../lib/planAccess";
 import { logAuditEvent } from "../lib/audit";
 import { auditOffensiveGate, describeRefusal, evaluateOffensiveGate } from "../lib/offensiveGate";
 import { runOffensiveScan } from "../lib/offensiveWatchdog";
@@ -266,6 +270,59 @@ function jobContext(job: { id: string; scan_id: string | null; target_url: strin
   return { workerId, jobId: job.id, scanId: job.scan_id, targetUrl: job.target_url };
 }
 
+type FailJob = (message: string, unexpected?: boolean, failure?: FailureClass) => Promise<void>;
+
+/** The finding a "Check it's fixed" job is about, or null for any other job. Throws when that can't be read, so it never runs as a scan of the site. */
+async function findingToRecheck(supabaseAdmin: SupabaseClient, job: QueuedJob): Promise<string[] | null> {
+  if (job.scan_profile || !isOnDemand(job)) return null;
+  const { data, error } = await supabaseAdmin.from("scan_jobs").select("retest_check_ids").eq("id", job.id).maybeSingle();
+  if (error && !isMissingSchemaError(error)) throw new Error(`Could not read what this job checks: ${error.message}`);
+  const ids = (data as { retest_check_ids?: string[] | null } | null)?.retest_check_ids;
+  return ids?.length ? ids : null;
+}
+
+/**
+ * Runs one finding's recheck. The route made every one of these checks when it
+ * queued the job; they are made again because the plan, the site's profile and
+ * its scan window may have changed since. Ownership was re-checked in runOne().
+ */
+async function runFindingRecheck(supabaseAdmin: SupabaseClient, job: QueuedJob, scanId: string, checkIds: string[], now: Date, failJob: FailJob): Promise<boolean> {
+  const refuse = async (message: string) => {
+    await failJob(message, false, { temporary: false, code: "not_allowed" });
+    return false;
+  };
+  const gate = await planGate(supabaseAdmin, job.owner, "basic");
+  const [sub, user, loaded] = await Promise.all([
+    supabaseAdmin.from("subscriptions").select("plan, status").eq("owner", job.owner).maybeSingle(),
+    supabaseAdmin.from("users").select("is_admin").eq("id", job.owner).maybeSingle(),
+    loadRetestSite(supabaseAdmin, job.owner, job.target_url),
+  ]);
+  if (gate === "error" || sub.error || user.error || !loaded.ok) {
+    await failJob("Could not read the plan or the site's settings.", true, { temporary: true, code: "temporary" });
+    return false;
+  }
+  if (gate === "denied") return refuse("Deep checks need an active plan.");
+  const { target, bundle } = loaded.site;
+  const refusal = fullRetestRefusal(checkIds[0], target, bundle, now);
+  if (refusal) return refuse(refusal);
+
+  const chosen = (bundle?.base_profile ?? target?.scan_profile ?? "full") as ScanProfile;
+  const profile = profileAllowedForPlan(chosen, sub.data, Boolean((user.data as { is_admin?: boolean } | null)?.is_admin));
+  const tools = toolsForRecheck(checkIds, profile, profile === chosen ? bundle?.tool_overrides : undefined);
+  if (tools.length === 0) return refuse("This plan doesn't include the check that found this.");
+
+  await supabaseAdmin.from("scans").update({ status: "running" }).eq("id", scanId);
+  const result = await executeFindingRecheck(supabaseAdmin, job, scanId, { checkIds, tools, profile });
+  if (!result.ok) {
+    if (result.temporary) await failJob(result.error, false, { temporary: true, code: "temporary" });
+    else await failJob(result.error, true);
+    return false;
+  }
+  await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
+  console.log(`${logPrefix({ id: job.id, scan_id: scanId })} completed (one finding rechecked)`);
+  return true;
+}
+
 /** Exported for tests. */
 export async function runOne(
   supabaseAdmin: SupabaseClient,
@@ -329,6 +386,15 @@ export async function runOne(
       return true;
     }
   }
+
+  let recheckIds: string[] | null;
+  try {
+    recheckIds = await findingToRecheck(supabaseAdmin, job);
+  } catch (err) {
+    await failJob((err as Error).message, true, { temporary: true, code: "temporary" });
+    return false;
+  }
+  if (recheckIds && scanId) return runFindingRecheck(supabaseAdmin, job, scanId, recheckIds, new Date((options.now ?? Date.now)()), failJob);
 
   // A Threat Watch recheck runs only its allowlisted checks, whatever the
   // target's own profile says (safeChecks.ts, docs/THREAT-WATCH.md §5.4). Its

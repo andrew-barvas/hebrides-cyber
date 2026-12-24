@@ -1,5 +1,11 @@
 // "Check it's fixed" on one finding (E-30): what a retest runs, and what its
 // result proves. Pure, so each rule is testable without a database.
+//
+// A retest is one of three sizes, the smallest that can give an honest answer:
+//   - a basic check's finding: a quick scan of the site;
+//   - a finding one deep tool can answer alone (recheckTools): only that tool,
+//     run by findingRecheck.ts;
+//   - any other deep finding: the site's own full scan.
 import { canDetectFromResults, extendedToolOf } from "./findingLifecycle";
 import { findingCheckIds } from "./findingConsolidation";
 import { enablesOffensiveTools, resolveToolConfig, type ExtendedToolName, type ScanProfile } from "./scanProfiles";
@@ -40,4 +46,70 @@ export type RetestOutcome = "still_present" | "fixed" | "not_checked";
 export function retestOutcome(checkId: string, results: { findings?: Finding[] } & Record<string, unknown>): RetestOutcome {
   if ((results.findings ?? []).some((f) => findingCheckIds(f).includes(checkId))) return "still_present";
   return canDetectFromResults(results)({ checkId }) ? "fixed" : "not_checked";
+}
+
+/**
+ * Deep tools that give the same answer alone as in a full scan: each looks at
+ * the site, or its linked repository, for itself. Left out on purpose: tools that
+ * work from what other tools or the crawl found (httpx, metadataLeak, katana…),
+ * the ones that read a connected account and not the site (cloud, Microsoft 365,
+ * Google Workspace), and everything that is only for authorised testing.
+ */
+const RECHECK_ALONE: ReadonlySet<ExtendedToolName> = new Set<ExtendedToolName>([
+  "nuclei",
+  "zap",
+  "sqlmap",
+  "commix",
+  "dalfox",
+  "nmap",
+  "networkExposure",
+  "deepTls",
+  "wpscan",
+  "cmsmap",
+  "kiterunner",
+  "arjun",
+  "sessionCheck",
+  "jwtAnalysis",
+  "apiSpecInjection",
+  "badsecrets",
+  "secretScan",
+  "dependencyManifest",
+  "dockerBaseImage",
+  "trivyImage",
+  "trivyConfig",
+  "sast",
+  "workflowSecurity",
+  "scorecard",
+]);
+
+/** Written from the crawl, under a tool's name (redirectOnlyTarget.ts). */
+const NOT_FROM_ITS_TOOL: ReadonlySet<string> = new Set(["zap.redirect-only-target"]);
+
+/**
+ * The tools that can recheck a finding on their own, or null when only a scan
+ * of the site can. `checkIds` is the finding's own id and those of anything else
+ * that reported the same problem: all of them have to stop seeing it.
+ */
+export function recheckTools(checkIds: readonly string[]): ExtendedToolName[] | null {
+  const tools = new Set<ExtendedToolName>();
+  for (const id of checkIds) {
+    const tool = extendedToolOf(id);
+    if (!tool || !RECHECK_ALONE.has(tool) || NOT_FROM_ITS_TOOL.has(id)) return null;
+    tools.add(tool);
+  }
+  return tools.size > 0 ? [...tools] : null;
+}
+
+/** recheckTools, kept to what the site's own profile runs. Empty when it runs none of them. */
+export function toolsForRecheck(checkIds: readonly string[], profile: ScanProfile, overrides?: Partial<Record<ExtendedToolName, boolean>>): ExtendedToolName[] {
+  const allowed = resolveToolConfig(profile, overrides);
+  return (recheckTools(checkIds) ?? []).filter((t) => allowed[t]);
+}
+
+/** What a recheck's own results say. Fixed only when every tool that reported it finished and none saw it. */
+export function recheckOutcome(checkIds: readonly string[], results: { findings?: Finding[]; extended: Record<string, unknown> }): RetestOutcome {
+  const seen = new Set((results.findings ?? []).flatMap(findingCheckIds));
+  if (checkIds.some((id) => seen.has(id))) return "still_present";
+  const canDetect = canDetectFromResults(results);
+  return checkIds.length > 0 && checkIds.every((checkId) => canDetect({ checkId })) ? "fixed" : "not_checked";
 }

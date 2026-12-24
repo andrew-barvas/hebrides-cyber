@@ -178,11 +178,13 @@ three," never a forced mapping.
 5. **"Check it's fixed"** (on demand, per finding) — just pushed a fix and
    don't want to wait for the next scheduled scan? Most findings are answered
    in a few minutes by a quick scan of the site. A finding from a deep check
-   (nuclei, ZAP, nmap, deep TLS, dependency scanning and the like) needs the
+   (nuclei, ZAP, nmap, deep TLS, dependency scanning and the like) is answered
+   by running only the check that found it, usually within half an hour: up
+   to ten a day. Only that finding changes. A few deep findings depend on
+   several checks together, or on a connected cloud account; those need the
    site's full scan, which is queued straight away and can take an hour or
-   more: up to three a day, on an active plan, for a monitored site, inside
-   its scan window. Either way it's a real scan, so you may see other
-   findings change too. If the check that found the issue doesn't finish,
+   more: up to three a day. Both need an active plan and a monitored site,
+   inside its scan window. If the check that found the issue doesn't finish,
    you're told it couldn't be checked, never that it's fixed.
 
 ### 3.5 Notifications
@@ -349,9 +351,8 @@ management — gated behind `is_admin`, server-side.
 3. Optionally: click "Get an AI-tailored fix" for stack-specific guidance,
    "Create ticket" to open a Jira/Linear issue, or request a remediation
    PR if it's dependency-related.
-4. Push the fix, then click "Recheck now" on that finding (if it's shown —
-   not available for extended-tool findings, see §3.4) for an immediate
-   answer, or just re-scan to confirm it clears on the next full pass.
+4. Push the fix, then click "Check it's fixed" on that finding (see §3.4) for an
+   answer the same day, or just re-scan to confirm it clears on the next full pass.
 
 ### 4.6a Triage a finding you won't fix (accept, false positive, snooze)
 

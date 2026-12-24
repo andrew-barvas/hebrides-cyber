@@ -6,9 +6,26 @@
 // *scan*, and asks for 'completed'.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { chunk } from "./pagedRead";
 
 /** Scan statuses that carry version evidence. */
 export const EVIDENCE_STATUSES = ["completed", "rechecked"];
+
+/**
+ * `scans` without the rechecks that read no versions: one finding's recheck
+ * (findingRecheck.ts) also ends 'rechecked'. Ask before picking a site's latest,
+ * or that recheck would hide what its last real scan saw. Throws when it can't be read.
+ */
+export async function scansWithEvidence<T extends { id: string; status: string }>(supabase: SupabaseClient, scans: T[]): Promise<T[]> {
+  const rechecked = scans.filter((s) => s.status === "rechecked").map((s) => s.id);
+  const read = new Set<string>();
+  for (const ids of chunk(rechecked)) {
+    const { data, error } = await supabase.from("version_reads").select("scan_id").in("scan_id", ids);
+    if (error && !isMissingSchemaError(error)) throw new Error(error.message);
+    for (const r of (data ?? []) as Array<{ scan_id: string }>) read.add(r.scan_id);
+  }
+  return scans.filter((s) => s.status !== "rechecked" || read.has(s.id));
+}
 
 /** Each scan's stored evidence by scan id; a scan with none is absent. Throws when it can't be read. */
 export async function loadScanEvidence<T>(supabase: SupabaseClient, scanIds: string[]): Promise<Map<string, T>> {

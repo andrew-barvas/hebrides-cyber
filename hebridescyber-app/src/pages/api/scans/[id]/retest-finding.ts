@@ -5,14 +5,15 @@
 // not "create a scan" — run-scan.ts's session-only restriction doesn't apply
 // here).
 //
-// POST starts a scan. There is no way to run just one check: runAllChecks()
-// and the extended tools in scanExecution.ts each run as one unit.
+// POST runs the smallest thing that can answer honestly:
 //   - A base-suite finding: a fast on-demand scan, as any "Scan now" click.
 //     The answer has its scanId, and GET on that scan gives the outcome.
-//   - A deep-check finding (extendedToolCheckIds.ts): the on-demand path runs
-//     none of those tools, so this queues the site's own scheduled scan now,
-//     with whatever profile the customer chose, and never the offensive ones.
-//     The worker makes the scan row when it starts, so scanId is null.
+//   - A deep finding its own tool can answer alone (recheckTools): only that
+//     tool, at the site's own profile (findingRecheck.ts). Also has a scanId,
+//     with mode "tool". Nothing else about the site changes.
+//   - Any other deep finding: the site's own scheduled scan, now, with whatever
+//     profile the customer chose, and never the offensive ones. The worker makes
+//     the scan row when it starts, so scanId is null, with mode "full".
 //
 // GET ?checkId= on the new scan says what it proved: still present, fixed, or
 // not checked. "Not seen" is only "fixed" if the check that found it ran.
@@ -22,7 +23,10 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { triggerOnDemandWorkflow, triggerPortToolsWorkflow } from "@/lib/onDemandScanTrigger";
 import { isExtendedToolFinding } from "@/lib/extendedToolCheckIds";
-import { fullRetestRefusal, retestOutcome, type RetestBundle, type RetestTarget } from "@/lib/findingRetest";
+import { fullRetestRefusal, recheckTools, retestOutcome } from "@/lib/findingRetest";
+import { findingCheckIds } from "@/lib/findingConsolidation";
+import { isMissingSchemaError } from "@/lib/dbErrors";
+import { loadRetestSite } from "@/lib/retestSite";
 import { planGate } from "@/lib/planAccess";
 import { callerCanActFor } from "@/lib/teamAccess";
 import type { Finding, ScanResults } from "@/lib/scanners";
@@ -36,6 +40,8 @@ const bodySchema = z.object({
 const ROUTE = "scans/[id]/retest-finding";
 /** Full scans take up to an hour of tool time each, so far fewer than quick ones. */
 const FULL_RETEST_LIMIT = { max: 3, windowSeconds: 24 * 60 * 60 };
+/** One tool takes minutes, not an hour. */
+const TOOL_RETEST_LIMIT = { max: 10, windowSeconds: 24 * 60 * 60 };
 
 async function getOutcome(req: NextApiRequest, res: NextApiResponse, callerId: string) {
   const checkId = req.query.checkId;
@@ -46,6 +52,11 @@ async function getOutcome(req: NextApiRequest, res: NextApiResponse, callerId: s
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if (scan.owner !== callerId && !(await callerCanActFor(supabaseAdmin, callerId, scan.owner))) return res.status(403).json({ error: "Forbidden" });
   if (scan.status === "failed") return res.status(200).json({ outcome: "failed" });
+  if (scan.status === "rechecked") {
+    const { data: job, error: jobError } = await supabaseAdmin.from("scan_jobs").select("retest_outcome").eq("scan_id", scanId).limit(1).maybeSingle();
+    if (jobError) return respondInternalError(res, ROUTE, jobError);
+    return res.status(200).json({ outcome: job?.retest_outcome ?? "not_checked" });
+  }
   if (scan.status !== "completed") return res.status(200).json({ outcome: "running" });
   const { data: result, error: resultError } = await supabaseAdmin
     .from("scan_results")
@@ -59,27 +70,37 @@ async function getOutcome(req: NextApiRequest, res: NextApiResponse, callerId: s
   return res.status(200).json({ outcome: retestOutcome(checkId, result.results as Parameters<typeof retestOutcome>[1]) });
 }
 
-/** Queues the site's own scheduled scan now, for a finding only a deep check can confirm. */
-async function queueFullRetest(res: NextApiResponse, ownerId: string, targetUrl: string, checkId: string) {
+/** A finding only a deep check can confirm: its own tool where that is enough, otherwise the site's scheduled scan, now. */
+async function queueDeepRetest(res: NextApiResponse, ownerId: string, targetUrl: string, finding: Finding & { checkId: string }) {
+  const { checkId } = finding;
   const gate = await planGate(supabaseAdmin, ownerId, "basic");
   if (gate === "error") return res.status(503).json({ error: "We couldn't check your plan just now. Please try again shortly." });
   if (gate === "denied") return res.status(403).json({ error: "Deep checks need an active plan." });
 
-  const { data: target, error: targetError } = await supabaseAdmin
-    .from("monitored_targets")
-    .select("scan_profile, scan_bundle_id, scan_window_start, scan_window_end, scan_window_tz")
-    .eq("owner", ownerId)
-    .eq("target_url", targetUrl)
-    .maybeSingle();
-  if (targetError) return respondInternalError(res, ROUTE, targetError);
-  let bundle: RetestBundle = null;
-  if (target?.scan_bundle_id) {
-    const read = await supabaseAdmin.from("scan_bundles").select("base_profile, tool_overrides").eq("id", target.scan_bundle_id).maybeSingle();
-    if (read.error) return respondInternalError(res, ROUTE, read.error);
-    bundle = read.data as RetestBundle;
-  }
-  const refusal = fullRetestRefusal(checkId, target as RetestTarget | null, bundle, new Date());
+  const loaded = await loadRetestSite(supabaseAdmin, ownerId, targetUrl);
+  if (!loaded.ok) return respondInternalError(res, ROUTE, loaded.error);
+  const refusal = fullRetestRefusal(checkId, loaded.site.target, loaded.site.bundle, new Date());
   if (refusal) return res.status(400).json({ error: refusal, code: "not_retestable" });
+
+  const checkIds = findingCheckIds(finding);
+  if (recheckTools(checkIds)) {
+    const waiting = await supabaseAdmin.from("scan_jobs").select("scan_id, retest_check_ids").eq("owner", ownerId).eq("target_url", targetUrl).in("status", ["pending", "running"]).not("retest_check_ids", "is", null).limit(50);
+    // Before migration 120 the full scan below still answers it.
+    if (!isMissingSchemaError(waiting.error)) {
+      if (waiting.error) return respondInternalError(res, ROUTE, waiting.error);
+      const same = ((waiting.data ?? []) as Array<{ scan_id: string | null; retest_check_ids: string[] | null }>).find((j) => j.scan_id && j.retest_check_ids?.[0] === checkId);
+      if (same) return res.status(202).json({ ok: true, scanId: same.scan_id, status: "queued", checkId, mode: "tool" });
+      const limit = await checkRateLimit(ownerId, "retest-finding-tool", TOOL_RETEST_LIMIT);
+      if (!limit.allowed) {
+        res.setHeader("Retry-After", String(limit.retryAfterSeconds));
+        return res.status(429).json({ error: "You've used today's ten deep rechecks. The next scheduled scan will check this too.", retryAfterSeconds: limit.retryAfterSeconds });
+      }
+      const newScanId = await queueRetestScan(res, ownerId, targetUrl, { retest_check_ids: checkIds });
+      if (!newScanId) return;
+      await triggerPortToolsWorkflow();
+      return res.status(202).json({ ok: true, scanId: newScanId, status: "queued", checkId, mode: "tool" });
+    }
+  }
 
   // The scheduled scan's own job (no scan yet, no narrowed profile) answers this
   // too, but only if it hasn't started: a running one may be past this check.
@@ -104,6 +125,33 @@ async function queueFullRetest(res: NextApiResponse, ownerId: string, targetUrl:
   }
   await triggerPortToolsWorkflow();
   return res.status(202).json({ ok: true, scanId: null, status: "queued", checkId, mode: "full" });
+}
+
+/** The scan a retest reports through, and its job. Null once an error has been answered. */
+async function queueRetestScan(res: NextApiResponse, ownerId: string, targetUrl: string, job: { retest_check_ids?: string[] } = {}): Promise<string | null> {
+  // owner_verified: true is display-only here, not a security shortcut —
+  // src/scripts/run-queued-scan-jobs.ts's runOne() unconditionally
+  // re-checks isDomainVerified() against the verifications table for every
+  // job regardless of this flag, before ever calling executeScan(). The
+  // real gate is enforced downstream either way; this just avoids making a
+  // retest of an already-verified domain sit through the proof-token dance
+  // run-scan.ts's fresh-scan flow needs.
+  const { data: newScan, error: insertError } = await supabaseAdmin
+    .from("scans")
+    .insert({ owner: ownerId, target_url: targetUrl, status: "running", owner_verified: true })
+    .select("id")
+    .single();
+  if (insertError || !newScan) {
+    respondInternalError(res, ROUTE, insertError, { publicMessage: "Failed to create retest scan" });
+    return null;
+  }
+  const { error: jobError } = await supabaseAdmin.from("scan_jobs").insert({ owner: ownerId, target_url: targetUrl, scan_id: newScan.id, status: "pending", ...job });
+  if (jobError) {
+    await supabaseAdmin.from("scans").update({ status: "failed" }).eq("id", newScan.id);
+    respondInternalError(res, ROUTE, jobError, { publicMessage: "Failed to queue retest." });
+    return null;
+  }
+  return newScan.id as string;
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -148,34 +196,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const finding = (stored.findings ?? []).find((f) => f.checkId === checkId);
   if (!finding) return res.status(404).json({ error: `No finding with checkId "${checkId}" on this scan` });
 
-  if (isExtendedToolFinding(checkId)) return queueFullRetest(res, actingOwnerId, scan.target_url, checkId);
+  if (isExtendedToolFinding(checkId)) return queueDeepRetest(res, actingOwnerId, scan.target_url, { ...finding, checkId });
 
-  // owner_verified: true is display-only here, not a security shortcut —
-  // src/scripts/run-queued-scan-jobs.ts's runOne() unconditionally
-  // re-checks isDomainVerified() against the verifications table for every
-  // job regardless of this flag, before ever calling executeScan(). The
-  // real gate is enforced downstream either way; this just avoids making a
-  // retest of an already-verified domain sit through the proof-token dance
-  // run-scan.ts's fresh-scan flow needs.
-  const { data: newScan, error: insertError } = await supabaseAdmin
-    .from("scans")
-    .insert({ owner: actingOwnerId, target_url: scan.target_url, status: "running", owner_verified: true })
-    .select("id")
-    .single();
-  if (insertError || !newScan) return respondInternalError(res, ROUTE, insertError, { publicMessage: "Failed to create retest scan" });
-
-  const { error: jobError } = await supabaseAdmin.from("scan_jobs").insert({
-    owner: actingOwnerId,
-    target_url: scan.target_url,
-    scan_id: newScan.id,
-    status: "pending",
-  });
-  if (jobError) {
-    await supabaseAdmin.from("scans").update({ status: "failed" }).eq("id", newScan.id);
-    return respondInternalError(res, ROUTE, jobError, { publicMessage: "Failed to queue retest." });
-  }
-
+  const newScanId = await queueRetestScan(res, actingOwnerId, scan.target_url);
+  if (!newScanId) return;
   await triggerOnDemandWorkflow();
 
-  return res.status(202).json({ ok: true, scanId: newScan.id, status: "queued", checkId });
+  return res.status(202).json({ ok: true, scanId: newScanId, status: "queued", checkId });
 }

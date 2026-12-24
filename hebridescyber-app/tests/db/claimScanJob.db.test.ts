@@ -131,6 +131,15 @@ describe.skipIf(!DB_TESTS_ENABLED)("claim_scan_job() (real Postgres)", () => {
   // Regression: scans.status rejected 'queued' until migration 050, so the
   // dashboard's pending → queued claim and POST /api/v1/scans both failed,
   // and every on-demand scan stayed 'pending' ("not started").
+  it("keeps which finding a job rechecks, and takes only an answer we give", async () => {
+    await seedJobs(1);
+    await db.pool.query("update scan_jobs set retest_check_ids = $1", [["deep-tls.old", "nuclei.finding:tls"]]);
+    const { rows } = await db.pool.query("select retest_check_ids, retest_outcome from scan_jobs");
+    expect(rows).toEqual([{ retest_check_ids: ["deep-tls.old", "nuclei.finding:tls"], retest_outcome: null }]);
+    for (const outcome of ["still_present", "fixed", "not_checked"]) await db.pool.query("update scan_jobs set retest_outcome = $1", [outcome]);
+    await expect(db.pool.query("update scan_jobs set retest_outcome = 'probably'")).rejects.toMatchObject({ code: "23514" });
+  });
+
   it("lets a scan take every status the app writes", async () => {
     for (const status of ["pending", "queued", "running", "completed", "failed", "rechecked"]) {
       const { rows } = await db.pool.query("insert into scans (owner, target_url, status) values ($1, 'https://s.test', $2) returning status", [OWNER, status]);

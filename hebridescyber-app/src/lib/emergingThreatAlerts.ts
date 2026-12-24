@@ -22,7 +22,7 @@
 //     Before 088 the kit_items read fails and the run carries on without kit.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
-import { EVIDENCE_STATUSES, loadScanEvidence } from "./scanEvidence";
+import { EVIDENCE_STATUSES, loadScanEvidence, scansWithEvidence } from "./scanEvidence";
 import { escapeHtml, sendEmail } from "./email";
 import {
   KEV_LOOKBACK_DAYS,
@@ -209,7 +209,7 @@ export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: str
   const since = new Date(now.getTime() - SCAN_LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { data: scans, error } = await supabase
     .from("scans")
-    .select("id, target_url, created_at")
+    .select("id, target_url, created_at, status")
     .eq("owner", ownerId)
     .in("status", EVIDENCE_STATUSES)
     .gte("created_at", since)
@@ -217,7 +217,10 @@ export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: str
     .limit(MAX_SCANS_PER_OWNER);
   if (error) throw new Error(`Could not load scans: ${error.message}`);
 
-  const latest = latestScanPerHost((scans ?? []) as ScanCandidate[]);
+  const candidates = await scansWithEvidence(supabase, (scans ?? []) as Array<ScanCandidate & { status: string }>).catch((err) => {
+    throw new Error(`Could not load scan results: ${(err as Error).message}`);
+  });
+  const latest = latestScanPerHost(candidates);
   if (latest.size === 0) return [];
   const ids = [...latest.values()].map((s) => s.id);
   type Results = { fingerprint?: FingerprintResult; webapp?: WebAppResult; extended?: { networkExposure?: unknown } };
