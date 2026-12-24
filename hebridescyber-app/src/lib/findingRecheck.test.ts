@@ -5,6 +5,7 @@ vi.mock("./scanExecution", () => ({ runExtendedTools: m.run }));
 vi.mock("./scanners/fingerprint", () => ({ checkFingerprint: m.fingerprint }));
 
 import { executeFindingRecheck } from "./findingRecheck";
+import { recheckTools, toolsForRecheck } from "./findingRetest";
 import { memoryDb } from "./threatWatch/testDb";
 
 const ID = "nuclei.finding:old-login";
@@ -115,5 +116,29 @@ describe("executeFindingRecheck", () => {
     expect(await executeFindingRecheck(db.client, job, "s1", plan)).toMatchObject({ ok: false });
     expect(db.rows("scans")[0].status).toBe("running");
     expect(outcomeOf(db)).toBeUndefined();
+  });
+});
+
+describe("a customer's own check (custom-nuclei:<template>)", () => {
+  const OWN = "custom-nuclei:internal-admin";
+  const recheck = async (customNuclei: unknown, findings: unknown[] = []) => {
+    m.run.mockResolvedValue({ extended: { nuclei: { status: "completed" }, customNuclei }, findings, supersedesReconSubdomains: false });
+    const db = seed({ finding_lifecycle: [row(OWN)] });
+    const result = await executeFindingRecheck(db.client, job, "s1", { ...plan, checkIds: [OWN], tools: toolsForRecheck([OWN], "full") });
+    return { result, resolved: Boolean(lifecycle(db, OWN).resolved_at) };
+  };
+
+  it("is rechecked by nuclei alone", () => {
+    expect(recheckTools([OWN])).toEqual(["nuclei"]);
+  });
+
+  it.each([
+    ["its template ran and matched nothing", { status: "completed", templatesRun: ["internal-admin"] }, [], "fixed"],
+    ["its template still matches", { status: "completed", templatesRun: ["internal-admin"] }, [{ checkId: OWN }], "still_present"],
+    ["the custom checks failed", { status: "error", note: "x" }, [], "not_checked"],
+    ["its template wasn't among those run", { status: "completed", templatesRun: ["another"] }, [], "not_checked"],
+    ["the scan kept no record of them", undefined, [], "not_checked"],
+  ])("when %s", async (_when, record, findings, outcome) => {
+    expect(await recheck(record, findings)).toEqual({ result: { ok: true, outcome }, resolved: outcome === "fixed" });
   });
 });
