@@ -360,8 +360,8 @@ jobs:
           GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
           TRIVY_VERSION: 0.77.0
           TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
-          PROWLER_VERSION: 5.53.0
-          PROWLER_SHA256: d9b243c6f07c27c11d3518d1d1694de3957e72c9b8bd5a50860e384a669fb950
+          PROWLER_VERSION: 5.54.0
+          PROWLER_SHA256: b3c91cf9a9e4364cbfcb2a1ff8acc65d482727ac4061866d16d9317b6b94b1b2
         run: |
           set -euo pipefail
           mkdir -p /tmp/capture /tmp/pins
@@ -388,7 +388,7 @@ jobs:
           /tmp/pins/zizmor/bin/zizmor --version 2>&1 | tee /tmp/capture/zizmor.version.txt
 
           curl -fsSL -o "/tmp/pins/prowler-${PROWLER_VERSION}-py3-none-any.whl" \
-            "https://files.pythonhosted.org/packages/ec/e9/bc3de3359b8ebe9dc936bd4f066d232ef7d772d42a48b6a65e9b84ded660/prowler-${PROWLER_VERSION}-py3-none-any.whl"
+            "https://files.pythonhosted.org/packages/3e/17/728853764923445c072461136f2c03903be62519dc976c3a439f445d09df/prowler-${PROWLER_VERSION}-py3-none-any.whl"
           echo "${PROWLER_SHA256}  /tmp/pins/prowler-${PROWLER_VERSION}-py3-none-any.whl" | sha256sum -c -
           # The system Python (3.12), as scan-tools.sh's `sudo python3` gets: the
           # runner's default python3 became 3.14 in Nov 2026, which prowler rejects.
