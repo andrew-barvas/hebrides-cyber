@@ -23,7 +23,7 @@ export function LookoutSetup() {
   if (steps.every((s) => s.done)) return null;
   const left = steps.filter((s) => !s.done).length;
   return (
-    <Card className="mb-6">
+    <Card className="my-6">
       <CardHeader className="mb-2">
         <CardTitle>Get set up</CardTitle>
         <CardDescription>{left === 1 ? "One step left." : `${left} steps left.`} Each ticks itself once it&apos;s done.</CardDescription>
