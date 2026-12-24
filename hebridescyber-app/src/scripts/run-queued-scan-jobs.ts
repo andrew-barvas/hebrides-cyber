@@ -18,6 +18,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/run-queued-scan-jobs.ts
 
 import { captureWorkerError, captureWorkerFatal, flushWorkerSentry, initWorkerSentry, logPrefix, type JobContext } from "../lib/workerSentry";
+import { filterConsole } from "../lib/publicLog";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { pathToFileURL } from "node:url";
@@ -113,7 +114,7 @@ export async function workQueue(supabaseAdmin: SupabaseClient, workerId: string,
 
     processed++;
     retriesDue.delete(job.id);
-    console.log(`[${workerId}] claimed ${logPrefix(job)} — ${job.target_url}`);
+    console.log(`[${workerId}] claimed ${logPrefix(job)}`);
 
     // One job throwing must not take the rest of the batch down with it (it used
     // to reject main(), which exited the whole worker and left every unclaimed
@@ -540,6 +541,8 @@ export async function runOne(
 // Windows, where a naive concatenation gets the drive-letter path format
 // and separators wrong.
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // Before anything runs: a scan prints from many modules, and the Actions logs are public.
+  filterConsole();
   main().catch(async (err) => {
     console.error("run-queued-scan-jobs failed:", err);
     captureWorkerFatal(err, process.env.WORKER_ID ?? `local-${process.pid}`, "main");
