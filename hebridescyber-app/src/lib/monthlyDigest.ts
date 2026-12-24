@@ -14,6 +14,8 @@
 // API route.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { diffFindings } from "./findingsDiff";
+import { customTemplateOf } from "./extendedToolCheckIds";
+import { canDetectFromResults } from "./findingLifecycle";
 import type { Finding } from "./scanners";
 import { escapeHtml, sendEmail } from "./email";
 import { chunk, readAllRows } from "./pagedRead";
@@ -77,13 +79,18 @@ async function loadResults(supabaseAdmin: SupabaseClient, scans: ScanRow[]): Pro
   return byScan;
 }
 
+/** What one stored result found, and its record of the customer's own checks (customChecks.ts). */
+type StoredFindings = { findings: Finding[]; customNuclei: unknown };
+
 /** The findings of these stored results, by result id. Throws on a failed read. */
-async function loadFindings(supabaseAdmin: SupabaseClient, resultIds: string[]): Promise<Map<string, Finding[]>> {
-  const byResult = new Map<string, Finding[]>();
+async function loadFindings(supabaseAdmin: SupabaseClient, resultIds: string[]): Promise<Map<string, StoredFindings>> {
+  const byResult = new Map<string, StoredFindings>();
   for (const ids of chunk(resultIds)) {
-    const read = await readAllRows<{ id: string; findings: unknown }>(() => supabaseAdmin.from("scan_results").select("id, findings:results->findings").in("id", ids));
+    const read = await readAllRows<{ id: string; findings: unknown; custom: unknown }>(() =>
+      supabaseAdmin.from("scan_results").select("id, findings:results->findings, custom:results->extended->customNuclei").in("id", ids)
+    );
     if (!read.ok) throw new Error(read.error.message);
-    for (const r of read.rows) byResult.set(r.id, Array.isArray(r.findings) ? (r.findings as Finding[]) : []);
+    for (const r of read.rows) byResult.set(r.id, { findings: Array.isArray(r.findings) ? (r.findings as Finding[]) : [], customNuclei: r.custom });
   }
   return byResult;
 }
@@ -145,7 +152,12 @@ async function sendDigestForOwner(supabaseAdmin: SupabaseClient, ownerId: string
         if (typeof latest.result.score === "number" && typeof comparison.result.score === "number") {
           scoreDelta = latest.result.score - comparison.result.score;
         }
-        const diff = diffFindings(findings.get(latest.result.id) ?? [], findings.get(comparison.result.id) ?? []);
+        const current = findings.get(latest.result.id);
+        const ranCheck = canDetectFromResults({ extended: { customNuclei: current?.customNuclei } });
+        const diff = diffFindings(current?.findings ?? [], findings.get(comparison.result.id)?.findings ?? [], {
+          // A customer's own check is fixed only if its template ran this time.
+          canDetect: (f) => customTemplateOf(f.checkId) === null || ranCheck(f),
+        });
         newCount = diff.added.length;
         fixedCount = diff.fixed.length;
       }

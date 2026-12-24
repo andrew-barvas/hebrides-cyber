@@ -61,13 +61,13 @@ describe("runCustomNuclei", () => {
       { template_id: "id-mismatch", yaml: yaml("someone-elses") },
     ]);
     expect(seen).toEqual(["good-one.yaml"]);
-    expect(r).toMatchObject({ status: "completed", skipped: ["offsite", "id-mismatch"] });
+    expect(r).toMatchObject({ status: "completed", ran: ["good-one"], skipped: ["offsite", "id-mismatch"] });
   });
 
   it("does not run nuclei at all when nothing validates", async () => {
     const r = await runCustomNuclei("https://example.com", [{ template_id: "offsite", yaml: yaml("offsite", '"http://evil.example/"') }]);
     expect(exec).not.toHaveBeenCalled();
-    expect(r).toEqual({ status: "completed", findings: [], skipped: ["offsite"] });
+    expect(r).toEqual({ status: "completed", findings: [], ran: [], skipped: ["offsite"] });
   });
 
   it("returns only findings from the customer's own templates", async () => {
@@ -87,6 +87,14 @@ describe("runCustomNuclei", () => {
     exec.mockRejectedValueOnce(Object.assign(new Error("spawn nuclei ENOENT"), { code: "ENOENT" }));
     expect((await runCustomNuclei("https://example.com", [{ template_id: "good-one", yaml: yaml("good-one") }])).status).toBe("not_configured");
     exec.mockRejectedValueOnce(new Error("timed out"));
+    expect((await runCustomNuclei("https://example.com", [{ template_id: "good-one", yaml: yaml("good-one") }])).status).toBe("error");
+  });
+
+  it("reports results it can't read as an error, never as nothing found", async () => {
+    exec.mockImplementation(async (_bin: string, args: string[]) => {
+      writeFileSync(args[args.indexOf("-json-export") + 1], '[{"template-id": "good-o');
+      return { stdout: "", stderr: "" };
+    });
     expect((await runCustomNuclei("https://example.com", [{ template_id: "good-one", yaml: yaml("good-one") }])).status).toBe("error");
   });
 

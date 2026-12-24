@@ -25,7 +25,8 @@ export type CustomNucleiFinding = {
 };
 
 export type CustomNucleiResult =
-  | { status: "completed"; findings: CustomNucleiFinding[]; skipped: string[] }
+  /** `ran` is the templates nuclei was given: only their silence means anything. */
+  | { status: "completed"; findings: CustomNucleiFinding[]; ran: string[]; skipped: string[] }
   | { status: "not_configured"; findings: []; skipped: string[] }
   | { status: "error"; findings: []; skipped: string[]; note: string };
 
@@ -57,7 +58,7 @@ export async function runCustomNuclei(targetUrl: string, templates: CustomTempla
     }
     return true;
   });
-  if (valid.length === 0) return { status: "completed", findings: [], skipped };
+  if (valid.length === 0) return { status: "completed", findings: [], ran: [], skipped };
 
   let dir: string | null = null;
   try {
@@ -69,13 +70,16 @@ export async function runCustomNuclei(targetUrl: string, templates: CustomTempla
     let raw = "";
     try {
       raw = await readFile(outFile, "utf8");
-    } catch {
-      // nuclei ran and matched nothing.
+    } catch (err) {
+      // No file: nuclei ran and matched nothing. Any other failure is not "nothing found".
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw new Error("could not read the results file");
     }
+    // parseNucleiOutput() reads a damaged file as no findings; here that would pass for a fix.
+    if (raw.trim().startsWith("[")) JSON.parse(raw);
     const ids = new Set(valid.map((t) => t.template_id));
     // Only results from the customer's own templates count: the directory holds nothing else, but this keeps that true by construction.
     const findings = parseNucleiOutput(raw, targetUrl).filter((f) => ids.has(f.templateId));
-    return { status: "completed", findings: findings.map(({ severity, title, detail, templateId }) => ({ severity, title, detail, templateId })), skipped };
+    return { status: "completed", findings: findings.map(({ severity, title, detail, templateId }) => ({ severity, title, detail, templateId })), ran: [...ids], skipped };
   } catch (err) {
     const error = err as NodeJS.ErrnoException;
     if (error.code === "ENOENT") return { status: "not_configured", findings: [], skipped };

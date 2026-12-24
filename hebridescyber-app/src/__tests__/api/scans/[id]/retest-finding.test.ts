@@ -174,6 +174,16 @@ describe("POST /api/scans/[id]/retest-finding", () => {
       expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
     });
 
+    it("queues it for a customer's own check too, never an on-demand scan that can't run it", async () => {
+      seedDeep();
+      queues.scan_results = [{ data: { results: { findings: [{ checkId: "custom-nuclei:internal-admin", severity: "medium", title: "t", detail: "d" }] } } }];
+      const { req, res } = mockReqRes({ checkId: "custom-nuclei:internal-admin" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(202);
+      expect(inserted.filter((i) => i.table === "scans")).toEqual([]);
+      expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
+    });
+
     it("joins a scan that is already waiting instead of queuing another", async () => {
       seedDeep({ scan_jobs: [{ data: [{ id: "job-1" }], error: null }] });
       expect((await retest())._getStatusCode()).toBe(202);

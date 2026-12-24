@@ -3,6 +3,7 @@ import {
   backfillFirstSeen,
   canDetectFromResults,
   dedupeFindings,
+  extendedToolOf,
   findingSource,
   isCovered,
   planLifecycleSync,
@@ -356,5 +357,45 @@ describe("incompleteChecks (a completed tool's unevaluated sub-checks)", () => {
     const coverage = scanCoverage({ networkExposure: { status: "completed", incompleteChecks: "network-exposure.service-cve" }, nmap: { status: "completed", incompleteChecks: [1, ""] } });
     expect(coverage.incompleteChecks?.size).toBe(0);
     expect(isCovered("networkexposure", { ...coverage, incompleteChecks: undefined }, "network-exposure.service-cve:22:CVE-1")).toBe(true);
+  });
+});
+
+describe("a customer's own checks (custom-nuclei:<template>)", () => {
+  const ID = "custom-nuclei:internal-admin";
+  const ran = (templatesRun: unknown) => ({ nuclei: { status: "completed" }, customNuclei: { status: "completed", templatesRun, templatesSkipped: [] } });
+  const cases: Array<[string, Record<string, unknown> | undefined, boolean]> = [
+    ["a scan that ran no deep checks", undefined, false],
+    ["a scan stored before this was recorded", { nuclei: { status: "completed" } }, false],
+    ["custom checks that errored", { nuclei: { status: "completed" }, customNuclei: { status: "error", note: "x" } }, false],
+    ["custom checks that were off", { nuclei: { status: "completed" }, customNuclei: { status: "not_configured" } }, false],
+    ["a run without this template (deleted, disabled or refused)", ran(["another"]), false],
+    ["a record that can't be read", ran("internal-admin"), false],
+    ["a run that included this template", ran(["internal-admin"]), true],
+    ["a run that included it while nuclei's own templates errored", { ...ran(["internal-admin"]), nuclei: { status: "error" } }, true],
+  ];
+
+  it.each(cases)("%s", (_name, extended, fixed) => {
+    expect(canDetectFromResults({ headers: { status: "checked" }, ...(extended ? { extended } : {}) })({ checkId: ID })).toBe(fixed);
+    // Rows from before say "extended" or "base"; new ones say "nuclei".
+    for (const source of ["nuclei", "extended", "base"]) {
+      const [row] = plan([existing({ check_id: ID, source })], [], scanCoverage(extended));
+      expect(row?.resolved_at ?? null).toBe(fixed ? SCAN_AT : null);
+    }
+  });
+
+  it("stays open while it is still reported", () => {
+    const [row] = plan([existing({ check_id: ID, source: "nuclei" })], [f(ID, { source: "nuclei" })], scanCoverage(ran(["internal-admin"])));
+    expect(row).toMatchObject({ check_id: ID, resolved_at: null, last_seen_at: SCAN_AT });
+  });
+
+  it("belongs to the nuclei tool, whatever the template is called", () => {
+    expect(extendedToolOf(ID)).toBe("nuclei");
+    expect(findingSource("custom-nuclei:v1.2-admin", true, ["nuclei"])).toBe("nuclei");
+  });
+
+  it("says nothing about any other finding", () => {
+    const coverage = scanCoverage({ nuclei: { status: "error" }, customNuclei: { status: "completed", templatesRun: ["internal-admin"] } });
+    expect(coverage.extendedRan).toBe(false);
+    expect(isCovered("nuclei", coverage, "nuclei.finding:internal-admin")).toBe(false);
   });
 });

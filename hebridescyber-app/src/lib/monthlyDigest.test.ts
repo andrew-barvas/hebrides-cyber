@@ -22,7 +22,7 @@ const DAYS = 24 * 60 * 60 * 1000;
 const now = Date.now();
 
 /** One completed scan with its stored result. */
-type Scan = { id: string; url: string; daysAgo: number; score: number; findings?: Finding[] };
+type Scan = { id: string; url: string; daysAgo: number; score: number; findings?: Finding[]; extended?: Record<string, unknown> };
 type Account = { owner: string; email?: string; sites: string[]; scans?: Scan[] };
 
 function database(...accounts: Account[]): MemoryDb {
@@ -32,7 +32,7 @@ function database(...accounts: Account[]): MemoryDb {
     users: accounts.flatMap((a) => (a.email ? [{ id: a.owner, email: a.email }] : [])),
     monitored_targets: accounts.flatMap((a) => a.sites.map((target_url) => ({ id: `${a.owner} ${target_url}`, owner: a.owner, target_url }))),
     scans: accounts.flatMap((a) => (a.scans ?? []).map((s) => ({ id: s.id, owner: a.owner, status: "completed", target_url: s.url, created_at: at(s.daysAgo) }))),
-    scan_results: accounts.flatMap((a) => (a.scans ?? []).map((s) => ({ id: `result-${s.id}`, scan_id: s.id, score: s.score, results: { findings: s.findings ?? [] } }))),
+    scan_results: accounts.flatMap((a) => (a.scans ?? []).map((s) => ({ id: `result-${s.id}`, scan_id: s.id, score: s.score, results: { findings: s.findings ?? [], ...(s.extended ? { extended: s.extended } : {}) } }))),
   });
 }
 
@@ -79,6 +79,19 @@ describe("sendMonthlyDigest", () => {
     // headers.missing persisted (unchanged), tls.expired resolved (fixed), nothing new.
     expect(call.html).toContain("0 new");
     expect(call.html).toContain("1 fixed");
+  });
+
+  it.each<[string, Record<string, unknown> | undefined, string]>([
+    ["didn't run the check", undefined, "0 fixed"],
+    ["ran without that template", { customNuclei: { status: "completed", templatesRun: ["another"] } }, "0 fixed"],
+    ["ran that template", { customNuclei: { status: "completed", templatesRun: ["internal-admin"] } }, "1 fixed"],
+  ])("counts a customer's own check as fixed only if the latest scan ran it: %s", async (_name, extended, want) => {
+    const scans: Scan[] = [
+      { id: "scan-latest", url: SITE, daysAgo: 0, score: 80, extended },
+      { id: "scan-old", url: SITE, daysAgo: 25, score: 60, findings: [finding({ checkId: "custom-nuclei:internal-admin" })] },
+    ];
+    await sendMonthlyDigest(database({ owner: "owner-1", email: "jo@example.com", sites: [SITE], scans }).client);
+    expect(sendEmailMock.mock.calls[0][0].html).toContain(want);
   });
 
   it("does not compute a delta when no scan is old enough to count as a real comparison", async () => {
