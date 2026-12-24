@@ -247,7 +247,7 @@ erDiagram
         bool is_admin "self-grant blocked by migration 017"
     }
     subscriptions {
-        text plan "basic|pro|agency|tier_a"
+        text plan "basic|pro|agency|tier_a|lookout_essentials|lookout_assured"
         text status "active|past_due|cancelled"
         text source "stripe|admin override (052)"
         bool notify_weekly_fix "default true (079)"
@@ -320,6 +320,12 @@ erDiagram
 ```
 
 ## RLS / credential-sensitivity tiers
+
+**Two-step sign-in (migration 116).** Every table with a policy for signed-in
+people also has a restrictive one, `session_meets_two_factor()`: someone with a
+verified second factor gets no rows, and can't write, until the session has used
+it. It looks at the person signed in, not the owner of the data. Exempt:
+`blog_posts` and `rbac_permissions`, which anyone can read.
 
 ```mermaid
 flowchart TB

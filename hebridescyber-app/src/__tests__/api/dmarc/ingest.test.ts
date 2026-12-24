@@ -55,6 +55,13 @@ describe("POST /api/dmarc/ingest", () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 
+  it("refuses a small body that unpacks to a huge one", async () => {
+    const bomb = gzipSync(Buffer.alloc(30 * 1024 * 1024));
+    expect(bomb.length).toBeLessThan(100_000);
+    expect((await call({ query: { token: "t" }, body: bomb })).statusCode).toBe(400);
+    expect(parseReport).not.toHaveBeenCalled();
+  });
+
   it("accepts the token from the query string or a Bearer header", async () => {
     await call({ query: { token: "from-query" } });
     expect(resolveToken).toHaveBeenLastCalledWith(expect.anything(), "from-query");

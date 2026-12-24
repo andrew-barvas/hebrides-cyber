@@ -1,7 +1,7 @@
 # Asset register: design and phased build plan
 
-**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off by default),
-2026-12-14; account tags built with Threat Watch phase 7a (migration 101);
+**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off unless the site
+sets it to `true`), 2026-12-14; account tags built with Threat Watch phase 7a (migration 101);
 the rest of phases 2 to 4, including CSV import and export, is design only.** No page, email, pricing or
 marketing copy may describe any part of the register until the phase that
 builds it has merged, deployed and the owner has switched the flag on. The owner's decisions are listed
@@ -703,6 +703,11 @@ names the number of assets and the change. Each asset changed gets its own
 audit row and event (§11), as Threat Watch's bulk actions do.
 
 ### 8.4 CSV export (phase 2)
+
+**Built 2026-12-24** as `GET /api/asset-register?format=csv`
+(`src/lib/assetRegister/csv.ts`), with a download button on the register page.
+It differs from the design below: no tags column yet, not streamed, and over
+20,000 matches it refuses instead of cutting the list short.
 
 `GET /api/assets/export?format=csv` with the page's current filters: one row
 per asset with every §4 field, tag names joined by `; `, and the sources.

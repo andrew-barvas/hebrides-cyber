@@ -95,7 +95,7 @@ running the agent, or a Kit Watch item. Each row shows:
 | Asset | Hostname or device name, with its type |
 | Verdict | Exposed, Possibly exposed, Not seen or Couldn't check, shown with an icon and text (never colour alone) |
 | Confidence | High, Medium or Low, with the reason in words ("Agent reported the installed .NET update list") |
-| Evidence | Expandable: source, observed values, matched rule, catalogue version, time |
+| Why we say this | Expandable: source, observed values, matched rule, catalogue version, when we saw it and when we worked the answer out. On the exposures page, also how bad the flaw is, the chance of attack and the priority for you, each on its own |
 | First seen / last checked | Dates, plus "checked 3 hours ago" |
 | Fix status | From the fix tracker (§3.4) |
 
@@ -242,7 +242,11 @@ assets, rather than a list to read.
 - **"What we can't see":** a coverage panel listing websites with no scan in
   14 days, devices whose agent hasn't reported for 7 days, office kit with no
   version recorded, and assets whose verdict is Couldn't check. It's shown on
-  the board, because "Not seen" is only as good as what we can see.
+  the board, because "Not seen" is only as good as what we can see. Under it,
+  when CISA's list and the vendor advisories were last read in full and when
+  the answers were last worked out (`sourceFreshness.ts`): 12 hours is late,
+  and a record we can't read is "Couldn't check". Each exposure also says when
+  its answer was worked out, which can be later than the scan behind it.
 - **Mitigations:** a record of a compensating control ("blocked at the
   firewall", "service turned off") with who and when. It lowers the
   priority score and appears in reports, but it isn't a fix: the exposure

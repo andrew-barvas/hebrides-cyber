@@ -5,12 +5,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import { LookoutSetup } from "@/components/LookoutSetup";
+import { isLookoutPlan } from "@/lib/planAccess";
 import { PageHeader } from "@/components/ui/page-header";
 
 type Row = { id: string; period_start: string; period_end: string; status: string; published_at: string | null; acknowledged_at: string | null };
 
 export default function LookoutReportsPage() {
-  const { accessToken } = useAppSession();
+  const { accessToken, plan } = useAppSession();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState(false);
 
@@ -25,6 +27,7 @@ export default function LookoutReportsPage() {
   return (
     <>
       <PageHeader title="Reports" description="Your Lookout exposure review reports, written by our engineers." />
+      {isLookoutPlan(plan) && <LookoutSetup />}
       {error && (
         <p role="alert" className="text-sm text-danger">
           Couldn&apos;t load your reports. Refresh to try again.

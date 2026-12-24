@@ -1,0 +1,39 @@
+// Which Stripe price sells which plan. One list, read both ways: checkout
+// turns a plan and billing period into a price, and the webhook turns the
+// price on a subscription back into a plan.
+//
+// The webhook needs the second direction because the plan stamped on a
+// subscription's metadata is the plan first bought. A change made in the
+// billing portal swaps the price and leaves the metadata alone, so a customer
+// who moved from Basic to Pro there would pay for Pro and keep Basic.
+import type { SubscriptionPlan } from "@/lib/planAccess";
+
+export const BILLING_PERIODS = ["monthly", "quarterly", "annual"] as const;
+export type BillingPeriod = (typeof BILLING_PERIODS)[number];
+
+/** The environment variable holding each price's ID. A plan with no entry for a period isn't sold that way. */
+export const PRICE_ENV: Record<SubscriptionPlan, Partial<Record<BillingPeriod, string>>> = {
+  basic: { monthly: "STRIPE_PRICE_BASIC" },
+  pro: { monthly: "STRIPE_PRICE_PRO" },
+  agency: { monthly: "STRIPE_PRICE_AGENCY" },
+  tier_a: { monthly: "STRIPE_PRICE_TIER_A" },
+  lookout_essentials: {
+    monthly: "STRIPE_PRICE_LOOKOUT_ESSENTIALS_MONTHLY",
+    quarterly: "STRIPE_PRICE_LOOKOUT_ESSENTIALS_QUARTERLY",
+    annual: "STRIPE_PRICE_LOOKOUT_ESSENTIALS_ANNUAL",
+  },
+  lookout_assured: {
+    monthly: "STRIPE_PRICE_LOOKOUT_ASSURED_MONTHLY",
+    quarterly: "STRIPE_PRICE_LOOKOUT_ASSURED_QUARTERLY",
+    annual: "STRIPE_PRICE_LOOKOUT_ASSURED_ANNUAL",
+  },
+};
+
+/** The plan a price sells, or undefined for a price we don't know. */
+export function planForPriceId(priceId: string | null | undefined): SubscriptionPlan | undefined {
+  if (!priceId) return undefined;
+  for (const plan of Object.keys(PRICE_ENV) as SubscriptionPlan[]) {
+    if (Object.values(PRICE_ENV[plan]).some((env) => process.env[env] === priceId)) return plan;
+  }
+  return undefined;
+}

@@ -17,7 +17,8 @@
 import { execTool } from "../../lib/execTool";
 import { readFile, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { agentEnv, keepInScope, refuseTarget } from "./agentRun";
+import { keepInScope, refuseTarget } from "./agentRun";
+import { withScopeProxy } from "./scopeProxy";
 
 const execFileAsync = execTool;
 
@@ -54,23 +55,17 @@ export async function runStrix(targetUrl: string): Promise<StrixResult> {
   const tmpFile = `/tmp/strix-${randomUUID()}.json`;
 
   try {
-    const env = agentEnv("STRIX_");
-    if (process.env.STRIX_LLM_API_KEY) {
-      env.STRIX_API_KEY = process.env.STRIX_LLM_API_KEY;
-    }
+    const apiKey = process.env.STRIX_LLM_API_KEY ? { STRIX_API_KEY: process.env.STRIX_LLM_API_KEY } : {};
 
-    await execFileAsync(
-      "strix",
-      [
-        "scan",
-        "--target", targetUrl,
-        "--output", tmpFile,
-        "--format", "json",
-        "--mode", "deep",
-        "--no-interactive",
-      ],
-      { timeout: STRIX_TIMEOUT_MS, env }
-    );
+    const args = [
+      "scan",
+      "--target", targetUrl,
+      "--output", tmpFile,
+      "--format", "json",
+      "--mode", "deep",
+      "--no-interactive",
+    ];
+    await withScopeProxy("STRIX_", (env) => execFileAsync("strix", args, { timeout: STRIX_TIMEOUT_MS, env: { ...env, ...apiKey } }));
 
     let raw: string;
     try {

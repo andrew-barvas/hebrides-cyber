@@ -63,7 +63,7 @@ const finding = (checkId: string, severity: string) => ({ checkId, severity, tit
 
 /** One monitored site with a completed scan and the given findings. */
 function queueOneSite(findings: unknown[], triage: TriageDbRow[] = []) {
-  queues.monitored_targets = [{ data: [{ target_url: SITE }] }];
+  queues.monitored_targets = [{ data: [{ id: "m1", target_url: SITE }] }];
   queues.finding_triage = [{ data: triage }];
   queues.scans = [{ data: { id: "scan-1", score: 64, created_at: "2026-10-29T03:00:00Z" } }];
   queues.scan_results = [{ data: { results: { findings } } }];
@@ -103,7 +103,7 @@ describe("gatherReportData", () => {
   });
 
   it("matches triage by hostname, however the monitored URL is written", async () => {
-    queues.monitored_targets = [{ data: [{ target_url: "https://SHOP.example.co.uk/path" }] }];
+    queues.monitored_targets = [{ data: [{ id: "m1", target_url: "https://SHOP.example.co.uk/path" }] }];
     queues.finding_triage = [{ data: [triageRow("a", "false_positive")] }];
     queues.scans = [{ data: { id: "scan-1", score: 90, created_at: "2026-10-29T03:00:00Z" } }];
     queues.scan_results = [{ data: { results: { findings: [finding("a", "critical"), finding("b", "high")] } } }];

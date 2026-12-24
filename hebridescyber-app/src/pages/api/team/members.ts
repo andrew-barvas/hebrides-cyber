@@ -95,7 +95,8 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
   const { data: invitee } = await supabaseAdmin
     .from("users")
     .select("id, email")
-    .ilike("email", normalizedEmail)
+    // ilike for case, escaped: "_" is a wildcard and common in addresses.
+    .ilike("email", normalizedEmail.replace(/[\\%_]/g, (c) => `\\${c}`))
     .maybeSingle();
 
   if (!invitee) {

@@ -17,6 +17,8 @@ import type { ListedExposure } from "@/lib/threatWatch/exposureList";
 import { COLUMN_LABELS, CRITICALITY_LABELS, ENVIRONMENT_LABELS, filtersToParams, type ExposureColumn, type ExposureFilterSet, type ExposureSort } from "@/lib/threatWatch/filters";
 import { cn } from "@/lib/utils";
 import { callApi, SELECT_CLASS, withAccount, type Options } from "./api";
+import { timeAgo } from "./timeAgo";
+import { WhyWeSayThis } from "./WhyWeSayThis";
 import { VerdictBadge } from "./badges";
 import { FixTracker } from "./FixTracker";
 
@@ -50,6 +52,7 @@ function Cell({ column, row, personName }: { column: ExposureColumn; row: Listed
         <>
           <VerdictBadge verdict={row.verdict} label={row.verdictLabel} />
           {row.checkError && <span className="mt-1 block text-xs text-warning">The last check failed</span>}
+          <span className="mt-1 block text-xs text-cybermuted">Worked out {timeAgo(row.lastCheckedAt)}</span>
         </>
       );
     case "confidence":
@@ -219,15 +222,11 @@ function Row({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
               <p className="text-xs text-cybermuted">
                 Confidence: {row.confidenceLabel}. {row.confidenceText}
               </p>
-              {row.priority.reason && (
-                <p className="text-cybertext">
-                  Priority {row.priority.score} of 100: {row.priority.reason}
-                </p>
-              )}
               <Link href={withAccount(`/dashboard/threats/${row.threat.slug}`, ctx.account)} className={LINK_BUTTON}>
                 About {row.threat.name} and how to fix it
               </Link>
             </div>
+            <WhyWeSayThis row={row} />
             <AssetDetails row={row} ctx={ctx} />
             {row.status && <FixTracker token={ctx.token} slug={row.threat.slug} exposureId={row.id} assetLabel={row.asset.label} onStatus={(label) => label !== row.statusLabel && ctx.onChanged()} onChanged={ctx.onChanged} />}
           </td>

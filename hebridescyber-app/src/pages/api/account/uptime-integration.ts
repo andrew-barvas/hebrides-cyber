@@ -37,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       supabaseAdmin.from("uptime_monitors").delete().eq("owner", caller.ownerId).eq("provider", "uptimerobot"),
       supabaseAdmin.from("uptime_integrations").delete().eq("owner", caller.ownerId).eq("provider", "uptimerobot"),
     ]);
-    if (error || monitorsError) return res.status(500).json({ error: (error ?? monitorsError)!.message });
+    if (error || monitorsError) return respondInternalError(res, "account/uptime-integration", error ?? monitorsError);
     await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "uptime.disconnected", resourceType: "uptime_integration", metadata: { provider: "uptimerobot" } });
     return res.status(200).json({ ok: true });
   }

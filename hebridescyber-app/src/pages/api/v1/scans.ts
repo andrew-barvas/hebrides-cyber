@@ -143,7 +143,7 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     .single();
 
   if (createErr || !scan) {
-    return res.status(500).json({ error: createErr?.message ?? "Failed to create scan" });
+    return respondInternalError(res, "v1/scans", createErr, { publicMessage: "Failed to create scan" });
   }
 
   // Enqueue rather than call executeScan() directly — see this file's header

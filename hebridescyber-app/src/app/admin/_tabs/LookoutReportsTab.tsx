@@ -6,6 +6,7 @@
 // order, then publish. The customer reads it at /dashboard/lookout/<id>.
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../_shared";
+import { LookoutReportsDue } from "./LookoutReportsDue";
 
 type ReportRow = { id: string; customer: string; customer_email?: string | null; period_start: string; period_end: string; status: string; published_at: string | null; acknowledged_at: string | null };
 type Item = { id: string; host: string; check_id: string; severity: string; title: string; included: boolean; priority: number; analyst_note: string; business_impact: string; fix_owner: string };
@@ -104,6 +105,7 @@ export default function LookoutReportsTab({ token }: { token: string }) {
 
   return (
     <div className="space-y-6">
+      <LookoutReportsDue token={token} reloadKey={detail?.report.id + ":" + detail?.report.status} onPick={setCustomer} />
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm">
           <span className="block text-cybermuted">Customer email or user id</span>

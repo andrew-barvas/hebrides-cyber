@@ -70,6 +70,30 @@ describe("authenticateApiRequest", () => {
     expect(await authenticateApiRequest(request("eyJ.jwt"))).toEqual({ ownerId: "owner-1", via: "session" });
   });
 
+  describe("two-step sign-in", () => {
+    const token = (aal?: string) => ["h", Buffer.from(JSON.stringify({ sub: "owner-1", aal })).toString("base64url"), "s"].join(".");
+    const user = (status?: string) => ({ data: { user: { id: "owner-1", factors: status ? [{ id: "f", status }] : [] } }, error: null });
+
+    it("refuses a session that hasn't completed the second step", async () => {
+      getUserMock.mockResolvedValue(user("verified"));
+      expect(await authenticateApiRequest(request(token("aal1")))).toBeNull();
+      expect(await authenticateApiRequest(request(token()))).toBeNull();
+      expect(await authenticateApiRequest(request("not-a-jwt"))).toBeNull();
+    });
+
+    it("accepts one that has", async () => {
+      getUserMock.mockResolvedValue(user("verified"));
+      expect(await authenticateApiRequest(request(token("aal2")))).toEqual({ ownerId: "owner-1", via: "session" });
+    });
+
+    it("doesn't ask people who never finished turning it on", async () => {
+      for (const status of [undefined, "unverified"]) {
+        getUserMock.mockResolvedValue(user(status));
+        expect(await authenticateApiRequest(request(token("aal1")))).toEqual({ ownerId: "owner-1", via: "session" });
+      }
+    });
+  });
+
   it("resolves an unrestricted key and records last_used_at", async () => {
     state.row = keyRow({ allowed_cidrs: [] });
     expect(await authenticateApiRequest(request(KEY))).toEqual({ ownerId: "owner-1", via: "key", scopes: ["scans:read", "scans:write", "findings:read", "threats:read"] });
