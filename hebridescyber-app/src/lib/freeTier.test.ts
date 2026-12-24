@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isFreeTierExhausted, FREE_SCANS_ALLOWED } from "./freeTier";
+import { freeScansUsed, isFreeTierExhausted, FREE_SCAN_ATTEMPTS, FREE_SCANS_ALLOWED, FREE_TIER_EXHAUSTED_MESSAGE } from "./freeTier";
 
 // Minimal chainable Supabase query-builder stub. Every chain method
 // (select/eq/neq) returns itself; the chain resolves to `result` whether
@@ -10,7 +10,8 @@ import { isFreeTierExhausted, FREE_SCANS_ALLOWED } from "./freeTier";
 function makeQueryBuilder(result: unknown) {
   const builder: Record<string, unknown> = {
     select: () => builder,
-    eq: () => builder,
+    // None of these accounts' scans failed; withScans() below covers those that did.
+    eq: (column?: string, value?: string) => (column === "status" && value === "failed" ? makeQueryBuilder({ count: 0 }) : builder),
     neq: () => builder,
     maybeSingle: () => Promise.resolve(result),
     then: (resolve: (value: unknown) => void) => Promise.resolve(result).then(resolve),
@@ -80,5 +81,57 @@ describe("isFreeTierExhausted", () => {
     });
 
     await expect(isFreeTierExhausted(supabase, "owner-1")).resolves.toBe(false);
+  });
+
+  // Counts the rows the query's own filters match.
+  const withScans = (statuses: string[]) =>
+    ({
+      from: (table: string) => {
+        if (table !== "scans") return makeQueryBuilder({ data: null });
+        let rows = statuses;
+        const builder: Record<string, unknown> = {
+          select: () => builder,
+          eq: (column: string, value: string) => {
+            if (column === "status") rows = rows.filter((s) => s === value);
+            return builder;
+          },
+          neq: (_column: string, value: string) => {
+            rows = rows.filter((s) => s !== value);
+            return builder;
+          },
+          then: (resolve: (v: unknown) => void) => Promise.resolve({ count: rows.length }).then(resolve),
+        };
+        return builder;
+      },
+    }) as unknown as SupabaseClient;
+
+  it.each([
+    [["pending"], false],
+    [["failed"], false],
+    [["failed", "failed"], false],
+    [["running"], true],
+    [["queued"], true],
+    [["failed", "completed"], true],
+    [Array<string>(FREE_SCAN_ATTEMPTS).fill("failed"), true],
+  ])("with scans %j, exhausted is %s: a failed scan gave them nothing, up to a limit", async (statuses, exhausted) => {
+    await expect(isFreeTierExhausted(withScans(statuses), "owner-1")).resolves.toBe(exhausted);
+  });
+});
+
+describe("freeScansUsed", () => {
+  it.each([
+    [0, 0, 0],
+    [1, 0, 1],
+    [1, 1, 0],
+    [2, 2, 0],
+    [2, 1, 1],
+    [FREE_SCAN_ATTEMPTS, FREE_SCAN_ATTEMPTS, FREE_SCANS_ALLOWED],
+  ])("%i started and %i failed counts as %i used", (started, failed, used) => {
+    expect(freeScansUsed(started, failed)).toBe(used);
+  });
+
+  it("doesn't tell someone whose scans all failed that they've had their free scan", () => {
+    expect(FREE_TIER_EXHAUSTED_MESSAGE).not.toMatch(/used your free scan/i);
+    expect(FREE_TIER_EXHAUSTED_MESSAGE).toMatch(/contact us/i);
   });
 });

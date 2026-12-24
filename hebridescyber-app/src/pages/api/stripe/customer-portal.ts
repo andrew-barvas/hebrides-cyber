@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { respondInternalError } from "@/lib/apiError";
 import { sessionMeetsTwoFactor } from "@/lib/sessionAssurance";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -40,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(401).json({ error: "Invalid session" });
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
   try {
     const portalSession = await getStripe().billingPortal.sessions.create({
@@ -49,7 +50,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
     return res.status(200).json({ url: portalSession.url });
   } catch (err) {
-    console.error("[customer-portal] Stripe error:", err);
-    return res.status(502).json({ error: (err as Error).message });
+    return respondInternalError(res, "stripe/customer-portal", err as Error, { status: 502, publicMessage: "We couldn't open billing. Please try again, or contact us if it keeps happening." });
   }
 }

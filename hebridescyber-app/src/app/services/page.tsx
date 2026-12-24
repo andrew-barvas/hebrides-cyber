@@ -91,7 +91,7 @@ const managedServices: Service[] = [
       "Plain-English explanations and fix steps, no jargon",
       "Slack or Microsoft Teams alerts on score change (Pro/Agency plan)",
     ],
-    meta: "First scan runs within 24 hours of sign-up",
+    meta: "Scans start once you've added your site and shown it's yours",
     href: "/scanner",
   },
   {
