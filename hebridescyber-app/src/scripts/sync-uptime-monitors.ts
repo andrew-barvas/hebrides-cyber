@@ -15,6 +15,7 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { planGate } from "../lib/planAccess";
 import { sendUptimeAlert } from "../lib/uptimeAlerts";
 import { syncAllOwners } from "../lib/uptimeService";
+import { forPublicLog } from "../lib/publicLog";
 
 async function main() {
   const db = createScriptSupabase();
@@ -22,7 +23,7 @@ async function main() {
   const result = await syncAllOwners(db, {
     gate: (client, owner) => planGate(client, owner, "pro"),
     sendAlert: sendUptimeAlert,
-    log: (message) => console.warn(`[uptime] ${message}`),
+    log: (message) => console.warn(`[uptime] ${forPublicLog(message)}`),
   });
   if (!result.ok) {
     console.error("Failed to list uptime integrations:", result.error);

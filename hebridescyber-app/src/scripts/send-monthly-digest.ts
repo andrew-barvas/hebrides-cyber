@@ -11,6 +11,7 @@
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { sendMonthlyDigest } from "../lib/monthlyDigest";
+import { forPublicLog } from "../lib/publicLog";
 
 async function main() {
   const supabaseAdmin = createScriptSupabase();
@@ -18,7 +19,7 @@ async function main() {
   const { sent, skipped, errors } = await sendMonthlyDigest(supabaseAdmin);
 
   console.log(`Monthly digest: sent ${sent}, skipped ${skipped}, ${errors.length} error(s).`);
-  for (const err of errors) console.error(`  - ${err}`);
+  for (const err of errors) console.error(`  - ${forPublicLog(err)}`);
 
   if (errors.length > 0) process.exit(1);
 }

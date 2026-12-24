@@ -584,6 +584,31 @@ up on this database yet and every site counts as normal. With `format=csv`
 the first three columns are `priority_rank`, `priority_score` and
 `priority_reason`.
 
+### `GET /api/work`
+
+The [work list](WORK-LIST.md): open scan findings, assets Exposed to a threat and
+confirmed penetration-test findings, most urgent first, 50 a page. **Logged-in
+session only**, for the account's owner.
+
+| Query | Values |
+|---|---|
+| `view` | `todo` (default), or `waiting`: fixed, not checked yet |
+| `product` | `scan`, `threat`, `test` |
+| `assignee` | `me`, `unassigned`, or a person's id |
+| `page` | from 1 |
+
+Answers `{ items, counts, matching, page, pages, people, me, complete, couldNotCheck }`.
+`couldNotCheck` names any part that couldn't be read (`scan`, `threat`, `test`,
+`people`, `tickets`): that part is missing, not empty.
+
+- `PATCH /api/work/test-finding` `{ id, assignee?, dueOn?, status? }` changes a
+  penetration-test finding. `status` is `open`, `in_progress` or `fixed`; only a
+  retest can confirm a fix.
+- `POST /api/work/ticket` `{ id }` opens a ticket for one in your tracker, or
+  answers with the one it already has.
+
+Scan findings and threats are changed through their own routes, below.
+
 ### `GET /PUT /DELETE /api/findings/triage`
 
 Accept a risk (or authorise it), mark a false positive, or snooze a finding —

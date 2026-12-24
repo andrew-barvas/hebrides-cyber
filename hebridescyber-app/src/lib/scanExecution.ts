@@ -1093,7 +1093,7 @@ export async function executeScan(
         // used as the credential.
         const resolved = resolveAuthCredential(credRow);
         authCredential = resolved.credential;
-        if (!resolved.decrypted) console.error(`[scanExecution] Could not decrypt the authenticated-scan credential for ${targetUrl}; skipping authenticated checks.`);
+        if (!resolved.decrypted) console.error(`[scanExecution] Could not decrypt the authenticated-scan credential for scan ${scanId}; skipping authenticated checks.`);
       }
 
       // Feeds nuclei's technology-scoped -tags filter (Sprint 5) — see

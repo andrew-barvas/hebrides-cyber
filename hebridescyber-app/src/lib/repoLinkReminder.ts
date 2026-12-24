@@ -48,7 +48,7 @@ export async function sendRepoLinkReminders(supabaseAdmin: SupabaseClient, opts:
         continue;
       }
       if (opts.dryRun) {
-        console.log(`would remind ${owner} about ${rows.map((r) => r.github_repo).join(", ")}`);
+        console.log(`would remind ${owner} about ${rows.length} repo(s)`);
         result.skipped++;
         continue;
       }

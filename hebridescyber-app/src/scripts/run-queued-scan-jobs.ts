@@ -18,7 +18,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/run-queued-scan-jobs.ts
 
 import { captureWorkerError, captureWorkerFatal, flushWorkerSentry, initWorkerSentry, logPrefix, type JobContext } from "../lib/workerSentry";
-import { filterConsole } from "../lib/publicLog";
+import { filterConsole, forPublicLog } from "../lib/publicLog";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { pathToFileURL } from "node:url";
@@ -141,7 +141,7 @@ export async function workQueue(supabaseAdmin: SupabaseClient, workerId: string,
       const settled = job.scan_profile === "exposure" ? await settleThreatRecheckForJob(supabaseAdmin, job.id) : null;
       if (settled) console.log(`${logPrefix(job)} Threat Watch recheck settled: ${settled.outcome}`);
     } catch (err) {
-      console.warn(`${logPrefix(job)} Threat Watch recheck could not be settled (the hourly run retries): ${(err as Error).message}`);
+      console.warn(`${logPrefix(job)} Threat Watch recheck could not be settled (the hourly run retries): ${forPublicLog((err as Error).message)}`);
     }
 
     // E-79: if this job was a KEV recheck, settle it now (re-match, then the
@@ -153,10 +153,10 @@ export async function workQueue(supabaseAdmin: SupabaseClient, workerId: string,
         console.log(
           `${logPrefix(job)} KEV recheck settled — ${settled.confirmed} still affected, ${settled.cleared} cleared, ${settled.unverified} unverified, ${settled.alertsSent} alert(s) sent`
         );
-        for (const e of settled.errors) console.warn(`${logPrefix(job)} KEV recheck: ${e}`);
+        for (const e of settled.errors) console.warn(`${logPrefix(job)} KEV recheck: ${forPublicLog(e)}`);
       }
     } catch (err) {
-      console.warn(`${logPrefix(job)} KEV recheck could not be settled (the 6-hourly sweep retries): ${(err as Error).message}`);
+      console.warn(`${logPrefix(job)} KEV recheck could not be settled (the 6-hourly sweep retries): ${forPublicLog((err as Error).message)}`);
     }
   }
 
@@ -405,7 +405,7 @@ export async function runOne(
     const decision = await evaluateOffensiveGate(supabaseAdmin, job.owner, job.target_url);
     await auditOffensiveGate(supabaseAdmin, job, decision, requestedProfile);
     if (!decision.allowed) {
-      console.warn(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} offensive tools refused for profile "${requestedProfile}" (${describeRefusal(decision)}); downgrading to safe`);
+      console.warn(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} offensive tools refused for profile "${requestedProfile}" (${forPublicLog(describeRefusal(decision))}); downgrading to safe`);
       // Drops toolOverrides along with the profile — a "safe" profile carrying
       // an override that re-enabled an offensive tool would defeat the point.
       scanConfig = { profile: "safe" };
