@@ -11,6 +11,8 @@ import { SEVERITY_META, ScoreGauge, FindingCard, CheckRow, ComplianceSummary, Cr
 import { viewTriageFrom } from "@/components/FindingTriage";
 import type { TriageRecord } from "@/lib/findingTriage";
 import ShareLinks from "@/components/ShareLinks";
+import { ApiCoverageSection } from "@/components/ApiCoverageSection";
+import type { ApiSpecResult } from "@/lib/scanners/apiSpec";
 import EstateScreenshots from "@/components/EstateScreenshots";
 import SecurityProfileToggle from "@/components/SecurityProfileToggle";
 import { FixPlanShare } from "@/components/FixPlanShare";
@@ -213,6 +215,7 @@ type ScanResult = {
     dns?: DnsResult;
     exposure?: ExposureResult;
     scriptInventory?: ScriptInventoryResult;
+    apiSpec?: ApiSpecResult;
     /** Only the fields the report reads (playwright.ts). */
     playwright?: { finalUrl?: string; screenshot?: unknown };
     findings?: Finding[];
@@ -826,6 +829,8 @@ export default function ScanDetailPage() {
 
           {/* Signed-in crawl: said out loud when the saved login was rejected */}
           <SignedInCrawlSection status={signedInCrawlStatus(result.results)} />
+
+          <ApiCoverageSection result={result.results?.apiSpec} />
 
           {/* Fix Wizard — one finding at a time, easiest-first */}
           {wizardMode && (
