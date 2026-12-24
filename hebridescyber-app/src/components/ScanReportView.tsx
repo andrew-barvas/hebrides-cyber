@@ -11,6 +11,7 @@
 // jsonb, which the public share API (src/lib/scanReport.ts's ScanReport) never
 // includes — only score/summary/counts/findings. The public view is a reduced
 // view by design, not a 1:1 mirror of the owner's dashboard.
+import { scoreLabel } from "@/lib/scanners/riskScore";
 import { useState } from "react";
 import type { DiffStatus, FindingsDiff } from "@/lib/findingsDiff";
 import { COMPLIANCE_FRAMEWORK_LABELS, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceRef, type ComplianceFramework } from "@/lib/scanners/compliance";
@@ -175,11 +176,10 @@ export const SEVERITY_META: Record<Severity, { label: string; bg: string; text: 
 export function ScoreGauge({ score }: { score: number }) {
   const colour = score >= 80 ? "text-neon" : score >= 60 ? "text-yellow-400" : score >= 40 ? "text-orange-400" : "text-red-400";
   const ring   = score >= 80 ? "border-neon" : score >= 60 ? "border-yellow-400" : score >= 40 ? "border-orange-400" : "border-red-400";
-  const label  = score >= 80 ? "Good" : score >= 60 ? "Fair" : score >= 40 ? "Poor" : "Critical";
   return (
     <div className={`inline-flex flex-col items-center justify-center rounded-full border-4 ${ring} h-28 w-28 shrink-0`}>
       <span className={`text-4xl font-bold ${colour}`}>{score}</span>
-      <span className="text-xs text-cybermuted">/100 · {label}</span>
+      <span className="text-xs text-cybermuted">/100 · {scoreLabel(score)}</span>
     </div>
   );
 }

@@ -757,6 +757,11 @@ export default function ScanDetailPage() {
               <p className="text-sm text-cybertext/70 leading-relaxed print:text-slate-600">
                 {result.summary ?? "Scan complete. Review findings below."}
               </p>
+              {result.score !== null && (
+                <Link href="/how-scoring-works" className="mt-2 inline-block text-xs text-neon underline hover:no-underline print:hidden">
+                  How this score is worked out
+                </Link>
+              )}
               {result.score !== null && sessionToken && (
                 <div className="mt-2 print:hidden">
                   <ScoreBenchmark scanId={result.scan_id} token={sessionToken} />
