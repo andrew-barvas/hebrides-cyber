@@ -174,13 +174,30 @@ describe("POST /api/scans/[id]/retest-finding", () => {
       expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
     });
 
-    it("queues it for a customer's own check too, never an on-demand scan that can't run it", async () => {
-      seedDeep();
+    async function retestOwnCheck(template: unknown) {
+      seedDeep({ custom_nuclei_templates: [template] });
+      queues.scans.push({ data: { id: "new-scan-1" }, error: null });
       queues.scan_results = [{ data: { results: { findings: [{ checkId: "custom-nuclei:internal-admin", severity: "medium", title: "t", detail: "d" }] } } }];
       const { req, res } = mockReqRes({ checkId: "custom-nuclei:internal-admin" });
       await handler(req, res);
-      expect(res._getStatusCode()).toBe(202);
-      expect(inserted.filter((i) => i.table === "scans")).toEqual([]);
+      return res;
+    }
+
+    it.each([
+      ["deleted", { data: null, error: null }, 400, /deleted/],
+      ["switched off", { data: { enabled: false }, error: null }, 400, /switched off/],
+      ["unreadable", { data: null, error: { message: "down" } }, 500, /./],
+    ])("queues nothing for a customer's own check that is %s", async (_when, template, status, message) => {
+      const res = await retestOwnCheck(template);
+      expect(res._getStatusCode()).toBe(status);
+      expect(res._getJSONData().error).toMatch(message);
+      expect(inserted).toEqual([]);
+      expect(triggerPortToolsWorkflowMock).not.toHaveBeenCalled();
+    });
+
+    it("queues it for a customer's own check too, never an on-demand scan that can't run it", async () => {
+      expect((await retestOwnCheck({ data: { enabled: true }, error: null }))._getStatusCode()).toBe(202);
+      expect(triggerPortToolsWorkflowMock).toHaveBeenCalledTimes(1);
       expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
     });
 

@@ -36,7 +36,7 @@ export async function runCustomChecksForOwner(supabaseAdmin: SupabaseClient, own
     if (rows.length === 0) return notRun({ status: "not_configured" });
 
     const result = await run(targetUrl, rows);
-    if (result.skipped.length > 0) console.warn(`[custom-checks] skipped templates that no longer validate: ${result.skipped.join(", ")}`);
+    if (result.skipped.length > 0) console.warn(`[custom-checks] templates not run, or not to the end: ${result.skipped.join(", ")}`);
     if (result.status === "error") {
       console.error(`[custom-checks] ${result.note}`);
       return notRun({ status: "error", note: "The custom checks did not finish." });

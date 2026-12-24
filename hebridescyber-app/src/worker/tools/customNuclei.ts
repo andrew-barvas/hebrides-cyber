@@ -25,16 +25,22 @@ export type CustomNucleiFinding = {
 };
 
 export type CustomNucleiResult =
-  /** `ran` is the templates nuclei was given: only their silence means anything. */
+  /** `ran`: templates whose every request the site answered; only their silence means anything. `skipped`: the rest. */
   | { status: "completed"; findings: CustomNucleiFinding[]; ran: string[]; skipped: string[] }
   | { status: "not_configured"; findings: []; skipped: string[] }
   | { status: "error"; findings: []; skipped: string[]; note: string };
 
-export function buildCustomNucleiArgs(targetUrl: string, templateDir: string, outFile: string): string[] {
+export function buildCustomNucleiArgs(targetUrl: string, templateDir: string, outFile: string, traceFile: string): string[] {
   return [
     "-target", targetUrl,
     "-t", templateDir,
     "-json-export", outFile,
+    // One line per request with its template and error. nuclei exits 0 without a
+    // word when it won't load a template or the site doesn't answer.
+    "-trace-log", traceFile,
+    // Identical requests are otherwise sent once and logged under one template.
+    "-disable-clustering",
+    "-max-host-error", String(MAX_HOST_ERRORS),
     "-silent",
     "-timeout", "10",
     "-retries", "0",
@@ -45,6 +51,28 @@ export function buildCustomNucleiArgs(targetUrl: string, templateDir: string, ou
     "-duc",
     "-no-color",
   ];
+}
+
+/** After this many errors nuclei stops sending to the site, for every template and without logging it. Its own default. */
+const MAX_HOST_ERRORS = 30;
+
+/** The templates that sent requests and had every one answered. Throws when the log is missing or damaged. */
+async function templatesAnswered(traceFile: string): Promise<Set<string>> {
+  const sent = new Set<string>();
+  const failed = new Set<string>();
+  let errors = 0;
+  for (const line of (await readFile(traceFile, "utf8")).split("\n")) {
+    if (!line.trim()) continue;
+    const entry = JSON.parse(line) as { template?: unknown; error?: unknown };
+    const id = String(entry.template ?? "").split(/[\\/]/).pop()?.replace(/\.yaml$/, "") ?? "";
+    sent.add(id);
+    if (entry.error !== "none") {
+      failed.add(id);
+      errors++;
+    }
+  }
+  if (errors >= MAX_HOST_ERRORS) return new Set();
+  return new Set([...sent].filter((id) => !failed.has(id)));
 }
 
 export async function runCustomNuclei(targetUrl: string, templates: CustomTemplateRow[]): Promise<CustomNucleiResult> {
@@ -65,7 +93,8 @@ export async function runCustomNuclei(targetUrl: string, templates: CustomTempla
     dir = await mkdtemp(path.join(tmpdir(), "custom-nuclei-"));
     for (const t of valid) await writeFile(path.join(dir, `${t.template_id}.yaml`), t.yaml, { encoding: "utf8", mode: 0o600 });
     const outFile = path.join(dir, "results.json");
-    await execTool("nuclei", buildCustomNucleiArgs(targetUrl, dir, outFile), { timeout: TIMEOUT_MS });
+    const traceFile = path.join(dir, "trace.log");
+    await execTool("nuclei", buildCustomNucleiArgs(targetUrl, dir, outFile, traceFile), { timeout: TIMEOUT_MS });
 
     let raw = "";
     try {
@@ -76,10 +105,15 @@ export async function runCustomNuclei(targetUrl: string, templates: CustomTempla
     }
     // parseNucleiOutput() reads a damaged file as no findings; here that would pass for a fix.
     if (raw.trim().startsWith("[")) JSON.parse(raw);
+    // Without a readable log nothing is vouched for, but what was found still counts.
+    const answered = await templatesAnswered(traceFile).catch(() => new Set<string>());
     const ids = new Set(valid.map((t) => t.template_id));
     // Only results from the customer's own templates count: the directory holds nothing else, but this keeps that true by construction.
     const findings = parseNucleiOutput(raw, targetUrl).filter((f) => ids.has(f.templateId));
-    return { status: "completed", findings: findings.map(({ severity, title, detail, templateId }) => ({ severity, title, detail, templateId })), ran: [...ids], skipped };
+    const ran = [...ids].filter((id) => answered.has(id));
+    if (ran.length === 0 && findings.length === 0) throw new Error("nuclei ran no template to the end against this site");
+    skipped.push(...[...ids].filter((id) => !answered.has(id)));
+    return { status: "completed", findings: findings.map(({ severity, title, detail, templateId }) => ({ severity, title, detail, templateId })), ran, skipped };
   } catch (err) {
     const error = err as NodeJS.ErrnoException;
     if (error.code === "ENOENT") return { status: "not_configured", findings: [], skipped };

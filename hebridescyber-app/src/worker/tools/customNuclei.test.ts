@@ -23,8 +23,21 @@ beforeEach(() => {
   exec.mockReset();
 });
 
+type Sent = { id: string; error?: string };
+/** Stands in for nuclei: writes its request log, and its results when there are any. */
+function nuclei(sent: Sent[], results?: unknown[] | string) {
+  exec.mockImplementation(async (_bin: string, args: string[]) => {
+    const dir = args[args.indexOf("-t") + 1];
+    const lines = sent.map((s) => JSON.stringify({ template: path.join(dir, `${s.id}.yaml`), type: "http", input: "https://example.com/x", error: s.error ?? "none" }));
+    writeFileSync(args[args.indexOf("-trace-log") + 1], lines.join("\n"));
+    if (results !== undefined) writeFileSync(args[args.indexOf("-json-export") + 1], typeof results === "string" ? results : JSON.stringify(results));
+    return { stdout: "", stderr: "" };
+  });
+}
+const saved = (...ids: string[]) => ids.map((id) => ({ template_id: id, yaml: yaml(id) }));
+
 describe("buildCustomNucleiArgs", () => {
-  const args = buildCustomNucleiArgs("https://example.com", "/tmp/d", "/tmp/d/out.json");
+  const args = buildCustomNucleiArgs("https://example.com", "/tmp/d", "/tmp/d/out.json", "/tmp/d/trace.log");
   const flags = args.filter((a) => a.startsWith("-"));
 
   it("targets one site, from one directory", () => {
@@ -36,6 +49,11 @@ describe("buildCustomNucleiArgs", () => {
   it("turns off out-of-band callbacks and update checks, and never enables code, headless or local files", () => {
     expect(flags).toEqual(expect.arrayContaining(["-ni", "-duc"]));
     for (const banned of ["-code", "-headless", "-lfa", "-allow-local-file-access", "-dast", "-fuzz", "-iserver", "-l", "-list"]) expect(flags).not.toContain(banned);
+  });
+
+  it("logs each template's own requests, never one shared by several", () => {
+    expect(args[args.indexOf("-trace-log") + 1]).toBe("/tmp/d/trace.log");
+    expect(flags).toContain("-disable-clustering");
   });
 
   it("is rate limited", () => {
@@ -53,6 +71,7 @@ describe("runCustomNuclei", () => {
       seen = readdirSync(dir).sort();
       // Nothing from the invalid templates was written for nuclei to read.
       writeFileSync(path.join(dir, "results.json"), "[]");
+      writeFileSync(args[args.indexOf("-trace-log") + 1], JSON.stringify({ template: path.join(dir, "good-one.yaml"), error: "none" }));
       return { stdout: "", stderr: "" };
     });
     const r = await runCustomNuclei("https://example.com", [
@@ -91,11 +110,43 @@ describe("runCustomNuclei", () => {
   });
 
   it("reports results it can't read as an error, never as nothing found", async () => {
+    nuclei([{ id: "good-one" }], '[{"template-id": "good-o');
+    expect((await runCustomNuclei("https://example.com", [{ template_id: "good-one", yaml: yaml("good-one") }])).status).toBe("error");
+  });
+
+  it("counts a template as run only when the site answered every request it sent", async () => {
+    nuclei([{ id: "clean" }, { id: "clean" }, { id: "flaky" }, { id: "flaky", error: "i/o timeout" }]);
+    // "refused" never appears: nuclei wouldn't load it, and says nothing about that.
+    const r = await runCustomNuclei("https://example.com", saved("clean", "flaky", "refused"));
+    expect(r).toEqual({ status: "completed", findings: [], ran: ["clean"], skipped: ["flaky", "refused"] });
+  });
+
+  it.each<[string, Sent[]]>([
+    ["the site never answered", [{ id: "good-one", error: "connection refused" }]],
+    ["nuclei refused every template", []],
+  ])("is an error, not a clean run, when %s", async (_why, sent) => {
+    nuclei(sent);
+    expect((await runCustomNuclei("https://example.com", saved("good-one"))).status).toBe("error");
+  });
+
+  it("vouches for nothing once nuclei may have given up on the site", async () => {
+    nuclei([{ id: "clean" }, ...Array.from({ length: 30 }, () => ({ id: "flaky", error: "i/o timeout" }))]);
+    expect((await runCustomNuclei("https://example.com", saved("clean", "flaky"))).status).toBe("error");
+  });
+
+  it("keeps what was found even when no template can be vouched for", async () => {
+    nuclei([{ id: "good-one", error: "i/o timeout" }], [{ "template-id": "good-one", info: { name: "Found it", severity: "high" } }]);
+    expect(await runCustomNuclei("https://example.com", saved("good-one"))).toMatchObject({ status: "completed", findings: [{ templateId: "good-one" }], ran: [] });
+  });
+
+  it("is an error when the request log is missing or damaged", async () => {
+    exec.mockResolvedValue({ stdout: "", stderr: "" });
+    expect((await runCustomNuclei("https://example.com", saved("good-one"))).status).toBe("error");
     exec.mockImplementation(async (_bin: string, args: string[]) => {
-      writeFileSync(args[args.indexOf("-json-export") + 1], '[{"template-id": "good-o');
+      writeFileSync(args[args.indexOf("-trace-log") + 1], '{"template": "good');
       return { stdout: "", stderr: "" };
     });
-    expect((await runCustomNuclei("https://example.com", [{ template_id: "good-one", yaml: yaml("good-one") }])).status).toBe("error");
+    expect((await runCustomNuclei("https://example.com", saved("good-one"))).status).toBe("error");
   });
 
   it("writes the templates readable by the worker only", async () => {
