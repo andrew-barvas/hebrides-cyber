@@ -31,6 +31,12 @@ describe("LookoutCheckout", () => {
     expect(screen.getByRole("button", { name: "Annual" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("says how many sites each plan covers", () => {
+    render(<LookoutCheckout />);
+    expect(screen.getByText("Up to 3 monitored sites")).toBeInTheDocument();
+    expect(screen.getByText("Up to 10 monitored sites")).toBeInTheDocument();
+  });
+
   it("sends the chosen plan and period to checkout, and offers a contact link while sign-up is closed", async () => {
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ error: "Online sign-up for this plan isn't open yet.", code: "checkout_unavailable" }), { status: 503 })

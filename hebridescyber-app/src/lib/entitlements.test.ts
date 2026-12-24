@@ -12,8 +12,8 @@ describe("ENTITLEMENTS", () => {
       pro: { monitoredSites: 3, scanIntervalDays: 1, priceGbpPerMonth: 35 },
       agency: { monitoredSites: 15, scanIntervalDays: 1, priceGbpPerMonth: 75 },
       tier_a: { monitoredSites: 15, scanIntervalDays: 1, priceGbpPerMonth: null },
-      lookout_essentials: { monitoredSites: 0, scanIntervalDays: 1, priceGbpPerMonth: null },
-      lookout_assured: { monitoredSites: 0, scanIntervalDays: 1, priceGbpPerMonth: null },
+      lookout_essentials: { monitoredSites: 3, scanIntervalDays: 1, priceGbpPerMonth: null },
+      lookout_assured: { monitoredSites: 10, scanIntervalDays: 1, priceGbpPerMonth: null },
     });
   });
 

@@ -179,9 +179,10 @@ share links, tickets. Full table:
 - **Who it is for.** Small businesses that want a person to read the results
   and tell them what matters, often because an insurer or customer asks.
 - **Price.** Essentials £149 a month (£399 a quarter or £1,490 a year):
-  quarterly report and review call. Assured £299 a month (£799 a quarter or
-  £2,990 a year): monthly report, two calls a quarter, help with Cyber
-  Essentials and insurance questionnaires. Extras quoted.
+  up to 3 monitored sites, quarterly report and review call. Assured £299 a
+  month (£799 a quarter or £2,990 a year): up to 10 sites, monthly
+  report, two calls a quarter, help with Cyber Essentials and insurance
+  questionnaires. Extras quoted.
 - **Status.** The `/lookout` page is live (also forwarded from
   `lookout.hebridescyber.co.uk`) with "Book a call", and the service is sold by
   hand. The report tooling is built and usable now. Checkout is built (#199,
