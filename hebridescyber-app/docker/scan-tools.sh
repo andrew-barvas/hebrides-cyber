@@ -87,7 +87,7 @@ CMSMAP_COMMIT=59dd0e2b3b0c751c6da2b0565374ab83c736b0e6
 # 1.10.12 (2026-12-03) was under two weeks old when pinned on 2026-12-18.
 SQLMAP_VERSION=1.10.11
 ZIZMOR_VERSION=1.33.1
-BADSECRETS_VERSION=1.2.0
+BADSECRETS_VERSION=1.3.0
 ARJUN_VERSION=2.2.7
 SSH_AUDIT_VERSION=3.9.0
 # 3.8.28 is the newest wpscan that runs on Ruby 3.2 (ubuntu-latest) and 3.1
