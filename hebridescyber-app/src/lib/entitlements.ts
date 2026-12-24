@@ -24,10 +24,10 @@ export const ENTITLEMENTS: Readonly<Record<SubscriptionPlan, Entitlement>> = {
   agency: { monitoredSites: 15, scanIntervalDays: 1, priceGbpPerMonth: 75 },
   // Includes Agency, so it has Agency's limits. The price is agreed each time.
   tier_a: { monitoredSites: 15, scanIntervalDays: 1, priceGbpPerMonth: null },
-  // No self-serve sites yet: this records what the database allows today.
+  // Site limits approved in OT-42, to be reviewed after the first pilot.
   // Lookout bills by month, quarter or year, so there's no one monthly price.
-  lookout_essentials: { monitoredSites: 0, scanIntervalDays: 1, priceGbpPerMonth: null },
-  lookout_assured: { monitoredSites: 0, scanIntervalDays: 1, priceGbpPerMonth: null },
+  lookout_essentials: { monitoredSites: 3, scanIntervalDays: 1, priceGbpPerMonth: null },
+  lookout_assured: { monitoredSites: 10, scanIntervalDays: 1, priceGbpPerMonth: null },
 };
 
 /** One figure for every plan, keyed by plan. */

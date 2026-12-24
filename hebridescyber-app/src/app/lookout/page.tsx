@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { RelatedProducts } from "@/components/product-site/ProductCards";
+import { sitesLabel } from "@/lib/entitlements";
 import { mainSiteUrl } from "@/lib/productSites";
 import { threatWatchEnabled } from "@/lib/threatWatch/config";
 import { CtaLink, FaqList, FeatureCard, MockWindow, SectionHeading, SectionNav, StepList, Tick } from "@/components/product-site/ProductSite";
@@ -10,8 +11,8 @@ import { CtaLink, FaqList, FeatureCard, MockWindow, SectionHeading, SectionNav, 
 //
 // Claims rule (OT-14): every feature on this page maps to built code or the
 // documented manual service on the day it is live. Deliberately left out until
-// they are true: checkout (Stripe prices, OT-34) and the included-estate limits
-// (OT-42). "What Lookout sends to your systems" must stay, and must change
+// they are true: checkout (Stripe prices, OT-34) and the engineer-hours and IP
+// address limits, which nothing enforces. "What Lookout sends to your systems" must stay, and must change
 // whenever the `exposure` profile (EXPOSURE_TOOLS) or the base suite does: it
 // covers the passive second crawl (ZAP), the TLS protocol and cipher tests
 // (testssl.sh) and the document reads (metadataLeak) added in #152 and #181.
@@ -303,13 +304,14 @@ export default function LookoutPage() {
                 name: "Essentials",
                 price: "£149",
                 alt: "£399 a quarter or £1,490 a year",
-                items: ["Daily automated checks", "Engineer-written report every quarter", "30-minute review call each quarter", "Fix confirmation at the next report"],
+                items: [sitesLabel("lookout_essentials"), "Daily automated checks", "Engineer-written report every quarter", "30-minute review call each quarter", "Fix confirmation at the next report"],
               },
               {
                 name: "Assured",
                 price: "£299",
                 alt: "£799 a quarter or £2,990 a year",
                 items: [
+                  sitesLabel("lookout_assured"),
                   "Daily automated checks",
                   "Engineer-written report every month",
                   "Two review calls each quarter",
@@ -337,7 +339,7 @@ export default function LookoutPage() {
             ))}
           </div>
           <p className="mt-4 text-xs text-cybertext/60">
-            Optional extras, quoted: Cyber Essentials readiness pack, insurance evidence pack, extra domains or IP addresses, board summary, CI/CD hardening workshop (£300). Not a penetration test.
+            A monitored site is one web address, such as www.example.co.uk; a subdomain you want checked as its own site is another. Optional extras, quoted: Cyber Essentials readiness pack, insurance evidence pack, extra domains or IP addresses, board summary, CI/CD hardening workshop (£300). Not a penetration test.
           </p>
         </section>
 

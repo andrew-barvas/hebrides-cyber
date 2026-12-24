@@ -173,7 +173,7 @@ export default function MonitoredTargets() {
     <div className="rounded-xl border border-cyberborder bg-cyberpanel p-5">
       <h2 className="mb-0.5 font-mono text-xs text-cybermuted uppercase tracking-wide">// monitored sites</h2>
       <p className="mb-4 text-xs text-cybertext/50">
-        Scanned automatically on your plan&apos;s schedule (weekly on Basic, daily on Pro/Agency)
+        Scanned automatically on your plan&apos;s schedule (weekly on Basic, daily on every other plan)
         {cap !== null && (
           <>
             {" "}
