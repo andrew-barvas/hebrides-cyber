@@ -22,6 +22,18 @@ the pin. Keep the pin until prowler supports Python 3.14.
 workflow's cron line, and the run shows red under Actions. Some jobs also open
 or comment on a GitHub issue; that is noted per row.
 
+**When a scheduled job stops succeeding**, for any reason including never
+starting, `schedule-watchdog.yml` keeps one issue labelled `scheduled-jobs` that
+names it, and closes the issue once every job has succeeded again. The list and
+each job's allowance are in `src/scripts/check-scheduled-jobs.mjs`: 36 hours for
+jobs that run several times a day, 48 hours for daily ones, 9 days for weekly
+and 34 days for monthly, because GitHub starts scheduled runs late. Adding a
+workflow with a cron means adding it there; a test fails until you do. To see
+the answer without touching the issue, run
+`node src/scripts/check-scheduled-jobs.mjs --dry-run` with `GITHUB_TOKEN` and
+`GITHUB_REPOSITORY` set. If GitHub stops scheduled runs altogether the watchdog
+stops with them, except that pushes and other workflows finishing also wake it.
+
 ## Deploy and quality gates
 
 | Workflow | Trigger | What it does | Secrets / variables | A failure means |
@@ -44,6 +56,7 @@ or comment on a GitHub issue; that is noted per row.
 | Workflow | Trigger | What it does | Secrets / variables | A failure means |
 |---|---|---|---|---|
 | `scheduled-scans.yml` (Scheduled Scans) | daily 03:00; manual | `enqueue` adds a `scan_jobs` row for each verified monitored target that is due (Basic weekly, Pro/Agency daily); `work` installs the scan tools and a ZAP daemon and a matrix of shards drains the queue with `executeScan`; `verify` fails the run when scans ran the extended tier but no tool completed (`scanRunVerification.ts`). **`work` is pinned to `ubuntu-24.04`** | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_ENC_KEY`, `RESEND_API_KEY`, `SENTRY_DSN`, `GH_APP_ID`, `GH_APP_PRIVATE_KEY`, `GH_PAT`, `AZURE_STORAGE_CONNECTION_STRING`, `AZURE_OPENAI_*`, `GOOGLE_SAFE_BROWSING_API_KEY`, `HIBP_API_KEY`, `NVD_API_KEY`, `WPSCAN_API_TOKEN`, `INTERACTSH_TOKEN`, `PROWLER_AWS_ACCESS_KEY_ID`, `PROWLER_AWS_SECRET_ACCESS_KEY`, `STRIX_LLM_API_KEY`; variables `NEXT_PUBLIC_SITE_URL`, `AI_TRIAGE`, `DISABLE_OAST`, `INTERACTSH_SERVER`. Optional keys only switch features on | Scheduled scans did not run or did not finish; jobs stay queued for the next run. Failed 2026-11-17 to 19 (tool install under Python 3.14) until #277 |
+| `scan-windows.yml` (Scan windows) | hourly at :41; the watchdog when 60 minutes overdue; manual | Queues scans for sites that have a scan window, when it's open and they're due, then starts `scheduled-scans.yml` with `skip_enqueue`. The nightly run alone would never scan a site whose window is shut at that time | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Sites with a daytime window go unscanned |
 | `on-demand-scan.yml` (On-Demand Scan) | dispatched by the app (`onDemandScanTrigger.ts`) after a verified "Run scan" or `POST /api/v1/scans`; manual | Claims queued on-demand jobs and runs them passive-only (no tool installs) | Same core secrets as above minus the GitHub App, Azure Blob and Prowler ones; variables `NEXT_PUBLIC_SITE_URL`, `AI_TRIAGE`, `DISABLE_OAST`, `INTERACTSH_SERVER` | That customer's scan waits for the next scheduled run. If dispatch itself fails, the app falls back to the same |
 | `easm-discovery.yml` (EASM Discovery) | every 6 hours at :25; manual (`dry_run`) | Finds newly certificated subdomains of every verified target of an active subscriber via certificate logs and HEAD probes, records them and alerts the owner | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`; variable `NEXT_PUBLIC_SITE_URL` | A due alert could not be delivered (it retries next sweep), or the sweep crashed. A certificate-log outage decides nothing and does not fail it |
 | `cve-index-sync.yml` (CVE Index Sync) | nightly 02:50; manual (`max_pages`, default 200) | Pages NVD's CVE feed into the local CPE → CVE index used by service CVE matching. Since #268 the index is gzipped objects in the private Supabase Storage bucket `cve-index`, or Azure Blob when `CVE_INDEX_STORE=azure`. Resumable | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `NVD_API_KEY` (optional, 10x rate limit), `AZURE_STORAGE_CONNECTION_STRING` (only for the Azure backend); variable `CVE_INDEX_STORE` | The index wasn't refreshed. After 7 days without a successful run every service CVE lookup reports `error`, never "no CVEs". The file's header comment still says "migration 069" tables; that is stale, the tables were dropped in 081 |
@@ -77,6 +90,7 @@ or comment on a GitHub issue; that is noted per row.
 | `db-size-guard.yml` (DB size guard) — **new, #268** | daily 06:15; manual | Writes the database size and largest tables to the job summary against the Supabase Free plan's 500 MB. Emails a warning from 70% (350 MB) | `DATABASE_URL`, `RESEND_API_KEY`; variable `ALERT_EMAIL` (optional, default hello@hebridescyber.co.uk) | **The database is at or above 85% (425 MB)**, or the size couldn't be read. Over 100% Supabase can make the project read-only. Look at the largest tables in the summary. Expected size after #268: about 17 MB |
 | `data-retention-cleanup.yml` | daily 04:00; manual | Deletes scan results older than 12 months, report PDFs older than 90 days and contact enquiries older than 12 months, as `/privacy` promises, and audit log entries older than 12 months | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AZURE_STORAGE_CONNECTION_STRING` (PDF cleanup skipped without it, OT-29) | Retention wasn't enforced today |
 | `deletion-requests.yml` (Account deletion reminders) | daily 06:47; manual | Emails the operator about erasure requests due within 7 days or overdue. Erasure itself stays a manual command | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_EMAIL` (optional) | A due reminder couldn't be sent: check the erasure queue by hand |
+| `schedule-watchdog.yml` (Schedule watchdog) | after other workflows finish; every 2 hours at :23; manual | Starts `emerging-threats.yml` when none of its runs began in the last 3 hours, and checks that every scheduled workflow has succeeded recently, keeping one issue labelled `scheduled-jobs` | none | `late` failed: GitHub's run history couldn't be read, so nothing is known about the jobs. A late job is an open issue, not a failed run |
 | `uptime.yml` (Uptime) | every 10 minutes; manual | Probes the live site's `/api/health` and checks the bare domain redirects to www; opens a GitHub issue labelled `uptime` when down or degraded and closes it on recovery | `SITE_URL` | The site is down or degraded (Supabase, Stripe or the queue check failed). Treat as an incident. Actions cron can run late, so this is a backstop, not the primary pager |
 
 ## Manual operations

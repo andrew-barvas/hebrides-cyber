@@ -15,6 +15,7 @@ const STATIC_PAGES: Array<{ path: string; changeFrequency: MetadataRoute.Sitemap
   { path: "", changeFrequency: "weekly", priority: 1.0 },
   { path: "/pricing", changeFrequency: "monthly", priority: 0.9 },
   { path: "/what-we-check", changeFrequency: "monthly", priority: 0.8 },
+  { path: "/how-scoring-works", changeFrequency: "monthly", priority: 0.5 },
   { path: "/check", changeFrequency: "monthly", priority: 0.8 },
   { path: "/web-check-alternative", changeFrequency: "monthly", priority: 0.8 },
   { path: "/cyber-essentials", changeFrequency: "monthly", priority: 0.8 },

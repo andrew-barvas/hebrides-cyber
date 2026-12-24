@@ -43,6 +43,13 @@ describe("EngagementReportSection", () => {
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeInTheDocument();
   });
 
+  it("offers the report as data, and says so when it can't be made", async () => {
+    fetchMock.mockImplementation((url: string) => (url.endsWith("/report-json") ? reply(500, {}) : reply(200, { report: REPORT, items: ITEMS })));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download data (JSON)" }));
+    expect(await screen.findByText("The data file couldn't be produced. Try again in a minute.")).toBeInTheDocument();
+  });
+
   it("records that the customer has read it", async () => {
     fetchMock.mockImplementation((_url: string, init?: RequestInit) =>
       init?.method === "POST" ? reply(200, { report: { ...REPORT, status: "acknowledged", acknowledged_at: "2026-12-11T09:00:00Z" } }) : reply(200, { report: REPORT, items: ITEMS }),

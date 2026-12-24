@@ -27,14 +27,15 @@ export const SEVERITY_PENALTY: Record<Finding["severity"], number> = {
 /** No single finding may cost more than this, so one KEV-listed ransomware CVE can't blank the whole score by itself. */
 export const MAX_PENALTY_PER_FINDING = 45;
 
-const KEV_MULTIPLIER = 1.5;
-const KEV_RANSOMWARE_MULTIPLIER = 2;
-const EPSS_HIGH = 0.5;
-const EPSS_ELEVATED = 0.1;
-const EPSS_NEGLIGIBLE = 0.01;
-const EPSS_HIGH_MULTIPLIER = 1.4;
-const EPSS_ELEVATED_MULTIPLIER = 1.2;
-const EPSS_NEGLIGIBLE_MULTIPLIER = 0.75;
+// Exported because /how-scoring-works publishes them: the page reads these, so it can't drift.
+export const KEV_MULTIPLIER = 1.5;
+export const KEV_RANSOMWARE_MULTIPLIER = 2;
+export const EPSS_HIGH = 0.5;
+export const EPSS_ELEVATED = 0.1;
+export const EPSS_NEGLIGIBLE = 0.01;
+export const EPSS_HIGH_MULTIPLIER = 1.4;
+export const EPSS_ELEVATED_MULTIPLIER = 1.2;
+export const EPSS_NEGLIGIBLE_MULTIPLIER = 0.75;
 
 function cvssFloor(cvss: number): number {
   if (cvss >= 9) return SEVERITY_PENALTY.critical;
@@ -75,3 +76,13 @@ export function scoreFromPenalties(findings: Finding[]): number {
   const total = findings.reduce((sum, f) => sum + findingPenalty(f), 0);
   return Math.max(0, Math.round(100 - total));
 }
+
+/** What a score is called, best first. The report's gauge and /how-scoring-works both use these. */
+export const SCORE_BANDS = [
+  { min: 80, label: "Good" },
+  { min: 60, label: "Fair" },
+  { min: 40, label: "Poor" },
+  { min: 0, label: "Critical" },
+] as const;
+
+export const scoreLabel = (score: number): string => (SCORE_BANDS.find((b) => score >= b.min) ?? SCORE_BANDS[SCORE_BANDS.length - 1]).label;

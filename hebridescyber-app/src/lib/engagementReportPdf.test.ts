@@ -3,7 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { renderHtmlPdf } from "./htmlPdf";
 import { escapeHtml } from "./executiveReport";
 import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
-import { engagementPdfFileName, loadReportBranding, renderEngagementReportHtml, type EngagementPdfInput, type EngagementPdfItem } from "./engagementReportPdf";
+import { fakeDb } from "@/__tests__/helpers/fakeDb";
+import { fullCoverage } from "./engagementCoverage";
+import type { ActivityEntry } from "./engagementProgress";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, renderEngagementReportHtml, type EngagementPdfInput, type EngagementPdfItem } from "./engagementReportPdf";
 
 function item(over: Partial<EngagementPdfItem> = {}): EngagementPdfItem {
   return {
@@ -109,6 +112,68 @@ describe("renderEngagementReportHtml", () => {
   it("prints to a PDF with non-Latin text and emoji in it", async () => {
     const pdf = await renderHtmlPdf(renderEngagementReportHtml(input({ items: [item({ analyst_note: "Zoë ✓ 漢字 🙂" })] })));
     expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+  });
+});
+
+describe("what was tested, and whether defences noticed", () => {
+  const entry = (over: Partial<ActivityEntry>): ActivityEntry => ({
+    id: "a1", host: "a.example", area: "ATHN", kind: "manual", description: "Repeated failed sign-ins", source_ip: null, started_at: "2026-12-02T09:00:00+00:00", ended_at: null,
+    shared_at: "2026-12-05T00:00:00Z", response: null, noticed_at: null, response_note: "", responded_at: null, ...over,
+  });
+
+  it("lists every area, with the reason one doesn't apply and none left looking tested", () => {
+    const html = renderEngagementReportHtml(input({ coverage: fullCoverage([{ area: "ATHN", status: "done", note: "" }, { area: "APIT", status: "not_applicable", note: "There is <no> API" }]) }));
+    expect(html).toContain("What was tested");
+    expect(html).toContain("There is &lt;no&gt; API");
+    expect(html).toContain("Not tested");
+    expect(renderEngagementReportHtml(input())).not.toContain("What was tested");
+  });
+
+  it("gives the result and what to improve, once the customer has answered", () => {
+    expect(renderEngagementReportHtml(input({ activity: [entry({})] }))).not.toContain("Did your defences notice?");
+    const html = renderEngagementReportHtml(input({ activity: [entry({ response: "alerted", noticed_at: "2026-12-02T09:20:00Z" }), entry({ response: "not_noticed", description: "<b>x</b>" }), entry({})] }));
+    expect(html).toContain("noticed 1 of the 2 tests you could check (50%). Half were noticed within 20 minutes.");
+    expect(html).toContain("1 still to be checked.");
+    expect(html).toContain("2026-12-02 09:00");
+    expect(html).toContain("Where to improve first");
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(renderEngagementReportHtml(input({ activity: [entry({ response: "unsure" })] }))).toContain("None of the answers could be scored.");
+  });
+
+  it("shows a CVSS score only for a vector it can read", () => {
+    expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" })] }))).toContain("CVSS 3.1 9.8");
+    expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "nonsense" })] }))).not.toContain("CVSS");
+  });
+
+  it("prints with both sections in", async () => {
+    const pdf = await renderHtmlPdf(renderEngagementReportHtml(input({ coverage: fullCoverage([]), activity: [entry({ response: "logged" })] })));
+    expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+  });
+});
+
+describe("loadEngagementReportForPdf", () => {
+  const seeded = () =>
+    fakeDb({
+      engagement_reports: [{ id: "r1", engagement_id: "e1", owner: "o1", status: "published", summary: "S", published_at: null, acknowledged_at: null }],
+      engagements: [{ id: "e1", reference: "ENG-1" }],
+      engagement_scope_hosts: [{ engagement_id: "e1", host: "b.example", included: true, removed_at: null }, { engagement_id: "e1", host: "a.example", included: true, removed_at: null }, { engagement_id: "e1", host: "x.example", included: false, removed_at: null }],
+      engagement_report_items: [{ report_id: "r1", included: true, priority: 1, title: "In", attack_refs: null }, { report_id: "r1", included: false, priority: 2, title: "Out" }],
+      engagement_coverage: [{ engagement_id: "e1", area: "ATHN", status: "done", note: "" }],
+      engagement_activity: [{ id: "a1", engagement_id: "e1", started_at: "2026-12-02T09:00:00Z", shared_at: null, response: null }],
+    });
+  const load = (db: ReturnType<typeof fakeDb>, id = "r1") => loadEngagementReportForPdf(db as unknown as SupabaseClient, id);
+
+  it("gathers included items, sorted scope, coverage, and only shared log entries", async () => {
+    const got = await load(seeded());
+    expect(got).toMatchObject({ owner: "o1", inScope: ["a.example", "b.example"], outOfScope: ["x.example"], activity: [], items: [{ title: "In", attack_refs: [] }] });
+    expect(got?.coverage?.find((c) => c.area === "ATHN")?.status).toBe("done");
+    expect(await load(seeded(), "none")).toBeNull();
+  });
+
+  it.each(["engagement_reports", "engagements", "engagement_coverage", "engagement_activity"])("throws when %s can't be read, rather than printing a report with a hole in it", async (table) => {
+    const db = seeded();
+    db.failing[table] = { message: "down" };
+    await expect(load(db)).rejects.toThrow("down");
   });
 });
 

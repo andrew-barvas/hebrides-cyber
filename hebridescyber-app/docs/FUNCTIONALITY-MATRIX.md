@@ -155,7 +155,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `generate-fix-pr.ts` | POST | session only | manual, **no UI caller exists** | Pro/Agency | ✅ server — `planGate(…, "pro")` at PR time (a repo connection outlives a downgrade), then 10/hr rate limit (E-12) |
 | `scans/[id]/ai-fix.ts` | POST | key-or-session | manual, per-finding | none | ✅ server — 10/hr rate limit (E-12, fixed); no plan gate, Azure OpenAI spend still uncapped per-request within that limit |
 | `scans/[id]/create-ticket.ts` | POST | key-or-session | manual, per-finding | none | ✅ server — 10/hr rate limit (E-12, fixed); no plan gate |
-| `scans/[id]/retest-finding.ts` | POST | key-or-session | manual, per-finding | none | ✅ server — 10/hr rate limit, plus a correctness gate: 400s any finding from an extended scan tool (`src/lib/extendedToolCheckIds.ts`) since the on-demand path this triggers never runs them (E-30) |
+| `scans/[id]/retest-finding.ts` | POST, GET | key-or-session | manual, per-finding | POST: none for base findings, any active plan for deep checks | ✅ server — 10/hr. A deep-check finding queues the site's own scheduled scan (3/day, inside its scan window, never the offensive profiles); GET `?checkId=` on the new scan answers `running`, `failed`, `still_present`, `fixed` or `not_checked` (`src/lib/findingRetest.ts`) (E-30) |
 | `scans/[id]/shares.ts` | GET/POST/DELETE | session only | manual | max 10/scan, max 365-day expiry (hardcoded, not plan-varied) | ✅ server (caps), ❌ not plan-differentiated |
 | `scans/[id]/replay.ts` | POST | key-or-session | manual | none | ✅ server — 10/hr rate limit; resolves scan profile from `monitored_targets`, defaults to `safe` |
 
@@ -175,6 +175,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `findings/assign.ts` | key-or-session | — | n/a — caller's own account; assignee must be the owner or a team member (400 otherwise); `?account=` read for team members (session only) (#249, #250) |
 | `findings/accounts.ts` | key-or-session | — | n/a — session lists own account plus each team owner's; an API key gets only its own (#250) |
 | `findings/index.ts` `?account=` | session only | — | ✅ **server** — `callerCanView` (team membership); read-only, 404 off-team (#250) |
+| `estate/history.ts` | key-or-session | — | n/a — caller's own data, no plan gate |
 | `estate/map.ts` | key-or-session | — | n/a — caller's own data, no plan gate (#265) |
 | `lookout/reports/*`, `lookout/report-pdf.ts` | session only | — (Lookout is sold by hand; no Lookout plan in code yet) | ✅ **server** — customer's own published reports only, 404 otherwise; PDF rate-limited (#252) |
 | `account/ticket-integration.ts` | session only | — | ❌ no plan gate — not advertised as tier-specific anywhere; not gated by this pass, needs an explicit product decision |
@@ -269,6 +270,7 @@ fails the build only on newly-introduced findings.
 | Unlinked-repository prompt | `RepoLinkBanner.tsx` on `/dashboard`; `repo-link-reminders.yml` + `repoLinkReminder.ts` | — | n/a — banner renders only while a repository is unlinked; the email is sent by a manually run workflow (dry run by default), once per connection (`link_reminder_sent_at`, migration 080) (#267) |
 | Assign findings to a person | `FindingsExplorer.tsx` "Assign to" in the bulk bar, "Assigned to" filter and badge; `findings/assign.ts` | — | n/a — not plan-gated; assignees are the owner and team members (team creation is Agency). Needs migration 078; hidden before it (#249) |
 | Team members read the owner's findings | `FindingsExplorer.tsx` Account switcher, `findings/accounts.ts`, `findings?account=` | — (needs a team, which is Agency to create) | ✅ server — read-only, membership checked by `callerCanView`; filter defaults to "Me" (#250) |
+| Change history | `SiteHistory.tsx` on `/dashboard/assets/changes`, `estate/history.ts` | — | n/a — not gated; reads stored data only |
 | Estate map | `EstateMap.tsx` on `/dashboard/assets`, `estate/map.ts` | — | n/a — not gated; reads stored data only (#265) |
 | Security evidence pack (insurers, questionnaires, Cyber Essentials) | `EvidencePackButton.tsx` on `/dashboard/cyber-essentials`, `account/evidence-pack.ts` | Pro and above | ✅ server — `planGate(…, "pro")` (#264) |
 | Security questionnaire autopilot (upload `.xlsx`/`.csv`, rule-first drafts from the customer's own evidence with source, date and confidence, accept/edit/reject review, export with Answer/Evidence/Status columns, reuse of accepted answers, optional AI rewording) | `/dashboard/questionnaires`, `/dashboard/questionnaires/[id]` (`QuestionnaireList.tsx`, `QuestionnaireReview.tsx`); `src/lib/questionnaire/`; `questionnaires/*` routes | Pro and above | ✅ server — `planGate(…, "pro")`; migration 087 (owner read, team members read-only, service-role writes). AI rewording only when Azure OpenAI is configured; otherwise the rule-based drafts stand |
@@ -330,7 +332,9 @@ readiness (Sprint 15+); the library layer is complete and tested.
 |---|---|---|---|
 | GraphQL scanning | Schema introspection detection, query depth analysis, field suggestion leak detection. **Wired** (PR #12) — runs in `runAllChecks()` on every scan, not just a library module | `src/lib/scanners/graphql.ts` | ✅ `graphql.test.ts` (7 tests) |
 | Proof-of-exploit | Safe, verifiable proof generation (open redirect, CORS reflection, reflected XSS, info disclosure). **Wired** (PR #11) — `confirmExploitable()` runs in `scanExecution.ts` on every profile except `safe` | `src/lib/scanners/proofOfExploit.ts`, `xssConfirm.ts` | ✅ covered by scanner tests |
-| Scan windows | Maintenance window definition, overlap detection, scan-eligibility checks | `src/lib/scanWindows.ts` | ✅ `scanWindows.test.ts` (8 tests) |
+| Attack path map | How rated findings in an engagement could combine, what to fix first, and what couldn't be mapped. Reads stored results only. Tier A, engagement owner | `src/lib/exploitability/chains/`, `src/pages/api/exploitability/chains/`, `ChainMapSection.tsx` | ✅ unit, API and browser tests |
+| Re-check plan | Which rated findings are worth a safe re-check, and what is in the way. Plans only: starts and sends nothing. Admin only | `src/lib/exploitability/simulation/`, `src/pages/api/admin/exploit-simulations/`, `RecheckPlanPanel.tsx` | ✅ unit, API and browser tests |
+| Scan windows | When a site's scheduled scans may start (Assets, per site): at least 4 hours, any time zone. Obeyed by `enqueue-scheduled-scans.ts`; `scan-windows.yml` covers windows that are shut at the nightly run | `src/lib/scanWindows.ts`, `ScanWindowConfig.tsx`, `api/account/scan-windows.ts` | ✅ `scanWindows.test.ts`, `ScanWindowConfig.test.tsx`, `scan-windows.test.ts`, `enqueue-scheduled-scans.test.ts` |
 
 ### Integrations
 

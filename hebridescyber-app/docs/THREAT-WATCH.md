@@ -242,7 +242,11 @@ assets, rather than a list to read.
 - **"What we can't see":** a coverage panel listing websites with no scan in
   14 days, devices whose agent hasn't reported for 7 days, office kit with no
   version recorded, and assets whose verdict is Couldn't check. It's shown on
-  the board, because "Not seen" is only as good as what we can see.
+  the board, because "Not seen" is only as good as what we can see. Under it,
+  when CISA's list and the vendor advisories were last read in full and when
+  the answers were last worked out (`sourceFreshness.ts`): 12 hours is late,
+  and a record we can't read is "Couldn't check". Each exposure also says when
+  its answer was worked out, which can be later than the scan behind it.
 - **Mitigations:** a record of a compensating control ("blocked at the
   firewall", "service turned off") with who and when. It lowers the
   priority score and appears in reports, but it isn't a fix: the exposure

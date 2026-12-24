@@ -14,6 +14,11 @@ import { escapeHtml, REPORT_MUTED, REPORT_TEXT, safeLogoUrl, type ReportBranding
 import { subscriptionGrants } from "./planAccess";
 import type { ReportStatus } from "./lookoutReports";
 import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
+import { scoreCvss31 } from "./cvss";
+import { COVERAGE_LABEL, areaName, type CoverageEntry } from "./engagementCoverage";
+import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementDefence";
+import { loadActivity, loadCoverage, type ActivityEntry } from "./engagementProgress";
+import { loadRetests } from "./engagementRetests";
 import { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL } from "./engagementReportRules";
 
 export { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL };
@@ -37,14 +42,21 @@ export type EngagementPdfItem = {
   attack_refs: Array<{ id: string; name: string }>;
   retest_status: string;
   retested_at: string | null;
+  /** What the engineer saw when it was last tested again (migration 112). */
+  retest_note?: string;
+  cvss_vector?: string | null;
 };
 
 export type EngagementPdfInput = {
-  engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at">;
+  engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at"> & { evidence_deleted_at?: string | null };
   report: { status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   items: EngagementPdfItem[];
   inScope: string[];
   outOfScope: string[];
+  /** What was tested, by area. Left out of the report when empty. */
+  coverage?: CoverageEntry[];
+  /** The test log shared with the customer, with their answers. Left out until they've answered one. */
+  activity?: ActivityEntry[];
   branding?: ReportBranding;
   now?: Date;
 };
@@ -60,6 +72,43 @@ function paragraphs(text: string): string {
     .filter(Boolean)
     .map((p) => `<p>${escapeHtml(p).replace(/\r?\n/g, "<br>")}</p>`)
     .join("");
+}
+
+/** "What was tested": every area with its status, and why any of them doesn't apply. */
+function coverageSection(entries: readonly CoverageEntry[]): string {
+  if (entries.length === 0) return "";
+  const e = escapeHtml;
+  const rows = entries
+    .map((c) => `<tr><td><b>${e(c.name)}</b></td><td>${e(c.status === "not_started" ? "Not tested" : COVERAGE_LABEL[c.status])}</td><td>${e(c.status === "not_applicable" ? c.note : c.plain)}</td></tr>`)
+    .join("");
+  return `<h2>What was tested</h2>
+  <p class="muted">By area of the OWASP Web Security Testing Guide.</p>
+  <table><thead><tr><th>Area</th><th>Status</th><th>What it covers</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+/** "Did your defences notice?": the customer's own answers, and what to record and alert on next. */
+function defenceSection(activity: readonly ActivityEntry[]): string {
+  const s = summariseDefence(activity);
+  if (s.answered === 0) return "";
+  const e = escapeHtml;
+  const time = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+  const rows = activity
+    .filter((a) => a.response !== null)
+    .map((a) => `<tr><td>${e(time(new Date(a.started_at).toISOString()))}</td><td>${e(a.host)}</td><td>${e(a.description)}${areaName(a.area) ? ` (${e(areaName(a.area)!)})` : ""}</td><td>${e(RESPONSE_LABEL[a.response!])}</td></tr>`)
+    .join("");
+  const headline = s.noticedPercent === null ? "None of the answers could be scored." : `Your defences noticed ${s.noticed} of the ${s.scored} test${s.scored === 1 ? "" : "s"} you could check (${s.noticedPercent}%).`;
+  const speed = s.medianMinutesToNotice === null ? "" : ` Half were noticed within ${describeMinutes(s.medianMinutesToNotice)}.`;
+  const gaps = s.gaps.length ? `<p><b>Where to improve first</b></p><ul>${s.gaps.map((g) => `<li><b>${e(g.name)}</b> (${g.count} went by unseen or unreported): ${e(g.advice)}</li>`).join("")}</ul>` : "";
+  return `<h2>Did your defences notice?</h2>
+  <p>${e(headline + speed)} ${s.shared - s.answered > 0 ? e(`${s.shared - s.answered} still to be checked.`) : ""}</p>
+  <table><thead><tr><th>When (UTC)</th><th>System</th><th>What was run</th><th>What happened</th></tr></thead><tbody>${rows}</tbody></table>
+  ${gaps}
+  <p class="muted">These results are your own answers, checked against your own logs and alerts.</p>`;
+}
+
+function cvssText(vector: string | null | undefined): string {
+  const scored = vector ? scoreCvss31(vector) : null;
+  return scored ? ` · CVSS 3.1 ${scored.score.toFixed(1)} (${escapeHtml(scored.vector)})` : "";
 }
 
 /** Pure. */
@@ -88,8 +137,9 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
     .map(
       (it, n) => `<div class="item">
       <h3>${n + 1}. <span class="sev" style="background:${SEVERITY_COLOUR[it.severity] ?? SEVERITY_COLOUR.info}">${e(it.severity)}</span> ${e(it.title)}</h3>
-      <div class="muted">${e(it.host)} · Outcome: ${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}${it.exploitability_band ? ` · ${e(BAND_LABEL[it.exploitability_band] ?? it.exploitability_band)}` : ""} · Retest: ${e(RETEST_LABEL[it.retest_status] ?? it.retest_status)}${it.retested_at ? ` (${e(day(it.retested_at))})` : ""}</div>
+      <div class="muted">${e(it.host)} · Outcome: ${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}${it.exploitability_band ? ` · ${e(BAND_LABEL[it.exploitability_band] ?? it.exploitability_band)}` : ""} · Retest: ${e(RETEST_LABEL[it.retest_status] ?? it.retest_status)}${it.retested_at ? ` (${e(day(it.retested_at))})` : ""}${cvssText(it.cvss_vector)}</div>
       ${it.evidence.trim() ? `<p><b>Evidence:</b> ${lines(it.evidence)}</p>` : ""}
+      ${it.retest_note?.trim() ? `<p><b>When tested again:</b> ${lines(it.retest_note)}</p>` : ""}
       ${it.business_impact.trim() ? `<p><b>Why it matters:</b> ${lines(it.business_impact)}</p>` : ""}
       ${it.remediation.trim() ? `<p><b>How to fix it:</b> ${lines(it.remediation)}</p>` : ""}
       ${it.attack_refs.length ? `<p><b>ATT&amp;CK references:</b> ${it.attack_refs.map((r) => `${e(r.id)} ${e(r.name)}`).join("; ")}</p>` : ""}
@@ -146,8 +196,13 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
   ${input.outOfScope.length ? `<p><b>Out of scope</b> (not tested)</p>${hostList(input.outOfScope, "")}` : ""}
   <p>${engagement.roe_document_ref ? `Testing followed the signed rules of engagement (${e(engagement.roe_document_ref)}, signed ${e(day(engagement.roe_signed_at))}). ` : ""}Testing was limited to the systems in scope and the agreed testing window.</p>
 
+  ${coverageSection(input.coverage ?? [])}
+
   <h2>Findings</h2>
+  ${engagement.evidence_deleted_at ? `<p class="muted">The evidence for these findings was deleted on ${e(day(engagement.evidence_deleted_at))}, after the time agreed for this engagement.</p>` : ""}
   ${findings || '<p class="muted">No findings were recorded in this engagement.</p>'}
+
+  ${defenceSection(input.activity ?? [])}
 
   <div class="foot">Prepared by ${e(brandName)}. This report gives the results of authorised testing of the systems in scope during the agreed window: a point-in-time view, not a certification or an audit. Acknowledging it records that you've read it; it isn't acceptance of any risk.${withRefs ? ` ${e(ATTACK_ATTRIBUTION)}` : ""}</div>
 </body></html>`;
@@ -163,7 +218,7 @@ export async function loadReportBranding(admin: SupabaseClient, owner: string): 
 
 export type EngagementReportForPdf = EngagementPdfInput & { owner: string; engagementId: string };
 
-const ITEM_COLUMNS = "host, check_id, severity, title, priority, outcome, exploitability_band, evidence, business_impact, remediation, analyst_note, attack_refs, retest_status, retested_at";
+const ITEM_COLUMNS = "id, host, check_id, severity, title, priority, outcome, exploitability_band, evidence, business_impact, remediation, analyst_note, attack_refs, cvss_vector, retest_status, retested_at";
 
 /** The report, its engagement, scope and included items; null when there's no such report. Throws on a read error. */
 export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId: string): Promise<EngagementReportForPdf | null> {
@@ -171,12 +226,20 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (error) throw new Error(error.message);
   if (!report) return null;
   const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
-  const [engagement, scope, items] = await Promise.all([
-    admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at").eq("id", r.engagement_id).maybeSingle(),
+  const [engagement, scope, items, coverage, activity, retests] = await Promise.all([
+    admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
+    loadCoverage(admin, r.engagement_id),
+    loadActivity(admin, r.engagement_id, "customer"),
+    loadRetests(admin, r.engagement_id),
   ]);
   for (const res of [engagement, scope, items]) if (res.error) throw new Error(res.error.message);
+  if (!coverage.ok) throw new Error(coverage.error.message);
+  if (!activity.ok) throw new Error(activity.error.message);
+  if (!retests.ok) throw new Error(retests.error.message);
+  // Oldest first, so the newest retest of a finding is the one that stands.
+  const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
   if (!engagement.data) return null;
   const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean }>;
   return {
@@ -184,9 +247,11 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     engagementId: r.engagement_id,
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
-    items: ((items.data ?? []) as EngagementPdfItem[]).map((i) => ({ ...i, attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
+    items: ((items.data ?? []) as Array<EngagementPdfItem & { id: string }>).map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included).map((h) => h.host).sort(),
+    coverage: coverage.data,
+    activity: activity.data,
   };
 }
 

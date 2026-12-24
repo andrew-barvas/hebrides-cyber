@@ -30,6 +30,7 @@ import { HaltController, hostAllowedInRun, runWithHalt } from "./toolHalt";
 import { runCairn } from "../worker/tools/cairn";
 import { runSessionCheck } from "../worker/tools/sessionCheck";
 import { runStrix } from "../worker/tools/strix";
+import { pagedAnswer } from "./threatWatch/testDb";
 
 const admin = {} as SupabaseClient;
 const TARGET = "https://shop.example.com/";
@@ -129,7 +130,7 @@ describe("other checks that contact discovered hosts", () => {
       asked.push(hostname);
       return new Response(null, { status: 200 });
     });
-    const db = { from: () => ({ select: () => ({ eq: () => ({ like: async () => ({ data: [] }) }) }), upsert: async () => ({ error: null }) }) } as unknown as SupabaseClient;
+    const db = { from: () => ({ select: () => ({ eq: () => ({ like: () => pagedAnswer([]) }) }), upsert: async () => ({ error: null }) }) } as unknown as SupabaseClient;
     await inRun(() => runEasmDiscovery(db, "owner-1", "example.com", { targetUrl: TARGET }));
     expect([...new Set(asked)]).toEqual(["api.example.com"]);
   });
@@ -194,8 +195,8 @@ describe("requests we send ourselves", () => {
   const spec = { openapi: "3.0.0", paths: { "/a": { get: { parameters: [{ name: "q", in: "query" }, { name: "r", in: "query" }] } }, "/b": { get: { parameters: [{ name: "q", in: "query" }] } } } };
   const specDb = () => {
     const b: Record<string, unknown> = {};
-    for (const k of ["from", "select", "eq", "order"]) b[k] = () => b;
-    b.limit = async () => ({ data: [{ spec_content: spec }] });
+    for (const k of ["from", "select", "eq"]) b[k] = () => b;
+    b.order = async () => ({ data: [{ spec_content: spec, target_url: TARGET }], error: null });
     return b as unknown as SupabaseClient;
   };
 

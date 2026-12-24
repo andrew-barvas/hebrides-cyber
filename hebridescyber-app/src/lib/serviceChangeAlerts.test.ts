@@ -1,0 +1,90 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+const { sendEmailMock } = vi.hoisted(() => ({ sendEmailMock: vi.fn() }));
+vi.mock("./email", async (orig) => ({ ...(await orig<typeof import("./email")>()), sendEmail: sendEmailMock }));
+
+import { sendServiceChangeAlerts } from "./serviceChangeAlerts";
+
+const ports = (...n: number[]) => ({ status: "checked", openPorts: n.map((port) => ({ port, service: "MySQL<b>", risk: "high", reason: "" })), riskyPorts: [] });
+type Reply = { data: unknown; error: { message: string } | null };
+let replies: Record<string, Reply>;
+let asked: Array<[string, string, unknown[]]>;
+const db = {
+  from: (table: string) => {
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "eq", "neq", "lt", "or", "in", "order", "limit"]) q[m] = (...args: unknown[]) => (asked.push([table, m, args]), q);
+    q.maybeSingle = async () => (table === "scans" ? { data: { created_at: "2026-12-24T00:00:00Z" }, error: null } : done());
+    const done = async () => replies[table] ?? { data: [], error: null };
+    q.then = (ok: (r: Reply) => unknown) => done().then(ok);
+    return q;
+  },
+} as unknown as SupabaseClient;
+
+beforeEach(() => {
+  asked = [];
+  sendEmailMock.mockReset().mockResolvedValue({ ok: true });
+  replies = {
+    scans: { data: [{ id: "s0", target_url: "https://shop.test", created_at: "2026-12-20T00:00:00Z" }], error: null },
+    scan_results: { data: [{ scan_id: "s0", ports: ports(443) }], error: null },
+    subscriptions: { data: { plan: "basic", status: "active" }, error: null },
+    users: { data: { email: "a@shop.test", is_admin: false }, error: null },
+  };
+});
+const run = (results: Record<string, unknown>) => sendServiceChangeAlerts(db, "o1", "s1", "https://shop.test", results, { siteUrl: "https://www.example.test" });
+
+describe("sendServiceChangeAlerts", () => {
+  it("emails about a service no recent scan saw, and escapes what the site told us", async () => {
+    expect(await run({ ports: ports(443, 3306) })).toMatchObject({ delivered: true, errors: [] });
+    const mail = sendEmailMock.mock.calls[0][0];
+    expect(mail.to).toBe("a@shop.test");
+    expect(mail.subject).toBe("New service or software seen on shop.test");
+    expect(mail.html).toContain("Port 3306 (MySQL&lt;b&gt;)");
+    expect(mail.html).toContain("https://www.example.test/dashboard/assets/changes");
+  });
+
+  it("says nothing when nothing is new, on a first scan, or when this scan's check failed", async () => {
+    await run({ ports: ports(443) });
+    await run({ ports: { status: "error", note: "x" } });
+    replies.scans = { data: [], error: null };
+    await run({ ports: ports(443, 3306) });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("compares only with scans that started before this one", async () => {
+    await run({ ports: ports(443, 3306) });
+    expect(asked).toContainEqual(["scans", "lt", ["created_at", "2026-12-24T00:00:00Z"]]);
+  });
+
+  it("compares a deep scan with the last deep one, however many quick scans came since", async () => {
+    const deep = (...n: number[]) => ({ status: "completed", ports: n.map((port) => ({ port, service: "db" })) });
+    const ids = ["q1", "q2", "q3", "q4", "q5", "d1"];
+    replies.scans = { data: ids.map((id) => ({ id, target_url: "https://shop.test", created_at: "2026-12-20T00:00:00Z" })), error: null };
+    replies.scan_results = { data: ids.map((id) => ({ scan_id: id, ports: ports(443), ...(id === "d1" ? { networkExposure: deep(443, 9000) } : {}) })), error: null };
+    expect((await run({ ports: ports(443), networkExposure: deep(443, 9000, 9999) })).seen?.ports.map((p) => p.port)).toEqual([9999]);
+  });
+
+  it("ignores another site whose address merely looks alike", async () => {
+    replies.scans = { data: [{ id: "s0", target_url: "https://shop.test:x", created_at: "2026-12-20T00:00:00Z" }], error: null };
+    await run({ ports: ports(443, 3306) });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing without an active plan", async () => {
+    replies.subscriptions = { data: { plan: "basic", status: "cancelled" }, error: null };
+    await run({ ports: ports(443, 3306) });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["scans", "scan_results", "subscriptions"])("never guesses or throws when %s can't be read", async (table) => {
+    replies[table] = { data: null, error: { message: "down" } };
+    const r = await run({ ports: ports(443, 3306) });
+    expect(r.errors[0]).toContain("down");
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed delivery", async () => {
+    sendEmailMock.mockResolvedValue({ ok: false, error: "smtp" });
+    expect(await run({ ports: ports(443, 3306) })).toMatchObject({ delivered: false, errors: ["email failed: smtp"] });
+  });
+});

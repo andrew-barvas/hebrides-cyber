@@ -30,8 +30,8 @@ repo ([`PRIVATE-DOCS.md`](PRIVATE-DOCS.md)), folder `docs/audit-2026-12/`.
 | Device agent | Built, no release | `src/lib/deviceAgent/agentRelease.json` has `"version": null` |
 | Scanner tool updates | **Failing** since 2026-11-01 | `scanner-tool-updates.yml`; owner item OT-49 |
 
-Migrations 111 to 114 are on `master` (#404 to #407). Check open PRs before
-taking the next number: more than one was waiting for 115 on 2026-12-24.
+Migrations up to 117 were on `master` on 2026-12-24 (#412). Check open PRs
+before taking the next number: several PRs wanted the same one that day.
 
 ## Status and plan — 2026-11-20 (superseded by the section above)
 

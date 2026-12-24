@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import { MessageThread } from "@/components/engagements/MessageThread";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
@@ -17,7 +18,11 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Textarea } from "@/components/ui/textarea";
 import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
 import type { EngagementView } from "@/lib/engagements";
+import EngagementProgressSection from "./EngagementProgressSection";
+import EngagementFollowUpSection from "./EngagementFollowUpSection";
+import EngagementHandlingSection from "./EngagementHandlingSection";
 import EngagementReportSection from "./EngagementReportSection";
+import ChainMapSection from "./ChainMapSection";
 
 export default function EngagementStatusPage() {
   const { accessToken } = useAppSession();
@@ -30,6 +35,7 @@ export default function EngagementStatusPage() {
   const [busy, setBusy] = useState(false);
   const [authorising, setAuthorising] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [reportPublished, setReportPublished] = useState(false);
 
   const load = useCallback(async () => {
     if (!accessToken || !params?.id) return;
@@ -131,7 +137,9 @@ export default function EngagementStatusPage() {
           <CardDescription>
             {canStop(engagement.state)
               ? "If anything looks wrong, stop the engagement. Every authorisation for it is withdrawn at once, anything running stops within about half a minute, and nothing new starts. Restarting needs a new authorisation."
-              : "This engagement can no longer run any test."}
+              : engagement.state === "closed"
+                ? "This engagement can no longer run any test, except a retest you ask for. You can cancel one of those at any time before it is done."
+                : "This engagement can no longer run any test."}
           </CardDescription>
           {canStop(engagement.state) && (
             <div className="mt-4 space-y-3">
@@ -160,7 +168,21 @@ export default function EngagementStatusPage() {
         </Card>
       </div>
 
-      {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} />}
+      {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
+      {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
+      {accessToken && reportPublished && <EngagementFollowUpSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}
+      {accessToken && (
+        <Card className="mt-6">
+          <CardHeader>
+            <div>
+              <CardTitle as="h2">Messages and alerts</CardTitle>
+              <CardDescription>Talk to the people testing your systems. We email you when testing starts or stops, when we confirm a critical finding, and when your report is ready. If something looks wrong now, use the stop button.</CardDescription>
+            </div>
+          </CardHeader>
+          <MessageThread key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />
+        </Card>
+      )}
+      {accessToken && <EngagementHandlingSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">When testing may run</h2>
@@ -240,6 +262,8 @@ export default function EngagementStatusPage() {
           </>
         )}
       </section>
+
+      {accessToken && <ChainMapSection engagementId={engagement.id} accessToken={accessToken} state={engagement.state} />}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">Signed documents</h2>

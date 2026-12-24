@@ -37,6 +37,7 @@ import { findRecheckForJob, linkRecheckScan, settleRecheckForJob } from "../lib/
 import { settleFailedJob } from "../lib/scanJobFailure";
 import { sweepScanFailures } from "../lib/scanFailureEmail";
 import type { FailureClass } from "../lib/scanFailure";
+import { isWithinScanWindow } from "../lib/scanWindows";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
@@ -339,6 +340,34 @@ export async function runOne(
   // An E-79 recheck job runs only the recheck config (decideScanConfig step 0);
   // its one alert comes from settleRecheckForJob.
   const kevRecheck = job.scan_profile === "exposure" && !threatRecheck ? await findRecheckForJob(supabaseAdmin, job.id) : null;
+
+  // A scheduled scan waits in the queue, or for a retry, so its site's window
+  // may have shut since. "Scan now" and rechecks were asked for by a person.
+  if (!threatRecheck && !kevRecheck && (!job.scan_id || job.scan_created_by_worker)) {
+    const { data: sites, error } = await supabaseAdmin
+      .from("monitored_targets")
+      .select("scan_window_start, scan_window_end, scan_window_tz")
+      .eq("owner", job.owner)
+      .eq("target_url", job.target_url)
+      .limit(1);
+    if (error) {
+      await failJob(`Could not read the site's scan window: ${error.message}`, true);
+      return false;
+    }
+    const site = sites?.[0] as { scan_window_start: string | null; scan_window_end: string | null; scan_window_tz: string | null } | undefined;
+    const window = { startTime: site?.scan_window_start ?? null, endTime: site?.scan_window_end ?? null, timezone: site?.scan_window_tz ?? "UTC" };
+    if (!isWithinScanWindow(window, new Date((options.now ?? Date.now)()))) {
+      if (job.scan_id) {
+        await failJob("The site's scan window closed before the scan could be tried again.", false, { temporary: false, code: "temporary" });
+        return false;
+      }
+      // Never started, so nothing failed: the site is still due, and is queued again when the window opens.
+      await supabaseAdmin.from("scan_jobs").update({ status: "completed", last_error: "Not started: the site's scan window had closed." }).eq("id", job.id);
+      console.log(`${logPrefix(job)} not started: outside the site's scan window`);
+      return true;
+    }
+  }
+
   let scanConfig: ScanConfig = threatRecheck
     ? threatRecheckScanConfig(threatRecheck.checks)
     : kevRecheck

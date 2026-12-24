@@ -21,6 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { chunk, readAllRows } from "../pagedRead";
 import {
   buildProviderClient,
   decideTicketAction,
@@ -195,18 +196,18 @@ export async function closeVerifiedThreatTickets(supabase: SupabaseClient, owner
     if (!integration?.auto_close_enabled) return out;
     const client = buildProviderClient(integration);
     if (!client) return out;
-    const { data, error } = await supabase
-      .from("ticket_links")
-      .select(`${TICKET_LINK_COLUMNS}, exposure_id, resolved_seen_at`)
-      .eq("owner", ownerId)
-      .eq("provider", client.provider)
-      .in("exposure_id", [...exposureIds])
-      .is("closed_at", null);
-    if (error) {
-      if (!isMissingSchemaError(error)) console.error(`[threatTickets] could not read tickets to close for ${ownerId}: ${error.message}`);
-      return out;
+    const links: OpenThreatLink[] = [];
+    for (const ids of chunk(exposureIds)) {
+      const read = await readAllRows<OpenThreatLink>(() =>
+        supabase.from("ticket_links").select(`${TICKET_LINK_COLUMNS}, exposure_id, resolved_seen_at`).eq("owner", ownerId).eq("provider", client.provider).in("exposure_id", ids).is("closed_at", null)
+      );
+      if (!read.ok) {
+        if (!isMissingSchemaError(read.error)) console.error(`[threatTickets] could not read tickets to close for ${ownerId}: ${read.error.message}`);
+        return out;
+      }
+      links.push(...read.rows);
     }
-    for (const link of (data ?? []) as OpenThreatLink[]) {
+    for (const link of links) {
       const closed = await client.closeIssue(link.issue_key);
       if (!closed.ok) {
         out.failed++;

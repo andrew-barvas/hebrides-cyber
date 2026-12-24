@@ -17,23 +17,12 @@ import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "@/lib/threatWatch/reasons";
 import { cn } from "@/lib/utils";
 import { FixTracker } from "./FixTracker";
+import { timeAgo } from "./timeAgo";
 import { VerdictBadge } from "./badges";
 
 export { VerdictBadge };
 
 const VERDICT_ORDER: Record<Verdict, number> = { exposed: 0, possibly_exposed: 1, error: 2, not_seen: 3 };
-
-/** "3 hours ago", "2 days ago", "just now". */
-export function timeAgo(iso: string, now: number = Date.now()): string {
-  const ms = now - Date.parse(iso);
-  if (Number.isNaN(ms)) return "";
-  const mins = Math.floor(ms / 60000);
-  if (mins < 2) return "just now";
-  if (mins < 60) return `${mins} minutes ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  return `${Math.floor(hours / 24)} days ago`;
-}
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const shortDate = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? dateFormat.format(new Date(iso)) : "unknown");

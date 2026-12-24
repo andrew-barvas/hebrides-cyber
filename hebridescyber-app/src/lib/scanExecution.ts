@@ -65,6 +65,8 @@ import { syncAssetInventory } from "./assetInventory";
 import { registerScanHosts } from "./assetRegister/hooks";
 import { runEstateScreenshots } from "./estateScreenshots";
 import { sendAttackSurfaceAlerts, monitoredDomain } from "./attackSurfaceMonitor";
+import { sendServiceChangeAlerts } from "./serviceChangeAlerts";
+import type { ScanEvidence } from "./siteChanges";
 import { runEasmDiscovery } from "./easmDiscovery";
 import { sendLookalikeDomainAlerts } from "./lookalikeDomainMonitor";
 import type { ReconResult } from "./scanners/recon";
@@ -1486,6 +1488,8 @@ export async function executeScan(
     // what syncAssetInventory recorded in Phase 1. Never throws, and last, so
     // its DNS lookups can't hold up the alerts above.
     await sendAttackSurfaceAlerts(supabaseAdmin, ownerId, scanId, targetUrl, baseResults?.recon as ReconResult | undefined);
+    // A port or software none of the site's recent scans saw. Never throws.
+    await sendServiceChangeAlerts(supabaseAdmin, ownerId, scanId, targetUrl, { ...(baseResults as ScanEvidence | undefined), networkExposure: extended?.networkExposure as ScanEvidence["networkExposure"] });
     // Lookalike-domain / phishing monitoring: mostly a no-op (it only runs a
     // full candidate sweep once every SWEEP_INTERVAL_DAYS per domain), so it
     // costs nothing on the scans in between. Never throws.

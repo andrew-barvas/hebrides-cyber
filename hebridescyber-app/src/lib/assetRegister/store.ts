@@ -9,6 +9,7 @@
 // migration (a missing table) they do nothing.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { readAllRows } from "../pagedRead";
 import type { Criticality, Environment } from "../targetCriticality";
 import { assetRef, webHostKey, type AssetKind } from "./keys";
 import { compact, observeDevice, observeInventoryHost, observeKitItem, observeMonitoredTarget, type DeviceRow, type InventoryRow, type KitRow, type MonitoredTargetRow } from "./observe";
@@ -23,7 +24,7 @@ import {
 
 const ASSET_COLUMNS =
   "id, kind, asset_key, label, status, status_reason, retired_at, reappeared_at, criticality, environment, context_updated_at, first_seen_at, last_seen_at, internet_facing_derived, internet_facing_derived_at";
-const SOURCE_COLUMNS = "asset_id, source, source_id, discovered_via, first_linked_at, last_seen_at, removed_at, removed_reason";
+const SOURCE_COLUMNS = "id, asset_id, source, source_id, discovered_via, first_linked_at, last_seen_at, removed_at, removed_reason";
 
 const IN_CHUNK = 200;
 const WRITE_CHUNK = 500;
@@ -69,6 +70,7 @@ type AssetRow = {
 };
 
 type SourceRow = {
+  id: string;
   asset_id: string;
   source: SourceKind;
   source_id: string;
@@ -134,9 +136,13 @@ export async function loadExistingAssets(sb: SupabaseClient, owner: string, only
   }
   const sourcesByAsset = new Map<string, SourceRow[]>();
   for (const part of chunks(rows.map((r) => r.id), IN_CHUNK)) {
-    const { data, error } = await sb.from("asset_sources").select(SOURCE_COLUMNS).eq("owner", owner).in("asset_id", part);
-    if (error) fail("asset_sources", error);
-    for (const s of (data ?? []) as SourceRow[]) sourcesByAsset.set(s.asset_id, [...(sourcesByAsset.get(s.asset_id) ?? []), s]);
+    const read = await readAllRows<SourceRow>(() => sb.from("asset_sources").select(SOURCE_COLUMNS).eq("owner", owner).in("asset_id", part));
+    if (!read.ok) fail("asset_sources", read.error);
+    for (const s of read.rows) {
+      const list = sourcesByAsset.get(s.asset_id);
+      if (list) list.push(s);
+      else sourcesByAsset.set(s.asset_id, [s]);
+    }
   }
   return rows.map((r) => toExisting(r, sourcesByAsset.get(r.id) ?? []));
 }
@@ -309,12 +315,12 @@ export async function mirrorTargetContext(
 type SourceRead<T> = { ok: true; rows: T[] } | { ok: false; missing: boolean };
 
 async function readMonitoredTargets(sb: SupabaseClient, owner: string): Promise<SourceRead<MonitoredTargetRow>> {
-  const full = await sb.from("monitored_targets").select("id, target_url, criticality, environment").eq("owner", owner);
-  if (!full.error) return { ok: true, rows: (full.data ?? []) as MonitoredTargetRow[] };
+  const full = await readAllRows<MonitoredTargetRow>(() => sb.from("monitored_targets").select("id, target_url, criticality, environment").eq("owner", owner));
+  if (full.ok) return full;
   if (!isMissingSchemaError(full.error)) return { ok: false, missing: false };
   // Before 067: no context columns, every site is normal.
-  const bare = await sb.from("monitored_targets").select("id, target_url").eq("owner", owner);
-  return bare.error ? { ok: false, missing: isMissingSchemaError(bare.error) } : { ok: true, rows: (bare.data ?? []) as MonitoredTargetRow[] };
+  const bare = await readAllRows<MonitoredTargetRow>(() => sb.from("monitored_targets").select("id, target_url").eq("owner", owner));
+  return bare.ok ? bare : { ok: false, missing: isMissingSchemaError(bare.error) };
 }
 
 async function readPaged<T>(sb: SupabaseClient, table: string, columns: string, owner: string): Promise<SourceRead<T>> {

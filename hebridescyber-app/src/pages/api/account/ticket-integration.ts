@@ -16,7 +16,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
-import { validateJiraCredentials, validateLinearCredentials } from "@/lib/ticketIntegrations";
+import { isJiraCloudUrl, validateJiraCredentials, validateLinearCredentials } from "@/lib/ticketIntegrations";
 import { isServiceNowInstanceUrl, validateGitHubIssuesCredentials, validateServiceNowCredentials } from "@/lib/ticketProviders";
 import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
 import { findTicketIntegration, summariseTicketIntegration } from "@/lib/ticketLinks";
@@ -37,7 +37,7 @@ const deleteSchema = z.object({
 const postSchema = z.discriminatedUnion("provider", [
   z.object({
     provider: z.literal("jira"),
-    baseUrl: z.string().url("baseUrl must be a valid URL"),
+    baseUrl: z.string().refine(isJiraCloudUrl, "baseUrl must be your Jira Cloud address, e.g. https://yourteam.atlassian.net"),
     email: z.string().email("email must be a valid email address"),
     apiToken: z.string().min(1, "apiToken is required"),
     projectKey: z.string().min(1, "projectKey is required"),

@@ -711,6 +711,8 @@ action).
 and on lockfile changes (`dependency-audit.yml`). If one lands: pin or remove it,
 rotate any secret the build could read, and rebuild.
 
+**Something goes wrong during a customer's test.** Use 7.6.
+
 ### 7.4 The credential-encryption key
 
 `CREDENTIALS_ENC_KEY` is a 32-byte key. It must be the **same value** in GitHub
@@ -739,6 +741,68 @@ third-party credential unrecoverable.
   check their dashboards for abuse.
 
 ---
+
+### 7.6 During a customer's test (Exploit)
+
+Use this when testing may have caused harm, touched something it shouldn't
+have, or found signs that someone else has already broken in. **When in doubt,
+stop first and ask afterwards.** A stopped test costs a day.
+
+**Who decides.** Anyone on the test, on either side, may stop it, without
+asking. Only the customer's authoriser and our lead tester together may start
+it again, in writing.
+
+**1. Stop** (aim for five minutes)
+
+- **One engagement:** Admin → Engagements → open it → stop it. The customer has
+  the same button. This withdraws every authorisation, so nothing new starts,
+  and a run under way is stopped at its next check, within about 20 seconds.
+  It can't be undone: carrying on needs a new engagement.
+- **Everything:** Admin → Tools → "all offensive tools" → off. Use this if you
+  don't know which test is the cause.
+- **Work by hand** stops too. Log out of the customer's systems; don't tidy up.
+- **Check it stopped:** Admin → Queue shows no running job for that
+  customer. If one is still running after two minutes, cancel its GitHub
+  Actions run (6.1).
+
+**2. Tell the customer** (within 30 minutes)
+
+Ring the engagement's **emergency contact**, not email, and use the number on
+the engagement, never one from a message you were just sent (9.3). Say what you
+saw, when (UTC), which system, that testing has stopped, and when you'll ring
+again. Don't guess at a cause. If nobody answers, try the technical contact,
+then the authoriser, then email all three. Write down each attempt.
+
+**3. Keep** (before anything expires)
+
+- The engagement record, its Audit rows and the scan and job ids.
+- The worker's log: download it from the Actions run, because GitHub deletes it.
+- Your own notes, commands and screenshots, with times in UTC.
+- Store them with the engagement's evidence, and don't edit them. Never paste a
+  customer's details or secrets into a public issue, commit or log.
+
+If the customer asks you to delete something, agree the record of it first.
+
+**4. What it was decides who else to tell**
+
+| What happened | Also do |
+|---|---|
+| A system slowed or went down | Give the customer the times and addresses our traffic came from, and help them check it's back |
+| Something outside the agreed scope was contacted | Tell the customer at once. They tell the other owner, unless you agree otherwise in writing. Get legal advice the same day |
+| Signs of someone else's break-in | Stop looking further. It's the customer's incident: hand over what you have and don't disturb it. They may want to report it to Action Fraud (Police Scotland, on 101, in Scotland) and the NCSC |
+| Personal data was seen or copied | Say what and how much. The customer decides whether to tell the ICO, usually within **72 hours**, so tell them the same day (7.5) |
+| Our own systems, or secrets held for the test, may be exposed | This is now our incident as well: start at 7.1 |
+
+Tell our insurer before admitting fault or offering to pay for anything: many
+policies need that. **(owner-held)** policy number and claims line.
+
+**5. Before testing starts again**
+
+- The cause is known, or the part that did it is left out.
+- The customer's authoriser and our lead tester have both agreed in writing.
+- There's a new engagement, with its scope and times checked again.
+- The write-up (section 10) is started, and the report to the customer says
+  what happened, even if nothing broke.
 
 ## 8. Disaster recovery
 

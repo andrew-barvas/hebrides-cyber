@@ -27,6 +27,7 @@ import { hostAllowedInRun } from "./toolHalt";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchCrtSh } from "./scanners/recon";
 import { registerEasmHosts } from "./assetRegister/hooks";
+import { readAllRows } from "./pagedRead";
 
 export type DiscoveredAsset = {
   hostname: string;
@@ -186,19 +187,20 @@ export async function runEasmDiscovery(
   try {
     const now = new Date().toISOString();
 
-    const { data: existing } = await supabaseAdmin
-      .from("asset_inventory")
-      .select("hostname")
-      .eq("owner", ownerId)
-      .like("hostname", `%${domain}`);
+    const existing = await readAllRows<{ id: string; hostname: string }>(() =>
+      supabaseAdmin.from("asset_inventory").select("id, hostname").eq("owner", ownerId).like("hostname", `%${domain}`)
+    );
+    // Without the full list, hostnames already known would be taken for new ones.
+    if (!existing.ok) throw new Error(`could not read known hostnames: ${existing.error.message}`);
 
-    const existingHosts = new Set((existing ?? []).map((r) => r.hostname as string));
+    const existingHosts = new Set(existing.rows.map((r) => r.hostname));
 
     const [crt, bruteHosts] = await Promise.all([
       discoverViaCrtSh(domain),
       options.bruteForce ? discoverViaDnsBrute(domain) : Promise.resolve([] as string[]),
     ]);
-    if (!crt.ok) console.warn(`[easmDiscovery] crt.sh could not be read for ${domain}; no certificate evidence this run`);
+    // The account, not the domain: Actions logs are public.
+    if (!crt.ok) console.warn(`[easmDiscovery] crt.sh could not be read for account ${ownerId}; no certificate evidence this run`);
 
     const allHosts = new Map<string, "crt.sh" | "dns-brute" | "existing">();
     for (const h of existingHosts) allHosts.set(h, "existing");
@@ -260,7 +262,8 @@ export async function runEasmDiscovery(
       ctRead: crt.ok,
     };
   } catch (err) {
-    console.error(`[easmDiscovery] discovery failed for ${domain}:`, (err as Error).message);
+    // No domain: sweeps run in GitHub Actions, whose logs are public.
+    console.error("[easmDiscovery] discovery failed:", (err as Error).message);
     return { domain, assetsDiscovered: 0, newAssets: 0, assets: [], firstCertificates: new Map(), ctRead: false };
   }
 }

@@ -178,7 +178,11 @@ export default function CiDocsPage() {
           <Link href="/dashboard/integrations" className="text-neon hover:underline">
             webhook
           </Link>{" "}
-          you have registered.
+          you have registered. For your own tools, the whole API is described in{" "}
+          <a href="/openapi.json" className="text-neon hover:underline">
+            an OpenAPI file
+          </a>
+          .
         </p>
       </div>
     </div>
