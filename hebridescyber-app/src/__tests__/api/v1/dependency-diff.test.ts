@@ -9,6 +9,8 @@ vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
 vi.mock("@/lib/dependencyDiff", async (orig) => ({ ...(await orig<typeof import("@/lib/dependencyDiff")>()), computeDependencyDiff: diffMock }));
 
 import handler from "@/pages/api/v1/dependency-diff";
+import { dependencyDiffSchema } from "@/lib/apiContract/schemas";
+import { expectContract } from "@/lib/apiContract/testContract";
 
 function call(body: unknown, method = "POST") {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: method as "POST", body: body as Record<string, unknown>, headers: { authorization: "Bearer k" } });
@@ -81,6 +83,7 @@ describe("POST /api/v1/dependency-diff", () => {
     expect(res._getStatusCode()).toBe(200);
     expect(diffMock).toHaveBeenCalledWith([{ name: "Cargo.lock", base: null, head: "x", base_companion: null, head_companion: null }]);
     expect((res._getJSONData() as { code?: string; status?: string }).status).toBe("completed");
+    expectContract(dependencyDiffSchema, res._getJSONData());
   });
 
   it("treats an absent head as a deleted lockfile", async () => {

@@ -22,6 +22,7 @@ import EngagementProgressSection from "./EngagementProgressSection";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementHandlingSection from "./EngagementHandlingSection";
 import EngagementReportSection from "./EngagementReportSection";
+import ChainMapSection from "./ChainMapSection";
 
 export default function EngagementStatusPage() {
   const { accessToken } = useAppSession();
@@ -261,6 +262,8 @@ export default function EngagementStatusPage() {
           </>
         )}
       </section>
+
+      {accessToken && <ChainMapSection engagementId={engagement.id} accessToken={accessToken} state={engagement.state} />}
 
       <section className="mt-6 space-y-2">
         <h2 className="text-lg font-semibold">Signed documents</h2>

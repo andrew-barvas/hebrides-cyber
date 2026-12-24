@@ -6,6 +6,7 @@
 // it's forwarding.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { validateNoSsrf } from "./ownership";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -79,8 +80,12 @@ async function sendWebhook(config: SiemConfig, payload: SiemPayload): Promise<{ 
   if (config.auth_header) headers["Authorization"] = config.auth_header;
 
   try {
+    // On every delivery, not only when saved: the name can be pointed at a
+    // private address later. A redirect isn't followed, since its target isn't checked.
+    await validateNoSsrf(config.endpoint);
     const res = await fetch(config.endpoint, {
       method: "POST",
+      redirect: "manual",
       headers,
       body,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

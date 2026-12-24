@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
-import { EXTENDED_TOOL_PREFIXES } from "@/lib/extendedToolCheckIds";
 
-const { authenticateApiRequestMock, checkRateLimitMock, triggerOnDemandWorkflowMock } = vi.hoisted(() => ({
+const { authenticateApiRequestMock, checkRateLimitMock, triggerOnDemandWorkflowMock, triggerPortToolsWorkflowMock } = vi.hoisted(() => ({
   authenticateApiRequestMock: vi.fn(),
   checkRateLimitMock: vi.fn(),
   triggerOnDemandWorkflowMock: vi.fn(),
+  triggerPortToolsWorkflowMock: vi.fn(),
 }));
 
 type QueueMap = Record<string, unknown[]>;
@@ -18,6 +18,7 @@ function makeBuilder(table: string) {
   const builder: Record<string, unknown> = {
     select: () => builder,
     eq: () => builder,
+    is: () => builder,
     order: () => builder,
     limit: () => builder,
     update: () => builder,
@@ -37,7 +38,7 @@ vi.mock("@/lib/apiAuth", () => ({
   supabaseAdmin: { from: (table: string) => makeBuilder(table) },
 }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: checkRateLimitMock }));
-vi.mock("@/lib/onDemandScanTrigger", () => ({ triggerOnDemandWorkflow: triggerOnDemandWorkflowMock }));
+vi.mock("@/lib/onDemandScanTrigger", () => ({ triggerOnDemandWorkflow: triggerOnDemandWorkflowMock, triggerPortToolsWorkflow: triggerPortToolsWorkflowMock }));
 
 import handler from "@/pages/api/scans/[id]/retest-finding";
 
@@ -61,10 +62,11 @@ describe("POST /api/scans/[id]/retest-finding", () => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
     triggerOnDemandWorkflowMock.mockReset().mockResolvedValue(undefined);
+    triggerPortToolsWorkflowMock.mockReset().mockResolvedValue(true);
   });
 
-  it("returns 405 for non-POST", async () => {
-    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET" });
+  it("returns 405 for anything but GET and POST", async () => {
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "DELETE" });
     await handler(req, res);
     expect(res._getStatusCode()).toBe(405);
   });
@@ -139,21 +141,91 @@ describe("POST /api/scans/[id]/retest-finding", () => {
     expect(res._getStatusCode()).toBe(404);
   });
 
-  it.each(EXTENDED_TOOL_PREFIXES)(
-    "rejects a %s.* finding with 400 and never queues a retest",
-    async (prefix) => {
-      const checkId = `${prefix}.some-check`;
-      seedFinding(checkId);
-      const { req, res } = mockReqRes({ checkId });
-
-      await handler(req, res);
-
-      expect(res._getStatusCode()).toBe(400);
-      expect(JSON.parse(res._getData()).code).toBe("not_retestable");
-      expect(inserted).toEqual([]);
-      expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
+  describe("a deep check's finding", () => {
+    const SITE = { scan_profile: "full", scan_bundle_id: null, scan_window_start: null, scan_window_end: null, scan_window_tz: null };
+    function seedDeep(over: QueueMap = {}) {
+      seedFinding("nuclei.cve-1");
+      Object.assign(queues, {
+        subscriptions: [{ data: { plan: "basic", status: "active" }, error: null }],
+        users: [{ data: { is_admin: false }, error: null }],
+        monitored_targets: [{ data: SITE, error: null }],
+        scan_jobs: [{ data: [], error: null }, { data: null, error: null }],
+        ...over,
+      });
     }
-  );
+    async function retest() {
+      const { req, res } = mockReqRes({ checkId: "nuclei.cve-1" });
+      await handler(req, res);
+      return res;
+    }
+
+    it("queues the site's own scheduled scan and starts the workers that have the tools", async () => {
+      seedDeep();
+      const res = await retest();
+      expect(res._getStatusCode()).toBe(202);
+      expect(res._getJSONData()).toMatchObject({ scanId: null, mode: "full" });
+      // No scan and no profile on the job: the worker then uses the site's own.
+      expect(inserted).toEqual([{ table: "scan_jobs", payload: { owner: OWNER_ID, target_url: TARGET_URL } }]);
+      expect(triggerPortToolsWorkflowMock).toHaveBeenCalledTimes(1);
+      expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
+    });
+
+    it("joins a scan that is already waiting instead of queuing another", async () => {
+      seedDeep({ scan_jobs: [{ data: [{ id: "job-1" }], error: null }] });
+      expect((await retest())._getStatusCode()).toBe(202);
+      expect(inserted).toEqual([]);
+    });
+
+    it.each([
+      ["without an active plan", { subscriptions: [{ data: { plan: "pro", status: "cancelled" }, error: null }] }, 403],
+      ["when the plan can't be read", { subscriptions: [{ data: null, error: { message: "down" } }] }, 503],
+      ["on a site that isn't monitored", { monitored_targets: [{ data: null, error: null }] }, 400],
+      ["when the site can't be read", { monitored_targets: [{ data: null, error: { message: "down" } }] }, 500],
+      ["on the offensive profile", { monitored_targets: [{ data: { ...SITE, scan_profile: "offensive" }, error: null }] }, 400],
+      ["when the queue can't be read", { scan_jobs: [{ data: null, error: { message: "down" } }] }, 500],
+    ])("queues nothing %s", async (_when, over, status) => {
+      seedDeep(over);
+      expect((await retest())._getStatusCode()).toBe(status);
+      expect(inserted).toEqual([]);
+      expect(triggerPortToolsWorkflowMock).not.toHaveBeenCalled();
+    });
+
+    it("allows three a day", async () => {
+      checkRateLimitMock.mockImplementation(async (_id: string, key: string) => ({ allowed: key !== "retest-finding-full", retryAfterSeconds: 60 }));
+      seedDeep();
+      expect((await retest())._getStatusCode()).toBe(429);
+      expect(inserted).toEqual([]);
+    });
+  });
+
+  describe("GET, the outcome", () => {
+    async function outcome(checkId: string | undefined, scan: unknown, result?: unknown) {
+      queues.scans = [{ data: scan, error: null }];
+      queues.scan_results = [{ data: result ?? null, error: null }];
+      const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query: { id: "new-1", ...(checkId ? { checkId } : {}) } });
+      await handler(req, res);
+      return res;
+    }
+    const mine = (status: string) => ({ id: "new-1", owner: OWNER_ID, status });
+
+    it.each([
+      ["running", mine("running"), undefined, "running"],
+      ["failed", mine("failed"), undefined, "failed"],
+      ["finished with the check in error", mine("completed"), { results: { findings: [], tls: { status: "error" } } }, "not_checked"],
+      ["finished without the finding", mine("completed"), { results: { findings: [], tls: { status: "checked" } } }, "fixed"],
+      ["finished with the finding", mine("completed"), { results: { findings: [{ checkId: "tls.expiring" }] } }, "still_present"],
+      ["finished but its results are missing", mine("completed"), undefined, "not_checked"],
+    ])("for a scan that is %s", async (_name, scan, result, want) => {
+      const res = await outcome("tls.expiring", scan, result);
+      expect(res._getJSONData()).toEqual({ outcome: want });
+    });
+
+    it("needs a checkId, and refuses another account's scan", async () => {
+      expect((await outcome(undefined, mine("completed")))._getStatusCode()).toBe(400);
+      expect((await outcome("tls.expiring", { ...mine("completed"), owner: "someone-else" }))._getStatusCode()).toBe(403);
+      expect((await outcome("tls.expiring", null))._getStatusCode()).toBe(404);
+    });
+  });
 
   it("does not reject a base-suite finding sharing a word with an extended-tool prefix's namespace", async () => {
     // recon.subdomains-found (base suite) vs subdomains.* (extended Subfinder) — must not collide.

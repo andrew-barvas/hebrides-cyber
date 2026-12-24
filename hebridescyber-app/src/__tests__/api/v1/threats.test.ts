@@ -8,6 +8,8 @@ import { hashApiKey, mintApiKey } from "@/lib/apiKeys";
 import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
 import { buildSnapshot, threatDraftSchema } from "@/lib/threatWatch/catalogue";
 import { STARTER_THREATS } from "@/lib/threatWatch/starters";
+import { allExposuresSchema, errorSchema, exposureListSchema, exposureUpdatedSchema, threatListSchema, threatSchema } from "@/lib/apiContract/schemas";
+import { expectContract } from "@/lib/apiContract/testContract";
 
 const { holder, rateMock } = vi.hoisted(() => ({ holder: { db: null as MemoryDb | null }, rateMock: vi.fn() }));
 
@@ -151,6 +153,7 @@ describe("GET /api/v1/threats/{slug}/exposures", () => {
     const res = await call(exposuresHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
     expect(res._getStatusCode()).toBe(200);
     const body = json(res);
+    expectContract(exposureListSchema, body);
     expect(body.exposures.map((e: { id: string }) => e.id)).toEqual([EXPOSURE]);
     expect(body.exposures[0]).toMatchObject({ asset: { kind: "web_host", label: "shop.example" }, verdict: "exposed", status: "open", reason: "version_in_range" });
     expect(body.exposures[0].reason_text).toContain("Microsoft IIS 10.0");
@@ -199,6 +202,7 @@ describe("PATCH /api/v1/threats/{slug}/exposures/{id}", () => {
   it("moves the status through the state machine, with history and audit", async () => {
     const res = await call(patchHandler, writeKey.plaintext, { method: "PATCH", query: { slug: "nemesiis", id: EXPOSURE }, body: { status: "in_progress" } });
     expect(res._getStatusCode()).toBe(200);
+    expectContract(exposureUpdatedSchema, json(res));
     expect(json(res).exposure.status).toBe("in_progress");
     const db = holder.db!;
     expect(db.rows("threat_exposure_events")).toEqual([expect.objectContaining({ exposure_id: EXPOSURE, kind: "status_changed", from_value: "open", to_value: "in_progress", actor: OWNER })]);
@@ -210,6 +214,7 @@ describe("PATCH /api/v1/threats/{slug}/exposures/{id}", () => {
     const res = await call(patchHandler, writeKey.plaintext, { method: "PATCH", query: { slug: "nemesiis", id: EXPOSURE }, body: { status: "in_progress" } });
     expect(res._getStatusCode()).toBe(409);
     expect(json(res).code).toBe("invalid_transition");
+    expectContract(errorSchema, json(res));
   });
 
   it("answers 404, never 403, for another account's exposure", async () => {
@@ -253,6 +258,7 @@ describe("GET /api/v1/threats with published threats", () => {
     publish();
     const res = await call(listHandler, readKey.plaintext);
     expect(res._getStatusCode()).toBe(200);
+    expectContract(threatListSchema, json(res));
     const [t] = json(res).threats;
     expect(t).toMatchObject({ slug: "nemesiis", name: "NemesIIS", kev: true, affects_you: true, your_status: { exposed: 1, possibly_exposed: 0, couldnt_check: 0 } });
     expect(json(await call(listHandler, readKey.plaintext, { query: { status: "affects_me" } })).threats).toHaveLength(1);
@@ -283,6 +289,7 @@ describe("GET /api/v1/threats with published threats", () => {
     publish();
     const res = await call(oneHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
     expect(res._getStatusCode()).toBe(200);
+    expectContract(threatSchema, json(res));
     const { threat } = json(res);
     expect(threat).toMatchObject({ slug: "nemesiis", affects_you: true });
     expect(threat.cves[0]).toMatchObject({ kev_date_added: "2026-12-10", epss: 0.5, public_exploit: "unknown" });
@@ -320,6 +327,7 @@ describe("GET /api/v1/threats/exposures", () => {
     const res = await call(allExposuresHandler, readKey.plaintext, { query: { status: "mitigated", assignee: "me", kev: "yes", sort: "priority", limit: "1" } });
     expect(res._getStatusCode()).toBe(200);
     expect(asked).toMatchObject({ p_owner: OWNER, p_filters: { status: ["open+mitigated"], assignee: OWNER, kev: true }, p_sort: "priority", p_limit: 2 });
+    expectContract(allExposuresSchema, json(res));
     expect(json(res).exposures).toHaveLength(1);
     expect(json(res).exposures[0]).toMatchObject({ id: EXPOSURE, threat: { slug: "nemesiis" }, status: "open", workflow_status: "mitigated", mitigated: true, priority: 72, overdue: true, criticality: "high", tags: ["Finance"] });
     const cursor = json(res).next_cursor as string;

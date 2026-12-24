@@ -46,10 +46,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Pure/sync on purpose: enqueue-scheduled-scans.ts does the Supabase query
  * for `lastCompletedScanAt` and just passes the result in, so this function
  * (and the interval policy above) can be unit-tested without touching
- * Supabase at all.
+ * Supabase at all. `slackMs` brings it forward for a site with a scan window
+ * (scanWindows.ts's windowSlackMs).
  */
-export function isScanDue(plan: Plan, lastCompletedScanAt: string | null, now: Date): boolean {
+export function isScanDue(plan: Plan, lastCompletedScanAt: string | null, now: Date, slackMs = 0): boolean {
   if (!lastCompletedScanAt) return true;
   const elapsedMs = now.getTime() - new Date(lastCompletedScanAt).getTime();
-  return elapsedMs >= SCAN_INTERVAL_DAYS[plan] * DAY_MS;
+  return elapsedMs >= SCAN_INTERVAL_DAYS[plan] * DAY_MS - slackMs;
 }

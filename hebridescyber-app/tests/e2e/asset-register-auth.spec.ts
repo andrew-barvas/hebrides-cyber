@@ -167,6 +167,29 @@ test("an owner reaches an asset from the Assets page and changes its criticality
   expect(violations).toEqual([]);
 });
 
+for (const width of [1280, 375]) {
+  test(`the register downloads as CSV with the session, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+    await mockApi(page, {
+      "GET /api/findings/accounts": { json: { accounts: [{ ownerId: "me", email: null, role: "owner", own: true }] } },
+      "GET /api/asset-register": () => ({ json: list([listRow(), laptop]) }),
+    });
+    let authorization: string | undefined;
+    await page.route(/\/api\/asset-register\?.*format=csv/, (route) => {
+      authorization = route.request().headers()["authorization"];
+      return route.fulfill({ status: 200, contentType: "text/csv", headers: { "Content-Disposition": 'attachment; filename="asset-register.csv"' }, body: "name\r\nshop.example\r\n" });
+    });
+    await page.goto("/dashboard/assets/register");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
+    expect(download.suggestedFilename()).toBe("asset-register.csv");
+    expect(authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/register-${width}.png` });
+  });
+}
+
 test("a revoked device is offered Retire, and retiring it keeps its history", async ({ page }) => {
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   let status = "unknown";

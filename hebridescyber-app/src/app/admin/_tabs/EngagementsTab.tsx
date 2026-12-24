@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
 import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeRefusal, editedDates, fromLocalInput, parseHosts, toLocalInput } from "@/lib/engagementAdmin";
 import { CONTACT_LABEL, STATE_LABEL, canStop, formatWhen } from "@/lib/engagementStatus";
+import type { EngagementTotals } from "@/lib/engagementTotals";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
 import EngagementHandlingPanel from "./EngagementHandlingPanel";
@@ -24,10 +25,12 @@ import EngagementProgressPanel from "./EngagementProgressPanel";
 import EngagementReportPanel from "./EngagementReportPanel";
 import EngagementRequestsPanel from "./EngagementRequestsPanel";
 import EngagementRetestPanel from "./EngagementRetestPanel";
+import EngagementTotalsBar from "./EngagementTotalsBar";
+import RecheckPlanPanel from "./RecheckPlanPanel";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
 type Customer = { id: string; email: string | null };
-type ListAnswer = { customer: Customer | null; engagements: Row[]; truncated?: boolean };
+type ListAnswer = { customer: Customer | null; engagements: Row[]; truncated?: boolean; totals?: EngagementTotals | null };
 type Notice = { variant: "success" | "danger" | "info" | "warning"; text: string } | null;
 
 const PROFILES: Array<[string, string]> = [
@@ -48,6 +51,8 @@ export default function EngagementsTab({ token }: { token: string }) {
   const [openId, setOpenId] = useState<string | null>(null);
 
   const [truncated, setTruncated] = useState(false);
+  /** Undefined until a list of every account has loaded. */
+  const [totals, setTotals] = useState<EngagementTotals | null>();
   // Only the newest list request may set the list and the customer: an older answer
   // arriving late would otherwise book the next engagement under the wrong account.
   const latest = useRef(0);
@@ -60,6 +65,8 @@ export default function EngagementsTab({ token }: { token: string }) {
     setRows(r.engagements);
     setCustomer(r.customer);
     setTruncated(r.truncated === true);
+    // One customer's list carries no totals: keep the last ones.
+    if (!r.customer) setTotals(r.totals ?? null);
   }, []);
 
   /** Loads a list; false when a newer request has started since. Throws only for the newest request. */
@@ -116,6 +123,7 @@ export default function EngagementsTab({ token }: { token: string }) {
 
   return (
     <div className="space-y-6">
+      {totals !== undefined && <EngagementTotalsBar totals={totals} />}
       <EngagementRequestsPanel
         token={token}
         onBooked={(id) => {
@@ -379,6 +387,8 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
       <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
 
       <EngagementReportPanel engagementId={id} state={e.state} token={token} />
+
+      <RecheckPlanPanel engagementId={id} state={e.state} token={token} />
 
       <EngagementRetestPanel engagementId={id} token={token} />
     </Card>
