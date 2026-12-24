@@ -31,6 +31,12 @@ describe.each(["scheduled-scans.yml", "on-demand-scan.yml"])("%s scan worker", (
     expect(step).toContain("NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}");
   });
 
+  // The scan report's Threat Watch section (threatWatch/scanSnapshotLoad.ts)
+  // reads this; without it every scan would store "off".
+  it("passes the Threat Watch switch", () => {
+    expect(step).toContain("THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}");
+  });
+
   it("runs the queue worker", () => {
     expect(step).toContain("run: npm run queue:run-worker");
   });

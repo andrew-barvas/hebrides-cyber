@@ -99,7 +99,7 @@ variable "scan_worker_secrets" {
 }
 
 variable "scan_worker_settings" {
-  description = "Non-secret worker settings: AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT, GITHUB_APP_ID, AI_TRIAGE, INTERACTSH_SERVER, DISABLE_OAST."
+  description = "Non-secret worker settings: AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT, GITHUB_APP_ID, AI_TRIAGE, INTERACTSH_SERVER, DISABLE_OAST, THREAT_WATCH_ENABLED."
   type        = map(string)
   default     = {}
 }
@@ -253,8 +253,9 @@ resource "azurerm_container_app_job" "scan_worker" {
         custom_rule_type = "postgresql"
         metadata = {
           # Pending = enqueued and not yet claimed (claim_scan_job() moves a
-          # row to 'running'). Same filter as /api/health's queue check.
-          query                      = "SELECT COUNT(*) FROM public.scan_jobs WHERE status = 'pending'"
+          # row to 'running'), and due: a job waiting to be retried would start
+          # executions with nothing to claim.
+          query                      = "SELECT COUNT(*) FROM public.scan_jobs WHERE status = 'pending' AND (run_after IS NULL OR run_after <= now())"
           targetQueryValue           = tostring(var.scan_worker_jobs_per_execution)
           activationTargetQueryValue = "0"
         }

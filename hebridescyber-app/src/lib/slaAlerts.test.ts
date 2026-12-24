@@ -17,7 +17,9 @@ function makeClient() {
   return {
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is"]) b[m] = () => b;
+      for (const m of ["select", "eq", "is", "order", "limit"]) b[m] = () => b;
+      // The page after the last row: always empty here (pagedRead.ts asks for it).
+      b.gt = () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) });
       const result = () => Promise.resolve({ data: tables[table]?.data ?? null, error: tables[table]?.error ?? null });
       b.maybeSingle = result;
       b.then = (resolve: (v: unknown) => unknown) => result().then(resolve);

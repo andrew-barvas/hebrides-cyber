@@ -1855,8 +1855,17 @@ scope here.
 
 ## E-79 — KEV-speed re-scan and out-of-band alert for perimeter exposures
 
-**Status: open.** Builds on the service-CVE matching and estate "fix this first"
-work; this is the *speed* layer on top of them.
+**Status: built (2026-12-14), migration 098, `src/lib/kevRecheck/`.** A KEV
+addition that matches a customer's last scan (website technology *or* a
+network service's banner version and CPE) queues a same-day, version-and-banner
+only recheck of that host (`versionRecheck.ts`: the versions the website shows
+plus the port and service checks, inside the verified scope); the worker re-matches the fresh result and
+sends **one alert per account per CVE** (email, Slack/Teams, dashboard) only for
+hosts still affected or that couldn't be rechecked. The shorter cadence in
+point 2 is replaced by that same-day recheck; point 3's noise gate is the
+`kev_alerts` (account, CVE) ledger. Kill switch: `KEV_RECHECK_ENABLED=false`.
+Builds on the service-CVE matching and estate "fix this first" work; this is
+the *speed* layer on top of them.
 **Why**: the exposures that actually breach companies are known-exploited vulns
 (CISA KEV) sitting unpatched on an edge service for weeks. Threat intel already
 tags KEV membership (`threatIntel.ts`), but a KEV hit on a customer's perimeter
@@ -1881,12 +1890,12 @@ monitoring) is an owner step, already tracked as OT-17 in the private `hebrides-
 
 ## E-80 — Threat Watch: per-threat "am I affected?" dashboard
 
-**Status: phase 1 built (2026-12-14), behind `THREAT_WATCH_ENABLED` (off by
-default): the versioned threat catalogue auto-drafted from KEV, the admin
-Threats tab (edit, dry run, publish, retire) and a read-only board and detail
-page for every paid plan. Phases 2 to 7 are designed, not built.** Full
+**Status: phases 1 to 5 built (2026-12-15), behind `THREAT_WATCH_ENABLED` (off
+by default): the catalogue and board, the exposure engine, alerting and the
+API, the device-agent collectors, and the fix tracker with rechecks, risk
+acceptance and report sections. Phases 6 and 7 are designed, not built.** Full
 design and build plan: [`THREAT-WATCH.md`](THREAT-WATCH.md) (§18 lists what
-phase 1 built).
+each phase built).
 **Why**: NemesIIS, IIS2Bleed and Java4Shell (December 2026) showed the gap.
 The blog briefed all three within a day, but the product could only say "IIS
 seen" from outside, and had no single place to track a threat across hosts
@@ -1905,3 +1914,88 @@ plans, not a paid add-on, with the plan split in its §14 (owner, 2026-12-12).
 **Depends on**: Kit Watch (P-01) and E-79. Owner items OT-74 to OT-77.
 **Impact/effort**: high / large (eight PRs). **Category**: code.
 **Source**: owner request, 2026-12-12.
+
+## E-81 — Finding statuses, comments and a findings board
+
+**Status: built (2026-12-14), migration 091.** Design:
+[`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md).
+**Why**: triage could only close a finding (accepted risk, false positive,
+snoozed). There was no way to say "someone is on it", "a control is in
+place" or "fixed, waiting for a scan", no place to discuss a finding, and no
+view of the work by status.
+**What**: three work statuses (in progress, mitigated, awaiting validation)
+and a fourth triage state (not applicable) in one vocabulary with allowed
+moves decided in one pure function; a scan still resolves a finding, and a
+manual status is kept (and flagged "still detected") rather than lost when a
+scan sees the issue again. Plain-text comments per finding, visible to the
+account and its team, deletable by their author. A board at
+`/dashboard/findings/board` with columns by status and a "Move to…" control
+on every card (drag is an optional mouse shortcut). Every plan, like triage.
+The status vocabulary is the one Threat Watch phase 7 (E-80) is to share.
+**Impact/effort**: medium / medium (one PR). **Category**: code.
+**Source**: vulnerability-management gap analysis, 2026-12-14 (gap 2).
+
+## E-82 — Unified asset register
+
+**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off), 2026-12-14;
+phases 2 to 4 design only.** OT-84 Q1, Q2 and Q4 decided 2026-12-14 (hybrid;
+Threat Watch phase 2 first; owner and team admins edit context). Design:
+[`ASSET-REGISTER.md`](ASSET-REGISTER.md). Extends E-40 (asset inventory).
+**Why**: assets live in five places (monitored sites, the scan and EASM
+inventory, the estate map, agent devices, Kit Watch items), each with its own
+key and access rules. Only monitored sites carry criticality and environment;
+nothing carries a responsible person, status or tags; and Threat Watch phase 2
+plans its own asset table, which would be a second list.
+**What**: a thin `assets` table keyed `(owner, kind, asset_key)` with the
+same kinds and keys as Threat Watch, linked to the source rows rather than
+replacing them, holding the responsible person, criticality, environment,
+internet-facing (derived and manual, with fresh scan evidence winning), status
+(active, retired, unknown) and tags from one account-wide vocabulary. It feeds
+`estatePriority.ts` and Fix First, adds asset filters to the Findings
+Explorer, becomes Threat Watch's asset table (E-80), and shares the status
+vocabulary of E-81 and one saved-view design with Threat Watch phase 7.
+Register page, detail, bulk edit and CSV export. Four phases.
+**Depends on**: owner decisions in OT-84; E-81 merged before phase 2.
+**Impact/effort**: high / large (four PRs). **Category**: code.
+**Source**: vulnerability-management gap analysis, 2026-12-14 (gap 1).
+
+## E-83 — Threat Watch: early drafts from vendor advisories, and a schedule watchdog
+
+**Status: built (2026-12-14), migration 096, behind `THREAT_WATCH_ENABLED`.**
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §20.
+**Why**: KEV often lists a CVE days after the vendor's advisory and the
+press, so a threat in the news reached the catalogue late. Separately, GitHub
+delivered this repository's scheduled workflows only 1–2 times a day whatever
+their cron, so the "6-hourly" emerging-threat run ran 6 to 17 hours apart.
+**What**: each run reads Microsoft's Security Update Guide (CVRF), Oracle's
+security advisories (RSS, then CSAF) and NCSC's news alerts. Each CVE that is
+exploited, critical and reachable without credentials, or high and "more
+likely" to be exploited becomes a curator-review **draft** (never published
+automatically), deduped by CVE across the catalogue. A later KEV listing
+enriches the same draft. A feed that can't be read is an error, never
+"nothing new". A schedule watchdog workflow dispatches the emerging-threat
+run when no run has started in 3 hours. Admin kill switch
+`threat_watch.advisory_seed`. Follow-up (2026-12-16, migration 102): the job
+also keeps each advisory's score, exploitation status, affected products and
+updates for the curator, and the admin list shows sources and can be filtered
+(§20.10). Customers see no change.
+**Depends on**: Threat Watch phase 1 (E-80). Owner item OT-87.
+**Impact/effort**: medium / small (one PR). **Category**: code.
+**Source**: owner request, 2026-12-14.
+
+## E-84 — Threat Watch in the scan report
+
+**Status: built (2026-12-15).** Design: `THREAT-WATCH.md` §5.6, phase 2b.
+**Why**: scans already check CVEs (the service CVE index, NVD/WPScan, OSV,
+KEV/EPSS), but a scan report didn't say which Threat Watch threats its own
+evidence matched; that was only on the live board, an hour later.
+**What**: each completed scan is tested against the published threats with
+phase 2's engine (`assessScanHost()`), and the answer is stored with the scan
+as a point-in-time snapshot. It is shown on the scan page, in the PDF (Pro and
+up), and as `threat_watch` on the scan API, webhook and share link. Matches
+are not findings and don't change the score; findings with the same CVE are
+named. Never "safe": Not seen carries its caveat, a failure says "Couldn't
+check". The scan workers now read `THREAT_WATCH_ENABLED`.
+**Depends on**: E-80 phase 2.
+**Impact/effort**: medium / small (one PR). **Category**: code.
+**Source**: owner request, 2026-12-14.

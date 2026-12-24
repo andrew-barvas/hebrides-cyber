@@ -17,8 +17,12 @@
 // contract: any failure degrades to an empty result, never a thrown error,
 // so one dead source can't block publishing.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { publicFindingTitle } from "./blogSafety";
+import { briefTitle, isDigest, leadParagraph, longDate, notYetCovered, tidyExcerpt, toStories, whatToDo, type Story } from "./briefWriting";
 import { DETECTABLE_TECHNOLOGIES } from "./scanners/fingerprint";
 import { escapeHtml } from "./email";
+import { advisoryUrl, firstSentence } from "./threatWatch/advisoryText";
+import type { AdvisoryLink } from "./threatWatch/publicAdvisories";
 
 export type NewsletterPost = {
   slug: string;
@@ -67,7 +71,7 @@ const CISA_KEV_URL =
  * network error, non-OK response, or malformed payload degrades to an
  * empty array rather than blocking generation.
  */
-export async function fetchRecentKevEntries(daysBack = 7): Promise<KevEntry[]> {
+export async function fetchRecentKevEntries(daysBack = 7, asOf: number = Date.now()): Promise<KevEntry[]> {
   try {
     const res = await fetch(CISA_KEV_URL, { signal: AbortSignal.timeout(10_000) });
     if (!res.ok) return [];
@@ -84,13 +88,13 @@ export async function fetchRecentKevEntries(daysBack = 7): Promise<KevEntry[]> {
       }>;
     };
 
-    const cutoff = Date.now() - daysBack * 24 * 60 * 60 * 1000;
+    const cutoff = asOf - daysBack * 24 * 60 * 60 * 1000;
 
     return (json.vulnerabilities ?? [])
       .filter((v) => {
         if (!v.dateAdded) return false;
         const added = Date.parse(v.dateAdded);
-        return !Number.isNaN(added) && added >= cutoff;
+        return !Number.isNaN(added) && added >= cutoff && added <= asOf;
       })
       .map((v) => ({
         cveId: v.cveID ?? "Unknown CVE",
@@ -151,9 +155,9 @@ export function correlateKevWithFingerprint(entries: KevEntry[]): KevMatch[] {
     const haystack = `${entry.vendorProject} ${entry.product}`;
     const productLower = entry.product.toLowerCase();
 
-    const matchedTech =
+    const detects = (text: string) =>
       DETECTABLE_TECHNOLOGIES.find((name) => {
-        if (!new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(haystack)) return false;
+        if (!new RegExp(`\\b${escapeRegExp(name)}\\b`, "i").test(text)) return false;
         // "Apache" is ambiguous — only count it when the product isn't one
         // of the well-known non-httpd Apache Software Foundation projects
         // our fingerprint check has no way of distinguishing from httpd.
@@ -161,7 +165,9 @@ export function correlateKevWithFingerprint(entries: KevEntry[]): KevMatch[] {
           return false;
         }
         return true;
-      }) ?? null;
+      });
+    // The product first: "Vercel Next.js" is Next.js, not the Vercel host.
+    const matchedTech = detects(entry.product) ?? detects(haystack) ?? null;
 
     return { entry, matchedTech };
   });
@@ -253,9 +259,20 @@ export function parseNvdCves(json: NvdResponse, minScore = 7.0, includeUnscored 
 const SMB_STACK_TERMS =
   /\b(php|wordpress|woocommerce|joomla|drupal|magento|shopify|apache|nginx|openssl|openssh|mysql|mariadb|postgres(?:ql)?|node\.js|next\.js|laravel|wp-|microsoft exchange|office 365|windows|fortinet|fortigate|citrix|sonicwall|palo alto|cisco|vpn|router|firewall|chrome|firefox|log4j|spring)\b/i;
 
+/** File paths and names say nothing about what a product is ("/link/upgrade.php" isn't PHP itself). */
+const withoutPaths = (text: string) => text.replace(/(^|\s)\.{0,2}\/\S+/g, " ").replace(/\b[\w-]+\.(?:php|so|cgi|aspx?|jsp|exe|dll)\b/gi, " ");
+
+const namesCommonSoftware = (c: NvdCve) => SMB_STACK_TERMS.test(withoutPaths(c.description));
+
+/** CVEs worth a reader's time: ones the news is reporting, or in software a small business is likely to run. */
+export function relevantCves(cves: NvdCve[], news: NewsArticle[]): NvdCve[] {
+  const cited = new Set(citedCveIds(news));
+  return cves.filter((c) => cited.has(c.cveId) || namesCommonSoftware(c));
+}
+
 /** Sort key for a CVE: its score, plus a boost when it names common small-business software. */
 export function cveRankScore(c: NvdCve): number {
-  return (c.cvssScore ?? 0) + (SMB_STACK_TERMS.test(c.description) ? 2.5 : 0);
+  return (c.cvssScore ?? 0) + (namesCommonSoftware(c) ? 2.5 : 0);
 }
 
 /** De-duplicate by CVE id (keeping the highest score), most relevant first, capped. */
@@ -283,10 +300,12 @@ const NVD_QUERIES: Array<{ param: string; label: string }> = [
 // NVD_PAUSE_MS overrides the spacing (tests set 0); with an NVD API key it could be shortened.
 const nvdPauseMs = (): number => Number(process.env.NVD_PAUSE_MS ?? 6_500);
 
-export async function fetchRecentHighSeverityCves(daysBack = 2, options: { pauseMs?: number } = {}): Promise<NvdCve[]> {
+export async function fetchRecentHighSeverityCves(daysBack = 2, options: { pauseMs?: number; asOf?: number } = {}): Promise<NvdCve[]> {
   const pauseMs = options.pauseMs ?? nvdPauseMs();
-  const end = new Date();
-  const start = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000);
+  // asOf: a catch-up brief reads NVD as it stood at the end of the day it stands in for.
+  const asOf = options.asOf ?? Date.now();
+  const end = new Date(asOf);
+  const start = new Date(asOf - daysBack * 24 * 60 * 60 * 1000);
   const lists: NvdCve[][] = [];
 
   for (let i = 0; i < NVD_QUERIES.length; i++) {
@@ -427,7 +446,10 @@ function decodeXmlEntities(s: string): string {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
+    .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (whole, hex?: string, dec?: string) => {
+      const code = hex ? parseInt(hex, 16) : Number(dec);
+      return code > 31 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    })
     .replace(/&nbsp;/g, " ");
 }
 
@@ -440,9 +462,10 @@ function decodeXmlEntities(s: string): string {
  * queries; a malformed or unexpected item is simply skipped rather than
  * throwing. Atom was added for Google Cloud's status feed.
  */
-export function parseFeedItems(xml: string, sourceName: string, daysBack: number, kind: "news" | "status" = "news"): NewsArticle[] {
+/** asOf (catch-up briefs only): keep items from the daysBack days before it, and none after it. */
+export function parseFeedItems(xml: string, sourceName: string, daysBack: number, kind: "news" | "status" = "news", asOf?: number): NewsArticle[] {
   const items: NewsArticle[] = [];
-  const cutoff = Date.now() - daysBack * 24 * 60 * 60 * 1000;
+  const cutoff = (asOf ?? Date.now()) - daysBack * 24 * 60 * 60 * 1000;
   const itemRegex = /<(item|entry)(?:\s[^>]*)?>([\s\S]*?)<\/\1>/g;
 
   let match: RegExpExecArray | null;
@@ -458,13 +481,14 @@ export function parseFeedItems(xml: string, sourceName: string, daysBack: number
 
     const published = Date.parse(rawDate);
     if (Number.isNaN(published) || published < cutoff) continue;
+    if (asOf !== undefined && published > asOf) continue;
 
     items.push({
       title: decodeXmlEntities(stripCdata(rawTitle)),
       link: rawLink ? decodeXmlEntities(stripCdata(rawLink)) : "",
       source: sourceName,
       publishedAt: new Date(published).toISOString(),
-      summary: rawBody ? decodeXmlEntities(stripHtmlTags(stripCdata(rawBody))).slice(0, 300) : "",
+      summary: rawBody ? tidyExcerpt(decodeXmlEntities(stripHtmlTags(stripCdata(rawBody))), 300) : "",
       kind,
     });
   }
@@ -472,7 +496,7 @@ export function parseFeedItems(xml: string, sourceName: string, daysBack: number
   return items;
 }
 
-async function fetchOneFeed(name: string, url: string, daysBack: number, kind: "news" | "status"): Promise<NewsArticle[]> {
+async function fetchOneFeed(name: string, url: string, daysBack: number, kind: "news" | "status", asOf?: number): Promise<NewsArticle[]> {
   try {
     const res = await fetch(url, {
       signal: AbortSignal.timeout(10_000),
@@ -480,7 +504,7 @@ async function fetchOneFeed(name: string, url: string, daysBack: number, kind: "
     });
     if (!res.ok) return [];
     const xml = await res.text();
-    return parseFeedItems(xml, name, daysBack, kind);
+    return parseFeedItems(xml, name, daysBack, kind, asOf);
   } catch {
     return [];
   }
@@ -547,14 +571,14 @@ export function rankNews(articles: NewsArticle[], cap: number, now: number = Dat
  * feeds, then keeps the ones that matter most (rankNews) rather than just the
  * newest. One dead feed never blocks the others — Promise.allSettled.
  */
-export async function fetchRecentSecurityNews(daysBack = 3, cap = 10): Promise<NewsArticle[]> {
+export async function fetchRecentSecurityNews(daysBack = 3, cap = 10, asOf?: number): Promise<NewsArticle[]> {
   const results = await Promise.allSettled([
-    ...SECURITY_NEWS_FEEDS.map((f) => fetchOneFeed(f.name, f.url, daysBack, "news")),
+    ...SECURITY_NEWS_FEEDS.map((f) => fetchOneFeed(f.name, f.url, daysBack, "news", asOf)),
     // Status feeds: at most three entries each, so a chatty feed can't flood the list.
-    ...CLOUD_STATUS_FEEDS.map((f) => fetchOneFeed(f.name, f.url, daysBack, "status").then((items) => items.slice(0, 3))),
+    ...CLOUD_STATUS_FEEDS.map((f) => fetchOneFeed(f.name, f.url, daysBack, "status", asOf).then((items) => items.slice(0, 3))),
   ]);
   const articles = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-  return rankNews(articles, cap);
+  return rankNews(articles, cap, asOf ?? Date.now());
 }
 
 // ---------------------------------------------------------------------------
@@ -562,13 +586,15 @@ export async function fetchRecentSecurityNews(daysBack = 3, cap = 10): Promise<N
 // ---------------------------------------------------------------------------
 
 /** Pulls the past 7 days of scan_results and tallies findings by severity/title. */
-async function collectRecentScanStats(supabaseAdmin: SupabaseClient): Promise<AggregateStats> {
-  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+async function collectRecentScanStats(supabaseAdmin: SupabaseClient, asOf?: number): Promise<AggregateStats> {
+  const since = new Date((asOf ?? Date.now()) - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const { data: rows } = await supabaseAdmin
+  let query = supabaseAdmin
     .from("scan_results")
     .select("results, created_at")
     .gte("created_at", since);
+  if (asOf !== undefined) query = query.lte("created_at", new Date(asOf).toISOString());
+  const { data: rows } = await query;
 
   const findingsBySeverity: Record<string, number> = {};
   const titleCounts = new Map<string, number>();
@@ -577,7 +603,9 @@ async function collectRecentScanStats(supabaseAdmin: SupabaseClient): Promise<Ag
     const findings = (row.results as { findings?: Array<{ severity: string; title: string }> })?.findings ?? [];
     for (const f of findings) {
       findingsBySeverity[f.severity] = (findingsBySeverity[f.severity] ?? 0) + 1;
-      titleCounts.set(f.title, (titleCounts.get(f.title) ?? 0) + 1);
+      // Only titles a public post may show: none naming a customer's site, no tool names, no noise.
+      const title = publicFindingTitle(f.title ?? "");
+      if (title) titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
     }
   }
 
@@ -599,32 +627,132 @@ async function collectRecentScanStats(supabaseAdmin: SupabaseClient): Promise<Ag
  * CVEs, and any new KEV entries. Distinct from the weekly newsletter below,
  * not a replacement for it — narrower lookback window, day-by-day framing.
  */
-export async function generateDailyBlogPost(supabaseAdmin: SupabaseClient): Promise<NewsletterPost> {
-  const [stats, kevEntries, rankedCves, news] = await Promise.all([
-    collectRecentScanStats(supabaseAdmin),
-    fetchRecentKevEntries(7), // KEV entries are sparse day-to-day; keep a wider net so a real one isn't missed
-    // Two days, not one: the run time drifts, and a one-day window left gaps a CVE could fall through.
-    fetchRecentHighSeverityCves(2),
-    fetchRecentSecurityNews(3, 10),
-  ]);
-  const nvdCves = await attachCitedCves(rankedCves, news);
-  const kevMatches = correlateKevWithFingerprint(kevEntries);
+export async function generateDailyBlogPost(
+  supabaseAdmin: SupabaseClient,
+  options: { date?: string; catchUp?: boolean; newAdvisories?: AdvisoryLink[]; recentPosts?: RecentPost[] } = {}
+): Promise<NewsletterPost> {
+  // date: the day this brief is for (the script works it out once, so a run that crosses midnight
+  // can't check one day's slug and write the next). catchUp: that day has passed, so every source is
+  // read as it stood at the end of it, and the post says it was written later.
+  const dateLabel = options.date ?? new Date().toISOString().slice(0, 10);
+  const catchUpDate = options.catchUp ? dateLabel : undefined;
+  const asOf = catchUpDate ? Date.parse(`${catchUpDate}T23:59:59Z`) : undefined;
 
-  const dateLabel = new Date().toISOString().slice(0, 10);
-  const slug = `cyber-brief-${dateLabel}`;
+  const [stats, kevEntries, rankedCves, allNews] = await Promise.all([
+    collectRecentScanStats(supabaseAdmin, asOf),
+    fetchRecentKevEntries(7, asOf), // KEV entries are sparse day-to-day; keep a wider net so a real one isn't missed
+    // Two days, not one: the run time drifts, and a one-day window left gaps a CVE could fall through.
+    fetchRecentHighSeverityCves(2, { asOf }),
+    fetchRecentSecurityNews(3, 25, asOf), // more than one post needs, so there is enough left once repeats go
+  ]);
+  // The sources cover several days, so without this each story ran for three briefs in a row.
+  const recentPosts = options.recentPosts ?? [];
+  const recentBodies = recentPosts.map((p) => p.body);
+  const news = notYetCovered(allNews.filter((a) => !isDigest(a.title)), (a) => a.link, recentBodies, 3).slice(0, 10);
+  const nvdCves = notYetCovered(relevantCves(await attachCitedCves(rankedCves, news), news), (c) => c.cveId, recentBodies, 0);
+  const kevMatches = notYetCovered(correlateKevWithFingerprint(kevEntries), (m) => m.entry.cveId, recentBodies, 0);
+  const stories = storiesFor(news, kevMatches);
+
+  const slug = dailyBriefSlug(dateLabel);
 
   const hasRealEventContent = kevMatches.length > 0 || nvdCves.length > 0 || news.length > 0;
-  const body = await draftBody(stats, kevMatches, nvdCves, news, "daily");
-  const title = hasRealEventContent
-    ? `Cyber Security Brief — ${dateLabel}`
-    : `Small Business Security Check-In — ${dateLabel}`;
+  const drafted = await draftBody(stats, kevMatches, nvdCves, news, stories, "daily", catchUpDate);
+  const briefBody = catchUpDate ? `${catchUpNote(catchUpDate, new Date().toISOString().slice(0, 10))}\n\n${drafted}` : drafted;
+  // Our own advisories first published the day before: fixed text, never passed to the AI.
+  const advisories = newAdvisoriesSection(options.newAdvisories ?? []);
+  const body = advisories ? `${briefBody.trimEnd()}\n\n${advisories}` : briefBody;
+  const title = briefTitle(stories, { date: dateLabel, recent: recentPosts.map((p) => p.title), quiet: !hasRealEventContent });
 
-  const leadStory = news[0]?.title ?? kevMatches[0]?.entry.vulnerabilityName ?? nvdCves[0]?.cveId;
-  const excerpt = leadStory
-    ? `Today's brief: ${leadStory}${news.length + kevMatches.length + nvdCves.length > 1 ? ", plus more from the last few days." : "."}`
-    : `A quiet day for major security news — here's how our own customers' sites are doing instead.`;
+  const excerpt = hasRealEventContent
+    ? leadParagraph(stories) || `The security stories and new software flaws worth knowing about on ${longDate(dateLabel)}.`
+    : catchUpDate
+      ? `Catch-up brief for ${dateLabel}: no new exploited or high-severity vulnerabilities that day.`
+      : `A quiet day for major security news — here's how our own customers' sites are doing instead.`;
 
   return { slug, title, excerpt, body };
+}
+
+/** A post already published, as far as the next one needs to know. */
+export type RecentPost = { title: string; body: string };
+
+/** The last few daily briefs before a date. Best-effort: without them the new brief may repeat a story. */
+export async function loadRecentBriefs(db: SupabaseClient, date: string, count = 3): Promise<RecentPost[]> {
+  const { data, error } = await db
+    .from("blog_posts")
+    .select("title, body")
+    .eq("status", "published")
+    .like("slug", "cyber-brief-%")
+    .lt("slug", dailyBriefSlug(date))
+    .order("slug", { ascending: false })
+    .limit(count);
+  if (error) {
+    console.warn("Couldn't read recent briefs, so this one may repeat a story:", error.message);
+    return [];
+  }
+  return ((data ?? []) as Array<{ title: string; body: string | null }>).map((p) => ({ title: p.title, body: p.body ?? "" }));
+}
+
+/** What the post can say in our own words: the news it lists, then flaws CISA says are being exploited in software we detect. */
+function storiesFor(news: NewsArticle[], kevMatches: KevMatch[]): Story[] {
+  const known = kevMatches.flatMap((m): Story[] => (m.matchedTech ? [{ name: m.matchedTech, kind: "attacked", several: false }] : []));
+  return toStories(news.slice(0, NEWS_LISTED), known.slice(0, 2));
+}
+
+export const dailyBriefSlug = (date: string): string => `cyber-brief-${date}`;
+
+/**
+ * The brief's "New from Hebrides Cyber" section: one linked bullet per public advisory, with its first
+ * sentence (docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md). Empty when there is
+ * nothing new, so the brief leaves the section out.
+ */
+export function newAdvisoriesSection(items: AdvisoryLink[]): string {
+  if (items.length === 0) return "";
+  // Curator text shows as typed: HTML escaped like the other sections, then Markdown marks and the
+  // parts that make a bare link live turned into character references, which Markdown leaves alone.
+  const reference = (chars: string) => [...chars].map((c) => `&#${c.charCodeAt(0)};`).join("");
+  const escape = (text: string) =>
+    escapeHtml(text)
+      .replace(/[\\`*_[\]~]/g, reference)
+      .replace(/:(?=\/\/)|(?<=www)\./gi, reference);
+  return ["## New from Hebrides Cyber", "", ...items.map((a) => `- [${escape(a.name)}](${advisoryUrl(a.slug)}): ${escape(firstSentence(a.summary))}`)].join("\n");
+}
+
+/** The whole UTC day before a brief's date (YYYY-MM-DD), as [from, to). */
+export function previousUtcDay(date: string): { fromIso: string; toIso: string } {
+  const to = Date.parse(`${date}T00:00:00.000Z`);
+  return { fromIso: new Date(to - 86_400_000).toISOString(), toIso: new Date(to).toISOString() };
+}
+
+/** The line a catch-up brief opens with, so a reader knows it was written after the day it covers. */
+export function catchUpNote(date: string, writtenOn: string): string {
+  return (
+    `*Catch-up brief: our scheduled run missed ${date}, so we wrote this on ${writtenOn} from the ` +
+    `vulnerability data as it stood at the end of ${date}. News feeds only keep a few days of stories, ` +
+    `so news from that day may be missing.*`
+  );
+}
+
+/** Catch-ups reach back at most this far: NVD and KEV keep their history, but older news is long gone. */
+export const MAX_CATCH_UP_DAYS = 60;
+
+/**
+ * Which day a daily-brief run is for. Empty input means today (UTC, as the slugs always have been).
+ * A date before today is a catch-up. Throws on a malformed, impossible, future or too-old date, so a
+ * typo in the workflow's input fails the run instead of publishing the wrong day.
+ */
+export function resolveBriefDate(input: string | undefined, now: Date): { date: string; catchUp: boolean } {
+  const today = now.toISOString().slice(0, 10);
+  const value = (input ?? "").trim();
+  if (!value) return { date: today, catchUp: false };
+  const parsed = Date.parse(`${value}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== value) {
+    throw new Error(`Not a date in YYYY-MM-DD form: "${value}"`);
+  }
+  if (value > today) throw new Error(`${value} is in the future`);
+  if (Date.parse(`${today}T00:00:00Z`) - parsed > MAX_CATCH_UP_DAYS * 24 * 60 * 60 * 1000) {
+    throw new Error(`${value} is more than ${MAX_CATCH_UP_DAYS} days ago`);
+  }
+  return { date: value, catchUp: value !== today };
 }
 
 /**
@@ -636,24 +764,23 @@ export async function generateDailyBlogPost(supabaseAdmin: SupabaseClient): Prom
  * on the same day.
  */
 export async function generateWeeklyNewsletterPost(supabaseAdmin: SupabaseClient): Promise<NewsletterPost> {
-  const [stats, kevEntries, rankedCves, news] = await Promise.all([
+  const [stats, kevEntries, rankedCves, allNews] = await Promise.all([
     collectRecentScanStats(supabaseAdmin),
     fetchRecentKevEntries(7),
     fetchRecentHighSeverityCves(7),
-    fetchRecentSecurityNews(7, 12),
+    fetchRecentSecurityNews(7, 15),
   ]);
-  const nvdCves = await attachCitedCves(rankedCves, news);
+  const news = allNews.filter((a) => !isDigest(a.title)).slice(0, 12);
+  const nvdCves = relevantCves(await attachCitedCves(rankedCves, news), news);
   const kevMatches = correlateKevWithFingerprint(kevEntries);
+  const stories = storiesFor(news, kevMatches);
 
   const weekLabel = new Date().toISOString().slice(0, 10);
   const slug = `week-of-${weekLabel}`;
 
-  const body = await draftBody(stats, kevMatches, nvdCves, news, "weekly");
-  const title = `This Week in Small Business Security — ${weekLabel}`;
-  const leadStory = news[0]?.title ?? kevMatches[0]?.entry.vulnerabilityName ?? nvdCves[0]?.cveId;
-  const excerpt = leadStory
-    ? `This week: ${leadStory}, plus ${stats.totalScans} sites scanned and what we found.`
-    : `${stats.totalScans} sites scanned this week — here's what stood out.`;
+  const body = await draftBody(stats, kevMatches, nvdCves, news, stories, "weekly");
+  const title = briefTitle(stories, { date: weekLabel, weekly: true });
+  const excerpt = leadParagraph(stories) || `The week's security stories, and what ${stats.totalScans} of our own scans found.`;
 
   return { slug, title, excerpt, body };
 }
@@ -663,9 +790,11 @@ async function draftBody(
   kevMatches: KevMatch[],
   nvdCves: NvdCve[],
   news: NewsArticle[],
-  cadence: "daily" | "weekly"
+  stories: Story[],
+  cadence: "daily" | "weekly",
+  catchUpDate?: string
 ): Promise<string> {
-  const fallback = buildDeterministicPost(stats, kevMatches, nvdCves, news, cadence);
+  const fallback = buildDeterministicPost(stats, kevMatches, nvdCves, news, stories, cadence, catchUpDate);
 
   const endpoint = process.env.AZURE_OPENAI_ENDPOINT;
   const apiKey = process.env.AZURE_OPENAI_KEY;
@@ -728,11 +857,19 @@ async function draftBody(
                 "provided is genuinely newsworthy or relevant to a small business audience, say so plainly and " +
                 "write about the scan stats instead — do not pad with a forced or exaggerated framing of a minor " +
                 "item.\n\n" +
+                "Open with what happened, in your own words: never copy a headline, never open by describing the " +
+                "post itself. Follow with a short '## What to do' list saying who each step is for. Write dates like " +
+                "21 December 2026.\n\n" +
                 "For the KEV entries specifically: only claim 'we detect this' when the entry explicitly says so.",
             },
             {
               role: "user",
               content:
+                (catchUpDate
+                  ? `This is a catch-up brief for ${catchUpDate}, written later because the scheduled run was missed. ` +
+                    `Write it as the brief for ${catchUpDate}: never call anything "today", and never say there was no news, ` +
+                    "because news from then may be missing from the list.\n\n"
+                  : "") +
                 `Sources for ${cadence === "daily" ? "today's brief" : "this week's roundup"}:` +
                 newsContext +
                 nvdContext +
@@ -807,7 +944,7 @@ export function buildNvdSection(cves: NvdCve[]): string {
   // XSS. Escaped for the same reason as buildKevSection above.
   const lines = cves.slice(0, 4).map((c) => {
     const rawDesc = c.description
-      ? c.description.slice(0, 220) + (c.description.length > 220 ? "…" : "")
+      ? tidyExcerpt(c.description, 220)
       : "No description available yet.";
     return `- **${escapeHtml(c.cveId)}** (CVSS ${c.cvssScore}, ${escapeHtml(c.severity ?? "unrated")}) — ${escapeHtml(rawDesc)}`;
   });
@@ -820,14 +957,17 @@ ${lines.join("\n")}
 *Source: [NIST National Vulnerability Database](https://nvd.nist.gov/).*`;
 }
 
+/** Stories a post lists, which are also the ones its title and opening may name. */
+const NEWS_LISTED = 5;
+
 export function buildNewsSection(news: NewsArticle[]): string {
   if (news.length === 0) return "";
   // a.title/a.summary/a.source are third-party RSS feed text (see
   // parseRssItems above) — a.summary is already HTML-tag-stripped at parse
   // time, but a.title isn't, so escape all three here for the same reason
   // as buildKevSection/buildNvdSection.
-  const lines = news.slice(0, 5).map((a) => {
-    const summary = a.summary ? ` — ${escapeHtml(a.summary.slice(0, 200))}${a.summary.length > 200 ? "…" : ""}` : "";
+  const lines = news.slice(0, NEWS_LISTED).map((a) => {
+    const summary = a.summary ? ` — ${escapeHtml(tidyExcerpt(a.summary, 200))}` : "";
     return `- **[${escapeHtml(a.title)}](${a.link})** (${escapeHtml(a.source)})${summary}`;
   });
   return `
@@ -842,44 +982,44 @@ function buildDeterministicPost(
   kevMatches: KevMatch[],
   nvdCves: NvdCve[],
   news: NewsArticle[],
-  cadence: "daily" | "weekly"
+  stories: Story[],
+  cadence: "daily" | "weekly",
+  catchUpDate?: string
 ): string {
   const hasRealEventContent = kevMatches.length > 0 || nvdCves.length > 0 || news.length > 0;
   const lookbackLabel = cadence === "daily" ? "the last couple of days" : "the past week";
 
-  const severityLines = Object.entries(stats.findingsBySeverity)
-    .map(([sev, count]) => `- **${sev}**: ${count}`)
-    .join("\n");
+  const counts = ["critical", "high", "medium", "low", "info"]
+    .filter((sev) => stats.findingsBySeverity[sev] > 0)
+    .map((sev) => `${stats.findingsBySeverity[sev]} ${sev === "info" ? "for information only" : sev}`);
+  const findings = counts.length > 1 ? `${counts.slice(0, -1).join(", ")} and ${counts[counts.length - 1]}` : counts[0];
 
   const topLines = stats.topFindingTitles.map((t) => `1. ${t.title} (seen ${t.count}x)`).join("\n");
 
   const opening = hasRealEventContent
-    ? `A roundup of what's actually happened in security over ${lookbackLabel} — real incidents and newly disclosed vulnerabilities, not filler.`
-    : `Nothing major broke in the news over ${lookbackLabel} — a good moment to check your own site's basics instead.`;
+    ? leadParagraph(stories) || `Here are the security stories and new software flaws from ${lookbackLabel}.`
+    : catchUpDate
+      ? `We found no newly exploited or high-severity vulnerabilities around ${catchUpDate} — a good moment to check your own site's basics instead.`
+      : `Nothing major broke in the news over ${lookbackLabel} — a good moment to check your own site's basics instead.`;
 
   const statsHeading = cadence === "daily" ? "How our own customers' sites are doing" : "This week in our own scan data";
 
+  const advice = whatToDo(stories);
+
   return `${opening}
-${buildNewsSection(news)}
+${advice ? `\n${advice}\n` : ""}${buildNewsSection(news)}
 ${buildNvdSection(nvdCves)}
 ${buildKevSection(kevMatches)}
 
 ## ${statsHeading}
 
-We ran **${stats.totalScans}** Security Score scans across our customers in the past 7 days.
-
-${severityLines || "No findings recorded this week."}
+We ran **${stats.totalScans}** Security Score scans across our customers in the past 7 days. ${findings ? `Findings by severity: ${findings}.` : "They recorded no findings."}
 
 ${topLines ? `Most common issues:\n\n${topLines}` : "Nothing stood out — most sites checked out clean."}
 
-If any of the above sounds familiar, the fix is usually quick: missing
-security headers and outdated front-end libraries are the two most common
-findings we see, and both are typically a same-day fix. [Run a free
-Security Score scan](/dashboard) to see where your own site stands.
+Want to know where your own site stands? [Run a free Security Score scan](/dashboard).
 
 *This ${cadence === "daily" ? "brief is generated daily" : "roundup is generated weekly"} from CISA's KEV
 catalog, NIST's NVD, a small set of established security news feeds, and
-Hebrides Cyber's own (anonymised) scan data. Set
-AZURE_OPENAI_ENDPOINT/KEY/DEPLOYMENT for a narrative AI write-up instead of
-this templated summary — see src/lib/newsletter.ts.*`;
+Hebrides Cyber's own (anonymised) scan data.*`;
 }

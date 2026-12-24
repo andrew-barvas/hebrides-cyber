@@ -64,7 +64,7 @@ describe("docker/scan-tools.sh pins", () => {
 
   it.each([
     ["whatwaf", "WHATWAF_TAG", "--branch v1.9 https://github.com/Ekultek/WhatWaf.git"],
-    ["testssl.sh", "TESTSSL_TAG", "--branch v3.2.4 https://github.com/testssl/testssl.sh.git"],
+    ["testssl.sh", "TESTSSL_TAG", "--branch v3.2.5 https://github.com/testssl/testssl.sh.git"],
     ["commix", "COMMIX_TAG", "--branch v4.1 https://github.com/commixproject/commix.git"],
   ])("pins %s to the tag tool-integration.yml checks", (_tool, pin, tested) => {
     expect(toolIntegration).toContain(tested);

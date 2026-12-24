@@ -1092,6 +1092,8 @@ async function embedImages(doc: PDFDocument, root: El, fetchImage: (url: string)
 export type HtmlPdfOptions = {
   /** Fetches an https image (an Agency logo). Default: fetch with a 5 s and 2 MB cap. Return null to leave it out. */
   fetchImage?: (url: string) => Promise<Uint8Array | null>;
+  /** A line printed in the top margin of every page, e.g. that a report is internal. Plain text, one line. */
+  pageBanner?: string;
 };
 
 /** One of our HTML report templates as PDF bytes, without a browser. */
@@ -1121,5 +1123,10 @@ export async function renderHtmlPdf(html: string, opts: HtmlPdfOptions = {}): Pr
   const body = find(root, "body") ?? root;
   const items = body === root ? contentItems(root, CONTENT_W, ctx) : plainItems(body, CONTENT_W, ctx);
   paginate(doc, items.length ? items : [spacer(0)]);
+  if (opts.pageBanner) {
+    // Standard fonts draw WinAnsi only: anything else becomes a plain space.
+    const text = opts.pageBanner.replace(/[^\x20-\x7e\u00a0-\u00ff]/g, " ");
+    for (const page of doc.getPages()) page.drawText(text, { x: MARGIN_X, y: PAGE_H - MARGIN_Y / 2 - 3, size: 8, font: fonts.bold, color: colour("#b31a1a"), maxWidth: CONTENT_W });
+  }
   return Buffer.from(await doc.save());
 }

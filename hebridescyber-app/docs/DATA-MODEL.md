@@ -54,6 +54,25 @@ Both cascade from `auth.users` (and answers from their questionnaire), so accoun
 
 `kit_items` cascades from `auth.users`, and its alerts from the item, so account erasure removes them.
 
+## KEV-speed rechecks (migration 098, E-79)
+
+| Table | What | Access |
+|---|---|---|
+| `exposure_rechecks` | One same-day recheck of one host: owner, `target_url`, `target_host`, `reason` (`kev`; `threat_check` is allowed but unused), `status` (`queued`/`completed`/`failed`), `scan_job_id` (unique, set null if the job is deleted), its `scan_id` (set before the scan runs), `note`, `requested_at`, `completed_at`. At most one `queued` row per (owner, host, reason) | Owner reads; team members read their owner's. Writes service role only (the 6-hourly job and the scan worker) |
+| `kev_alerts` | The out-of-band alert ledger, unique per (owner, CVE): the `hosts` named, CISA's `vulnerability_name`, `kev_date_added`, `ransomware`, `claimed_at` (the one sender's claim) and `notified_at` (stamped after delivery) | Owner reads; team members read their owner's. Writes service role only |
+| `emerging_threat_alerts` (045, extended again) | Gains `recheck_id`, `recheck_status` (`queued`/`confirmed`/`cleared`/`unverified`), `rechecked_at`, and the match the recheck re-evaluates: `match_tech`, `match_reason`, `match_ranges` (jsonb) | Unchanged |
+
+Both new tables cascade from `auth.users`, so account erasure removes them.
+
+## Version reads (migration 100)
+
+| Table | What | Access |
+|---|---|---|
+| `version_reads` | What a recheck ("Check it's fixed" or a KEV recheck) read: `scan_id` (primary key), owner, `evidence` (the versions, in the shape of `scan_results.results`), `read_at`. Kept 12 months | None: service role only |
+| `scans` (001, extended) | `status` may also be `rechecked`: a finished recheck, with no `scan_results` row | Unchanged |
+
+`version_reads` cascades from `auth.users` and from its scan.
+
 ## Phishing awareness (migration 089)
 
 Design: [`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md) §6.4. Rules in `src/lib/phishing/`.
@@ -81,8 +100,93 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §5. Code in `src/lib/threatWatch/`
 | `threat_versions` | The immutable snapshot customers see (`snapshot` jsonb, `change_note`, `published_by`). An UPDATE raises | Readable while the threat is published |
 | `threat_guidance` / `threat_sources` | Fix and after-patch steps; vendor, CISA, NCSC, NVD and blog sources (https only) | Readable while the threat is published |
 | `threat_match_rules` / `threat_safe_checks` | Rules for the phase 2 engine; allowlisted safe checks | Service role only |
+| `threat_advisory_facts` (102) | What each vendor advisory says about a CVE, for the curator and the automatic list on `/threats`: title (110), score, vector, exploitation status, affected products, updates. One row per CVE and feed | Service role only |
+| `exploited_vulnerabilities` (110) | CISA's KEV additions since 2026-12-15, for the automatic list on `/threats`: vendor, product, CISA's description, date added, ransomware use, vendor links. Never shown on a customer's board | Service role only |
 
 None of these hold customer data, so erasure doesn't touch them.
+
+## Finding workflow (migration 091)
+
+Design: [`FINDING-WORKFLOW.md`](FINDING-WORKFLOW.md). Rules in `src/lib/findingStatus.ts`.
+
+| Table or change | What | Access |
+|---|---|---|
+| `finding_triage.state` | Gains `not_applicable` (the CHECK is replaced) | Unchanged: owner read, service-role write |
+| `finding_work_status` | Where the fix stands for an open finding: `status` (`in_progress`, `mitigated`, `awaiting_validation`), `set_by`, `set_at`. One row per (owner, target_host, check_id); no row = open. Never written by the scanner | Service role only (RLS on, no policies) |
+| `finding_comments` | Plain-text notes on a finding: `author` (null once the author's account is deleted), `body` (1–2000 characters after trimming), `created_at` | Owner and their team members read (RLS); writes and deletes service role only, through `/api/findings/comments` |
+
+All cascade from `auth.users` with the owner.
+
+## Threat Watch exposures (migrations 092, 093)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §4.2, §4.3, §10. Written only by `src/scripts/run-threat-watch.ts` (service role).
+
+| Table | What | Access |
+|---|---|---|
+| `threat_assets` | Anything the engine can assess for an account: `kind` (`web_host`/`service`/`device`/`kit_item`), `asset_key` (unique per owner and kind), `label`, the compact `facts` last evaluated and `facts_hash`, `last_seen_at` | The account and its team read (`caller_can_view_owner()`, `SECURITY DEFINER`). No client writes |
+| `threat_exposures` | One row per owner, threat and asset: `verdict` (set only by the engine), `confidence`, `reason`, `evidence`, `evidence_hash`, `catalogue_version`, `status` (null until first affected), `check_error` (the last failed check while the verdict was kept), timers for phase 5 | The account and its team read. No client writes |
+| `threat_exposure_events` | Append-only history: verdict and status changes, failed and recovered checks. An UPDATE raises | The account and its team read |
+| `threat_owner_summaries` | Per owner and threat: exposed, possibly, not_seen, error, fixed, check_failed counts for the board | The account and its team read |
+| `threat_eval_jobs` | The evaluation queue (`owner` and `threat_version` jobs, unique `job_key`), claimed by `claim_threat_eval_jobs()` | Service role only |
+| `threat_watch_runs` | When each scheduled job last succeeded: the catch-up and staleness watermark | Service role only |
+
+All cascade from `auth.users` (exposures also from `threats` and `threat_assets`). `cleanup-retention.ts` deletes finished jobs after 14 days and closed exposures (with their history) 12 months after closing.
+
+## Threat Watch fix tracker (migration 097)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.4, §3.5, §5.5, §6.3. Written by the service role only.
+
+| Table | What | Access |
+|---|---|---|
+| `threat_risk_acceptances` | Requests to accept a risk: who asked, why and until when; who decided; `self_approved`; `expires_at` (90 days at most). One undecided request per exposure. Rows stay after the acceptance ends | The account and its team read. No client writes |
+| `threat_checklist_progress` | "After you patch" steps ticked for an exposure, with the step's wording, who and when | The account and its team read. No client writes |
+| `threat_rechecks` | "Check it's fixed" requests: the asset, its allowlisted `checks`, the `scan_job_id` that runs them and the `outcome` (`fixed`, `still_affected`, `not_seen`, `couldnt_check`). One open per asset | The account and its team read. No client writes |
+
+All cascade from `threat_exposures`.
+
+## Threat Watch views, tags and mitigations (migration 101)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.8, §4.5 and [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.2, §6.5. Written by the service role only.
+
+| Table | What | Access |
+|---|---|---|
+| `account_tags` | The one tag vocabulary per account: unique name, 200 at most | The account and its team read. No client writes |
+| `asset_tags` | Which register assets (`assets`) carry which tags, 20 at most each | As the asset: a device's are the account owner's alone. No client writes |
+| `saved_views` | A person's saved filters, sort, grouping and columns. `scope` says for which page (only `threat_exposures` so far); `shared` with the team or personal; one default each | A personal view: its maker only. A shared one: the account and its team. No client writes |
+| `threat_exposure_mitigations` | Compensating controls on an exposure, with who and when. Removing one keeps the row | The account and its team read. No client writes |
+| `threat_exposures` (092, extended) | Gains `priority` (0 to 100) and `priority_reason` | Unchanged |
+| `threat_risk_acceptances` (097, extended) | Gains `kind` (`accept_risk`, or `not_affected` for phase 7b) | Unchanged |
+| `scheduled_reports` (extended) | Gains `kind` (`scan` by default), `threat_view_id` and `sections`, for phase 7b | Unchanged |
+
+`threat_exposure_matches()`, `threat_exposure_page()` and `threat_exposure_groups()` are the list's queries, for the service role only. `cleanup-retention.ts` deletes a personal view once its maker's login is gone.
+
+## Threat Watch alerting (migration 094)
+
+Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the service role only.
+
+| Table / column | What | Access |
+|---|---|---|
+| `threat_alert_routes` | One row per account: channels per route (`urgent`, `exposed`, `possibly`), extra email recipients from the team, escalation hours. No row means the defaults | The owner reads. No client writes |
+| `threat_alerts` | The dedupe ledger: unique per owner, threat, asset and verdict level (1 Possibly exposed, 2 Exposed), with the channels delivered, attempts, `notified_at`, `gave_up_at` and the escalation stamps | The owner reads. No client writes |
+| `webhook_deliveries` | Queued webhook events: unique per webhook and `event_id`, `status` (`pending`/`delivering`/`succeeded`/`dead`), attempt, next attempt, last response. Claimed by `claim_webhook_deliveries()` | The owner reads. No client writes |
+| `webhooks.events` | The events a webhook gets (default `scan.completed`) | As `webhooks` |
+| `api_keys.scopes` | The key's scopes (`src/lib/apiScopes.ts`) | As `api_keys` |
+| `audit_logs.owner` | The account an audit event belongs to, for the account's export. Null on older rows | Service role only |
+
+`cleanup-retention.ts` deletes deliveries after 30 days. A resolved exposure's ledger rows are deleted by the alert job.
+
+## Asset register (migration 095)
+
+Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRegister/`. Built behind `ASSET_REGISTER_ENABLED` (off); the sync and nightly reconcile fill these tables either way.
+
+| Table | What | Access |
+|---|---|---|
+| `assets` | One asset per (`owner`, `kind`, `asset_key`): `kind` (`web_host`, `device`, `kit_item`; `service` reserved for phase 3), `label`, `display_name`, `criticality` (+ generated `criticality_rank`), `environment`, `internet_facing_derived` / `_derived_at` / `_manual` / `_note`, `status` (`active`/`unknown`/`retired`) with `status_reason` and `reappeared_at`, `responsible_user` or `responsible_name`, `notes`, `first_seen_at`, `last_seen_at`, and `context_updated_at` / `_by` (set only when a person changes criticality or environment) | Owner reads; team members read the owner's, except `device` rows, which are the owner's alone. Writes service role only, through `/api/asset-register` and the sync |
+| `asset_sources` | Provenance: which source saw the asset (`monitored_target`, `scan_inventory`, `easm`, `scan_finding`, `agent_device`, `kit_item`) and its id there, `discovered_via`, `first_linked_at`, `last_seen_at`, `removed_at` + `removed_reason` (both or neither) | Readable when the asset is (`caller_can_view_asset()`, `SECURITY DEFINER`). Writes service role only |
+| `asset_events` | History: `first_seen`, `source_linked`, `source_removed`, `status_changed`, `context_changed`, `reappeared` (and phase 2/3 kinds), with `from_value`/`to_value` (≤ 200 chars), `actor` (null for the sync) and `detail` | Same as `asset_sources` |
+| `asset_sync_runs` | Per (owner, source): `last_ok_at`, `last_error_at`, `error_count`, so the reconcile job alerts on the third failure in a row | Service role only (RLS on, no policies) |
+
+All cascade from `auth.users`, so account erasure removes them. `cleanup-retention.ts` deletes `asset_events` older than 13 months. Criticality and environment edited on the register are mirrored onto every `monitored_targets` row for the host.
 
 ## Entity-relationship (core)
 
@@ -106,9 +210,26 @@ erDiagram
     engagements ||--o{ engagement_scope_hosts : scopes
     engagements ||--o{ exploit_chains : maps
     engagements ||--o{ exploit_simulations : plans
+    engagements ||--o{ engagement_contacts : contacts
+    engagements ||--o{ engagement_testing_windows : slots
+    engagements ||--o| engagement_reports : "reported in"
+    engagement_reports ||--o{ engagement_report_items : contains
+    engagements ||--o{ engagement_coverage : "test areas"
+    engagements ||--o{ engagement_findings : "confirmed as we go"
+    engagements ||--o{ engagement_activity : "test log"
+    engagements ||--o{ engagement_retests : "asked for again"
+    engagement_retests ||--o{ engagement_retest_items : covers
+    engagement_report_items ||--o{ engagement_retest_items : "tested again"
+    engagements ||--o{ engagement_letters : "proved by"
+    engagements ||--o{ engagement_secrets : "sealed, erased at the end"
+    engagements ||--o{ engagement_messages : "talked about in"
+    engagements ||--o{ engagement_alerts : "told about once"
+    engagement_requests o|--o| engagements : "booked as"
     users ||--o{ asset_inventory : owns
     users ||--o{ deletion_requests : requests
     users ||--o{ finding_assignments : "owns / is assigned"
+    users ||--o{ finding_work_status : "owns (091)"
+    users ||--o{ finding_comments : "owns / writes (091)"
     users ||--o{ lookout_reports : "receives (customer)"
     lookout_reports ||--o{ lookout_report_items : contains
     users ||--o| workspace_connections : connects
@@ -142,6 +263,16 @@ erDiagram
         text check_id "unique with owner + target_host"
         uuid assignee FK
     }
+    finding_work_status {
+        text check_id "unique with owner + target_host"
+        text status "in_progress|mitigated|awaiting_validation"
+        timestamptz set_at
+    }
+    finding_comments {
+        text check_id "with owner + target_host"
+        uuid author FK "null once deleted"
+        text body "plain text, 1-2000"
+    }
     lookout_reports {
         text status "draft|published|acknowledged"
         date period_start
@@ -151,6 +282,15 @@ erDiagram
         int priority
         bool included
         text fix_owner "customer|it_supplier|hosting_provider|unknown"
+    }
+    engagement_reports {
+        uuid engagement_id "unique"
+        text status "draft|published|acknowledged"
+    }
+    engagement_report_items {
+        int priority
+        text outcome "confirmed|not_confirmed|not_tested|false_positive"
+        text retest_status "not_retested|fixed|still_present"
     }
     offensive_scan_authorizations {
         timestamptz expires_at "at most 30 days out (082)"
@@ -163,6 +303,11 @@ erDiagram
     scan_jobs {
         uuid scan_id FK "null => scheduled"
         text scan_profile "safe|full|offensive"
+        timestamptz run_after "null => now; a retry waits until then"
+        int retry_count "automatic retries, at most 2"
+        bool no_auto_retry "set before an offensive run; never requeued by a machine"
+        text failure_code "why it finally failed; scanFailure.ts has the words"
+        timestamptz failure_emailed_at "the owner was emailed; silences the site until a scan finishes"
     }
     cloud_credentials {
         text provider "aws|azure|gcp"
@@ -183,9 +328,9 @@ flowchart TB
     classDef t3 fill:#5a189a,stroke:#3c096c,color:#fff
     classDef t4 fill:#6a040f,stroke:#370617,color:#fff
     T1[Tier 1 - owner read + owner write via RLS:<br/>scans, monitored_targets, verifications, repo_connections,<br/>api_keys, webhooks, subscriptions webhook URLs]:::t1
-    T2[Tier 2 - owner read, SERVICE-ROLE write only:<br/>scan_results, scan_jobs, finding_lifecycle, finding_triage,<br/>asset_inventory, dns_snapshots, emerging_threat_alerts,<br/>lookalike_domains, ticket_links, deletion_requests,<br/>m365_tenants - tenant ID only, no secret,<br/>exploitability_assessments, engagements, engagement_scope_hosts,<br/>exploit_chains, exploit_simulations]:::t2
+    T2[Tier 2 - owner read, SERVICE-ROLE write only:<br/>scan_results, scan_jobs, finding_lifecycle, finding_triage,<br/>asset_inventory, dns_snapshots, emerging_threat_alerts,<br/>lookalike_domains, ticket_links, deletion_requests,<br/>m365_tenants - tenant ID only, no secret,<br/>exploitability_assessments, engagements, engagement_scope_hosts,<br/>engagement_contacts, engagement_testing_windows,<br/>exploit_chains, exploit_simulations,<br/>finding_comments - team members read too]:::t2
     T3[Tier 3 - validate-before-save, service-role write:<br/>ticket_integrations, oncall, siem_integrations,<br/>cloud_credentials, target_auth_credentials,<br/>uptime_integrations - key encrypted, no client policy,<br/>workspace_connections - refresh token sealed, no client policy]:::t3
-    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, lookout_reports, lookout_report_items -<br/>read and written only through API routes]:::t4
+    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts<br/>read and written only through API routes]:::t4
     N1["Secrets at rest: Tier-3 tokens, keys, session cookies and cloud credentials<br/>are sealed with AES-256-GCM on write (credentialEncryption.ts); legacy plaintext rows<br/>are rewritten by encrypt-stored-secrets.yml. S-1/S-2 are fixed in code; OT-05 confirms the key in Azure"]:::t3
     N3["No CVE tables: 069's cve_cpe_matches, cve_records, cve_index_state dropped in 081.<br/>The index is objects in the Supabase Storage bucket cve-index"]:::t2
     N2["Dead schema: organizations, org_members, rbac, sso_providers<br/>migrations 034-036 - zero code importers. No multi-org/MSP tenancy exists."]:::t4
@@ -196,7 +341,9 @@ flowchart TB
 > high` (default `normal`) and `production | staging | development | test` (or
 > null). They weight the estate "fix this first" rank (`estatePriority.ts`).
 > Owner-writable under 026's UPDATE policy like `scan_profile`; team members
-> can read but not change them.
+> can read but not change them. Since 095 the dashboard writes them through
+> `PUT /api/asset-register/site` (owner or team admin), which records them on
+> the host's `assets` row and mirrors them back here, so both always agree.
 
 > **Review findings referenced:** S-1/S-2 (plaintext credentials-at-rest, since
 > fixed in code: see "Secrets at rest" in `ARCHITECTURE-NOTES.md`) and the

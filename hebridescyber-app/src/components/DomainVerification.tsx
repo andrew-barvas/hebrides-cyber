@@ -12,6 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
 import { supabase } from "@/lib/supabaseClient";
+import { isVerificationCurrent } from "@/lib/verificationExpiry";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -26,7 +27,9 @@ type StartResponse = {
 
 type CheckResponse = { verified: boolean; hints?: string[] };
 
-type KnownDomain = { domain: string; verified: boolean };
+// lapsed: was verified, but the daily re-check couldn't find the record or
+// file and the verification expired (migration 107), so scans have stopped.
+type KnownDomain = { domain: string; verified: boolean; lapsed: boolean; expiresAt: string | null };
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -65,8 +68,13 @@ export default function DomainVerification() {
   const [error, setError] = useState<string | null>(null);
 
   const loadKnown = useCallback(async () => {
-    const { data } = await supabase.from("verifications").select("domain, verified_at").order("created_at", { ascending: false });
-    setKnown(((data ?? []) as { domain: string; verified_at: string | null }[]).map((v) => ({ domain: v.domain, verified: Boolean(v.verified_at) })));
+    const { data } = await supabase.from("verifications").select("domain, verified_at, expires_at").order("created_at", { ascending: false });
+    setKnown(
+      ((data ?? []) as { domain: string; verified_at: string | null; expires_at?: string | null }[]).map((v) => {
+        const verified = isVerificationCurrent(v);
+        return { domain: v.domain, verified, lapsed: Boolean(v.verified_at) && !verified, expiresAt: v.expires_at ?? null };
+      }),
+    );
   }, []);
 
   useEffect(() => {
@@ -127,7 +135,7 @@ export default function DomainVerification() {
       <div className="space-y-4 px-5 pb-5 pt-1">
         <p className="text-sm text-cybermuted">
           We only scan sites you control. Scanning a site tests it the way an attacker would, so we ask for proof first:
-          add a DNS record, or upload a small file. You only do this once per domain.
+          add a DNS record, or upload a small file. Leave it in place: we re-check it every few months.
         </p>
 
         {known.length > 0 && (
@@ -136,11 +144,16 @@ export default function DomainVerification() {
               <li key={d.domain} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                 <span className="font-mono text-cybertext/80">{d.domain}</span>
                 {d.verified ? (
-                  <span className="text-xs font-semibold text-neon">Verified</span>
+                  <span className="text-xs font-semibold text-neon" title={d.expiresAt ? `We re-check before ${d.expiresAt.slice(0, 10)}` : undefined}>
+                    Verified
+                  </span>
                 ) : (
-                  <Button variant="secondary" size="sm" disabled={busy} onClick={() => start(`https://${d.domain}`)}>
-                    Show instructions
-                  </Button>
+                  <span className="flex items-center gap-2">
+                    {d.lapsed && <span className="text-xs font-semibold text-warning">Lapsed: scans stopped</span>}
+                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => start(`https://${d.domain}`)}>
+                      Show instructions
+                    </Button>
+                  </span>
                 )}
               </li>
             ))}

@@ -96,7 +96,7 @@ describe("POST /api/webhooks", () => {
   });
 
   it("rejects an unsupported HTTP method", async () => {
-    const { req, res } = mockReqRes("PATCH");
+    const { req, res } = mockReqRes("PUT");
     await handler(req, res);
     expect(res._getStatusCode()).toBe(405);
   });

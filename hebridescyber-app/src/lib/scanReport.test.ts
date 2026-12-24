@@ -80,3 +80,36 @@ describe("buildScanReport proof of exploit", () => {
     expect(report.findings[2].proof_of_exploit?.validated_at).toBeNull();
   });
 });
+
+describe("buildScanReport Threat Watch", () => {
+  const stored = {"schema": 1, "status": "checked", "evaluatedAt": "2026-10-01T00:05:00.000Z", "threatsChecked": 3, "serviceScanFailed": false, "truncated": false, "items": [{"threatId": "t1", "slug": "nemesiis", "version": 2, "name": "NemesIIS <b>", "severity": "critical", "cves": ["CVE-2026-0001"], "kev": true, "verdict": "exposed", "assets": [{"kind": "web_host", "key": "shop.example", "verdict": "exposed", "confidence": "high", "reason": "version_in_range", "product": "IIS", "version": "10.0", "packagedBy": null, "note": null, "feature": null}]}]};
+  const withCve: Finding[] = [...findings, { severity: "high", title: "Old IIS", detail: "d", checkId: "fp.iis", cveIds: ["CVE-2026-0001"] }];
+
+  it("carries the scan's Threat Watch snapshot, linked to findings with the same CVE", () => {
+    const report = buildScanReport(scan, { ...result, results: { findings: withCve, threat_watch: stored } }, null);
+    expect(report.threat_watch).toMatchObject({ status: "checked", threats_checked: 3, evaluated_at: "2026-10-01T00:05:00.000Z" });
+    expect(report.threat_watch?.items[0]).toMatchObject({
+      slug: "nemesiis",
+      verdict: "exposed",
+      kev: true,
+      related_finding_check_ids: ["fp.iis"],
+      url: expect.stringMatching(/^https:\/\/www\.hebridescyber\.co\.uk\/dashboard\/threats\/nemesiis$|\/dashboard\/threats\/nemesiis$/),
+    });
+  });
+
+  it("leaves the block out for older scans and while Threat Watch is off, but says when it couldn't check", () => {
+    expect("threat_watch" in buildScanReport(scan, result, null)).toBe(false);
+    const off = { ...stored, status: "off", items: [] };
+    expect("threat_watch" in buildScanReport(scan, { ...result, results: { findings, threat_watch: off } }, null)).toBe(false);
+    const error = { ...stored, status: "error", items: [] };
+    expect(buildScanReport(scan, { ...result, results: { findings, threat_watch: error } }, null).threat_watch).toMatchObject({ status: "error", items: [] });
+  });
+
+  it("doesn't change the findings, counts or score", () => {
+    const plain = buildScanReport(scan, result, null);
+    const withTw = buildScanReport(scan, { ...result, results: { findings, threat_watch: stored } }, null);
+    expect(withTw.findings).toEqual(plain.findings);
+    expect(withTw.counts).toEqual(plain.counts);
+    expect(withTw.score).toBe(plain.score);
+  });
+});

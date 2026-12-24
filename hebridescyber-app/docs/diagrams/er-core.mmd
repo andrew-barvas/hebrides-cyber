@@ -17,6 +17,8 @@ erDiagram
     users ||--o{ asset_inventory : owns
     users ||--o{ deletion_requests : requests
     users ||--o{ finding_assignments : "owns / is assigned"
+    users ||--o{ finding_work_status : "owns (091)"
+    users ||--o{ finding_comments : "owns / writes (091)"
     users ||--o{ lookout_reports : "receives (customer)"
     lookout_reports ||--o{ lookout_report_items : contains
     users ||--o| workspace_connections : connects
@@ -55,6 +57,16 @@ erDiagram
         text target_host
         text check_id "unique with owner + target_host"
         uuid assignee FK
+    }
+    finding_work_status {
+        text check_id "unique with owner + target_host"
+        text status "in_progress|mitigated|awaiting_validation"
+        timestamptz set_at
+    }
+    finding_comments {
+        text check_id "with owner + target_host"
+        uuid author FK "null once deleted"
+        text body "plain text, 1-2000"
     }
     lookout_reports {
         text status "draft|published|acknowledged"

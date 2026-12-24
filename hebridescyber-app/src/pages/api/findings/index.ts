@@ -4,8 +4,10 @@
 //
 //   ?view=grouped|rows  (default grouped: one entry per checkId base)
 //   &site=<host> &severity=critical,high &kev=1 &epssMin=0.1 &category=headers
-//   &triage=open|triaged|all|accepted_risk|false_positive|snoozed (default open)
+//   &triage=open|triaged|all|accepted_risk|false_positive|snoozed|not_applicable (default open)
 //   &sla=breached|due_soon|on_track &minAgeDays=30 &page=1 &pageSize=50
+//   &status=open|in_progress|mitigated|awaiting_validation  — work status
+//                 (migration 091; "open" = no status), alongside &triage
 //   &format=csv  — the whole filtered list as a download (no paging)
 //   &assignee=unassigned|me|<user id>  — who it's assigned to (migration 078)
 //   &account=<owner id>  — a team member reading that owner's findings,
@@ -87,6 +89,7 @@ export async function respondWithFindings(req: NextApiRequest, res: NextApiRespo
     // A team member viewing the owner's account: no triage or assignment.
     readOnly: opts.readOnly === true,
     triageAvailable: data.triageAvailable,
+    workAvailable: data.workAvailable === true,
     slaEnabled: data.slaEnabled,
     detailComplete: data.detailComplete,
     truncated: data.truncated,

@@ -58,10 +58,10 @@ beforeEach(() => {
   signOutMock.mockReset().mockResolvedValue(undefined);
 });
 
-const MARKETING_LINKS = ["Services", "What We Check", "Pricing", "Blog", "Contact"];
+const MARKETING_LINKS = ["Lookout", "What We Check", "Pricing", "Threats", "Blog", "Contact"];
 
 async function renderSignedOut() {
-  render(<Header />);
+  render(<Header showThreats />);
   await waitFor(() => expect(screen.getByText("Sign in")).toBeInTheDocument());
 }
 
@@ -70,7 +70,7 @@ async function renderSignedIn(pathname: string, isAdmin = false) {
   state.session = { user: { id: "user-1" } };
   state.isAdmin = isAdmin;
   document.cookie = `${SESSION_COOKIE}=x`;
-  render(<Header />);
+  render(<Header showThreats />);
   await waitFor(() => expect(screen.getByText("Sign out")).toBeInTheDocument());
 }
 
@@ -82,20 +82,20 @@ describe("Header — loading the Supabase client only when needed", () => {
   });
 
   it("picks up a sign-in on the next navigation, without a page reload", async () => {
-    const { rerender } = render(<Header />);
+    const { rerender } = render(<Header showThreats />);
     await waitFor(() => expect(screen.getByText("Sign in")).toBeInTheDocument());
 
     state.session = { user: { id: "user-1" } };
     document.cookie = `${SESSION_COOKIE}=x`;
     state.pathname = "/dashboard";
-    rerender(<Header />);
+    rerender(<Header showThreats />);
 
     await waitFor(() => expect(screen.getByText("Sign out")).toBeInTheDocument());
   });
 
   it("loads the client on a sign-in callback URL so it can finish the sign-in", async () => {
     window.history.replaceState(null, "", "/?code=abc");
-    render(<Header />);
+    render(<Header showThreats />);
     await waitFor(() => expect(onAuthStateChangeMock).toHaveBeenCalled());
   });
 
@@ -150,5 +150,34 @@ describe("Header — marketing nav vs app-shell nav", () => {
       expect(within(drawer).queryByText(label)).not.toBeInTheDocument();
     }
     expect(within(drawer).getByText("Dashboard")).toBeInTheDocument();
+  });
+});
+
+describe("Header, free check button", () => {
+  it("links signed-out visitors to the free check, in the bar and in the mobile drawer", async () => {
+    await renderSignedOut();
+    expect(screen.getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+    fireEvent.click(screen.getByLabelText("Open navigation menu"));
+    const drawer = document.getElementById("mobile-nav")!;
+    expect(within(drawer).getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+  });
+
+  it("is hidden once signed in", async () => {
+    await renderSignedIn("/blog");
+    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
+  });
+
+  it("never shows on the app shell, even before the session check answers", () => {
+    state.pathname = "/dashboard";
+    render(<Header />);
+    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
+  });
+});
+
+describe("Header, threat advisories off", () => {
+  it("leaves the Threats link out, so no page links to a 404", () => {
+    render(<Header />);
+    expect(screen.queryByText("Threats")).not.toBeInTheDocument();
+    expect(screen.getByText("Blog")).toBeInTheDocument();
   });
 });

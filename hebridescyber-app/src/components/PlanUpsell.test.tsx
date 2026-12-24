@@ -16,6 +16,6 @@ describe("PlanUpsell", () => {
     unmount();
     render(<PlanUpsell plan="agency" />);
     expect(screen.queryByText(/top tier/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "See Tier A" })).toHaveAttribute("href", "/pricing");
+    expect(screen.getByRole("link", { name: "See Lookout" })).toHaveAttribute("href", "/lookout");
   });
 });

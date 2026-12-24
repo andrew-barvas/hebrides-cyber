@@ -146,7 +146,7 @@ export default function ChurchesPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// ready?</p>
           <h2 className="mb-2 text-2xl font-bold">See where your site and email stand, at no cost</h2>
           <p className="mb-6 text-cybertext/70">
-            Free automated scan, one-page report in 24 hours, no commitment. Ongoing monitoring starts at
+            Free automated scan, usually ready within minutes of proving you own the site. No commitment. Ongoing monitoring starts at
             £20/month if you want it kept up to date.
           </p>
           <div className="flex flex-wrap justify-center gap-3">

@@ -1,6 +1,6 @@
 "use client";
 
-// Lets a logged-in user request one of the three one-off audit tiers
+// Lets a logged-in user request a one-off audit
 // without leaving the app — posts to /api/account/request-audit, which
 // reuses the same contact_enquiries pipeline the public /contact form
 // writes to. Tier copy is the shared src/lib/auditTiers.ts, the same
@@ -39,8 +39,8 @@ export default function RequestAudit({ token }: { token: string }) {
     <section className="rounded-xl border border-cyberborder bg-cyberpanel p-5">
       <h2 className="mb-4 font-mono text-xs text-cybermuted uppercase tracking-wide">// request an audit</h2>
       <p className="mb-4 text-xs text-cybertext/50 leading-relaxed">
-        Want a scoped, invoiced engagement instead of continuous monitoring? Request one of
-        these directly — we&apos;ll follow up at your account email.
+        Want a scoped, invoiced engagement instead of continuous monitoring? Request one
+        here and we&apos;ll follow up at your account email.
       </p>
 
       <div className="mb-4 grid gap-2 sm:grid-cols-2">

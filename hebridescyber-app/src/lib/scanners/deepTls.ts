@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Finding } from "./index";
 import * as FIX from "./remediationText";
+import { readTlsServing, type TlsServing } from "./tlsServing";
 
 const execFileAsync = execTool;
 
@@ -174,6 +175,12 @@ export type DeepTlsResult =
       truncated: boolean;
       findings: Finding[];
       note?: string;
+      /**
+       * checkIds this run could not evaluate, read by findingLifecycle.ts's
+       * scanCoverage(): silence about them is not a fix. Set when the
+       * post-quantum check didn't run (see pqKeyExchangeEvaluated()).
+       */
+      incompleteChecks?: string[];
     }
   | { status: "not_configured"; host: string; findings: [] }
   | { status: "skipped"; host: string; findings: []; note: string }
@@ -255,9 +262,10 @@ const SUPPRESSED_PREFIXES = ["cookie_", "overall_grade"];
  * testssl.sh check ids that represent Azure Static Web Apps / CDN platform
  * configuration that the app operator cannot change. When — and only when —
  * the target is detected as served by Azure's platform (PLATFORM_TLS_TECHNOLOGIES
- * in the fingerprint), these are demoted to "info": still in the report for
- * transparency, but not penalising a score for something the customer can't
- * fix.
+ * in the fingerprint, or Azure's own default certificate, see tlsServing.ts),
+ * these are demoted to "info": still in the report for transparency, but not
+ * penalising a score for something the customer can't fix. Their advice says
+ * the same instead of giving web-server settings the customer has no access to.
  *
  * Never demoted for other targets. On a self-hosted nginx, obsolete CBC
  * suites or SHA-1 signature algorithms are the operator's own configuration
@@ -267,16 +275,37 @@ export const PLATFORM_TLS_TECHNOLOGIES = ["Azure CDN", "Azure App Service"] as c
 
 export type DeepTlsOptions = {
   platformManagedTls?: boolean;
+  /** What plain handshakes saw. A null in it means unknown, and testssl's verdict stands. */
+  serving?: TlsServing | null;
   /** The profile promises no test payloads: skip INTRUSIVE_PROBE_ARGS. */
   nonIntrusive?: boolean;
 };
 
 const PLATFORM_INFRA_IDS = new Set([
   "cert_trust_wildcard",  // Azure CDN shares a wildcard cert across customers on the platform
-  "FS_KEMs",              // Post-quantum key encapsulation — future-proofing concern, not a current threat
+  // FS_KEMs (post-quantum key exchange) is not here: it is always "info" on
+  // every target, see buildPostQuantumFinding().
   "FS_TLS12_sig_algs",    // RSA+SHA1 in TLS 1.2 signature algorithms — Azure platform TLS config
   "cipherlist_OBSOLETED", // CBC cipher suites in TLS 1.2 — Azure SWA platform; TLS 1.3 is available to modern clients
+  "OCSP_stapling",        // each Azure front-end node staples or not from its own cache
 ]);
+
+/** Verdicts plain handshakes can overturn or put down to the platform, so they are worth making. */
+function needsServingRead(entries: TestsslEntry[]): boolean {
+  return entries.some((e) => PLATFORM_INFRA_IDS.has(normaliseCheckId(e.id)) && SEVERITY_MAP[e.severity.toUpperCase()] !== undefined);
+}
+
+/**
+ * True when the handshakes disprove this entry. An id with a certificate
+ * suffix (" <hostCert#1>") means the host serves more than one certificate and
+ * we read only one of them, so nothing is disproved.
+ */
+function disprovedByServing(entry: TestsslEntry, serving: TlsServing | null | undefined): boolean {
+  if (!serving) return false;
+  if (entry.id === "cert_trust_wildcard") return serving.servesWildcard === false;
+  if (entry.id === "OCSP_stapling") return serving.ocspStapled === true;
+  return false;
+}
 
 /**
  * tls.ts already reports a self-signed certificate as `tls.self-signed`.
@@ -335,6 +364,8 @@ const TITLES: Record<string, string> = {
   cert_ocspRevoked: "Certificate has been revoked (OCSP)",
   cert_crlRevoked: "Certificate has been revoked (CRL)",
   OCSP_stapling: "OCSP stapling not enabled",
+  cert_trust_wildcard: "Wildcard certificate in use",
+  FS_TLS12_sig_algs: "SHA-1 signatures accepted in TLS 1.2 handshakes",
   certificate_transparency: "No Certificate Transparency information",
   cipher_order: "Server does not enforce its own cipher order",
 };
@@ -360,7 +391,10 @@ const CIPHER_CATEGORY_LABELS: Record<string, string> = {
 
 function remediationFor(id: string): string {
   if (id.startsWith("cipherlist_") || id.startsWith("cipher-")) return FIX.DEEP_TLS_CIPHERS;
-  if (id.startsWith("cert_") || id.startsWith("intermediate_cert") || id === "OCSP_stapling") {
+  if (id === "OCSP_stapling") return FIX.DEEP_TLS_OCSP_STAPLING;
+  if (id === "cert_trust_wildcard") return FIX.DEEP_TLS_WILDCARD_CERTIFICATE;
+  if (id === "FS_TLS12_sig_algs") return FIX.DEEP_TLS_SIGNATURE_ALGORITHMS;
+  if (id.startsWith("cert_") || id.startsWith("intermediate_cert")) {
     return FIX.DEEP_TLS_CERTIFICATE;
   }
   if (["SSLv2", "SSLv3", "TLS1", "TLS1_1", "TLS1_2", "TLS1_3"].includes(id)) return FIX.DEEP_TLS_PROTOCOL;
@@ -465,6 +499,7 @@ function buildCipherFinding(entries: TestsslEntry[], platformManagedTls: boolean
   if (entries.length === 0) return null;
 
   let worst: Finding["severity"] | null = null;
+  const allPlatform = platformManagedTls && entries.every((e) => PLATFORM_INFRA_IDS.has(e.id));
   const categoryParts: string[] = [];
   const suiteNames: string[] = [];
   const cves = new Set<string>();
@@ -508,10 +543,69 @@ function buildCipherFinding(entries: TestsslEntry[], platformManagedTls: boolean
     severity: worst,
     title: `[testssl] Weak cipher suites accepted (${groupCount} group${groupCount === 1 ? "" : "s"})`,
     detail: details.join(". "),
-    remediation: FIX.DEEP_TLS_CIPHERS,
+    remediation: allPlatform ? FIX.DEEP_TLS_PLATFORM_MANAGED : FIX.DEEP_TLS_CIPHERS,
   };
   if (cves.size > 0) finding.cveIds = [...cves].sort();
   return finding;
+}
+
+// ---- Post-quantum key exchange ----------------------------------------------
+
+/**
+ * testssl.sh's post-quantum verdict. Under --fs, testssl.sh 3.2.4 offers the
+ * ML-KEM groups (X25519MLKEM768 0x11EC, SecP256r1MLKEM768, SecP384r1MLKEM1024,
+ * pure MLKEM512/768/1024) from its own sockets, with real key shares from
+ * etc/tls_data.txt and HelloRetryRequest handling, and reads the group the
+ * server picks from its ServerHello. So the verdict does not depend on the
+ * runner's OpenSSL supporting ML-KEM. It writes `FS_KEMs` as
+ *   LOW "No KEMs offered"      -> the finding below
+ *   OK  "<the groups offered>" -> dropped by --severity LOW, i.e. no finding
+ * and writes nothing at all when the server offers no ECDHE key exchange.
+ */
+const PQ_TESTSSL_ID = "FS_KEMs";
+
+/**
+ * The finding's stable identity. Kept as the generic `deep-tls.finding:<id>`
+ * shape this verdict already had before it got its own title and text, so
+ * existing findings carry over as "unchanged" rather than closing and
+ * reopening.
+ */
+export const PQ_KEX_CHECK_ID = `deep-tls.finding:${PQ_TESTSSL_ID}`;
+
+/**
+ * Not quantum-ready is a readiness gap, not a vulnerability: nothing today
+ * breaks the classical key exchange, and the risk is "harvest now, decrypt
+ * later" against long-lived secrets. So it is "info" on every target rather
+ * than testssl.sh's LOW, and carries its own migration-focused text instead of
+ * DEEP_TLS_VULNERABILITY's "update the TLS library" advice.
+ */
+function buildPostQuantumFinding(entry: TestsslEntry): Finding {
+  return {
+    checkId: PQ_KEX_CHECK_ID,
+    severity: "info",
+    title: "[testssl] Not quantum-ready: no hybrid post-quantum key exchange (ML-KEM) offered",
+    detail:
+      "The server did not accept any ML-KEM key exchange group, such as the hybrid X25519MLKEM768 that current " +
+      "browsers and CDNs use by default, so every session is protected by classical key exchange alone. This is not " +
+      "a vulnerability today; it means traffic recorded now could be decrypted once a large quantum computer exists " +
+      `("harvest now, decrypt later"). testssl.sh: ${entry.finding}`,
+    remediation: FIX.DEEP_TLS_POST_QUANTUM,
+  };
+}
+
+/**
+ * Whether this run evaluated the post-quantum check, so that no finding means
+ * "ML-KEM offered" rather than "never looked". It did when testssl.sh wrote an
+ * FS_KEMs entry. Without one, a clean exit means --fs ran and saw either ML-KEM
+ * (rated OK, so filtered) or no ECDHE at all, unless testssl.sh skipped its
+ * forward-secrecy section with a client-side WARN. A run that was killed or
+ * errored may never have reached --fs, so its silence is not evidence
+ * (CLAUDE.md rule 7).
+ */
+export function pqKeyExchangeEvaluated(entries: TestsslEntry[], exitedCleanly: boolean): boolean {
+  if (entries.some((e) => normaliseCheckId(e.id) === PQ_TESTSSL_ID)) return true;
+  if (!exitedCleanly) return false;
+  return !entries.some((e) => /^FS(_|$)/.test(normaliseCheckId(e.id)) && ["WARN", "FATAL"].includes(e.severity.toUpperCase()));
 }
 
 /**
@@ -523,9 +617,10 @@ export function buildFindings(
   entries: TestsslEntry[],
   options: DeepTlsOptions = {}
 ): { findings: Finding[]; truncated: boolean; warnCount: number } {
-  const platformManagedTls = options.platformManagedTls ?? false;
+  const platformManagedTls = Boolean(options.platformManagedTls || options.serving?.azurePlatform);
   const cipherEntries: TestsslEntry[] = [];
   const byCheckId = new Map<string, Finding>();
+  let postQuantum: Finding | null = null;
   let warnCount = 0;
 
   for (const entry of entries) {
@@ -540,13 +635,22 @@ export function buildFindings(
     const severity = SEVERITY_MAP[rawSeverity];
     if (!severity) continue; // OK / INFO / DEBUG — not a defect
     if (shouldSuppress(id, entry.finding)) continue;
+    if (disprovedByServing(entry, options.serving)) continue;
+
+    if (id === PQ_TESTSSL_ID) {
+      postQuantum = buildPostQuantumFinding(entry);
+      continue;
+    }
 
     if (isCipherSuiteId(id)) {
       cipherEntries.push({ ...entry, id });
       continue;
     }
 
-    const effectiveSeverity: Finding["severity"] = platformManagedTls && PLATFORM_INFRA_IDS.has(id) ? "info" : severity;
+    // A wildcard certificate the customer brought to Azure is theirs to change.
+    const ownWildcard = id === "cert_trust_wildcard" && options.serving?.servesWildcard === true;
+    const platformOwned = platformManagedTls && PLATFORM_INFRA_IDS.has(id) && !ownWildcard;
+    const effectiveSeverity: Finding["severity"] = platformOwned ? "info" : severity;
     const cwe = entry.cwe?.trim();
     const checkId = `deep-tls.finding:${id}`;
     const finding: Finding = {
@@ -557,7 +661,7 @@ export function buildFindings(
       // ("offered (NOT ok)", "VULNERABLE, uses 64 bit block ciphers", ...) —
       // i.e. the evidence, carried through unedited.
       detail: cwe ? `${entry.finding} (${cwe})` : entry.finding,
-      remediation: remediationFor(id),
+      remediation: platformOwned ? FIX.DEEP_TLS_PLATFORM_MANAGED : remediationFor(id),
     };
     const cves = cveIdsFrom(entry);
     if (cves.length > 0) finding.cveIds = cves;
@@ -578,10 +682,18 @@ export function buildFindings(
     return (a.checkId ?? "").localeCompare(b.checkId ?? "");
   });
 
-  return { findings: all.slice(0, MAX_FINDINGS), truncated: all.length > MAX_FINDINGS, warnCount };
+  // The post-quantum finding sits outside the cap: as an "info" it would be
+  // the first cut on a busy host, and a cut finding reads as fixed next scan.
+  const findings = all.slice(0, MAX_FINDINGS);
+  if (postQuantum) findings.push(postQuantum);
+  return { findings, truncated: all.length > MAX_FINDINGS, warnCount };
 }
 
 // ---- Runner -----------------------------------------------------------------
+
+export function incompleteChecksFor(entries: TestsslEntry[], exitedCleanly: boolean): { incompleteChecks?: string[] } {
+  return pqKeyExchangeEvaluated(entries, exitedCleanly) ? {} : { incompleteChecks: [PQ_KEX_CHECK_ID] };
+}
 
 /**
  * The run's own failure: a FATAL entry with nothing rated alongside it. That
@@ -637,6 +749,14 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
 
   const args = [...TESTSSL_OUTPUT_ARGS, "--jsonfile", jsonFile, ...testsslScopeArgs(options.nonIntrusive), uri];
 
+  // Best-effort: a failed read is "don't know", so testssl's verdicts stand.
+  const buildFromRun = async (entries: TestsslEntry[]) => {
+    const serving = needsServingRead(entries)
+      ? await readTlsServing(host, Number(port), { checkStapling: entries.some((e) => normaliseCheckId(e.id) === "OCSP_stapling") })
+      : null;
+    return buildFindings(entries, { ...options, serving });
+  };
+
   const readEntries = async (): Promise<TestsslEntry[]> => {
     try {
       return parseTestsslJson(await readFile(jsonFile, "utf8"));
@@ -654,7 +774,7 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
     const entries = await readEntries();
     const problem = scanProblemOf(entries);
     if (problem) return { status: "error", host, findings: [], note: `testssl.sh could not test the server: ${problem}` };
-    const { findings, truncated, warnCount } = buildFindings(entries, options);
+    const { findings, truncated, warnCount } = await buildFromRun(entries);
     return {
       status: "completed",
       host,
@@ -662,6 +782,7 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
       truncated,
       findings,
       note: warnCount > 0 ? `testssl.sh reported ${warnCount} scanner-side warning(s), not emitted as findings.` : undefined,
+      ...incompleteChecksFor(entries, true),
     };
   } catch (err) {
     const error = err as NodeJS.ErrnoException;
@@ -677,7 +798,7 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
     const problem = scanProblemOf(entries);
     if (problem) return { status: "error", host, findings: [], note: `testssl.sh could not test the server: ${problem}` };
     if (entries.length > 0) {
-      const { findings, truncated, warnCount } = buildFindings(entries, options);
+      const { findings, truncated, warnCount } = await buildFromRun(entries);
       return {
         status: "completed",
         host,
@@ -688,6 +809,7 @@ export async function runDeepTls(targetUrl: string, options: DeepTlsOptions = {}
           `testssl.sh did not exit cleanly (${error.message}); reporting the ${entries.length} check(s) it completed` +
           (warnCount > 0 ? `, excluding ${warnCount} scanner-side warning(s)` : "") +
           ".",
+        ...incompleteChecksFor(entries, false),
       };
     }
 

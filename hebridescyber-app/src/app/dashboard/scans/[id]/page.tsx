@@ -20,6 +20,8 @@ import ScoreTrend, { type ScorePoint } from "@/components/ScoreTrend";
 import { ScorePlanner } from "@/components/ScorePlanner";
 import FixWizard from "@/components/FixWizard";
 import CeReadinessPanel from "@/components/CeReadinessPanel";
+import { RecheckNotice } from "@/components/RecheckNotice";
+import { ScanFailedNotice } from "@/components/ScanFailedNotice";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
 import { findPreviousFindingsClient, findScoreHistoryClient } from "@/lib/clientScanHistory";
 import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
@@ -27,6 +29,8 @@ import { checkBreakdown } from "@/lib/checkBreakdown";
 import { fetchExecutiveReport } from "@/lib/executiveReportClient";
 import { signedInCrawlStatus } from "@/lib/signedInCrawlStatus";
 import { pickRepoForTarget, type RepoConnectionRow } from "@/lib/repoTargets";
+import { useAppSession } from "@/components/app-shell/AppShell";
+import { ScanThreatWatchSection } from "@/components/threatWatch/ScanThreatWatchSection";
 import type { DnsResult, ExposureResult, HeadersResult, ScriptInventoryResult, TlsResult } from "@/lib/scanners";
 
 type Finding = ViewFinding;
@@ -82,7 +86,7 @@ function ScanProgressPanel({ scanId, onComplete }: { scanId: string; onComplete:
       if (data) {
         setStatus(data as ScanRunStatus);
         setLastUpdated(Date.now());
-        if (data.status === "completed" || data.status === "failed") {
+        if (data.status === "completed" || data.status === "failed" || data.status === "rechecked") {
           onCompleteRef.current();
           return;
         }
@@ -212,6 +216,8 @@ type ScanResult = {
     /** Only the fields the report reads (playwright.ts). */
     playwright?: { finalUrl?: string; screenshot?: unknown };
     findings?: Finding[];
+    /** Threat Watch snapshot (threatWatch/scanSnapshot.ts); read with readScanThreatWatch. */
+    threat_watch?: unknown;
   };
   summary: string | null;
   score: number | null;
@@ -449,6 +455,10 @@ export default function ScanDetailPage() {
   const [result, setResult] = useState<ScanResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** The site, when this id is a recheck: those keep no report. */
+  const [recheckOf, setRecheckOf] = useState<string | null>(null);
+  /** The site and stored reason, when this scan failed. */
+  const [failed, setFailed] = useState<{ targetUrl: string; code: string | null } | null>(null);
   const [diff, setDiff] = useState<FindingsDiff | null>(null);
   const [filter, setFilter] = useState<"all" | "new" | "fixed">("all");
   const [scoreHistory, setScoreHistory] = useState<ScorePoint[]>([]);
@@ -465,6 +475,7 @@ export default function ScanDetailPage() {
   // holding an expired token after a few hours idle, which silently 401'd the
   // share-link and AI-fix buttons while the page still looked signed in.
   const sessionToken = useSessionToken();
+  const { plan } = useAppSession();
 
   // ?wizard=1 opens the Fix Wizard directly — read via window.location
   // rather than next/navigation's useSearchParams() to avoid that hook's
@@ -497,6 +508,16 @@ export default function ScanDetailPage() {
         .maybeSingle();
       if (fetchError) setError(fetchError.message);
       setResult(data as ScanResult | null);
+      if (!data && !fetchError) {
+        // A recheck keeps no report (versionRecheck.ts), so say so rather than wait for one.
+        const { data: scan } = await supabase.from("scans").select("status, target_url").eq("id", params.id).maybeSingle();
+        setRecheckOf(scan?.status === "rechecked" ? (scan.target_url as string) : null);
+        if (scan?.status === "failed") {
+          // No reason (an older scan, or one shared by someone else) reads as a general sentence.
+          const { data: job } = await supabase.from("scan_jobs").select("failure_code").eq("scan_id", params.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+          setFailed({ targetUrl: scan.target_url as string, code: (job?.failure_code as string | null | undefined) ?? null });
+        } else setFailed(null);
+      }
       setLoading(false);
     })().catch((err) => {
       setError((err as Error).message);
@@ -611,6 +632,9 @@ export default function ScanDetailPage() {
       </div>
     );
   }
+
+  if (!result && recheckOf) return <RecheckNotice targetUrl={recheckOf} />;
+  if (!result && failed) return <ScanFailedNotice targetUrl={failed.targetUrl} code={failed.code} />;
 
   if (!result) {
     return (
@@ -778,6 +802,9 @@ export default function ScanDetailPage() {
 
           {/* Attack chains */}
           <CriticalPaths findings={realOrdered} />
+
+          {/* Threat Watch: published threats this scan's evidence matched */}
+          <ScanThreatWatchSection value={result.results?.threat_watch} plan={plan} findings={realOrdered} />
 
           {/* Check breakdown */}
           <div>

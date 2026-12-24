@@ -3,11 +3,17 @@
 // Cards come from each threat's published snapshot (threat_versions at
 // threats.current_version), never from the draft rows a curator may be
 // editing. Only the intel the job refreshes (KEV, EPSS, the exploit-code
-// signal) is read live from threat_cves. Phase 2 adds "your status".
+// signal) is read live from threat_cves. Phase 2 adds "your status": the
+// caller's counts from threat_owner_summaries (exposures.ts), with threats that
+// affect them pinned to the top.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import { readSnapshot, type GuidanceStep, type ThreatSeverity, type ThreatSnapshot, type ThreatSource } from "./catalogue";
 import { CVE_COLUMNS, NOT_MIGRATED, type ThreatCveRow } from "./store";
+import { loadYourStatus, type YourStatus } from "./exposures";
+import { affectsYou, SOURCE_ASSET_KIND, type AssetKind } from "./reasons";
+
+export { affectsYou };
 
 export type CveIntel = {
   cveId: string;
@@ -40,9 +46,14 @@ export type ThreatCard = {
   cves: CveIntel[];
   guidance: { fix: GuidanceStep[]; afterPatch: GuidanceStep[] };
   sources: ThreatSource[];
+  /** The kinds of asset this version's rules can check; empty when it can't be checked automatically yet. */
+  checks: AssetKind[];
+  /** The caller's counts (phase 2); null until the engine has evaluated their account for this threat. */
+  yourStatus?: YourStatus | null;
 };
 
-type PublishedRow = { id: string; slug: string; published_at: string | null; current_version: number };
+/** A threat row cardsFor can turn into a card. The public advisory loader adds status and retired_at, which pass through untouched. */
+export type PublishedRow = { id: string; slug: string; published_at: string | null; current_version: number; status?: string; retired_at?: string | null };
 
 /** Pure: one card from the snapshot and the live intel rows. CVEs keep the snapshot's order. */
 export function toCard(row: PublishedRow, snapshot: ThreatSnapshot, cveRows: ThreatCveRow[]): ThreatCard {
@@ -76,12 +87,13 @@ export function toCard(row: PublishedRow, snapshot: ThreatSnapshot, cveRows: Thr
     }),
     guidance: snapshot.guidance,
     sources: snapshot.sources,
+    checks: [...new Set((Array.isArray(snapshot.rules) ? snapshot.rules : []).map((r) => SOURCE_ASSET_KIND[r.source]).filter(Boolean))],
   };
 }
 
 export type BoardResult = { ok: true; threats: ThreatCard[] } | { ok: false; status: 500 | 503; error: string };
 
-async function cardsFor(supabase: SupabaseClient, rows: PublishedRow[]): Promise<BoardResult> {
+export async function cardsFor(supabase: SupabaseClient, rows: PublishedRow[], ownerId: string | null): Promise<BoardResult> {
   if (rows.length === 0) return { ok: true, threats: [] };
   const ids = rows.map((r) => r.id);
   const [versions, cves] = await Promise.all([
@@ -102,24 +114,37 @@ async function cardsFor(supabase: SupabaseClient, rows: PublishedRow[]): Promise
     const snapshot = readSnapshot(snapshotFor.get(`${row.id}:${row.current_version}`));
     if (snapshot) threats.push(toCard(row, snapshot, cvesFor.get(row.id) ?? []));
   }
+  if (ownerId) {
+    const status = await loadYourStatus(supabase, ownerId, rows.map((r) => r.id));
+    if (!status.ok) return { ok: false, status: 500, error: status.error };
+    const idBySlug = new Map(rows.map((r) => [r.slug, r.id]));
+    for (const t of threats) t.yourStatus = status.byThreat.get(idBySlug.get(t.slug) ?? "") ?? null;
+    // "Affects you" cards first; newest first within each group (a stable sort keeps the order).
+    threats.sort((a, b) => Number(affectsYou(b)) - Number(affectsYou(a)));
+  }
   return { ok: true, threats };
 }
 
 const PUBLISHED_COLUMNS = "id, slug, published_at, current_version";
 
-/** Every published threat, newest first. */
-export async function loadBoard(supabase: SupabaseClient): Promise<BoardResult> {
+/** Every published threat, newest first; with ownerId, the caller's status on each and theirs pinned first. */
+export async function loadBoard(supabase: SupabaseClient, ownerId: string | null = null): Promise<BoardResult> {
   const { data, error } = await supabase.from("threats").select(PUBLISHED_COLUMNS).eq("status", "published").order("published_at", { ascending: false }).limit(100);
   if (error) return isMissingSchemaError(error) ? { ok: false, status: 503, error: NOT_MIGRATED } : { ok: false, status: 500, error: error.message };
-  return cardsFor(supabase, (data ?? []) as PublishedRow[]);
+  return cardsFor(supabase, (data ?? []) as PublishedRow[], ownerId);
 }
 
 /** One published threat by slug; null when there is no such published threat (drafts and retired ones included). */
-export async function loadPublishedThreat(supabase: SupabaseClient, slug: string): Promise<{ ok: true; threat: ThreatCard | null } | { ok: false; status: 500 | 503; error: string }> {
+export async function loadPublishedThreat(
+  supabase: SupabaseClient,
+  slug: string,
+  ownerId: string | null = null
+): Promise<{ ok: true; threat: ThreatCard | null; threatId: string | null } | { ok: false; status: 500 | 503; error: string }> {
   const { data, error } = await supabase.from("threats").select(PUBLISHED_COLUMNS).eq("slug", slug).eq("status", "published").maybeSingle();
   if (error) return isMissingSchemaError(error) ? { ok: false, status: 503, error: NOT_MIGRATED } : { ok: false, status: 500, error: error.message };
-  if (!data) return { ok: true, threat: null };
-  const cards = await cardsFor(supabase, [data as PublishedRow]);
+  if (!data) return { ok: true, threat: null, threatId: null };
+  const cards = await cardsFor(supabase, [data as PublishedRow], ownerId);
   if (!cards.ok) return cards;
-  return { ok: true, threat: cards.threats[0] ?? null };
+  const threat = cards.threats[0] ?? null;
+  return { ok: true, threat, threatId: threat ? (data as PublishedRow).id : null };
 }

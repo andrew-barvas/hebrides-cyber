@@ -8,6 +8,7 @@ import {
   DEFAULT_TARGET_CONTEXT,
   explainFactors,
   loadTargetContexts,
+  mergeRegisterContexts,
   rankFindings,
   recheckedByCurrentProfile,
   scoreFinding,
@@ -202,10 +203,15 @@ describe("buildTargetContexts", () => {
 });
 
 describe("loadTargetContexts", () => {
-  const client = (result: { data: unknown; error: unknown }) => {
-    const eq = vi.fn().mockResolvedValue(result);
+  type Result = { data: unknown; error: unknown };
+  const client = (targets: Result, register: Result = { data: [], error: null }) => {
+    const eq = vi.fn().mockResolvedValue(targets);
     const select = vi.fn(() => ({ eq }));
-    return { client: { from: vi.fn(() => ({ select })) } as unknown as SupabaseClient, select, eq };
+    const not = vi.fn().mockResolvedValue(register);
+    const registerChain = { eq: vi.fn(() => registerChain), not };
+    const registerSelect = vi.fn(() => registerChain);
+    const from = vi.fn((table: string) => (table === "assets" ? { select: registerSelect } : { select }));
+    return { client: { from } as unknown as SupabaseClient, select, eq, registerSelect, registerChain, not };
   };
 
   it("reads the caller's own targets", async () => {
@@ -214,6 +220,34 @@ describe("loadTargetContexts", () => {
     expect(c.select).toHaveBeenCalledWith("target_url, criticality, environment, scan_profile");
     expect(c.eq).toHaveBeenCalledWith("owner", "o1");
     expect(r).toMatchObject({ available: true, complete: true });
+    expect(r.contexts.get("a.example")?.criticality).toBe("high");
+  });
+
+  it("reads only person-set web-host context from the register, for the same owner", async () => {
+    const c = client(
+      { data: [{ target_url: "https://a.example", criticality: "high", environment: null, scan_profile: "safe" }], error: null },
+      { data: [{ asset_key: "a.example", criticality: "low", environment: "staging", context_updated_at: "2026-12-14T00:00:00Z" }, { asset_key: "dev.a.example", criticality: "high", environment: null, context_updated_at: "2026-12-14T00:00:00Z" }], error: null }
+    );
+    const r = await loadTargetContexts(c.client, "o1");
+    expect(c.registerChain.eq).toHaveBeenCalledWith("owner", "o1");
+    expect(c.registerChain.eq).toHaveBeenCalledWith("kind", "web_host");
+    expect(c.not).toHaveBeenCalledWith("context_updated_at", "is", null);
+    expect(r).toMatchObject({ available: true, complete: true });
+    expect(r.contexts.get("a.example")).toEqual({ criticality: "low", environment: "staging", profiles: ["safe"] });
+    expect(r.contexts.get("dev.a.example")).toEqual({ criticality: "high", environment: null });
+  });
+
+  it("falls back to monitored targets before the register's migration, still complete", async () => {
+    const c = client({ data: [{ target_url: "https://a.example", criticality: "high" }], error: null }, { data: null, error: { code: "42P01" } });
+    const r = await loadTargetContexts(c.client, "o1");
+    expect(r).toMatchObject({ available: true, complete: true });
+    expect(r.contexts.get("a.example")?.criticality).toBe("high");
+  });
+
+  it("marks a failed register read incomplete but keeps the monitored targets' context", async () => {
+    const c = client({ data: [{ target_url: "https://a.example", criticality: "high" }], error: null }, { data: null, error: { code: "500", message: "boom" } });
+    const r = await loadTargetContexts(c.client, "o1");
+    expect(r).toMatchObject({ available: true, complete: false });
     expect(r.contexts.get("a.example")?.criticality).toBe("high");
   });
 
@@ -226,6 +260,34 @@ describe("loadTargetContexts", () => {
   it("marks any other failure incomplete rather than pretending every site is normal", async () => {
     const r = await loadTargetContexts(client({ data: null, error: { code: "500", message: "boom" } }).client, "o1");
     expect(r).toMatchObject({ available: true, complete: false });
+  });
+});
+
+describe("mergeRegisterContexts", () => {
+  const targets = buildTargetContexts([
+    { target_url: "https://a.example", criticality: "high", environment: "production", scan_profile: "safe" },
+  ]);
+
+  it("ignores register rows nobody has edited, so back-filled values never move a rank", () => {
+    const m = mergeRegisterContexts(targets, [
+      { asset_key: "a.example", criticality: "low", environment: null, context_updated_at: null },
+      { asset_key: "sub.a.example", criticality: "high", environment: null, context_updated_at: null },
+    ]);
+    expect(m).toEqual(targets);
+  });
+
+  it("lets a person's edit replace the site's value and give a subdomain its own", () => {
+    const m = mergeRegisterContexts(targets, [
+      { asset_key: "a.example", criticality: "normal", environment: "staging", context_updated_at: "2026-12-14T00:00:00Z" },
+      { asset_key: "sub.a.example", criticality: "high", environment: null, context_updated_at: "2026-12-14T00:00:00Z" },
+    ]);
+    expect(m.get("a.example")).toEqual({ criticality: "normal", environment: "staging", profiles: ["safe"] });
+    expect(m.get("sub.a.example")).toEqual({ criticality: "high", environment: null });
+  });
+
+  it("reads unknown values as the defaults", () => {
+    const m = mergeRegisterContexts(new Map(), [{ asset_key: "x.example", criticality: "extreme", environment: "moon", context_updated_at: "2026-12-14T00:00:00Z" }]);
+    expect(m.get("x.example")).toEqual({ criticality: "normal", environment: null });
   });
 });
 

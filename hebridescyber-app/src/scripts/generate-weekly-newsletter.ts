@@ -8,10 +8,15 @@
 // both now running in a GitHub Actions runner instead of behind Azure SWA's
 // Free-tier Functions proxy).
 //
+// Saved through saveGuardedBlogPost (src/lib/blogPublishGuard.ts): a post
+// that names a verified customer domain is held as a draft and the owner is
+// emailed, instead of going public.
+//
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/generate-weekly-newsletter.ts
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
+import { saveGuardedBlogPost } from "../lib/blogPublishGuard";
 import { generateWeeklyNewsletterPost } from "../lib/newsletter";
 
 async function main() {
@@ -19,24 +24,15 @@ async function main() {
 
   const post = await generateWeeklyNewsletterPost(supabaseAdmin);
 
-  const { error } = await supabaseAdmin.from("blog_posts").upsert(
-    {
-      slug: post.slug,
-      title: post.title,
-      excerpt: post.excerpt,
-      body: post.body,
-      // See generate-daily-blog.ts's identical comment — both status and
-      // published_at are required for sql/migrations/002_improvements.sql's
-      // RLS policy to let anyone actually see the post.
-      status: "published",
-      published_at: new Date().toISOString(),
-    },
-    { onConflict: "slug" }
-  );
-
-  if (error) {
-    console.error(`Failed to publish weekly newsletter "${post.slug}":`, error.message);
+  const saved = await saveGuardedBlogPost(supabaseAdmin, post, new Date().toISOString(), "weekly newsletter");
+  if (!saved.ok) {
+    console.error(`Failed to save weekly newsletter "${post.slug}":`, saved.error);
     process.exit(1);
+  }
+  if (saved.decision.scrubbed > 0) console.log(`Scrubbed ${saved.decision.scrubbed} issue line(s) from "${post.slug}".`);
+  if (!saved.published) {
+    console.warn(`Held weekly newsletter "${post.slug}" as a draft: ${saved.decision.holdReasons.join("; ")}`);
+    return;
   }
 
   console.log(`Published weekly newsletter: ${post.slug} — "${post.title}"`);

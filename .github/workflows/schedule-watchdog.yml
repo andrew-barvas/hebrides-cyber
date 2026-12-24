@@ -1,0 +1,71 @@
+name: Schedule watchdog
+
+# GitHub delivers this repository's scheduled workflows only 1-2 times a day,
+# whatever their cron: between 2026-12-08 and 2026-12-14 the every-10-minute
+# uptime check, the hourly scheduled reports and the 6-hourly emerging-threat
+# run each ran 1-2 times a day, 6 to 17 hours apart (docs/THREAT-WATCH.md
+# §20.8). More cron lines don't help. Runs started by other events are not
+# affected, so this watchdog wakes whenever one of the frequently scheduled
+# workflows below finishes (and on its own cron). Each time, it dispatches
+# emerging-threats.yml if none of its scheduled or dispatched runs started in
+# the last 3 hours.
+#
+# It reads run history and dispatches, nothing else: no checkout, no secrets,
+# only `actions: write`. Pull-request runs of the watched workflows don't wake
+# it. To watch another workflow, add a `kick <file> <minutes>` line.
+
+on:
+  workflow_run:
+    workflows:
+      - Uptime
+      - Uptime sync
+      - Phishing awareness jobs
+      - Scheduled Reports
+      - Publish scheduled blog posts
+      - Device Inventory Match
+    types: [completed]
+  schedule:
+    - cron: "23 */2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: schedule-watchdog
+  cancel-in-progress: false
+
+jobs:
+  kick:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start overdue workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          # kick <workflow file> <minutes>: dispatch it when its newest scheduled
+          # or dispatched run (cancelled and skipped ones aside; a running one
+          # counts) started longer ago than that.
+          kick() {
+            local wf="$1" max="$2" last age
+            last=$(gh run list -R "$REPO" --workflow "$wf" --limit 30 --json createdAt,event,conclusion \
+              --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch") | select(.conclusion != "cancelled" and .conclusion != "skipped")][0].createdAt // ""')
+            if [ -n "$last" ]; then
+              age=$(( ($(date -u +%s) - $(date -u -d "$last" +%s)) / 60 ))
+            else
+              age=999999
+            fi
+            if [ "$age" -ge "$max" ]; then
+              echo "$wf: newest run started ${age} minutes ago; starting one."
+              gh workflow run "$wf" -R "$REPO" --ref "$DEFAULT_BRANCH"
+            else
+              echo "$wf: newest run started ${age} minutes ago; nothing to do."
+            fi
+          }
+          kick emerging-threats.yml 180

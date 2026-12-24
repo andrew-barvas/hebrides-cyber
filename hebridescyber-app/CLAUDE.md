@@ -32,6 +32,8 @@ npm run queue:run-worker               # Claim + run one batch of queued scan_jo
 npm run newsletter:daily               # Daily blog generation script (no HTTP hop)
 npm run newsletter:weekly              # Weekly newsletter generation script
 npm run threats:check -- --dry-run     # Emerging-threat alerts, no writes/sends
+npm run threats:watch -- --dry-run     # Threat Watch exposure engine and alerts, no writes or sends (needs THREAT_WATCH_ENABLED=true)
+npm run webhooks:deliver               # Send due queued webhook deliveries (Threat Watch events)
 ```
 
 The `/verify` skill runs the full pre-deploy gate in `deploy.yml`'s order.
@@ -207,7 +209,10 @@ without needing to be asked.
 (`run-scan`, `verify-ownership`, `generate-report`, `generate-fix-pr`), Stripe
 webhooks/checkout/portal, admin endpoints and the contact form. Deployed to
 Azure Static Web Apps, which auto-deploys them as managed Functions behind the
-CDN — there is no separate standalone Azure Functions app. The daily blog and
+CDN — there is no separate standalone Azure Functions app. Azure refuses a
+site over 250 MB, so the deploy sends Next's standalone output, not the whole
+`node_modules`; `npm run size:check` guards it on every PR (ARCHITECTURE-NOTES,
+"Deployment"). The daily blog and
 weekly newsletter are **not** API routes. All of `src/pages/api/` can read
 `NEXT_PUBLIC_*` alongside server-only vars, and uses `SUPABASE_URL` +
 `SUPABASE_SERVICE_ROLE_KEY` directly for privileged operations — never the anon
@@ -265,11 +270,23 @@ payments". The rules that break things silently:
 Tier A unlocks the opt-in **`offensive` profile** — the only one enabling
 `OFFENSIVE_ONLY_TOOLS` (`contentDiscovery`, `credentialSpray`, `strix`,
 `cairn`). Being on Tier A is necessary but not sufficient:
-`run-queued-scan-jobs.ts` is the authoritative gate — an `offensive` job runs
+`run-queued-scan-jobs.ts` is the authoritative gate, deciding through
+`evaluateOffensiveGate` (`src/lib/offensiveGate.ts`) — an `offensive` job runs
 only when the owner is on Tier A **and** has a current
-`offensive_scan_authorizations` row for the target **and** the domain is
-verified. Otherwise it is downgraded to `safe` and audited
-(`offensive_scan.refused`). This reverses the default "no destructive payloads"
+`offensive_scan_authorizations` row for the target **and** the owner verified
+the domain themselves (`isDomainVerifiedByOwner`: no admin shortcut, here, in
+the authorisation route or in engagements) **and** the `offensive.all`
+kill-switch row isn't set (an unreadable kill-switch table counts as set, and
+also switches the offensive-only tools off in `executeScan`) **and**, when that row is linked to an engagement (Exploit, P-07), the
+target is inside the engagement's signed scope, window, testing windows and
+expiry (`checkScope`, "active"). `OFFENSIVE_REQUIRE_ENGAGEMENT=1` makes an
+engagement mandatory for every offensive run. Otherwise it is downgraded to
+`safe` and audited (`offensive_scan.refused`, plus `engagement_scope.refused`
+on the engagement). A run that starts is re-checked every 20 seconds and its
+tools killed on a refusal (`runOffensiveScan`, `toolHalt.ts`); every tool must
+go through `execTool` (rule 10), a check that sends test input through
+`haltableFetch`, or a stop can't reach it. Anything that contacts a host found
+during the run asks `hostAllowedInRun` first. This reverses the default "no destructive payloads"
 posture for Tier A only, per-scan and per-target. **Owner action before
 enabling the destructive tools: customer contracts/ToS must authorise real
 attack traffic.**

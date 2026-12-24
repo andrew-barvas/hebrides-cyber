@@ -1,0 +1,261 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeSupabase, has, type FakeCall, type FakeResult } from "../kitWatch/testFixtures";
+import { MAX_NEW_DRAFTS_PER_FEED, MSRC_UPDATES_URL, NCSC_NEWS_URL, ORACLE_RSS_URL, msrcDocumentUrl, type AdvisoryCandidate } from "./advisoryFeeds";
+import { NO_FACTS } from "./advisoryFacts";
+import { httpFetchText, runAdvisoryIntake, seedAdvisoryDrafts, type AdvisorySummary, type FetchText } from "./advisoryJob";
+
+const { auditMock } = vi.hoisted(() => ({ auditMock: vi.fn() }));
+vi.mock("../audit", () => ({ logAuditEvent: auditMock }));
+
+const FIXTURES = join(__dirname, "__fixtures__", "advisories");
+const fixture = (name: string) => readFileSync(join(FIXTURES, name), "utf8");
+
+const NOW = new Date("2026-12-14T12:00:00Z");
+const CSPU_PAGE = "https://www.oracle.com/security-alerts/cspunov2026.html";
+const CSPU_CSAF = "https://www.oracle.com/docs/tech/security-alerts/cspunov2026csaf.json";
+
+/** The recorded feeds by URL; anything else is a 404. */
+const FEEDS: Record<string, string> = {
+  [MSRC_UPDATES_URL]: fixture("msrc-updates.json"),
+  [msrcDocumentUrl("2026-Dec")]: fixture("msrc-2026-Dec.json"),
+  [msrcDocumentUrl("2026-Nov")]: fixture("msrc-2026-Nov.json"),
+  [ORACLE_RSS_URL]: fixture("oracle-rss.xml"),
+  [CSPU_PAGE]: fixture("oracle-cspunov2026.html"),
+  [CSPU_CSAF]: fixture("oracle-cspunov2026csaf.json"),
+  [NCSC_NEWS_URL]: fixture("ncsc-news.xml"),
+};
+function feeds(overrides: Record<string, string | { error: string }> = {}): FetchText & { urls: string[] } {
+  const urls: string[] = [];
+  const fn = async (url: string) => {
+    urls.push(url);
+    const o = overrides[url];
+    if (o !== undefined) return typeof o === "string" ? { ok: true as const, body: o } : { ok: false as const, error: o.error };
+    return FEEDS[url] !== undefined ? { ok: true as const, body: FEEDS[url] } : { ok: false as const, error: "HTTP 404" };
+  };
+  return Object.assign(fn, { urls });
+}
+
+type Handler = (c: FakeCall) => FakeResult | undefined;
+let nextId = 0;
+/** An empty catalogue that accepts every write, unless a handler says otherwise. */
+function db(handler: Handler = () => undefined) {
+  return fakeSupabase((c) => {
+    const special = handler(c);
+    if (special) return special;
+    if (c.table === "tool_kill_switches") return { data: [] };
+    if (c.table === "threat_cves" && c.op === "select") return { data: [] };
+    if (c.table === "threats" && c.op === "upsert") return { data: [{ id: `t${++nextId}` }] };
+    if (c.table === "threat_sources" && c.op === "select") return { data: [] };
+    return { data: [] };
+  });
+}
+
+beforeEach(() => {
+  auditMock.mockReset();
+  nextId = 0;
+});
+
+describe("runAdvisoryIntake over the recorded feeds", () => {
+  it("drafts NemesIIS and the other qualifying Microsoft CVEs, adds NCSC's source to the same draft, and audits each", async () => {
+    const sb = db();
+    const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW });
+    expect(out.errors).toEqual([]);
+    expect(out.candidates).toEqual({ msrc: 7, oracle: 0, ncsc: 1 });
+    // Exploited first, then by score.
+    expect(out.drafted).toEqual(["CVE-2026-139934", "CVE-2026-142748", "CVE-2026-105519", "CVE-2026-112732", "CVE-2026-130095", "CVE-2026-132575", "CVE-2026-122273"]);
+    // NCSC's NemesIIS alert names the same CVE: one draft, two sources.
+    expect(out.enriched).toEqual(["CVE-2026-142748 (+NCSC)"]);
+
+    const nemesiis = sb.calls.find((c) => c.table === "threats" && c.op === "upsert" && (c.values as { slug: string }).slug === "adv-cve-2026-142748")!;
+    expect(nemesiis.values).toMatchObject({ status: "draft", origin: "advisory_auto", severity: "critical", disclosed_at: "2026-12-08", name: ".NET Framework Remote Code Execution Vulnerability" });
+    expect(nemesiis.options).toEqual({ onConflict: "slug", ignoreDuplicates: true });
+    const sources = sb.calls.filter((c) => c.table === "threat_sources" && c.op === "insert").map((c) => c.values as { threat_id: string; kind: string; url: string });
+    expect(sources.filter((s) => s.threat_id === "t2").map((s) => s.kind)).toEqual(["vendor", "ncsc"]);
+    expect(sources.every((s) => s.url.startsWith("https://msrc.microsoft.com/") || s.url.startsWith("https://www.ncsc.gov.uk/"))).toBe(true);
+    expect(sb.calls.find((c) => c.table === "threat_cves" && c.op === "insert" && (c.values as { threat_id: string }).threat_id === "t2")?.values).toEqual({ threat_id: "t2", cve_id: "CVE-2026-142748" });
+
+    expect(auditMock).toHaveBeenCalledTimes(7);
+    expect(auditMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ actorId: null, action: "threat.drafted", metadata: expect.objectContaining({ source: "vendor-advisories", feed: "msrc", signal: "exploited", cves: ["CVE-2026-142748"] }) })
+    );
+  });
+
+  it("reads Oracle's advisory page and CSAF file when a patch update is in the window", async () => {
+    const fetchText = feeds();
+    const out = await runAdvisoryIntake(db().client, { fetchText, now: new Date("2026-11-20T12:00:00Z") }, { dryRun: true });
+    expect(out.errors).toEqual([]);
+    expect(fetchText.urls).toEqual(expect.arrayContaining([ORACLE_RSS_URL, CSPU_PAGE, CSPU_CSAF]));
+    expect(out.candidates.oracle).toBe(3);
+    expect(out.drafted).toEqual(expect.arrayContaining(["CVE-2026-114784", "CVE-2026-114835", "CVE-2026-91569"]));
+  });
+
+  it("skips a CVE the catalogue already has, and adds a source only to an auto-draft", async () => {
+    const sb = db((c) => {
+      if (c.table === "threat_cves" && c.op === "select")
+        return {
+          data: [
+            { threat_id: "nemesiis", cve_id: "CVE-2026-142748", threats: { origin: "curated", status: "published" } },
+            { threat_id: "kev-draft", cve_id: "CVE-2026-139934", threats: { origin: "kev_auto", status: "draft" } },
+          ],
+        };
+      return undefined;
+    });
+    const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW });
+    expect(out.drafted).not.toContain("CVE-2026-142748");
+    expect(out.drafted).not.toContain("CVE-2026-139934");
+    expect(out.enriched).toEqual(["CVE-2026-139934 (+Microsoft)"]);
+    expect(out.known).toBe(2); // NemesIIS, from Microsoft and from NCSC
+    expect(sb.calls.some((c) => c.table === "threat_sources" && c.op === "insert" && (c.values as { threat_id: string }).threat_id === "nemesiis")).toBe(false);
+  });
+
+  it("doesn't add a source twice", async () => {
+    const sb = db((c) => {
+      if (c.table === "threat_cves" && c.op === "select") return { data: [{ threat_id: "d1", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
+      if (c.table === "threat_sources" && c.op === "select") return { data: [{ id: "s1" }] };
+      return undefined;
+    });
+    const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW });
+    expect(out.enriched).toEqual([]);
+    expect(sb.calls.find((c) => c.table === "threat_sources" && c.op === "select" && has(c, "eq", "threat_id", "d1"))).toBeDefined();
+  });
+
+  it("stores each advisory's details, for drafts already in the catalogue too", async () => {
+    const sb = db((c) => (c.table === "threat_cves" && c.op === "select" ? { data: [{ threat_id: "d1", cve_id: "CVE-2026-105519", threats: { origin: "advisory_auto", status: "draft" } }] } : undefined));
+    const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW });
+    const rows = sb.calls.find((c) => c.table === "threat_advisory_facts")!.values as Array<{ cve_id: string; feed: string; signal: string }>;
+    expect(out.drafted).not.toContain("CVE-2026-105519");
+    expect(rows.find((r) => r.cve_id === "CVE-2026-105519")).toMatchObject({ feed: "msrc", signal: "exploited", score: 8.1, exploited: true, retrieved_at: NOW.toISOString() });
+    expect(rows.filter((r) => r.cve_id === "CVE-2026-142748").map((r) => r.feed)).toEqual(["msrc", "ncsc"]);
+    expect([out.factsStored, out.factsPending]).toEqual([8, false]);
+  });
+
+  it("still drafts before migration 102, and reports any other failure to store the details", async () => {
+    const pending = await runAdvisoryIntake(db((c) => (c.table === "threat_advisory_facts" ? { error: { code: "42P01", message: 'relation "threat_advisory_facts" does not exist' } } : undefined)).client, { fetchText: feeds(), now: NOW });
+    expect([pending.drafted.length, pending.factsPending, pending.errors]).toEqual([7, true, []]);
+    const failed = await runAdvisoryIntake(db((c) => (c.table === "threat_advisory_facts" ? { error: { message: "down" } } : undefined)).client, { fetchText: feeds(), now: NOW });
+    expect(failed.errors).toEqual(["could not store the advisory details: down"]);
+  });
+
+  it("writes nothing on a dry run", async () => {
+    const sb = db();
+    const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW }, { dryRun: true });
+    expect(out.drafted).toHaveLength(7);
+    expect(sb.calls.some((c) => c.op !== "select")).toBe(false);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("failures are errors, never nothing new", () => {
+  it("reports each unreadable feed and carries on with the others", async () => {
+    const out = await runAdvisoryIntake(db().client, {
+      fetchText: feeds({ [MSRC_UPDATES_URL]: { error: "HTTP 503" }, [ORACLE_RSS_URL]: "<html>maintenance</html>", [NCSC_NEWS_URL]: { error: "timed out" } }),
+      now: NOW,
+    });
+    expect(out.errors).toEqual([
+      "Microsoft: could not read the update list: HTTP 503",
+      "Oracle: the security-alerts feed was not RSS",
+      "NCSC: could not read the news feed: timed out",
+    ]);
+    expect(out.drafted).toEqual([]);
+  });
+
+  it("reports a month document that won't parse, and still drafts from the readable month", async () => {
+    const out = await runAdvisoryIntake(db().client, { fetchText: feeds({ [msrcDocumentUrl("2026-Dec")]: "{not json" }), now: NOW }, { dryRun: true });
+    expect(out.errors).toEqual(["Microsoft: December 2026 is not a CVRF document (no Vulnerability list)"]);
+    expect(out.drafted).toContain("CVE-2026-112732");
+  });
+
+  it("reports an Oracle advisory whose page links no CSAF file", async () => {
+    const out = await runAdvisoryIntake(db().client, { fetchText: feeds({ [CSPU_PAGE]: "<p>moved</p>" }), now: new Date("2026-11-20T12:00:00Z") }, { dryRun: true });
+    expect(out.errors).toEqual(['Oracle: "Oracle Critical Security Patch Update Advisory - November 2026" links no CSAF file']);
+  });
+
+  it("reports a failed draft write", async () => {
+    const sb = db((c) => (c.table === "threats" && c.op === "upsert" ? { error: { message: "down" } } : undefined));
+    const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW });
+    expect(out.errors).toContain("CVE-2026-142748: could not draft: down");
+  });
+
+  it("does nothing, quietly, before migration 096 (the origin CHECK refuses advisory_auto)", async () => {
+    const sb = db((c) => (c.table === "threats" && c.op === "upsert" ? { error: { code: "23514", message: "violates check constraint" } } : undefined));
+    const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW });
+    expect(out.migrationPending).toBe(true);
+    expect(out.errors).toEqual([]);
+    expect(sb.calls.filter((c) => c.table === "threats" && c.op === "upsert")).toHaveLength(1);
+  });
+
+  it("treats a missing catalogue as migration pending", async () => {
+    const out = await runAdvisoryIntake(db((c) => (c.table === "threat_cves" ? { error: { code: "42P01", message: 'relation "threat_cves" does not exist' } } : undefined)).client, { fetchText: feeds(), now: NOW });
+    expect(out.migrationPending).toBe(true);
+  });
+
+  it("stops when the kill switches can't be read, and skips when its switch is off", async () => {
+    const unreadable = await runAdvisoryIntake(db((c) => (c.table === "tool_kill_switches" ? { error: { message: "x" } } : undefined)).client, { fetchText: feeds(), now: NOW });
+    expect(unreadable.errors).toEqual(["could not read the Threat Watch kill switches: nothing done"]);
+    const fetchText = feeds();
+    const off = await runAdvisoryIntake(db((c) => (c.table === "tool_kill_switches" ? { data: [{ tool_name: "threat_watch.advisory_seed", disabled: true }] } : undefined)).client, { fetchText, now: NOW });
+    expect(off.skipped).toMatch(/switch is off/);
+    expect(fetchText.urls).toEqual([]);
+  });
+});
+
+describe("seedAdvisoryDrafts", () => {
+  const candidate = (i: number): AdvisoryCandidate => ({
+    feed: "oracle",
+    key: `CVE-2026-${10000 + i}`,
+    cveId: `CVE-2026-${10000 + i}`,
+    title: `CVE-2026-${10000 + i} in Oracle Thing`,
+    product: "Oracle Thing",
+    score: 10,
+    exploited: false,
+    signal: "critical",
+    severity: "critical",
+    disclosedAt: "2026-11-17",
+    source: { url: CSPU_PAGE, title: "Oracle Critical Security Patch Update Advisory - November 2026" },
+    facts: NO_FACTS,
+  });
+  const summary = (): AdvisorySummary => ({ candidates: { msrc: 0, oracle: 0, ncsc: 0 }, drafted: [], enriched: [], known: 0, deferred: { msrc: 0, oracle: 0, ncsc: 0 }, notices: [], errors: [], skipped: null, migrationPending: false, factsStored: 0, factsPending: false });
+
+  it("drafts at most the cap per feed and defers the rest", async () => {
+    const s = summary();
+    await seedAdvisoryDrafts(db().client, Array.from({ length: MAX_NEW_DRAFTS_PER_FEED + 3 }, (_, i) => candidate(i)), NOW, s, true);
+    expect(s.drafted).toHaveLength(MAX_NEW_DRAFTS_PER_FEED);
+    expect(s.deferred.oracle).toBe(3);
+  });
+
+  it("counts an NCSC alert whose slug exists already as known", async () => {
+    const s = summary();
+    const ncsc: AdvisoryCandidate = { ...candidate(0), feed: "ncsc", key: "ncsc-some-alert", cveId: null, source: { url: "https://www.ncsc.gov.uk/news/some-alert", title: "NCSC: Some alert" } };
+    await seedAdvisoryDrafts(db((c) => (c.table === "threats" && c.op === "upsert" ? { data: [] } : undefined)).client, [ncsc], NOW, s, false);
+    expect([s.drafted, s.known]).toEqual([[], 1]);
+  });
+
+  it("reports a draft whose CVE or source row failed", async () => {
+    const s = summary();
+    await seedAdvisoryDrafts(db((c) => (c.table === "threat_cves" && c.op === "insert" ? { error: { message: "dup" } } : undefined)).client, [candidate(0)], NOW, s, false);
+    expect(s.errors).toEqual(["CVE-2026-10000: drafted but not complete: dup"]);
+  });
+});
+
+describe("httpFetchText", () => {
+  it("answers HTTP errors, oversize bodies and network failures as errors", async () => {
+    const realFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = vi.fn(async () => new Response("nope", { status: 503 })) as typeof fetch;
+      expect(await httpFetchText("https://x.test/", { maxBytes: 10, timeoutMs: 1000 })).toEqual({ ok: false, error: "HTTP 503" });
+      globalThis.fetch = vi.fn(async () => new Response("x".repeat(20), { status: 200 })) as typeof fetch;
+      expect((await httpFetchText("https://x.test/", { maxBytes: 10, timeoutMs: 1000 })).ok).toBe(false);
+      globalThis.fetch = vi.fn(async () => new Response("ok", { status: 200 })) as typeof fetch;
+      expect(await httpFetchText("https://x.test/", { accept: "application/json", maxBytes: 10, timeoutMs: 1000 })).toEqual({ ok: true, body: "ok" });
+      globalThis.fetch = vi.fn(async () => {
+        throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+      }) as typeof fetch;
+      expect(await httpFetchText("https://x.test/", { maxBytes: 10, timeoutMs: 1000 })).toEqual({ ok: false, error: "ENOTFOUND" });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

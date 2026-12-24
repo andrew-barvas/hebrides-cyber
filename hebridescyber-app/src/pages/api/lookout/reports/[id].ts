@@ -14,6 +14,7 @@ import { canTransition, type ReportStatus } from "@/lib/lookoutReports";
 import { loadReportLookalikes } from "@/lib/lookoutLookalikes";
 import { loadReportBreaches } from "@/lib/lookoutBreaches";
 import { loadReportTrends } from "@/lib/reportTrends";
+import { loadFixReport } from "@/lib/threatWatch/fixReport";
 
 const ackSchema = z.object({ action: z.literal("acknowledge") });
 
@@ -54,12 +55,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .limit(1)
       .maybeSingle();
     const r = report as { period_start: string; period_end: string };
-    const [lookalikes, breaches, trends] = await Promise.all([
+    const [lookalikes, breaches, trends, threats] = await Promise.all([
       loadReportLookalikes(supabaseAdmin, caller.ownerId, r.period_start, r.period_end),
       loadReportBreaches(supabaseAdmin, caller.ownerId, r.period_end),
       loadReportTrends(supabaseAdmin, caller.ownerId, r.period_start, r.period_end),
+      loadFixReport(supabaseAdmin, caller.ownerId, { period: { start: r.period_start, end: r.period_end } }),
     ]);
-    return res.status(200).json({ report: publicReport, items: items ?? [], galleryScanId: (scan as { id: string } | null)?.id ?? null, lookalikes, breaches, trends });
+    return res.status(200).json({ report: publicReport, items: items ?? [], galleryScanId: (scan as { id: string } | null)?.id ?? null, lookalikes, breaches, trends, threats });
   }
 
   if (req.method === "POST") {

@@ -8,6 +8,7 @@
 
 import { resolveTxt, resolve4, resolve6 } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isVerificationCurrent, type VerificationTimes } from "./verificationExpiry";
 
 // ---- SSRF protection -------------------------------------------------------
 // Resolves the target hostname and blocks private/loopback ranges before any
@@ -156,7 +157,22 @@ export async function isDomainVerified(
 ): Promise<boolean> {
   const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", ownerId).maybeSingle();
   if (user?.is_admin) return true;
+  return isDomainVerifiedByOwner(supabaseAdmin, ownerId, targetUrl);
+}
 
+/**
+ * Has this owner proven control of the target's domain? The same lookup as
+ * isDomainVerified with NO admin shortcut, for everything that sends attack
+ * traffic: offensive runs, their authorisations and Exploit engagements
+ * (audit gap G-03). An admin account is still an account, and a stolen admin
+ * session must not be able to aim the offensive tools at a site nobody proved
+ * they control.
+ */
+export async function isDomainVerifiedByOwner(
+  supabaseAdmin: SupabaseClient,
+  ownerId: string,
+  targetUrl: string
+): Promise<boolean> {
   let domain: string;
   try {
     domain = hostnameFromUrl(targetUrl);
@@ -164,14 +180,31 @@ export async function isDomainVerified(
     return false;
   }
 
+  return isVerificationCurrent(await loadVerificationTimes(supabaseAdmin, ownerId, domain));
+}
+
+/**
+ * The verification's verified_at and expires_at (migration 107). Before 107
+ * is applied (the scan workers run master's code in the minutes before the
+ * deploy applies migrations) expires_at doesn't exist: read verified_at alone
+ * rather than refuse every scan.
+ */
+async function loadVerificationTimes(supabaseAdmin: SupabaseClient, ownerId: string, domain: string): Promise<VerificationTimes | null> {
+  const withExpiry = await supabaseAdmin
+    .from("verifications")
+    .select("verified_at, expires_at")
+    .eq("owner", ownerId)
+    .eq("domain", domain)
+    .maybeSingle();
+  if (!withExpiry.error) return withExpiry.data as VerificationTimes | null;
+  if ((withExpiry.error as { code?: string }).code !== "42703") return null;
   const { data } = await supabaseAdmin
     .from("verifications")
     .select("verified_at")
     .eq("owner", ownerId)
     .eq("domain", domain)
     .maybeSingle();
-
-  return Boolean(data?.verified_at);
+  return data as VerificationTimes | null;
 }
 
 /** What the DNS TXT lookup found: our record, someone else's records, or none. */

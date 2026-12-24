@@ -1,0 +1,50 @@
+name: Webhook deliveries
+
+# Sends queued Threat Watch webhooks (hebridescyber-app/src/scripts/deliver-webhooks.ts,
+# docs/THREAT-WATCH.md §7.3). A failed delivery is retried at 1 minute,
+# 5 minutes, 30 minutes, 2 hours and 12 hours after it failed (at this job's
+# next run after that time), then marked dead and shown under Integrations,
+# Webhooks, with a Redeliver button. The Threat Watch run also drains the queue
+# at the end of each run, so most first attempts go out straight away.
+#
+# Off unless the repository variable THREAT_WATCH_ENABLED is "true"; the admin
+# kill switch threat_watch.webhooks pauses it without a deploy.
+#
+# Requires:
+#   vars.THREAT_WATCH_ENABLED                     - "true" to run at all
+#   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY      - direct Supabase access
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: webhook-deliveries
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deliver:
+    if: ${{ vars.THREAT_WATCH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+      - name: Install dependencies
+        working-directory: hebridescyber-app
+        run: npm ci
+      - name: Send due webhook deliveries
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+        run: npm run webhooks:deliver

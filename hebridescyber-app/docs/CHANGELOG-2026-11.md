@@ -240,3 +240,60 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   Essentials page. Computers reporting through the device agent are counted
   alongside. Migration 088 adds `kit_items` and patch-evidence columns on
   `emerging_threat_alerts`.
+- **Blog: fresh RSS feed and no more missing daily briefs.**
+  [#334](https://github.com/andrew-barvas/hebrides-cyber/pull/334)
+  The RSS feed, blog list and sitemap now load fresh on every visit; before,
+  the feed only changed when the site was redeployed and sat on 20 November
+  for weeks. The daily brief now tries four times a day and publishes once,
+  because GitHub ran the 07:00 schedule up to 17 hours late and skipped
+  1 December. A manual run with a date catches up a missed day from that
+  day's vulnerability data, and the post says it was written later.
+- **Blog: no customer sites, tool names or developer notes in public posts.**
+  [#337](https://github.com/andrew-barvas/hebrides-cyber/pull/337)
+  The "most common issues" list in the daily brief and weekly newsletter
+  copied scan finding titles, so one customer's domain appeared in 17 posts
+  and nearly every post led with a scanning tool's background noise. Titles
+  naming a site, address, email or IP, per-site findings and noise are now
+  left out, and tool names come off the rest. The note about configuring the
+  AI write-up is gone. A manual Blog Cleanup job (dry run first) applies the
+  same rule to posts already published.
+- **Security patches: Vite, Go and the waiting dependency updates.**
+  [#344](https://github.com/andrew-barvas/hebrides-cyber/pull/344)
+  Vite moves to 8.4.4, past CVE-2026-140097 (fixed in 8.3.7). Only the unit tests
+  use it, so the live site was never exposed. The device agent moves from Go 1.23,
+  which no longer gets security fixes, to Go 1.27, and CI now always builds it with
+  the newest Go patch release. That raises the agent's minimum to macOS 13. Next.js
+  goes to 16.5.1 with 16 other npm updates (from #320), and the Checkov and
+  setup-node actions are updated (#314, #313).
+- **Deploy fix: the npm updates in #344 are held back.**
+  [#346](https://github.com/andrew-barvas/hebrides-cyber/pull/346)
+  #344 failed twice at "Failed to deploy the Azure Functions", the same way #310 did,
+  so it never reached the live site. The likely cause is the 250 MB app limit again:
+  write-excel-file 4.1.10 adds about 30 packages and Next.js 16.5.1 is bigger. The
+  npm packages from #320 go back to the last set that deployed. The Vite and Go
+  patches and the updated actions stay.
+- **Deploys are far smaller, and a PR that's too big fails before merging.**
+  [#352](https://github.com/andrew-barvas/hebrides-cyber/pull/352)
+  Azure refuses a site over 250 MB, which stopped deploys after #310 and #344.
+  The site now goes up as 129 MB instead of about 790 MB, with only the files it
+  uses. Every PR runs the browser tests on that same package, checks its size and
+  checks that each library in it loads.
+- **Threat Watch is easier to use on a phone.** The fix steps come before the
+  history, buttons and tick boxes are thumb-sized, the alert settings stack
+  instead of running off the side, and long names and emails wrap. Across the
+  app, the menu shows which page you're on and iPhones no longer zoom in on
+  form fields.
+- **Threat Watch: every exposure on one list.** On Pro and up, filter, sort and
+  group exposures across every threat, save a list as a view and share it with
+  the team. Tag assets, say how much each one matters, and assign, tag, ask to
+  accept a risk or check a fix on many at once. Each exposure has a priority
+  from 0 to 100 with its reasons, on the same scale as "fix this first". You can
+  record a mitigation, which lowers the priority but never counts as a fix. The
+  threat board also lists what we can't see. The list is on the API for Agency.
+- **A half-loaded asset list says so.** On a threat's page, if "Show more"
+  failed, nothing said the list was incomplete. It now does. Browser tests also
+  cover Threat Watch's main journeys, and check that the server turns away
+  anyone who shouldn't see it.
+- **The live sign-in page no longer shows the demo-accounts hint.** It was
+  meant for developers, and every visitor saw it. It now shows only on a local
+  dev server and, once it exists, the staging site (`NEXT_PUBLIC_SITE_ENV=staging`).

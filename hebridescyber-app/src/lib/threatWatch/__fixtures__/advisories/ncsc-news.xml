@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" version="2.0" xml:base="https://www.ncsc.gov.uk/">
+  <channel>
+    <title>News Feed</title>
+    <link>https://www.ncsc.gov.uk/</link>
+    <description>This includes feeds from news</description>
+    <language>en</language>
+    
+    <item>
+  <title>Active exploitation of vulnerability affecting Microsoft .NET Framework ASP.NET</title>
+  <link>https://www.ncsc.gov.uk/news/active-exploitation-of-vulnerability-affecting-microsoft-net-framework-aspnet</link>
+  <description>The NCSC is urging UK organisations to take immediate action to mitigate CVE-2026-142748, a critical vulnerability affecting Microsoft .NET Framework ASP.NET.</description>
+  <pubDate>Wed, 09 Dec 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/active-exploitation-of-vulnerability-affecting-microsoft-net-framework-aspnet</guid>
+    </item>
+<item>
+  <title>NCSC advises urgent action on migration to post-quantum cryptography</title>
+  <link>https://www.ncsc.gov.uk/news/ncsc-advises-urgent-action-on-migration-to-post-quantum-cryptography</link>
+  <description>US advisory on migration to post-quantum cryptography highlights the importance of the NCSC's timelines for organisations to prepare their transition.</description>
+  <pubDate>Wed, 02 Dec 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/ncsc-advises-urgent-action-on-migration-to-post-quantum-cryptography</guid>
+    </item>
+<item>
+  <title>NCSC statement on recent post-quantum cryptography research</title>
+  <link>https://www.ncsc.gov.uk/news/ncsc-statement-on-recent-post-quantum-cryptography-research</link>
+  <description>A statement from Ollie Whitehouse, Chief Technology Officer at the NCSC, on recent research into cryptography and explains why its advice to organisations preparing for the transition to post-quantum cryptography remains unchanged.</description>
+  <pubDate>Tue, 01 Dec 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/ncsc-statement-on-recent-post-quantum-cryptography-research</guid>
+    </item>
+<item>
+  <title>NCSC scheme will help critical organisations test their cyber defences</title>
+  <link>https://www.ncsc.gov.uk/news/ncsc-scheme-help-critical-organisations-test-their-cyber-defences</link>
+  <description>New NCSC Cyber Adversary Simulation scheme will help critical organisations strengthen their resilience through rigorous, real-world testing by trusted providers.</description>
+  <pubDate>Wed, 11 Nov 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/ncsc-scheme-help-critical-organisations-test-their-cyber-defences</guid>
+    </item>
+<item>
+  <title>Cyber chief: UK facing AI-powered attacks on critical infrastructure within two years</title>
+  <link>https://www.ncsc.gov.uk/news/cyber-chief-uk-facing-ai-powered-attacks-on-critical-infrastructure-in-two-years</link>
+  <description>The NCSC warns that ‘tech on the cheap’ has left UK organisations exposed to AI uncovering and exploiting longstanding cyber security weaknesses and calls for urgent investment in resilience.</description>
+  <pubDate>Tue, 03 Nov 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/cyber-chief-uk-facing-ai-powered-attacks-on-critical-infrastructure-in-two-years</guid>
+    </item>
+<item>
+  <title>Critical security issue affecting PHP</title>
+  <link>https://www.ncsc.gov.uk/news/critical-security-issue-affecting-php</link>
+  <description>Updated: The NCSC is encouraging UK organisations to take immediate action to mitigate a security issue affecting PHP (CVE-2026-109618 and CVE-2026-109619).</description>
+  <pubDate>Wed, 21 Oct 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/critical-security-issue-affecting-php</guid>
+    </item>
+<item>
+  <title>China-linked malicious actors called out by UK and international partners for targeting sensitive data globally</title>
+  <link>https://www.ncsc.gov.uk/news/china-linked-actors-called-out-by-uk-and-international-partners-for-targeting-sensitive-data</link>
+  <description>Joint advisory with international partners highlights malicious targeting of organisations from a range of sectors across the globe.</description>
+  <pubDate>Thu, 08 Oct 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/china-linked-actors-called-out-by-uk-and-international-partners-for-targeting-sensitive-data</guid>
+    </item>
+<item>
+  <title>Incident affecting ASOS customers</title>
+  <link>https://www.ncsc.gov.uk/news/incident-affecting-asos-customers</link>
+  <description>ASOS has said it is investigating a cyber incident and that some customer personal information may have been accessed.</description>
+  <pubDate>Tue, 06 Oct 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/incident-affecting-asos-customers</guid>
+    </item>
+<item>
+  <title>Exploitation of vulnerabilities affecting Citrix NetScaler ADC and Citrix NetScaler Gateway</title>
+  <link>https://www.ncsc.gov.uk/news/exploitation-of-vulnerabilities-affecting-citrix-netscaler-adc-and-citrix-netscaler-gateway</link>
+  <description>The NCSC is urging UK organisations to promptly mitigate vulnerabilities affecting Citrix NetScaler ADC and Gateway, two of which are being actively exploited.</description>
+  <pubDate>Mon, 28 Sep 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/exploitation-of-vulnerabilities-affecting-citrix-netscaler-adc-and-citrix-netscaler-gateway</guid>
+    </item>
+<item>
+  <title>UK and allies expose spyware used by Iranian state actors to target dissidents, activists and journalists</title>
+  <link>https://www.ncsc.gov.uk/news/uk-allies-expose-spyware-iranian-state-actors-target-dissidents-activists-journalists</link>
+  <description>UK and allies provide advice to help organisations and individuals at risk detect and counter the threat from CHOSEN BRICK malware.</description>
+  <pubDate>Tue, 15 Sep 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/uk-allies-expose-spyware-iranian-state-actors-target-dissidents-activists-journalists</guid>
+    </item>
+<item>
+  <title>Iranian cyber targeting of dissidents, activists and journalists</title>
+  <link>https://www.ncsc.gov.uk/news/iranian-cyber-targeting-of-dissidents-activists-and-journalists</link>
+  <description>Advisory on CHOSEN BRICK malware, including technical analysis and advice to help individuals and organisations protect themselves.</description>
+  <pubDate>Tue, 15 Sep 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/iranian-cyber-targeting-of-dissidents-activists-and-journalists</guid>
+    </item>
+<item>
+  <title>Disruptive cyber activity highlights risk from internet-exposed systems and edge devices</title>
+  <link>https://www.ncsc.gov.uk/news/disruptive-cyber-activity-highlights-risk-from-internet-exposed-systems-and-edge-devices</link>
+  <description>Owners of operational technology encouraged to address avoidable vulnerabilities, and build long-term cyber resilience.</description>
+  <pubDate>Thu, 27 Aug 2026 12:00:00 +0000</pubDate>
+    <dc:creator/>
+    <guid isPermaLink="true">https://www.ncsc.gov.uk/news/disruptive-cyber-activity-highlights-risk-from-internet-exposed-systems-and-edge-devices</guid>
+    </item>
+  </channel>
+</rss>

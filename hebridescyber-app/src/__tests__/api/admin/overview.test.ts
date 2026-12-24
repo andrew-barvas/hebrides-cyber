@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { AAL2_TOKEN } from "./_twoFactorToken";
 import { makeAdminSupabaseMock } from "./_supabaseQueueMock";
 
 const { getUserMock } = vi.hoisted(() => ({ getUserMock: vi.fn() }));
@@ -16,7 +17,7 @@ vi.mock("@/lib/supabaseAdmin", () => ({
 import handler from "@/pages/api/admin/overview";
 
 function mockReqRes(overrides: Partial<Parameters<typeof createMocks>[0]> = {}) {
-  return createMocks<NextApiRequest, NextApiResponse>({ method: "GET", headers: { authorization: "Bearer t" }, ...overrides });
+  return createMocks<NextApiRequest, NextApiResponse>({ method: "GET", headers: { authorization: `Bearer ${AAL2_TOKEN}` }, ...overrides });
 }
 
 describe("GET /api/admin/overview", () => {

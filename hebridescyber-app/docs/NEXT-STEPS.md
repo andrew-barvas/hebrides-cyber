@@ -46,7 +46,7 @@ Every workflow and what its failure means: [`WORKFLOWS.md`](WORKFLOWS.md).
 
 | What | Evidence | Fix |
 |---|---|---|
-| Scheduled scans | Failed 2026-11-17 to 19; prowler needs Python below 3.14 | #277 merged; confirm the next scheduled run is green |
+| ~~Scheduled scans~~ Fixed | Failed 2026-11-17 to 19; prowler needs Python below 3.14 | #277 merged; every scheduled run from 2026-12-12 to 2026-12-17 was green (checked 2026-12-18) |
 | Scanner tool-update PRs | `GH_PAT` push fails; since #259 a failed push opens one "needs attention" issue | Owner, OT-49 |
 | Emerging-threat alerts go red on NVD timeouts | 2026-11-13 | Owner, OT-17 (`NVD_API_KEY`) |
 | Sign-up and sign-in links rate-limited | Supabase's built-in SMTP | Owner, OT-57 |

@@ -121,3 +121,20 @@ describe("the report templates", () => {
     expect((await load(bytes)).getTitle()).toBe("Hebrides Cyber Lookout report 2026-10-20 to 2026-11-19");
   });
 });
+
+describe("renderHtmlPdf's page banner", () => {
+  it("prints the banner on every page, and nothing when there is none", async () => {
+    const { PDFPage } = await import("pdf-lib");
+    const drawn = vi.spyOn(PDFPage.prototype, "drawText");
+    const rows = Array.from({ length: 200 }, (_, i) => `<tr><td>Row ${i}</td></tr>`).join("");
+    const html = `<html><head><title>T</title></head><body><table>${rows}</table></body></html>`;
+    const banner = "Internal: not for sending";
+    const doc = await PDFDocument.load(new Uint8Array(await renderHtmlPdf(html, { pageBanner: banner })));
+    expect(doc.getPageCount()).toBeGreaterThan(1);
+    expect(drawn.mock.calls.filter(([t]) => t === banner)).toHaveLength(doc.getPageCount());
+    drawn.mockClear();
+    await renderHtmlPdf(html);
+    expect(drawn.mock.calls.filter(([t]) => t === banner)).toHaveLength(0);
+    drawn.mockRestore();
+  });
+});

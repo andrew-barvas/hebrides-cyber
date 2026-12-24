@@ -14,6 +14,7 @@ on:
       # Modules whose PostgREST query shapes only these tests can check.
       - "hebridescyber-app/src/lib/attackSurfaceMonitor.ts"
       - "hebridescyber-app/src/lib/findingsView.ts"
+      - "hebridescyber-app/src/lib/threatWatch/**"
       - ".github/workflows/db-tests.yml"
   push:
     branches: [master]
@@ -24,6 +25,7 @@ on:
       # Modules whose PostgREST query shapes only these tests can check.
       - "hebridescyber-app/src/lib/attackSurfaceMonitor.ts"
       - "hebridescyber-app/src/lib/findingsView.ts"
+      - "hebridescyber-app/src/lib/threatWatch/**"
       - ".github/workflows/db-tests.yml"
   workflow_dispatch: {}
 
@@ -39,7 +41,9 @@ jobs:
         working-directory: hebridescyber-app
     services:
       postgres:
-        image: postgres:16
+        # Amazon's public mirror of the official image. Docker Hub limits downloads
+        # from GitHub's shared runners, which stopped every run on 2026-12-16.
+        image: public.ecr.aws/docker/library/postgres:16
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -53,7 +57,7 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm

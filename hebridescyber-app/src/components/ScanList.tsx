@@ -6,7 +6,7 @@ import Link from "next/link";
 export type Scan = {
   id: string;
   target_url: string;
-  status: "pending" | "queued" | "running" | "completed" | "failed";
+  status: "pending" | "queued" | "running" | "completed" | "failed" | "rechecked";
   created_at: string;
   score?: number | null;
   sharedByEmail?: string | null;
@@ -124,6 +124,13 @@ export default function ScanList({ scans, onDelete }: Props) {
                       >
                         View report →
                       </Link>
+                    ) : scan.status === "failed" ? (
+                      <Link
+                        href={`/dashboard/scans/${scan.id}`}
+                        className="text-xs font-medium text-cybermuted hover:text-neon whitespace-nowrap"
+                      >
+                        See why →
+                      </Link>
                     ) : isNeverStarted(scan) ? (
                       <Link
                         href="/dashboard/assets#domain-verification"
@@ -214,6 +221,8 @@ function StatusBadge({ status, neverStarted = false }: { status: Scan["status"];
     running:   "bg-amber-400/10 text-amber-400",
     completed: "bg-neon/10 text-neon",
     failed:    "bg-red-400/10 text-red-400",
+    // A recheck of one threat (versionRecheck.ts): it has no report or score.
+    rechecked: "bg-cybertext/10 text-cybertext/60",
   };
   const labels: Record<Scan["status"], string> = {
     pending:   "pending",
@@ -221,6 +230,7 @@ function StatusBadge({ status, neverStarted = false }: { status: Scan["status"];
     running:   "scanning",
     completed: "completed",
     failed:    "failed",
+    rechecked: "recheck",
   };
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${colours[status]}`}>

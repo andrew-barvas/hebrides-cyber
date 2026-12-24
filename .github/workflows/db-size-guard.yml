@@ -9,6 +9,11 @@ name: DB size guard
 #   DATABASE_URL     - direct Postgres connection string (same secret deploy.yml uses)
 #   RESEND_API_KEY   - for the warning email
 #   ALERT_EMAIL      - optional repository variable; defaults to hello@hebridescyber.co.uk
+#
+# Also checks Threat Watch's exposure engine has run in the last 12 hours
+# (threat_watch_runs) and emails ALERT_EMAIL when it hasn't; only when the
+# THREAT_WATCH_ENABLED repository variable is "true". Needs SUPABASE_URL /
+# SUPABASE_SERVICE_ROLE_KEY for that step.
 
 on:
   schedule:
@@ -24,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -39,3 +44,13 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
         run: npx tsx src/scripts/db-size-guard.ts
+      - name: Check Threat Watch is running
+        if: ${{ !cancelled() && vars.THREAT_WATCH_ENABLED == 'true' }}
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+        run: npx tsx src/scripts/threat-watch-staleness.ts

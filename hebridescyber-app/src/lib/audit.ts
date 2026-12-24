@@ -18,6 +18,8 @@ export type AuditEvent = {
   actorEmail?: string | null;
   /** "<resource>.<verb>" — e.g. "api_key.created", "domain_verification.failed". Keep this vocabulary stable; the admin audit UI's search filters on it. */
   action: string;
+  /** The account the event belongs to (migration 094), for the account's own audit export. Engine events have no actor, so set this. */
+  ownerId?: string | null;
   resourceType?: string | null;
   resourceId?: string | null;
   metadata?: Record<string, unknown> | null;
@@ -36,6 +38,8 @@ export async function logAuditEvent(supabaseAdmin: SupabaseClient, event: AuditE
     }
 
     const { error } = await supabaseAdmin.from("audit_logs").insert({
+      // Only sent when set, so call sites without an account keep working before migration 094.
+      ...(event.ownerId ? { owner: event.ownerId } : {}),
       actor: event.actorId ?? null,
       actor_email: actorEmail,
       action: event.action,

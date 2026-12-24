@@ -18,6 +18,7 @@ import { planIncludes } from "@/lib/planAccess";
 import NotificationPrefsSection from "@/components/NotificationPrefsSection";
 import OncallIntegrationConfig from "@/components/OncallIntegrationConfig";
 import ScheduledReportsConfig from "@/components/ScheduledReportsConfig";
+import ThreatAlertRoutes from "@/components/ThreatAlertRoutes";
 import TicketIntegration from "@/components/TicketIntegration";
 import UptimeMonitoringConfig from "@/components/UptimeMonitoringConfig";
 import Webhooks from "@/components/Webhooks";
@@ -84,6 +85,7 @@ export default function IntegrationsPage() {
           />
         )}
         <Webhooks token={accessToken} />
+        {paid && <ThreatAlertRoutes token={accessToken} />}
       </Group>
 
       <Group id="ticketing" title="Ticketing" description="Turn findings into issues in the tracker your team already uses.">

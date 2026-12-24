@@ -85,8 +85,8 @@ describe("POST /api/account/request-audit", () => {
     expect(insertMock).not.toHaveBeenCalled();
   });
 
-  it("rejects an invalid tier", async () => {
-    const { req, res } = mockReqRes("POST", { tier: "enterprise" });
+  it.each(["enterprise", "standard", "full", undefined])("rejects a tier that isn't on sale: %s", async (tier) => {
+    const { req, res } = mockReqRes("POST", { tier });
     await handler(req, res);
     expect(res._getStatusCode()).toBe(400);
     expect(insertMock).not.toHaveBeenCalled();
@@ -99,7 +99,7 @@ describe("POST /api/account/request-audit", () => {
   });
 
   it("saves the request against the account's own email/company and sends a notification", async () => {
-    const { req, res } = mockReqRes("POST", { tier: "standard", targetUrl: "https://example.com", notes: "Please quote." });
+    const { req, res } = mockReqRes("POST", { tier: "small", targetUrl: "https://example.com", notes: "Please quote." });
     await handler(req, res);
 
     expect(res._getStatusCode()).toBe(200);
@@ -108,27 +108,11 @@ describe("POST /api/account/request-audit", () => {
         email: "owner@example.com",
         company: "Acme Ltd",
         url: "https://example.com",
-        budget_range: "300_800",
-        message: expect.stringContaining("Standard Web App Audit"),
+        budget_range: "under_300",
+        message: expect.stringContaining("Small Website Audit"),
       })
     );
     expect(sendEmailMock).toHaveBeenCalled();
-  });
-
-  it("maps each tier to its matching budget bucket", async () => {
-    const cases: Array<[string, string]> = [
-      ["small", "under_300"],
-      ["standard", "300_800"],
-      ["full", "800_1800"],
-    ];
-    for (const [tier, budgetRange] of cases) {
-      insertMock.mockClear();
-      queues.users = [{ data: { email: "owner@example.com", company_name: "Acme Ltd" }, error: null }];
-      const { req, res } = mockReqRes("POST", { tier });
-      await handler(req, res);
-      expect(res._getStatusCode()).toBe(200);
-      expect(insertMock).toHaveBeenCalledWith(expect.objectContaining({ budget_range: budgetRange }));
-    }
   });
 
   it("returns 404 if the caller has no users row", async () => {

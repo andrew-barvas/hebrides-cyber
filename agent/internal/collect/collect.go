@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -42,6 +43,12 @@ type Env struct {
 	Now      func() time.Time
 	GOOS     string
 	GOARCH   string
+	// Glob lists the paths matching a pattern (filepath.Glob).
+	Glob func(pattern string) ([]string, error)
+	// Getenv reads an environment variable.
+	Getenv func(key string) string
+	// CPUID is nil where the CPU has no CPUID instruction (not x86-64).
+	CPUID *CPUID
 }
 
 // maxOutputBytes caps any one command's output.
@@ -107,6 +114,9 @@ func SystemEnv() Env {
 		Now:      time.Now,
 		GOOS:     runtime.GOOS,
 		GOARCH:   runtime.GOARCH,
+		Glob:     filepath.Glob,
+		Getenv:   os.Getenv,
+		CPUID:    systemCPUID(),
 	}
 }
 
@@ -125,10 +135,13 @@ func Collect(ctx context.Context, env Env, agentVersion string) inventory.Invent
 	switch env.GOOS {
 	case "windows":
 		collectWindows(ctx, env, &inv)
+		collectFacts(ctx, env, &inv)
 	case "darwin":
 		collectMacOS(ctx, env, &inv)
+		collectFacts(ctx, env, &inv)
 	case "linux":
 		collectLinux(ctx, env, &inv)
+		collectFacts(ctx, env, &inv)
 	default:
 		inv.OS = inventory.OS{Family: env.GOOS, Name: env.GOOS, Arch: env.GOARCH}
 		inv.Errors = append(inv.Errors, "unsupported operating system: "+env.GOOS)

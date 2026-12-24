@@ -33,7 +33,7 @@ const createScanSchema = z.object({
 export const config = { api: { bodyParser: { sizeLimit: "1mb" } } };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const caller = await authenticateApiRequest(req);
+  const caller = await authenticateApiRequest(req, req.method === "POST" ? "scans:write" : "scans:read");
   if (!caller) {
     return res.status(401).json({ error: "Missing or invalid Authorization header. Use: Authorization: Bearer <api-key>" });
   }

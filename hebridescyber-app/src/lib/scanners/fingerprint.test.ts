@@ -97,6 +97,19 @@ describe("distroFromHeader", () => {
   });
 });
 
+describe("checkFingerprint — error pages", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("still reads the headers, and says the site answered with an error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("denied", { status: 403, headers: { server: "nginx/1.24.0" } })));
+    const blocked = await checkFingerprint("https://example.com");
+    expect(blocked).toMatchObject({ status: "checked", httpStatus: 403 });
+    if (blocked.status === "checked") expect(blocked.technologies.map((t) => t.name)).toContain("Nginx");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("ok")));
+    expect(await checkFingerprint("https://example.com")).not.toHaveProperty("httpStatus");
+  });
+});
+
 describe("checkFingerprint — packaged versions", () => {
   afterEach(() => vi.unstubAllGlobals());
 

@@ -3,7 +3,8 @@
 // months), report PDFs in Blob Storage (90 days), contact enquiries (12
 // months). Confirmed against docs/security.md's own caveat that these
 // figures were "never verified against any actual legal or business
-// requirement" before being approved for automation.
+// requirement" before being approved for automation. Audit log entries go
+// after 12 months too (src/lib/auditRetention.ts).
 //
 // Run by .github/workflows/data-retention-cleanup.yml directly against
 // Supabase, matching src/scripts/generate-weekly-newsletter.ts's pattern
@@ -24,10 +25,16 @@
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateScreenshots";
 import { applyPhishingRetention } from "../lib/phishing/retention";
+import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
+import { isMissingSchemaError } from "../lib/dbErrors";
+import { applyEngagementRetention } from "../lib/engagementHandling";
+import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
 export const REPORT_PDF_RETENTION_DAYS = 90;
+/** Asset register history (docs/ASSET-REGISTER.md §12): 13 months. Assets themselves are kept while the account exists. */
+export const ASSET_EVENTS_RETENTION_DAYS = 396;
 
 function cutoffIso(days: number): string {
   return new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -50,6 +57,19 @@ async function main() {
     console.log(
       `[retention] deleted ${deletedResults?.length ?? 0} scan_results row(s) older than ${SCAN_RESULTS_RETENTION_DAYS} days.`
     );
+  }
+
+  // What rechecks read (migration 100): the same 12 months. Before the migration there is nothing to delete.
+  const { data: deletedReads, error: readsError } = await supabaseAdmin
+    .from("version_reads")
+    .delete()
+    .lt("read_at", cutoffIso(SCAN_RESULTS_RETENTION_DAYS))
+    .select("scan_id");
+  if (readsError && !isMissingSchemaError(readsError)) {
+    console.error("[retention] version_reads cleanup failed:", readsError.message);
+    hadError = true;
+  } else if (!readsError) {
+    console.log(`[retention] deleted ${deletedReads?.length ?? 0} version_reads row(s) older than ${SCAN_RESULTS_RETENTION_DAYS} days.`);
   }
 
   const { data: deletedEnquiries, error: enquiriesError } = await supabaseAdmin
@@ -81,6 +101,42 @@ async function main() {
     `[retention] phishing: summarised ${phishing.summarised} campaign(s), cleared ${phishing.campaignsCleared}, deleted ${phishing.assignmentsDeleted} closed training assignment(s).`
   );
   if (!phishing.ok) hadError = true;
+
+  // Threat Watch (migrations 092/093/094): finished evaluation jobs after 14
+  // days, closed exposures and their history after 12 months, webhook
+  // deliveries after 30 days.
+  const threats = await applyThreatWatchRetention(supabaseAdmin);
+  for (const e of threats.errors) console.error("[retention] threat watch:", e);
+  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s), ${threats.deliveriesDeleted} old webhook deliver(ies) and ${threats.viewsDeleted} saved view(s) whose maker has left.`);
+  if (threats.errors.length > 0) hadError = true;
+
+  // Asset register history (migration 095). Before the migration there is nothing to delete.
+  const { data: deletedEvents, error: eventsError } = await supabaseAdmin
+    .from("asset_events")
+    .delete()
+    .lt("at", cutoffIso(ASSET_EVENTS_RETENTION_DAYS))
+    .select("id");
+  if (eventsError && !isMissingSchemaError(eventsError)) {
+    console.error("[retention] asset_events cleanup failed:", eventsError.message);
+    hadError = true;
+  } else if (!eventsError) {
+    console.log(`[retention] deleted ${deletedEvents?.length ?? 0} asset_events row(s) older than ${ASSET_EVENTS_RETENTION_DAYS} days.`);
+  }
+
+  // Exploit engagements (migration 113): passwords and keys once the engagement
+  // has ended, and evidence on the date agreed for each one.
+  const engagements = await applyEngagementRetention(supabaseAdmin);
+  for (const e of engagements.errors) console.error("[retention] engagements:", e);
+  console.log(`[retention] engagements: erased ${engagements.secretsErased} secret(s) and deleted evidence from ${engagements.evidenceDeleted} record(s).`);
+  if (engagements.errors.length > 0) hadError = true;
+
+  const audit = await deleteOldAuditLogs(supabaseAdmin);
+  if (audit.error) {
+    console.error("[retention] audit_logs cleanup failed:", audit.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${audit.deleted} audit_logs row(s) older than ${AUDIT_LOG_RETENTION_DAYS} days.`);
+  }
 
   if (hadError) process.exit(1);
 }

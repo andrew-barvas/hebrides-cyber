@@ -78,8 +78,10 @@ describe("syncFindingLifecycle with consolidated duplicates", () => {
     const existing = [row({ first_seen_at: daysBefore(2) }), row({ check_id: "zap.alert:HSTS", source: "zap", first_seen_at: daysBefore(9) })];
     const from = vi.fn(() => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq"]) b[m] = () => b;
-      b.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: existing, error: null }).then(resolve);
+      for (const m of ["select", "eq", "order", "limit"]) b[m] = () => b;
+      // The page after the last row: always empty here (pagedRead.ts asks for it).
+      b.gt = () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) });
+      b.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: existing.map((r, i) => ({ id: `row-${i}`, ...r })), error: null }).then(resolve);
       b.upsert = upsert;
       return b;
     });
@@ -104,6 +106,7 @@ describe("syncFindingLifecycle with consolidated duplicates", () => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq", "neq", "lt", "order"]) b[m] = () => b;
       if (table === "finding_lifecycle") {
+        b.limit = () => b;
         b.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
         b.upsert = upsert;
       } else {

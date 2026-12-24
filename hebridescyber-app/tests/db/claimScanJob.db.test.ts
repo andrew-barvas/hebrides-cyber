@@ -132,13 +132,65 @@ describe.skipIf(!DB_TESTS_ENABLED)("claim_scan_job() (real Postgres)", () => {
   // dashboard's pending → queued claim and POST /api/v1/scans both failed,
   // and every on-demand scan stayed 'pending' ("not started").
   it("lets a scan take every status the app writes", async () => {
-    for (const status of ["pending", "queued", "running", "completed", "failed"]) {
+    for (const status of ["pending", "queued", "running", "completed", "failed", "rechecked"]) {
       const { rows } = await db.pool.query("insert into scans (owner, target_url, status) values ($1, 'https://s.test', $2) returning status", [OWNER, status]);
       expect(rows[0].status).toBe(status);
     }
     const { rows } = await db.pool.query("insert into scans (owner, target_url) values ($1, 'https://s.test') returning id", [OWNER]);
     await db.pool.query("update scans set status = 'queued' where id = $1 and status = 'pending'", [rows[0].id]);
     await expect(db.pool.query("update scans set status = 'stuck' where id = $1", [rows[0].id])).rejects.toThrow(/scans_status_check/);
+  });
+
+  // Migration 108: retries.
+  it("leaves a job alone until its run_after, without holding up the jobs behind it", async () => {
+    await seedJobs(2);
+    await db.pool.query("update scan_jobs set run_after = now() + interval '2 minutes' where target_url = 'https://t1.test'");
+    const c = await asService(db);
+    try {
+      expect((await c.query("select target_url from claim_scan_job('w1')")).rows).toEqual([{ target_url: "https://t2.test" }]);
+      expect((await c.query("select * from claim_scan_job('w1')")).rows).toEqual([]);
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    await db.pool.query("update scan_jobs set run_after = now() - interval '1 second', scan_created_by_worker = true, retry_count = 1 where target_url = 'https://t1.test'");
+    const c2 = await asService(db);
+    try {
+      expect((await c2.query("select target_url, scan_created_by_worker, retry_count from claim_scan_job('w1')")).rows).toEqual([{ target_url: "https://t1.test", scan_created_by_worker: true, retry_count: 1 }]);
+    } finally {
+      await c2.query("rollback");
+      c2.release();
+    }
+  });
+
+  it("never recovers an orphaned offensive run, or a job already retried twice: they fail, with their scans", async () => {
+    await db.pool.query("delete from scan_jobs");
+    const orphan = async (host: string, noAutoRetry: boolean, retryCount: number) => {
+      const url = `https://${host}.test`;
+      const scan = (await db.pool.query("insert into scans (owner, target_url, status) values ($1, $2, 'running') returning id", [OWNER, url])).rows[0].id;
+      await db.pool.query(
+        "insert into scan_jobs (owner, target_url, scan_id, status, claimed_at, no_auto_retry, retry_count) values ($1, $2, $3, 'running', now() - interval '7 hours', $4, $5)",
+        [OWNER, url, scan, noAutoRetry, retryCount],
+      );
+    };
+    await orphan("offensive", true, 0);
+    await orphan("used-up", false, 2);
+    await orphan("ordinary", false, 1);
+    const c = await asService(db);
+    try {
+      expect((await c.query("select reset_stale_scan_jobs() as n")).rows[0].n).toBe(1);
+      await c.query("commit");
+    } finally {
+      c.release();
+    }
+    const { rows } = await db.pool.query(
+      "select j.target_url, j.status, j.failure_code, j.retry_count, s.status as scan from scan_jobs j join scans s on s.id = j.scan_id order by j.target_url",
+    );
+    expect(rows).toEqual([
+      { target_url: "https://offensive.test", status: "failed", failure_code: "test_not_repeated", retry_count: 0, scan: "failed" },
+      { target_url: "https://ordinary.test", status: "pending", failure_code: null, retry_count: 2, scan: "queued" },
+      { target_url: "https://used-up.test", status: "failed", failure_code: "temporary", retry_count: 2, scan: "failed" },
+    ]);
   });
 
   it("recovers a job orphaned by a killed runner, putting its scan back to queued", async () => {

@@ -147,7 +147,7 @@ export default function LocalTradesPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// ready?</p>
           <h2 className="mb-2 text-2xl font-bold">Find out where your site stands, for free</h2>
           <p className="mb-6 text-cybertext/70">
-            Free automated scan, one-page report in 24 hours, no commitment. Ongoing monitoring from
+            Free automated scan, usually ready within minutes of proving you own the site. No commitment. Ongoing monitoring from
             £20/month, or a one-off Small Website Audit from £300 if you&apos;d rather it was done once and done
             properly.
           </p>

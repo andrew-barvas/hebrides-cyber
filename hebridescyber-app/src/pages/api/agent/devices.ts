@@ -8,6 +8,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { syncDevice } from "@/lib/assetRegister/store";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
@@ -132,6 +133,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       resourceId: data.id,
       metadata: { name: parsed.name, token_prefix: data.token_prefix },
     });
+    // Asset register (best-effort): enrolled, not yet reported.
+    await syncDevice(supabaseAdmin, caller.ownerId, { id: data.id, name: data.name, last_seen_at: null, revoked_at: null });
 
     // The only time the token is returned: it isn't stored, so it can't be shown again.
     return res.status(201).json({ ...data, token: minted.plaintext });
@@ -147,7 +150,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq("id", parsed.id)
       .eq("owner", caller.ownerId)
       .is("revoked_at", null)
-      .select("id")
+      .select("id, name, last_seen_at, revoked_at")
       .maybeSingle();
     if (error) {
       if (isMissingSchemaError(error)) return res.status(503).json({ error: NOT_ENABLED });
@@ -161,6 +164,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       resourceType: "agent_device",
       resourceId: parsed.id,
     });
+    // The register keeps the asset, unknown with Retire offered (best-effort).
+    await syncDevice(supabaseAdmin, caller.ownerId, data as { id: string; name: string; last_seen_at: string | null; revoked_at: string | null });
     return res.status(200).json({ ok: true });
   }
 

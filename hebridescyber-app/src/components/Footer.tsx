@@ -28,6 +28,8 @@ const resourceLinks = [
   { href: "/blog", label: "Blog" },
 ];
 
+const threatsLink = { href: "/threats", label: "Threats" };
+
 const companyLinks = [
   { href: "/contact", label: "Contact" },
   { href: "/agencies", label: "For agencies" },
@@ -69,7 +71,8 @@ function LinkColumn({ title, links }: { title: string; links: { href: string; la
   );
 }
 
-export default function Footer() {
+/** `showThreats`: only while the public advisory pages are on; they 404 otherwise. */
+export default function Footer({ showThreats = false }: { showThreats?: boolean }) {
   const status = statusPageUrl();
   return (
     <footer className="border-t border-cyberborder bg-cyberbg text-sm text-cybermuted">
@@ -82,21 +85,21 @@ export default function Footer() {
             Hebrides_Cyber
           </Link>
           <p className="mt-3 max-w-xs">
-            Website and email security checks for UK small businesses, with fixes in plain English.
+            Website and email security checks, with fixes in plain English.
           </p>
           <a href={`mailto:${CONTACT_EMAIL}`} className={`mt-3 inline-block ${linkClass}`}>
             {CONTACT_EMAIL}
           </a>
         </div>
         <LinkColumn title="Product" links={productLinks} />
-        <LinkColumn title="Resources" links={resourceLinks} />
+        <LinkColumn title="Resources" links={showThreats ? [...resourceLinks.slice(0, -1), threatsLink, ...resourceLinks.slice(-1)] : resourceLinks} />
         <LinkColumn title="Company" links={companyLinks} />
       </div>
       <div className="border-t border-cyberborder">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between">
           <p className="font-mono">
             <span aria-hidden="true" className="text-neon">$</span>{" "}
-            &copy; {new Date().getFullYear()} Hebrides Cyber — Scotland
+            &copy; {new Date().getFullYear()} Hebrides Cyber
           </p>
           <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-2">
             {legalLinks.map(({ href, label }) => (

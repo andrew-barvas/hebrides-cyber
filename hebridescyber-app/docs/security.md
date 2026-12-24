@@ -109,9 +109,11 @@ the token lives on the device, the server treats every field as untrusted:
 per-IP and per-token rate limits before the database is touched, a 2 MB body
 limit, and a schema that bounds every list and string and rejects control
 characters. The worst a stolen token can do is write misleading inventory for
-that one device until it is revoked. The binaries are unsigned until the owner
-completes code signing and notarisation (`agent/SIGNING.md`); until then they
-are for testing only.
+that one device until it is revoked. Releases come from `agent-release.yml` on a
+tag: Linux packages with a keyless cosign signature and a GitHub build
+attestation, and Windows and macOS only once the owner has signing credentials
+(`agent/SIGNING.md`). Unsigned builds are for testing only and are never attached
+to a release.
 
 ## Secrets Handling
 
@@ -139,6 +141,8 @@ figures rather than changing policy first:
   deletion — same script, skipped (not failed) when
   `AZURE_STORAGE_CONNECTION_STRING` is unset.
 - Contact enquiries: **12 months**, then deletion — same script.
+- Audit log entries: **12 months**, then deletion — same script
+  (`AUDIT_LOG_RETENTION_DAYS` in `src/lib/auditRetention.ts`).
 - Customer-initiated erasure (GDPR "right to erasure", `/privacy` §7's
   30-day response commitment): `/account`'s "danger zone" section calls
   `src/pages/api/account/request-deletion.ts`, which logs to `audit_logs`

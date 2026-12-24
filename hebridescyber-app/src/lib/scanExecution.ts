@@ -59,9 +59,10 @@ import { getComplianceRefs } from "./scanners/compliance";
 import { applyAttackRefs } from "./scanners/attackMap";
 import { getFixDifficulty, estimateFixMinutes } from "./scanners/fixDifficulty";
 import { resolveToolConfig, isNonIntrusiveProfile, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
-import { parseDisabledTools, applyKillSwitch, type KillSwitchRow } from "./toolKillSwitch";
+import { applyKillSwitch, disabledToolsForScan, loadKillSwitchRows } from "./toolKillSwitch";
 import { getCmsType } from "./scanners/fingerprint";
 import { syncAssetInventory } from "./assetInventory";
+import { registerScanHosts } from "./assetRegister/hooks";
 import { runEstateScreenshots } from "./estateScreenshots";
 import { sendAttackSurfaceAlerts, monitoredDomain } from "./attackSurfaceMonitor";
 import { runEasmDiscovery } from "./easmDiscovery";
@@ -74,6 +75,7 @@ import { hostOf, syncFindingLifecycle } from "./findingLifecycle";
 import { assessFindings, attachExploitability, type ExploitabilityAssessment } from "./exploitability";
 import { persistAssessments, supersedeAssessments } from "./exploitability/persist";
 import { consolidateFindings } from "./findingConsolidation";
+import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
 import { triageIfEnabled } from "./scanners/aiTriage";
@@ -82,6 +84,7 @@ import { EMPTY_TRIAGE_INDEX, excludeFalsePositives, loadTriageIndexForTarget, ty
 import { sendSlaAlerts } from "./slaAlerts";
 import { triggerOncallAlerts, resolveOncallAlerts } from "./oncallAlerts";
 import { logAuditEvent } from "./audit";
+import { assertNotHalted } from "./toolHalt";
 import { forwardToSiem } from "./siemIntegration";
 import { runCloudPostureChecks } from "./scanners/cloudPosture";
 import { runProwlerIam } from "../worker/tools/prowlerIam";
@@ -90,6 +93,9 @@ import { runWorkspacePostureChecks } from "./scanners/workspacePosture";
 import { runStrix } from "../worker/tools/strix";
 import { runCairn } from "../worker/tools/cairn";
 import { checkApiSpecInjection } from "./scanners/apiSpec";
+import { snapshotScanThreatWatch } from "./threatWatch/scanSnapshotLoad";
+import type { StoredScanResults } from "./threatWatch/assets";
+import type { ScanThreatWatch } from "./threatWatch/scanSnapshot";
 
 export type ScanProgress = {
   phase: "base" | "extended" | "enrichment" | "complete";
@@ -142,6 +148,14 @@ export type ExecuteScanOptions = {
    * `DISABLE_PROOF_OF_EXPLOIT=1` turns it off everywhere. See proofOfExploit.ts.
    */
   confirmExploits?: boolean;
+  /**
+   * Don't mark the scan failed when it fails: the queue worker decides whether
+   * it is tried again first (scanJobFailure.ts), and a page polling the scan
+   * would otherwise see "failed" for one that is about to be retried.
+   */
+  leaveFailureToCaller?: boolean;
+  /** Make none of the scan's AI calls (summary, triage), which are billed per use. Set on an automatic retry. */
+  skipAi?: boolean;
 };
 
 /** Best-effort: never fails a scan, and a failed or skipped check leaves a finding unconfirmed (never "disproved"). */
@@ -653,11 +667,12 @@ export async function runExtendedTools(
         detail: `A web application firewall (${waf.waf}${waf.vendor ? `, ${waf.vendor}` : ""}) is protecting this application. ${waf.evidence}`,
       });
     } else {
+      // Info: having no WAF is a missing extra layer, not a weakness in the site.
       findings.push({
         checkId: "whatwaf.no-waf",
-        severity: "medium",
+        severity: "info",
         title: "[WhatWaf] No Web Application Firewall detected",
-        detail: `No WAF was detected protecting this application. ${waf.evidence} A WAF provides defence-in-depth against common web attacks.`,
+        detail: `No WAF was detected protecting this application. ${waf.evidence} A WAF is an optional extra layer against common web attacks, so this doesn't affect the score.`,
         remediation: WAF_NOT_DETECTED,
       });
     }
@@ -980,6 +995,7 @@ export async function executeScan(
   let summary: string;
   let findings: Finding[];
   let extended: Record<string, unknown> | undefined;
+  let threatWatch: ScanThreatWatch | undefined;
   // The base checks' own results, so finding lifecycle can tell which of
   // them actually ran (an errored check's silence is not a fix).
   let baseResults: Record<string, unknown> | undefined;
@@ -1086,15 +1102,13 @@ export async function executeScan(
       // Admin per-tool kill switch (migration 055): a tool an admin has
       // globally disabled is forced off here, after the profile resolves, so
       // a flapping or abusive tool stops running on every scan without a
-      // deploy. Best-effort — a read error or a missing table (pre-055)
-      // means "nothing disabled", never a failed scan.
-      let disabledTools = new Set<ExtendedToolName>();
-      try {
-        const { data: killRows } = await supabaseAdmin.from("tool_kill_switches").select("tool_name, disabled");
-        disabledTools = parseDisabledTools((killRows as KillSwitchRow[] | null) ?? []);
-      } catch (err) {
-        console.error("[scan] tool kill-switch read failed, treating as none disabled:", (err as Error).message);
-      }
+      // deploy. A read that fails (an error answer or a throw) never fails
+      // the scan: the passive tools still run, but the offensive-only tools
+      // are switched off, since we can't tell whether an admin stopped them
+      // (audit gap G-04). The offensive.all row switches all of them off.
+      const killRows = await loadKillSwitchRows(supabaseAdmin);
+      if (killRows === null) console.error("[scan] tool kill-switch read failed; offensive-only tools switched off for this scan");
+      const disabledTools = disabledToolsForScan(killRows);
       const toolConfig = applyKillSwitch(resolveToolConfig(profile, options.toolOverrides), disabledTools);
       // A partial crawl that found no documents can't say there are none.
       const crawl = results.crawl;
@@ -1104,6 +1118,7 @@ export async function executeScan(
           : null;
       const toolOutcome = await runExtendedTools(targetUrl, repoConnection?.github_repo ?? null, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls);
       extended = toolOutcome.extended;
+      if ((extended.zap as { status?: string } | undefined)?.status === "completed") toolOutcome.findings.push(...redirectOnlyFindings(targetUrl, crawl));
       if (toolOutcome.supersedesReconSubdomains) {
         findings = findings.filter((f) => f.checkId !== "recon.subdomains-found");
       }
@@ -1258,7 +1273,7 @@ export async function executeScan(
     if (options.confirmExploits ?? !isNonIntrusiveProfile(profile)) {
       findings = await confirmExploitable(targetUrl, findings);
       // Runs after the deterministic proofs so it only sees what they couldn't prove.
-      findings = await triageIfEnabled(targetUrl, findings);
+      if (!options.skipAi) findings = await triageIfEnabled(targetUrl, findings);
     }
 
     // Exploitability verdict (confirmed / theoretical / unknown): a final,
@@ -1275,7 +1290,7 @@ export async function executeScan(
     // — the risk exists. Never fails the scan: no triage means a normal score.
     const scoredFindings = triageLoad.host ? excludeFalsePositives(findings, triageLoad.host, triage) : findings;
 
-    summary = await generateAiSummary(results, scoredFindings);
+    summary = options.skipAi ? summariseResults(results).summary : await generateAiSummary(results, scoredFindings);
     score = scoreFromFindings(scoredFindings);
 
     // Exploitability (src/lib/exploitability): pure, sends nothing, so it runs
@@ -1294,18 +1309,36 @@ export async function executeScan(
       }
     }
 
+    // A run whose tools were stopped part-way (an engagement stopped, its window
+    // closed: src/lib/toolHalt.ts) fails here, before anything is stored. Its
+    // partial output must never reach finding lifecycle, which would read a
+    // tool that was killed as "no longer found" and mark last scan's findings
+    // fixed (CLAUDE.md rule 7).
+    assertNotHalted();
+
     // One result per scan: a re-run (admin retry, stale-job recovery, or a
     // job that was somehow enqueued twice) replaces the previous result
     // rather than appending a second row. Two rows for one scan broke every
     // reader that asks for "the result" (.maybeSingle → "JSON object
     // requested, multiple (or no) rows returned"). Delete-then-insert works
     // whether or not migration 044's unique index on scan_id is applied.
+    // Threat Watch (docs/THREAT-WATCH.md §5.6): what this scan saw, tested
+    // against the published threats now, kept with the scan for its report.
+    // Never throws and never changes findings or the score; a failure is
+    // stored as "Couldn't check".
+    threatWatch = await snapshotScanThreatWatch(supabaseAdmin, {
+      ownerId,
+      scanId,
+      targetUrl,
+      results: { fingerprint: results.fingerprint, webapp: results.webapp, extended } as StoredScanResults,
+    });
+
     const { error: clearError } = await supabaseAdmin.from("scan_results").delete().eq("scan_id", scanId);
     if (clearError) throw new Error(clearError.message);
 
     const { error: resultsError } = await supabaseAdmin.from("scan_results").insert({
       scan_id: scanId,
-      results: extended ? { ...results, extended, findings } : { ...results, findings },
+      results: extended ? { ...results, extended, findings, threat_watch: threatWatch } : { ...results, findings, threat_watch: threatWatch },
       summary,
       score,
     });
@@ -1342,6 +1375,8 @@ export async function executeScan(
     // errors internally (see its header), so this can never flip a
     // completed scan back to failed.
     await syncAssetInventory(supabaseAdmin, ownerId, targetUrl, results, extended);
+    // Asset register (docs/ASSET-REGISTER.md §7.1): the same hosts, best-effort, never throws.
+    await registerScanHosts(supabaseAdmin, ownerId, targetUrl, results, extended);
 
     // Estate screenshots of the live hosts httpx found (estateScreenshots.ts).
     // Best-effort, post-completion, never touches findings or the score.
@@ -1370,14 +1405,16 @@ export async function executeScan(
       });
     }
   } catch (err) {
-    await supabaseAdmin
-      .from("scans")
-      .update({ status: "failed", error_detail: (err as Error)?.message?.slice(0, 2000) ?? "unknown error" })
-      .eq("id", scanId)
-      .then(
-        () => {},
-        () => {}
-      );
+    if (!options.leaveFailureToCaller) {
+      await supabaseAdmin
+        .from("scans")
+        .update({ status: "failed", error_detail: (err as Error)?.message?.slice(0, 2000) ?? "unknown error" })
+        .eq("id", scanId)
+        .then(
+          () => {},
+          () => {}
+        );
+    }
     await logAuditEvent(supabaseAdmin, {
       actorId: ownerId,
       action: "scan.failed",
@@ -1395,7 +1432,7 @@ export async function executeScan(
   // without new/fixed-finding comparison, same as a genuine first-ever scan.
   const completedAt = new Date().toISOString();
   const scanRow = { id: scanId, owner: ownerId, target_url: targetUrl, status: "completed", created_at: completedAt };
-  const resultRow = { results: { findings }, summary, score, created_at: completedAt };
+  const resultRow = { results: { findings, threat_watch: threatWatch }, summary, score, created_at: completedAt };
   let report: ScanReport;
   try {
     const previous = await findPreviousFindings(supabaseAdmin, ownerId, scanId, targetUrl, completedAt);

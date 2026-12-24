@@ -44,10 +44,21 @@ on:
     # targets is simpler and more robust than maintaining separate
     # per-plan crons.
     - cron: "0 3 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      skip_enqueue:
+        # Set by emerging-threats.yml after it queues E-79 KEV rechecks: work
+        # the queue now (the rechecks need this job's port tools) without
+        # enqueuing the day's scheduled scans early.
+        description: "Only work the queue; don't enqueue scheduled scans"
+        type: boolean
+        default: false
 
 concurrency:
-  group: scheduled-scans
+  # Recheck runs get their own group. GitHub keeps one waiting run per group
+  # and drops the older, so in a shared group a recheck could drop the nightly
+  # run. Both can run at once: jobs are claimed with SKIP LOCKED.
+  group: scheduled-scans${{ inputs.skip_enqueue && '-recheck' || '' }}
   cancel-in-progress: false # don't cancel an in-flight scan run
 
 jobs:
@@ -56,7 +67,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -65,6 +76,7 @@ jobs:
         working-directory: hebridescyber-app
         run: npm ci
       - name: Enqueue scan jobs for active, verified monitored targets
+        if: ${{ !inputs.skip_enqueue }}
         working-directory: hebridescyber-app
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -93,7 +105,7 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
@@ -178,6 +190,8 @@ jobs:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           # AI triage of unproven findings (aiTriage.ts): off unless the repo variable is 1.
           AI_TRIAGE: ${{ vars.AI_TRIAGE }}
+          # Threat Watch section of each scan report (threatWatch/scanSnapshotLoad.ts): off unless the repo variable is "true".
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
           # Out-of-band (interactsh) for nuclei's ssrf/oast templates: blank keeps the public
           # pool, a host uses a self-hosted server, DISABLE_OAST=1 turns it off (nuclei.ts).
           INTERACTSH_SERVER: ${{ vars.INTERACTSH_SERVER }}
@@ -274,7 +288,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm

@@ -21,7 +21,12 @@ vi.mock("./supabaseAdmin", () => ({
   },
 }));
 
-import { requireAdmin } from "./adminAuth";
+import { requireAdmin, tokenAssuranceLevel, hasTwoFactorSession } from "./adminAuth";
+
+const b64url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+const jwt = (payload: object) => [b64url({ alg: "none", typ: "JWT" }), b64url(payload), "sig"].join(".");
+const AAL1 = jwt({ sub: "admin-1", aal: "aal1" });
+const AAL2 = jwt({ sub: "admin-1", aal: "aal2" });
 
 function req(authorization?: string) {
   return { headers: authorization ? { authorization } : {} } as import("next").NextApiRequest;
@@ -58,19 +63,33 @@ describe("requireAdmin", () => {
   it("returns null for an authenticated user whose profile is not admin", async () => {
     getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
     profileResult = { data: { is_admin: false } };
-    await expect(requireAdmin(req("Bearer t"))).resolves.toBeNull();
+    await expect(requireAdmin(req(`Bearer ${AAL2}`))).resolves.toBeNull();
   });
 
   it("returns null when the profile row is missing entirely", async () => {
     getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
     profileResult = { data: null };
-    await expect(requireAdmin(req("Bearer t"))).resolves.toBeNull();
+    await expect(requireAdmin(req(`Bearer ${AAL2}`))).resolves.toBeNull();
   });
 
-  it("returns the user id for a real admin", async () => {
+  it("returns the user id for a real admin with a two-factor session", async () => {
     getUserMock.mockResolvedValue({ data: { user: { id: "admin-1" } }, error: null });
     profileResult = { data: { is_admin: true } };
-    await expect(requireAdmin(req("Bearer t"))).resolves.toBe("admin-1");
+    await expect(requireAdmin(req(`Bearer ${AAL2}`))).resolves.toBe("admin-1");
+  });
+
+  // Audit gap G-02: a password or magic link alone must not reach admin.
+  it("returns null for a real admin whose session is one-factor (aal1)", async () => {
+    getUserMock.mockResolvedValue({ data: { user: { id: "admin-1" } }, error: null });
+    profileResult = { data: { is_admin: true } };
+    await expect(requireAdmin(req(`Bearer ${AAL1}`))).resolves.toBeNull();
+  });
+
+  it("returns null for a real admin whose token carries no aal claim", async () => {
+    getUserMock.mockResolvedValue({ data: { user: { id: "admin-1" } }, error: null });
+    profileResult = { data: { is_admin: true } };
+    await expect(requireAdmin(req("Bearer t"))).resolves.toBeNull();
+    await expect(requireAdmin(req(`Bearer ${jwt({ sub: "admin-1" })}`))).resolves.toBeNull();
   });
 
   // A missing SUPABASE_URL/SERVICE_ROLE_KEY throws inside supabaseAdmin's
@@ -79,5 +98,30 @@ describe("requireAdmin", () => {
   it("returns null (not throwing) when the underlying call throws", async () => {
     getUserMock.mockRejectedValue(new Error("SUPABASE_SERVICE_ROLE_KEY is not set"));
     await expect(requireAdmin(req("Bearer t"))).resolves.toBeNull();
+  });
+});
+
+describe("tokenAssuranceLevel", () => {
+  it("reads the aal claim", () => {
+    expect(tokenAssuranceLevel(AAL1)).toBe("aal1");
+    expect(tokenAssuranceLevel(AAL2)).toBe("aal2");
+  });
+
+  it("is null for a token without a payload, unreadable JSON or no aal string", () => {
+    expect(tokenAssuranceLevel("t")).toBeNull();
+    expect(tokenAssuranceLevel("a.%%%.c")).toBeNull();
+    expect(tokenAssuranceLevel(jwt({ aal: 2 }))).toBeNull();
+  });
+});
+
+describe("hasTwoFactorSession", () => {
+  it("is true only for a session whose token is aal2", () => {
+    expect(hasTwoFactorSession(req(`Bearer ${AAL2}`), "session")).toBe(true);
+    expect(hasTwoFactorSession(req(`Bearer ${AAL1}`), "session")).toBe(false);
+    expect(hasTwoFactorSession(req(), "session")).toBe(false);
+  });
+
+  it("is false for an API key, whatever the header holds", () => {
+    expect(hasTwoFactorSession(req(`Bearer ${AAL2}`), "key")).toBe(false);
   });
 });

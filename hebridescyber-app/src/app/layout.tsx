@@ -7,6 +7,8 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import CookieConsent from "@/components/CookieConsent";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { showAdvisoryLinks } from "@/lib/threatWatch/advisoryNav";
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
@@ -24,9 +26,9 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "Hebrides Cyber — Security Scanning & Penetration Testing, Scotland",
+  title: "Website security checks for UK businesses | Hebrides Cyber",
   description:
-    "Automated security scanning, penetration testing, and CI/CD hardening for small businesses and SaaS teams. Based in Scotland, serving the UK.",
+    "Automated website security checks for UK businesses, explained in plain English, with managed exposure reviews. Start with a free check.",
   alternates: {
     types: {
       "application/rss+xml": `${SITE_URL}/feed.xml`,
@@ -102,7 +104,7 @@ function LocalBusinessJsonLd() {
     "@type": "ProfessionalService",
     name: "Hebrides Cyber",
     description:
-      "Automated security scanning, penetration testing, and CI/CD hardening for small businesses and SaaS teams.",
+      "Automated website security checks and managed exposure reviews for UK businesses.",
     url: SITE_URL,
     address: {
       "@type": "PostalAddress",
@@ -125,6 +127,7 @@ function LocalBusinessJsonLd() {
 // into a statically generated page.
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const showThreats = await showAdvisoryLinks(supabaseAdmin);
   return (
     <html lang="en" className={jetbrainsMono.variable}>
       <head>
@@ -144,11 +147,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <Suspense fallback={null}>
           <GoogleAnalytics nonce={nonce} />
         </Suspense>
-        <Header />
+        <Header showThreats={showThreats} />
         <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-hidden">
           {children}
         </main>
-        <Footer />
+        <Footer showThreats={showThreats} />
         <CookieConsent />
       </body>
     </html>

@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "How Hebrides Cyber collects, uses, and protects your personal data.",
 };
 
-const LAST_UPDATED = "October 2026";
+const LAST_UPDATED = "December 2026";
 const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
@@ -95,6 +95,19 @@ export default function PrivacyPage() {
             sent. Error reports are used only to maintain the service, not for analytics or advertising.
           </p>
 
+          <h3>2h. Activity and delivery logs</h3>
+          <p>
+            We keep an audit log of security-relevant actions on your account, such as creating an API key,
+            inviting a team member or adding a webhook. Each entry records what was done, when, the item
+            affected and, where a person did it, their user ID and email address. It can also include details
+            of the action, such as the email address of someone you invite.
+          </p>
+          <p>
+            If you set up webhooks for Threat Watch, we keep a log of each event we send: its content (which
+            can include the name of the affected website or device), the delivery status, your server&apos;s
+            response code, any error and the timing.
+          </p>
+
           <h2>3. Why we process your data (legal basis)</h2>
           <div className="overflow-x-auto">
           <table>
@@ -109,6 +122,8 @@ export default function PrivacyPage() {
               <tr><td>Analytics</td><td>Improving the site</td><td>Consent</td></tr>
               <tr><td>Server logs</td><td>Security and operations</td><td>Legitimate interests</td></tr>
               <tr><td>Error reports</td><td>Finding and fixing faults</td><td>Legitimate interests</td></tr>
+              <tr><td>Audit log</td><td>Security and accountability</td><td>Legitimate interests</td></tr>
+              <tr><td>Webhook delivery logs</td><td>Delivering events and fixing failed deliveries</td><td>Contract</td></tr>
             </tbody>
           </table>
           </div>
@@ -125,6 +140,46 @@ export default function PrivacyPage() {
           </ul>
           <p>All processors are bound by data processing agreements and process data only on our instructions.</p>
 
+          <h3>Website lookups</h3>
+          <p>
+            When we scan a website, some checks look it up with outside services that hold public security
+            and internet records. Depending on the scan, we send:
+          </p>
+          <ul>
+            <li>the web address to <strong>Google Safe Browsing</strong>, to see if it is listed for malware or phishing</li>
+            <li>the site&apos;s IP address to <strong>Shodan</strong>, to see which services and known weaknesses are publicly recorded for it</li>
+            <li>
+              the domain name to <strong>Cloudflare</strong> (to find its IP address), <strong>crt.sh</strong> and
+              similar public certificate and DNS databases (to find its subdomains), the{" "}
+              <strong>Internet Archive</strong> (to find old pages) and the domain&apos;s own <strong>registry</strong>{" "}
+              (to check its registration)
+            </li>
+          </ul>
+          <p>
+            Some deeper scans also test whether your site can be made to contact an outside server. By default
+            that server is run by <strong>ProjectDiscovery</strong>, which can then see that your site contacted it.
+          </p>
+          <p>
+            We do not send them your name, your account details or your scan results. Like the services below, they
+            answer our lookups and are not processors working on our instructions.
+          </p>
+
+          <h3>Software package lookups</h3>
+          <p>
+            If you connect a code repository, or we find JavaScript libraries on your website, we check the
+            software packages you use against public databases to find known vulnerabilities, licence details
+            and suspicious packages. To do this we send the names and version numbers of those packages,
+            including any private packages listed in your repository, to{" "}
+            <a href="https://osv.dev" target="_blank" rel="noreferrer">OSV.dev</a> and{" "}
+            <a href="https://deps.dev" target="_blank" rel="noreferrer">deps.dev</a> (both run by Google), and
+            some of the names to the public package registries{" "}
+            <a href="https://www.npmjs.com" target="_blank" rel="noreferrer">npm</a> and{" "}
+            <a href="https://pypi.org" target="_blank" rel="noreferrer">PyPI</a>. We do not send them your source
+            code, your account details or the name of your repository. These are public services that answer
+            our lookups, not processors working on our instructions. If you don&apos;t want this check to run
+            on your code, don&apos;t connect a repository.
+          </p>
+
           <h2>5. International transfers</h2>
           <p>
             Some of our processors operate outside the UK/EEA. Where data is transferred internationally
@@ -139,6 +194,8 @@ export default function PrivacyPage() {
             <li><strong>Contact enquiries:</strong> retained for 12 months, then deleted.</li>
             <li><strong>PDF reports</strong> stored in Azure Blob Storage: deleted after 90 days.</li>
             <li><strong>Server logs:</strong> up to 30 days.</li>
+            <li><strong>Audit log:</strong> retained for 12 months, then deleted. If we erase your account sooner, we remove your user ID and email address from it.</li>
+            <li><strong>Webhook delivery logs:</strong> deleted after 30 days.</li>
           </ul>
 
           <h2>7. Your rights</h2>

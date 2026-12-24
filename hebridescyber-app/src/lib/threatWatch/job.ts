@@ -2,12 +2,16 @@
 // the 6-hourly emerging-threat run (src/scripts/check-emerging-threats.ts),
 // right after E-68's KEV check, when THREAT_WATCH_ENABLED is on.
 //
-// 1. Adds the starter threats (starters.ts) that are missing, by slug.
+// 1. Adds the starter threats (starters.ts) that are missing, by slug, and
+//    brings a stored starter's rules up to date while no curator has
+//    changed them (upgradeStarterRules).
 // 2. Drafts a threat (origin kev_auto) for each KEV addition in the run's
 //    window whose CVE isn't in the catalogue yet, with rules from the same
 //    NVD/OSV ranges E-68 used. A draft whose CVE NVD hadn't analysed yet gains
 //    its rules on a later run. Drafts never reach the board; a curator
 //    publishes the few that matter. E-68 alerts carry on for every entry.
+//    A CVE first drafted from a vendor advisory (advisoryJob.ts, §20) isn't
+//    drafted again: that draft gains the CISA source and its NVD rules.
 // 3. Refreshes KEV, EPSS and the public-exploit-code signal on the CVEs of
 //    every draft and published threat. A source that can't be read leaves the
 //    stored values alone: unknown is never "no".
@@ -19,10 +23,12 @@ import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
 import type { CveTechRanges, KevAddition } from "../emergingThreats";
 import type { EpssIndex, ExploitDbIndex, KevIndex, PocIndex } from "../scanners/threatIntel";
-import { kevDraft, rulesFromRanges, threatDraftSchema } from "./catalogue";
+import { z } from "zod";
+import { stableJson } from "./assets";
+import { kevDraft, matchRuleSchema, rulesFromRanges, threatDraftSchema, type MatchRule } from "./catalogue";
 import { readThreatSwitches } from "./config";
 import { STARTER_NOTE, STARTER_THREATS } from "./starters";
-import { createDraft, publishThreat } from "./store";
+import { createDraft, loadThreatForAdmin, publishThreat, saveDraft } from "./store";
 
 const SOURCE = "check-emerging-threats";
 
@@ -37,8 +43,14 @@ export type IntelSources = {
 
 export type CatalogueSummary = {
   startersAdded: string[];
+  /** Starters whose rules were brought up to date (republished when published). */
+  startersUpdated: string[];
+  /** Starters with newer rules that were left alone, and why. */
+  startersHeld: string[];
   drafted: string[];
   rulesAdded: string[];
+  /** Vendor-advisory drafts that KEV has now listed: given the CISA source (§20.5). */
+  kevEnriched: string[];
   intelRefreshed: number;
   /** A source that couldn't be read this run: its fields were left as they were. */
   intelWarnings: string[];
@@ -49,8 +61,11 @@ export type CatalogueSummary = {
 
 const emptySummary = (): CatalogueSummary => ({
   startersAdded: [],
+  startersUpdated: [],
+  startersHeld: [],
   drafted: [],
   rulesAdded: [],
+  kevEnriched: [],
   intelRefreshed: 0,
   intelWarnings: [],
   skipped: null,
@@ -87,6 +102,68 @@ export async function ensureStarterThreats(supabase: SupabaseClient, now: Date, 
   }
 }
 
+export const STARTER_RULES_NOTE = "Starter rules updated: the device agent now reports the facts these rules read (.NET updates, Java runtimes, CPU features, HTTP.sys).";
+
+const rulesKey = (rules: unknown): string => stableJson(z.array(matchRuleSchema).parse(rules) as MatchRule[]);
+
+/**
+ * A starter stored by an earlier release keeps the rules it was seeded with:
+ * ensureStarterThreats only adds missing ones. This brings its rules up to
+ * the current starters.ts set, but only when they are still exactly a set an
+ * earlier release shipped (StarterThreat.previousRules), so a curator's rule
+ * edits are never overwritten. A published starter is republished as a new
+ * version, which re-evaluates every account; a draft is saved and stays a
+ * draft; a retired one, or a published one with unpublished edits, is left
+ * alone. Idempotent: afterwards its rules match the current set.
+ */
+export async function upgradeStarterRules(supabase: SupabaseClient, now: Date, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
+  const slugs = STARTER_THREATS.map((s) => s.draft.slug);
+  const { data, error } = await supabase.from("threats").select("id, slug, status").in("slug", slugs);
+  if (error) {
+    if (isMissingSchemaError(error)) summary.migrationPending = true;
+    else summary.errors.push(`starter rules: ${error.message}`);
+    return;
+  }
+  const rows = Array.isArray(data) ? (data as Array<{ id?: string; slug: string; status?: string }>) : [];
+  for (const starter of STARTER_THREATS) {
+    const row = rows.find((r) => r.slug === starter.draft.slug);
+    if (!row?.id || !starter.previousRules || row.status === "retired") continue;
+    const slug = starter.draft.slug;
+    const target = threatDraftSchema.parse(starter.draft).rules;
+    const loaded = await loadThreatForAdmin(supabase, row.id);
+    if (!loaded.ok) {
+      summary.errors.push(`starter ${slug}: couldn't load it to update its rules: ${loaded.error}`);
+      continue;
+    }
+    const stored = rulesKey(loaded.draft.rules);
+    if (stored === rulesKey(target)) continue;
+    if (!starter.previousRules.some((prev) => rulesKey(prev) === stored)) continue; // a curator's rules
+    const published = loaded.row.status === "published";
+    const lastPublished = loaded.versions[0]?.published_at;
+    if (published && lastPublished && Date.parse(loaded.row.updated_at) - Date.parse(lastPublished) > 5_000) {
+      summary.startersHeld.push(`${slug}: it has unpublished edits; publish or discard them and the next run updates its rules`);
+      continue;
+    }
+    if (dryRun) {
+      summary.startersUpdated.push(slug);
+      continue;
+    }
+    const saved = await saveDraft(supabase, row.id, { ...loaded.draft, rules: target });
+    if (!saved.ok) {
+      summary.errors.push(`starter ${slug}: couldn't save its new rules: ${saved.error}`);
+      continue;
+    }
+    if (published) {
+      const out = await publishThreat(supabase, row.id, null, STARTER_RULES_NOTE, { now, source: "starter" });
+      if (!out.ok) {
+        summary.errors.push(`starter ${slug}: new rules saved but not published: ${out.error}`);
+        continue;
+      }
+    }
+    summary.startersUpdated.push(slug);
+  }
+}
+
 export async function seedKevDrafts(supabase: SupabaseClient, candidates: KevCandidate[], now: Date, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
   if (candidates.length === 0) return;
   const ids = candidates.map((c) => c.kev.cveId);
@@ -103,10 +180,15 @@ export async function seedKevDrafts(supabase: SupabaseClient, candidates: KevCan
   for (const c of candidates) {
     const found = existing.get(c.kev.cveId);
     if (found) {
-      // A KEV draft created before NVD analysed the CVE: add the rules now, once.
-      if (found.threats?.origin === "kev_auto" && found.threats.status === "draft" && c.ranges) {
+      const draft = found.threats?.status === "draft" ? found.threats.origin : null;
+      // A KEV draft created before NVD analysed the CVE, or a vendor-advisory
+      // draft (§20.5, which never has NVD rules): add the rules now, once.
+      if ((draft === "kev_auto" || draft === "advisory_auto") && c.ranges) {
         await addMissingRules(supabase, found.threat_id, c, summary, dryRun);
       }
+      // KEV has now listed a CVE first drafted from a vendor advisory: the same
+      // draft gains the CISA source, rather than a second draft being made.
+      if (draft === "advisory_auto") await addKevSource(supabase, found.threat_id, c, today, summary, dryRun);
       continue;
     }
     const d = kevDraft(c.kev, c.ranges, today);
@@ -144,6 +226,30 @@ export async function seedKevDrafts(supabase: SupabaseClient, candidates: KevCan
       metadata: { source: SOURCE, slug: d.threat.slug, cves: [c.kev.cveId], kev_date_added: c.kev.dateAdded, rules: d.rules.length },
     });
   }
+}
+
+async function addKevSource(supabase: SupabaseClient, threatId: string, c: KevCandidate, today: string, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
+  const { data, error } = await supabase.from("threat_sources").select("id").eq("threat_id", threatId).eq("kind", "cisa").limit(1);
+  if (error) {
+    summary.errors.push(`${c.kev.cveId}: could not read its sources: ${error.message}`);
+    return;
+  }
+  if (((data ?? []) as unknown[]).length > 0) return;
+  if (!dryRun) {
+    const { error: insertError } = await supabase.from("threat_sources").insert({ threat_id: threatId, ...kevDraft(c.kev, c.ranges, today).source });
+    if (insertError) {
+      summary.errors.push(`${c.kev.cveId}: could not add the CISA source: ${insertError.message}`);
+      return;
+    }
+    await logAuditEvent(supabase, {
+      actorId: null,
+      action: "threat.updated",
+      resourceType: "threat",
+      resourceId: threatId,
+      metadata: { source: SOURCE, enriched: "kev", cves: [c.kev.cveId], kev_date_added: c.kev.dateAdded },
+    });
+  }
+  summary.kevEnriched.push(c.kev.cveId);
 }
 
 async function addMissingRules(supabase: SupabaseClient, threatId: string, c: KevCandidate, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
@@ -242,6 +348,8 @@ export async function runThreatCatalogue(
   }
 
   await ensureStarterThreats(supabase, now, summary, dryRun);
+  if (summary.migrationPending) return summary;
+  await upgradeStarterRules(supabase, now, summary, dryRun);
   if (summary.migrationPending) return summary;
   await seedKevDrafts(supabase, input.candidates, now, summary, dryRun);
   if (summary.migrationPending) return summary;

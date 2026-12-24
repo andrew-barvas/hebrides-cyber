@@ -4,7 +4,7 @@
 // services and maps known versions to CVE advisories where relevant.
 
 export type FingerprintResult =
-  | { status: "checked"; technologies: DetectedTech[]; riskySoftware: RiskyTech[] }
+  | { status: "checked"; technologies: DetectedTech[]; riskySoftware: RiskyTech[]; /** Set when the site answered with an error page (400 or above). */ httpStatus?: number }
   | { status: "error"; note: string };
 
 export type DetectedTech = {
@@ -275,7 +275,7 @@ export async function checkFingerprint(targetUrl: string): Promise<FingerprintRe
       }
     }
 
-    return { status: "checked", technologies: detected, riskySoftware };
+    return { status: "checked", technologies: detected, riskySoftware, ...(res.status >= 400 ? { httpStatus: res.status } : {}) };
   } catch (err) {
     return { status: "error", note: `Fingerprint check failed: ${(err as Error).message}` };
   }

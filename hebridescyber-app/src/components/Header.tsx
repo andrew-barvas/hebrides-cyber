@@ -36,7 +36,7 @@ function ThemeToggle() {
   );
 }
 
-export default function Header() {
+export default function Header({ showThreats = false }: { showThreats?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const [authed, setAuthed] = useState<boolean | null>(null);
@@ -106,9 +106,11 @@ export default function Header() {
   }
 
   const navItems = [
-    { href: "/services",       label: "Services" },
+    { href: "/lookout",        label: "Lookout" },
     { href: "/what-we-check",  label: "What We Check" },
     { href: "/pricing",        label: "Pricing" },
+    // Only while the public advisory pages are on; they 404 otherwise.
+    ...(showThreats ? [{ href: "/threats", label: "Threats" }] : []),
     { href: "/blog",           label: "Blog" },
     { href: "/contact",        label: "Contact" },
   ];
@@ -125,6 +127,10 @@ export default function Header() {
     (p) => pathname === p || (pathname ?? "").startsWith(`${p}/`)
   );
 
+  // Also shown before the session check answers: most visitors are signed out,
+  // and the button shouldn't pop in late.
+  const showCheck = !isAppRoute && !authed;
+
   return (
     <header className="border-b border-cyberborder bg-cyberbg text-cybertext" ref={drawerRef}>
       <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6 sm:py-4">
@@ -140,7 +146,7 @@ export default function Header() {
         {/* Desktop nav */}
         <nav
           aria-label="Main navigation"
-          className="hidden md:flex items-center gap-5 text-sm font-medium text-cybertext/80"
+          className="hidden lg:flex items-center gap-5 text-sm font-medium text-cybertext/80"
         >
           {!isAppRoute && navItems.map(({ href, label }) => (
             <Link key={href} href={href} className="py-1 hover:text-neon transition-colors">
@@ -170,6 +176,14 @@ export default function Header() {
               Sign in
             </Link>
           )}
+          {showCheck && (
+            <Link
+              href="/check"
+              className="rounded-md bg-neon px-3 py-2 font-semibold text-cyberbg hover:opacity-90 transition-opacity"
+            >
+              Check my site free
+            </Link>
+          )}
           {authed === true && (
             <button
               onClick={handleSignOut}
@@ -182,7 +196,7 @@ export default function Header() {
         </nav>
 
         {/* Mobile: always-visible controls */}
-        <div className="flex items-center gap-2 md:hidden">
+        <div className="flex items-center gap-2 lg:hidden">
           <ThemeToggle />
           <button
             onClick={() => setMenuOpen((v) => !v)}
@@ -201,7 +215,7 @@ export default function Header() {
         <nav
           id="mobile-nav"
           aria-label="Mobile navigation"
-          className="md:hidden border-t border-cyberborder bg-cyberbg"
+          className="lg:hidden border-t border-cyberborder bg-cyberbg"
         >
           <div className="mx-auto max-w-6xl px-4 py-2">
             {!isAppRoute && navItems.map(({ href, label }) => (
@@ -236,6 +250,16 @@ export default function Header() {
               >
                 Admin
               </Link>
+            )}
+            {showCheck && (
+              <div className="pt-3">
+                <Link
+                  href="/check"
+                  className="block w-full rounded-md bg-neon px-4 py-3 text-center text-base font-semibold text-cyberbg hover:opacity-90 transition-opacity"
+                >
+                  Check my site free
+                </Link>
+              </div>
             )}
             {authed === false && (
               <div className="py-3">

@@ -27,6 +27,8 @@ import { isMissingSchemaError } from "./dbErrors";
 import { assignmentKey, buildAssignmentIndex, loadAssignees, loadAssignments } from "./findingAssignments";
 import { buildTriageIndex, loadTriageForOwner, TRIAGE_STATES, type TriageIndex, type TriageState } from "./findingTriage";
 import { hostOf } from "./findingLifecycle";
+import { WORK_STATUSES, effectiveStatus, type FindingStatus, type WorkStatus } from "./findingStatus";
+import { buildWorkStatusIndex, loadWorkStatuses, type WorkStatusIndex } from "./findingWork";
 import { hasSlaAccess } from "./slaAlerts";
 import { DEFAULT_SLA_POLICY, policyFromRow, slaItem, type LifecycleRow, type SlaPolicy, type SlaPolicyRow, type SlaState } from "./slaMonitoring";
 
@@ -76,6 +78,12 @@ export type FindingRow = {
   exploitabilityAssessment: FindingExploitability | null;
   /** "base", or the normalised key of the extended tool that produced it (findingLifecycle.ts's findingSource). */
   source?: string;
+  /** Where it stands (findingStatus.ts): triage, else work status, else "open". */
+  status?: FindingStatus;
+  /** When that status was set; null for "open". */
+  statusSince?: string | null;
+  /** A scan that started after the work status was set still saw it. */
+  stillDetected?: boolean;
 };
 
 export type LifecycleOpenRow = LifecycleRow & { last_scan_id?: string | null; source?: string | null };
@@ -119,7 +127,8 @@ export function buildFindingRows(
   triage: TriageIndex,
   policy: SlaPolicy | null,
   now: Date,
-  showExploitability = false
+  showExploitability = false,
+  work: WorkStatusIndex = buildWorkStatusIndex([])
 ): FindingRow[] {
   const detailIndex = new Map<string, Map<string, ScanFinding>>();
   for (const [host, detail] of detailByHost) {
@@ -137,6 +146,10 @@ export function buildFindingRows(
     const sla = policy ? slaItem(row, policy, now) : null;
     const firstSeen = Date.parse(row.first_seen_at);
     const intel = found?.threatIntel;
+    const status = effectiveStatus(
+      { lifecycle: { resolved_at: null, last_seen_at: row.last_seen_at ?? null }, triage: active ?? null, work: work.get(host, row.check_id) ?? null },
+      now
+    );
     rows.push({
       key: `${host} ${row.check_id}`,
       host,
@@ -160,6 +173,9 @@ export function buildFindingRows(
       // A false positive gets no rating, including one marked since the scan ran.
       exploitabilityAssessment: showExploitability && active?.state !== "false_positive" ? (found?.exploitabilityAssessment ?? null) : null,
       ...(row.source ? { source: row.source } : {}),
+      status: status.status,
+      statusSince: status.since,
+      stillDetected: status.stillDetected,
     });
   }
   return rows;
@@ -186,7 +202,12 @@ export type FindingFilters = {
   minAgeDays: number | null;
   /** "unassigned", or an assignee's user id. */
   assignee?: string | null;
+  /** "open" (no status at all) or a work status (findingStatus.ts). */
+  status?: StatusFilter | null;
 };
+
+export type StatusFilter = "open" | WorkStatus;
+export const STATUS_FILTERS: readonly StatusFilter[] = ["open", ...WORK_STATUSES];
 
 export const DEFAULT_FILTERS: FindingFilters = {
   site: null,
@@ -210,6 +231,7 @@ export function applyFilters(rows: FindingRow[], f: FindingFilters): FindingRow[
     if (f.minAgeDays !== null && r.ageDays < f.minAgeDays) return false;
     if (f.assignee === "unassigned" && r.assignee) return false;
     if (f.assignee && f.assignee !== "unassigned" && r.assignee?.id !== f.assignee) return false;
+    if (f.status && (r.status ?? "open") !== f.status) return false;
     switch (f.triage) {
       case "open":
         return r.triage === null;
@@ -263,6 +285,7 @@ export function parseFindingsQuery(query: RawQuery): FindingsQuery {
   const epssNumber = epss !== undefined ? Number(epss) : NaN;
   const triage = first(query, "triage");
   const sla = first(query, "sla");
+  const status = first(query, "status");
   const pageSize = positiveInt(first(query, "pageSize"), MAX_PAGE_SIZE);
   return {
     filters: {
@@ -275,6 +298,7 @@ export function parseFindingsQuery(query: RawQuery): FindingsQuery {
       sla: sla === "breached" || sla === "due_soon" || sla === "on_track" ? sla : null,
       minAgeDays: positiveInt(first(query, "minAgeDays"), 3650),
       ...(parseAssigneeFilter(first(query, "assignee")) ? { assignee: parseAssigneeFilter(first(query, "assignee")) } : {}),
+      ...(STATUS_FILTERS.includes(status as StatusFilter) ? { status: status as StatusFilter } : {}),
     },
     sort: first(query, "sort") === "priority" ? "priority" : "severity",
     // A ranked list is a list of rows, so priority defaults to them.
@@ -426,6 +450,7 @@ export const CSV_HEADER = [
   "triage_state",
   "triage_reason",
   "triage_expires",
+  "status",
 ] as const;
 
 /** Leading columns when the rows are the estate priority rank (sort=priority). */
@@ -459,6 +484,7 @@ export function findingsToCsv(rows: CsvRow[], opts: { priority?: boolean } = {})
         r.triage?.state ?? "",
         r.triage?.reason ?? "",
         r.triage?.expiresAt ?? "",
+        r.status ?? "open",
       ]
         .map(csvCell)
         .join(",")
@@ -476,6 +502,8 @@ export type FindingsViewData = {
   available: boolean;
   /** False before migration 046. */
   triageAvailable: boolean;
+  /** False before migration 091: no work statuses, and none can be set. */
+  workAvailable?: boolean;
   slaEnabled: boolean;
   /** False if the latest scans' detail couldn't be read: rows then lack KEV/EPSS/detail. */
   detailComplete: boolean;
@@ -541,7 +569,7 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
     data: { available, triageAvailable: false, slaEnabled: false, detailComplete: true, truncated: false, rows: [], detailByHost: new Map() },
   });
 
-  const [open, triage, slaAccess, exploitabilityAccess, assignments, assignees] = await Promise.all([
+  const [open, triage, slaAccess, exploitabilityAccess, assignments, assignees, work] = await Promise.all([
     supabaseAdmin
       .from("finding_lifecycle")
       .select(LIFECYCLE_SELECT)
@@ -554,6 +582,7 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
     hasProAccess(supabaseAdmin, ownerId).catch(() => false),
     loadAssignments(supabaseAdmin, ownerId),
     loadAssignees(supabaseAdmin, ownerId),
+    loadWorkStatuses(supabaseAdmin, ownerId),
   ]);
 
   if (open.error) {
@@ -561,6 +590,8 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
     return { ok: false, error: "Could not load findings" };
   }
   if (triage.error) return { ok: false, error: "Could not load findings" };
+  // Same rule as triage: a failed read must not show worked-on findings as open.
+  if (work.error) return { ok: false, error: "Could not load findings" };
   // A failed assignment read shows nobody as assigned rather than failing the list.
   const assignmentIndex = !assignments.error && assignees.ok ? buildAssignmentIndex(assignments.rows, assignees.assignees) : new Map();
 
@@ -579,7 +610,7 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
   }
 
   const detail = await loadLatestDetail(supabaseAdmin, ownerId, new Set(lifecycle.map((r) => r.target_host.toLowerCase())));
-  const rows = buildFindingRows(lifecycle, detail ?? new Map(), buildTriageIndex(triage.rows, now), policy, now, exploitabilityAccess).map((r) => {
+  const rows = buildFindingRows(lifecycle, detail ?? new Map(), buildTriageIndex(triage.rows, now), policy, now, exploitabilityAccess, buildWorkStatusIndex(work.rows)).map((r) => {
     const who = assignmentIndex.get(assignmentKey(r.host, r.checkId));
     return { ...r, assignee: who ? { id: who.id, email: who.email } : null };
   });
@@ -588,6 +619,7 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
     data: {
       available: true,
       triageAvailable: triage.available,
+      workAvailable: work.available,
       slaEnabled: slaAccess,
       detailComplete: detail !== null,
       truncated,

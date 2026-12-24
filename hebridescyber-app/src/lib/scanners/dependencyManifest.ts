@@ -52,6 +52,7 @@ import { buildLicenseFindings } from "./dependencyLicense";
 import { LOCKFILES, packageKey, type LockfilePackage, type OsvEcosystem } from "./dependencyLockfiles";
 import { resolveGithubAuth } from "../githubApp";
 import { assessTyposquatCandidates, buildTyposquatFinding, findTyposquatCandidates } from "./typosquatRisk";
+import { assessUnclaimedCandidates, findUnclaimedCandidates, REGISTRY_CONFIG_FILES } from "./unclaimedPackage";
 
 const githubApi = "https://api.github.com";
 const GITHUB_API_TIMEOUT_MS = 15_000;
@@ -148,6 +149,8 @@ export type DependencyManifestResult =
       findings: Finding[];
       inventory?: DependencyInventory;
       note?: string;
+      /** checkIds this scan could not decide (a failed registry lookup): findingLifecycle.ts leaves them as they were. */
+      incompleteChecks?: string[];
     }
   | { status: "error"; repo: string; findings: []; note: string; inventory?: DependencyInventory }
   | { status: "not_applicable"; repo: string; findings: []; note: string }
@@ -848,12 +851,17 @@ export async function scanDependencyManifest(options: DependencyManifestOptions)
       };
     }
 
-    const fetched = await Promise.all(candidates.map(async (f) => [f, await fetchRepoFile(githubRepo, f, token)] as const));
+    const configFiles = REGISTRY_CONFIG_FILES.filter((f) => root.has(f));
+    const fetched = await Promise.all([...candidates, ...configFiles].map(async (f) => [f, await fetchRepoFile(githubRepo, f, token)] as const));
     const contents: Record<string, string> = {};
     const fetchNotes: string[] = [];
+    const unreadable: string[] = [];
     for (const [file, r] of fetched) {
       if (r.status === "ok") contents[file] = r.content;
-      else if (r.status === "error") fetchNotes.push(`${file} could not be read (${r.reason}).`);
+      else if (r.status === "error") {
+        fetchNotes.push(`${file} could not be read (${r.reason}).`);
+        unreadable.push(file);
+      }
     }
 
     const collected = collectDependencyPackages(contents);
@@ -883,6 +891,14 @@ export async function scanDependencyManifest(options: DependencyManifestOptions)
     const typosquatAssessment = typosquatCandidates.length > 0 ? await assessTyposquatCandidates(typosquatCandidates) : { findings: [], checked: 0, notes: [] };
     notes.push(...typosquatAssessment.notes);
 
+    // Unclaimed private package names: same reasoning, same place. A name with
+    // licence data is on the public registry, so it needs no lookup.
+    const publicNames = new Set(evaluated.inventory.packages.filter((p) => p.license?.length).map((p) => `${p.ecosystem}:${p.name}`));
+    const unclaimedCandidates = findUnclaimedCandidates({ contents, files: collected.files, packages: collected.packages, publicNames, unreadable });
+    const unclaimed = await assessUnclaimedCandidates(unclaimedCandidates.candidates);
+    const incompleteChecks = [...unclaimedCandidates.incompleteChecks, ...unclaimed.incompleteChecks];
+    notes.push(...unclaimedCandidates.notes, ...unclaimed.notes);
+
     const scanned = collected.files.map((f) => f.file);
     return {
       status: "completed",
@@ -891,8 +907,9 @@ export async function scanDependencyManifest(options: DependencyManifestOptions)
       lockfilesScanned: collected.files.filter((f) => f.kind === "lockfile").map((f) => f.file),
       dependenciesDeclared: collected.declared,
       dependenciesChecked: evaluated.checked,
-      findings: [...evaluated.findings, ...typosquatAssessment.findings.map(buildTyposquatFinding)],
+      findings: [...evaluated.findings, ...typosquatAssessment.findings.map(buildTyposquatFinding), ...unclaimed.findings],
       inventory: evaluated.inventory,
+      ...(incompleteChecks.length ? { incompleteChecks } : {}),
       ...(notes.length ? { note: notes.join(" ") } : {}),
     };
   } catch (err) {

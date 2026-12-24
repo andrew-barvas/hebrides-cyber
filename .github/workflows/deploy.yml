@@ -96,7 +96,7 @@ jobs:
             echo "Docs-only change: skipping lint, typecheck and tests."
           fi
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.scope.outputs.code == 'true'
         with:
           node-version: 22
@@ -146,7 +146,17 @@ jobs:
       - name: E2E tests
         if: github.event_name != 'push' && steps.scope.outputs.code == 'true'
         working-directory: hebridescyber-app
+        env:
+          # Build and test the same package the deploy job sends to Azure.
+          NEXT_OUTPUT_MODE: standalone
         run: npm run test
+
+      # Azure refuses a site over 250 MB, but only after the merge and after
+      # migrations have run (#310, #344). Fail here instead, with the sizes.
+      - name: Deploy package size
+        if: github.event_name != 'push' && steps.scope.outputs.code == 'true'
+        working-directory: hebridescyber-app
+        run: npm run size:check
 
   # ── Apply migrations + verify schema (E-49 / E-56) ────────────────
   # E-56 upgraded E-49 from "detect and fail" to "apply automatically":
@@ -164,7 +174,7 @@ jobs:
         with:
           submodules: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -267,7 +277,7 @@ jobs:
         with:
           submodules: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
@@ -295,6 +305,9 @@ jobs:
           # and this workflow's check job stay on 22 while every other workflow
           # and the Docker images run Node 24. Move when SWA lists node:24.
           NODE_VERSION: '22'
+          # Sends only the files the server uses (next.config.mjs). Without it Azure gets
+          # the whole production node_modules and is close to its 250 MB limit.
+          NEXT_OUTPUT_MODE: standalone
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           # Browser-side Sentry: NEXT_PUBLIC_* is inlined at build time, and SWA app settings

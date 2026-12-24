@@ -66,6 +66,20 @@ describe("isExploitLink", () => {
     expect(isExploitLink("https://msrc.microsoft.com/update-guide")).toBe(false);
     expect(isExploitLink("not a url")).toBe(false);
   });
+
+  it("allows a project's own security advisory on GitHub, and nothing else in that repository", () => {
+    expect(isExploitLink("https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7")).toBe(false);
+    expect(isExploitLink("https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7/")).toBe(false);
+    expect(isExploitLink("https://github.com/vitejs/vite/security/advisories")).toBe(false);
+    expect(isExploitLink("https://GitHub.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7?tab=x")).toBe(false);
+    // Anything else under the repository stays refused: code, files, PRs, a fake advisory id.
+    expect(isExploitLink("https://github.com/vitejs/vite/blob/main/poc.js")).toBe(true);
+    expect(isExploitLink("https://github.com/vitejs/vite/security")).toBe(true);
+    expect(isExploitLink("https://github.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7/poc")).toBe(true);
+    expect(isExploitLink("https://github.com/vitejs/vite/security/advisories/not-an-id")).toBe(true);
+    expect(isExploitLink("https://raw.githubusercontent.com/vitejs/vite/security/advisories/GHSA-p4f5-76q4-ffq7")).toBe(true);
+    expect(isExploitLink("https://gist.github.com/x/security/advisories/GHSA-p4f5-76q4-ffq7")).toBe(true);
+  });
 });
 
 describe("matchRuleSchema", () => {
@@ -97,6 +111,8 @@ describe("threatDraftSchema", () => {
     const input = { ...base(), cves: ["CVE-2026-1111", "CVE-2026-1111"] };
     expect(threatDraftSchema.safeParse(input).success).toBe(false);
     expect(threatDraftSchema.safeParse({ ...base(), slug: "Bad Slug" }).success).toBe(false);
+    // A threat with a page's own name could never be opened.
+    for (const slug of ["portfolio", "exposures", "views"]) expect(threatDraftSchema.safeParse({ ...base(), slug }).success).toBe(false);
     expect(threatDraftSchema.safeParse({ ...base(), rules: [rule, rule] }).success).toBe(false);
     expect(threatDraftSchema.safeParse({ ...base(), safeChecks: ["nuclei.anything"] }).success).toBe(false);
     expect(threatDraftSchema.safeParse({ ...base(), sources: [{ kind: "vendor", url: "http://x.test", title: "t" }] }).success).toBe(false);

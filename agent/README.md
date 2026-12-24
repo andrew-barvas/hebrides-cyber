@@ -1,7 +1,8 @@
 # hebrides-agent: device patch-audit agent
 
 A small Go program that reports a device's **OS version, installed software
-and pending updates** to HebridesCyber, so the dashboard can show which
+and pending updates** (and, for Threat Watch, the .NET, Java, IIS, HTTP.sys
+and CPU facts below) to HebridesCyber, so the dashboard can show which
 devices miss the Cyber Essentials rule that high and critical security updates
 are installed within 14 days. (Gap analysis item P1-5.)
 
@@ -45,6 +46,13 @@ The file holds the server origin and the device token, written `0600`. Run
 Exit codes: `0` sent, `1` failed (network, server error, bad config), `2` usage
 error, `3` the server rejected the token (revoked or unknown: issue a new one).
 
+## Supported systems
+
+Built with Go 1.27, so it runs on Windows 10 / Server 2016 and later, and macOS 13
+(Ventura) and later. CI builds with the newest Go patch release, because Go's
+security fixes reach the agent only when it's rebuilt. Move `go.mod` to a newer Go
+before the current one loses support (about a year after its release).
+
 ## Where the data comes from
 
 | OS | OS version | Software | Pending updates |
@@ -61,15 +69,46 @@ Windows Update searches can be slow: one took 20 minutes on a Windows 11 test
 machine while another search was running. Each command has a 30-minute limit;
 a timeout is recorded as "pending updates unknown".
 
+### Threat Watch facts (payload version 2)
+
+`facts` answers the questions Threat Watch's rules ask about a machine. Each
+block has its own `checked`: a collector that fails leaves it `false`, and the
+dashboard shows "Couldn't check" for the threats that depend on it.
+
+| Block | Windows | macOS and Linux |
+|---|---|---|
+| `dotnet` | .NET Framework release (`NDP\v4\Full` Release, `NDP\v3.5`), .NET updates (Windows Update history titles naming .NET, and the `Microsoft\Updates` keys), .NET runtimes from `Program Files\dotnet\shared` | none (`checked: true`), .NET runtimes from the `dotnet/shared` folders |
+| `java` | the `release` file of every JDK/JRE in JAVA_HOME, PATH, the registry (JavaSoft and vendor keys), Program Files and people's profiles (JetBrains tools, `.jdks`, Gradle, VS Code and others), bundled `jre`/`jbr` copies included | the same, from `/usr/lib/jvm`, `/opt`, `/Library/Java/JavaVirtualMachines`, app bundles and home folders |
+| `iis` | whether the `W3SVC` service exists, version from `InetStp` | none (`checked: true`) |
+| `http_sys` | `System32\drivers\http.sys` file version | none (`checked: true`) |
+| `cpu` | CPUID: a fixed list of 18 instruction-set features the OS has enabled, and whether a hypervisor runs the machine as a guest | the same on x86-64; ARM reports none, VM unknown |
+
+These are read-only queries (registry values, file versions, `release` files);
+`java` and `dotnet` are never started. The server still accepts version 1
+payloads, which have no `facts`.
+
+A Java path inside someone's home folder is sent with the folder name replaced
+by `*` (`C:\Users\*\.jdks\temurin-17`), so it carries no account name. Java
+unpacked in any other folder isn't found, and a run without Administrator or
+root can't see other people's folders.
+
 ## Running it daily
 
-Run `report` once a day from the OS scheduler. Templates are in `packaging/`:
+The Linux packages set this up (`INSTALL.md`). Otherwise, run `report` once a day
+from the OS scheduler. Templates are in `packaging/`; the systemd service expects
+the binary in `/usr/bin`:
 
 - Linux: `packaging/linux/hebrides-agent.service` + `.timer` (systemd).
 - macOS: `packaging/macos/uk.co.hebridescyber.agent.plist` (launchd).
 - Windows: `packaging/windows/register-task.ps1` (Task Scheduler, as SYSTEM).
 
-The installers that will lay these down are an owner step (see `SIGNING.md`).
+## Releases
+
+`.github/workflows/agent-release.yml` publishes a signed release when a tag
+`agent-vX.Y.Z` is pushed, and does a dry run on every pull request that touches
+the agent. `INSTALL.md` is for customers: checking a download, installing,
+upgrading, removing. `SIGNING.md` is for the owner: cutting a release, and the
+credentials that switch on Windows and macOS.
 
 ## Protocol
 

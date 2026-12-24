@@ -1,16 +1,18 @@
 # Products
 
 What each Hebrides Cyber product is, who it is for, what it costs and what
-is built. Checked against `master` on 2026-11-20. Launch status and the
+is built. Checked against `master` on 2026-11-20; the status table, Lookout
+and phishing sections were corrected on 2026-12-18. Launch status and the
 owner's open items are kept in the private docs repo (`PRIVATE-DOCS.md`). Everything here describes built code or a documented manual
 service (rule OT-14); planned work is labelled as planned.
 
 | Product | One line | Status |
 |---|---|---|
 | [Scanner](#scanner) | Self-serve security monitoring for a small business's websites | Live |
-| [Lookout](#lookout) | Managed exposure review: daily checks plus an engineer-written report | Page live, sold by hand; no online checkout yet |
+| [Lookout](#lookout) | Managed exposure review: daily checks plus an engineer-written report | Page live, sold by hand; checkout built (#199), switched on once the Stripe prices exist |
 | [Exploit](#exploit) | Authorised, contracted penetration testing by engagement | **Not launched. Do not market.** |
-| [Phishing awareness](#planned-phishing-awareness) | Simulated phishing and staff training | Design only |
+| [Phishing awareness](#planned-phishing-awareness) | Simulated phishing and staff training | Built behind `PHISHING_ENABLED` (off); not sending. Do not market |
+| Threat Watch and asset register | Which newly exploited flaws affect this customer's estate | Built. Threat Watch is on (`THREAT_WATCH_ENABLED`, since 2026-12-14); the asset register is behind `ASSET_REGISTER_ENABLED` (off). Do not market. See [`THREAT-WATCH.md`](THREAT-WATCH.md), [`ASSET-REGISTER.md`](ASSET-REGISTER.md) |
 
 Detail lives elsewhere and is linked rather than repeated: per-check detail in
 [`SCANNER-INVENTORY.md`](SCANNER-INVENTORY.md), gating in
@@ -182,8 +184,12 @@ share links, tickets. Full table:
   Essentials and insurance questionnaires. Extras quoted.
 - **Status.** The `/lookout` page is live (also forwarded from
   `lookout.hebridescyber.co.uk`) with "Book a call", and the service is sold by
-  hand. The report tooling is built and usable now. There is no online
-  checkout and no Lookout plan in code yet: checkout is draft PR #199.
+  hand. The report tooling is built and usable now. Checkout is built (#199,
+  merged 2026-11-20): `lookout_essentials` and `lookout_assured` plans in
+  `src/lib/planAccess.ts`, monthly, quarterly and annual prices in
+  `create-checkout-session.ts`, and the `LookoutCheckout` button on
+  `/pricing`. It answers 503 until the six `STRIPE_PRICE_LOOKOUT_*` prices are
+  set. `/lookout` itself still offers "Book a call" only.
 
 ### How it works
 
@@ -250,9 +256,11 @@ screenshots in Azure Blob. The PDF is rendered on request and not stored.
 
 ### Plan gating
 
-None in code yet. Reports are created by an admin for a named customer, and a
-customer sees only their own published reports. Forcing Lookout customers onto
-the `exposure` profile by plan arrives with checkout (#199).
+Reports are created by an admin for a named customer, and a customer sees
+only their own published reports. Lookout plans (`isLookoutPlan` in
+`planAccess.ts`) are capped to the `exposure` profile by the queue worker
+(`run-queued-scan-jobs.ts`, audited as `lookout_scan.profile_lowered`). There
+is no included-estate (site count) limit per Lookout tier yet.
 
 ---
 
@@ -274,8 +282,8 @@ the `exposure` profile by plan arrives with checkout (#199).
   their exposure from Scanner or Lookout.
 - **Price.** Quoted per engagement. Engagements are booked by hand, never by
   self-serve checkout.
-- **Status.** Not launched. Parts of the platform are built (below); the
-  engagement record, scope enforcement and stop controls are in draft PRs.
+- **Status.** Not launched. The platform is built (below). What is left is the
+  owner's: contract, cover, wording and the go decision.
 
 ### How it would work
 
@@ -285,23 +293,19 @@ flowchart LR
     classDef app fill:#1168bd,stroke:#0b4884,color:#fff
     classDef gate fill:#e85d04,stroke:#9a3b00,color:#fff
     classDef out fill:#2d6a4f,stroke:#1b4332,color:#fff
-    classDef todo fill:#999,stroke:#6b6b6b,color:#fff
-    I([Intake: customer confirms<br/>ownership or authority]):::user --> SC[Written scope:<br/>in and out of scope]:::todo
+    I([Intake: customer confirms<br/>ownership or authority]):::user --> SC[Written scope:<br/>in and out of scope]:::app
     SC --> AU[Signed contract and written<br/>authorisation, expires within 30 days]:::app
     AU --> G{Worker gate:<br/>Tier A, current authorisation,<br/>verified domain}:::gate
     G -->|any check fails| SAFE[Run as safe profile<br/>and record the refusal]:::app
     G -->|all pass| T[Testing inside the agreed window,<br/>non-destructive settings]:::app
-    T --> STOP[Customer stop button<br/>and window close halt it]:::todo
+    T --> STOP[Customer stop button<br/>and window close halt it]:::app
     T --> AN[Exploitability analysis<br/>of stored findings]:::app
     AN --> RP[Engineer-written report]:::out
+    RP --> RT[Retests of what was fixed]:::app
+    RT --> LT[Testing letter anyone can check]:::out
 ```
 
-Grey boxes are in draft PRs, not on `master`: the engagement record (#260),
-worker enforcement of the signed scope, window and expiry (#261), the
-customer status page with a stop button (#263) and halting a run already
-under way (#266).
-
-### What is built on `master`
+### What is built
 
 - **Authorisation records.** `POST /api/account/offensive-authorization`
   (Tier A, session only) records a per-site authorisation with an
@@ -311,19 +315,40 @@ under way (#266).
   holds a current authorisation for the target, and the domain is verified;
   otherwise it runs as `safe` and the refusal is audited. The Tier A plan is
   not sold or shown on the pricing page.
+- **The engagement record.** Scope, contacts, testing windows, signed contract
+  and rules of engagement, and expiry (admin Engagements tab). The worker
+  checks the signed scope, window and expiry before and during a run, and tests
+  prove it stays in scope and stops when told.
+- **The stop button.** The customer or an admin can stop an engagement at any
+  time. A run under way ends within about half a minute.
+- **During the test.** The customer sees which areas are done and each finding
+  as it is confirmed. A defence check compares what we did with what their team
+  noticed, and says where to improve first.
+- **The report.** An analyst writes it, the customer reads and downloads it.
+  It says what was tested and what wasn't.
+- **After the report.** Two retests within 60 days unless the engagement says
+  otherwise, and a letter whose code anyone can check. Letters are off
+  (`EXPLOIT_LETTERS_ENABLED`) until the wording is signed off.
+- **Handling.** Who approved the test is recorded, and can have to be a second
+  person (`EXPLOIT_SECOND_APPROVER`). Sign-ins for the test are encrypted and
+  erased when it ends. Evidence is deleted on a date, and every time our side
+  opens it is recorded.
+- **Talking.** Private messages, and alerts when testing starts or stops, a
+  critical finding is confirmed or the report is ready. A form to ask for a
+  test is off (`EXPLOIT_REQUESTS_ENABLED`) until launch.
 - **Exploitability analysis engine.** Pure analysis of findings a scan already
   holds; it sends nothing (enforced by lint rules and tests). Its summary band
-  already appears in Scanner for Pro and up. Engagement and chain tables
-  (migrations 070 and 071) exist with nothing writing them yet.
+  already appears in Scanner for Pro and up. Inside an engagement it also
+  maps how findings could combine, on the customer's engagement page.
 - **The product page.** `/exploit`, noindex, with the "not yet available"
   banner.
 
 ### Data it uses
 
 `offensive_scan_authorizations` (with `expires_at`), `monitored_targets`,
-`verifications`, `exploitability_assessments`, and the schema-only
-`engagements`, `engagement_scope_hosts`, `exploit_chains` and
-`exploit_simulations`.
+`verifications`, `exploitability_assessments`, `engagements` and the
+`engagement_*` tables ([`DATA-MODEL.md`](DATA-MODEL.md)), and `exploit_chains`
+and `exploit_simulations`.
 
 ### Plan gating
 
@@ -339,7 +364,12 @@ the private docs repo.
 
 ## Planned: phishing awareness
 
-**Design only; nothing is built** (#251). Simulated phishing campaigns for a
+**Built, not sending, not marketed.** Phases 1 and 2 of the design are in
+code (`src/lib/phishing/`, admin Phishing tab, `/lesson` and `/training`
+pages, `pages/api/{phishing,awareness,training}/*`, migration 089,
+`phishing-jobs.yml`), behind `PHISHING_ENABLED`, which is off, so every job
+run is skipped. Live sending waits on legal sign-off and sending domains
+(owner items in the private repo). Simulated phishing campaigns for a
 customer's staff, with a short course for anyone who clicks. The design in
 [`PHISHING-AWARENESS-DESIGN.md`](PHISHING-AWARENESS-DESIGN.md) is supportive
 rather than punitive (the reporting rate is the headline measure), never

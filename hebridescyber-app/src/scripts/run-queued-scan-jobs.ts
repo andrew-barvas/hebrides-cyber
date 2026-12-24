@@ -23,11 +23,22 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { pathToFileURL } from "node:url";
 import { validateNoSsrf, isDomainVerified } from "../lib/ownership";
 import { executeScan } from "../lib/scanExecution";
-import { hasTierAAccess, profileAllowedForPlan } from "../lib/planAccess";
-import { hasActiveOffensiveAuthorization } from "../lib/offensiveAuthorization";
+import { executeVersionRecheck } from "../lib/versionRecheck";
+import { profileAllowedForPlan } from "../lib/planAccess";
 import { logAuditEvent } from "../lib/audit";
+import { auditOffensiveGate, describeRefusal, evaluateOffensiveGate } from "../lib/offensiveGate";
+import { runOffensiveScan } from "../lib/offensiveWatchdog";
 import { enablesOffensiveTools } from "../lib/scanProfiles";
 import type { ScanProfile, ExtendedToolName } from "../lib/scanProfiles";
+import { findThreatRecheckForJob, rechecksPaused, settleThreatRecheckForJob } from "../lib/threatWatch/recheck";
+import { recheckScanConfig as threatRecheckScanConfig } from "../lib/threatWatch/safeChecks";
+import { recheckScanConfig } from "../lib/kevRecheck/plan";
+import { findRecheckForJob, linkRecheckScan, settleRecheckForJob } from "../lib/kevRecheck/service";
+import { settleFailedJob } from "../lib/scanJobFailure";
+import { sweepScanFailures } from "../lib/scanFailureEmail";
+import type { FailureClass } from "../lib/scanFailure";
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
 // With a "full"/"api"/"cms"/"osint" scan profile, a single job can take up to ~3.5 minutes
 // (sqlmap's own 180s timeout is the long pole, run in parallel with the
@@ -35,14 +46,27 @@ import type { ScanProfile, ExtendedToolName } from "../lib/scanProfiles";
 // accordingly, well inside a single Actions job's own ~6 hour limit.
 const MAX_JOBS_PER_RUN = 15;
 const TIME_BUDGET_MS = 25 * 60 * 1000; // 25 minutes
+// While this worker's own retries wait, it asks the queue again this often, so
+// a scan queued in the meantime isn't held up by the wait.
+const RETRY_POLL_MS = 30_000;
+
+type QueuedJob = { id: string; owner: string; target_url: string; scan_id: string | null; scan_profile: string | null; scan_created_by_worker?: boolean | null; retry_count?: number | null };
+
+type Clock = { now: () => number; sleep: (ms: number) => Promise<void> };
+const REAL_CLOCK: Clock = { now: Date.now, sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)) };
 
 async function main() {
   const supabaseAdmin = createScriptSupabase();
-
   const workerId = process.env.WORKER_ID ?? `local-${process.pid}`;
-  const startedAt = Date.now();
   // Failures reach Sentry when SENTRY_DSN is set (a no-op otherwise).
   initWorkerSentry(workerId);
+  await workQueue(supabaseAdmin, workerId);
+  await flushWorkerSentry();
+}
+
+/** One worker run: recover, then claim and run jobs until the queue is empty or the budget is spent. Exported for tests. */
+export async function workQueue(supabaseAdmin: SupabaseClient, workerId: string, clock: Clock = REAL_CLOCK): Promise<void> {
+  const startedAt = clock.now();
 
   // Reset any scan_jobs rows stuck in 'running' past GitHub's job ceiling
   // (see 041_reset_stale_scan_jobs.sql for why it can't be shorter) — handles
@@ -54,12 +78,19 @@ async function main() {
   } else if ((resetCount as number) > 0) {
     console.log(`[${workerId}] reset ${resetCount} stale job(s) to pending — they will be re-claimed now.`);
   }
+  // The recovery fails, rather than resets, a job that must not run again
+  // (migration 108). Tell those owners, and any a dying worker missed.
+  await sweepScanFailures(supabaseAdmin, SITE_URL);
 
   let processed = 0;
   let succeeded = 0;
   let failed = 0;
+  let retried = 0;
+  // The retries this run scheduled, and when each comes due. Nothing else would pick them
+  // up before the next cron, so the worker waits for them within its budget.
+  const retriesDue = new Map<string, number>();
 
-  while (processed < MAX_JOBS_PER_RUN && Date.now() - startedAt < TIME_BUDGET_MS) {
+  while (processed < MAX_JOBS_PER_RUN && clock.now() - startedAt < TIME_BUDGET_MS) {
     const { data: claimed, error: claimError } = await supabaseAdmin.rpc("claim_scan_job", {
       worker_id: workerId,
     });
@@ -70,35 +101,95 @@ async function main() {
       break;
     }
 
-    const job = claimed?.[0] as
-      | { id: string; owner: string; target_url: string; scan_id: string | null; scan_profile: string | null }
-      | undefined;
-    if (!job) break; // queue is empty
+    const job = claimed?.[0] as QueuedJob | undefined;
+    if (!job) {
+      // Not worth waiting for: one well past due (another worker has it), or one due after this run's budget.
+      for (const [id, at] of retriesDue) if (at + RETRY_POLL_MS <= clock.now() || at >= startedAt + TIME_BUDGET_MS) retriesDue.delete(id);
+      if (retriesDue.size === 0) break; // queue is empty
+      await clock.sleep(RETRY_POLL_MS);
+      continue;
+    }
 
     processed++;
+    retriesDue.delete(job.id);
     console.log(`[${workerId}] claimed ${logPrefix(job)} — ${job.target_url}`);
 
     // One job throwing must not take the rest of the batch down with it (it used
     // to reject main(), which exited the whole worker and left every unclaimed
     // job for the next run): record it against the job and move on.
     let ok = false;
+    let retryAt: number | null = null;
+    const onRetry = (at: number) => {
+      retryAt = at;
+    };
     try {
-      ok = await runOne(supabaseAdmin, job, workerId);
+      ok = await runOne(supabaseAdmin, job, workerId, { now: clock.now, onRetry });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      console.error(`${logPrefix(job)} crashed: ${message}`);
-      captureWorkerError(err, jobContext(job, workerId), "run");
-      await supabaseAdmin.from("scan_jobs").update({ status: "failed", last_error: message.slice(0, 2000) }).eq("id", job.id);
-      if (job.scan_id) {
-        await supabaseAdmin.from("scans").update({ status: "failed", error_detail: message.slice(0, 2000) }).eq("id", job.scan_id);
-      }
+      await failJobRow(supabaseAdmin, job, workerId, err, { now: clock.now, onRetry, stage: "run" });
     }
     if (ok) succeeded++;
-    else failed++;
+    else if (retryAt !== null) {
+      retried++;
+      retriesDue.set(job.id, retryAt);
+    } else failed++;
+
+    // Threat Watch "Check it's fixed": if this job was a recheck, evaluate the
+    // new evidence now. Best-effort: the hourly run settles what this misses.
+    try {
+      const settled = job.scan_profile === "exposure" ? await settleThreatRecheckForJob(supabaseAdmin, job.id) : null;
+      if (settled) console.log(`${logPrefix(job)} Threat Watch recheck settled: ${settled.outcome}`);
+    } catch (err) {
+      console.warn(`${logPrefix(job)} Threat Watch recheck could not be settled (the hourly run retries): ${(err as Error).message}`);
+    }
+
+    // E-79: if this job was a KEV recheck, settle it now (re-match, then the
+    // one alert per account per CVE) rather than at the next 6-hourly sweep.
+    // Best-effort: a failure here is retried by that sweep.
+    try {
+      const settled = await settleRecheckForJob(supabaseAdmin, job.id, { now: new Date(), siteUrl: SITE_URL });
+      if (settled) {
+        console.log(
+          `${logPrefix(job)} KEV recheck settled — ${settled.confirmed} still affected, ${settled.cleared} cleared, ${settled.unverified} unverified, ${settled.alertsSent} alert(s) sent`
+        );
+        for (const e of settled.errors) console.warn(`${logPrefix(job)} KEV recheck: ${e}`);
+      }
+    } catch (err) {
+      console.warn(`${logPrefix(job)} KEV recheck could not be settled (the 6-hourly sweep retries): ${(err as Error).message}`);
+    }
   }
 
-  console.log(`[${workerId}] done — processed ${processed}, succeeded ${succeeded}, failed ${failed}.`);
-  await flushWorkerSentry();
+  console.log(`[${workerId}] done — processed ${processed}, succeeded ${succeeded}, failed ${failed}, to be retried ${retried}.`);
+}
+
+type RunOptions = { now?: () => number; onRetry?: (at: number) => void };
+
+/** Queues the job again or fails it for good (settleFailedJob). Only a final, unexpected failure goes to Sentry. */
+async function failJobRow(
+  supabaseAdmin: SupabaseClient,
+  job: QueuedJob,
+  workerId: string,
+  err: unknown,
+  options: RunOptions & { stage: string; failure?: FailureClass; expected?: boolean }
+): Promise<void> {
+  const message = err instanceof Error ? err.message : String(err);
+  const settled = await settleFailedJob(supabaseAdmin, job, message, {
+    failure: options.failure,
+    offensive: async () => {
+      const config = await resolveScanConfig(supabaseAdmin, job);
+      return enablesOffensiveTools(config.profile, config.toolOverrides);
+    },
+    siteUrl: SITE_URL,
+    now: options.now ?? Date.now,
+  });
+  // The reason code only: the message can name the customer's site, and the
+  // Actions logs are public. The full text is in scan_jobs.last_error.
+  if (settled.retryAt !== null) {
+    console.warn(`${logPrefix(job)} failed (${settled.code}); it will be tried again at ${new Date(settled.retryAt).toISOString()}`);
+    options.onRetry?.(settled.retryAt);
+    return;
+  }
+  console.error(`${logPrefix(job)} failed (${settled.code})`);
+  if (!options.expected) captureWorkerError(err instanceof Error ? err : new Error(message), jobContext(job, workerId), options.stage);
 }
 
 type ScanConfig = { profile: ScanProfile; toolOverrides?: Partial<Record<ExtendedToolName, boolean>> };
@@ -110,7 +201,9 @@ type ScanConfig = { profile: ScanProfile; toolOverrides?: Partial<Record<Extende
  * decideTicketAction() is. Precedence:
  *   1. An explicit per-job override (job.scan_profile) wins outright.
  *   2. An on-demand job (job.scan_id preset) always stays "safe" —
- *      unchanged from today's passive-only on-demand behaviour.
+ *      unchanged from today's passive-only on-demand behaviour. A scheduled
+ *      job being tried again also has one, which the worker filled in the
+ *      first time (scan_created_by_worker): it keeps its target's profile.
  *   3. A scheduled job's target's scan_bundle_id, if set, wins over its
  *      plain scan_profile column.
  *   4. Otherwise the target's plain scan_profile column, defaulting to
@@ -118,41 +211,51 @@ type ScanConfig = { profile: ScanProfile; toolOverrides?: Partial<Record<Extende
  *      unconditional-extended-tools behaviour for a scheduled job with no
  *      target row, which shouldn't normally happen but is the safe default
  *      if it does).
+ *   0. Before all of these: a job that runs an E-79 recheck
+ *      (exposure_rechecks, src/lib/kevRecheck/) always gets the narrowed,
+ *      non-intrusive recheck config — version and banner reads only.
  */
 export function decideScanConfig(
-  job: { scan_id: string | null; scan_profile: string | null },
+  job: { scan_id: string | null; scan_profile: string | null; scan_created_by_worker?: boolean | null },
   target: { scan_profile: string; scan_bundle_id: string | null } | null,
-  bundle: { base_profile: string; tool_overrides: Record<string, boolean> } | null
+  bundle: { base_profile: string; tool_overrides: Record<string, boolean> } | null,
+  recheck: { id: string; reason: string } | null = null
 ): ScanConfig {
+  if (recheck) return recheckScanConfig();
   if (job.scan_profile) return { profile: job.scan_profile as ScanProfile };
-  if (job.scan_id) return { profile: "safe" };
+  if (isOnDemand(job)) return { profile: "safe" };
   if (target?.scan_bundle_id && bundle) {
     return { profile: bundle.base_profile as ScanProfile, toolOverrides: bundle.tool_overrides };
   }
   return { profile: (target?.scan_profile as ScanProfile) ?? "full" };
 }
 
-async function resolveScanConfig(
-  supabaseAdmin: SupabaseClient,
-  job: { owner: string; target_url: string; scan_id: string | null; scan_profile: string | null }
-): Promise<ScanConfig> {
-  // Explicit override / on-demand cases never need a target lookup at all.
-  if (job.scan_profile || job.scan_id) return decideScanConfig(job, null, null);
+function isOnDemand(job: { scan_id: string | null; scan_created_by_worker?: boolean | null }): boolean {
+  return Boolean(job.scan_id) && !job.scan_created_by_worker;
+}
 
-  const { data: target } = await supabaseAdmin
+async function resolveScanConfig(supabaseAdmin: SupabaseClient, job: QueuedJob): Promise<ScanConfig> {
+  // Explicit override / on-demand cases never need a target lookup at all.
+  if (job.scan_profile || isOnDemand(job)) return decideScanConfig(job, null, null);
+
+  // A failed read throws, and so is tried again: it must not pass for "no
+  // target row", which would run the full profile on a target set to less.
+  const { data: target, error: targetError } = await supabaseAdmin
     .from("monitored_targets")
     .select("scan_profile, scan_bundle_id")
     .eq("owner", job.owner)
     .eq("target_url", job.target_url)
     .maybeSingle();
+  if (targetError) throw new Error(`Could not read the target's scan profile: ${targetError.message}`);
 
   if (!target?.scan_bundle_id) return decideScanConfig(job, target ?? null, null);
 
-  const { data: bundle } = await supabaseAdmin
+  const { data: bundle, error: bundleError } = await supabaseAdmin
     .from("scan_bundles")
     .select("base_profile, tool_overrides")
     .eq("id", target.scan_bundle_id)
     .maybeSingle();
+  if (bundleError) throw new Error(`Could not read the target's scan bundle: ${bundleError.message}`);
 
   return decideScanConfig(job, target, bundle ?? null);
 }
@@ -161,10 +264,12 @@ function jobContext(job: { id: string; scan_id: string | null; target_url: strin
   return { workerId, jobId: job.id, scanId: job.scan_id, targetUrl: job.target_url };
 }
 
-async function runOne(
+/** Exported for tests. */
+export async function runOne(
   supabaseAdmin: SupabaseClient,
-  job: { id: string; owner: string; target_url: string; scan_id: string | null; scan_profile: string | null },
-  workerId: string = "local"
+  job: QueuedJob,
+  workerId: string = "local",
+  options: RunOptions = {}
 ): Promise<boolean> {
   // Declared before failJob (which reads it for log prefixes and correlation).
   let scanId = job.scan_id;
@@ -173,15 +278,10 @@ async function runOne(
    * `unexpected` marks a failure that is a bug or an outage (the scan engine
    * erroring, a row that could not be created) as opposed to a normal outcome
    * (the domain is no longer verified): only the former goes to Sentry.
+   * `failure` is passed where this worker itself refused the job.
    */
-  async function failJob(message: string, unexpected = false) {
-    console.error(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} failed: ${message}`);
-    if (unexpected) captureWorkerError(new Error(message), jobContext({ ...job, scan_id: scanId ?? job.scan_id }, workerId), "job");
-    await supabaseAdmin.from("scan_jobs").update({ status: "failed", last_error: message }).eq("id", job.id);
-    if (job.scan_id) {
-      // Mirror the reason onto the scan the owner/admin see (migration 058).
-      await supabaseAdmin.from("scans").update({ status: "failed", error_detail: message.slice(0, 2000) }).eq("id", job.scan_id);
-    }
+  async function failJob(message: string, unexpected = false, failure?: FailureClass) {
+    await failJobRow(supabaseAdmin, job, workerId, message, { ...options, stage: "job", failure, expected: !unexpected });
   }
 
   // Re-checked here even though enqueue-scheduled-scans.ts (and
@@ -197,7 +297,11 @@ async function runOne(
   }
 
   if (!(await isDomainVerified(supabaseAdmin, job.owner, job.target_url))) {
-    await failJob("Domain ownership verification is no longer on file for this target.");
+    // isDomainVerified() answers false for a failed read too. Ask again, so an
+    // outage is tried again rather than reported as an unverified domain.
+    const { error } = await supabaseAdmin.from("verifications").select("id").eq("owner", job.owner).limit(1);
+    if (error) await failJob(`Could not read domain verifications: ${error.message}`, true);
+    else await failJob("Domain ownership verification is no longer on file for this target.", false, { temporary: false, code: "ownership" });
     return false;
   }
 
@@ -217,56 +321,66 @@ async function runOne(
   // to "queued" before re-enqueuing.
   if (scanId) {
     const { data: existing } = await supabaseAdmin.from("scans").select("status").eq("id", scanId).maybeSingle();
-    if (existing?.status === "completed") {
+    if (existing?.status === "completed" || existing?.status === "rechecked") {
       await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
       console.log(`${logPrefix({ id: job.id, scan_id: scanId })} skipped — already completed`);
       return true;
     }
   }
 
-  let scanConfig = await resolveScanConfig(supabaseAdmin, job);
+  // A Threat Watch recheck runs only its allowlisted checks, whatever the
+  // target's own profile says (safeChecks.ts, docs/THREAT-WATCH.md §5.4). Its
+  // job always carries the exposure profile, so no other job needs the lookup.
+  const threatRecheck = job.scan_profile === "exposure" ? await findThreatRecheckForJob(supabaseAdmin, job.id) : null;
+  if (threatRecheck && (await rechecksPaused(supabaseAdmin))) {
+    await failJob("Rechecks are switched off.", false, { temporary: false, code: "not_allowed" });
+    return false;
+  }
+  // An E-79 recheck job runs only the recheck config (decideScanConfig step 0);
+  // its one alert comes from settleRecheckForJob.
+  const kevRecheck = job.scan_profile === "exposure" && !threatRecheck ? await findRecheckForJob(supabaseAdmin, job.id) : null;
+  let scanConfig: ScanConfig = threatRecheck
+    ? threatRecheckScanConfig(threatRecheck.checks)
+    : kevRecheck
+      ? decideScanConfig(job, null, null, kevRecheck)
+      : await resolveScanConfig(supabaseAdmin, job);
 
   // Authoritative gate for any configuration that would run the offensive-only
   // tools (brute-force / real attack). The UI and the DB CHECK constraint let
   // the value be stored, but nothing until here decides whether it may actually
-  // RUN. It runs only when the owner is on Tier A AND has a current per-scan
-  // authorization for this target (offensive_scan_authorizations) — the
-  // domain-ownership check above already ran. If either is missing we downgrade
-  // to a passive "safe" scan rather than failing the job, and record why. This
-  // is the only place the offensive suite is unlocked; a comment used to be the
-  // sole "gate".
+  // RUN. evaluateOffensiveGate (src/lib/offensiveGate.ts) decides: the owner on
+  // Tier A AND a current per-target authorization (offensive_scan_authorizations)
+  // AND, when that authorization was signed for an engagement, the target inside
+  // the engagement's signed scope, window, testing windows and expiry, with the
+  // engagement allowing the offensive profile. The domain-ownership check above
+  // already ran. If anything is missing we downgrade to a passive "safe" scan
+  // rather than failing the job, and record why. This is the only place the
+  // offensive suite is unlocked; a comment used to be the sole "gate".
   //
   // The condition asks enablesOffensiveTools() rather than comparing the
   // profile to "offensive": that comparison missed `ai-pentest`, which enables
   // the same four tools, and would miss a scan bundle whose tool_overrides turn
   // one on over a tame base profile.
+  let offensiveRun: { engagementId: string | null } | null = null;
   if (enablesOffensiveTools(scanConfig.profile, scanConfig.toolOverrides)) {
+    // Recorded before anything runs, and even if the gate then refuses: this
+    // job is never put back in the queue automatically, by this worker or by
+    // reset_stale_scan_jobs(). If it can't be recorded, nothing runs.
+    const { error: markError } = await supabaseAdmin.from("scan_jobs").update({ no_auto_retry: true }).eq("id", job.id);
+    if (markError) {
+      await failJob(`Could not mark the job as never retried: ${markError.message}`, true);
+      return false;
+    }
     const requestedProfile = scanConfig.profile;
-    const [tierOk, authorized] = await Promise.all([
-      hasTierAAccess(supabaseAdmin, job.owner),
-      hasActiveOffensiveAuthorization(supabaseAdmin, job.owner, job.target_url),
-    ]);
-    if (!tierOk || !authorized) {
-      const reason = !tierOk ? "owner is not on Tier A" : "no current offensive-scan authorization for this target";
-      console.warn(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} offensive tools refused for profile "${requestedProfile}" (${reason}); downgrading to safe`);
-      await logAuditEvent(supabaseAdmin, {
-        actorId: job.owner,
-        action: "offensive_scan.refused",
-        resourceType: "scan_job",
-        resourceId: job.id,
-        metadata: { target_url: job.target_url, reason, profile: requestedProfile },
-      });
+    const decision = await evaluateOffensiveGate(supabaseAdmin, job.owner, job.target_url);
+    await auditOffensiveGate(supabaseAdmin, job, decision, requestedProfile);
+    if (!decision.allowed) {
+      console.warn(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} offensive tools refused for profile "${requestedProfile}" (${describeRefusal(decision)}); downgrading to safe`);
       // Drops toolOverrides along with the profile — a "safe" profile carrying
       // an override that re-enabled an offensive tool would defeat the point.
       scanConfig = { profile: "safe" };
     } else {
-      await logAuditEvent(supabaseAdmin, {
-        actorId: job.owner,
-        action: "offensive_scan.ran",
-        resourceType: "scan_job",
-        resourceId: job.id,
-        metadata: { target_url: job.target_url, profile: requestedProfile },
-      });
+      offensiveRun = { engagementId: decision.engagementId };
     }
   }
 
@@ -317,6 +431,8 @@ async function runOne(
     }
 
     scanId = scan.id;
+    // The mark first, on its own: without it a second try would run as on-demand.
+    await supabaseAdmin.from("scan_jobs").update({ scan_created_by_worker: true }).eq("id", job.id);
     await supabaseAdmin.from("scan_jobs").update({ scan_id: scanId }).eq("id", job.id);
   }
 
@@ -329,6 +445,15 @@ async function runOne(
     return false;
   }
 
+  if (kevRecheck) {
+    try {
+      await linkRecheckScan(supabaseAdmin, kevRecheck.id, scanId);
+    } catch (err) {
+      await failJob((err as Error).message, true);
+      return false;
+    }
+  }
+
   // Transition the scan to "running" now that a worker has actually claimed
   // it — run-scan.ts only sets "queued" at enqueue time, since a queued scan
   // may sit for hours if the on-demand dispatch fails and the daily cron is
@@ -336,10 +461,38 @@ async function runOne(
   // scanning right now", not "a scan_jobs row exists somewhere".
   await supabaseAdmin.from("scans").update({ status: "running" }).eq("id", scanId);
 
-  const outcome = await executeScan(supabaseAdmin, scanId, job.owner, job.target_url, {
-    profile: scanConfig.profile,
-    toolOverrides: scanConfig.toolOverrides,
-  });
+  // A recheck only reads versions. It is never run as a scan of the site: that
+  // would send far more than the customer was told, and update its findings,
+  // score and alerts from a look at one thing (versionRecheck.ts).
+  if (threatRecheck || kevRecheck) {
+    const recheck = await executeVersionRecheck(supabaseAdmin, scanId, job.owner, job.target_url, scanConfig);
+    if (!recheck.ok) {
+      await failJob(recheck.error, true);
+      return false;
+    }
+    await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
+    console.log(`${logPrefix({ id: job.id, scan_id: scanId })} completed (recheck: versions only)`);
+    return true;
+  }
+
+  const runScan = () =>
+    executeScan(supabaseAdmin, scanId, job.owner, job.target_url, {
+      profile: scanConfig.profile,
+      toolOverrides: scanConfig.toolOverrides,
+      leaveFailureToCaller: true,
+      skipAi: (job.retry_count ?? 0) > 0,
+    });
+  // An offensive run carries on only while the gate keeps passing: the
+  // watchdog asks it again every WATCHDOG_INTERVAL_MS and, the moment it
+  // refuses (engagement stopped, authorisation revoked, window or testing
+  // window closed, expiry passed, plan lapsed), kills the scan's tool
+  // processes and starts no more. executeScan then fails the scan rather than
+  // storing partial results.
+  const outcome = offensiveRun ? await runOffensiveScan(supabaseAdmin, job, scanId, offensiveRun.engagementId, runScan) : await runScan();
+  if (!outcome.ok && offensiveRun && outcome.error.startsWith("Testing was stopped part-way")) {
+    await failJob(outcome.error, false, { temporary: false, code: "stopped" });
+    return false;
+  }
   if (!outcome.ok) {
     await failJob(outcome.error, true);
     return false;

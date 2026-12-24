@@ -1,17 +1,20 @@
 // Finding triage (E-64): a customer's decision about one finding on one site —
 // accepted risk (or, for a third-party script, "authorised"), false positive,
-// or snoozed until a date — always with a reason. Stored in finding_triage
-// (sql/migrations/046_finding_triage.sql), keyed like finding_lifecycle and
-// findingsDiff.ts: (owner, target host, checkId). Written only by
-// /api/findings/triage; read here.
+// not applicable (migration 091), or snoozed until a date — always with a
+// reason. Stored in finding_triage (sql/migrations/046_finding_triage.sql),
+// keyed like finding_lifecycle and findingsDiff.ts: (owner, target host,
+// checkId). Written by /api/findings/triage and /api/findings/status; read
+// here. How triage sits alongside the work statuses (in progress, mitigated,
+// awaiting validation) is decided in findingStatus.ts.
 //
 // What each state does (decided once, here, so every consumer agrees):
 //   - Every active state moves the finding out of the report's open list and
 //     executive-summary counts, out of SLA tracking and SLA alerts
 //     (slaMonitoring.ts), and out of the GitHub Action's pass/fail gate.
 //   - Only false_positive leaves the score: a later scan scores as if the
-//     finding weren't there. An accepted or snoozed risk is still a risk, so
-//     it keeps counting. Stored scores are never rewritten.
+//     finding weren't there. An accepted, not-applicable or snoozed risk is
+//     still a finding the scanner sees, so it keeps counting. Stored scores
+//     are never rewritten.
 // A row whose expires_at has passed has no effect at all — the finding is
 // simply open again, with its original first-seen date (an expired snooze is
 // not a deadline extension).
@@ -21,8 +24,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { hostOf } from "./findingLifecycle";
+import { readAllRows } from "./pagedRead";
 
-export const TRIAGE_STATES = ["accepted_risk", "false_positive", "snoozed"] as const;
+export const TRIAGE_STATES = ["accepted_risk", "false_positive", "snoozed", "not_applicable"] as const;
 export type TriageState = (typeof TRIAGE_STATES)[number];
 
 /** UI wording. accepted_risk doubles as "authorised" for third-party script
@@ -31,6 +35,7 @@ export const TRIAGE_STATE_LABELS: Record<TriageState, string> = {
   accepted_risk: "Accepted / authorised",
   false_positive: "False positive",
   snoozed: "Snoozed",
+  not_applicable: "Not applicable",
 };
 
 /** Matches the CHECK in migration 046 (counted in characters, after trimming). */
@@ -193,14 +198,15 @@ async function loadTriage(
   host: string | null
 ): Promise<TriageLoad> {
   try {
-    let query = supabaseAdmin.from("finding_triage").select(TRIAGE_COLUMNS).eq("owner", ownerId);
-    if (host) query = query.eq("target_host", host);
-    const { data, error } = await query;
-    if (error) {
-      if (isMissingSchemaError(error)) return { rows: [], available: false, error: null };
-      return { rows: [], available: true, error: error.message };
+    const read = await readAllRows<TriageDbRow>(() => {
+      const query = supabaseAdmin.from("finding_triage").select(TRIAGE_COLUMNS).eq("owner", ownerId);
+      return host ? query.eq("target_host", host) : query;
+    });
+    if (!read.ok) {
+      if (isMissingSchemaError(read.error)) return { rows: [], available: false, error: null };
+      return { rows: [], available: true, error: read.error.message };
     }
-    return { rows: ((data ?? []) as TriageDbRow[]).filter((r) => isTriageState(r.state)), available: true, error: null };
+    return { rows: read.rows.filter((r) => isTriageState(r.state)), available: true, error: null };
   } catch (err) {
     return { rows: [], available: true, error: (err as Error).message };
   }

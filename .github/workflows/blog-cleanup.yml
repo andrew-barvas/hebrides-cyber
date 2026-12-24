@@ -1,0 +1,51 @@
+name: Blog Cleanup
+
+# Cleans published blog posts with the same rule the brief generator now uses
+# (hebridescyber-app/src/lib/blogSafety.ts): "most common issues" lines that
+# name a customer's site or are scanner noise are removed, tool names come off
+# the rest, and the old developer note at the end of templated posts goes.
+# With "retitle" ticked it instead gives the old automatic posts titles that say
+# what they are about (src/lib/blogRetitle.ts).
+#
+# Run by hand; choose "dry run" first. The log shows counts per post, never the
+# removed text.
+#
+# Requires:
+#   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY - direct Supabase access
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what would change, save nothing"
+        type: boolean
+        default: true
+      retitle:
+        description: "Give old automatic posts real titles and summaries, instead of cleaning"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+      - name: Install dependencies
+        working-directory: hebridescyber-app
+        run: npm ci
+      - name: Clean the posts
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          SCRIPT: ${{ inputs.retitle && 'retitle-blog-posts' || 'scrub-blog-posts' }}
+        run: npx tsx "src/scripts/$SCRIPT.ts" $([ "$DRY_RUN" = "true" ] && echo --dry-run)

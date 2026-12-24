@@ -1,0 +1,44 @@
+// GET /api/admin/engagement-report-pdf?id=<report id>[&format=html] — an
+// admin's preview of an engagement report as the customer will get it, drafts
+// included (marked DRAFT). Same renderer as /api/engagements/<id>/report-pdf
+// (htmlPdf.ts, no browser). Admin routes keep raw error text (CLAUDE.md rule 31).
+import type { NextApiRequest, NextApiResponse } from "next";
+import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
+import { renderHtmlPdf } from "@/lib/htmlPdf";
+import { auditEvidenceRead } from "@/lib/engagementHandling";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, renderEngagementReportHtml } from "@/lib/engagementReportPdf";
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+  const adminId = await requireAdmin(req);
+  if (!adminId) return res.status(403).json({ error: "Admin access required" });
+  const id = String(req.query.id ?? "");
+
+  let loaded;
+  try {
+    loaded = await loadEngagementReportForPdf(supabaseAdmin, id);
+  } catch (err) {
+    return res.status(500).json({ error: (err as Error).message });
+  }
+  if (!loaded) return res.status(404).json({ error: "Report not found" });
+
+  await auditEvidenceRead(supabaseAdmin, adminId, loaded.engagementId, "report_pdf");
+  const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
+  const html = renderEngagementReportHtml({ ...loaded, branding });
+  res.setHeader("Cache-Control", "no-store");
+  if (req.query.format === "html") {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    return res.status(200).send(html);
+  }
+  try {
+    const pdf = await renderHtmlPdf(html);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${loaded.report.status === "draft" ? "draft-" : ""}${engagementPdfFileName(loaded.engagement.reference)}"`);
+    return res.status(200).send(pdf);
+  } catch (err) {
+    return res.status(500).json({ error: `PDF render failed: ${(err as Error).message}` });
+  }
+}

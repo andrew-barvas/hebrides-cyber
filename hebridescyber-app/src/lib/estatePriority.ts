@@ -106,7 +106,11 @@ export type FactorKey =
   | "environment"
   | "live"
   | "waf"
-  | "exploitability";
+  | "exploitability"
+  // Threat Watch exposures only (threatWatch/priority.ts), on the same scale.
+  | "verdict"
+  | "confidence"
+  | "mitigation";
 
 export type PriorityFactor = {
   key: FactorKey;
@@ -136,6 +140,46 @@ function portOf(checkId: string): string | null {
   return key && /^\d+$/.test(key) ? key : null;
 }
 
+// ---- Factor builders, shared with threatWatch/priority.ts so a scan finding
+// and a Threat Watch exposure with the same inputs get the same score and words ----
+
+/** What the flaw is: the clauses behind riskScore.ts's base penalty. */
+export function flawFactors(f: { severity: FindingRow["severity"]; cvssScore: number | null; knownExploited: boolean; ransomware: boolean; epss: number | null }): PriorityFactor[] {
+  const factors: PriorityFactor[] = [{ key: "severity", label: SEVERITY_LABEL[f.severity], multiplier: 1 }];
+  if (f.cvssScore !== null && f.cvssScore >= 7 && (f.severity === "medium" || f.severity === "low")) {
+    factors.push({ key: "cvss", label: `CVSS ${f.cvssScore.toFixed(1)}`, multiplier: 1 });
+  }
+  if (f.knownExploited) {
+    factors.push({ key: "kev", label: f.ransomware ? "KEV listed and used in ransomware" : "KEV listed", multiplier: 1 });
+  } else if (f.epss !== null && f.epss >= 0.1) {
+    factors.push({ key: "epss", label: `${Math.round(f.epss * 100)}% chance of exploitation (EPSS)`, multiplier: 1 });
+  }
+  return factors;
+}
+
+export const internetFacingServiceFactor = (port: string | null): PriorityFactor => ({
+  key: "internet_facing",
+  label: port ? `on an internet-facing service (port ${port})` : "on an internet-facing service",
+  multiplier: INTERNET_FACING_MULTIPLIER,
+});
+
+/** Where it is. `noun` is what the thing is called: "site", or "device" for a Threat Watch exposure on one. */
+export function contextFactors(target: Pick<TargetContext, "criticality" | "environment">, noun = "site"): PriorityFactor[] {
+  const factors: PriorityFactor[] = [];
+  if (target.criticality !== "normal") {
+    factors.push({ key: "criticality", label: `on a ${target.criticality}-criticality ${noun}`, multiplier: CRITICALITY_MULTIPLIER[target.criticality] });
+  }
+  if (target.environment && target.environment !== "production") {
+    factors.push({ key: "environment", label: `on a ${target.environment} ${noun}`, multiplier: NON_PRODUCTION_MULTIPLIER });
+  }
+  return factors;
+}
+
+export const liveHostFactor = (): PriorityFactor => ({ key: "live", label: "host is live", multiplier: LIVE_HOST_MULTIPLIER });
+
+/** The base penalty times every factor, to one decimal place. */
+export const weighted = (base: number, factors: readonly PriorityFactor[]): number => round1(factors.reduce((s, f) => s * f.multiplier, base));
+
 /** Pure: the base penalty and factors for one finding, before ranking. */
 export function scoreFinding(
   row: FindingRow,
@@ -148,33 +192,10 @@ export function scoreFinding(
     threatIntel: { knownExploited: row.knownExploited, ransomware: row.ransomware, epss: row.epss ?? undefined },
   });
 
-  const factors: PriorityFactor[] = [{ key: "severity", label: SEVERITY_LABEL[row.severity], multiplier: 1 }];
-  if (row.cvssScore !== null && row.cvssScore >= 7 && (row.severity === "medium" || row.severity === "low")) {
-    factors.push({ key: "cvss", label: `CVSS ${row.cvssScore.toFixed(1)}`, multiplier: 1 });
-  }
-  if (row.knownExploited) {
-    factors.push({ key: "kev", label: row.ransomware ? "KEV listed and used in ransomware" : "KEV listed", multiplier: 1 });
-  } else if (row.epss !== null && row.epss >= 0.1) {
-    factors.push({ key: "epss", label: `${Math.round(row.epss * 100)}% chance of exploitation (EPSS)`, multiplier: 1 });
-  }
-
-  if (EXPOSED_SERVICE_CHECKS.has(row.checkBase)) {
-    const port = portOf(row.checkId);
-    factors.push({
-      key: "internet_facing",
-      label: port ? `on an internet-facing service (port ${port})` : "on an internet-facing service",
-      multiplier: INTERNET_FACING_MULTIPLIER,
-    });
-  }
-  if (target.criticality !== "normal") {
-    factors.push({ key: "criticality", label: `on a ${target.criticality}-criticality site`, multiplier: CRITICALITY_MULTIPLIER[target.criticality] });
-  }
-  if (target.environment && target.environment !== "production") {
-    factors.push({ key: "environment", label: `on a ${target.environment} site`, multiplier: NON_PRODUCTION_MULTIPLIER });
-  }
-  if (signals?.live) {
-    factors.push({ key: "live", label: "host is live", multiplier: LIVE_HOST_MULTIPLIER });
-  }
+  const factors = flawFactors(row);
+  if (EXPOSED_SERVICE_CHECKS.has(row.checkBase)) factors.push(internetFacingServiceFactor(portOf(row.checkId)));
+  factors.push(...contextFactors(target));
+  if (signals?.live) factors.push(liveHostFactor());
   // Someone exploiting it now is not slowed down enough by a WAF to rank it lower.
   if (signals?.waf && !row.knownExploited && WAF_MITIGATED_CATEGORIES.has(row.category)) {
     factors.push({ key: "waf", label: `behind a WAF (${signals.waf})`, multiplier: WAF_MULTIPLIER });
@@ -186,8 +207,7 @@ export function scoreFinding(
     factors.push({ key: "exploitability", label: `exploitability ${bandText(band, nonIntrusive).toLowerCase()}`, multiplier: exploitability });
   }
 
-  const score = factors.reduce((s, f) => s * f.multiplier, base);
-  return { score: round1(score), base: round1(base), factors };
+  return { score: weighted(base, factors), base: round1(base), factors };
 }
 
 /** "High severity, KEV listed, on a high-criticality site". */
@@ -310,18 +330,55 @@ export type TargetContextResult = {
   contexts: Map<string, TargetContext>;
 };
 
+/** A web-host asset's context from the register (docs/ASSET-REGISTER.md §6.1). */
+export type RegisterContextRow = { asset_key: string; criticality?: unknown; environment?: unknown; context_updated_at?: string | null };
+
+/**
+ * The asset register is the source of truth for criticality and environment
+ * (§4.2), so subdomains and EASM-found hosts carry their own context. Only
+ * context a person has set (context_updated_at) is read: until then the
+ * register holds the back-fill of the same monitored-target values, so every
+ * existing rank stays exactly as it was until someone edits. A register value
+ * replaces the monitored targets' for its host; the scan profile always
+ * comes from the monitored target (a scan setting, not asset context).
+ */
+export function mergeRegisterContexts(
+  fromTargets: ReadonlyMap<string, TargetContext>,
+  registerRows: readonly RegisterContextRow[]
+): Map<string, TargetContext> {
+  const contexts = new Map(fromTargets);
+  for (const r of registerRows) {
+    if (!r.context_updated_at || !r.asset_key) continue;
+    const prev = contexts.get(r.asset_key);
+    const next: TargetContext = { criticality: asCriticality(r.criticality), environment: asEnvironment(r.environment) };
+    contexts.set(r.asset_key, prev?.profiles ? { ...next, profiles: prev.profiles } : next);
+  }
+  return contexts;
+}
+
 /** The only I/O here. A failed read degrades to "every site normal" with
- *  complete: false, so the list still shows but is marked partial. */
+ *  complete: false, so the list still shows but is marked partial. Before the
+ *  asset register's migration, monitored targets alone are used, as before. */
 export async function loadTargetContexts(supabaseAdmin: SupabaseClient, ownerId: string): Promise<TargetContextResult> {
-  const { data, error } = await supabaseAdmin
-    .from("monitored_targets")
-    .select("target_url, criticality, environment, scan_profile")
-    .eq("owner", ownerId);
+  const [targets, register] = await Promise.all([
+    supabaseAdmin.from("monitored_targets").select("target_url, criticality, environment, scan_profile").eq("owner", ownerId),
+    supabaseAdmin
+      .from("assets")
+      .select("asset_key, criticality, environment, context_updated_at")
+      .eq("owner", ownerId)
+      .eq("kind", "web_host")
+      .not("context_updated_at", "is", null),
+  ]);
+  const { data, error } = targets;
   if (error) {
     if (isMissingSchemaError(error)) return { available: false, complete: true, contexts: new Map() };
     return { available: true, complete: false, contexts: new Map() };
   }
-  return { available: true, complete: true, contexts: buildTargetContexts((data ?? []) as Array<{ target_url: string }>) };
+  const fromTargets = buildTargetContexts((data ?? []) as Array<{ target_url: string }>);
+  if (register.error) {
+    return { available: true, complete: isMissingSchemaError(register.error), contexts: fromTargets };
+  }
+  return { available: true, complete: true, contexts: mergeRegisterContexts(fromTargets, (register.data ?? []) as RegisterContextRow[]) };
 }
 
 export type FixFirstList = {

@@ -22,6 +22,7 @@
 //     Before 088 the kit_items read fails and the run carries on without kit.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { EVIDENCE_STATUSES, loadScanEvidence } from "./scanEvidence";
 import { escapeHtml, sendEmail } from "./email";
 import {
   KEV_LOOKBACK_DAYS,
@@ -48,6 +49,8 @@ import type { FingerprintResult } from "./scanners/fingerprint";
 import type { WebAppResult } from "./scanners/webapp";
 import { loadKev } from "./scanners/threatIntel";
 import { sendSlackThreatAlert, type ThreatAlertItem } from "./slack";
+import { hostInventory, matchStoredHost, type HostInventory } from "./kevRecheck/match";
+import { queueKevRechecks, type SiteMatch } from "./kevRecheck/service";
 
 export const NVD_CVE_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
 export const OSV_VULN_API = "https://api.osv.dev/v1/vulns";
@@ -191,7 +194,14 @@ export async function loadEligibleOwners(supabase: SupabaseClient): Promise<Owne
   return [...owners.values()];
 }
 
-export type HostScan = { host: string; scanId: string; scannedAt: string; inventory: ReturnType<typeof collectTechInventory> };
+export type HostScan = {
+  host: string;
+  scanId: string;
+  scannedAt: string;
+  inventory: ReturnType<typeof collectTechInventory>;
+  /** Website technology and, from the network-exposure tool, service banner versions (E-79). */
+  stored: HostInventory;
+};
 
 /** Each host's latest completed scan within SCAN_LOOKBACK_DAYS, with what it saw. */
 export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: string, now: Date): Promise<HostScan[]> {
@@ -200,7 +210,7 @@ export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: str
     .from("scans")
     .select("id, target_url, created_at")
     .eq("owner", ownerId)
-    .eq("status", "completed")
+    .in("status", EVIDENCE_STATUSES)
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(MAX_SCANS_PER_OWNER);
@@ -209,16 +219,16 @@ export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: str
   const latest = latestScanPerHost((scans ?? []) as ScanCandidate[]);
   if (latest.size === 0) return [];
   const ids = [...latest.values()].map((s) => s.id);
-  const { data: rows, error: resultsError } = await supabase.from("scan_results").select("scan_id, results").in("scan_id", ids);
-  if (resultsError) throw new Error(`Could not load scan results: ${resultsError.message}`);
-
-  type ResultRow = { scan_id: string; results: { fingerprint?: FingerprintResult; webapp?: WebAppResult } | null };
-  const byScan = new Map(((rows ?? []) as ResultRow[]).map((r) => [r.scan_id, r.results]));
+  type Results = { fingerprint?: FingerprintResult; webapp?: WebAppResult; extended?: { networkExposure?: unknown } };
+  const byScan = await loadScanEvidence<Results>(supabase, ids).catch((err) => {
+    throw new Error(`Could not load scan results: ${(err as Error).message}`);
+  });
   const out: HostScan[] = [];
   for (const [host, scan] of latest) {
     const results = byScan.get(scan.id);
     if (!results) continue; // completed without a stored result — nothing to evidence
-    out.push({ host, scanId: scan.id, scannedAt: scan.created_at, inventory: collectTechInventory(results.fingerprint, results.webapp) });
+    const stored = hostInventory(results);
+    out.push({ host, scanId: scan.id, scannedAt: scan.created_at, inventory: stored.web, stored });
   }
   return out;
 }
@@ -283,7 +293,24 @@ export type AlertItem = {
   kev: KevAddition;
   /** Set when the match is on declared office kit rather than a website. */
   kit?: { itemId: string; name: string; catalogueId: string | null };
+  /**
+   * E-79 (src/lib/kevRecheck/): "confirmed" when a same-day recheck still saw
+   * it, "unverified" when the recheck couldn't run and the alert rests on the
+   * earlier scan. Absent on alerts sent without a recheck.
+   */
+  recheck?: "confirmed" | "unverified";
 };
+
+/** What the same-day recheck found, in one plain sentence; null without one. */
+export function recheckSentence(item: AlertItem): string | null {
+  if (item.recheck === "confirmed") {
+    return `We rechecked ${item.host} on ${formatDate(item.scannedAt)}, after CISA listed this vulnerability, and it is still there.`;
+  }
+  if (item.recheck === "unverified") {
+    return `We tried to recheck ${item.host} as soon as CISA listed this vulnerability but couldn't recheck it, so this is based on our earlier scan. Please check it yourself.`;
+  }
+  return null;
+}
 
 /** Where an alert's "see it" link goes: the scan report, or Kit Watch. */
 export function alertLink(item: AlertItem, siteUrl: string): string {
@@ -381,6 +408,7 @@ export function buildThreatAlertEmail(items: AlertItem[], siteUrl: string): { su
         <p style="margin:0 0 4px;font-size:12px;color:#4b5563;">${escapeHtml(where(item))} · ${badge}</p>
         <h3 style="margin:0 0 8px;font-size:16px;">${escapeHtml(heading)}</h3>
         <p style="margin:0 0 8px;font-size:14px;line-height:1.5;">${escapeHtml(evidenceSentence(item))}</p>
+        ${recheckSentence(item) ? `<p style="margin:0 0 8px;font-size:14px;line-height:1.5;">${escapeHtml(recheckSentence(item)!)}</p>` : ""}
         <p style="margin:0 0 8px;font-size:14px;line-height:1.5;"><strong>Why it matters:</strong> ${escapeHtml(why)}</p>
         <p style="margin:0 0 4px;font-size:14px;"><strong>What to do:</strong></p>
         <ol style="margin:0 0 8px;padding-left:20px;font-size:14px;line-height:1.5;">${steps}</ol>
@@ -414,11 +442,25 @@ export function buildThreatAlertEmail(items: AlertItem[], siteUrl: string): { su
 
 export type RunOptions = {
   dryRun?: boolean;
+  /**
+   * KEV look-back in days. Defaults to KEV_LOOKBACK_DAYS; the script widens it
+   * after a missed run (Threat Watch watermark, kevLookbackDays()), so a run
+   * GitHub skipped is covered by the next. The ledger keeps alerts unique.
+   */
+  lookbackDays?: number;
   now?: Date;
   nvdApiKey?: string;
   siteUrl?: string;
   sleep?: Sleep;
   log?: (line: string) => void;
+  /**
+   * E-79 (default on): a website or service match queues a same-day recheck
+   * of the host and is alerted only once the recheck confirms it (or couldn't
+   * run). Off sends E-68's immediate alert on the last scan, as before;
+   * KEV_RECHECK_ENABLED=false in the job's environment is the kill switch.
+   * Kit Watch matches are always alerted at once: declared kit can't be scanned.
+   */
+  recheckSites?: boolean;
 };
 
 export type RunSummary = {
@@ -438,6 +480,8 @@ export type RunSummary = {
   kitItemsChecked: number;
   matches: Array<AlertItem & { ownerId: string }>;
   notified: number;
+  /** E-79: same-day host rechecks queued this run (one per host, however many CVEs). */
+  rechecksQueued: number;
   migrationPending: boolean;
   errors: string[];
   /**
@@ -573,6 +617,7 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
     kitItemsChecked: 0,
     matches: [],
     notified: 0,
+    rechecksQueued: 0,
     migrationPending: false,
     errors: [],
     kevCandidates: [],
@@ -580,14 +625,15 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
 
   const kev = await loadKev(now.getTime());
   if (!kev) throw new Error("CISA KEV feed could not be read — nothing was checked");
-  const additions = recentKevAdditions(kev, now, KEV_LOOKBACK_DAYS);
+  const lookbackDays = opts.lookbackDays ?? KEV_LOOKBACK_DAYS;
+  const additions = recentKevAdditions(kev, now, lookbackDays);
   summary.kevAdditions = additions.length;
-  log(`KEV: ${additions.length} addition(s) in the last ${KEV_LOOKBACK_DAYS} days.`);
+  log(`KEV: ${additions.length} addition(s) in the last ${lookbackDays} days.`);
   if (additions.length === 0) return summary;
 
   const delay = opts.nvdApiKey ? NVD_DELAY_MS.withKey : NVD_DELAY_MS.withoutKey;
   // The oldest dateAdded still inside the window: a CVE added that day isn't checked again.
-  const lastChanceDay = new Date(now.getTime() - KEV_LOOKBACK_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const lastChanceDay = new Date(now.getTime() - lookbackDays * DAY_MS).toISOString().slice(0, 10);
   const evaluated: Array<{ kev: KevAddition; ranges: CveTechRanges; nvd: NvdCveRecord | null; osv: OsvVulnRecord[] }> = [];
   for (const [i, addition] of additions.entries()) {
     if (i > 0) await sleep(delay);
@@ -603,13 +649,14 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
       summary.lookupsToRetry.push(result.note);
       log(`  retry next run: ${result.note}`);
     } else {
-      summary.errors.push(`${result.note} (last check before it leaves the ${KEV_LOOKBACK_DAYS}-day window)`);
+      summary.errors.push(`${result.note} (last check before it leaves the ${lookbackDays}-day window)`);
       log(`  skipped: ${result.note}`);
     }
   }
   if (evaluated.length === 0) return summary;
   const kevById = new Map(evaluated.map((e) => [e.kev.cveId, e.kev]));
-  const cveRanges = evaluated.map((e) => e.ranges);
+  const cveRecords = evaluated.map((e) => ({ cveId: e.kev.cveId, nvd: e.nvd, osv: e.osv }));
+  const recheckSites = opts.recheckSites ?? true;
 
   const owners = await loadEligibleOwners(supabase);
   for (const owner of owners) {
@@ -626,18 +673,29 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
     summary.hostsChecked += hosts.length;
     summary.kitItemsChecked += kit.length;
 
-    const items: AlertItem[] = [];
+    const siteItems: SiteMatch[] = [];
     for (const h of hosts) {
-      for (const match of matchHost(h.inventory, cveRanges)) {
-        items.push({ host: h.host, scanId: h.scanId, scannedAt: h.scannedAt, match, kev: kevById.get(match.cveId)! });
+      for (const m of matchStoredHost(h.stored, cveRecords)) {
+        siteItems.push({ host: h.host, scanId: h.scanId, scannedAt: h.scannedAt, match: m.match, kev: kevById.get(m.match.cveId)!, tech: m.tech, ranges: m.ranges });
       }
     }
-    items.push(...matchKitItems(kit, evaluated, now));
-    if (items.length === 0) continue;
-    summary.matches.push(...items.map((i) => ({ ...i, ownerId: owner.ownerId })));
+    const kitItems = matchKitItems(kit, evaluated, now);
+    if (siteItems.length === 0 && kitItems.length === 0) continue;
+    summary.matches.push(...[...siteItems.map(toAlertItem), ...kitItems].map((i) => ({ ...i, ownerId: owner.ownerId })));
     if (opts.dryRun) continue;
 
-    const outcome = await recordAndNotify(supabase, owner, items, now, siteUrl);
+    // E-79: websites and services are rechecked before anyone is alerted.
+    let alertNow: AlertItem[] = [...siteItems.map(toAlertItem), ...kitItems];
+    if (recheckSites && siteItems.length > 0) {
+      const queued = await queueKevRechecks(supabase, owner.ownerId, siteItems, now);
+      summary.errors.push(...queued.errors);
+      summary.rechecksQueued += queued.queued;
+      if (queued.migrationPending) log("exposure_rechecks does not exist yet (migration 098 pending) — alerting on the last scan instead.");
+      else alertNow = kitItems;
+    }
+    if (alertNow.length === 0) continue;
+
+    const outcome = await recordAndNotify(supabase, owner, alertNow, now, siteUrl);
     summary.errors.push(...outcome.errors);
     summary.notified += outcome.notified;
     if (outcome.migrationPending) {
@@ -646,5 +704,15 @@ export async function runEmergingThreatCheck(supabase: SupabaseClient, opts: Run
       return summary;
     }
   }
+  // No dispatch from here: emerging-threats.yml starts scheduled-scans.yml's
+  // queue worker (it has the port tools; the light on-demand workflow doesn't)
+  // from summary.rechecksQueued, and the Azure scan-worker job, once applied,
+  // starts on pending rows by itself. A recheck not run within 12 hours is
+  // alerted on the last scan by the sweep.
   return summary;
+}
+
+/** A site match as the plain alert item E-68's ledger and email take. */
+function toAlertItem(m: SiteMatch): AlertItem {
+  return { host: m.host, scanId: m.scanId, scannedAt: m.scannedAt, match: m.match, kev: m.kev };
 }

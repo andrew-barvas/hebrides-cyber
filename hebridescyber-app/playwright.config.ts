@@ -33,7 +33,12 @@ export default defineConfig({
     { name: "mobile", use: { ...devices["Pixel 7"] }, testMatch: /.*\.mobile\.spec\.ts$/ },
   ],
   webServer: {
-    command: "npm run build && npm run start",
+    // CI sets NEXT_OUTPUT_MODE=standalone, so the suite runs the same small package
+    // deploy.yml sends to Azure: a file the packaging missed fails here, not live.
+    command:
+      process.env.NEXT_OUTPUT_MODE === "standalone"
+        ? "npm run build && node .next/standalone/server.js"
+        : "npm run build && npm run start",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
@@ -59,6 +64,11 @@ export default defineConfig({
       // Threat Watch's board, nav item and routes exist only with this on
       // (tests/e2e/threats-auth.spec.ts).
       THREAT_WATCH_ENABLED: "true",
+      // The asset register's pages, tab and list/detail routes exist only with this on
+      // (tests/e2e/asset-register-auth.spec.ts).
+      ASSET_REGISTER_ENABLED: "true",
+      // The standalone server binds to HOSTNAME, which some shells set to the machine's name.
+      HOSTNAME: "0.0.0.0",
       NODE_OPTIONS: `--require ${path.join(__dirname, "tests/e2e/helpers/supabase-auth-preload.cjs")}`,
     },
   },

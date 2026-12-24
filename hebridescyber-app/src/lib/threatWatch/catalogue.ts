@@ -14,12 +14,13 @@
 // and a source or guidance link may not point at an exploit archive.
 import { z } from "zod";
 import type { CveTechRanges, KevAddition, VersionRange } from "../emergingThreats";
+import { SAFE_CHECK_KEYS } from "./safeChecks";
 
 export const THREAT_STATUSES = ["draft", "published", "retired"] as const;
 export type ThreatStatus = (typeof THREAT_STATUSES)[number];
 export const THREAT_SEVERITIES = ["critical", "high", "medium"] as const;
 export type ThreatSeverity = (typeof THREAT_SEVERITIES)[number];
-export const THREAT_ORIGINS = ["kev_auto", "curated"] as const;
+export const THREAT_ORIGINS = ["kev_auto", "advisory_auto", "curated"] as const;
 export type ThreatOrigin = (typeof THREAT_ORIGINS)[number];
 export const GUIDANCE_KINDS = ["fix", "after_patch"] as const;
 export const SOURCE_KINDS = ["vendor", "cisa", "ncsc", "nvd", "blog"] as const;
@@ -38,18 +39,19 @@ export const RULE_SOURCES = [
 ] as const;
 
 /**
- * Non-intrusive checks a threat may name (§5.4). Empty until phase 2 adds the
- * first, each passing the nuclei exposure-mode filter. A key not listed here
- * is refused on write.
+ * Non-intrusive checks a threat may name (§5.4): the keys in safeChecks.ts. A
+ * key not listed there is refused on write.
  */
-export const SAFE_CHECK_ALLOWLIST: readonly string[] = [];
+export const SAFE_CHECK_ALLOWLIST: readonly string[] = SAFE_CHECK_KEYS;
 
 /** Hosts of exploit archives. A source or guidance link may never point at exploit code (§2.1). */
 const EXPLOIT_ARCHIVE_HOSTS = ["exploit-db.com", "packetstormsecurity.com", "0day.today", "sploitus.com", "vulners.com"];
 
 export const CVE_ID_RE = /^CVE-\d{4}-\d{4,}$/;
 export const THREAT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
+export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,79}$/;
+/** Pages and routes that sit beside /dashboard/threats/{slug} and /api/threats/{slug}: a threat with one of these names couldn't be opened. */
+export const RESERVED_SLUGS: readonly string[] = ["alert-routes", "assets", "ce-evidence", "coverage", "exposures", "portfolio", "report", "tags", "trends", "views"];
 const BLOG_SLUG_RE = /^[a-z0-9][a-z0-9-]{0,199}$/;
 const RULE_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const KB_RE = /^KB\d{6,8}$/;
@@ -61,7 +63,15 @@ export function isIsoDate(value: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
-/** True when the link points at an exploit archive (or a GitHub repository that isn't an advisory). */
+/**
+ * A project's own security advisory page on GitHub: `/<owner>/<repo>/security/advisories`
+ * or that plus one GHSA id, and nothing deeper. Many vendors (Vite, for one) publish
+ * their only advisory there, so refusing it left curators citing only NVD.
+ */
+const GITHUB_REPO_ADVISORY_RE =
+  /^\/[A-Za-z0-9-]+\/[A-Za-z0-9._-]+\/security\/advisories(?:\/GHSA(?:-[23456789cfghjmpqrvwx]{4}){3})?\/?$/i;
+
+/** True when the link points at an exploit archive (or GitHub content that isn't an advisory). */
 export function isExploitLink(url: string): boolean {
   let parsed: URL;
   try {
@@ -71,9 +81,11 @@ export function isExploitLink(url: string): boolean {
   }
   const host = parsed.hostname.toLowerCase();
   if (EXPLOIT_ARCHIVE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return true;
-  // GitHub hosts advisories, and also proof-of-concept repositories: only the advisory database is allowed.
+  // GitHub hosts advisories, and also proof-of-concept repositories: only the advisory
+  // database and a repository's own advisory pages are allowed.
   if (host === "github.com" || host === "raw.githubusercontent.com" || host === "gist.github.com") {
-    return !(host === "github.com" && parsed.pathname.startsWith("/advisories/"));
+    if (host !== "github.com") return true;
+    return !(parsed.pathname.startsWith("/advisories/") || GITHUB_REPO_ADVISORY_RE.test(parsed.pathname));
   }
   return false;
 }
@@ -134,9 +146,16 @@ export const matchRuleSchema = z
         version_in: z.array(versionRangeSchema).min(1).max(50).optional(),
         release_in: z.array(releaseRange).min(1).max(20).optional(),
         kb_missing_any: kbList.optional(),
+        // Phase 2: the product being there is all this source can ever show (an
+        // IIS banner never carries the .NET patch level), so presence gives
+        // Possibly exposed, never Exposed.
+        product_present: z.literal(true).optional(),
       })
       .strict()
-      .refine((v) => Boolean(v.version_in ?? v.release_in ?? v.kb_missing_any), "vulnerable_if needs version_in, release_in or kb_missing_any"),
+      .refine(
+        (v) => Boolean(v.version_in ?? v.release_in ?? v.kb_missing_any ?? v.product_present),
+        "vulnerable_if needs version_in, release_in, kb_missing_any or product_present"
+      ),
     fixed_if: z.object({ kb_present_any: kbList.optional() }).strict().optional(),
     requires: z
       .array(
@@ -170,7 +189,11 @@ const unique = <T>(items: T[], key: (t: T) => string) => new Set(items.map(key))
 /** What a curator edits, and what every admin write is validated against. */
 export const threatDraftSchema = z
   .object({
-    slug: z.string().trim().regex(SLUG_RE, "slug: 2–80 lowercase letters, digits and hyphens"),
+    slug: z
+      .string()
+      .trim()
+      .regex(SLUG_RE, "slug: 2–80 lowercase letters, digits and hyphens")
+      .refine((s) => !RESERVED_SLUGS.includes(s), "slug: that name is used by a page of the site"),
     name: text(120).min(1, "name is required"),
     severity: z.enum(THREAT_SEVERITIES),
     summary: text(2000),
