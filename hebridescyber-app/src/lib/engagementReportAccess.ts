@@ -4,17 +4,16 @@
 // admin. A draft, a missing report and someone else's engagement all answer 404,
 // so a report's existence isn't revealed before it is published.
 import type { NextApiRequest, NextApiResponse } from "next";
-import { requireAdmin } from "./adminAuth";
 import { supabaseAdmin, type ApiCaller } from "./apiAuth";
 import { respondInternalError } from "./apiError";
-import { loadEngagement, sendEngagementFailure, type EngagementRow } from "./engagements";
-import { isUuid } from "./exploitabilityApi";
+import { resolveEngagementAccess } from "./engagementAccess";
+import type { EngagementRow } from "./engagements";
 import type { ReportStatus } from "./lookoutReports";
 
 export type CustomerReport = { id: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
 export type CustomerReportAccess = { report: CustomerReport; engagement: EngagementRow; callerId: string; isOwner: boolean };
 
-const NOT_FOUND = { error: "Report not found" };
+const WORDS = { notFound: "Report not found", keyRefused: "Engagement reports can only be viewed from a logged-in session, not with an API key." };
 
 /**
  * The published report the caller may see, or null once an answer has been sent.
@@ -22,38 +21,17 @@ const NOT_FOUND = { error: "Report not found" };
  * route-protection check (rate-limit-coverage.test.ts) sees it in the route.
  */
 export async function resolveCustomerReport(req: NextApiRequest, res: NextApiResponse, route: string, caller: ApiCaller | null): Promise<CustomerReportAccess | null> {
-  if (!caller) {
-    res.status(401).json({ error: "Unauthorized" });
-    return null;
-  }
-  if (caller.via !== "session") {
-    res.status(403).json({ error: "Engagement reports can only be viewed from a logged-in session, not with an API key." });
-    return null;
-  }
-  const id = req.query.id;
-  if (!isUuid(id)) {
-    res.status(404).json(NOT_FOUND);
-    return null;
-  }
-  const loaded = await loadEngagement(supabaseAdmin, id);
-  if (loaded.status !== "ok") {
-    sendEngagementFailure(res, route, loaded);
-    return null;
-  }
-  const isOwner = loaded.data.owner === caller.ownerId;
-  if (!isOwner && !(await requireAdmin(req))) {
-    res.status(404).json(NOT_FOUND);
-    return null;
-  }
-  const { data, error } = await supabaseAdmin.from("engagement_reports").select("id, status, summary, published_at, acknowledged_at").eq("engagement_id", id).maybeSingle();
+  const access = await resolveEngagementAccess(req, res, route, caller, WORDS);
+  if (!access) return null;
+  const { data, error } = await supabaseAdmin.from("engagement_reports").select("id, status, summary, published_at, acknowledged_at").eq("engagement_id", access.engagement.id).maybeSingle();
   if (error) {
     respondInternalError(res, route, error, { publicMessage: "Could not load the report" });
     return null;
   }
   const report = data as CustomerReport | null;
   if (!report || report.status === "draft") {
-    res.status(404).json(NOT_FOUND);
+    res.status(404).json({ error: WORDS.notFound });
     return null;
   }
-  return { report, engagement: loaded.data, callerId: caller.ownerId, isOwner };
+  return { report, ...access };
 }

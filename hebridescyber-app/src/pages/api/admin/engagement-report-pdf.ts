@@ -5,6 +5,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
+import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, renderEngagementReportHtml } from "@/lib/engagementReportPdf";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -24,6 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   if (!loaded) return res.status(404).json({ error: "Report not found" });
 
+  await auditEvidenceRead(supabaseAdmin, adminId, loaded.engagementId, "report_pdf");
   const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
   const html = renderEngagementReportHtml({ ...loaded, branding });
   res.setHeader("Cache-Control", "no-store");
