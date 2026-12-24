@@ -51,6 +51,25 @@ const REPORT_ITEMS = [
   { id: "i1", host: "shop.example.com", severity: "high", title: "Outdated server software on the checkout", priority: 1, outcome: "confirmed", retest_status: "fixed", business_impact: "Customers could be shown a fake payment page." },
 ];
 
+const step = (checkId: string, title: string, gains: string[]) => ({ checkId, host: "shop.example.com", title, gains, attackRefs: [], band: "likely", score: 70, narrative: "" });
+const CHAIN_SET = {
+  chains: [
+    {
+      id: "chain-1",
+      steps: [step("exposure.exposed-file", "A settings file can be downloaded by anyone", ["mat.credential-material"]), step("webapp.magento-default-admin-path", "The admin page is at its default address", ["impact.account-takeover"])],
+      reaches: "impact.account-takeover",
+      feasibility: 70,
+      confidence: "high",
+      brokenAt: null,
+      truncatedAtScopeBoundary: false,
+    },
+  ],
+  chokepoints: [{ reaches: "impact.account-takeover", findings: [{ host: "shop.example.com", checkId: "exposure.exposed-file" }], chainsBroken: 1 }],
+  truncated: false,
+  modelVersion: "exp-v1",
+  coverage: { checked: [{ host: "shop.example.com", assessedAt: "2026-12-20T09:00:00Z" }], withoutFindings: [], refused: [] },
+};
+
 async function open(page: Page, initial: string, published = false) {
   let state = initial;
   let report = { ...REPORT };
@@ -64,6 +83,8 @@ async function open(page: Page, initial: string, published = false) {
       report = { ...report, status: "acknowledged", acknowledged_at: "2026-12-11T09:00:00Z" };
       return { json: { report } };
     },
+    "GET /api/exploitability/chains": { json: { engagementId: ID, latest: null } },
+    "POST /api/exploitability/chains": { status: 201, json: { id: "c1", chainSet: CHAIN_SET, refused: [] } },
     [`GET /api/engagements/${ID}/handling`]: () => ({ json: { secrets, canAdd: true, hosts: ["shop.example.com"], evidence: { days: 365, deleteOn: null, deletedAt: null }, approval: null } }),
     [`POST /api/engagements/${ID}/handling`]: () => {
       secrets.push({ id: "s1", kind: "for_testing", host: "shop.example.com", label: "Standard user", created_at: "2026-12-20T00:00:00Z", erased_at: null });
@@ -154,6 +175,20 @@ test("the report fits a phone screen without sideways scrolling", async ({ page 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+for (const width of [1280, 375]) {
+  test(`the attack path map is worked out on request and fits a ${width}px screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const api = await open(page, "in_window");
+    await page.getByRole("button", { name: "Map the attack paths" }).click();
+    await expect(page.getByRole("list", { name: "Path 1: account takeover" }).getByRole("listitem")).toHaveCount(4);
+    await expect(page.getByText("Fixing this closes the only open path to account takeover.")).toBeVisible();
+    expect(api.to("POST", "/api/exploitability/chains").map((c) => c.body)).toEqual([{ engagementId: ID }]);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    if (process.env.SHOT_DIR) await page.getByRole("heading", { name: "Attack paths" }).locator("xpath=ancestor::section").screenshot({ path: `${process.env.SHOT_DIR}/chain-${width}.png` });
+  });
+}
 
 test("a stopped engagement offers no stop and says when it stopped", async ({ page }) => {
   await open(page, "aborted");

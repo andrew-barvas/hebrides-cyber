@@ -338,7 +338,8 @@ flowchart LR
   test is off (`EXPLOIT_REQUESTS_ENABLED`) until launch.
 - **Exploitability analysis engine.** Pure analysis of findings a scan already
   holds; it sends nothing (enforced by lint rules and tests). Its summary band
-  already appears in Scanner for Pro and up.
+  already appears in Scanner for Pro and up. Inside an engagement it also
+  maps how findings could combine, on the customer's engagement page.
 - **The product page.** `/exploit`, noindex, with the "not yet available"
   banner.
 
