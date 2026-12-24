@@ -55,6 +55,38 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
   });
 });
 
+describe("enqueue-scheduled-scans and scan windows", () => {
+  const site = (id: string, url: string, start: string | null, end: string | null) => ({ id, owner: "o1", target_url: url, scan_window_start: start, scan_window_end: end, scan_window_tz: "UTC" });
+  const OPEN = site("t-open", "https://open.test/", "22:00:00", "06:00:00");
+  const SHUT = site("t-shut", "https://shut.test/", "09:00:00", "17:00:00");
+  const ANY = site("t-any", URL_, null, null);
+  const urls = (jobs: Array<Record<string, unknown>>) => jobs.map((j) => j.target_url).sort();
+  const argv = process.argv;
+  afterEach(() => {
+    process.argv = argv;
+  });
+
+  it("queues sites whose window is open, or that have none, at the nightly run", async () => {
+    expect(urls(await run({ monitored_targets: [OPEN, SHUT, ANY] }))).toEqual(["https://open.test/", URL_]);
+  });
+
+  it("queues only sites with a window at the runs in between", async () => {
+    process.argv = [...argv, "--windowed"];
+    expect(urls(await run({ monitored_targets: [OPEN, SHUT, ANY] }))).toEqual(["https://open.test/"]);
+  });
+
+  it("doesn't let the start drift out of the window: 20 hours after last night's scan counts as due", async () => {
+    const last = { ...scan("s1", "2026-12-15T07:00:00Z"), target_url: "https://open.test/" };
+    expect(await run({ monitored_targets: [OPEN], scans: [last] })).toHaveLength(1);
+    expect(await run({ monitored_targets: [{ ...ANY, target_url: "https://open.test/" }], scans: [last] })).toHaveLength(0);
+  });
+
+  it("doesn't scan twice in one window", async () => {
+    const last = { ...scan("s1", "2026-12-15T22:05:00Z"), target_url: "https://open.test/" };
+    expect(await run({ monitored_targets: [OPEN], scans: [last] })).toHaveLength(0);
+  });
+});
+
 describe("enqueue-scheduled-scans on accounts larger than one database answer", () => {
   const pad = (i: number) => String(i).padStart(5, "0");
   const target = (i: number, owner: string) => ({ id: `t-${pad(i)}`, owner, target_url: `https://site-${i}.test/`, scan_window_start: null, scan_window_end: null, scan_window_tz: null });

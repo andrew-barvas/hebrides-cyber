@@ -10,14 +10,19 @@
 // directly rather than calling run-scan. See src/lib/ownership.ts's
 // isDomainVerified for why this doesn't just re-check DNS live.
 //
+// With --windowed it looks only at sites that have a scan window. The nightly
+// run happens at one time of day, so a site whose window is shut then would
+// never be scanned; .github/workflows/scan-windows.yml runs this in between.
+//
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/enqueue-scheduled-scans.ts
 
+import { appendFileSync } from "node:fs";
 import { chunk, readAllRows } from "../lib/pagedRead";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { isScanDue, type Plan } from "../lib/scanCadence";
-import { isWithinScanWindow } from "../lib/scanWindows";
+import { isWithinScanWindow, windowMinutes, windowSlackMs, type ScanWindow } from "../lib/scanWindows";
 import { recentRecheckRuns, type RecheckRuns } from "../lib/threatWatch/recheckRuns";
 
 type SubscriptionRow = { id: string; owner: string; plan: string };
@@ -31,6 +36,7 @@ type TargetRow = {
 };
 
 async function main() {
+  const windowedOnly = process.argv.includes("--windowed");
   const supabaseAdmin = createScriptSupabase();
 
   // Both lists are read in full or not at all: a list cut short at Supabase's
@@ -84,16 +90,19 @@ async function main() {
   let skippedOutsideWindow = 0;
 
   for (const target of targets) {
+    const window: ScanWindow = {
+      startTime: target.scan_window_start ?? null,
+      endTime: target.scan_window_end ?? null,
+      timezone: target.scan_window_tz ?? "UTC",
+    };
+    if (windowedOnly && windowMinutes(window) === null) continue;
+
     if (!(await isDomainVerified(supabaseAdmin, target.owner, target.target_url))) {
       skippedUnverified++;
       continue;
     }
 
-    if (!isWithinScanWindow({
-      startTime: target.scan_window_start ?? null,
-      endTime: target.scan_window_end ?? null,
-      timezone: target.scan_window_tz ?? "UTC",
-    }, new Date())) {
+    if (!isWithinScanWindow(window, new Date())) {
       skippedOutsideWindow++;
       continue;
     }
@@ -128,7 +137,7 @@ async function main() {
         .limit(50);
       const lastScan = (lastScans ?? []).find((s) => !rechecks.scanIds.has(s.id));
 
-      if (!isScanDue(plan, lastScan?.created_at ?? null, new Date())) {
+      if (!isScanDue(plan, lastScan?.created_at ?? null, new Date(), windowSlackMs(window))) {
         skippedTooRecent++;
         continue;
       }
@@ -146,6 +155,8 @@ async function main() {
     enqueued++;
   }
 
+  // scan-windows.yml starts the scan workers only when there is something to do.
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `enqueued=${enqueued}\n`);
   console.log(
     `Enqueued ${enqueued} scan job(s). Skipped ${skippedUnverified} unverified, ` +
       `${skippedAlreadyQueued} already-queued, ${skippedTooRecent} not-yet-due, ${skippedOutsideWindow} outside-window.`

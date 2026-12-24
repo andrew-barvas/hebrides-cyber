@@ -6,9 +6,10 @@ import { getSession } from "@/lib/auth";
 import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
+import { ScanWindowConfig } from "./ScanWindowConfig";
 import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
-type Target = { id: string; target_url: string; created_at: string; scan_profile: string };
+type Target = { id: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
 type AuthStatus = { auth_type: "cookie" | "basic" };
 type Importance = { criticality: Criticality; environment: Environment | null };
 
@@ -80,7 +81,7 @@ export default function MonitoredTargets() {
 
     const { data, error: fetchError } = await supabase
       .from("monitored_targets")
-      .select("id, target_url, created_at, scan_profile")
+      .select("id, target_url, created_at, scan_profile, scan_window_start, scan_window_end, scan_window_tz")
       .order("created_at", { ascending: false });
     if (fetchError) setError(fetchError.message);
     const list = (data ?? []) as Target[];
@@ -239,6 +240,11 @@ export default function MonitoredTargets() {
                 <ScanProfileConfig
                   monitoredTargetId={t.id}
                   currentProfile={t.scan_profile ?? "full"}
+                  onChange={load}
+                />
+                <ScanWindowConfig
+                  targetUrl={t.target_url}
+                  current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}
                   onChange={load}
                 />
                 {importance && (

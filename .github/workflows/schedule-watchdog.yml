@@ -69,3 +69,4 @@ jobs:
             fi
           }
           kick emerging-threats.yml 180
+          kick scan-windows.yml 60
