@@ -97,6 +97,40 @@ for (const width of WIDTHS) {
         await expect.poll(() => api.to("POST", "/api/account/scan-windows").map((c) => c.body)).toEqual([{ targetUrl: "https://example.com", scanWindowStart: "22:00", scanWindowEnd: "07:00", scanWindowTz: "Europe/London" }]);
       });
 
+      test("a Lookout customer sees what's left to set up", async ({ page }) => {
+        await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "lookout_assured" }], verifications: [{ id: "v1", verified_at: "2026-12-01T00:00:00Z" }], scans: [], kit_items: [] });
+        await mockApi(page, { "GET /api/lookout/reports": { json: { reports: [] } } });
+        await page.goto("/dashboard/lookout");
+        await expect(page.getByText("2 steps left. Each ticks itself once it's done.")).toBeVisible();
+        await expect(page.getByRole("link", { name: "Verify a domain" })).toHaveCount(0);
+        await settled(page, "lookout-setup", width);
+        await expect(page.getByRole("link", { name: "Add office kit" })).toHaveAttribute("href", "/dashboard/cyber-essentials/kit");
+      });
+
+      test("an answer says why, with severity, likelihood and priority kept apart", async ({ page }) => {
+        await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "agency" }] });
+        const row = {
+          id: "eeeeeeee-0000-4000-8000-000000000001", assetId: "a1", asset: { kind: "web_host", kindLabel: "Website", label: "shop.example.test" },
+          threat: { slug: "nemesiis", name: "NemesIIS", severity: "critical", kev: false, epss: 0.42 },
+          verdict: "exposed", verdictLabel: "Exposed", confidence: "high", confidenceLabel: "High", confidenceText: "We read the version.", reason: "version_in_range", reasonText: "The version is affected.", caveat: null,
+          evidence: { source: "web_scan", observed: { product: "IIS", version: "10.0" }, ruleId: "web-iis", catalogueVersion: 1, observedAt: "2026-12-13T00:00:00Z" },
+          status: null, statusLabel: null, workStatus: null, workStatusLabel: null, awaitingApproval: false, mitigated: false, priority: { score: 89, reason: "Critical severity" },
+          context: { criticality: "high", environment: null, tags: [] }, assignee: null, dueAt: null, overdue: false, checkError: null,
+          firstSeenAt: "2026-12-13T00:00:00Z", lastCheckedAt: "2026-12-14T06:00:00Z", lastChangedAt: "2026-12-13T00:00:00Z",
+        };
+        await mockApi(page, {
+          "GET /api/threats/exposures": { json: { exposures: [row], nextCursor: null, total: 1, groups: null } },
+          "GET /api/threats/exposures/options": { json: { threats: [], tags: [], people: [], viewerId: "me", rights: { act: true, tag: true, manageTags: true, context: true, devices: true } } },
+          "GET /api/threats/views": { json: { views: [] } },
+        });
+        await page.goto("/dashboard/threats/exposures");
+        await page.getByRole("button", { name: "Details: NemesIIS on shop.example.test" }).click();
+        const why = page.getByRole("region", { name: "Why we say this about shop.example.test" });
+        await expect(why.getByText("42% in the next 30 days")).toBeVisible();
+        await expect(why.getByText("89 of 100: Critical severity")).toBeVisible();
+        await settled(page, "why", width);
+      });
+
       test("Threat Watch says how old its sources are", async ({ page }) => {
         await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "agency" }] });
         const at = new Date(Date.now() - 3 * 3_600_000).toISOString();
