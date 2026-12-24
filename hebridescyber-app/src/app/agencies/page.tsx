@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "For Agencies & MSPs — Hebrides Cyber",
   description:
     "White-label security scanning for digital agencies. Monitor up to 15 client sites with a fleet overview, per-site scan profiles, branded PDF reports and one-click ticketing — from £75/month.",
+  alternates: { canonical: "/agencies" },
 };
 
 type Capability = {
@@ -206,7 +207,7 @@ export default function AgenciesPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Try it free

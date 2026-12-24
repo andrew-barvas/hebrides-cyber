@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "AI-Driven Cyber Threats — Hebrides Cyber",
   description:
     "Autonomous AI agents are now hacking SMEs for as little as $25 per target. Learn how AI-powered attacks work and how automated security scanning defends against them.",
+  alternates: { canonical: "/ai-threats" },
 };
 
 type ThreatFact = {
@@ -129,7 +130,7 @@ export default function AiThreatsPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -226,7 +227,7 @@ export default function AiThreatsPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan

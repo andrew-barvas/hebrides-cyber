@@ -156,14 +156,21 @@ export default function PricingPage() {
             Choose a monthly plan and cancel when you like, or have a single
             check done for you.
           </p>
+          <ul className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm">
+            <li><a href="#scanner" className="inline-flex items-center text-neon hover:underline">Scanner, from £20 a month</a></li>
+            <li><a href="#lookout" className="inline-flex items-center text-neon hover:underline">Lookout, from £149 a month</a></li>
+            <li><a href="#audits" className="inline-flex items-center text-neon hover:underline">One-off check, £300</a></li>
+          </ul>
         </div>
       </section>
 
       <div className="mx-auto max-w-5xl px-6 pb-20 pt-12">
         {/* Monthly subscriptions */}
-        <h2 className="mb-6 font-mono text-xs uppercase tracking-widest text-cybertext/70">
-          Monthly subscriptions — Security Score
-        </h2>
+        <h2 id="scanner" className="mb-2 scroll-mt-16 text-2xl font-bold text-cybertext">Scanner plans</h2>
+        <p className="mb-6 text-sm text-cybermuted">
+          Self-serve monitoring of your own websites, billed monthly. Your first scan is free, before you choose a plan.{" "}
+          <Link href="/scanner" className="text-neon">What Scanner does</Link>
+        </p>
         <Suspense fallback={null}>
           <CheckoutCancelledNotice />
           <ResumeCheckout onResume={subscribe} />
@@ -266,17 +273,17 @@ export default function PricingPage() {
             other path (the checkout API included) and carries no sign-in
             session, so /lookout's plan buttons link here instead. */}
         <section id="lookout" aria-labelledby="lookout-heading" className="mt-16 scroll-mt-16">
-          <h2 id="lookout-heading" className="mb-2 font-mono text-xs uppercase tracking-widest text-cybertext/70">
-            Lookout — managed exposure review
+          <h2 id="lookout-heading" className="mb-2 text-2xl font-bold text-cybertext">
+            Lookout plans
           </h2>
           <p className="mb-6 text-sm text-cybermuted">
             The same checks across your whole estate, reviewed by an engineer, with a written report and review calls.{" "}
-            <Link href="/lookout">What Lookout includes</Link>
+            <Link href="/lookout" className="text-neon">What Lookout includes</Link>
           </p>
           <LookoutCheckout />
         </section>
 
-        <section aria-labelledby="one-off-heading" className="mt-16">
+        <section id="audits" aria-labelledby="one-off-heading" className="mt-16 scroll-mt-16">
           <h2 id="one-off-heading" className="mb-6 font-mono text-xs uppercase tracking-widest text-cybertext/70">
             One-off check
           </h2>

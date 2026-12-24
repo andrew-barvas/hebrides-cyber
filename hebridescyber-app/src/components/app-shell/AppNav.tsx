@@ -3,36 +3,53 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { CircleUser, ClipboardList, LayoutDashboard, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { CircleUser, ClipboardList, LayoutDashboard, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Telescope, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { Plan } from "@/components/PlanUpsell";
-import { PLAN_LABELS } from "@/lib/planAccess";
+import { PLAN_LABELS, isLookoutPlan } from "@/lib/planAccess";
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+/** `group` is the sidebar heading an item sits under: a product, or what the page is for. */
+type NavItem = { href: string; label: string; icon: LucideIcon; group?: string };
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
   { href: "/dashboard/work", label: "Work list", icon: ListTodo },
-  { href: "/dashboard/scans", label: "Scans", icon: ScanSearch },
-  { href: "/dashboard/scans/history", label: "Trends", icon: TrendingUp },
-  { href: "/dashboard/findings", label: "Findings", icon: ListChecks },
-  { href: "/dashboard/assets", label: "Assets", icon: Server },
-  { href: "/dashboard/sla", label: "SLAs", icon: Timer },
-  { href: "/dashboard/cyber-essentials", label: "Cyber Essentials", icon: ShieldCheck },
-  { href: "/dashboard/questionnaires", label: "Questionnaires", icon: ClipboardList },
-  { href: "/dashboard/integrations", label: "Integrations", icon: Plug },
-  { href: "/account", label: "Account", icon: CircleUser },
+  { href: "/dashboard/scans", label: "Scans", icon: ScanSearch, group: "Scanner" },
+  { href: "/dashboard/scans/history", label: "Trends", icon: TrendingUp, group: "Scanner" },
+  { href: "/dashboard/findings", label: "Findings", icon: ListChecks, group: "Scanner" },
+  { href: "/dashboard/assets", label: "Assets", icon: Server, group: "Scanner" },
+  { href: "/dashboard/sla", label: "SLAs", icon: Timer, group: "Scanner" },
+  { href: "/dashboard/cyber-essentials", label: "Cyber Essentials", icon: ShieldCheck, group: "Compliance" },
+  { href: "/dashboard/questionnaires", label: "Questionnaires", icon: ClipboardList, group: "Compliance" },
+  { href: "/dashboard/integrations", label: "Integrations", icon: Plug, group: "Settings" },
+  { href: "/account", label: "Account", icon: CircleUser, group: "Settings" },
 ];
 
 /** Threat Watch's board, shown only while THREAT_WATCH_ENABLED is on (the server layouts pass the flag in). */
-const THREATS_ITEM: NavItem = { href: "/dashboard/threats", label: "Threats", icon: Radar };
+const THREATS_ITEM: NavItem = { href: "/dashboard/threats", label: "Threats", icon: Radar, group: "Threat Watch" };
 
-export function navItems(threatWatch = false): readonly NavItem[] {
-  if (!threatWatch) return NAV_ITEMS;
-  const at = NAV_ITEMS.findIndex((i) => i.href === "/dashboard/findings") + 1;
-  return [...NAV_ITEMS.slice(0, at), THREATS_ITEM, ...NAV_ITEMS.slice(at)];
+/** Only for customers on a Lookout plan, so nobody else sees an empty reports page. A customer whose
+ *  Lookout was sold by hand reaches their reports from LookoutReportsBanner on the overview. */
+const LOOKOUT_ITEM: NavItem = { href: "/dashboard/lookout", label: "Reports", icon: Telescope, group: "Lookout" };
+
+type NavOptions = { threatWatch?: boolean; lookout?: boolean };
+
+export function navItems({ threatWatch = false, lookout = false }: NavOptions = {}): readonly NavItem[] {
+  const at = NAV_ITEMS.findIndex((i) => i.group === "Compliance");
+  return [...NAV_ITEMS.slice(0, at), ...(threatWatch ? [THREATS_ITEM] : []), ...(lookout ? [LOOKOUT_ITEM] : []), ...NAV_ITEMS.slice(at)];
+}
+
+/** Consecutive items with the same heading, in order. */
+function grouped(items: readonly NavItem[]): { group?: string; items: NavItem[] }[] {
+  const out: { group?: string; items: NavItem[] }[] = [];
+  for (const item of items) {
+    const last = out[out.length - 1];
+    if (last && last.group === item.group) last.items.push(item);
+    else out.push({ group: item.group, items: [item] });
+  }
+  return out;
 }
 
 /** The nav href that owns `pathname`: the longest item href that is the path
@@ -79,8 +96,12 @@ function PlanBadge({ summary }: { summary: PlanSummary }) {
   );
 }
 
+const groupId = (group: string) => `app-nav-${group.toLowerCase().replace(/\s+/g, "-")}`;
+
+const hasLookout = (summary: PlanSummary) => Boolean(summary && isLookoutPlan(summary.billingPlan));
+
 export function AppSidebar({ summary, className, threatWatch = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean }) {
-  const items = navItems(threatWatch);
+  const items = navItems({ threatWatch, lookout: hasLookout(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   return (
     <aside className={cn("w-52 shrink-0", className)}>
@@ -91,24 +112,29 @@ export function AppSidebar({ summary, className, threatWatch = false }: { summar
             New scan
           </Link>
         </Button>
-        <nav aria-label="Dashboard">
-          <ul className="space-y-1">
-            {items.map(({ href, label, icon: Icon }) => (
-              <li key={href}>
-                <Link
-                  href={href}
-                  aria-current={href === active ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                    href === active ? "bg-neon/10 text-neon" : "text-cybermuted hover:bg-cyberborder/50 hover:text-cybertext"
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  {label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+        <nav aria-label="Dashboard" className="space-y-4">
+          {grouped(items).map(({ group, items: links }) => (
+            <div key={group ?? "top"}>
+              {group && <p id={groupId(group)} className="mb-1 px-3 text-xs font-semibold text-cybermuted">{group}</p>}
+              <ul className="space-y-0.5" aria-labelledby={group && groupId(group)}>
+                {links.map(({ href, label, icon: Icon }) => (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      aria-current={href === active ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-3 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                        href === active ? "bg-neon/10 text-neon" : "text-cybertext/80 hover:bg-cyberborder/50 hover:text-cybertext"
+                      )}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
         <PlanBadge summary={summary} />
       </div>
@@ -118,8 +144,8 @@ export function AppSidebar({ summary, className, threatWatch = false }: { summar
 
 /** Below lg: a horizontally scrolling row instead of a second hamburger — the
  *  global Header already owns one, and two stacked menus is a known trap. */
-export function AppMobileNav({ className, threatWatch = false }: { className?: string; threatWatch?: boolean }) {
-  const items = navItems(threatWatch);
+export function AppMobileNav({ summary = null, className, threatWatch = false }: { summary?: PlanSummary; className?: string; threatWatch?: boolean }) {
+  const items = navItems({ threatWatch, lookout: hasLookout(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   const row = useRef<HTMLElement>(null);
   // Bring the current page's pill into view: later items start off-screen.

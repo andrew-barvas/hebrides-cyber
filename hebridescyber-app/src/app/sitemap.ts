@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
 import { supabase } from "@/lib/supabaseClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { threatWatchEnabled } from "@/lib/threatWatch/config";
 import { listPublicAdvisories, publicAdvisoriesEnabled } from "@/lib/threatWatch/publicAdvisories";
 import { allVulnLinks, autoListEnabled, reviewedByCve, vulnSlug } from "@/lib/threatWatch/publicVulns";
 
@@ -13,6 +14,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.
 
 const STATIC_PAGES: Array<{ path: string; changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"]; priority: number }> = [
   { path: "", changeFrequency: "weekly", priority: 1.0 },
+  { path: "/scanner", changeFrequency: "monthly", priority: 0.9 },
   { path: "/pricing", changeFrequency: "monthly", priority: 0.9 },
   { path: "/what-we-check", changeFrequency: "monthly", priority: 0.8 },
   { path: "/how-scoring-works", changeFrequency: "monthly", priority: 0.5 },
@@ -43,7 +45,9 @@ const STATIC_PAGES: Array<{ path: string; changeFrequency: MetadataRoute.Sitemap
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const staticEntries: MetadataRoute.Sitemap = STATIC_PAGES.map((p) => ({
+  // /threat-watch 404s while Threat Watch is off.
+  const pages = threatWatchEnabled() ? [...STATIC_PAGES, { path: "/threat-watch", changeFrequency: "monthly" as const, priority: 0.8 }] : STATIC_PAGES;
+  const staticEntries: MetadataRoute.Sitemap = pages.map((p) => ({
     url: `${SITE_URL}${p.path}`,
     changeFrequency: p.changeFrequency,
     priority: p.priority,

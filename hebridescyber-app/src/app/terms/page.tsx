@@ -4,6 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Terms of Service — Hebrides Cyber",
   description: "The terms that apply when you use Hebrides Cyber's scanning, audit, and penetration-testing services.",
+  alternates: { canonical: "/terms" },
 };
 
 const LAST_UPDATED = "18 December 2026";
