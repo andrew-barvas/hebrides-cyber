@@ -247,7 +247,7 @@ erDiagram
         bool is_admin "self-grant blocked by migration 017"
     }
     subscriptions {
-        text plan "basic|pro|agency|tier_a"
+        text plan "basic|pro|agency|tier_a|lookout_essentials|lookout_assured"
         text status "active|past_due|cancelled"
         text source "stripe|admin override (052)"
         bool notify_weekly_fix "default true (079)"
