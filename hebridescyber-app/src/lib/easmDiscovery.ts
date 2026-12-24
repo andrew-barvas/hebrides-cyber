@@ -199,7 +199,8 @@ export async function runEasmDiscovery(
       discoverViaCrtSh(domain),
       options.bruteForce ? discoverViaDnsBrute(domain) : Promise.resolve([] as string[]),
     ]);
-    if (!crt.ok) console.warn(`[easmDiscovery] crt.sh could not be read for ${domain}; no certificate evidence this run`);
+    // The account, not the domain: Actions logs are public.
+    if (!crt.ok) console.warn(`[easmDiscovery] crt.sh could not be read for account ${ownerId}; no certificate evidence this run`);
 
     const allHosts = new Map<string, "crt.sh" | "dns-brute" | "existing">();
     for (const h of existingHosts) allHosts.set(h, "existing");

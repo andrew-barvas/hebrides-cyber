@@ -749,6 +749,20 @@ describe("sendSweepHostnameAlerts", () => {
     expect(upsertCalls).toEqual([]); // a sweep never touches the DNS snapshot
   });
 
+  it("keeps the customer's site and email address out of the log when an alert fails: Actions logs are public", async () => {
+    vi.mocked(console.error).mockClear();
+    const error = "Resend responded 422: owner@shop.example.com was refused for https://hooks.example.net/T0/secret (api.example.com)";
+    sendEmailMock.mockResolvedValueOnce({ ok: false, error });
+
+    const result = await sweep();
+
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(logged).toContain(`account ${OWNER}`);
+    expect(logged).toContain("Resend responded 422");
+    expect(logged).not.toMatch(/example|secret/);
+    expect(result.errors).toContain(`email failed: ${error}`); // the caller still gets the full text
+  });
+
   it("words the email as the sweep's own check, not as the result of a scan the owner did not just run", async () => {
     await sweep();
     const html = sendEmailMock.mock.calls[0][0].html as string;

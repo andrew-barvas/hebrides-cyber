@@ -110,6 +110,14 @@ export default function LookoutCheckout() {
               </Link>
             </>
           )}
+          {error.code === "already_subscribed" && (
+            <>
+              {" "}
+              <Link href="/account" className="font-semibold text-neon hover:underline">
+                Your account
+              </Link>
+            </>
+          )}
         </p>
       )}
 

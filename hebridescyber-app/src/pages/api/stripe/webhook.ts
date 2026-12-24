@@ -4,6 +4,8 @@ import { buffer } from "node:stream/consumers";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { PLAN_LABELS, isLookoutPlan, isSubscriptionPlan, type SubscriptionPlan } from "@/lib/planAccess";
+import { planForPriceId } from "@/lib/stripePrices";
+import { escapeHtml, sendEmail } from "@/lib/email";
 
 export const config = {
   api: { bodyParser: false },
@@ -29,6 +31,16 @@ async function isAlreadyProcessed(eventId: string): Promise<boolean> {
     console.error("[stripe webhook] idempotency check failed, proceeding anyway:", err);
     return false;
   }
+}
+
+/**
+ * Throws when a write failed, so the event is answered with a 500 and Stripe
+ * sends it again. A Supabase client reports a failed write in its result
+ * rather than throwing, and an ignored one here means a customer who has paid
+ * and has no plan.
+ */
+function mustSucceed(what: string, { error }: { error: { message: string } | null }): void {
+  if (error) throw new Error(`could not ${what}: ${error.message}`);
 }
 
 async function markProcessed(
@@ -71,43 +83,38 @@ async function lookupSubscriptionOwner(stripeSubscriptionId: string): Promise<{ 
   return { owner: sub.owner, email: profile?.email ?? null };
 }
 
-async function sendWelcomeEmail(email: string, plan: SubscriptionPlan) {
-  const key = process.env.SENDGRID_API_KEY;
-  if (!key) return;
-  const from = process.env.SENDGRID_FROM_EMAIL ?? "hello@hebridescyber.co.uk";
-  // Was hardcoded to hebridescyber.com (never-registered domain) instead of
-  // reading NEXT_PUBLIC_SITE_URL like every other outbound-link site in this
-  // codebase does — fixed alongside the real hebridescyber.co.uk domain going
-  // live.
+/** Whether it was sent. False when email isn't configured, so it isn't recorded as sent. */
+async function sendWelcomeEmail(email: string, plan: SubscriptionPlan): Promise<boolean> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
-  await fetch("https://api.sendgrid.com/v3/mail/send", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      personalizations: [{ to: [{ email }] }],
-      from: { email: from, name: "Hebrides Cyber" },
-      subject: `Welcome to Hebrides Cyber — ${PLAN_LABELS[plan]} Plan`,
-      content: [
-        {
-          type: "text/plain",
-          value: isLookoutPlan(plan) ? lookoutWelcome(PLAN_LABELS[plan], siteUrl) : `Hi,
+  const text = isLookoutPlan(plan) ? lookoutWelcome(PLAN_LABELS[plan], siteUrl) : scannerWelcome(PLAN_LABELS[plan], siteUrl);
+  const { ok, error } = await sendEmail({
+    to: email,
+    subject: `Welcome to Hebrides Cyber — ${PLAN_LABELS[plan]} Plan`,
+    html: text
+      .split("\n\n")
+      .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>").replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}">${url}</a>`)}</p>`)
+      .join(""),
+  });
+  if (!ok) console.error("[stripe webhook] welcome email not sent:", error);
+  return ok;
+}
 
-Thanks for subscribing to the Hebrides Cyber ${PLAN_LABELS[plan]} plan.
+// Paying doesn't start a scan by itself: a site is scanned once it has been
+// added and shown to be theirs, so the email says to do that.
+function scannerWelcome(planLabel: string, siteUrl: string): string {
+  return `Hi,
 
-Your first automated security scan will run within the next 24 hours. You'll receive a Security Score report by email once it's complete.
+Thanks for subscribing to the Hebrides Cyber ${planLabel} plan.
 
-In the meantime, you can:
-- Add sites to monitor: ${siteUrl}/dashboard
-- View your scan history: ${siteUrl}/dashboard/scans
-- Manage your billing: ${siteUrl}/dashboard (click "Manage billing")
+To start your scans, add your site and prove it's yours: ${siteUrl}/dashboard/assets
 
-If you have any questions, just reply to this email.
+Your scan history is here: ${siteUrl}/dashboard/scans
 
-— Andrew & the Hebrides Cyber team`,
-        },
-      ],
-    }),
-  }).catch((err) => console.error("[webhook] welcome email failed:", err.message));
+To change or cancel your plan, open Manage billing here: ${siteUrl}/account
+
+If you have any questions, get in touch: ${siteUrl}/contact
+
+— Andrew & the Hebrides Cyber team`;
 }
 
 // Lookout starts with people, not a scan: nothing is checked until the
@@ -125,7 +132,7 @@ Before the call, you can add and verify your domains here: ${siteUrl}/dashboard/
 
 Lookout is not a penetration test: there is no exploitation and no test payloads.
 
-If you have any questions, just reply to this email.
+If you have any questions, get in touch: ${siteUrl}/contact
 
 — Andrew & the Hebrides Cyber team`;
 }
@@ -200,7 +207,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         const stripeCustomerId = typeof session.customer === "string" ? session.customer : null;
 
-        await supabaseAdmin.from("subscriptions").upsert(
+        const saved = await supabaseAdmin.from("subscriptions").upsert(
           {
             owner,
             stripe_customer_id: stripeCustomerId,
@@ -214,6 +221,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           },
           { onConflict: "owner" }
         );
+        mustSucceed("save the subscription", saved);
 
         // Mirror stripe_customer_id onto users table for portal lookups.
         if (stripeCustomerId) {
@@ -231,11 +239,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           .maybeSingle();
 
         if (profile && !profile.onboarding_email_sent) {
-          await sendWelcomeEmail(profile.email, plan);
-          await supabaseAdmin
-            .from("users")
-            .update({ onboarding_email_sent: true })
-            .eq("id", owner);
+          if (await sendWelcomeEmail(profile.email, plan)) {
+            await supabaseAdmin.from("users").update({ onboarding_email_sent: true }).eq("id", owner);
+          }
         }
 
         // The billing period (monthly/quarterly/annual, Lookout only) lives on
@@ -250,8 +256,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       case "customer.subscription.updated": {
         const sub = event.data.object as Stripe.Subscription;
+        // The price first: the metadata still names the plan first bought after
+        // a change in the billing portal (stripePrices.ts).
         const rawPlan = sub.metadata?.plan;
-        const plan = isSubscriptionPlan(rawPlan) ? rawPlan : undefined;
+        const plan = planForPriceId(sub.items?.data[0]?.price?.id) ?? (isSubscriptionPlan(rawPlan) ? rawPlan : undefined);
         const status = sub.status === "active" ? "active"
           : sub.status === "past_due" ? "past_due"
           : sub.status === "canceled" ? "cancelled"
@@ -273,10 +281,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           updatePayload.source = "stripe";
         }
 
-        await supabaseAdmin
-          .from("subscriptions")
-          .update(updatePayload)
-          .eq("stripe_subscription_id", sub.id);
+        mustSucceed("update the subscription", await supabaseAdmin.from("subscriptions").update(updatePayload).eq("stripe_subscription_id", sub.id));
 
         {
           const { owner, email } = await lookupSubscriptionOwner(sub.id);
@@ -294,10 +299,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const subId = typeof invoice.subscription === "string" ? invoice.subscription : null;
         if (!subId) break;
 
-        await supabaseAdmin
-          .from("subscriptions")
-          .update({ status: "past_due", updated_at: new Date().toISOString() })
-          .eq("stripe_subscription_id", subId);
+        mustSucceed(
+          "mark the subscription past due",
+          await supabaseAdmin.from("subscriptions").update({ status: "past_due", updated_at: new Date().toISOString() }).eq("stripe_subscription_id", subId)
+        );
 
         {
           const { owner, email } = await lookupSubscriptionOwner(subId);
@@ -308,10 +313,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       case "customer.subscription.deleted": {
         const sub = event.data.object as Stripe.Subscription;
-        await supabaseAdmin
-          .from("subscriptions")
-          .update({ status: "cancelled", updated_at: new Date().toISOString() })
-          .eq("stripe_subscription_id", sub.id);
+        mustSucceed(
+          "mark the subscription cancelled",
+          await supabaseAdmin.from("subscriptions").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("stripe_subscription_id", sub.id)
+        );
 
         {
           const { owner, email } = await lookupSubscriptionOwner(sub.id);
