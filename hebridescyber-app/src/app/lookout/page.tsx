@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { RelatedProducts } from "@/components/product-site/ProductCards";
 import { sitesLabel } from "@/lib/entitlements";
 import { mainSiteUrl } from "@/lib/productSites";
-import { CtaLink, FaqList, FeatureCard, MockWindow, SectionHeading, SectionNav, Tick } from "@/components/product-site/ProductSite";
+import { threatWatchEnabled } from "@/lib/threatWatch/config";
+import { CtaLink, FaqList, FeatureCard, MockWindow, SectionHeading, SectionNav, StepList, Tick } from "@/components/product-site/ProductSite";
 
 // Lookout: managed exposure review. Also served at lookout.hebridescyber.co.uk
 // (src/lib/productSites.ts). Copy comes from marketing/17-lookout-managed-
@@ -72,12 +74,12 @@ const FEATURES = [
 ];
 
 const STEPS = [
-  { n: "01", title: "Verify", body: "You list your domains and public IP addresses and prove you own them, with a DNS record or a file on your site. Nothing is checked before that." },
-  { n: "02", title: "Agree the scope", body: "We confirm what is in and out, a time window for the checks, and who we contact about anything urgent." },
-  { n: "03", title: "Daily checks", body: "Automated, non-intrusive checks run every day on the agreed estate, and keep a history so changes stand out." },
-  { n: "04", title: "Engineer review", body: "An engineer removes false positives, groups duplicates and ranks what is left by how exposed it is and what it would mean for your business." },
-  { n: "05", title: "Report and call", body: "A short report written for the person in charge of the business, then a call to talk it through." },
-  { n: "06", title: "Fix and confirm", body: "You fix; we confirm from the next check and track it in the report until it's closed." },
+  { title: "Verify", body: "You list your domains and public IP addresses and prove you own them, with a DNS record or a file on your site. Nothing is checked before that." },
+  { title: "Agree the scope", body: "We confirm what is in and out, a time window for the checks, and who we contact about anything urgent." },
+  { title: "Daily checks", body: "Automated, non-intrusive checks run every day on the agreed estate, and keep a history so changes stand out." },
+  { title: "Engineer review", body: "An engineer removes false positives, groups duplicates and ranks what is left by how exposed it is and what it would mean for your business." },
+  { title: "Report and call", body: "A short report written for the person in charge of the business, then a call to talk it through." },
+  { title: "Fix and confirm", body: "You fix; we confirm from the next check and track it in the report until it's closed." },
 ];
 
 const COMPARE_ROWS: { label: string; scanner: string; lookout: string; pentest: string }[] = [
@@ -117,7 +119,7 @@ const FAQ = [
     q: "How is this different from your scanner subscription?",
     a: (
       <>
-        The <a href={mainSiteUrl("/pricing")} className="text-neon hover:underline">scanner</a> is self-serve: you run it and read the dashboard. Lookout uses the same checks across your whole estate, adds engineer review, a written report, calls and fix confirmation. Existing scanner customers can move up at any time.
+        <a href={mainSiteUrl("/scanner")} className="text-neon hover:underline">Scanner</a> is self-serve: you run it and read the dashboard. Lookout uses the same checks across your whole estate, adds engineer review, a written report, calls and fix confirmation. Existing scanner customers can move up at any time.
       </>
     ),
   },
@@ -219,15 +221,7 @@ export default function LookoutPage() {
 
         <section id="how-it-works" aria-labelledby="how-heading" className="scroll-mt-16 pb-16">
           <SectionHeading id="how-heading" overline="how it works" title="From verified domains to confirmed fixes" />
-          <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {STEPS.map((s) => (
-              <li key={s.n} className="rounded-lg border border-cyberborder bg-cyberpanel p-5">
-                <span className="font-mono text-sm text-neon">{s.n}</span>
-                <h3 className="mt-1 font-semibold">{s.title}</h3>
-                <p className="mt-2 text-sm text-cybertext/70 leading-relaxed">{s.body}</p>
-              </li>
-            ))}
-          </ol>
+          <StepList steps={STEPS} />
         </section>
 
         <section id="what-we-send" aria-labelledby="send-heading" className="scroll-mt-16 pb-16">
@@ -363,7 +357,7 @@ export default function LookoutPage() {
           <SectionHeading
             id="platform-heading"
             overline="built on the platform"
-            title="The same checks our scanner customers rely on"
+            title="The same checks Scanner runs"
             intro="Lookout runs on the Hebrides Cyber platform, so you can see exactly what is checked and how we handle your data."
           />
           <ul className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -387,6 +381,8 @@ export default function LookoutPage() {
           <SectionHeading id="faq-heading" overline="questions" title="Frequently asked" />
           <FaqList items={FAQ} />
         </section>
+
+        <RelatedProducts current="lookout" threatWatch={threatWatchEnabled()} />
 
         <section aria-labelledby="cta-heading" className="pb-20">
           <div className="rounded-xl border border-neon/30 bg-cyberpanel p-8 text-center">

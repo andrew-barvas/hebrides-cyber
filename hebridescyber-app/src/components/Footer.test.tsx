@@ -12,11 +12,17 @@ describe("Footer layout", () => {
 
   it("groups links into titled columns, like other security vendors' footers", () => {
     render(<Footer />);
-    for (const name of ["Product", "Resources", "Company"]) {
+    for (const name of ["Products", "Solutions", "Resources", "Company"]) {
       expect(screen.getByRole("heading", { name: new RegExp(name) })).toBeInTheDocument();
     }
-    expect(hrefsIn("Product")).toEqual(["/services", "/what-we-check", "/pricing", "/sample-reports"]);
-    expect(hrefsIn("Company")).toEqual(["/contact", "/agencies"]);
+    expect(hrefsIn("Products")).toEqual(["/scanner", "/lookout", "/check", "/pricing"]);
+    expect(hrefsIn("Solutions")).toEqual(["/agencies", "/cyber-essentials", "/web-check-alternative", "/services"]);
+    expect(hrefsIn("Company")).toEqual(["/contact", "/trust"]);
+  });
+
+  it("lists Threat Watch only while it is on", () => {
+    render(<Footer threatWatch />);
+    expect(hrefsIn("Products")).toContain("/threat-watch");
   });
 
   it("leaves the advisories out while they are off", () => {

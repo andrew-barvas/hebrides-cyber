@@ -40,7 +40,7 @@ const COPY: Record<Plan, { label: string; message: string; cta: string; href: st
     label: "Lookout Essentials plan",
     message: "Want a monthly report, fix confirmation within the month and help with security questionnaires? Lookout Assured adds them.",
     cta: "See Lookout Assured",
-    href: "/services",
+    href: "/pricing#lookout",
   },
   lookout_assured: {
     label: "Lookout Assured plan",

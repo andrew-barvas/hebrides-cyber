@@ -30,7 +30,7 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
     const job = ((data ?? []) as FailedJob[])[0];
     if (!job) return false;
 
-    // Rechecks report their own outcome (kevRecheck, threatWatch/recheck).
+    // Rechecks report their own outcome (kevRecheck, threatWatch/recheck, the finding itself).
     if (await isRecheck(supabase, job.id)) return false;
 
     const { data: sub } = await supabase.from("subscriptions").select("notify_email").eq("owner", job.owner).maybeSingle();
@@ -74,11 +74,12 @@ export async function sweepScanFailures(supabase: SupabaseClient, siteUrl: strin
 }
 
 export async function isRecheck(supabase: SupabaseClient, jobId: string): Promise<boolean> {
-  const [kev, threat] = await Promise.all([
+  const [kev, threat, finding] = await Promise.all([
     supabase.from("exposure_rechecks").select("id").eq("scan_job_id", jobId).limit(1),
     supabase.from("threat_rechecks").select("id").eq("scan_job_id", jobId).limit(1),
+    supabase.from("scan_jobs").select("id").eq("id", jobId).not("retest_check_ids", "is", null).limit(1),
   ]);
-  return Boolean(kev.data?.length || threat.data?.length);
+  return Boolean(kev.data?.length || threat.data?.length || finding.data?.length);
 }
 
 export function buildScanFailedEmail(job: FailedJob, siteUrl: string): { subject: string; html: string } {

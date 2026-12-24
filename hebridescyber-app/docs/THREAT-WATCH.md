@@ -1060,7 +1060,8 @@ product (OT-74, closed):
 
 Since the public advisory pages (§3.9), a threat's card content (summary,
 fixes, sources) is public. What the plans pay for is "Am I affected?", the
-alerts and the fix tracking. No public pricing copy mentions the board.
+alerts and the fix tracking. The product page (`/threat-watch`) carries a short
+version of this table: change both together.
 
 Phase 7's rows follow the confirmed split: per-host tools on Pro and up and
 both Lookout plans, API on Agency and Lookout Assured.

@@ -492,6 +492,18 @@ Azure Static Web Apps hybrid mode (not pure static export) is the default, live 
 
 Moved verbatim from CLAUDE.md on 2026-11-01.
 
+#### Site navigation and products
+
+`src/lib/products.ts` is the one list of products (name, tagline and
+link). The header, footer and "Works with" sections read it through
+`visibleProducts()`, which hides Exploit until its `indexable` flag in
+`productSites.ts` is on, and Threat Watch while `THREAT_WATCH_ENABLED` is off.
+`src/lib/siteNav.ts` holds the other menu links, shared by the header and
+footer. The signed-in sidebar (`AppNav.tsx`) groups its pages by product. Links
+that invite a visitor to scan go to `/signup`, not `/dashboard`: `/signup`
+forwards anyone already signed in, while `/dashboard` stops a new visitor at the
+sign-in page.
+
 #### Theme system
 
 Tailwind `darkMode: 'class'`. `ThemeScript` in `src/app/layout.tsx` adds `dark`

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXTENDED_TOOL_PREFIXES } from "./extendedToolCheckIds";
 import { extendedToolOf } from "./findingLifecycle";
-import { fullRetestRefusal, retestOutcome, type RetestTarget } from "./findingRetest";
+import { fullRetestRefusal, recheckOutcome, recheckTools, retestOutcome, toolsForRecheck, type RetestTarget } from "./findingRetest";
 import type { Finding } from "./scanners";
 
 const NOON = new Date("2026-12-24T12:00:00Z");
@@ -50,5 +50,56 @@ describe("retestOutcome", () => {
     expect(retestOutcome("nuclei.a", { findings: [] })).toBe("not_checked");
     expect(retestOutcome("workspace.adminsWithout2sv", { findings: [] })).toBe("not_checked");
     expect(retestOutcome("nuclei.a", { findings: [], extended: { nuclei: { status: "completed" } } })).toBe("fixed");
+  });
+});
+
+describe("recheckTools", () => {
+  it("names the one tool that found it", () => {
+    expect(recheckTools(["nuclei.finding:x"])).toEqual(["nuclei"]);
+    expect(recheckTools(["nmap.dangerous-port:6379"])).toEqual(["nmap"]);
+    expect(recheckTools(["zap.10021"])).toEqual(["zap"]);
+    expect(recheckTools(["api-spec.sqli:id"])).toEqual(["apiSpecInjection"]);
+  });
+  it("runs every tool that reported it, so one of them going quiet isn't a fix", () => {
+    expect(recheckTools(["deep-tls.old", "nuclei.finding:tls"])).toEqual(["deepTls", "nuclei"]);
+  });
+  it.each([
+    ["a basic check also reported it", ["nuclei.finding:x", "headers.missing"]],
+    ["its tool needs what other tools find first", ["metadataLeak.author:u"]],
+    ["it is about a connected account, not the site", ["cloudPosture.public-bucket"]],
+    ["its tool is only for authorised testing", ["strix.finding:x"]],
+    ["the crawl writes it, not ZAP", ["zap.redirect-only-target"]],
+    ["its tool is retired", ["xsser.old"]],
+    ["there is nothing to look for", []],
+  ])("leaves it to a full scan when %s", (_why, ids) => {
+    expect(recheckTools(ids)).toBeNull();
+  });
+});
+
+describe("toolsForRecheck", () => {
+  it("keeps to what the site's own profile runs", () => {
+    expect(toolsForRecheck(["sqlmap.sqli:id"], "full")).toEqual([]);
+    expect(toolsForRecheck(["sqlmap.sqli:id"], "api")).toEqual(["sqlmap"]);
+    expect(toolsForRecheck(["nuclei.finding:x"], "full", { nuclei: false })).toEqual([]);
+    expect(toolsForRecheck(["arjun.hidden-parameter:u"], "exposure", { arjun: true })).toEqual([]);
+  });
+});
+
+describe("recheckOutcome", () => {
+  const ids = ["nuclei.finding:x"];
+  it("is fixed only when the tool finished and didn't see it", () => {
+    expect(recheckOutcome(ids, { findings: [], extended: { nuclei: { status: "completed" } } })).toBe("fixed");
+    expect(recheckOutcome(ids, { findings: [finding(ids[0])], extended: { nuclei: { status: "completed" } } })).toBe("still_present");
+    for (const status of ["error", "not_configured", "partial"]) expect(recheckOutcome(ids, { findings: [], extended: { nuclei: { status } } })).toBe("not_checked");
+    expect(recheckOutcome(ids, { findings: [], extended: {} })).toBe("not_checked");
+  });
+  it("needs every tool that reported it to agree", () => {
+    const both = ["deep-tls.old", "nuclei.finding:tls"];
+    expect(recheckOutcome(both, { findings: [], extended: { deepTls: { status: "completed" }, nuclei: { status: "error" } } })).toBe("not_checked");
+    expect(recheckOutcome(both, { findings: [finding(both[1])], extended: { deepTls: { status: "completed" }, nuclei: { status: "completed" } } })).toBe("still_present");
+  });
+  it("respects what a finished tool says it couldn't look at", () => {
+    const id = "network-exposure.service-cve:CVE-1";
+    expect(recheckOutcome([id], { findings: [], extended: { networkExposure: { status: "completed", incompleteChecks: ["network-exposure.service-cve"] } } })).toBe("not_checked");
   });
 });

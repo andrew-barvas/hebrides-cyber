@@ -63,7 +63,7 @@ const coreServices: Service[] = [
 
 const managedServices: Service[] = [
   {
-    name: "Lookout — Managed Exposure Review",
+    name: "Lookout: managed exposure review",
     icon: "🔭",
     tag: "New",
     desc: "Daily checks of everything the internet can see of your business, and an engineer-written report on what to fix first, with a review call. Not a penetration test: it never tries to break in.",
@@ -78,7 +78,7 @@ const managedServices: Service[] = [
     href: "/lookout",
   },
   {
-    name: "Security Score — Automated Scanning",
+    name: "Scanner: automated website scanning",
     icon: "📊",
     tag: "Available now",
     desc: "Weekly automated scans on Basic, daily on Pro and Agency — TLS health, security headers, DNS authentication, exposed paths, and dependency versions — with a one-page executive summary and a monthly score email.",
@@ -92,6 +92,7 @@ const managedServices: Service[] = [
       "Slack or Microsoft Teams alerts on score change (Pro/Agency plan)",
     ],
     meta: "Scans start once you've added your site and shown it's yours",
+    href: "/scanner",
   },
   {
     name: "Dependency & Patch Monitoring",
@@ -209,6 +210,7 @@ const verticals: Service[] = [
       "Seasonal staff access management (joiners and leavers)",
       "GDPR: guest data retention and marketing consent",
     ],
+    href: "/tourism",
   },
   {
     name: "Churches & Charities",
@@ -221,6 +223,7 @@ const verticals: Service[] = [
       "Content archive access control (sermons, safeguarding records)",
       "Budget-conscious recommendations with free-tool alternatives where possible",
     ],
+    href: "/churches",
   },
   {
     name: "Crofters & Small Agri-Tech",
@@ -253,7 +256,7 @@ function ServiceCard({ name, icon, desc, includes, meta, tag, href }: ServiceCar
   return (
     <div className="group relative rounded-lg border border-cyberborder bg-cyberpanel p-5 transition duration-200 hover:border-neon/50 hover:shadow-glowsm flex flex-col">
       <div className="mb-3 flex items-start gap-3">
-        <span className="text-xl shrink-0 mt-0.5">{icon}</span>
+        <span className="text-xl shrink-0 mt-0.5" aria-hidden="true">{icon}</span>
         <div className="flex-1">
           <div className="flex items-start justify-between gap-2">
             <h3 className="font-mono text-sm font-semibold text-neon leading-snug">{name}</h3>
@@ -283,7 +286,7 @@ function ServiceCard({ name, icon, desc, includes, meta, tag, href }: ServiceCar
       )}
       {href && (
         <Link href={href} className="mt-3 text-sm font-semibold text-neon hover:underline">
-          Learn more <span aria-hidden="true">→</span>
+          Learn more<span className="sr-only"> about {name}</span> <span aria-hidden="true">→</span>
         </Link>
       )}
     </div>
@@ -317,7 +320,7 @@ export default function ServicesPage() {
             <span className="text-cybertext/60">$</span> ls ./services <span className="text-cybertext/60">|</span> grep --all
           </p>
           <h1 className="mx-auto max-w-2xl text-4xl font-bold sm:text-5xl">
-            What we do
+            Services
           </h1>
           <p className="mx-auto mt-4 max-w-xl text-cybertext/70">
             Automated scanning, managed exposure reviews and practical help with fixes, compliance and incidents,
@@ -406,7 +409,7 @@ export default function ServicesPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan

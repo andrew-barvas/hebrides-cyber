@@ -120,7 +120,7 @@ Lists your scans, newest first.
 | `limit` | 20 | Max 100 |
 | `target_url` | — | Exact match filter |
 
-A scan with `status` `rechecked` only read versions to answer one threat: its
+A scan with `status` `rechecked` only looked at one threat or one finding: its
 `score` is `null` and it has no findings. Don't read it as a clean scan.
 
 ### `GET /api/v1/scans/{id}`
