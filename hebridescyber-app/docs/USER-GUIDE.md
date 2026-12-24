@@ -216,7 +216,7 @@ severity.
 
 ### 3.6a Continuous attack-surface monitoring
 
-Three capabilities that watch your external surface between scans, not just
+Capabilities that watch your external surface between scans, not just
 during them:
 
 - **Standalone EASM discovery** (SCALE-2) — a sweep runs every ~6 hours,
@@ -225,6 +225,14 @@ during them:
   first certificate shows up in your discovered-assets inventory within hours
   rather than at your next full scan, and the next scheduled scan alerts you to
   it. It never brute-forces; it only populates the inventory.
+- **Change history** — the Changes tab under Assets compares each scan with
+  the last good one: new hostnames, certificates, DNS records, software
+  versions and open ports. A check that failed is listed as a gap, never as a
+  change.
+- **New service and software alerts** — when a scan sees an open port (other
+  than 80 and 443) or a technology that none of the site's last five scans
+  saw, you get an email, and a Slack or Teams message if set up. Active plans
+  only.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to
