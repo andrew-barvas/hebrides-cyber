@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import MonitoredTargets from "./MonitoredTargets";
 import { getSession } from "@/lib/auth";
+import { ENTITLEMENTS } from "@/lib/entitlements";
 
 // Mocked before importing the component so its `import { supabase } from
 // "@/lib/supabaseClient"` picks up this mock — same hoisting reason as
@@ -93,6 +94,31 @@ describe("MonitoredTargets", () => {
     await screen.findByText(/0 of 3 sites used/);
     expect(screen.getByPlaceholderText("https://client-site.com")).toBeEnabled();
     expect(screen.getByRole("button", { name: "Add site" })).toBeEnabled();
+  });
+
+  it.each(["lookout_essentials", "lookout_assured"] as const)("lets %s add its last site, then closes the form", async (plan) => {
+    const limit = ENTITLEMENTS[plan].monitoredSites;
+    const sites = Array.from({ length: limit }, (_, i) => ({ id: `t${i}`, target_url: `https://site-${i}.example.com`, created_at: "2026-01-01T00:00:00Z" }));
+    state.cap = limit;
+    state.targets = sites.slice(1);
+    insertMock.mockImplementation(() => {
+      state.targets = sites;
+      return Promise.resolve({ error: null });
+    });
+    render(<MonitoredTargets />);
+
+    await screen.findByText(new RegExp(`${limit - 1} of ${limit} sites used`));
+    fireEvent.change(screen.getByPlaceholderText("https://client-site.com"), { target: { value: "https://site-0.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add site" }));
+
+    await screen.findByText(new RegExp(`${limit} of ${limit} sites used`));
+    expect(insertMock).toHaveBeenCalledWith({ owner: "user-1", target_url: "https://site-0.example.com" });
+    expect(screen.getByRole("button", { name: "Add site" })).toBeDisabled();
+  });
+
+  it("gives Lookout's scan schedule", async () => {
+    render(<MonitoredTargets />);
+    expect(await screen.findByText(/weekly on Basic, daily on every other plan/)).toBeInTheDocument();
   });
 
   // Regression guard: a cap rejection at the database (RLS policy
