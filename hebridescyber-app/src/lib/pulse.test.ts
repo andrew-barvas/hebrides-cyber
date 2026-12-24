@@ -86,6 +86,9 @@ describe("attentionList", () => {
     uptime: { down: 1, monitored: 2 },
     threats: { exposed: 1 },
     tests: null,
+    change: null,
+    timeToFix: null,
+    assets: null,
     couldNotCheck: [],
   };
   it("keeps the documented order", () => {
@@ -129,6 +132,60 @@ describe("loadPulse", () => {
     expect(await loadPulse(seed().client, ME, now)).toMatchObject({ threats: null, couldNotCheck: ["threats"] });
     vi.stubEnv("THREAT_WATCH_ENABLED", "");
     expect(await loadPulse(seed().client, ME, now)).toMatchObject({ threats: null, couldNotCheck: [] });
+  });
+
+  describe("change, time to fix and assets", () => {
+    const life = (id: string, firstSeen: number, resolved: number | null, over: Record<string, unknown> = {}) => ({
+      id, owner: ME, target_host: "shop.example", check_id: id, severity: "high", title: id, first_seen_at: daysFrom(firstSeen), resolved_at: resolved === null ? null : daysFrom(resolved), ...over,
+    });
+    const history = () => {
+      const db = seed();
+      db.tables.finding_triage = [{ id: "x", owner: ME, target_host: "shop.example", check_id: "wrong", state: "false_positive", reason: "r", expires_at: null }];
+      db.tables.finding_lifecycle = [
+        life("new", -2, null, { severity: "critical" }),
+        life("old", -20, null),
+        life("fixed-this-week", -9, -3),
+        life("fixed-last-month", -40, -30),
+        life("fixed-long-ago", -200, -120),
+        life("wrong", -1, null),
+        life("theirs", -1, null, { owner: "other" }),
+      ];
+      return db;
+    };
+
+    it("counts what was found and fixed in the last seven days, and names each one", async () => {
+      const { change } = await loadPulse(history().client, ME, now);
+      expect(change).toMatchObject({ since: daysFrom(-7), found: 1, fixed: 1 });
+      expect(change!.events.map((e) => [e.kind, e.checkId])).toEqual([["found", "new"], ["fixed", "fixed-this-week"]]);
+    });
+
+    it("gives the median days to fix over the last 90 days", async () => {
+      expect((await loadPulse(history().client, ME, now)).timeToFix).toMatchObject({ days: 90, cases: 2, medianDays: 8 });
+    });
+
+    it("counts the register by kind, retired assets left out, and only while it's switched on", async () => {
+      const db = history();
+      const asset = (id: string, kind: string, status: string, owner = ME) => ({ id, owner, kind, status });
+      db.tables.assets = [asset("1", "web_host", "active"), asset("2", "web_host", "unknown"), asset("3", "web_host", "retired"), asset("4", "kit_item", "active"), asset("5", "device", "active"), asset("9", "web_host", "active", "other")];
+      expect((await loadPulse(db.client, ME, now)).assets).toBeNull();
+      vi.stubEnv("ASSET_REGISTER_ENABLED", "true");
+      const { assets } = await loadPulse(db.client, ME, now);
+      expect(assets).toEqual({
+        known: 4,
+        byKind: [{ kind: "web_host", known: 2, seenRecently: 1 }, { kind: "device", known: 1, seenRecently: 1 }, { kind: "kit_item", known: 1, seenRecently: null }],
+      });
+      expect(assets!.byKind.reduce((n, k) => n + k.known, 0)).toBe(assets!.known);
+    });
+
+    it("names each part it couldn't read, and never shows a zero for it", async () => {
+      vi.stubEnv("ASSET_REGISTER_ENABLED", "true");
+      const db = history();
+      db.failures.finding_lifecycle = { message: "down" };
+      db.failures.assets = { message: "down" };
+      const pulse = await loadPulse(db.client, ME, now);
+      expect(pulse).toMatchObject({ change: null, timeToFix: null, assets: null });
+      expect(pulse.couldNotCheck).toEqual(expect.arrayContaining(["change", "timeToFix", "assets"]));
+    });
   });
 
   it("counts outages and tests under way once the account has them", async () => {

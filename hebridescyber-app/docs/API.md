@@ -1067,7 +1067,7 @@ Enforced per account. On `429`, back off for the seconds given in
 
 ## `GET /api/pulse`
 
-The estate summary at the top of the Overview: always the caller's own account, every plan, 300 an hour. Answers `sites`, `findings`, `certificates`, `uptime`, `threats` and `tests` counts, `attention` (what needs a person, most urgent first: `{ key, count, text, href }`), `couldNotCheck` and `generatedAt`. A section is `null` when the account doesn't use it, or when it couldn't be read, in which case `couldNotCheck` names it. `findings.complete: false` means the counts are minimums. What each number counts: [`PULSE.md`](PULSE.md).
+The estate summary at the top of the Overview: always the caller's own account, every plan, 300 an hour. Answers `sites`, `findings`, `certificates`, `uptime`, `threats` and `tests` counts, `change` (`found` and `fixed` in the last 7 days, with the newest 20 as `events`), `timeToFix` (median days over 90 days, overall and by severity, each with its number of `cases`), `assets` (`known`, and `byKind`), `attention` (what needs a person, most urgent first: `{ key, count, text, href }`), `couldNotCheck` and `generatedAt`. A section is `null` when the account doesn't use it, or when it couldn't be read, in which case `couldNotCheck` names it. `findings.complete: false` means the counts are minimums. What each number counts: [`PULSE.md`](PULSE.md).
 
 ## `GET /api/estate/changes`
 

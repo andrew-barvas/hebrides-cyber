@@ -6,6 +6,7 @@
 // The one-off audit button stays a contact link since that is
 // a scoped, invoiced engagement, not a self-serve subscription.
 
+import { cadenceLabel, priceLabel, sitesLabel } from "@/lib/entitlements";
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -68,11 +69,11 @@ const subscriptions: Array<{
   {
     id: "basic",
     name: "Basic",
-    price: "£20/mo",
+    price: priceLabel("basic"),
     tagline: "Continuous monitoring for a single site.",
     features: [
-      "1 monitored site",
-      "Weekly automated scans",
+      sitesLabel("basic"),
+      cadenceLabel("basic"),
       "Monthly Security Score email",
       "Critical-finding alerts",
     ],
@@ -80,11 +81,11 @@ const subscriptions: Array<{
   {
     id: "pro",
     name: "Pro",
-    price: "£35/mo",
+    price: priceLabel("pro"),
     tagline: "Everything in Basic, plus faster scans and integrations.",
     features: [
-      "Up to 3 monitored sites",
-      "Daily automated scans",
+      sitesLabel("pro"),
+      cadenceLabel("pro"),
       "Dependency & CI/CD scanning",
       "Slack & Microsoft Teams alerts",
       "Uptime alerts via your UptimeRobot account",
@@ -95,10 +96,10 @@ const subscriptions: Array<{
   {
     id: "agency",
     name: "Agency",
-    price: "£75/mo",
+    price: priceLabel("agency"),
     tagline: "Everything in Pro, plus team & client-facing tools.",
     features: [
-      "Up to 15 monitored sites",
+      sitesLabel("agency"),
       "Team collaboration & roles",
       "White-label PDF reports",
       "Authenticated (logged-in) scanning",

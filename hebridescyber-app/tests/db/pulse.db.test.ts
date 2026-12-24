@@ -24,6 +24,7 @@ describe.skipIf(!enabled)("Pulse against real PostgREST + Postgres", () => {
 
   beforeAll(async () => {
     vi.stubEnv("THREAT_WATCH_ENABLED", "true");
+    vi.stubEnv("ASSET_REGISTER_ENABLED", "true");
     db = await createTestDb();
     await q("insert into auth.users (id, email) values ($1, 'owner@example.test'), ($2, 'other@example.test')", [OWNER, OTHER]);
     await q("insert into subscriptions (owner, plan, status) values ($1, 'agency', 'active') on conflict (owner) do update set plan = 'agency', status = 'active'", [OWNER]);
@@ -34,6 +35,15 @@ describe.skipIf(!enabled)("Pulse against real PostgREST + Postgres", () => {
         scan.rows[0].id,
         JSON.stringify({ tls: { status: "checked", certificateExpiresAt: new Date(Date.now() + 5 * 86_400_000).toISOString() } }),
       ]);
+    }
+    for (const owner of [OWNER, OTHER]) {
+      await q(
+        `insert into finding_lifecycle (owner, target_host, check_id, severity, title, first_seen_at, last_seen_at, resolved_at) values
+          ($1, 'shop.test', 'c.new', 'high', 'New', now() - interval '2 days', now(), null),
+          ($1, 'shop.test', 'c.fixed', 'low', 'Fixed', now() - interval '12 days', now() - interval '9 days', now() - interval '2 days')`,
+        [owner]
+      );
+      await q("insert into assets (owner, kind, asset_key, label, status) values ($1, 'web_host', 'shop.test', 'shop.test', 'active'), ($1, 'web_host', 'gone.test', 'gone.test', 'retired')", [owner]);
     }
     postgrest = await startPostgrest(db, PORT);
     client = postgrest.client;
@@ -52,5 +62,9 @@ describe.skipIf(!enabled)("Pulse against real PostgREST + Postgres", () => {
     expect(pulse.certificates).toEqual({ expired: 0, expiringSoon: 1, unknown: 1 });
     expect(pulse.findings).not.toBeNull();
     expect(pulse.threats).toEqual({ exposed: 0 });
+    expect(pulse.change).toMatchObject({ found: 1, fixed: 1 });
+    expect(pulse.timeToFix).toMatchObject({ cases: 1 });
+    expect(pulse.timeToFix?.medianDays).toBeCloseTo(10, 2);
+    expect(pulse.assets).toEqual({ known: 1, byKind: [{ kind: "web_host", known: 1, seenRecently: 1 }] });
   });
 });

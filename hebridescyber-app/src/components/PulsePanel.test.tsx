@@ -11,6 +11,9 @@ const pulse = (over: Partial<Pulse> = {}): Pulse => ({
   uptime: null,
   threats: null,
   tests: null,
+  change: null,
+  timeToFix: null,
+  assets: null,
   attention: [],
   couldNotCheck: [],
   ...over,
@@ -60,6 +63,38 @@ describe("PulsePanel", () => {
     render(<PulsePanel token="tok" />);
     expect(await screen.findByText("1000+")).toBeInTheDocument();
     expect(screen.getByText(/counts are minimums/)).toBeInTheDocument();
+  });
+
+  it("shows the week's change with every event behind it, time to fix and what we know about", async () => {
+    answer(
+      pulse({
+        change: {
+          since: "2026-12-17T09:00:00Z",
+          found: 1,
+          fixed: 1,
+          events: [
+            { kind: "found", host: "shop.example", checkId: "a", severity: "high", title: "Old TLS version", at: "2026-12-22T09:00:00Z" },
+            { kind: "fixed", host: "shop.example", checkId: "b", severity: "low", title: "Missing header", at: "2026-12-20T09:00:00Z" },
+          ],
+        },
+        timeToFix: { days: 90, cases: 1, medianDays: 0.4, bySeverity: { critical: { cases: 1, medianDays: 0.4 }, high: { cases: 0, medianDays: null }, medium: { cases: 0, medianDays: null }, low: { cases: 0, medianDays: null } } },
+        assets: { known: 4, byKind: [{ kind: "web_host", known: 3, seenRecently: 2 }, { kind: "kit_item", known: 1, seenRecently: null }] },
+      })
+    );
+    render(<PulsePanel token="tok" />);
+    expect(await screen.findByText("1 found, 1 fixed in the last 7 days")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "What changed" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Found: Old TLS version (high), shop.example", "Fixed: Missing header (low), shop.example"]);
+    expect(screen.getByText("Under a day")).toBeInTheDocument();
+    expect(screen.getByText("middle of 1 fix in 90 days")).toBeInTheDocument();
+    expect(screen.getByText("1 not seen recently")).toBeInTheDocument();
+  });
+
+  it("says nothing changed, and gives no time to fix when nothing was fixed", async () => {
+    const none = { cases: 0, medianDays: null };
+    answer(pulse({ change: { since: "2026-12-17T09:00:00Z", found: 0, fixed: 0, events: [] }, timeToFix: { days: 90, ...none, bySeverity: { critical: none, high: none, medium: none, low: none } } }));
+    render(<PulsePanel token="tok" />);
+    expect(await screen.findByText("Nothing found or fixed in the last 7 days.")).toBeInTheDocument();
+    expect(screen.queryByText("Time to fix")).not.toBeInTheDocument();
   });
 
   it("says when the summary couldn't be loaded, and stays out of the way with no sites", async () => {
