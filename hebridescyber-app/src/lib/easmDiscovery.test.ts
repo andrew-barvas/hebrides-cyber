@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { runEasmDiscovery } from "./easmDiscovery";
+import { pagedAnswer } from "./threatWatch/testDb";
 
 type Row = Record<string, unknown>;
 
@@ -11,7 +12,7 @@ function fakeSupabase(existingHostnames: string[] = []) {
       return {
         select: () => ({
           eq: () => ({
-            like: () => Promise.resolve({ data: existingHostnames.map((hostname) => ({ hostname })), error: null }),
+            like: () => pagedAnswer(existingHostnames.map((hostname) => ({ hostname }))),
           }),
         }),
         upsert: (row: Row) => {

@@ -16,9 +16,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { diffFindings } from "./findingsDiff";
 import type { Finding } from "./scanners";
 import { escapeHtml, sendEmail } from "./email";
+import { chunk, readAllRows } from "./pagedRead";
 
-type ScanResultRow = { results: { findings?: Finding[] }; score: number | null; created_at: string };
-type ScanRow = { id: string; target_url: string; created_at: string; scan_results: ScanResultRow[] };
+type ScanRow = { id: string; target_url: string; created_at: string };
+type ResultRow = { id: string; scan_id: string; score: number | null };
+/** A scan with its stored result, not yet its findings. */
+type ScoredScan = ScanRow & { result: ResultRow };
 
 type TargetSummary = {
   targetUrl: string;
@@ -39,21 +42,20 @@ const MIN_COMPARISON_GAP_MS = 20 * 24 * 60 * 60 * 1000;
 // How far back to even fetch scans from — enough slack past the comparison
 // gap to reliably find a candidate, without scanning full history.
 const LOOKBACK_MS = 45 * 24 * 60 * 60 * 1000;
+// Findings are large, so only this many sites' are held at once (two scans each).
+const SITES_AT_ONCE = 50;
 
 export async function sendMonthlyDigest(supabaseAdmin: SupabaseClient): Promise<MonthlyDigestResult> {
-  const { data: activeSubs, error: subsError } = await supabaseAdmin
-    .from("subscriptions")
-    .select("owner")
-    .eq("status", "active");
-  if (subsError) throw new Error(subsError.message);
+  const activeSubs = await readAllRows<{ id: string; owner: string }>(() => supabaseAdmin.from("subscriptions").select("id, owner").eq("status", "active"));
+  if (!activeSubs.ok) throw new Error(activeSubs.error.message);
 
   let sent = 0;
   let skipped = 0;
   const errors: string[] = [];
 
-  for (const sub of activeSubs ?? []) {
+  for (const sub of activeSubs.rows) {
     try {
-      const outcome = await sendDigestForOwner(supabaseAdmin, sub.owner as string);
+      const outcome = await sendDigestForOwner(supabaseAdmin, sub.owner);
       if (outcome === "sent") sent++;
       else skipped++;
     } catch (err) {
@@ -64,9 +66,32 @@ export async function sendMonthlyDigest(supabaseAdmin: SupabaseClient): Promise<
   return { ok: true, sent, skipped, errors };
 }
 
+/** Each scan's stored score, without its findings. Throws on a failed read. */
+async function loadResults(supabaseAdmin: SupabaseClient, scans: ScanRow[]): Promise<Map<string, ResultRow>> {
+  const byScan = new Map<string, ResultRow>();
+  for (const ids of chunk(scans.map((s) => s.id))) {
+    const read = await readAllRows<ResultRow>(() => supabaseAdmin.from("scan_results").select("id, scan_id, score").in("scan_id", ids));
+    if (!read.ok) throw new Error(read.error.message);
+    for (const r of read.rows) byScan.set(r.scan_id, r);
+  }
+  return byScan;
+}
+
+/** The findings of these stored results, by result id. Throws on a failed read. */
+async function loadFindings(supabaseAdmin: SupabaseClient, resultIds: string[]): Promise<Map<string, Finding[]>> {
+  const byResult = new Map<string, Finding[]>();
+  for (const ids of chunk(resultIds)) {
+    const read = await readAllRows<{ id: string; findings: unknown }>(() => supabaseAdmin.from("scan_results").select("id, findings:results->findings").in("id", ids));
+    if (!read.ok) throw new Error(read.error.message);
+    for (const r of read.rows) byResult.set(r.id, Array.isArray(r.findings) ? (r.findings as Finding[]) : []);
+  }
+  return byResult;
+}
+
 async function sendDigestForOwner(supabaseAdmin: SupabaseClient, ownerId: string): Promise<"sent" | "skipped"> {
-  const { data: targets } = await supabaseAdmin.from("monitored_targets").select("target_url").eq("owner", ownerId);
-  if (!targets || targets.length === 0) return "skipped";
+  const targets = await readAllRows<{ id: string; target_url: string }>(() => supabaseAdmin.from("monitored_targets").select("id, target_url").eq("owner", ownerId));
+  if (!targets.ok) throw new Error(targets.error.message);
+  if (targets.rows.length === 0) return "skipped";
 
   const { data: userRow } = await supabaseAdmin.from("users").select("email").eq("id", ownerId).maybeSingle();
   const toEmail = userRow?.email;
@@ -76,53 +101,56 @@ async function sendDigestForOwner(supabaseAdmin: SupabaseClient, ownerId: string
   }
 
   const since = new Date(Date.now() - LOOKBACK_MS).toISOString();
-  const { data: scans } = await supabaseAdmin
-    .from("scans")
-    .select("id, target_url, created_at, scan_results(results, score, created_at)")
-    .eq("owner", ownerId)
-    .eq("status", "completed")
-    .gte("created_at", since)
-    .order("created_at", { ascending: false });
+  const scans = await readAllRows<ScanRow>(() =>
+    supabaseAdmin.from("scans").select("id, target_url, created_at").eq("owner", ownerId).eq("status", "completed").gte("created_at", since)
+  );
+  if (!scans.ok) throw new Error(scans.error.message);
 
-  const targetUrls = new Set((targets ?? []).map((t) => t.target_url as string));
-  const rows = ((scans ?? []) as ScanRow[]).filter((s) => targetUrls.has(s.target_url) && s.scan_results?.[0]);
+  const targetUrls = new Set(targets.rows.map((t) => t.target_url));
+  const monitored = scans.rows.filter((s) => targetUrls.has(s.target_url)).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const results = await loadResults(supabaseAdmin, monitored);
+  const rows = monitored.flatMap((s): ScoredScan[] => {
+    const result = results.get(s.id);
+    return result ? [{ ...s, result }] : [];
+  });
 
   // Group by target — one entry (most recent completed scan) per monitored
-  // target this owner has, not one per scan. `rows` is already sorted
-  // newest-first (inherited from the query's order), so the first row seen
-  // per target is its most recent.
-  const byTarget = new Map<string, ScanRow[]>();
+  // target this owner has, not one per scan. `rows` is sorted
+  // newest-first, so the first row seen per target is its most recent.
+  const byTarget = new Map<string, ScoredScan[]>();
   for (const row of rows) {
     const list = byTarget.get(row.target_url) ?? [];
     list.push(row);
     byTarget.set(row.target_url, list);
   }
 
-  const summaries: TargetSummary[] = [];
-  for (const [targetUrl, scanList] of byTarget) {
+  const pairs = [...byTarget].map(([targetUrl, scanList]) => {
     const latest = scanList[0];
-    const latestResult = latest.scan_results[0];
-    const latestFindings = latestResult.results?.findings ?? [];
     const latestTime = new Date(latest.created_at).getTime();
-
     const comparison = scanList
       .slice(1)
       .find((s) => latestTime - new Date(s.created_at).getTime() >= MIN_COMPARISON_GAP_MS);
+    return { targetUrl, latest, comparison };
+  });
 
-    let scoreDelta: number | null = null;
-    let newCount: number | null = null;
-    let fixedCount: number | null = null;
-    if (comparison) {
-      const comparisonResult = comparison.scan_results[0];
-      if (typeof latestResult.score === "number" && typeof comparisonResult.score === "number") {
-        scoreDelta = latestResult.score - comparisonResult.score;
+  const summaries: TargetSummary[] = [];
+  for (const part of chunk(pairs, SITES_AT_ONCE)) {
+    // Findings are only needed where there is something to compare.
+    const findings = await loadFindings(supabaseAdmin, part.flatMap((p) => (p.comparison ? [p.latest.result.id, p.comparison.result.id] : [])));
+    for (const { targetUrl, latest, comparison } of part) {
+      let scoreDelta: number | null = null;
+      let newCount: number | null = null;
+      let fixedCount: number | null = null;
+      if (comparison) {
+        if (typeof latest.result.score === "number" && typeof comparison.result.score === "number") {
+          scoreDelta = latest.result.score - comparison.result.score;
+        }
+        const diff = diffFindings(findings.get(latest.result.id) ?? [], findings.get(comparison.result.id) ?? []);
+        newCount = diff.added.length;
+        fixedCount = diff.fixed.length;
       }
-      const diff = diffFindings(latestFindings, comparisonResult.results?.findings ?? []);
-      newCount = diff.added.length;
-      fixedCount = diff.fixed.length;
+      summaries.push({ targetUrl, score: latest.result.score, scoreDelta, newCount, fixedCount, scanId: latest.id });
     }
-
-    summaries.push({ targetUrl, score: latestResult.score, scoreDelta, newCount, fixedCount, scanId: latest.id });
   }
 
   if (summaries.length === 0) return "skipped"; // nothing completed in the lookback window to report on

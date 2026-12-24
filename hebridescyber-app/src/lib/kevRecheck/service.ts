@@ -21,6 +21,7 @@
 // and worker hook do nothing.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { chunk, readAllRows } from "../pagedRead";
 import { loadScanEvidence } from "../scanEvidence";
 import { deliver, ledgerRow, type AlertItem, type OwnerContext } from "../emergingThreatAlerts";
 import type { EvidenceTier, KevAddition, MatchReason, VersionRange } from "../emergingThreats";
@@ -299,14 +300,11 @@ async function loadOwnerContext(supabase: SupabaseClient, ownerId: string): Prom
 
 export async function sendKevAlertIfReady(supabase: SupabaseClient, ownerId: string, cveId: string, opts: SendOptions): Promise<SendOutcome> {
   const errors: string[] = [];
-  const { data, error } = await supabase
-    .from("emerging_threat_alerts")
-    .select(ALERT_ROW_COLUMNS)
-    .eq("owner", ownerId)
-    .eq("cve_id", cveId)
-    .is("kit_item_id", null);
-  if (error) return { outcome: "failed", errors: [`owner ${ownerId}: could not read ${cveId} matches: ${error.message}`] };
-  const rows = (data ?? []) as AlertRow[];
+  const read = await readAllRows<AlertRow>(() =>
+    supabase.from("emerging_threat_alerts").select(ALERT_ROW_COLUMNS).eq("owner", ownerId).eq("cve_id", cveId).is("kit_item_id", null)
+  );
+  if (!read.ok) return { outcome: "failed", errors: [`owner ${ownerId}: could not read ${cveId} matches: ${read.error.message}`] };
+  const rows = read.rows;
   const decision = alertDecision(rows);
   if (!decision.send) return { outcome: decision.reason === "waiting" ? "waiting" : "not_needed", errors };
 
@@ -354,7 +352,7 @@ export async function sendKevAlertIfReady(supabase: SupabaseClient, ownerId: str
   const at = opts.now.toISOString();
   const { error: stampError } = await supabase.from("kev_alerts").update({ notified_at: at }).eq("id", claim.id);
   if (stampError) errors.push(`owner ${ownerId}: ${cveId} alert delivered but could not be marked as sent: ${stampError.message}`);
-  await supabase.from("emerging_threat_alerts").update({ notified_at: at }).in("id", alertRows.map((r) => r.id));
+  for (const ids of chunk(alertRows.map((r) => r.id))) await supabase.from("emerging_threat_alerts").update({ notified_at: at }).in("id", ids);
   return { outcome: "sent", errors };
 }
 

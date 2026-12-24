@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { runEasmPipeline } from "./easmPipeline";
+import { pagedAnswer } from "./threatWatch/testDb";
 
 // A tiny Supabase stub: subscriptions + monitored_targets reads, plus whatever
 // isDomainVerified queries (users.is_admin, verifications). We make every owner
@@ -9,10 +10,10 @@ function stubDb(targets: Array<{ owner: string; target_url: string }>) {
   return {
     from(table: string) {
       if (table === "subscriptions") {
-        return { select: () => ({ eq: () => ({ data: subs, error: null }) }) };
+        return { select: () => ({ eq: () => pagedAnswer(subs) }) };
       }
       if (table === "monitored_targets") {
-        return { select: () => ({ in: () => ({ data: targets, error: null }) }) };
+        return { select: () => ({ in: () => pagedAnswer(targets) }) };
       }
       if (table === "users") {
         // isDomainVerified: admin short-circuit

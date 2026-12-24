@@ -1,6 +1,6 @@
 // Test seam: a small in-memory stand-in for the Supabase query builder, enough
 // for the asset register's store and routes. Filters eq / neq / in / is /
-// not-is-null / gte / lt / ilike-prefix, orders, ranges, and does inserts,
+// not-is-null / gt / gte / lt / ilike-prefix, orders, ranges, and does inserts,
 // upserts (with onConflict and ignoreDuplicates), updates and deletes.
 // `.or()` is recorded, not evaluated. Used only by tests.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -24,7 +24,7 @@ const nextId = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}
 
 export function createFakeDb(initial: Record<string, Row[]> = {}): FakeDb {
   const tables: Record<string, Row[]> = {};
-  for (const [k, v] of Object.entries(initial)) tables[k] = v.map((r) => ({ ...r }));
+  for (const [k, v] of Object.entries(initial)) tables[k] = v.map((r) => ({ id: nextId(), ...r }));
   const db: FakeDb = { client: null as unknown as SupabaseClient, tables, failures: {}, ors: [], calls: [] };
 
   const builder = (table: string) => {
@@ -142,6 +142,10 @@ export function createFakeDb(initial: Record<string, Row[]> = {}): FakeDb {
       },
       not(col: string, operator: string, v: unknown) {
         if (operator === "is" && v === null) filters.push((r) => r[col] !== null && r[col] !== undefined);
+        return q;
+      },
+      gt(col: string, v: string) {
+        filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) > v);
         return q;
       },
       gte(col: string, v: string) {

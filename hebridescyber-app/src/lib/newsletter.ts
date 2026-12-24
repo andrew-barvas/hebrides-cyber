@@ -19,6 +19,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publicFindingTitle } from "./blogSafety";
 import { briefTitle, isDigest, leadParagraph, longDate, notYetCovered, tidyExcerpt, toStories, whatToDo, type Story } from "./briefWriting";
+import { readAllById } from "./pagedRead";
 import { DETECTABLE_TECHNOLOGIES } from "./scanners/fingerprint";
 import { escapeHtml } from "./email";
 import { advisoryUrl, firstSentence } from "./threatWatch/advisoryText";
@@ -585,36 +586,46 @@ export async function fetchRecentSecurityNews(daysBack = 3, cap = 10, asOf?: num
 // Own product stats — supporting section, not the main structure
 // ---------------------------------------------------------------------------
 
-/** Pulls the past 7 days of scan_results and tallies findings by severity/title. */
-async function collectRecentScanStats(supabaseAdmin: SupabaseClient, asOf?: number): Promise<AggregateStats> {
-  const since = new Date((asOf ?? Date.now()) - 7 * 24 * 60 * 60 * 1000).toISOString();
+/** Scan results per page: each can hold hundreds of findings. */
+const RESULTS_PER_PAGE = 200;
 
-  let query = supabaseAdmin
-    .from("scan_results")
-    .select("results, created_at")
-    .gte("created_at", since);
-  if (asOf !== undefined) query = query.lte("created_at", new Date(asOf).toISOString());
-  const { data: rows } = await query;
+/**
+ * Tallies the past 7 days of scan_results by severity and title, a page at a
+ * time, so only the ids are kept. Throws on a failed read: these figures are
+ * published, and part of a week would read as the whole of it.
+ */
+export async function collectRecentScanStats(supabaseAdmin: SupabaseClient, asOf?: number): Promise<AggregateStats> {
+  const since = new Date((asOf ?? Date.now()) - 7 * 24 * 60 * 60 * 1000).toISOString();
 
   const findingsBySeverity: Record<string, number> = {};
   const titleCounts = new Map<string, number>();
 
-  for (const row of rows ?? []) {
-    const findings = (row.results as { findings?: Array<{ severity: string; title: string }> })?.findings ?? [];
-    for (const f of findings) {
+  const tally = (findings: unknown) => {
+    for (const f of Array.isArray(findings) ? (findings as Array<{ severity: string; title: string }>) : []) {
       findingsBySeverity[f.severity] = (findingsBySeverity[f.severity] ?? 0) + 1;
       // Only titles a public post may show: none naming a customer's site, no tool names, no noise.
       const title = publicFindingTitle(f.title ?? "");
       if (title) titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
     }
-  }
+  };
+
+  const read = await readAllById<{ id: string }>(async (after) => {
+    let query = supabaseAdmin.from("scan_results").select("id, findings:results->findings").gte("created_at", since);
+    if (asOf !== undefined) query = query.lte("created_at", new Date(asOf).toISOString());
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query.order("id", { ascending: true }).limit(RESULTS_PER_PAGE);
+    const page = (data ?? []) as Array<{ id: string; findings: unknown }>;
+    for (const row of page) tally(row.findings);
+    return { data: page.map((row) => ({ id: row.id })), error };
+  });
+  if (!read.ok) throw new Error(`Could not read the week's scan results: ${read.error.message}`);
 
   const topFindingTitles = [...titleCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
     .map(([title, count]) => ({ title, count }));
 
-  return { totalScans: rows?.length ?? 0, findingsBySeverity, topFindingTitles };
+  return { totalScans: read.rows.length, findingsBySeverity, topFindingTitles };
 }
 
 // ---------------------------------------------------------------------------

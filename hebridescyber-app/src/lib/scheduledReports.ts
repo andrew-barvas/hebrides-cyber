@@ -20,6 +20,7 @@ import { STALE_AFTER_DAYS } from "./portfolioReport";
 import { hostOf } from "./findingLifecycle";
 import { buildTriageIndex, loadTriageForOwner, partitionByTriage } from "./findingTriage";
 import type { FixFirstList } from "./estatePriority";
+import { readAllRows } from "./pagedRead";
 
 export type ReportFrequency = "daily" | "weekly" | "monthly";
 export type ReportFormat = "pdf" | "csv" | "json";
@@ -114,18 +115,14 @@ export async function gatherReportData(
 ): Promise<FindingSummary[]> {
   const summaries: FindingSummary[] = [];
 
-  let targetsQuery = supabaseAdmin
-    .from("monitored_targets")
-    .select("target_url")
-    .eq("owner", ownerId);
-
-  if (targetUrl) {
-    targetsQuery = targetsQuery.eq("target_url", targetUrl);
-  }
-
-  const { data: targets, error: targetsError } = await targetsQuery;
-  if (targetsError) throw new Error(`Could not read monitored sites: ${targetsError.message}`);
-  if (!targets || targets.length === 0) return summaries;
+  const read = await readAllRows<{ id: string; target_url: string }>(() => {
+    const query = supabaseAdmin.from("monitored_targets").select("id, target_url").eq("owner", ownerId);
+    return targetUrl ? query.eq("target_url", targetUrl) : query;
+  });
+  if (!read.ok) throw new Error(`Could not read monitored sites: ${read.error.message}`);
+  if (read.rows.length === 0) return summaries;
+  // Paging reads in id order, which means nothing to the reader.
+  const targets = read.rows.sort((a, b) => a.target_url.localeCompare(b.target_url));
 
   const triage = await loadTriageForOwner(supabaseAdmin, ownerId);
   if (triage.error) throw new Error(`Could not read triage decisions: ${triage.error}`);
