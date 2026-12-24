@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isFreeTierExhausted, FREE_SCAN_ATTEMPTS, FREE_SCANS_ALLOWED } from "./freeTier";
+import { freeScansUsed, isFreeTierExhausted, FREE_SCAN_ATTEMPTS, FREE_SCANS_ALLOWED, FREE_TIER_EXHAUSTED_MESSAGE } from "./freeTier";
 
 // Minimal chainable Supabase query-builder stub. Every chain method
 // (select/eq/neq) returns itself; the chain resolves to `result` whether
@@ -115,5 +115,23 @@ describe("isFreeTierExhausted", () => {
     [Array<string>(FREE_SCAN_ATTEMPTS).fill("failed"), true],
   ])("with scans %j, exhausted is %s: a failed scan gave them nothing, up to a limit", async (statuses, exhausted) => {
     await expect(isFreeTierExhausted(withScans(statuses), "owner-1")).resolves.toBe(exhausted);
+  });
+});
+
+describe("freeScansUsed", () => {
+  it.each([
+    [0, 0, 0],
+    [1, 0, 1],
+    [1, 1, 0],
+    [2, 2, 0],
+    [2, 1, 1],
+    [FREE_SCAN_ATTEMPTS, FREE_SCAN_ATTEMPTS, FREE_SCANS_ALLOWED],
+  ])("%i started and %i failed counts as %i used", (started, failed, used) => {
+    expect(freeScansUsed(started, failed)).toBe(used);
+  });
+
+  it("doesn't tell someone whose scans all failed that they've had their free scan", () => {
+    expect(FREE_TIER_EXHAUSTED_MESSAGE).not.toMatch(/used your free scan/i);
+    expect(FREE_TIER_EXHAUSTED_MESSAGE).toMatch(/contact us/i);
   });
 });
