@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
-import { AmIAffected, checksPhrase, statusSentence, timeAgo } from "./ExposureTable";
+import { AmIAffected, checksPhrase, statusSentence } from "./ExposureTable";
+import { timeAgo } from "./timeAgo";
 
 const status = (over: Partial<YourStatus> = {}): YourStatus => ({ exposed: 0, possibly: 0, notSeen: 0, error: 0, fixed: 0, checkFailed: 0, updatedAt: "2026-12-14T00:00:00Z", ...over });
 

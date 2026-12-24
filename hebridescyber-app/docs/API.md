@@ -1275,7 +1275,7 @@ plan of the account being looked at, with the same `?account=`:
   account owner and team admins.
 - `PATCH /api/threats/assets/{id} { criticality?, environment? }`: the account
   owner and team admins; a device's, the account owner only.
-- `GET /api/threats/coverage` returns `{ gaps, complete }`, what we can't see.
+- `GET /api/threats/coverage` returns `{ gaps, complete, sources }`, what we can't see. Each of `sources` has `key` (`exploited`, `vendors` or `answers`), `at` (its last run that worked, or null) and `state` (`fresh`, `late` after 12 hours, or `unknown` when we couldn't look).
   A gap's `total` is `null` when it couldn't be read, which isn't none.
 
 Reports and trends (phase 7b). Sessions only, Pro and up on the plan of the
