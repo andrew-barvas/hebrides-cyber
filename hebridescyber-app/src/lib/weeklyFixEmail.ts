@@ -20,6 +20,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "./estatePriority";
 import { loadFindingsView, type HostDetail } from "./findingsView";
+import { readAllRows } from "./pagedRead";
 import { estimateFixMinutes, getFixDifficulty } from "./scanners/fixDifficulty";
 import { nextRatingTarget, planCandidates, planToTarget, ratingLabel } from "./scorePlanner";
 import { loadThreatNudge, type NudgeItem, type ThreatNudge } from "./threatWatch/fixReport";
@@ -170,21 +171,23 @@ export function buildWeeklyFixEmail(input: WeeklyFixInput): { subject: string; h
   return { subject: (urgentSubject ?? `One thing to fix this week: ${finding.title}`).slice(0, 150), html };
 }
 
-type SubRow = { owner: string; notify_weekly_fix: boolean | null; weekly_fix_sent_at: string | null; weekly_fix_host: string | null; weekly_fix_check_id: string | null; weekly_fix_title: string | null };
+type SubRow = { id: string; owner: string; notify_weekly_fix: boolean | null; weekly_fix_sent_at: string | null; weekly_fix_host: string | null; weekly_fix_check_id: string | null; weekly_fix_title: string | null };
 
 export type WeeklyFixResult = { sent: number; skipped: number; errors: string[] };
 
 export async function sendWeeklyFixEmails(supabaseAdmin: SupabaseClient, opts: { now?: Date; siteUrl?: string } = {}): Promise<WeeklyFixResult> {
   const now = opts.now ?? new Date();
   const siteUrl = opts.siteUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
-  const { data: subs, error } = await supabaseAdmin
-    .from("subscriptions")
-    .select("owner, notify_weekly_fix, weekly_fix_sent_at, weekly_fix_host, weekly_fix_check_id, weekly_fix_title")
-    .eq("status", "active");
-  if (error) throw new Error(error.message);
+  const subs = await readAllRows<SubRow>(() =>
+    supabaseAdmin
+      .from("subscriptions")
+      .select("id, owner, notify_weekly_fix, weekly_fix_sent_at, weekly_fix_host, weekly_fix_check_id, weekly_fix_title")
+      .eq("status", "active")
+  );
+  if (!subs.ok) throw new Error(subs.error.message);
 
   const result: WeeklyFixResult = { sent: 0, skipped: 0, errors: [] };
-  for (const sub of (subs ?? []) as SubRow[]) {
+  for (const sub of subs.rows) {
     try {
       const outcome = await sendForOwner(supabaseAdmin, sub, now, siteUrl, (problem) => result.errors.push(`${sub.owner}: ${problem}`));
       if (outcome === "sent") result.sent++;

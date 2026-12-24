@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { sessionMeetsTwoFactor } from "@/lib/sessionAssurance";
 import { isSubscriptionPlan, type SubscriptionPlan } from "@/lib/planAccess";
 
 // Creates a real Stripe Checkout Session for one of the subscription plans.
@@ -63,8 +64,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // Both supabaseAdmin and getStripe() construct lazily — a missing env var
     // throws here rather than at import, so it's caught below instead of
     // crashing with an unhandled 500.
-    const result = await supabaseAdmin.auth.getUser(authHeader.slice("Bearer ".length));
-    if (result.error || !result.data.user) return res.status(401).json({ error: "Invalid session" });
+    const token = authHeader.slice("Bearer ".length);
+    const result = await supabaseAdmin.auth.getUser(token);
+    if (result.error || !result.data.user || !sessionMeetsTwoFactor(result.data.user, token)) return res.status(401).json({ error: "Invalid session" });
     userData = result.data;
   } catch {
     return res.status(401).json({ error: "Invalid session" });

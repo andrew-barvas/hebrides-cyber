@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import { escapeHtml } from "../email";
+import { readAllRows } from "../pagedRead";
 import { planGate } from "../planAccess";
 import { readSnapshot } from "./catalogue";
 import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER, threatWatchEnabled } from "./config";
@@ -62,6 +63,7 @@ export type ThreatNudge = {
   uncheckable: NudgeItem[];
 };
 
+const EXPOSURE_COLUMNS = "id, threat_id, status, last_changed_at, check_error";
 type Row = { id: string; threat_id: string; status: ExposureStatus | null; last_changed_at: string; check_error: { at?: string } | null };
 
 /** Counts per threat, never host names: the board and its counts are on every paid plan. */
@@ -72,20 +74,22 @@ export async function loadThreatNudge(supabase: SupabaseClient, ownerId: string,
   if (gate === "denied") return none;
   if (gate === "error") return { ok: false, error: "could not check the plan" };
 
-  const exposures = () => supabase.from("threat_exposures").select("id, threat_id, status, last_changed_at, check_error").eq("owner", ownerId);
   const [alerts, open, errored, failing] = await Promise.all([
     supabase.from("threat_alerts").select("exposure_id, notified_at, escalated_second_at").eq("owner", ownerId).not("escalated_second_at", "is", null).limit(1000),
-    exposures().eq("status", "open").limit(5000),
-    exposures().eq("verdict", "error").limit(5000),
-    exposures().not("check_error", "is", null).limit(5000),
+    readAllRows<Row>(() => supabase.from("threat_exposures").select(EXPOSURE_COLUMNS).eq("owner", ownerId).eq("status", "open")),
+    readAllRows<Row>(() => supabase.from("threat_exposures").select(EXPOSURE_COLUMNS).eq("owner", ownerId).eq("verdict", "error")),
+    readAllRows<Row>(() => supabase.from("threat_exposures").select(EXPOSURE_COLUMNS).eq("owner", ownerId).not("check_error", "is", null)),
   ]);
-  const error = alerts.error ?? open.error ?? errored.error ?? failing.error;
-  if (error) return isMissingSchemaError(error) ? none : { ok: false, error: error.message };
+  const unread = (error: { message: string; code?: string }) => (isMissingSchemaError(error) ? none : { ok: false as const, error: error.message });
+  if (alerts.error) return unread(alerts.error);
+  if (!open.ok) return unread(open.error);
+  if (!errored.ok) return unread(errored.error);
+  if (!failing.ok) return unread(failing.error);
 
   const alertedAt = new Map(((alerts.data ?? []) as Array<{ exposure_id: string; notified_at: string | null; escalated_second_at: string }>).map((a) => [a.exposure_id, a.notified_at ?? a.escalated_second_at]));
-  const openHits = ((open.data ?? []) as Row[]).filter((r) => alertedAt.has(r.id)).map((r) => ({ threatId: r.threat_id, since: alertedAt.get(r.id)! }));
+  const openHits = open.rows.filter((r) => alertedAt.has(r.id)).map((r) => ({ threatId: r.threat_id, since: alertedAt.get(r.id)! }));
   const cutoff = now.getTime() - COULDNT_CHECK_HOURS * HOUR_MS;
-  const failed = new Map([...((errored.data ?? []) as Row[]), ...((failing.data ?? []) as Row[])].map((r) => [r.id, r]));
+  const failed = new Map([...errored.rows, ...failing.rows].map((r) => [r.id, r]));
   const failedHits = [...failed.values()]
     .filter((r) => r.status === null || !SETTLED_STATUSES.has(r.status))
     .map((r) => ({ threatId: r.threat_id, since: r.check_error?.at ?? r.last_changed_at }))
