@@ -42,12 +42,12 @@ DALFOX_SHA256=7b6deb400cda5a100b7a8978e46ef974133df61e9ad1df5ed014c37093037a1c
 NUCLEI_VERSION=v3.11.1
 NUCLEI_SHA256=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
 # v10.5.4 (2026-12-04) was under two weeks old when pinned on 2026-12-18.
-NUCLEI_TEMPLATES_VERSION=v10.5.3
+NUCLEI_TEMPLATES_VERSION=v10.5.4
 SUBFINDER_VERSION=v2.17.0
 SUBFINDER_SHA256=a39c3e5c7a26ef3c430915c4d6cbf7716a00f26769a75e9405aba796142eba37
 # v1.13.1 (2026-12-07) was under two weeks old when pinned on 2026-12-18.
-HTTPX_VERSION=v1.13.0
-HTTPX_SHA256=8abb0789135f08b6f22033a3dd0506e5ac921634c938cc6f1f72416ebe76e4ec
+HTTPX_VERSION=v1.13.1
+HTTPX_SHA256=04c90929d8b20afec1ba859036beb86277cefa91e48adeff770137c9b37a9866
 KATANA_VERSION=v1.9.0
 KATANA_SHA256=143281b738bfc745469447930529c085ac84122cf5c94ed25ed54542f1a8f59f
 NAABU_VERSION=v2.8.0
@@ -73,8 +73,8 @@ KITERUNNER_VERSION=1.0.2
 KITERUNNER_SHA256=6f0b70aabf747de592445a690281897eebbc45927e9264185d34ffb11637613b
 # A PyPI wheel, downloaded from PyPI's file host and checked like a binary.
 # 5.54.0 (2026-12-04) was under two weeks old when pinned on 2026-12-18.
-PROWLER_VERSION=5.53.0
-PROWLER_SHA256=d9b243c6f07c27c11d3518d1d1694de3957e72c9b8bd5a50860e384a669fb950
+PROWLER_VERSION=5.54.0
+PROWLER_SHA256=b3c91cf9a9e4364cbfcb2a1ff8acc65d482727ac4061866d16d9317b6b94b1b2
 # Git checkouts: a release tag or commit, never a default branch's HEAD — the
 # worker holds the Supabase service-role key, so what it runs must not change
 # whenever upstream pushes.
@@ -85,9 +85,9 @@ CMSMAP_COMMIT=59dd0e2b3b0c751c6da2b0565374ab83c736b0e6
 # Package indexes: pip checks the files against PyPI's hashes for the exact
 # pinned release, the equivalent guarantee of a SHA-256 check on a binary.
 # 1.10.12 (2026-12-03) was under two weeks old when pinned on 2026-12-18.
-SQLMAP_VERSION=1.10.11
+SQLMAP_VERSION=1.10.12
 ZIZMOR_VERSION=1.33.1
-BADSECRETS_VERSION=1.2.0
+BADSECRETS_VERSION=1.3.0
 ARJUN_VERSION=2.2.7
 SSH_AUDIT_VERSION=3.9.0
 # 3.8.28 is the newest wpscan that runs on Ruby 3.2 (ubuntu-latest) and 3.1
@@ -307,7 +307,7 @@ install_prowler() {
   # prowlerIam.ts reports an error (never a clean result) for an owner with a
   # role connected, so a silent non-install would be a permanently red check.
   local wheel="/tmp/prowler-${PROWLER_VERSION}-py3-none-any.whl"
-  fetch "https://files.pythonhosted.org/packages/ec/e9/bc3de3359b8ebe9dc936bd4f066d232ef7d772d42a48b6a65e9b84ded660/prowler-${PROWLER_VERSION}-py3-none-any.whl"     "$PROWLER_SHA256" "$wheel"
+  fetch "https://files.pythonhosted.org/packages/3e/17/728853764923445c072461136f2c03903be62519dc976c3a439f445d09df/prowler-${PROWLER_VERSION}-py3-none-any.whl"     "$PROWLER_SHA256" "$wheel"
   $SUDO rm -rf /opt/prowler
   $SUDO python3 -m venv /opt/prowler
   $SUDO /opt/prowler/bin/pip install --quiet "$wheel"

@@ -16,6 +16,7 @@ import { deliverNotice, loadOwner } from "./attackSurfaceMonitor";
 import { escapeHtml } from "./email";
 import { hostOf } from "./findingLifecycle";
 import { firstSeenServices, loadEvidence, type FirstSeen, type ScanEvidence } from "./siteChanges";
+import { forPublicLog } from "./publicLog";
 
 /** Earlier scans of the site to compare with. */
 const COMPARED_SCANS = 5;
@@ -100,6 +101,6 @@ export async function sendServiceChangeAlerts(
     result.errors.push((err as Error).message);
   }
   // Workers' logs are public: name the scan, not the site.
-  for (const message of result.errors) console.error(`[serviceChangeAlerts] scan ${scanId}: ${message}`);
+  for (const message of result.errors) console.error(`[serviceChangeAlerts] scan ${scanId}: ${forPublicLog(message)}`);
   return result;
 }

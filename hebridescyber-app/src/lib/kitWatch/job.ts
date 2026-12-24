@@ -292,7 +292,7 @@ export async function runKitWatchCheck(supabase: SupabaseClient, deps: KitDeps, 
       const eol = ev.eol === undefined ? item.eol : ev.eol;
       if (eol?.state === "unsupported" && !item.eol_notified_at) eolNotices.push({ item, eol });
       if (opts.dryRun) {
-        log(`  ${owner.ownerId} ${kitItemName(item)}: ${ev.status}, ${ev.matches.length} KEV match(es)${eol ? `, ${eol.state}` : ""}`);
+        log(`  ${owner.ownerId} item ${item.id}: ${ev.status}, ${ev.matches.length} KEV match(es)${eol ? `, ${eol.state}` : ""}`);
         continue;
       }
       const saveError = await saveKitEvaluation(supabase, item, ev, now);

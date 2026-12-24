@@ -417,6 +417,26 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_finding_work", () => {
+    it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
+      const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";
+      await seededEngagement(
+        "ref-work",
+        async (eng) => {
+          await db.pool.query(WORK, [eng, A, "manual:1", "fixed"]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_finding_work"]);
+          expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:1", "open"]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:2", "confirmed_fixed"]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, asA, (c) => attempt(c, WORK, [eng, A, "manual:3", "open"]))).toMatchObject({ ok: false, code: "42501" });
+        },
+      );
+      // seededEngagement deleted the engagement: this went with it.
+      expect(await count(service, "select 1 from engagement_finding_work")).toBe(0);
+    });
+  });
+
   describe("engagement_secrets", () => {
     it("are service-role-only, and the database refuses one that isn't sealed or only half erased", async () => {
       await seededEngagement(

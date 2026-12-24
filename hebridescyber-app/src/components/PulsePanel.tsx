@@ -10,7 +10,7 @@ import Link from "next/link";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { AttentionKey, Pulse, PulseSection } from "@/lib/pulse";
+import type { AttentionKey, Pulse, PulseChange, PulseSection } from "@/lib/pulse";
 import { cn } from "@/lib/utils";
 
 const SECTION_WORDS: Record<PulseSection, string> = {
@@ -20,17 +20,44 @@ const SECTION_WORDS: Record<PulseSection, string> = {
   uptime: "uptime",
   threats: "tracked threats",
   tests: "penetration tests",
+  change: "this week's changes",
+  timeToFix: "time to fix",
+  assets: "your asset list",
 };
 
 const URGENT: ReadonlySet<AttentionKey> = new Set(["exploited", "threats", "certs_expired", "sites_down", "overdue", "critical"]);
 
-function Figure({ label, value, hint }: { label: string; value: string; hint: string }) {
+function Figure({ label, value, hint, more }: { label: string; value: string; hint: string; more?: string }) {
   return (
     <div>
       <dt className="text-xs uppercase tracking-wide text-cybermuted">{label}</dt>
       <dd className="text-2xl font-bold tabular-nums text-cybertext">{value}</dd>
       <dd className="text-xs text-cybermuted">{hint}</dd>
+      {more && <dd className="text-xs text-cybermuted">{more}</dd>}
     </div>
+  );
+}
+
+const dayWords = (days: number) => (days < 1 ? "Under a day" : Math.round(days) === 1 ? "1 day" : `${Math.round(days)} days`);
+
+function WeekChange({ change }: { change: PulseChange }) {
+  const total = change.found + change.fixed;
+  if (total === 0) return <p className="mt-3 text-sm text-cybermuted">Nothing found or fixed in the last 7 days.</p>;
+  return (
+    <details className="group/change mt-3 text-sm text-cybertext">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-3 hover:text-neon">
+        <ChevronRight className="size-4 shrink-0 text-cybermuted transition-transform group-open/change:rotate-90" aria-hidden="true" />
+        {`${change.found} found, ${change.fixed} fixed in the last 7 days`}
+      </summary>
+      <ul aria-label="What changed" className="space-y-1 pb-2 text-cybermuted">
+        {change.events.map((e) => (
+          <li key={`${e.kind} ${e.host} ${e.checkId}`} className="break-words">
+            {`${e.kind === "found" ? "Found" : "Fixed"}: ${e.title} (${e.severity}), ${e.host}`}
+          </li>
+        ))}
+      </ul>
+      {total > change.events.length && <p className="pb-2 text-cybermuted">And {total - change.events.length} more.</p>}
+    </details>
   );
 }
 
@@ -61,9 +88,10 @@ export default function PulsePanel({ token }: { token: string | null }) {
       </Alert>
     );
   }
-  const { sites, findings, certificates, uptime, tests, attention, couldNotCheck } = pulse;
+  const { sites, findings, certificates, uptime, tests, change, timeToFix, assets, attention, couldNotCheck } = pulse;
   if (sites?.monitored === 0) return null;
 
+  const notSeen = (assets?.byKind ?? []).reduce((n, k) => n + (k.seenRecently === null ? 0 : k.known - k.seenRecently), 0);
   const unknownCerts = certificates?.unknown ?? 0;
   // Only say "nothing urgent" when everything we looked at was read, in full.
   const allRead = couldNotCheck.length === 0 && findings?.complete === true && unknownCerts === 0;
@@ -104,6 +132,8 @@ export default function PulsePanel({ token }: { token: string | null }) {
       )}
       {findings && !findings.complete && <p className="mt-3 text-sm text-warning">Some open findings couldn&apos;t be read, so the finding counts are minimums.</p>}
 
+      {change && <WeekChange change={change} />}
+
       <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-cyberborder pt-4 lg:grid-cols-4">
         {sites && (
           <Figure
@@ -116,6 +146,20 @@ export default function PulsePanel({ token }: { token: string | null }) {
         {certificates && (
           <Figure label="Certificates to renew" value={String(certificates.expired + certificates.expiringSoon)} hint={unknownCerts > 0 ? `${unknownCerts} site${unknownCerts === 1 ? "" : "s"} not known` : "expired, or within 30 days"} />
         )}
+        {timeToFix && timeToFix.medianDays !== null && (
+          <Figure
+            label="Time to fix"
+            value={dayWords(timeToFix.medianDays)}
+            hint={`middle of ${timeToFix.cases} fix${timeToFix.cases === 1 ? "" : "es"} in ${timeToFix.days} days`}
+            more={joined(
+              (["critical", "high"] as const).map((s) => {
+                const t = timeToFix.bySeverity[s];
+                return t.medianDays !== null && `${s}: ${dayWords(t.medianDays).toLowerCase()} (${t.cases})`;
+              })
+            )}
+          />
+        )}
+        {assets && assets.known > 0 && <Figure label="Assets known" value={String(assets.known)} hint={notSeen > 0 ? `${notSeen} not seen recently` : "in your asset list"} />}
         {uptime && <Figure label="Sites down" value={String(uptime.down)} hint={`of ${uptime.monitored} watched for uptime`} />}
         {tests && <Figure label="Penetration tests" value={String(tests.active)} hint="authorised or under way" />}
       </dl>

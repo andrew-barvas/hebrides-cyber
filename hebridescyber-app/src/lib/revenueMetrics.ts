@@ -7,23 +7,18 @@
 // and isn't reachable in CI; the subscription rows are already kept in sync
 // by the Stripe webhook, so MRR is computed from them.
 
+import { perPlan } from "./entitlements";
+
 /**
  * Published monthly price per plan, in GBP. `null` means the plan has no
  * fixed published price — Tier A is bespoke ("Contact us" on /pricing), so
  * its real amount isn't knowable from published data and it is counted
  * separately rather than guessed or treated as £0.
  */
-export const PLAN_PRICE_GBP: Record<string, number | null> = {
-  basic: 20,
-  pro: 35,
-  agency: 75,
-  tier_a: null,
-  // Lookout bills monthly, quarterly or annually, and the period lives on the
-  // Stripe price, not the subscription row, so its monthly amount isn't
-  // knowable here. Counted as bespoke rather than guessed.
-  lookout_essentials: null,
-  lookout_assured: null,
-};
+// Lookout bills monthly, quarterly or annually, and the period lives on the
+// Stripe price, not the subscription row, so its monthly amount isn't
+// knowable here either: counted as bespoke rather than guessed.
+export const PLAN_PRICE_GBP: Record<string, number | null> = perPlan("priceGbpPerMonth");
 
 export type RevenueSubRow = { plan: string; status: string; source?: string | null };
 

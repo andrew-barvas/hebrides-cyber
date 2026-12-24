@@ -3,6 +3,7 @@
 // in the dashboard (subscriptions.slack_webhook_url) or globally via
 // SLACK_WEBHOOK_URL env var for admin alerting.
 import { isValidSlackWebhookUrl } from "./webhookUrlValidation";
+import { forPublicLog } from "./publicLog";
 
 export type SlackAlertPayload = {
   scanId: string;
@@ -111,7 +112,7 @@ export async function sendSlackAlert(
   });
 
   if (!res.ok) {
-    console.error(`[slack] alert failed: ${res.status} ${await res.text()}`);
+    console.error(`[slack] alert failed: ${res.status} ${forPublicLog(await res.text())}`);
   }
 }
 

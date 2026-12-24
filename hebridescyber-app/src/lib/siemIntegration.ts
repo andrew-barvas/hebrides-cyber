@@ -7,6 +7,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { validateNoSsrf } from "./ownership";
+import { forPublicLog } from "./publicLog";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -121,7 +122,7 @@ export async function forwardToSiem(
       if (config.type === "webhook") {
         const result = await sendWebhook(config, payload);
         if (!result.ok) {
-          console.error(`[siem] webhook ${config.id} failed: ${result.error}`);
+          console.error(`[siem] webhook ${config.id} failed: ${forPublicLog(result.error)}`);
           await supabaseAdmin
             .from("siem_integrations")
             .update({ last_error: result.error, updated_at: new Date().toISOString() })
