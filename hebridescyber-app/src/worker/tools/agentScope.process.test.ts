@@ -12,14 +12,17 @@ import { HaltController, runWithHalt } from "../../lib/toolHalt";
 import { runCairn } from "./cairn";
 import { runStrix } from "./strix";
 
-// Requests the target it was given, however it was given it, and reports one result there and one on the other server.
+// Requests the target it was given, however it was given it, then tries the other server, and reports a result on each.
 const PROGRAM = `#!/usr/bin/env node
 const { readFileSync, writeFileSync } = require("node:fs");
+const { request } = require("node:http");
+const proxy = new URL(process.env.HTTP_PROXY);
+const visit = (url) => new Promise((done) => request({ host: proxy.hostname, port: proxy.port, path: url }, (res) => res.resume().on("end", done)).on("error", done).end());
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const strix = process.argv.includes("--target");
 const target = strix ? arg("--target") : JSON.parse(readFileSync(arg("--input"), "utf8")).target;
 const other = process.env.STRIX_TEST_OTHER || process.env.CAIRN_TEST_OTHER;
-fetch(target).then(() => {
+visit(target).then(() => visit(other)).then(() => {
   const rows = [target, other].map((url) => ({ title: url, matched_at: url }));
   writeFileSync(arg("--output"), strix ? rows.map((r) => JSON.stringify(r)).join("\\n") : JSON.stringify(rows));
 });
@@ -70,7 +73,7 @@ describe.skipIf(process.platform === "win32")("an autonomous tool as a real proc
 
   const inScope = <T>(run: () => Promise<T>) => runWithHalt(new HaltController({ allowedHosts: ["127.0.0.1"] }), run);
 
-  it.each([["strix", runStrix], ["cairn", runCairn]] as const)("%s is sent to the agreed host only, and a result about the other is dropped", async (_name, tool) => {
+  it.each([["strix", runStrix], ["cairn", runCairn]] as const)("%s can reach the agreed host only, and a result about the other is dropped", async (_name, tool) => {
     const result = await inScope<{ status: string; findings: Array<{ title: string }> }>(() => tool(agreed));
     expect(result.status).toBe("completed");
     expect(result.findings.map((f) => f.title)).toEqual([agreed]);

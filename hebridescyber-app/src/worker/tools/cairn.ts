@@ -25,7 +25,8 @@
 import { execTool } from "../../lib/execTool";
 import { readFile, writeFile, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { agentEnv, keepInScope, refuseTarget } from "./agentRun";
+import { keepInScope, refuseTarget } from "./agentRun";
+import { withScopeProxy } from "./scopeProxy";
 
 const execFileAsync = execTool;
 
@@ -79,17 +80,8 @@ export async function runCairn(targetUrl: string): Promise<CairnResult> {
   try {
     await writeFile(inputFile, JSON.stringify(buildCairnInput(targetUrl)));
 
-    await execFileAsync(
-      "cairn",
-      [
-        "scan",
-        "--input", inputFile,
-        "--output", outputFile,
-        "--format", "json",
-        "--no-interactive",
-      ],
-      { timeout: CAIRN_TIMEOUT_MS, env: agentEnv("CAIRN_") }
-    );
+    const args = ["scan", "--input", inputFile, "--output", outputFile, "--format", "json", "--no-interactive"];
+    await withScopeProxy("CAIRN_", (env) => execFileAsync("cairn", args, { timeout: CAIRN_TIMEOUT_MS, env }));
 
     let raw: string;
     try {
