@@ -30,6 +30,11 @@ export function canAnalyse(state: EngagementState): boolean {
   return state === "scoped" || state === "authorised" || state === "in_window" || state === "reported";
 }
 
+/** Can re-checks be planned? From an agreed scope, so gaps show before the window opens, until testing ends. */
+export function canPlanRechecks(state: EngagementState): boolean {
+  return state === "scoped" || state === "authorised" || state === "in_window";
+}
+
 export type TestingNow = { allowed: true } | { allowed: false; why: string };
 
 /** Could testing run at this moment, by the engagement's state, window, testing windows and expiry? */
