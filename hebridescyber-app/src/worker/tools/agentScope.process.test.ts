@@ -15,9 +15,13 @@ import { runStrix } from "./strix";
 // Requests the target it was given, however it was given it, then tries the other server, and reports a result on each.
 const PROGRAM = `#!/usr/bin/env node
 const { readFileSync, writeFileSync } = require("node:fs");
-const { request } = require("node:http");
+const { connect } = require("node:net");
+// By hand, over a plain socket: newer versions of Node send http.request through the proxy themselves, older ones don't.
 const proxy = new URL(process.env.HTTP_PROXY);
-const visit = (url) => new Promise((done) => request({ host: proxy.hostname, port: proxy.port, path: url }, (res) => res.resume().on("end", done)).on("error", done).end());
+const visit = (url) => new Promise((done) => {
+  const socket = connect(Number(proxy.port), proxy.hostname, () => socket.write("GET " + url + " HTTP/1.1\\r\\nHost: x\\r\\nConnection: close\\r\\n\\r\\n"));
+  socket.resume().on("close", done).on("error", done);
+});
 const arg = (name) => process.argv[process.argv.indexOf(name) + 1];
 const strix = process.argv.includes("--target");
 const target = strix ? arg("--target") : JSON.parse(readFileSync(arg("--input"), "utf8")).target;
