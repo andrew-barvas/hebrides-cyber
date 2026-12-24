@@ -2,7 +2,8 @@
 //   GET  ?engagementId=<id>             → { report, items } or { report: null, items: [] }
 //   POST { engagementId, replace? }     → 201 { report, items: <count>, dropped }
 //        a draft from the findings of completed scans of the engagement's
-//        in-scope hosts inside its window (engagementReports.ts). One report
+//        in-scope hosts inside its window (engagementReports.ts), with the
+//        findings the analyst confirmed first (engagementProgress.ts). One report
 //        per engagement: a second POST is a 409, unless `replace` rebuilds a
 //        report that is still a draft (200).
 // Admins only (requireAdmin). Admin routes keep raw error text on purpose
@@ -10,7 +11,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
+import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { logAuditEvent } from "@/lib/audit";
+import { loadLiveFindings, mergeLiveFindings } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { canDraftReport, draftReportItems, draftReportSummary, loadEngagementFindings } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
@@ -32,6 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!report) return res.status(200).json({ report: null, items: [] });
     const { data: items, error: itemsError } = await supabaseAdmin.from("engagement_report_items").select("*").eq("report_id", (report as { id: string }).id).order("priority", { ascending: true });
     if (itemsError) return res.status(500).json({ error: itemsError.message });
+    await auditEvidenceRead(supabaseAdmin, adminId, engagementId, "report");
     return res.status(200).json({ report, items: items ?? [] });
   }
 
@@ -57,7 +61,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const found = await loadEngagementFindings(supabaseAdmin, engagement);
     if (!found.ok) return res.status(500).json({ error: found.error });
-    const { items, dropped } = draftReportItems(found.findings);
+    const live = await loadLiveFindings(supabaseAdmin, engagement.id, "analyst");
+    if (!live.ok) return res.status(500).json({ error: live.error.message });
+    const { items, dropped } = mergeLiveFindings(draftReportItems(found.findings), live.data);
     const summary = draftReportSummary(items, found.includedHosts.length);
 
     let report: Record<string, unknown>;
