@@ -16,6 +16,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanReport } from "./scanReport";
 import { validateNoSsrf } from "./ownership";
+import { forPublicLog } from "./publicLog";
 
 const SECRET_BYTES = 24;
 const DELIVERY_TIMEOUT_MS = 8_000;
@@ -125,7 +126,7 @@ async function deliverOne(supabaseAdmin: SupabaseClient, webhook: WebhookRow, bo
       ok = await attemptDelivery(webhook.url, body, signature, ids);
     }
   } catch (err) {
-    console.error(`[webhooks] refusing to deliver to webhook ${webhook.id}:`, (err as Error).message);
+    console.error(`[webhooks] refusing to deliver to webhook ${webhook.id}:`, forPublicLog((err as Error).message));
     ok = false;
   }
 

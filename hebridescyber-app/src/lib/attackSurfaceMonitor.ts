@@ -483,7 +483,7 @@ export async function sendAttackSurfaceAlerts(
   const result: AttackSurfaceResult = { reported: null, silentlyRecorded: [], hostnamesDeferred: false, unanswered: [], delivered: false, migrationPending: false, errors: [] };
   const fail = (message: string) => {
     result.errors.push(message);
-    console.error(`[attackSurfaceMonitor] ${targetUrl}: ${message}`);
+    console.error(`[attackSurfaceMonitor] scan ${scanId}: ${forPublicLog(message)}`);
   };
 
   try {
@@ -515,7 +515,7 @@ export async function sendAttackSurfaceAlerts(
       pending.push(...rows.map((r) => ({ name: r.hostname, firstSeenAt: r.first_seen_at })));
       if (rows.length < PENDING_PAGE) break;
     }
-    if (pending.length >= MAX_PENDING_HOSTNAMES) console.warn(`[attackSurfaceMonitor] ${targetUrl}: over ${MAX_PENDING_HOSTNAMES} unreported hostnames; the rest wait for the next scan`);
+    if (pending.length >= MAX_PENDING_HOSTNAMES) console.warn(`[attackSurfaceMonitor] scan ${scanId}: over ${MAX_PENDING_HOSTNAMES} unreported hostnames; the rest wait for the next scan`);
 
     // The stored DNS snapshot, and this scan's lookup.
     let previous: { snapshot: DnsSnapshot; capturedAt: string } | null = null;
@@ -541,7 +541,7 @@ export async function sendAttackSurfaceAlerts(
       }
       dns = diffDns(previous?.snapshot ?? null, await observeDns(domain, opts.resolver ?? systemResolver()));
       result.unanswered = dns.unanswered;
-      if (dns.unanswered.length > 0) console.warn(`[attackSurfaceMonitor] ${domain}: no answer for ${dns.unanswered.join(", ")}; kept as before`);
+      if (dns.unanswered.length > 0) console.warn(`[attackSurfaceMonitor] scan ${scanId}: no answer for ${dns.unanswered.join(", ")}; kept as before`);
     }
 
     const { owner, email, alerting } = await loadOwner(supabase, ownerId);

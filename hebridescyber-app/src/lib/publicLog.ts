@@ -12,8 +12,8 @@ const HOST = /(?<![\p{L}\p{N}_-])(?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+(?![\p
 const FILE_NAME = /\.(?:ts|tsx|js|mjs|cjs|json|yml|yaml|sql)$/i;
 
 /** The text with every URL, email address, IP address and hostname taken out. */
-export function forPublicLog(text: string): string {
-  return text
+export function forPublicLog(text: string | null | undefined): string {
+  return (text ?? "unknown error")
     .replace(URL_TEXT, "[url]")
     .replace(EMAIL, "[email]")
     .replace(IPV4, "[ip]")

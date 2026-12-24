@@ -15,6 +15,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail, escapeHtml } from "./email";
 import type { ScanReport } from "./scanReport";
+import { forPublicLog } from "./publicLog";
 
 const ALERTABLE_SEVERITIES = new Set(["critical", "high"]);
 
@@ -93,7 +94,7 @@ export async function sendCriticalAlertEmail(
 
     const result = await sendEmail({ to: toEmail, subject, html });
     if (!result.ok) {
-      console.error(`[scanAlerts] critical alert email failed for scan ${report.scan_id}:`, result.error);
+      console.error(`[scanAlerts] critical alert email failed for scan ${report.scan_id}:`, forPublicLog(result.error));
     }
   } catch (err) {
     console.error(`[scanAlerts] critical alert email threw for scan ${report.scan_id}:`, (err as Error).message);

@@ -28,6 +28,10 @@ describe("forPublicLog", () => {
   ])("leaves %j readable", (raw) => {
     expect(forPublicLog(raw)).toBe(raw);
   });
+
+  it("says so when there is no message", () => {
+    expect(forPublicLog(undefined)).toBe("unknown error");
+  });
 });
 
 describe("filterConsole", () => {

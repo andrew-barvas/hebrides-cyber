@@ -379,7 +379,7 @@ export async function syncFindingLifecycle(
       supabaseAdmin.from("finding_lifecycle").select(`id, ${LIFECYCLE_COLUMNS}`).eq("owner", input.ownerId).eq("target_host", host)
     );
     if (!existing.ok) {
-      if (!isMissingSchemaError(existing.error)) console.error(`[findingLifecycle] load failed for ${host}:`, existing.error.message);
+      if (!isMissingSchemaError(existing.error)) console.error(`[findingLifecycle] load failed for scan ${input.scanId}:`, existing.error.message);
       return null;
     }
 
@@ -427,7 +427,7 @@ export async function syncFindingLifecycle(
         .from("finding_lifecycle")
         .upsert(upserts.slice(i, i + 500), { onConflict: "owner,target_host,check_id" });
       if (upsertError) {
-        console.error(`[findingLifecycle] upsert failed for ${host}:`, upsertError.message);
+        console.error(`[findingLifecycle] upsert failed for scan ${input.scanId}:`, upsertError.message);
         return null;
       }
     }

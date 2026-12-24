@@ -35,6 +35,7 @@ import {
 import { requestRecheck, type RecheckDeps } from "./recheck";
 import type { AssetKind } from "./reasons";
 import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
+import { forPublicLog } from "../publicLog";
 
 const SITE_URL = () => process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 export const threatCheckId = (slug: string) => `threat_watch.${slug}`;
@@ -146,7 +147,7 @@ export async function createThreatTicket(
   const text = threatTicketText(facts, args.siteUrl ?? SITE_URL());
   const outcome = await client.createIssue(text);
   if (!outcome.ok) {
-    console.error(`[threatTickets] ${client.provider} refused a ticket for exposure ${facts.id}: ${outcome.error}`);
+    console.error(`[threatTickets] ${client.provider} refused a ticket for exposure ${facts.id}: ${forPublicLog(outcome.error)}`);
     return { ok: false, status: 502, error: "Your ticket tracker didn't accept the ticket. Check its connection under Integrations.", code: "tracker_refused" };
   }
   const nowIso = new Date().toISOString();
@@ -211,7 +212,7 @@ export async function closeVerifiedThreatTickets(supabase: SupabaseClient, owner
       const closed = await client.closeIssue(link.issue_key);
       if (!closed.ok) {
         out.failed++;
-        console.error(`[threatTickets] could not close ${link.issue_key}: ${closed.error}`);
+        console.error(`[threatTickets] could not close ${link.issue_key}: ${forPublicLog(closed.error)}`);
         continue;
       }
       await client.addComment(link.issue_key, `Hebrides Cyber confirmed this fixed on ${new Date().toISOString().slice(0, 10)}: a check found evidence that the vulnerable version is gone.`);

@@ -10,6 +10,7 @@ import { objectCveIndexStore } from "../lib/cveIndexObjects";
 import { cveIndexObjectStore } from "../lib/objectStore";
 import { fetchOsvVulnDetails, queryOsvBatch } from "../lib/scanners/osv";
 import { fetchEolProduct } from "../lib/scanners/endOfLife";
+import { forPublicLog } from "../lib/publicLog";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -37,7 +38,7 @@ async function main() {
     return;
   }
   console.log(`Device matching${dryRun ? " (dry run)" : ""}: matched ${result.matched}, skipped ${result.skipped}, ${result.errors.length} error(s).`);
-  for (const err of result.errors) console.error(`  - ${err}`);
+  for (const err of result.errors) console.error(`  - ${forPublicLog(err)}`);
   if (result.errors.length > 0) process.exit(1);
 }
 
