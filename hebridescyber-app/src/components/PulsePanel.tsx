@@ -44,8 +44,9 @@ function WeekChange({ change }: { change: PulseChange }) {
   const total = change.found + change.fixed;
   if (total === 0) return <p className="mt-3 text-sm text-cybermuted">Nothing found or fixed in the last 7 days.</p>;
   return (
-    <details className="mt-3 text-sm text-cybertext">
-      <summary className="flex min-h-11 cursor-pointer items-center">
+    <details className="group/change mt-3 text-sm text-cybertext">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-3 hover:text-neon">
+        <ChevronRight className="size-4 shrink-0 text-cybermuted transition-transform group-open/change:rotate-90" aria-hidden="true" />
         {`${change.found} found, ${change.fixed} fixed in the last 7 days`}
       </summary>
       <ul aria-label="What changed" className="space-y-1 pb-2 text-cybermuted">
