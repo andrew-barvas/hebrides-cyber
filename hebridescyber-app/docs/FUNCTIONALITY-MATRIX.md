@@ -331,6 +331,7 @@ readiness (Sprint 15+); the library layer is complete and tested.
 | GraphQL scanning | Schema introspection detection, query depth analysis, field suggestion leak detection. **Wired** (PR #12) — runs in `runAllChecks()` on every scan, not just a library module | `src/lib/scanners/graphql.ts` | ✅ `graphql.test.ts` (7 tests) |
 | Proof-of-exploit | Safe, verifiable proof generation (open redirect, CORS reflection, reflected XSS, info disclosure). **Wired** (PR #11) — `confirmExploitable()` runs in `scanExecution.ts` on every profile except `safe` | `src/lib/scanners/proofOfExploit.ts`, `xssConfirm.ts` | ✅ covered by scanner tests |
 | Attack path map | How rated findings in an engagement could combine, what to fix first, and what couldn't be mapped. Reads stored results only. Tier A, engagement owner | `src/lib/exploitability/chains/`, `src/pages/api/exploitability/chains/`, `ChainMapSection.tsx` | ✅ unit, API and browser tests |
+| Re-check plan | Which rated findings are worth a safe re-check, and what is in the way. Plans only: starts and sends nothing. Admin only | `src/lib/exploitability/simulation/`, `src/pages/api/admin/exploit-simulations/`, `RecheckPlanPanel.tsx` | ✅ unit, API and browser tests |
 | Scan windows | Maintenance window definition, overlap detection, scan-eligibility checks | `src/lib/scanWindows.ts` | ✅ `scanWindows.test.ts` (8 tests) |
 
 ### Integrations
