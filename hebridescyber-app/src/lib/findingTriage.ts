@@ -25,7 +25,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { hostOf } from "./findingLifecycle";
 import { readAllRows } from "./pagedRead";
-import { forPublicLog } from "./publicLog";
 
 export const TRIAGE_STATES = ["accepted_risk", "false_positive", "snoozed", "not_applicable"] as const;
 export type TriageState = (typeof TRIAGE_STATES)[number];
@@ -239,6 +238,6 @@ export async function loadTriageIndexForTarget(
   const host = hostOf(targetUrl);
   if (!host) return { host: null, index: EMPTY_TRIAGE_INDEX };
   const loaded = await loadTriageForHost(supabaseAdmin, ownerId, host);
-  if (loaded.error) console.error(`[findingTriage] load failed for account ${ownerId}:`, forPublicLog(loaded.error));
+  if (loaded.error) console.error(`[findingTriage] load failed for account ${ownerId}:`, loaded.error);
   return { host, index: buildTriageIndex(loaded.rows, now) };
 }
