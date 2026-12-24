@@ -8,6 +8,7 @@
 //   source, observed values, rule, catalogue version, time.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { chunk, readAllRows } from "../pagedRead";
 import type { Evidence } from "./engine";
 import { ASSET_KIND_LABELS, CONFIDENCE_LABELS, NOT_SEEN_CAVEAT, VERDICT_LABELS, confidenceText, isReason, reasonText, type AssetKind, type Confidence, type Verdict } from "./reasons";
 import type { CheckError } from "./reconcile";
@@ -126,33 +127,47 @@ export type ExposurePage = { ok: true; exposures: ExposureView[]; nextCursor: st
 /** The public API's filters (§7.2). Each is optional; together they AND. */
 export type ExposureFilters = { verdict?: Verdict; status?: ExposureStatus; assetKind?: AssetKind };
 
+/** The order the queries use: Postgres writes these times so that they sort as text. */
+const newestFirst = (a: ExposureDbRow, b: ExposureDbRow) => (a.last_changed_at === b.last_changed_at ? (a.id < b.id ? 1 : -1) : a.last_changed_at < b.last_changed_at ? 1 : -1);
+
 export async function loadExposurePage(supabase: SupabaseClient, ownerId: string, threatId: string, opts: { cursor?: string | null; limit?: number; filters?: ExposureFilters } = {}): Promise<ExposurePage> {
   const limit = Math.max(1, Math.min(EXPOSURE_PAGE_MAX, Math.floor(opts.limit ?? 50)));
-  let query = supabase
-    .from("threat_exposures")
-    .select("id, asset_id, verdict, confidence, reason, evidence, status, check_error, first_seen_at, last_checked_at, last_changed_at")
-    .eq("owner", ownerId)
-    .eq("threat_id", threatId);
+  const cursor = opts.cursor ? decodeCursor(opts.cursor) : null;
+  if (opts.cursor && !cursor) return { ok: false, status: 400, error: "That page link isn't valid. Reload the page." };
   const f = opts.filters ?? {};
-  if (f.verdict) query = query.eq("verdict", f.verdict);
-  if (f.status) query = query.eq("status", f.status);
+  const failed = (error: { message: string; code?: string }): ExposurePage => (isMissingSchemaError(error) ? { ok: false, status: 503, error: "not migrated" } : { ok: false, status: 500, error: error.message });
+
+  /** The newest exposures past the cursor, one more than the page needs; of these assets only, when given. */
+  const newest = (assetIds: string[] | null) => {
+    let query = supabase
+      .from("threat_exposures")
+      .select("id, asset_id, verdict, confidence, reason, evidence, status, check_error, first_seen_at, last_checked_at, last_changed_at")
+      .eq("owner", ownerId)
+      .eq("threat_id", threatId);
+    if (f.verdict) query = query.eq("verdict", f.verdict);
+    if (f.status) query = query.eq("status", f.status);
+    if (assetIds) query = query.in("asset_id", assetIds);
+    // Quoted: the time carries ":" and ".", which PostgREST's filter syntax reserves.
+    if (cursor) query = query.or(`last_changed_at.lt."${cursor.at}",and(last_changed_at.eq."${cursor.at}",id.lt.${cursor.id})`);
+    return query.order("last_changed_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1);
+  };
+
+  let parts: Array<string[] | null> = [null];
   if (f.assetKind) {
     // The kind lives on the asset: narrow to this account's assets of that kind.
-    const { data: kindAssets, error: kindError } = await supabase.from("threat_assets").select("id").eq("owner", ownerId).eq("kind", f.assetKind).limit(5000);
-    if (kindError) return isMissingSchemaError(kindError) ? { ok: false, status: 503, error: "not migrated" } : { ok: false, status: 500, error: kindError.message };
-    const ids = ((kindAssets ?? []) as Array<{ id: string }>).map((a) => a.id);
-    if (ids.length === 0) return { ok: true, exposures: [], nextCursor: null };
-    query = query.in("asset_id", ids);
+    const kind = f.assetKind;
+    const kindAssets = await readAllRows<{ id: string }>(() => supabase.from("threat_assets").select("id").eq("owner", ownerId).eq("kind", kind));
+    if (!kindAssets.ok) return failed(kindAssets.error);
+    parts = chunk(kindAssets.rows.map((a) => a.id));
   }
-  if (opts.cursor) {
-    const c = decodeCursor(opts.cursor);
-    if (!c) return { ok: false, status: 400, error: "That page link isn't valid. Reload the page." };
-    // Quoted: the time carries ":" and ".", which PostgREST's filter syntax reserves.
-    query = query.or(`last_changed_at.lt."${c.at}",and(last_changed_at.eq."${c.at}",id.lt.${c.id})`);
+  let rows: ExposureDbRow[] = [];
+  for (const assetIds of parts) {
+    const { data, error } = await newest(assetIds);
+    if (error) return failed(error);
+    rows.push(...((data ?? []) as ExposureDbRow[]));
   }
-  const { data, error } = await query.order("last_changed_at", { ascending: false }).order("id", { ascending: false }).limit(limit + 1);
-  if (error) return isMissingSchemaError(error) ? { ok: false, status: 503, error: "not migrated" } : { ok: false, status: 500, error: error.message };
-  const rows = (data ?? []) as ExposureDbRow[];
+  // Each part is the newest of its own assets, so the newest of them all are among these.
+  if (parts.length > 1) rows = rows.sort(newestFirst).slice(0, limit + 1);
   const page = rows.slice(0, limit);
   const assetIds = [...new Set(page.map((r) => r.asset_id))];
   const assets = new Map<string, { kind: AssetKind; label: string }>();

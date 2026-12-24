@@ -33,6 +33,36 @@ const METRICS = {
 
 type Engagement = Record<string, unknown> & { state: string };
 
+const PLAN_ITEM = {
+  checkId: "exposure.exposed-file:/x",
+  host: "shop.acme.example",
+  title: "A settings file can be downloaded by anyone",
+  assessment: { score: 70, band: "likely", confidence: "medium", nonIntrusive: false, modelVersion: "exp-v1" },
+  gates: [{ id: "authorization_current", pass: false, reason: "There's no current authorisation for this system under this engagement." }],
+  applicableValidator: "info_disclosure_recheck",
+  wouldSettle: ["data.sensitive-in-response"],
+  budget: { maxRequests: 1 },
+  destructiveRisk: "none",
+  outcomeClasses: [],
+  blockedBy: "authorization_current",
+  recommendation: "blocked",
+};
+const PLAN = {
+  id: "51000000-0000-4000-8000-000000000001",
+  status: "planned",
+  createdAt: "2026-12-10T12:00:00Z",
+  statusChangedAt: null,
+  refused: [],
+  plan: {
+    engagementId: ID,
+    generatedAt: "2026-12-10T12:00:00Z",
+    items: [{ ...PLAN_ITEM, checkId: "exposure.exposed-file:/y", title: "A backup can be downloaded by anyone", gates: [], blockedBy: null, recommendation: "validate" }, PLAN_ITEM],
+    totals: { validate: 1, noValidationNeeded: 0, cannotValidate: 0, blocked: 1, maxRequests: 1 },
+    omitted: 0,
+    modelVersion: "exp-v1",
+  },
+};
+
 function newEngagement(reference: string): Engagement {
   return {
     id: ID,
@@ -77,9 +107,12 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean } = {}) {
   await mockSupabase(page, {});
   const api = await mockApi(page, {
     "GET /api/admin/metrics": { json: METRICS },
-    "GET /api/admin/engagements": () => ({ json: { customer: null, engagements: row() } }),
+    "GET /api/admin/engagements": () => ({ json: { customer: null, engagements: row(), totals: { settingUp: 3, testing: 2, endingSoon: 1, overdue: 0, reporting: 0 } } }),
     // The engagement's Report panel (EngagementReportPanel): no report yet.
     "GET /api/admin/engagement-reports": { json: { report: null, items: [] } },
+    // Its Re-check plan panel (RecheckPlanPanel): no plan yet.
+    "GET /api/admin/exploit-simulations": { json: { simulation: null } },
+    "POST /api/admin/exploit-simulations": { status: 201, json: { simulation: PLAN, withoutFindings: [], incomplete: false } },
     "POST /api/engagements": (call) => {
       engagement = newEngagement((call.body as { reference: string }).reference);
       return { status: 201, json: { engagement } };
@@ -204,6 +237,30 @@ test("an analyst books an engagement, sets its scope, sees why authorising was r
   const [abort] = api.to("POST", `/api/engagements/${ID}/abort`);
   expect(abort.authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
   expect(abort.body).toEqual({ reason: "customer asked us to stop" });
+});
+
+test("the open engagements are counted above the list", async ({ page }) => {
+  await open(page);
+  await expect(page.getByText("Being set up")).toBeVisible();
+  await expect(page.getByText("1 ending within 7 days")).toBeVisible();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/totals.png` });
+});
+
+test("a re-check plan shows what is worth confirming and what is in the way, on a phone too", async ({ page }) => {
+  const api = await open(page);
+  await bookFor(page);
+  const plan = page.getByRole("button", { name: "Plan re-checks" });
+  await expect(plan).toBeDisabled();
+  await page.getByRole("button", { name: "Move to Scope agreed" }).click();
+  await plan.click();
+  await expect(page.getByRole("heading", { name: "Worth re-checking (1)" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Blocked for now (1)" })).toBeVisible();
+  await expect(page.getByText("There's no current authorisation for this system under this engagement.")).toBeVisible();
+  expect(api.to("POST", "/api/admin/exploit-simulations").map((call) => call.body)).toEqual([{ engagementId: ID }]);
+  const panel = page.getByRole("heading", { name: "Re-check plan" }).locator("xpath=ancestor::section[1]");
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/plan-desk.png` });
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test("cancelling the stop sends nothing", async ({ page }) => {

@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { downloadFile } from "@/lib/downloadFile";
 import { OUTCOME_LABEL, RETEST_LABEL } from "@/lib/engagementReportRules";
 
 type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null };
@@ -15,7 +16,7 @@ type Item = { id: string; host: string; severity: string; title: string; priorit
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
-export default function EngagementReportSection({ engagementId, accessToken }: { engagementId: string; accessToken: string }) {
+export default function EngagementReportSection({ engagementId, accessToken, onLoaded }: { engagementId: string; accessToken: string; onLoaded?: (published: boolean) => void }) {
   const [data, setData] = useState<{ report: Report; items: Item[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -25,7 +26,8 @@ export default function EngagementReportSection({ engagementId, accessToken }: {
     const r = await fetch(`/api/engagements/${engagementId}/report`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
     if (r?.ok) setData((await r.json()) as { report: Report; items: Item[] });
     else setFailed(r?.status !== 404);
-  }, [engagementId, accessToken]);
+    onLoaded?.(r?.ok === true);
+  }, [engagementId, accessToken, onLoaded]);
 
   useEffect(() => {
     void load();
@@ -46,19 +48,12 @@ export default function EngagementReportSection({ engagementId, accessToken }: {
     } else setError("That didn't go through. Try again.");
   }
 
-  async function download() {
+  async function download(kind: "pdf" | "json") {
     setBusy(true);
     setError(null);
-    const r = await fetch(`/api/engagements/${engagementId}/report-pdf`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
+    const ok = await downloadFile(`/api/engagements/${engagementId}/report-${kind}`, accessToken, `security-testing-report.${kind}`);
     setBusy(false);
-    if (!r?.ok) return setError("The PDF couldn't be produced. Try again in a minute.");
-    const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1] ?? "security-testing-report.pdf";
-    const url = URL.createObjectURL(await r.blob());
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    if (!ok) setError(`The ${kind === "pdf" ? "PDF" : "data file"} couldn't be produced. Try again in a minute.`);
   }
 
   if (!data) return failed ? <p className="mt-6 text-sm text-cybermuted">Your report couldn&apos;t be loaded. Refresh to try again.</p> : null;
@@ -113,8 +108,11 @@ export default function EngagementReportSection({ engagementId, accessToken }: {
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button variant="secondary" disabled={busy} onClick={() => void download()}>
+        <Button variant="secondary" disabled={busy} onClick={() => void download("pdf")}>
           Download PDF
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void download("json")}>
+          Download data (JSON)
         </Button>
         {report.status === "published" ? (
           <Button disabled={busy} onClick={() => void acknowledge()}>

@@ -29,6 +29,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isDomainVerified } from "./ownership";
 import { runEasmDiscovery } from "./easmDiscovery";
 import { monitoredDomain, sendSweepHostnameAlerts } from "./attackSurfaceMonitor";
+import { chunk, readAllRows } from "./pagedRead";
 
 export type EasmPipelineResult = {
   targetsConsidered: number;
@@ -72,22 +73,17 @@ export async function runEasmPipeline(
     alertFailures: 0,
   };
 
-  const { data: activeSubs, error: subsError } = await supabaseAdmin
-    .from("subscriptions")
-    .select("owner")
-    .eq("status", "active");
-  if (subsError) throw new Error(`Failed to fetch active subscriptions: ${subsError.message}`);
+  const activeSubs = await readAllRows<{ id: string; owner: string }>(() => supabaseAdmin.from("subscriptions").select("id, owner").eq("status", "active"));
+  if (!activeSubs.ok) throw new Error(`Failed to fetch active subscriptions: ${activeSubs.error.message}`);
 
-  const activeOwners = [...new Set((activeSubs ?? []).map((s) => s.owner as string))];
-  if (activeOwners.length === 0) return result;
+  const targets: Array<{ id: string; owner: string; target_url: string }> = [];
+  for (const owners of chunk([...new Set(activeSubs.rows.map((s) => s.owner))])) {
+    const read = await readAllRows<(typeof targets)[number]>(() => supabaseAdmin.from("monitored_targets").select("id, owner, target_url").in("owner", owners));
+    if (!read.ok) throw new Error(`Failed to fetch monitored targets: ${read.error.message}`);
+    for (const t of read.rows) targets.push(t);
+  }
 
-  const { data: targets, error: targetsError } = await supabaseAdmin
-    .from("monitored_targets")
-    .select("owner, target_url")
-    .in("owner", activeOwners);
-  if (targetsError) throw new Error(`Failed to fetch monitored targets: ${targetsError.message}`);
-
-  for (const target of targets ?? []) {
+  for (const target of targets) {
     result.targetsConsidered++;
 
     if (!(await isDomainVerified(supabaseAdmin, target.owner, target.target_url))) {

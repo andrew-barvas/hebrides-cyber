@@ -300,6 +300,15 @@ describe("signed-in crawl coverage", () => {
   });
 });
 
+describe("a check that moved from the base suite to an active tool", () => {
+  it("isn't vouched for by the base check, only by the tool that does it now", () => {
+    const id = "api-spec.schema-violation:POST:/orders";
+    const base = { apiSpec: { status: "completed", findings: [] } };
+    expect(isCovered("base", scanCoverage(null, base), id)).toBe(false);
+    expect(isCovered("base", scanCoverage({ apiSpecInjection: { status: "completed", findings: [] } }, base), id)).toBe(true);
+  });
+});
+
 describe("canDetectFromResults", () => {
   const sqli = { checkId: "sqlmap.sqli:id" };
   const hsts = { checkId: "headers.hsts" };

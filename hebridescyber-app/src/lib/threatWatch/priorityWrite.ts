@@ -14,6 +14,7 @@ import { isMissingSchemaError } from "../dbErrors";
 import { DEFAULT_TARGET_CONTEXT, loadTargetContexts, type Criticality, type Environment, type TargetContext } from "../estatePriority";
 import { readSnapshot } from "./catalogue";
 import { PAGE_ROWS, readAllById } from "../pagedRead";
+import { readForThreats, readPublishedThreats } from "./catalogueReads";
 import { threatPriority } from "./priority";
 import type { AssetKind, Confidence, Verdict } from "./reasons";
 import type { ExposureStatus } from "./transitions";
@@ -27,24 +28,24 @@ type ThreatInputs = { severity: "critical" | "high" | "medium"; knownExploited: 
 
 /** Severity from the published version, KEV and EPSS live, for the CVEs that version lists. */
 export async function loadThreatInputs(supabase: SupabaseClient): Promise<Map<string, ThreatInputs>> {
-  const { data, error } = await supabase.from("threats").select("id, current_version").eq("status", "published").limit(500);
-  if (error) throw new Error(`Could not load published threats: ${error.message}`);
-  const threats = (data ?? []) as Array<{ id: string; current_version: number }>;
+  const threats = await readPublishedThreats(supabase);
   const out = new Map<string, ThreatInputs>();
   if (threats.length === 0) return out;
   const ids = threats.map((t) => t.id);
+  type Intel = { id: string; threat_id: string; cve_id: string; kev_date_added: string | null; kev_ransomware: boolean | null; epss: number | string | null };
   const [versions, cves] = await Promise.all([
-    supabase.from("threat_versions").select("threat_id, version, snapshot").in("threat_id", ids),
-    supabase.from("threat_cves").select("threat_id, cve_id, kev_date_added, kev_ransomware, epss").in("threat_id", ids),
+    readForThreats<{ id: string; threat_id: string; version: number; snapshot: unknown }>(supabase, "threat_versions", "id, threat_id, version, snapshot", ids),
+    readForThreats<Intel>(supabase, "threat_cves", "id, threat_id, cve_id, kev_date_added, kev_ransomware, epss", ids),
   ]);
-  const failed = versions.error ?? cves.error;
-  if (failed) throw new Error(`Could not load threat details: ${failed.message}`);
-  const byVersion = new Map(((versions.data ?? []) as Array<{ threat_id: string; version: number; snapshot: unknown }>).map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
-  const intel = (cves.data ?? []) as Array<{ threat_id: string; cve_id: string; kev_date_added: string | null; kev_ransomware: boolean | null; epss: number | string | null }>;
+  if (!versions.ok) throw new Error(`Could not load threat details: ${versions.error.message}`);
+  if (!cves.ok) throw new Error(`Could not load threat details: ${cves.error.message}`);
+  const byVersion = new Map(versions.rows.map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
+  const intel = new Map<string, Intel[]>();
+  for (const c of cves.rows) intel.set(c.threat_id, [...(intel.get(c.threat_id) ?? []), c]);
   for (const t of threats) {
     const snapshot = readSnapshot(byVersion.get(`${t.id}:${t.current_version}`));
     if (!snapshot) continue;
-    const mine = intel.filter((c) => c.threat_id === t.id && snapshot.cves.includes(c.cve_id));
+    const mine = (intel.get(t.id) ?? []).filter((c) => snapshot.cves.includes(c.cve_id));
     const epss = mine.map((c) => c.epss).filter((e) => e !== null && e !== undefined).map(Number);
     const listed = mine.filter((c) => c.kev_date_added);
     out.set(t.id, { severity: snapshot.severity, knownExploited: listed.length > 0, ransomware: listed.some((c) => c.kev_ransomware === true), epss: epss.length > 0 ? Math.max(...epss) : null });

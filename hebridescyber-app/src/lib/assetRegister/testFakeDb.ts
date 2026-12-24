@@ -1,8 +1,9 @@
 // Test seam: a small in-memory stand-in for the Supabase query builder, enough
 // for the asset register's store and routes. Filters eq / neq / in / is /
-// not-is-null / gte / lt / ilike-prefix, orders, ranges, and does inserts,
+// not-is-null / gt / gte / lt / ilike-prefix, orders, ranges, and does inserts,
 // upserts (with onConflict and ignoreDuplicates), updates and deletes.
-// `.or()` is recorded, not evaluated. Used only by tests.
+// `.or()` is recorded, and evaluated only for the register's sort-by-name
+// cursor (cursorFilter), so paging ends. Used only by tests.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Row = Record<string, unknown>;
@@ -24,7 +25,7 @@ const nextId = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}
 
 export function createFakeDb(initial: Record<string, Row[]> = {}): FakeDb {
   const tables: Record<string, Row[]> = {};
-  for (const [k, v] of Object.entries(initial)) tables[k] = v.map((r) => ({ ...r }));
+  for (const [k, v] of Object.entries(initial)) tables[k] = v.map((r) => ({ id: nextId(), ...r }));
   const db: FakeDb = { client: null as unknown as SupabaseClient, tables, failures: {}, ors: [], calls: [] };
 
   const builder = (table: string) => {
@@ -144,6 +145,10 @@ export function createFakeDb(initial: Record<string, Row[]> = {}): FakeDb {
         if (operator === "is" && v === null) filters.push((r) => r[col] !== null && r[col] !== undefined);
         return q;
       },
+      gt(col: string, v: string) {
+        filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) > v);
+        return q;
+      },
       gte(col: string, v: string) {
         filters.push((r) => r[col] !== null && r[col] !== undefined && String(r[col]) >= v);
         return q;
@@ -159,6 +164,8 @@ export function createFakeDb(initial: Record<string, Row[]> = {}): FakeDb {
       },
       or(expr: string) {
         db.ors.push({ table, expr });
+        const cursor = /^label\.gt\."([^"]*)",and\(label\.eq\."\1",id\.gt\.([\w-]+)\)$/.exec(expr);
+        if (cursor) filters.push((r) => String(r.label) > cursor[1] || (r.label === cursor[1] && String(r.id) > cursor[2]));
         return q;
       },
       order(col: string, opts: { ascending?: boolean; nullsFirst?: boolean } = {}) {

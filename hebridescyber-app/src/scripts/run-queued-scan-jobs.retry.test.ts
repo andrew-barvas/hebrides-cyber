@@ -147,6 +147,30 @@ describe("temporary failures", () => {
   });
 });
 
+describe("a site's scan window", () => {
+  const site = (start: string, end: string) => ({ monitored_targets: [{ owner: "o1", target_url: `https://${HOST}/`, scan_profile: "full", scan_bundle_id: null, scan_window_start: start, scan_window_end: end, scan_window_tz: "UTC" }] });
+
+  it("doesn't start a scheduled scan that was still queued when the window shut, and tells nobody it failed", async () => {
+    const d = setup({}, site("20:00:00", "02:00:00"));
+    await work(d);
+    expect(executeScanMock).not.toHaveBeenCalled();
+    expect(job(d)).toMatchObject({ status: "completed", scan_id: null });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("doesn't retry once the window has shut", async () => {
+    const d = setup({}, site("20:00:00", "03:01:00"));
+    await work(d);
+    expect(executeScanMock).toHaveBeenCalledTimes(1);
+    expect(job(d)).toMatchObject({ status: "failed" });
+  });
+
+  it("doesn't hold back a scan somebody asked for", async () => {
+    await work(setup({ scan_id: "s-now" }, site("20:00:00", "02:00:00")));
+    expect(executeScanMock).toHaveBeenCalled();
+  });
+});
+
 describe("failures that are never retried", () => {
   it.each([
     ["ownership not verified", () => verifiedMock.mockResolvedValue(false), "ownership"],

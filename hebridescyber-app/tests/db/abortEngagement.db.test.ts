@@ -19,6 +19,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("abort_engagement() (real Postgres)", () => {
 
   beforeAll(async () => {
     db = await createTestDb();
+    await db.pool.query("insert into auth.users (id, email) values ($1, 'owner@example.test')", [OWNER]);
   });
 
   afterAll(async () => {
@@ -47,6 +48,44 @@ describe.skipIf(!DB_TESTS_ENABLED)("abort_engagement() (real Postgres)", () => {
     expect(rows[0].aborted_at).not.toBeNull();
     const statuses = await db.pool.query("select distinct status from exploit_simulations where engagement_id = $1", [ENGAGEMENT]);
     expect(statuses.rows).toEqual([{ status: "withdrawn" }]);
+  });
+
+  it("cancels a retest that is waiting, and leaves a finished one alone", async () => {
+    const retest = (status: string, engagementId = ENGAGEMENT) =>
+      db.pool.query("insert into engagement_retests (engagement_id, owner, status, authorised_by_name, authorised_by_role, authorised_text, authorised_until) values ($1, $2, $3, 'A', 'B', 'C', now() + interval '30 days')", [engagementId, OWNER, status]);
+    await retest("requested");
+    await retest("done");
+    await retest("requested", OTHER_ENGAGEMENT);
+    await abort();
+    const { rows } = await db.pool.query("select engagement_id, status from engagement_retests order by status");
+    expect(rows).toEqual([
+      { engagement_id: ENGAGEMENT, status: "cancelled" },
+      { engagement_id: ENGAGEMENT, status: "done" },
+      { engagement_id: OTHER_ENGAGEMENT, status: "requested" },
+    ]);
+  });
+
+  it("records a retest with its report, once, and not after a stop", async () => {
+    const REPORT = "b1000000-0000-0000-0000-000000000001";
+    const ITEM = "c1000000-0000-0000-0000-000000000001";
+    const RETEST = "d1000000-0000-0000-0000-000000000001";
+    await db.pool.query("insert into engagement_reports (id, engagement_id, owner) values ($1, $2, $3)", [REPORT, ENGAGEMENT, OWNER]);
+    await db.pool.query("insert into engagement_report_items (id, report_id, host, check_id, severity, title, priority) values ($1, $2, 'a.test', 'x', 'high', 'T', 1)", [ITEM, REPORT]);
+    await db.pool.query("insert into engagement_retests (id, engagement_id, owner, authorised_by_name, authorised_by_role, authorised_text, authorised_until) values ($1, $2, $3, 'A', 'B', 'C', now() + interval '30 days')", [RETEST, ENGAGEMENT, OWNER]);
+    await db.pool.query("insert into engagement_retest_items (retest_id, item_id) values ($1, $2)", [RETEST, ITEM]);
+    const record = (from: string, results: object[]) => db.pool.query("select record_engagement_retest($1, $2, $3, $4, now(), '') as ok", [RETEST, from, JSON.stringify(results), OWNER]).then((r) => r.rows[0].ok);
+    const status = async () => (await db.pool.query("select r.status, i.retest_status from engagement_retests r, engagement_report_items i where r.id = $1 and i.id = $2", [RETEST, ITEM])).rows[0];
+    const fixed = [{ item_id: ITEM, result: "fixed", note: "Gone" }];
+
+    // No result for the finding: nothing is kept.
+    await expect(record("requested", [])).rejects.toMatchObject({ code: "23502" });
+    expect(await status()).toEqual({ status: "requested", retest_status: "not_retested" });
+    await abort();
+    expect(await record("requested", fixed)).toBe(false);
+    expect(await status()).toEqual({ status: "cancelled", retest_status: "not_retested" });
+    await db.pool.query("update engagement_retests set status = 'requested' where id = $1", [RETEST]);
+    expect(await record("requested", fixed)).toBe(true);
+    expect(await status()).toEqual({ status: "done", retest_status: "fixed" });
   });
 
   it("leaves other engagements' authorisations, and unlinked ones, alone", async () => {

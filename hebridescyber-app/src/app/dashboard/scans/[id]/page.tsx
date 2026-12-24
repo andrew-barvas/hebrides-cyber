@@ -11,6 +11,8 @@ import { SEVERITY_META, ScoreGauge, FindingCard, CheckRow, ComplianceSummary, Cr
 import { viewTriageFrom } from "@/components/FindingTriage";
 import type { TriageRecord } from "@/lib/findingTriage";
 import ShareLinks from "@/components/ShareLinks";
+import { ApiCoverageSection } from "@/components/ApiCoverageSection";
+import type { ApiSpecResult } from "@/lib/scanners/apiSpec";
 import EstateScreenshots from "@/components/EstateScreenshots";
 import SecurityProfileToggle from "@/components/SecurityProfileToggle";
 import { FixPlanShare } from "@/components/FixPlanShare";
@@ -213,6 +215,7 @@ type ScanResult = {
     dns?: DnsResult;
     exposure?: ExposureResult;
     scriptInventory?: ScriptInventoryResult;
+    apiSpec?: ApiSpecResult;
     /** Only the fields the report reads (playwright.ts). */
     playwright?: { finalUrl?: string; screenshot?: unknown };
     findings?: Finding[];
@@ -713,7 +716,7 @@ export default function ScanDetailPage() {
                 <h1 className="text-2xl font-bold text-cybertext break-all print:text-slate-800">{targetUrl}</h1>
                 <p className="mt-1 text-sm text-cybermuted print:text-slate-500">Security scan report · {checkedAt}</p>
               </div>
-              <div className="no-print flex shrink-0 flex-wrap gap-2">
+              <div className="no-print flex flex-wrap gap-2">
                 <ReplayButton scanId={result.scan_id} token={sessionToken} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} format="csv" targetUrl={targetUrl} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} kind="compliance" format="md" targetUrl={targetUrl} />
@@ -754,6 +757,11 @@ export default function ScanDetailPage() {
               <p className="text-sm text-cybertext/70 leading-relaxed print:text-slate-600">
                 {result.summary ?? "Scan complete. Review findings below."}
               </p>
+              {result.score !== null && (
+                <Link href="/how-scoring-works" className="mt-2 inline-block text-xs text-neon underline hover:no-underline print:hidden">
+                  How this score is worked out
+                </Link>
+              )}
               {result.score !== null && sessionToken && (
                 <div className="mt-2 print:hidden">
                   <ScoreBenchmark scanId={result.scan_id} token={sessionToken} />
@@ -826,6 +834,8 @@ export default function ScanDetailPage() {
 
           {/* Signed-in crawl: said out loud when the saved login was rejected */}
           <SignedInCrawlSection status={signedInCrawlStatus(result.results)} />
+
+          <ApiCoverageSection result={result.results?.apiSpec} />
 
           {/* Fix Wizard — one finding at a time, easiest-first */}
           {wizardMode && (

@@ -1,0 +1,263 @@
+// What /api/v1 answers with, as zod schemas. openapi.ts turns them into the
+// published OpenAPI file, and openapi.test.ts parses what the routes really
+// send with them, so the file can't describe a field that isn't there. Fixed
+// words come from the code that uses them, never a second list here.
+//
+// Adding a field to a response means adding it here: the tests fail on a field
+// the contract doesn't name.
+import { z } from "zod";
+import { ASSET_KINDS, CONFIDENCES, VERDICTS } from "../threatWatch/reasons";
+import { EXPOSURE_STATUSES } from "../threatWatch/transitions";
+import { WORK_STATUS_FILTERS } from "../threatWatch/filters";
+import { CRITICALITIES, ENVIRONMENTS } from "../targetCriticality";
+
+export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+const severity = z.enum(SEVERITIES);
+const time = z.string().describe("ISO 8601 time, UTC");
+const loose = (description: string) => z.record(z.string(), z.unknown()).describe(description);
+
+export const errorSchema = z.object({
+  error: z.string().describe("What went wrong, in words. May change; test `code` or the status instead."),
+  code: z.string().optional().describe("A fixed word for some errors, such as plan_required or insufficient_scope."),
+});
+
+// ---- Scans -----------------------------------------------------------------------------------
+
+export const scanListSchema = z.object({
+  scans: z.array(
+    z.object({
+      scan_id: z.string(),
+      target_url: z.string(),
+      status: z.string().describe("queued, running, completed, failed or rechecked. A rechecked scan has no score or findings: it isn't a clean scan."),
+      created_at: time,
+      score: z.number().nullable(),
+      summary: z.string().nullable(),
+    }),
+  ),
+  count: z.number().int(),
+});
+
+export const scanQueuedSchema = z.object({
+  scan_id: z.string(),
+  target_url: z.string(),
+  status: z.string(),
+  message: z.string(),
+  deduped: z.literal(true).optional().describe("A scan of this URL was already under way; this is that one."),
+});
+
+const triageSchema = z.object({ state: z.string(), reason: z.string(), expires_at: time.nullable(), triaged_at: time });
+
+export const scanReportSchema = z.object({
+  scan_id: z.string(),
+  target_url: z.string(),
+  status: z.string(),
+  created_at: time,
+  completed_at: time.optional().describe("Absent until the scan has results."),
+  score: z.number().nullable(),
+  summary: z.string().nullable().optional(),
+  counts: z.record(z.string(), z.number().int()).optional().describe("Findings by severity."),
+  compared_to_previous_scan: z.boolean().optional().describe("false means \"can't tell what's new\", not \"nothing is new\"."),
+  new_finding_count: z.number().int().nullable().optional(),
+  fixed_finding_count: z.number().int().nullable().optional(),
+  findings: z.array(
+    z.object({
+      check_id: z.string().nullable(),
+      severity,
+      title: z.string(),
+      detail: z.string(),
+      remediation: z.string().nullable(),
+      status: z.enum(["new", "unchanged"]).nullable(),
+      cve_ids: z.array(z.string()).optional().describe("Empty means checked and none known; absent means never looked up."),
+      corroborated_by: z.array(z.object({ tool: z.string(), check_id: z.string(), title: z.string() })).optional(),
+      proof_of_exploit: z.object({ confirmed: z.literal(true), evidence: z.string(), validated_at: time.nullable() }).optional().describe("Present only when a follow-up check reproduced the issue."),
+      evidence: loose("The redacted request and response behind the finding.").optional(),
+      fix_difficulty: z.string().optional(),
+      estimated_fix_minutes: z.number().optional(),
+      threat_intel: z
+        .object({ known_exploited: z.boolean(), kev_cve_ids: z.array(z.string()).optional(), ransomware: z.boolean().optional(), epss: z.number().optional(), epss_percentile: z.number().optional() })
+        .optional()
+        .describe("CISA KEV and FIRST EPSS. Absent means unknown, not \"not exploited\"."),
+      triage: triageSchema.nullable().optional(),
+    }),
+  ),
+  fixed_findings: z.array(z.object({ check_id: z.string().nullable(), severity, title: z.string() })).optional(),
+  critical_paths: z.array(loose("Findings that lead on to one another.")),
+  threat_watch: loose("The published threats this scan matched when it finished.").optional(),
+});
+
+export const planSchema = z.object({
+  scanId: z.string(),
+  score: z.number(),
+  rating: z.string(),
+  estimate: z.literal(true).describe("The next scan sets the real score."),
+  target: z.object({ rating: z.string(), minScore: z.number() }).nullable(),
+  plan: z
+    .object({
+      reachable: z.boolean(),
+      projected: z.number(),
+      projectedRating: z.string(),
+      fixes: z.array(z.object({ checkId: z.string(), title: z.string(), severity, points: z.number() })),
+    })
+    .nullable(),
+  ifFixed: z.object({ checkIds: z.array(z.string()), projected: z.number(), projectedRating: z.string() }).optional(),
+  candidates: z.number().int(),
+});
+
+export const trendSchema = z.object({
+  host: z.string(),
+  points: z.array(z.object({ date: time, score: z.number() })).describe("Oldest first."),
+  count: z.number().int(),
+});
+
+export const exploitabilitySchema = z.object({
+  scanId: z.string(),
+  modelVersion: z.string(),
+  notAssessed: z.number().int().describe("Findings with no current rating. Not assessed doesn't mean safe."),
+  assessments: z.array(loose("One finding's rating: score, band, confidence, and the factors and conditions behind it.")),
+});
+
+export const dependencyDiffSchema = z.object({
+  status: z.literal("completed"),
+  complete: z.boolean().describe("false means something couldn't be checked: don't treat the result as clean."),
+  notes: z.array(z.string()),
+  packages_added: z.number().int(),
+  counts: z.record(z.string(), z.number().int()),
+  vulnerabilities: z.array(loose("A vulnerable package this change introduces.")),
+  files: z.array(loose("What happened to each lockfile sent.")),
+});
+
+// ---- Findings --------------------------------------------------------------------------------
+
+export const findingsSchema = z.object({
+  available: z.boolean(),
+  sort: z.string(),
+  view: z.enum(["grouped", "rows"]),
+  totalFindings: z.number().int(),
+  page: z.number().int(),
+  pageSize: z.number().int(),
+  pageCount: z.number().int(),
+  total: z.number().int().describe("Entries in this view: findings, or groups with view=grouped."),
+  truncated: z.boolean().describe("true means there were more findings than could be read."),
+  detailComplete: z.boolean(),
+  priorityComplete: z.boolean().optional().describe("Only with sort=priority. false means the order may be off."),
+  criticalityAvailable: z.boolean().optional(),
+  readOnly: z.boolean(),
+  triageAvailable: z.boolean(),
+  workAvailable: z.boolean(),
+  slaEnabled: z.boolean(),
+  facets: loose("How many findings each filter value has."),
+  items: z.array(loose("One finding on one site: host, checkId, severity, title, dates, deadline, CVEs, triage and, with sort=priority, its rank and why.")),
+  groups: z.array(loose("The same check across sites.")),
+});
+
+// ---- Threat Watch ----------------------------------------------------------------------------
+
+const yourStatusSchema = z
+  .object({
+    exposed: z.number().int(),
+    possibly_exposed: z.number().int(),
+    not_seen: z.number().int(),
+    couldnt_check: z.number().int(),
+    fixed: z.number().int(),
+    check_failed: z.number().int().describe("Of the assets counted here, how many had their last check fail."),
+    updated_at: time,
+  })
+  .nullable()
+  .describe("Your assets by answer. null until your account has been checked for this threat.");
+
+const threatFields = {
+  slug: z.string(),
+  name: z.string(),
+  severity: z.string(),
+  summary: z.string(),
+  kev: z.boolean().describe("At least one of its CVEs is in CISA's exploited list."),
+  version: z.number().int(),
+  published_at: time,
+  version_published_at: time,
+  checks: z.array(z.enum(ASSET_KINDS)).describe("The kinds of asset it can be checked on; empty when it can't be checked automatically yet."),
+  your_status: yourStatusSchema,
+  affects_you: z.boolean(),
+};
+const step = z.object({ text: z.string(), link_url: z.string().nullable() });
+
+export const threatListSchema = z.object({
+  threats: z.array(z.object({ ...threatFields, cves: z.array(z.string()) })),
+  next_cursor: z.string().nullable(),
+});
+
+export const threatSchema = z.object({
+  threat: z.object({
+    ...threatFields,
+    affected: z.string(),
+    fix: z.string(),
+    mitigation: z.string().nullable(),
+    disclosed_at: time.nullable(),
+    cves: z.array(
+      z.object({
+        cve_id: z.string(),
+        kev_date_added: z.string().nullable(),
+        kev_ransomware: z.boolean().nullable(),
+        epss: z.number().nullable(),
+        epss_percentile: z.number().nullable(),
+        public_exploit: z.enum(["yes", "no", "unknown"]).describe("unknown means it hasn't been looked up yet."),
+      }),
+    ),
+    guidance: z.object({ fix: z.array(step), after_patch: z.array(step) }),
+    sources: z.array(z.object({ kind: z.string(), url: z.string(), title: z.string(), retrieved_at: time.nullable() })),
+  }),
+});
+
+const exposureFields = {
+  id: z.string(),
+  asset: z.object({ kind: z.enum(ASSET_KINDS), label: z.string() }),
+  verdict: z.enum(VERDICTS).describe("error means it couldn't be checked, never that it's safe."),
+  confidence: z.enum(CONFIDENCES),
+  reason: z.string(),
+  reason_text: z.string(),
+  confidence_text: z.string(),
+  caveat: z.string().nullable(),
+  evidence: z.object({
+    source: z.string().nullable(),
+    observed: z.unknown(),
+    rule_id: z.string().nullable(),
+    catalogue_version: z.number().int().nullable(),
+    observed_at: time.nullable(),
+  }),
+  status: z.enum(EXPOSURE_STATUSES).nullable(),
+  first_seen_at: time,
+  last_checked_at: time,
+  last_changed_at: time,
+  check_error: z.object({ text: z.string(), at: time }).nullable().describe("Set when the last check failed: the verdict is the last good one."),
+};
+
+export const exposureListSchema = z.object({ exposures: z.array(z.object(exposureFields)), next_cursor: z.string().nullable() });
+
+export const allExposuresSchema = z.object({
+  exposures: z.array(
+    z.object({
+      ...exposureFields,
+      threat: z.object({ slug: z.string(), name: z.string(), severity: z.string(), kev: z.boolean(), epss: z.number().nullable() }),
+      workflow_status: z.enum(WORK_STATUS_FILTERS).nullable().describe("The word the status filter takes."),
+      mitigated: z.boolean(),
+      priority: z.number(),
+      priority_reason: z.string(),
+      assignee: z.string().nullable(),
+      due_at: time.nullable(),
+      overdue: z.boolean(),
+      criticality: z.enum(CRITICALITIES),
+      environment: z.enum(ENVIRONMENTS).nullable(),
+      tags: z.array(z.string()),
+    }),
+  ),
+  next_cursor: z.string().nullable(),
+});
+
+export const exposureUpdatedSchema = z.object({
+  exposure: z.object({
+    id: z.string(),
+    status: z.enum(EXPOSURE_STATUSES).nullable(),
+    assignee: z.string().nullable(),
+    patched_at: time.nullable(),
+    last_changed_at: time,
+  }),
+});

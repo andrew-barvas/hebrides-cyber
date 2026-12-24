@@ -3,6 +3,7 @@
 // so it returns exactly the rows recorded for that account and no other.
 // Events recorded before migration 094 have no owner and aren't included.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { PAGE_ROWS } from "./pagedRead";
 
 /** The prefixes an account can export. "threat" covers threat., threat_exposure., threat_alert., threat_risk. and the rest. */
 export const AUDIT_EXPORT_PREFIXES = ["threat", "webhook", "api_key"] as const;
@@ -61,16 +62,24 @@ export async function loadAuditExport(
   prefix: AuditExportPrefix,
   window: ExportWindow
 ): Promise<{ ok: true; rows: AuditExportRow[]; truncated: boolean } | { ok: false; error: string }> {
-  const { data, error } = await supabase
-    .from("audit_logs")
-    .select("created_at, action, actor, actor_email, resource_type, resource_id, metadata")
-    .eq("owner", ownerId)
-    .like("action", `${prefix}%`)
-    .gte("created_at", window.from)
-    .lte("created_at", window.to)
-    .order("created_at", { ascending: false })
-    .limit(AUDIT_EXPORT_MAX_ROWS + 1);
-  if (error) return { ok: false, error: error.message };
-  const rows = (data ?? []) as AuditExportRow[];
+  // Supabase sends at most 1,000 rows at a time, whatever is asked for. A range
+  // is safe here: audit_logs only grows, and the window's end is fixed.
+  const rows: AuditExportRow[] = [];
+  while (rows.length <= AUDIT_EXPORT_MAX_ROWS) {
+    const { data, error } = await supabase
+      .from("audit_logs")
+      .select("created_at, action, actor, actor_email, resource_type, resource_id, metadata")
+      .eq("owner", ownerId)
+      .like("action", `${prefix}%`)
+      .gte("created_at", window.from)
+      .lte("created_at", window.to)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(rows.length, rows.length + PAGE_ROWS - 1);
+    if (error) return { ok: false, error: error.message };
+    const page = (data ?? []) as AuditExportRow[];
+    if (page.length === 0) break;
+    rows.push(...page);
+  }
   return { ok: true, rows: rows.slice(0, AUDIT_EXPORT_MAX_ROWS), truncated: rows.length > AUDIT_EXPORT_MAX_ROWS };
 }

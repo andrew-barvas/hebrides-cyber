@@ -12,6 +12,7 @@
 // audit-log-plus-email behaviour carries on.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { readAllRows } from "./pagedRead";
 
 export const REMIND_WITHIN_DAYS = 7;
 /** The daily job runs every 24 h; a little less tolerates cron start jitter. */
@@ -156,11 +157,11 @@ async function clearAuditIdentity(db: SupabaseClient, account: Account, apply: b
 export async function planErasure(db: SupabaseClient, account: Account): Promise<ErasurePlan> {
   const [sub, scans, request] = await Promise.all([
     db.from("subscriptions").select("plan, status, stripe_subscription_id").eq("owner", account.id).maybeSingle(),
-    db.from("scans").select("id").eq("owner", account.id),
+    readAllRows<{ id: string }>(() => db.from("scans").select("id").eq("owner", account.id)),
     db.from("deletion_requests").select("requested_at, due_at").eq("owner", account.id).eq("status", "pending").maybeSingle(),
   ]);
   if (sub.error) throw new Error(sub.error.message);
-  if (scans.error) throw new Error(scans.error.message);
+  if (!scans.ok) throw new Error(scans.error.message);
   if (request.error && !isMissingSchemaError(request.error)) throw new Error(request.error.message);
 
   const subscription = sub.data
@@ -169,7 +170,7 @@ export async function planErasure(db: SupabaseClient, account: Account): Promise
   const billing = subscription?.stripeSubscriptionId && subscription.status !== "cancelled" ? subscription.stripeSubscriptionId : null;
   return {
     account,
-    scanIds: ((scans.data ?? []) as { id: string }[]).map((s) => s.id),
+    scanIds: scans.rows.map((s) => s.id),
     subscription,
     stripeToCancel: billing,
     pendingRequest: request.data ? { requestedAt: request.data.requested_at, dueAt: request.data.due_at } : null,

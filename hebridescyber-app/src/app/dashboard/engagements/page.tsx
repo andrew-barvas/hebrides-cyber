@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { PageHeader } from "@/components/ui/page-header";
+import EngagementRequestSection from "./EngagementRequestSection";
 import { STATE_LABEL, formatWhen } from "@/lib/engagementStatus";
 import type { EngagementSummary } from "@/lib/engagements";
 
@@ -25,6 +26,7 @@ export default function EngagementsPage() {
   return (
     <>
       <PageHeader title="Testing engagements" description="Authorised tests of the systems you own, with their scope, window and status." />
+      {accessToken && <EngagementRequestSection accessToken={accessToken} />}
       {error && (
         <p role="alert" className="text-sm text-danger">
           Couldn&apos;t load your engagements. Refresh to try again.

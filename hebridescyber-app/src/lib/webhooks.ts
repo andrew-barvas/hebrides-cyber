@@ -73,6 +73,8 @@ async function attemptDelivery(url: string, body: string, signatureHeader: strin
   try {
     const res = await fetch(url, {
       method: "POST",
+      // Only this address was checked (deliverOne), not where it might redirect.
+      redirect: "manual",
       // The same identifying headers the queued Threat Watch events carry
       // (webhookQueue.ts): hc-delivery-id per endpoint, hc-event-id per event.
       headers: {
