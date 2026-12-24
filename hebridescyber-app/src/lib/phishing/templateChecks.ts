@@ -46,8 +46,9 @@ export type CheckedTemplate = {
 /** Web addresses typed as text: email apps turn them into live links that would bypass our tracked link. */
 export function findBareUrls(text: string): string[] {
   const withoutField = text.split(LINK_FIELD).join(" ");
+  // A bare name is only tried from its first label: from every label, long dotted text takes minutes.
   const found = withoutField.match(
-    /\b(?:https?:\/\/|www\.)[^\s<>()]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|co\.uk|org\.uk|uk|io|info|biz|xyz|online|site|app|me|ly|link|click|top|ru|cn)\b(?:\/[^\s<>()]*)?/gi,
+    /\b(?:https?:\/\/|www\.)[^\s<>()]+|(?<![a-z0-9-]\.?)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|co\.uk|org\.uk|uk|io|info|biz|xyz|online|site|app|me|ly|link|click|top|ru|cn)\b(?:\/[^\s<>()]*)?/gi,
   );
   return [...new Set((found ?? []).map((u) => u.replace(/[.,;:!?'"]+$/, "")))].slice(0, 10);
 }

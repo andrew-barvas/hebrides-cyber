@@ -44,7 +44,8 @@ export const TAKEOVER_PROVIDERS: TakeoverProvider[] = [
   { name: "Azure Blob Storage", cname: /\.blob\.core\.windows\.net$/i, evidence: NX, confidence: "high" },
   { name: "Azure CDN", cname: /\.azureedge\.net$/i, evidence: NX, confidence: "high" },
   { name: "AWS Elastic Beanstalk", cname: /\.elasticbeanstalk\.com$/i, evidence: NX, confidence: "high" },
-  { name: "Amazon S3", cname: /\.s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com$/i, evidence: { kind: "body", marker: "NoSuchBucket" }, confidence: "high" },
+  // "-" is a separator only. In the character class too, a long name with hyphens takes exponential time.
+  { name: "Amazon S3", cname: /\.s3(?:[.-][a-z0-9]+)*\.amazonaws\.com$/i, evidence: { kind: "body", marker: "NoSuchBucket" }, confidence: "high" },
   { name: "GitHub Pages", cname: /\.github\.io$/i, evidence: { kind: "body", marker: "There isn't a GitHub Pages site here." }, confidence: "high" },
   { name: "Bitbucket", cname: /\.bitbucket\.io$/i, evidence: { kind: "body", marker: "Repository not found" }, confidence: "high" },
   { name: "Pantheon", cname: /\.pantheonsite\.io$/i, evidence: { kind: "body", marker: "The gods are wise, but do not know of the site which you seek." }, confidence: "high" },

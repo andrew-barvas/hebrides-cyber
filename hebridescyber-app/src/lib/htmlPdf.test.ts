@@ -138,3 +138,9 @@ describe("renderHtmlPdf's page banner", () => {
     drawn.mockRestore();
   });
 });
+
+it("parses unbalanced quotes in a tag without hanging", () => {
+  const started = performance.now();
+  parseHtml(`<a${' a=" a="'.repeat(1000)}<`);
+  expect(performance.now() - started).toBeLessThan(1000);
+});
