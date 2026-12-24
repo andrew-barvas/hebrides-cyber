@@ -1,5 +1,5 @@
 // Tells an account when something changes about a threat it is already exposed
-// to (migration 122): a flaw became much more likely to be used in attacks, or a
+// to (migration 123): a flaw became much more likely to be used in attacks, or a
 // source changed its fix advice. The catalogue jobs record the changes
 // (job.ts, advisoryFactsStore.ts); this runs after the exposure alerts.
 //
@@ -80,7 +80,7 @@ export async function runChangeAlerts(supabase: SupabaseClient, opts: { now?: Da
   const since = new Date(now.getTime() - UNSENT_MAX_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const read = await supabase.from("threat_changes").select("id, threat_id, cve_id, kind, from_score, to_score, source, created_at").gte("created_at", since).order("created_at", { ascending: true }).limit(500);
   if (read.error) {
-    if (isMissingSchemaError(read.error)) return { ...out, skipped: "migration 122 is not applied" };
+    if (isMissingSchemaError(read.error)) return { ...out, skipped: "migration 123 is not applied" };
     return { ...out, errors: [`Could not read threat changes: ${read.error.message}`] };
   }
   const changes = (read.data ?? []) as ThreatChange[];

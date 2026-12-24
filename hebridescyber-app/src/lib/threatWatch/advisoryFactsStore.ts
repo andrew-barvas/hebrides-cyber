@@ -50,7 +50,7 @@ const fixText = (fixes: unknown): string =>
   JSON.stringify(((fixes ?? []) as object[]).map((f) => JSON.stringify(Object.entries(f).map(([k, v]) => [k, Array.isArray(v) ? [...v].sort() : v]).sort(([a], [b]) => String(a).localeCompare(String(b))))).sort());
 const at = (iso: string | null): number => (iso ? Date.parse(iso) : 0);
 
-/** Notes where a source changed its fix advice for a CVE in a published threat (migration 122). An error message, or null. */
+/** Notes where a source changed its fix advice for a CVE in a published threat (migration 123). An error message, or null. */
 async function recordFixChanges(supabase: SupabaseClient, rows: AdvisoryFactRow[], now: Date): Promise<string | null> {
   const ids = [...new Set(rows.map((r) => r.cve_id))];
   const [before, tracked] = await Promise.all([

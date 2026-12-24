@@ -1,5 +1,5 @@
 // @vitest-environment node
-// What the triggers in migrations 120 and 121 keep true whoever writes the row.
+// What the triggers in migrations 121 and 122 keep true whoever writes the row.
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
@@ -8,7 +8,7 @@ const OWNER = "aaaaaaaa-0000-0000-0000-000000000001";
 const ENGAGEMENT = "e1000000-0000-0000-0000-000000000118";
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
-describe.skipIf(!DB_TESTS_ENABLED)("evidence and host decisions (migrations 120 and 121, real Postgres)", () => {
+describe.skipIf(!DB_TESTS_ENABLED)("evidence and host decisions (migrations 121 and 122, real Postgres)", () => {
   let db: TestDb;
   const q = (sql: string, params: unknown[] = []) => db.pool.query(sql, params);
 

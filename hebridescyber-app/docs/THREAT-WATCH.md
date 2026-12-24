@@ -336,7 +336,7 @@ part of `/threats` is automatic: every CVE CISA has added to its KEV list since
   type of flaw, weakness (CWE), likelihood (EPSS), date, source and order, over the automatic entries and our own
   advisories. Kept in the address. Misspellings are forgiven only when nothing
   matches as typed, never for a term with a digit in it.
-- **Weakness and likelihood** (122): the CWEs are the ones CISA states, and the
+- **Weakness and likelihood** (123): the CWEs are the ones CISA states, and the
   scores are FIRST's. An entry without one never matches that filter. No feed
   states ATT&CK techniques, so there is no filter for them.
 - **Our advisory wins:** the list links to a published threat with the same
@@ -817,7 +817,7 @@ and the on-call integration, if there is one. If it is still `open` at 7 days,
 the job escalates again, and the item appears at the top of the weekly fix
 email. Escalation timings are per-account settings with these defaults.
 
-### 8.5 Change alerts (migration 122)
+### 8.5 Change alerts (migration 123)
 
 `changeAlerts.ts` tells an account when something changes about a published
 threat it has an unfixed exposure to, first seen before the change:

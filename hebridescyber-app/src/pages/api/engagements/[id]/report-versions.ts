@@ -1,5 +1,5 @@
 // GET /api/engagements/<id>/report-versions — each copy of the published report we
-// kept (migration 120), newest first: { versions }. With ?version=<n>, that
+// kept (migration 121), newest first: { versions }. With ?version=<n>, that
 // version's file exactly as it was published. The same access rules as /report.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";

@@ -1,5 +1,5 @@
 // POST /api/estate/review { ids, decision: "accepted" | "rejected" }: whether
-// hosts we found belong to the account (migration 121, hostReview.ts). The
+// hosts we found belong to the account (migration 122, hostReview.ts). The
 // account owner or a team admin decides. Accepting a rejected host brings it back.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";

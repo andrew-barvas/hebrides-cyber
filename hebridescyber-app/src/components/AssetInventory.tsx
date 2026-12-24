@@ -6,7 +6,7 @@
 // so each scanned domain shows its own CMS/cloud hints with its discovered
 // subdomains nested underneath — same self-contained "fetch via the anon
 // client, RLS-scoped" pattern as FleetOverview.tsx. Hosts we found wait for the
-// customer to accept or reject them (migration 121, /api/estate/review).
+// customer to accept or reject them (migration 122, /api/estate/review).
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";

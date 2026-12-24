@@ -1,4 +1,4 @@
-// Which found hosts the customer has accepted or rejected (migration 121), and
+// Which found hosts the customer has accepted or rejected (migration 122), and
 // what a scan may do with each:
 //   candidate  passive checks only: certificate records, DNS, its certificate
 //   accepted   checked as a website too
@@ -18,7 +18,7 @@ export async function loadHostReview(sb: SupabaseClient, ownerId: string): Promi
     sb.from("asset_inventory").select("id, hostname, review_state").eq("owner", ownerId).in("review_state", ["accepted", "rejected"])
   );
   if (!read.ok) {
-    // Before migration 121 there is nothing to decide: every host is treated as it always was.
+    // Before migration 122 there is nothing to decide: every host is treated as it always was.
     if (isMissingSchemaError(read.error)) return { isRejected: () => false, isAccepted: () => true };
     console.error(`[hostReview] could not read the decisions for account ${ownerId}: ${read.error.message}`);
     return null;

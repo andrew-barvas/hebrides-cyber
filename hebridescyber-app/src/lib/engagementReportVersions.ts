@@ -1,4 +1,4 @@
-// Every published engagement report, kept exactly as it was (migration 120): the
+// Every published engagement report, kept exactly as it was (migration 121): the
 // JSON file the customer could download that day, and its SHA-256. A correction
 // adds the next version. The content is deleted with the engagement's evidence;
 // the fingerprint stays, so a copy the customer kept can still be checked.

@@ -1,4 +1,4 @@
--- Migration 121: the customer decides which hosts we found are theirs.
+-- Migration 122: the customer decides which hosts we found are theirs.
 --
 -- asset_inventory.review_state:
 --   candidate  found by us, waiting for a decision. Scans read its public

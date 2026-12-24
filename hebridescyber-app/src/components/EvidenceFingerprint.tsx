@@ -1,4 +1,4 @@
-// The fingerprint of a finding's evidence (migration 120): the same text always
+// The fingerprint of a finding's evidence (migration 121): the same text always
 // gives the same one, so a later change shows.
 type Props = { sha256?: string | null; shownSha256?: string | null; changedAt?: string | null };
 

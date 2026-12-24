@@ -1,4 +1,4 @@
--- Migration 122: alerts when something about a threat you're exposed to changes
+-- Migration 123: alerts when something about a threat you're exposed to changes
 -- (src/lib/threatWatch/changeAlerts.ts), and the weakness types and likelihood
 -- behind the filters on /threats.
 --

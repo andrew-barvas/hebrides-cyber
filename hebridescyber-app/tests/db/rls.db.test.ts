@@ -1060,7 +1060,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       expect(upd.ok ? upd.rowCount : 0).toBe(0);
     });
 
-    it("keeps changes and who was told about them (122) service-role-only", async () => {
+    it("keeps changes and who was told about them (123) service-role-only", async () => {
       const { rows } = await db.pool.query("insert into threat_changes (threat_id, cve_id, kind, change_key) values ($1, 'CVE-2099-1', 'likelihood', '0.4') returning id", [PUB]);
       await db.pool.query("insert into threat_change_alerts (change_id, owner) values ($1, $2)", [rows[0].id, A]);
       for (const table of ["threat_changes", "threat_change_alerts"]) {

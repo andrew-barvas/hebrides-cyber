@@ -55,7 +55,7 @@ export type LiveFinding = {
   found_at: string;
   confirmed_at: string | null;
   updated_at: string;
-  /** SHA-256 of the evidence (migration 120): now, when the customer was first shown it, and when it last changed after that. */
+  /** SHA-256 of the evidence (migration 121): now, when the customer was first shown it, and when it last changed after that. */
   evidence_sha256: string | null;
   evidence_shown_sha256: string | null;
   evidence_changed_at: string | null;

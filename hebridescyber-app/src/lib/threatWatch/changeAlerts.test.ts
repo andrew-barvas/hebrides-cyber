@@ -179,7 +179,7 @@ describe("failures", () => {
     expect((await run(down)).errors).toHaveLength(1);
     const old = seed();
     old.fail({ table: "threat_changes", op: "select", message: "no table", code: "42P01" });
-    expect(await run(old)).toMatchObject({ skipped: "migration 122 is not applied", errors: [] });
+    expect(await run(old)).toMatchObject({ skipped: "migration 123 is not applied", errors: [] });
     const busy = seed({ threat_changes: [change()], threat_watch_runs: [{ job: "threat-watch-alerts", last_started_at: NOW.toISOString() }] });
     for (const r of busy.rows("threat_watch_runs")) r.job = (await import("./alerts")).ALERT_JOB;
     expect((await run(busy)).skipped).toMatch(/in progress/);
