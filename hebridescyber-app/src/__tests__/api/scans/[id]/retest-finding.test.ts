@@ -190,7 +190,7 @@ describe("POST /api/scans/[id]/retest-finding", () => {
     ])("queues nothing for a customer's own check that is %s", async (_when, template, status, message) => {
       const res = await retestOwnCheck(template);
       expect(res._getStatusCode()).toBe(status);
-      expect(res._getJSONData().error).toMatch(message);
+      expect((res._getJSONData() as { error: string }).error).toMatch(message);
       expect(inserted).toEqual([]);
       expect(triggerPortToolsWorkflowMock).not.toHaveBeenCalled();
     });
