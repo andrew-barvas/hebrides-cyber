@@ -65,7 +65,7 @@ describe("POST /api/generate-fix-pr", () => {
     const { req, res } = mockReqRes();
     await handler(req, res);
     expect(res._getStatusCode()).toBe(403);
-    expect(res._getJSONData().code).toBe("repo_proof_required");
+    expect(res._getJSONData()).toMatchObject({ code: "repo_proof_required" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();
   });
