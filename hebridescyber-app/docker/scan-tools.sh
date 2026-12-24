@@ -85,7 +85,7 @@ CMSMAP_COMMIT=59dd0e2b3b0c751c6da2b0565374ab83c736b0e6
 # Package indexes: pip checks the files against PyPI's hashes for the exact
 # pinned release, the equivalent guarantee of a SHA-256 check on a binary.
 # 1.10.12 (2026-12-03) was under two weeks old when pinned on 2026-12-18.
-SQLMAP_VERSION=1.10.11
+SQLMAP_VERSION=1.10.12
 ZIZMOR_VERSION=1.33.1
 BADSECRETS_VERSION=1.2.0
 ARJUN_VERSION=2.2.7
