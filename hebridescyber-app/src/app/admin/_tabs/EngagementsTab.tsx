@@ -12,13 +12,18 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
+import { MessageThread } from "@/components/engagements/MessageThread";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
 import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeRefusal, editedDates, fromLocalInput, parseHosts, toLocalInput } from "@/lib/engagementAdmin";
 import { CONTACT_LABEL, STATE_LABEL, canStop, formatWhen } from "@/lib/engagementStatus";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
+import EngagementHandlingPanel from "./EngagementHandlingPanel";
+import EngagementProgressPanel from "./EngagementProgressPanel";
 import EngagementReportPanel from "./EngagementReportPanel";
+import EngagementRequestsPanel from "./EngagementRequestsPanel";
+import EngagementRetestPanel from "./EngagementRetestPanel";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
 type Customer = { id: string; email: string | null };
@@ -111,6 +116,13 @@ export default function EngagementsTab({ token }: { token: string }) {
 
   return (
     <div className="space-y-6">
+      <EngagementRequestsPanel
+        token={token}
+        onBooked={(id) => {
+          setOpenId(id);
+          refresh();
+        }}
+      />
       <Card>
         <CardHeader>
           <div>
@@ -358,7 +370,17 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
 
       <WindowsSection key={`w-${view.testingWindows.map((w) => w.id).join()}`} view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
 
+      <Section title="Messages and alerts">
+        <MessageThread engagementId={id} accessToken={token} asTeam />
+      </Section>
+
+      <EngagementHandlingPanel key={`h-${e.state}`} engagementId={id} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
+
+      <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
+
       <EngagementReportPanel engagementId={id} state={e.state} token={token} />
+
+      <EngagementRetestPanel engagementId={id} token={token} />
     </Card>
   );
 }

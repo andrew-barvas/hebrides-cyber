@@ -341,22 +341,119 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  // Seeded as the superuser: asActor rolls back when it finishes, so rows added
+  // through it would be gone before anyone tried to read them.
+  async function seededEngagement(reference: string, fill: (id: string) => Promise<void>, check: (id: string) => Promise<void>) {
+    const { rows } = await db.pool.query("insert into engagements (owner, reference, created_by) values ($1, $2, $1) returning id", [A, reference]);
+    try {
+      await fill(rows[0].id);
+      await check(rows[0].id);
+    } finally {
+      await db.pool.query("delete from engagements where id = $1", [rows[0].id]);
+    }
+  }
+  /** The row is there, and only the service role can see it. */
+  async function expectServiceRoleOnly(tables: string[]) {
+    for (const table of tables) {
+      expect(await count(service, `select 1 from ${table}`), table).toBeGreaterThan(0);
+      expect(await count(asA, `select 1 from ${table}`), table).toBe(0);
+      expect(await count(anon, `select 1 from ${table}`), table).toBe(0);
+    }
+  }
+
   describe("engagement_reports and engagement_report_items", () => {
     it("are service-role-only: admins write and owners read through the API", async () => {
-      await asActor(db, service, async (c) => {
-        const eng = await c.query("insert into engagements (owner, reference, created_by) values ($1, 'ref-report', $1) returning id", [A]);
-        const report = await c.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng.rows[0].id, A]);
-        await c.query(
-          "insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)",
-          [report.rows[0].id],
-        );
-      });
-      for (const table of ["engagement_reports", "engagement_report_items"]) {
-        expect(await count(asA, `select 1 from ${table}`)).toBe(0);
-        expect(await count(anon, `select 1 from ${table}`)).toBe(0);
-      }
+      await seededEngagement(
+        "ref-report",
+        async (eng) => {
+          const report = await db.pool.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng, A]);
+          await db.pool.query("insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
+        },
+        () => expectServiceRoleOnly(["engagement_reports", "engagement_report_items"]),
+      );
       const ins = "insert into engagement_reports (engagement_id, owner) values (gen_random_uuid(), gen_random_uuid())";
-      expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
+      expect(await asActor(db, asA, (c) => attempt(c, ins))).toMatchObject({ ok: false, code: "42501" });
+    });
+  });
+
+  describe("engagement_coverage, engagement_findings and engagement_activity", () => {
+    it("are service-role-only, so a draft finding or an unshared log entry can't be read around the API", async () => {
+      await seededEngagement(
+        "ref-progress",
+        async (eng) => {
+          await db.pool.query("insert into engagement_coverage (engagement_id, area, status) values ($1, 'ATHN', 'done')", [eng]);
+          await db.pool.query("insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:1', 'high', 'Draft')", [eng, A]);
+          await db.pool.query("insert into engagement_activity (engagement_id, owner, host, kind, description, started_at) values ($1, $2, 'a.example', 'manual', 'D', now())", [eng, A]);
+        },
+        () => expectServiceRoleOnly(["engagement_coverage", "engagement_findings", "engagement_activity"]),
+      );
+      const ins = "insert into engagement_coverage (engagement_id, area) values (gen_random_uuid(), 'ATHN')";
+      expect(await asActor(db, asA, (c) => attempt(c, ins))).toMatchObject({ ok: false, code: "42501" });
+    });
+  });
+
+  describe("engagement_retests, engagement_retest_items and engagement_letters", () => {
+    const RETEST = "insert into engagement_retests (engagement_id, owner, authorised_by_name, authorised_by_role, authorised_text, authorised_until) values ($1, $2, 'N', 'R', 'T', now() + interval '30 days') returning id";
+
+    it("are service-role-only, allow one open retest at a time, and hold their findings in place", async () => {
+      await seededEngagement(
+        "ref-retest",
+        async (eng) => {
+          const report = (await db.pool.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng, A])).rows[0].id;
+          const item = (await db.pool.query("insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'x', 'low', 'T', 1) returning id", [report])).rows[0].id;
+          const retest = (await db.pool.query(RETEST, [eng, A])).rows[0].id;
+          await db.pool.query("insert into engagement_retest_items (retest_id, item_id) values ($1, $2)", [retest, item]);
+          await db.pool.query("insert into engagement_letters (engagement_id, owner, code, details) values ($1, $2, 'ABCDE-FGHJK-MNPQR-STVWX', '{}')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_retests", "engagement_retest_items", "engagement_letters"]);
+          expect(await asActor(db, service, (c) => attempt(c, RETEST, [eng, A]))).toMatchObject({ ok: false, code: "23505" });
+          const replaceItems = "delete from engagement_report_items where report_id = (select id from engagement_reports where engagement_id = $1)";
+          expect(await asActor(db, service, (c) => attempt(c, replaceItems, [eng]))).toMatchObject({ ok: false, code: "23503" });
+        },
+      );
+      // seededEngagement deleted the engagement, retests and all: erasure still works.
+      expect(await count(service, "select 1 from engagement_retests")).toBe(0);
+    });
+  });
+
+  describe("engagement_secrets", () => {
+    it("are service-role-only, and the database refuses one that isn't sealed or only half erased", async () => {
+      await seededEngagement(
+        "ref-secret",
+        async (eng) => {
+          await db.pool.query("insert into engagement_secrets (engagement_id, owner, kind, host, label, secret_sealed) values ($1, $2, 'found', 'a.example', 'L', 'enc:v1:a:b:c')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_secrets"]);
+          const plain = "insert into engagement_secrets (engagement_id, owner, kind, host, label, secret_sealed) values ($1, $2, 'found', 'a.example', 'L', 'Winter2026!')";
+          expect(await asActor(db, service, (c) => attempt(c, plain, [eng, A]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_secrets set erased_at = now()"))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_secrets set erased_at = now(), secret_sealed = null, username_sealed = null"))).toMatchObject({ ok: true });
+        },
+      );
+    });
+  });
+
+  describe("engagement_requests, engagement_messages and engagement_alerts", () => {
+    it("are service-role-only, with one open request an account and each alert once", async () => {
+      await seededEngagement(
+        "ref-talk",
+        async (eng) => {
+          await db.pool.query("insert into engagement_requests (owner, organisation, systems, goal) values ($1, 'Acme', '{a.example}', 'G')", [A]);
+          await db.pool.query("insert into engagement_messages (engagement_id, owner, from_team, body) values ($1, $2, false, 'Hello')", [eng, A]);
+          await db.pool.query("insert into engagement_alerts (engagement_id, owner, event) values ($1, $2, 'stopped')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_requests", "engagement_messages", "engagement_alerts"]);
+          const again = (sql: string, params: unknown[]) => asActor(db, service, (c) => attempt(c, sql, params));
+          expect(await again("insert into engagement_requests (owner, organisation, systems, goal) values ($1, 'Acme', '{b.example}', 'G')", [A])).toMatchObject({ ok: false, code: "23505" });
+          expect(await again("insert into engagement_requests (owner, organisation, systems, goal, status) values ($1, 'Acme', '{}', 'G', 'cancelled')", [A])).toMatchObject({ ok: false, code: "23514" });
+          expect(await again("insert into engagement_alerts (engagement_id, owner, event) values ($1, $2, 'stopped')", [eng, A])).toMatchObject({ ok: false, code: "23505" });
+          expect(await again("insert into engagement_alerts (engagement_id, owner, event, subject) values ($1, $2, 'stopped', 'again')", [eng, A])).toMatchObject({ ok: true });
+        },
+      );
+      await db.pool.query("delete from engagement_requests where owner = $1", [A]);
     });
   });
 

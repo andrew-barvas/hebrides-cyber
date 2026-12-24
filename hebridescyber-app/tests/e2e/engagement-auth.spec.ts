@@ -55,6 +55,7 @@ async function open(page: Page, initial: string, published = false) {
   let state = initial;
   let report = { ...REPORT };
   let hostAuthorised = initial !== "scoped";
+  const secrets: object[] = [];
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {
     [`GET /api/engagements/${ID}`]: () => ({ json: view(state, hostAuthorised) }),
@@ -62,6 +63,11 @@ async function open(page: Page, initial: string, published = false) {
     [`POST /api/engagements/${ID}/report`]: () => {
       report = { ...report, status: "acknowledged", acknowledged_at: "2026-12-11T09:00:00Z" };
       return { json: { report } };
+    },
+    [`GET /api/engagements/${ID}/handling`]: () => ({ json: { secrets, canAdd: true, hosts: ["shop.example.com"], evidence: { days: 365, deleteOn: null, deletedAt: null }, approval: null } }),
+    [`POST /api/engagements/${ID}/handling`]: () => {
+      secrets.push({ id: "s1", kind: "for_testing", host: "shop.example.com", label: "Standard user", created_at: "2026-12-20T00:00:00Z", erased_at: null });
+      return { status: 201, json: { id: "s1" } };
     },
     [`POST /api/engagements/${ID}/abort`]: () => {
       state = "aborted";
@@ -156,6 +162,81 @@ test("a stopped engagement offers no stop and says when it stopped", async ({ pa
   await expect(page.getByText(/: the site is slow$/)).toBeVisible();
 });
 
+test("the customer sees progress and confirmed findings, and answers the defence check", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const started = "2026-12-02T09:00:00.000Z";
+  const area = (id: string, name: string, status: string, note = "") => ({ area: id, name, plain: "What it covers.", status, note });
+  const entry = { id: "a1", host: "shop.example.com", area: "ATHN", kind: "manual", description: "Repeated failed sign-ins", source_ip: null, started_at: started, ended_at: null, shared_at: started, response: null as string | null, noticed_at: null, response_note: "", responded_at: null as string | null };
+  const defence = { shared: 1, answered: 0, scored: 0, noticed: 0, logged: 0, missed: 0, unsure: 0, noticedPercent: null as number | null, medianMinutesToNotice: null, gaps: [] as object[] };
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+  const api = await mockApi(page, {
+    [`GET /api/engagements/${ID}`]: { json: view("in_window") },
+    [`GET /api/engagements/${ID}/report`]: { status: 404, json: { error: "Report not found" } },
+    [`GET /api/engagements/${ID}/progress`]: () => ({
+      json: {
+        coverage: [area("ATHN", "Sign-in", "done"), area("SESS", "Sessions", "in_progress"), area("APIT", "APIs", "not_applicable", "There is no API")],
+        findings: [{ id: "f1", host: "shop.example.com", area: "ATHN", severity: "high", cvss_vector: null, title: "Sign-in has no lock-out", evidence: "Seen.", business_impact: "Accounts could be taken over.", remediation: "Limit attempts.", attack_refs: [], status: "confirmed", withdrawn_reason: null, found_at: started, confirmed_at: started, updated_at: started }],
+        activity: [entry],
+        defence,
+      },
+    }),
+    [`POST /api/engagements/${ID}/activity`]: () => {
+      Object.assign(entry, { response: "not_noticed", responded_at: started });
+      Object.assign(defence, { answered: 1, scored: 1, missed: 1, noticedPercent: 0, gaps: [{ area: "ATHN", name: "Sign-in", count: 1, advice: "Alert on repeated failed sign-ins." }] });
+      return { json: { ok: true } };
+    },
+  });
+  await page.goto(`/dashboard/engagements/${ID}`);
+  await expect(page.getByText(/1 of 2 areas done/)).toBeVisible();
+  await expect(page.getByText("Sign-in has no lock-out")).toBeVisible();
+  await page.getByRole("button", { name: /^Answer: Repeated failed sign-ins/ }).click();
+  await page.getByLabel("What happened?").selectOption("not_noticed");
+  await page.getByRole("button", { name: "Save answer" }).click();
+  await expect(page.getByText(/Noticed 0 of 1 \(0%\)/)).toBeVisible();
+  await expect(page.getByText("Where to improve first")).toBeVisible();
+  expect(api.to("POST", `/api/engagements/${ID}/activity`)[0].body).toMatchObject({ activityId: "a1", response: "not_noticed" });
+  // Nothing on the page is wider than the phone it is read on.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("after the report, the customer asks for a retest and creates a letter", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  const day = (n: number) => new Date(Date.now() + n * 24 * HOUR).toISOString();
+  const finding = { id: "i1", host: "a-long-system-name.shop.example.com", severity: "high", title: "Sign-in has no lock-out" };
+  const terms = { included: 2, left: 2, askBefore: day(50), problem: null as string | null };
+  const retests: object[] = [];
+  const letters: object[] = [];
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+  const api = await mockApi(page, {
+    [`GET /api/engagements/${ID}`]: { json: view("reported") },
+    [`GET /api/engagements/${ID}/report`]: { json: { report: { id: "r1", status: "acknowledged", summary: "One issue.", published_at: day(-1), acknowledged_at: day(-1) }, items: [{ ...finding, priority: 1, outcome: "confirmed", retest_status: "not_retested", business_impact: "" }] } },
+    [`GET /api/engagements/${ID}/progress`]: { json: { coverage: [], findings: [], activity: [], defence: { shared: 0, answered: 0, scored: 0, noticed: 0, logged: 0, missed: 0, unsure: 0, noticedPercent: null, medianMinutesToNotice: null, gaps: [] } } },
+    [`GET /api/engagements/${ID}/retests`]: () => ({ json: { terms, retests, items: [finding], until: day(30) } }),
+    [`POST /api/engagements/${ID}/retests`]: () => {
+      Object.assign(terms, { left: 1, problem: "A retest is already waiting." });
+      retests.push({ id: "t1", status: "requested", customer_note: "", authorised_by_name: "A Person", authorised_by_role: "Director", authorised_text: "", authorised_until: day(30), requested_at: day(0), tested_at: null, answer: "", answered_at: null, items: [{ item_id: "i1", result: null, note: "", ...finding }] });
+      return { status: 201, json: { id: "t1" } };
+    },
+    [`GET /api/engagements/${ID}/letters`]: () => ({ json: { enabled: true, problem: null, letters } }),
+    [`POST /api/engagements/${ID}/letters`]: () => {
+      letters.push({ id: "l1", code: "ABCDE-FGHJK-MNPQR-STVWX", details: {}, issued_at: day(0), withdrawn_at: null, url: "https://www.example.test/verify/ABCDE-FGHJK-MNPQR-STVWX" });
+      return { status: 201, json: {} };
+    },
+  });
+  await page.goto(`/dashboard/engagements/${ID}`);
+  await page.getByRole("button", { name: "Ask for a retest" }).click();
+  await page.getByRole("checkbox", { name: /Sign-in has no lock-out/ }).check();
+  await page.getByLabel("Your full name").fill("A Person");
+  await page.getByLabel("Your role").fill("Director");
+  await page.getByRole("checkbox", { name: /I give Hebrides Cyber permission/ }).check();
+  await page.getByRole("button", { name: "Give permission and ask" }).click();
+  await expect(page.getByText(/A Person \(Director\) gave permission until/)).toBeVisible();
+  expect(api.to("POST", `/api/engagements/${ID}/retests`)[0].body).toMatchObject({ action: "request", itemIds: ["i1"], agree: true });
+  await page.getByRole("button", { name: "Create a letter" }).click();
+  await expect(page.getByRole("link", { name: /verify\/ABCDE/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 test("the engagements list links each engagement to its status page", async ({ page }) => {
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {
@@ -193,4 +274,60 @@ test("signing early shows the 30-day warning", async ({ page }) => {
   await mockApi(page, { [`GET /api/engagements/${ID}`]: { json: far } });
   await page.goto(`/dashboard/engagements/${ID}`);
   await expect(page.getByText(/one signed today would end before the testing window does/)).toBeVisible();
+});
+
+test("a sign-in can be handed over on a phone, and is never shown back", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const api = await open(page, "in_window");
+  await page.getByRole("button", { name: "Hand over a sign-in" }).click();
+  await page.getByLabel("System", { exact: true }).selectOption("shop.example.com");
+  await page.getByLabel("What is it for?").fill("Standard user");
+  await page.getByLabel("Password or key").fill("Winter2026!");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Save it encrypted" }).click();
+
+  await expect(page.getByText("Standard user")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Erase Standard user" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Show/ })).toHaveCount(0);
+  expect(await page.content()).not.toContain("Winter2026!");
+  const [post] = api.to("POST", `/api/engagements/${ID}/handling`);
+  expect(post.body).toMatchObject({ action: "add", host: "shop.example.com", secret: "Winter2026!" });
+});
+
+test("a customer asks for a test, and messages the team, on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  const requests: object[] = [];
+  const messages: object[] = [];
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+  const api = await mockApi(page, {
+    "GET /api/engagements": { json: { engagements: [] } },
+    "GET /api/engagement-requests": () => ({ json: { enabled: true, requests } }),
+    "POST /api/engagement-requests": () => {
+      requests.push({ id: "q1", status: "open", organisation: "Acme Ltd", systems: ["a-long-system-name.shop.example.com"], goal: "G", timing: "", answer: "", engagement_id: null, created_at: "2026-12-20T00:00:00Z" });
+      return { status: 201, json: { id: "q1" } };
+    },
+    [`GET /api/engagements/${ID}`]: { json: view("in_window") },
+    [`GET /api/engagements/${ID}/messages`]: () => ({ json: { messages, alerts: [{ event: "testing_started", sent_to: ["email"], created_at: "2026-12-20T09:00:00Z" }], chatAlerts: false } }),
+    [`POST /api/engagements/${ID}/messages`]: () => {
+      messages.push({ id: "m1", from_team: false, body: "The shop is slow", created_at: "2026-12-20T10:00:00Z", read_at: null });
+      return { status: 201, json: { id: "m1" } };
+    },
+  });
+  await page.goto("/dashboard/engagements");
+  await page.getByRole("button", { name: "Ask for a test" }).click();
+  await page.getByLabel("Organisation").fill("Acme Ltd");
+  await page.getByLabel(/Websites or systems/).fill("a-long-system-name.shop.example.com");
+  await page.getByLabel("What do you want to find out?").fill("Can one customer see another's orders?");
+  await fits();
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByText(/Waiting for our answer/)).toBeVisible();
+  expect(api.to("POST", "/api/engagement-requests")[0].body).toMatchObject({ systems: ["a-long-system-name.shop.example.com"] });
+
+  await page.goto(`/dashboard/engagements/${ID}`);
+  await expect(page.getByText(/Testing started, .* by email/)).toBeVisible();
+  await page.getByLabel("Message the testing team").fill("The shop is slow");
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page.getByRole("list", { name: "Messages" }).getByText("The shop is slow")).toBeVisible();
+  await fits();
 });
