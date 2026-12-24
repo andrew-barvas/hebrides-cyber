@@ -660,6 +660,13 @@ const NO_SCAN = "00000000-0000-0000-0000-000000000000";
 /** Domains reach a PostgREST filter string, so anything but plain DNS characters is refused. */
 const FILTER_SAFE_DOMAIN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
 
+/** Actions logs are public, and a provider's error can quote the address or site it was sent. */
+const forPublicLog = (message: string) =>
+  message
+    .replace(/https?:\/\/[^\s"'<>]+/gi, "[url]")
+    .replace(/[^\s"'<>(),:;]+@[^\s"'<>(),:;]+/g, "[email]")
+    .replace(/\b(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]+\b/gi, "[host]");
+
 export async function sendSweepHostnameAlerts(
   supabase: SupabaseClient,
   ownerId: string,
@@ -670,7 +677,7 @@ export async function sendSweepHostnameAlerts(
   const result: SweepAlertResult = { reported: null, silentlyRecorded: [], hostnamesDeferred: false, delivered: false, migrationPending: false, errors: [] };
   const fail = (message: string) => {
     result.errors.push(message);
-    console.error(`[attackSurfaceMonitor] sweep ${targetUrl}: ${message}`);
+    console.error(`[attackSurfaceMonitor] sweep for account ${ownerId}: ${forPublicLog(message)}`);
   };
 
   try {
