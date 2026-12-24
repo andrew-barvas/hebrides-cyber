@@ -716,7 +716,7 @@ export default function ScanDetailPage() {
                 <h1 className="text-2xl font-bold text-cybertext break-all print:text-slate-800">{targetUrl}</h1>
                 <p className="mt-1 text-sm text-cybermuted print:text-slate-500">Security scan report · {checkedAt}</p>
               </div>
-              <div className="no-print flex shrink-0 flex-wrap gap-2">
+              <div className="no-print flex flex-wrap gap-2">
                 <ReplayButton scanId={result.scan_id} token={sessionToken} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} format="csv" targetUrl={targetUrl} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} kind="compliance" format="md" targetUrl={targetUrl} />

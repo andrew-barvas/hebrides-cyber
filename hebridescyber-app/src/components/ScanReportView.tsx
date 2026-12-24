@@ -12,6 +12,7 @@
 // includes — only score/summary/counts/findings. The public view is a reduced
 // view by design, not a 1:1 mirror of the owner's dashboard.
 import { scoreLabel } from "@/lib/scanners/riskScore";
+import Link from "next/link";
 import { useState } from "react";
 import type { DiffStatus, FindingsDiff } from "@/lib/findingsDiff";
 import { COMPLIANCE_FRAMEWORK_LABELS, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceRef, type ComplianceFramework } from "@/lib/scanners/compliance";
@@ -526,9 +527,9 @@ function RetestFindingButton({ scanId, token, checkId }: { scanId: string; token
     return (
       <p role="status" className="mt-3 text-xs text-cybermuted print:hidden">
         A full scan of this site is queued. Deep checks can take an hour or more; the result will be in{" "}
-        <a href="/dashboard/scans" className="text-neon underline hover:no-underline">
+        <Link href="/dashboard/scans" className="text-neon underline hover:no-underline">
           your scans
-        </a>
+        </Link>
         .
       </p>
     );
