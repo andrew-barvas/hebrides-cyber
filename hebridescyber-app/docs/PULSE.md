@@ -21,6 +21,10 @@ all of them. It's a shared part of the platform, not a product: one function
 | Certificates | From the newest scan of each monitored host in the last 14 days, with the days left worked out now. Expired, 30 days or fewer, or not known | `scan_results` |
 | Sites down | Uptime monitors whose last status is a clear "down". "Seems down" isn't counted | `uptime_monitors` |
 | Tracked threats | Threat Watch exposures judged Exposed and still open or in progress. "Possibly exposed" isn't counted | `threat_exposures` |
+| Found, last 7 days | Findings first seen in the window. One fixed more than 7 days before it came back counts again. False positives and info findings are left out, by the same rules as `/api/estate/changes` | `finding_lifecycle` |
+| Fixed, last 7 days | Findings a later scan looked for and no longer saw. Nobody can set this by hand | the same |
+| Time to fix | The median days from first seen to fixed, over the last 90 days, with the number of fixes. Left out when nothing was fixed | the same |
+| Assets known | Everything in the asset register that isn't retired, on the kinds the plan shows. "Not seen recently" is the register's own `unknown`. Kit you list yourself has no such state, so it's never counted as seen or unseen. Left out while the register is off | `assets` |
 | Penetration tests | Engagements that are authorised or in their window. Shown only when there is one | `engagements` |
 
 ## The order of "needs attention"
@@ -53,7 +57,14 @@ flaw is in lines 1 and 6.
   checked".
 - **Read only.** It starts no scan and contacts no customer system.
 
+## Known limits
+
+- Older duplicate findings that were merged into one were closed as "resolved"
+  when that happened, and look the same as a fix here. It happened once for each.
+- "Seen" isn't "scanned". A hostname can be seen in DNS and never scanned; "not
+  checked" above is the scan count.
+
 ## Not built
 
-Another account's Pulse for a team member, history, and a view across clients.
+Another account's Pulse for a team member, a trend over months, and a view across clients.
 The response has no account parameter: it always answers for the caller.
