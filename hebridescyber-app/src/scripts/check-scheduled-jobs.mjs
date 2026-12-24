@@ -34,6 +34,7 @@ export const JOBS = [
   { file: "webhook-deliveries.yml", maxHours: FREQUENT, what: "Webhook deliveries" },
   { file: "scheduled-reports.yml", maxHours: FREQUENT, what: "Customers' scheduled reports" },
   { file: "weekly-fix-email.yml", maxHours: WEEKLY, what: "The weekly fix email" },
+  { file: "lookout-reports-due.yml", maxHours: WEEKLY, what: "Reminders to us about Lookout reports to write" },
   { file: "monthly-digest.yml", maxHours: MONTHLY, what: "The monthly score email" },
   { file: "uptime.yml", maxHours: FREQUENT, what: "The check that the site is up" },
   { file: "uptime-sync.yml", maxHours: FREQUENT, what: "Customers' uptime alerts" },

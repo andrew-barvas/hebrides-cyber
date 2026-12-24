@@ -55,6 +55,7 @@ const SAFE: Record<string, [number, string]> = {
   "lib/findingsView.ts scan_results": [1, "one scan per host, from at most 500 scans"],
   "lib/kevRecheck/service.ts emerging_threat_alerts": [1, "the known-exploited CVEs one recheck of one site covers"],
   "lib/kitWatch/job.ts emerging_threat_alerts": [1, "the known-exploited CVEs open on one piece of kit"],
+  "lib/lookoutCustomer.ts users": [2, "one account by id or email; then at most 100 ids at a time from the due list"],
   "lib/planAccess.ts subscriptions": [1, "the linked accounts of one partner, one row each"],
   "lib/planAccess.ts users": [1, "the linked accounts of one partner, one row each"],
   "lib/reportTrends.ts scan_results": [1, "200 scans at a time, one row each"],
