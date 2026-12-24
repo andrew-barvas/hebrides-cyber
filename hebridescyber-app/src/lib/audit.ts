@@ -47,8 +47,8 @@ export async function logAuditEvent(supabaseAdmin: SupabaseClient, event: AuditE
       resource_id: event.resourceId ?? null,
       metadata: event.metadata ?? null,
     });
-    if (error) console.error(`[audit] failed to log "${event.action}":`, error.message);
+    if (error) console.error("[audit] failed to log %s:", event.action, error.message);
   } catch (err) {
-    console.error(`[audit] threw while logging "${event.action}":`, (err as Error).message);
+    console.error("[audit] threw while logging %s:", event.action, (err as Error).message);
   }
 }
