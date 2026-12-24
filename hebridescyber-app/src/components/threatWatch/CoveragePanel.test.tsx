@@ -47,4 +47,16 @@ describe("CoveragePanel", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(container).toBeEmptyDOMElement());
   });
+
+  it("says how old each source is, and never shows an unread one as up to date", async () => {
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+    const sources = [{ key: "exploited", at: hoursAgo(3), state: "fresh" }, { key: "vendors", at: hoursAgo(20), state: "late" }, { key: "answers", at: null, state: "unknown" }];
+    reply = { status: 200, body: { complete: true, gaps: [], sources } };
+    render(<CoveragePanel token="tok" />);
+    const value = async (label: string) => (await screen.findByText(label)).nextElementSibling?.textContent;
+    expect(await value("Known exploited list (CISA)")).toBe("3 hours ago");
+    expect(await value("Vendor and NCSC advisories")).toBe("20 hours ago");
+    expect(await value("Your answers worked out from them")).toBe("Couldn't check");
+    expect(screen.getByText(/a very new threat may be missing/)).toBeInTheDocument();
+  });
 });

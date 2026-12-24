@@ -30,6 +30,7 @@ const MONTHLY = 34 * DAY;
 export const JOBS = [
   { file: "scheduled-scans.yml", maxHours: DAILY, what: "Customers' scheduled scans" },
   { file: "emerging-threats.yml", maxHours: FREQUENT, what: "Threat Watch and exploited-vulnerability alerts" },
+  { file: "scan-windows.yml", maxHours: FREQUENT, what: "Scans of sites that have a scan window" },
   { file: "webhook-deliveries.yml", maxHours: FREQUENT, what: "Webhook deliveries" },
   { file: "scheduled-reports.yml", maxHours: FREQUENT, what: "Customers' scheduled reports" },
   { file: "weekly-fix-email.yml", maxHours: WEEKLY, what: "The weekly fix email" },

@@ -28,6 +28,7 @@ describe("API-spec findings", () => {
     expect(isExtendedToolFinding("api-spec.sqli:GET:/users:id")).toBe(true);
     expect(isExtendedToolFinding("api-spec.sqli-path:GET:/users/{id}:id")).toBe(true);
     expect(isExtendedToolFinding("api-spec.xss:POST:/search:q")).toBe(true);
+    expect(isExtendedToolFinding("api-spec.schema-violation:POST:/users")).toBe(true);
     // The base suite's passive API-spec check shares the namespace.
     expect(isExtendedToolFinding("api-spec.auth-bypass:GET:/admin")).toBe(false);
     expect(isExtendedToolFinding("api-spec.excessive-data:/users")).toBe(false);

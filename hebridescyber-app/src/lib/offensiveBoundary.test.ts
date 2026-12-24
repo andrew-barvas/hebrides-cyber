@@ -194,8 +194,8 @@ describe("requests we send ourselves", () => {
   const spec = { openapi: "3.0.0", paths: { "/a": { get: { parameters: [{ name: "q", in: "query" }, { name: "r", in: "query" }] } }, "/b": { get: { parameters: [{ name: "q", in: "query" }] } } } };
   const specDb = () => {
     const b: Record<string, unknown> = {};
-    for (const k of ["from", "select", "eq", "order"]) b[k] = () => b;
-    b.limit = async () => ({ data: [{ spec_content: spec }] });
+    for (const k of ["from", "select", "eq"]) b[k] = () => b;
+    b.order = async () => ({ data: [{ spec_content: spec, target_url: TARGET }], error: null });
     return b as unknown as SupabaseClient;
   };
 

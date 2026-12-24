@@ -2,15 +2,19 @@
 
 // "What we can't see" on the threat board (docs/THREAT-WATCH.md §3.8): the
 // gaps behind a Not seen. A list that couldn't be read says so, and "no gaps"
-// is only said when all of them were.
+// is only said when all of them were. Below them, how old the lists we compare
+// with are.
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { EyeOff } from "lucide-react";
 import { Card, CardTitle } from "@/components/ui/card";
 import type { Coverage, CoverageGap } from "@/lib/threatWatch/coverage";
+import type { SourceFreshness, SourceKey } from "@/lib/threatWatch/sourceFreshness";
+import { cn } from "@/lib/utils";
 import { callApi, withAccount } from "./api";
 import { shortDate } from "./ExposureRows";
+import { timeAgo } from "./timeAgo";
 
 const COPY: Record<CoverageGap["kind"], { title: (n: number) => string; unread: string; href: string; action: string }> = {
   sites: { title: (n) => `${n} ${n === 1 ? "website" : "websites"} with no scan in 14 days`, unread: "We couldn't check when your websites were last scanned.", href: "/dashboard/scans", action: "Run a scan" },
@@ -19,11 +23,36 @@ const COPY: Record<CoverageGap["kind"], { title: (n: number) => string; unread: 
   errors: { title: (n) => `${n} ${n === 1 ? "asset" : "assets"} we couldn't check`, unread: "We couldn't list the assets we failed to check.", href: "/dashboard/threats/exposures?verdict=error&sort=asset", action: "See which" },
 };
 
+const SOURCE_LABEL: Record<SourceKey, string> = {
+  exploited: "Known exploited list (CISA)",
+  vendors: "Vendor and NCSC advisories",
+  answers: "Your answers worked out from them",
+};
+const age = (s: SourceFreshness) => (s.state === "unknown" ? "Couldn't check" : s.at ? timeAgo(s.at) : "Not yet");
+
+function Sources({ sources }: { sources: SourceFreshness[] }) {
+  const late = sources.some((s) => s.state === "late");
+  return (
+    <section aria-label="How up to date this is" className="space-y-2 border-t border-cyberborder pt-3">
+      <h3 className="text-sm font-semibold text-cybertext">How up to date this is</h3>
+      <dl className="space-y-1 text-sm">
+        {sources.map((s) => (
+          <div key={s.key} className="flex flex-wrap justify-between gap-x-3">
+            <dt className="text-cybermuted">{SOURCE_LABEL[s.key]}</dt>
+            <dd className={cn(s.state === "fresh" ? "text-cybertext" : "text-warning")}>{age(s)}</dd>
+          </div>
+        ))}
+      </dl>
+      {late && <p className="text-xs text-warning">Something hasn&apos;t been updated for 12 hours or more, so a very new threat may be missing. We&apos;re told when this happens.</p>}
+    </section>
+  );
+}
+
 export function CoveragePanel({ token, account }: { token: string; account?: string }) {
-  const [state, setState] = useState<{ kind: "loading" } | { kind: "hidden" } | { kind: "error" } | { kind: "ready"; coverage: Coverage }>({ kind: "loading" });
+  const [state, setState] = useState<{ kind: "loading" } | { kind: "hidden" } | { kind: "error" } | { kind: "ready"; coverage: Coverage & { sources?: SourceFreshness[] } }>({ kind: "loading" });
   useEffect(() => {
     let cancelled = false;
-    callApi<Coverage>(token, withAccount("/api/threats/coverage", account)).then((r) => {
+    callApi<Coverage & { sources?: SourceFreshness[] }>(token, withAccount("/api/threats/coverage", account)).then((r) => {
       if (cancelled) return;
       // On Basic there are no per-asset answers to have gaps in.
       setState(r.ok ? { kind: "ready", coverage: r.body } : r.status === 403 ? { kind: "hidden" } : { kind: "error" });
@@ -78,6 +107,7 @@ export function CoveragePanel({ token, account }: { token: string; account?: str
           })}
         </ul>
       )}
+      {state.kind === "ready" && state.coverage.sources && <Sources sources={state.coverage.sources} />}
     </Card>
   );
 }

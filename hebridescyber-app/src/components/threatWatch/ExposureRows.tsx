@@ -17,6 +17,7 @@ import type { ListedExposure } from "@/lib/threatWatch/exposureList";
 import { COLUMN_LABELS, CRITICALITY_LABELS, ENVIRONMENT_LABELS, filtersToParams, type ExposureColumn, type ExposureFilterSet, type ExposureSort } from "@/lib/threatWatch/filters";
 import { cn } from "@/lib/utils";
 import { callApi, SELECT_CLASS, withAccount, type Options } from "./api";
+import { timeAgo } from "./timeAgo";
 import { VerdictBadge } from "./badges";
 import { FixTracker } from "./FixTracker";
 
@@ -50,6 +51,7 @@ function Cell({ column, row, personName }: { column: ExposureColumn; row: Listed
         <>
           <VerdictBadge verdict={row.verdict} label={row.verdictLabel} />
           {row.checkError && <span className="mt-1 block text-xs text-warning">The last check failed</span>}
+          <span className="mt-1 block text-xs text-cybermuted">Worked out {timeAgo(row.lastCheckedAt)}</span>
         </>
       );
     case "confidence":

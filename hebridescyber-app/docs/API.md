@@ -1074,6 +1074,10 @@ The estate summary at the top of the Overview: always the caller's own account, 
 Session-authenticated (the dashboard's own route, like `/api/findings`). `days` is 7, 30 or 90 (default 30). Answers what changed across every site you monitor in that window: `opened`, `fixed` and `openNow` finding counts by severity (critical, high, medium, low, total), `newHosts` (hostnames first seen in the window), the `hosts` with the most change, and up to ten `notableOpened` critical and high findings. Active false positives are left out; accepted and snoozed findings still count. A finding that was fixed and came back keeps its original first-seen date, so it appears in `openNow`, not `opened`. Before finding history exists the response is `{ "available": false }`.
 
 
+## `GET /api/estate/history`
+
+What changed on your sites from one scan to the next. `days` is 7, 30 or 90 (default 30). `changes`, newest first: `site`, `at`, `kind` (`host`, `certificate`, `dns`, `software` or `port`) and `text`. `gaps` lists scans that couldn't check something they had checked before: that is not "no change". `truncated` is true when only the newest 300 scans were read, and `since` is then the oldest of them. Session or API key; your own data; no plan gate.
+
 ## `GET /api/estate/map`
 
 Every known host for your account, grouped by registrable domain: `web` (the newest httpx record's status, title and server, or `null` when never probed), `certificate` (expiry, days left and issuer from the newest scan of that host, or `null`), `exposedPorts` (from open `network-exposure.open-port:*` findings), `openFindings` by severity (false positives left out) and `scanId` (its newest report). `totals` counts hosts, hosts answering on the web, certificates expiring within 30 days and hosts with critical or high issues. Session or API key; your own data; no plan gate.
@@ -1271,7 +1275,7 @@ plan of the account being looked at, with the same `?account=`:
   account owner and team admins.
 - `PATCH /api/threats/assets/{id} { criticality?, environment? }`: the account
   owner and team admins; a device's, the account owner only.
-- `GET /api/threats/coverage` returns `{ gaps, complete }`, what we can't see.
+- `GET /api/threats/coverage` returns `{ gaps, complete, sources }`, what we can't see. Each of `sources` has `key` (`exploited`, `vendors` or `answers`), `at` (its last run that worked, or null) and `state` (`fresh`, `late` after 12 hours, or `unknown` when we couldn't look).
   A gap's `total` is `null` when it couldn't be read, which isn't none.
 
 Reports and trends (phase 7b). Sessions only, Pro and up on the plan of the
