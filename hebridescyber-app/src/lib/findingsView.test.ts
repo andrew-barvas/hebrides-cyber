@@ -344,11 +344,23 @@ function fakeClient(t: Tables): SupabaseClient {
     const res = (): Res =>
       ({ finding_lifecycle: t.lifecycle, finding_triage: t.triage, sla_policies: t.policy, scans: t.scans, scan_results: t.results, finding_work_status: t.work ?? ok([]) })[table] as Res;
     const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "is", "order", "limit", "in"]) b[m] = () => b;
-    // The page after the last row: always empty here (pagedRead.ts asks for it).
-    b.gt = () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) });
+    for (const m of ["select", "eq", "is", "in"]) b[m] = () => b;
+    // As Supabase answers: rows in the order asked for, after the id asked for
+    // (pagedRead.ts), and never more than 1,000 whatever .limit() says.
+    let after: string | null = null;
+    let sortBy: string | null = null;
+    b.gt = (_column: string, id: string) => ((after = id), b);
+    b.order = (column: string) => ((sortBy = column), b);
+    b.limit = () => b;
     b.maybeSingle = () => Promise.resolve(res());
-    b.then = (resolve: (v: unknown) => unknown) => Promise.resolve(res()).then(resolve);
+    const answer = (): Res => {
+      const { data, error } = res();
+      if (error || !Array.isArray(data)) return { data, error };
+      const rows = (data as Array<Record<string, string>>).map((r, i) => ({ ...r, id: r.id ?? `row-${String(i).padStart(6, "0")}` }) as Record<string, string>);
+      if (sortBy === "id" || sortBy === "first_seen_at") rows.sort((x, y) => (x[sortBy!] < y[sortBy!] ? -1 : x[sortBy!] > y[sortBy!] ? 1 : 0));
+      return { data: rows.filter((r) => after === null || r.id > after).slice(0, 1000), error: null };
+    };
+    b.then = (resolve: (v: unknown) => unknown) => Promise.resolve(answer()).then(resolve);
     return b;
   };
   return { from } as unknown as SupabaseClient;
@@ -458,11 +470,26 @@ describe("loadFindingsView", () => {
     expect(noResults.ok && noResults.data.rows[0].scanId).toBeNull();
   });
 
-  it("flags and trims an over-long list", async () => {
+  it("lists every open finding past the 1,000 rows Supabase sends at once, the newest included", async () => {
     vi.mocked(hasSlaAccess).mockResolvedValue(false);
-    const many = Array.from({ length: MAX_OPEN_ROWS + 1 }, (_, i) => life("a.example", `x.${i}`, "low", 1));
-    const result = await loadFindingsView(fakeClient(tables({ lifecycle: ok(many) })), "o", NOW);
+    const old = Array.from({ length: 2400 }, (_, i) => ({ ...life("a.example", `x.${i}`, "low", 30), id: `f-${String(i).padStart(5, "0")}` }));
+    const newest = { ...life("b.example", "nuclei.cve-9", "critical", 0), id: "f-99999" };
+    const work = ok([...old.map((f) => ({ id: `w-${f.id}`, owner: "o", target_host: "a.example", check_id: f.check_id, status: "in_progress", set_by: "o", set_at: daysAgo(1) }))]);
+    const result = await loadFindingsView(fakeClient(tables({ lifecycle: ok([...old, newest]), work })), "o", NOW);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.rows).toHaveLength(2401);
+    expect(result.data.truncated).toBe(false);
+    expect(result.data.rows.some((r) => r.checkId === "nuclei.cve-9")).toBe(true);
+    expect(result.data.rows.filter((r) => r.status === "in_progress")).toHaveLength(2400);
+  });
+
+  it("flags and trims an over-long list, keeping the most severe findings", async () => {
+    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    const many = Array.from({ length: MAX_OPEN_ROWS + 1 }, (_, i) => ({ ...life("a.example", `x.${i}`, "low", 30), id: `f-${String(i).padStart(5, "0")}` }));
+    const worst = { ...life("b.example", "nuclei.cve-9", "critical", 0), id: "f-99999" };
+    const result = await loadFindingsView(fakeClient(tables({ lifecycle: ok([...many, worst]) })), "o", NOW);
     expect(result.ok && result.data.truncated).toBe(true);
     expect(result.ok && result.data.rows).toHaveLength(MAX_OPEN_ROWS);
+    expect(result.ok && result.data.rows.some((r) => r.severity === "critical")).toBe(true);
   });
 });

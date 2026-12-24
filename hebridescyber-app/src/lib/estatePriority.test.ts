@@ -16,6 +16,7 @@ import {
   type HostSignals,
   type TargetContext,
 } from "./estatePriority";
+import { pagedAnswer } from "./threatWatch/testDb";
 
 const row = (over: Partial<FindingRow> = {}): FindingRow => ({
   key: "a.example headers.hsts", host: "a.example", checkId: "headers.hsts", checkBase: "headers.hsts", category: "headers",
@@ -203,12 +204,12 @@ describe("buildTargetContexts", () => {
 });
 
 describe("loadTargetContexts", () => {
-  type Result = { data: unknown; error: unknown };
+  type Result = { data: Array<Record<string, unknown>> | null; error: { code?: string; message: string } | null };
   const client = (targets: Result, register: Result = { data: [], error: null }) => {
-    const eq = vi.fn().mockResolvedValue(targets);
+    const eq = vi.fn(() => pagedAnswer(targets.data, targets.error));
     const select = vi.fn(() => ({ eq }));
-    const not = vi.fn().mockResolvedValue(register);
-    const registerChain = { eq: vi.fn(() => registerChain), not };
+    const not = vi.fn(() => pagedAnswer(register.data, register.error));
+    const registerChain: { eq: ReturnType<typeof vi.fn>; not: typeof not } = { eq: vi.fn(() => registerChain), not };
     const registerSelect = vi.fn(() => registerChain);
     const from = vi.fn((table: string) => (table === "assets" ? { select: registerSelect } : { select }));
     return { client: { from } as unknown as SupabaseClient, select, eq, registerSelect, registerChain, not };
@@ -217,7 +218,7 @@ describe("loadTargetContexts", () => {
   it("reads the caller's own targets", async () => {
     const c = client({ data: [{ target_url: "https://a.example", criticality: "high", environment: null }], error: null });
     const r = await loadTargetContexts(c.client, "o1");
-    expect(c.select).toHaveBeenCalledWith("target_url, criticality, environment, scan_profile");
+    expect(c.select).toHaveBeenCalledWith("id, target_url, criticality, environment, scan_profile");
     expect(c.eq).toHaveBeenCalledWith("owner", "o1");
     expect(r).toMatchObject({ available: true, complete: true });
     expect(r.contexts.get("a.example")?.criticality).toBe("high");
@@ -238,7 +239,7 @@ describe("loadTargetContexts", () => {
   });
 
   it("falls back to monitored targets before the register's migration, still complete", async () => {
-    const c = client({ data: [{ target_url: "https://a.example", criticality: "high" }], error: null }, { data: null, error: { code: "42P01" } });
+    const c = client({ data: [{ target_url: "https://a.example", criticality: "high" }], error: null }, { data: null, error: { code: "42P01", message: "x" } });
     const r = await loadTargetContexts(c.client, "o1");
     expect(r).toMatchObject({ available: true, complete: true });
     expect(r.contexts.get("a.example")?.criticality).toBe("high");
@@ -252,7 +253,7 @@ describe("loadTargetContexts", () => {
   });
 
   it("treats a missing column as before-067: unavailable but complete", async () => {
-    const r = await loadTargetContexts(client({ data: null, error: { code: "42703" } }).client, "o1");
+    const r = await loadTargetContexts(client({ data: null, error: { code: "42703", message: "x" } }).client, "o1");
     expect(r).toMatchObject({ available: false, complete: true });
     expect(r.contexts.size).toBe(0);
   });

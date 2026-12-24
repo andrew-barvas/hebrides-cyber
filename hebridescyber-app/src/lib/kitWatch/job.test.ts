@@ -70,8 +70,8 @@ function db(items: KitItemRow[], extra: Responder = () => undefined) {
     if (call.table === "subscriptions") {
       return {
         data: [
-          { owner: OWNER, plan: "pro", status: "active", slack_webhook_url: "https://hooks.slack.com/services/T/B/x", ms_teams_webhook_url: "https://x.webhook.office.com/y" },
-          { owner: "basic-owner", plan: "basic", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null },
+          { id: "sub-1", owner: OWNER, plan: "pro", status: "active", slack_webhook_url: "https://hooks.slack.com/services/T/B/x", ms_teams_webhook_url: "https://x.webhook.office.com/y" },
+          { id: "sub-2", owner: "basic-owner", plan: "basic", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null },
         ],
       };
     }

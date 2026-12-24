@@ -175,7 +175,7 @@ describe("runEmergingThreatCheck with kit", () => {
 
   it("alerts a Pro owner about their kit the same run a KEV entry is added", async () => {
     const { client, calls } = fakeSupabase((c) => {
-      if (c.table === "subscriptions") return { data: has(c, "in", "owner") ? [] : [{ owner: OWNER, plan: "pro", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null }] };
+      if (c.table === "subscriptions") return { data: has(c, "in", "owner") ? [] : [{ id: "sub-1", owner: OWNER, plan: "pro", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null }] };
       if (c.table === "users") return c.columns === "id" ? { data: [] } : { data: { email: "owner@example.com" } };
       if (c.table === "scans") return { data: [] };
       if (c.table === "kit_items") return { data: [kit()] };
@@ -191,7 +191,7 @@ describe("runEmergingThreatCheck with kit", () => {
 
   it("reports a kit read failure for that owner", async () => {
     const { client } = fakeSupabase((c) => {
-      if (c.table === "subscriptions") return { data: has(c, "in", "owner") ? [] : [{ owner: OWNER, plan: "pro", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null }] };
+      if (c.table === "subscriptions") return { data: has(c, "in", "owner") ? [] : [{ id: "sub-1", owner: OWNER, plan: "pro", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null }] };
       if (c.table === "users") return { data: [] };
       if (c.table === "scans") return { data: [] };
       if (c.table === "kit_items") return { error: { message: "timeout" } };

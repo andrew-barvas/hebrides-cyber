@@ -30,6 +30,7 @@ import { HaltController, hostAllowedInRun, runWithHalt } from "./toolHalt";
 import { runCairn } from "../worker/tools/cairn";
 import { runSessionCheck } from "../worker/tools/sessionCheck";
 import { runStrix } from "../worker/tools/strix";
+import { pagedAnswer } from "./threatWatch/testDb";
 
 const admin = {} as SupabaseClient;
 const TARGET = "https://shop.example.com/";
@@ -129,7 +130,7 @@ describe("other checks that contact discovered hosts", () => {
       asked.push(hostname);
       return new Response(null, { status: 200 });
     });
-    const db = { from: () => ({ select: () => ({ eq: () => ({ like: async () => ({ data: [] }) }) }), upsert: async () => ({ error: null }) }) } as unknown as SupabaseClient;
+    const db = { from: () => ({ select: () => ({ eq: () => ({ like: () => pagedAnswer([]) }) }), upsert: async () => ({ error: null }) }) } as unknown as SupabaseClient;
     await inRun(() => runEasmDiscovery(db, "owner-1", "example.com", { targetUrl: TARGET }));
     expect([...new Set(asked)]).toEqual(["api.example.com"]);
   });

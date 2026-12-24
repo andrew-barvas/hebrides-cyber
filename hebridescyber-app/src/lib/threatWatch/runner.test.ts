@@ -58,8 +58,8 @@ function seed(): MemoryDb {
       { id: "t-draft", slug: "draft", status: "draft", current_version: null },
     ],
     threat_versions: [
-      { threat_id: "t-iis", version: 1, snapshot: snapshot("nemesiis", IIS_PRESENCE_RULES), published_at: iso(-48) },
-      { threat_id: "t-kb", version: 1, snapshot: snapshot("exchange-kb", [KB_RULE]), published_at: iso(-48) },
+      { id: "v-iis", threat_id: "t-iis", version: 1, snapshot: snapshot("nemesiis", IIS_PRESENCE_RULES), published_at: iso(-48) },
+      { id: "v-kb", threat_id: "t-kb", version: 1, snapshot: snapshot("exchange-kb", [KB_RULE]), published_at: iso(-48) },
     ],
     scans: [
       { id: "s1", owner: "o1", target_url: "https://www.example.test", status: "completed", created_at: iso(-24), completed_at: iso(-24) },
@@ -130,6 +130,19 @@ describe("runThreatWatch", () => {
     expect(db.rows("threat_watch_runs").find((r) => r.job === "engine")).toMatchObject({ last_success_at: T0.toISOString(), last_error: null });
     expect(db.rows("threat_watch_runs").find((r) => r.job === "engine_full_sweep")).toMatchObject({ last_success_at: T0.toISOString() });
     expect(db.rows("threat_eval_jobs").every((j) => j.status === "done")).toBe(true);
+  });
+
+  it("queues every account that changed, not just the first read's worth", async () => {
+    const db = seed();
+    await runThreatWatch(db.client, { now: T0 });
+    // o1's own scan sorts last, behind more of o2's than one read returns.
+    db.tables.scans.push(...Array.from({ length: 5 }, (_, i) => ({ id: `a${i}`, owner: "o2", target_url: "https://basic.example.test", status: "completed", created_at: iso(1), completed_at: iso(1) })));
+    db.tables.scans.push({ id: "z", owner: "o1", target_url: "https://www.example.test", status: "completed", created_at: iso(1), completed_at: iso(1) });
+    db.tables.agent_devices = [];
+    db.maxRows = 3;
+    const before = db.rows("threat_eval_jobs").length;
+    await runThreatWatch(db.client, { now: at(2) });
+    expect(db.rows("threat_eval_jobs").slice(before).map((j) => j.owner).sort()).toEqual(["o1", "o2"]);
   });
 
   it("re-running the job changes nothing", async () => {
@@ -274,7 +287,7 @@ describe("runThreatWatch", () => {
     const db = seed();
     await runThreatWatch(db.client, { now: T0 });
     db.rows("threats")[1].current_version = 2;
-    db.rows("threat_versions").push({ threat_id: "t-kb", version: 2, snapshot: snapshot("exchange-kb", [KB_RULE], 2), published_at: iso(1) });
+    db.rows("threat_versions").push({ id: "v-new", threat_id: "t-kb", version: 2, snapshot: snapshot("exchange-kb", [KB_RULE], 2), published_at: iso(1) });
     db.rows("agent_devices")[0].last_seen_at = iso(-30);
     db.setNow(iso(2));
     const s = await runThreatWatch(db.client, { now: at(2) });
@@ -337,6 +350,22 @@ describe("loadPublishedSnapshots", () => {
     const threats = await loadPublishedSnapshots(db.client, { kevDates: false });
     expect(threats.length).toBeGreaterThan(0);
     expect(threats.every((t) => !("kevDateAdded" in t))).toBe(true);
+  });
+
+  // Every publish adds a version, so the versions of a modest catalogue pass
+  // Supabase's 1,000-row cap well before the threats themselves do. A threat
+  // whose version was cut off was left out of the run without a word.
+  it("reads every threat, version and KEV date when there are more than one read returns", async () => {
+    const db = seed();
+    db.maxRows = 3;
+    const many = Array.from({ length: 7 }, (_, i) => `t-many-${i}`);
+    db.tables.threats.push(...many.map((id) => ({ id, slug: id, status: "published", current_version: 3 })));
+    db.tables.threat_versions.push(...many.flatMap((id) => [1, 2, 3].map((version) => ({ id: `${id}-v${version}`, threat_id: id, version, snapshot: snapshot(id, IIS_PRESENCE_RULES, version), published_at: iso(-48) }))));
+    db.tables.threat_cves = many.map((id) => ({ id: `${id}-cve`, threat_id: id, kev_date_added: "2026-12-01" }));
+
+    const threats = await loadPublishedSnapshots(db.client);
+
+    expect(threats.filter((t) => t.id.startsWith("t-many-")).map((t) => [t.id, t.version, t.kevDateAdded])).toEqual(many.map((id) => [id, 3, "2026-12-01"]));
   });
 
   it("skips drafts and unreadable snapshots", async () => {

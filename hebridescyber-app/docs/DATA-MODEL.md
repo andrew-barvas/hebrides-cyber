@@ -321,6 +321,12 @@ erDiagram
 
 ## RLS / credential-sensitivity tiers
 
+**Two-step sign-in (migration 116).** Every table with a policy for signed-in
+people also has a restrictive one, `session_meets_two_factor()`: someone with a
+verified second factor gets no rows, and can't write, until the session has used
+it. It looks at the person signed in, not the owner of the data. Exempt:
+`blog_posts` and `rbac_permissions`, which anyone can read.
+
 ```mermaid
 flowchart TB
     classDef t1 fill:#2d6a4f,stroke:#1b4332,color:#fff

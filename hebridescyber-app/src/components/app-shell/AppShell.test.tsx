@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 
-const { getSessionMock, getMfaMock, replaceMock, subscriptionRow } = vi.hoisted(() => ({
+const { getSessionMock, getMfaMock, replaceMock, subscriptionRow, authListener } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
   getMfaMock: vi.fn(),
   replaceMock: vi.fn(),
   subscriptionRow: { current: null as Record<string, unknown> | null },
+  authListener: { current: null as ((event: string, session: unknown) => void) | null },
 }));
 
 vi.mock("next/navigation", () => ({
@@ -20,6 +21,12 @@ vi.mock("@/lib/auth", () => ({
 
 vi.mock("@/lib/supabaseClient", () => ({
   supabase: {
+    auth: {
+      onAuthStateChange: (cb: (event: string, session: unknown) => void) => {
+        authListener.current = cb;
+        return { data: { subscription: { unsubscribe: vi.fn() } } };
+      },
+    },
     from: () => ({
       select: () => ({ maybeSingle: () => Promise.resolve({ data: subscriptionRow.current }) }),
     }),
@@ -62,6 +69,23 @@ describe("AppShell", () => {
       </AppShell>
     );
     expect(await screen.findByTestId("probe")).toHaveTextContent("user-1|owner@example.com|pro|pro|active|https://hooks.slack.com/x");
+  });
+
+  it("gives pages the new token when the session changes, and ignores another person's", async () => {
+    function TokenProbe() {
+      return <p data-testid="token">{useAppSession().accessToken}</p>;
+    }
+    render(
+      <AppShell>
+        <TokenProbe />
+      </AppShell>
+    );
+    expect(await screen.findByTestId("token")).toHaveTextContent("tok");
+    act(() => authListener.current?.("MFA_CHALLENGE_VERIFIED", { ...session, access_token: "tok-after-second-step" }));
+    expect(screen.getByTestId("token")).toHaveTextContent("tok-after-second-step");
+    act(() => authListener.current?.("SIGNED_IN", { user: { id: "user-2" }, access_token: "other" }));
+    act(() => authListener.current?.("SIGNED_OUT", null));
+    expect(screen.getByTestId("token")).toHaveTextContent("tok-after-second-step");
   });
 
   it("keeps billingPlan but drops feature access for a past_due subscription", async () => {

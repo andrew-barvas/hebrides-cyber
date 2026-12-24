@@ -1,4 +1,4 @@
--- 116: let the database store the two Lookout plans.
+-- 117: let the database store the two Lookout plans.
 --
 -- Checkout sells lookout_essentials and lookout_assured (src/lib/planAccess.ts,
 -- SUBSCRIPTION_PLANS), but the last rule on subscriptions.plan (052) allowed only
