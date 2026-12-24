@@ -43,6 +43,15 @@ export type CheckedTemplate = {
   results: CheckResults;
 };
 
+const TRAILING = new Set(".,;:!?'\"");
+
+/** Drops punctuation that follows an address in a sentence. A loop, because the regex form is slow on long runs. */
+function trimPunctuation(url: string): string {
+  let end = url.length;
+  while (end > 0 && TRAILING.has(url[end - 1])) end--;
+  return url.slice(0, end);
+}
+
 /** Web addresses typed as text: email apps turn them into live links that would bypass our tracked link. */
 export function findBareUrls(text: string): string[] {
   const withoutField = text.split(LINK_FIELD).join(" ");
@@ -50,7 +59,7 @@ export function findBareUrls(text: string): string[] {
   const found = withoutField.match(
     /\b(?:https?:\/\/|www\.)[^\s<>()]+|(?<![a-z0-9-]\.?)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|co\.uk|org\.uk|uk|io|info|biz|xyz|online|site|app|me|ly|link|click|top|ru|cn)\b(?:\/[^\s<>()]*)?/gi,
   );
-  return [...new Set((found ?? []).map((u) => u.replace(/[.,;:!?'"]+$/, "")))].slice(0, 10);
+  return [...new Set((found ?? []).map(trimPunctuation))].slice(0, 10);
 }
 
 export function checkTemplate(
