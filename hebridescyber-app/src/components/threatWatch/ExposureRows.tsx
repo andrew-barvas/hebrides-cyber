@@ -18,6 +18,7 @@ import { COLUMN_LABELS, CRITICALITY_LABELS, ENVIRONMENT_LABELS, filtersToParams,
 import { cn } from "@/lib/utils";
 import { callApi, SELECT_CLASS, withAccount, type Options } from "./api";
 import { timeAgo } from "./timeAgo";
+import { WhyWeSayThis } from "./WhyWeSayThis";
 import { VerdictBadge } from "./badges";
 import { FixTracker } from "./FixTracker";
 
@@ -221,15 +222,11 @@ function Row({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
               <p className="text-xs text-cybermuted">
                 Confidence: {row.confidenceLabel}. {row.confidenceText}
               </p>
-              {row.priority.reason && (
-                <p className="text-cybertext">
-                  Priority {row.priority.score} of 100: {row.priority.reason}
-                </p>
-              )}
               <Link href={withAccount(`/dashboard/threats/${row.threat.slug}`, ctx.account)} className={LINK_BUTTON}>
                 About {row.threat.name} and how to fix it
               </Link>
             </div>
+            <WhyWeSayThis row={row} />
             <AssetDetails row={row} ctx={ctx} />
             {row.status && <FixTracker token={ctx.token} slug={row.threat.slug} exposureId={row.id} assetLabel={row.asset.label} onStatus={(label) => label !== row.statusLabel && ctx.onChanged()} onChanged={ctx.onChanged} />}
           </td>

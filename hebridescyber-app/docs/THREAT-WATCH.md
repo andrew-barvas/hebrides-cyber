@@ -95,7 +95,7 @@ running the agent, or a Kit Watch item. Each row shows:
 | Asset | Hostname or device name, with its type |
 | Verdict | Exposed, Possibly exposed, Not seen or Couldn't check, shown with an icon and text (never colour alone) |
 | Confidence | High, Medium or Low, with the reason in words ("Agent reported the installed .NET update list") |
-| Evidence | Expandable: source, observed values, matched rule, catalogue version, time |
+| Why we say this | Expandable: source, observed values, matched rule, catalogue version, when we saw it and when we worked the answer out. On the exposures page, also how bad the flaw is, the chance of attack and the priority for you, each on its own |
 | First seen / last checked | Dates, plus "checked 3 hours ago" |
 | Fix status | From the fix tracker (§3.4) |
 
