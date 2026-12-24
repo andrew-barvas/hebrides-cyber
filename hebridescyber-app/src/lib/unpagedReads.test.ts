@@ -78,7 +78,6 @@ const SAFE: Record<string, [number, string]> = {
  * but never grow.
  */
 const KNOWN_GAPS: Record<string, [number, string]> = {
-  "lib/accountErasure.ts scans": [1, "an erased account's older scans are left out of the plan"],
   "lib/assetRegister/store.ts asset_sources": [1, "200 assets at a time, but an asset can have several sources"],
   "lib/assetRegister/store.ts monitored_targets": [2, "sites past the cap look removed to the register"],
   "lib/easmDiscovery.ts asset_inventory": [1, "known hostnames past the cap look new"],
