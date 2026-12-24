@@ -20,6 +20,9 @@ import { respondInternalError } from "@/lib/apiError";
 export const config = { api: { bodyParser: false } };
 
 const MAX_BODY_BYTES = 10 * 1024 * 1024; // 10 MB — aggregate reports are small
+// Compressed data can unpack to a thousand times its size, so the result is
+// capped too: past this gunzip throws, which decode() reports as unreadable.
+const MAX_XML_BYTES = 20 * 1024 * 1024;
 // A busy domain can receive many reports a day from many reporters; 60/hr/IP is
 // generous for legitimate senders and still caps abuse.
 const INGEST_RATE_LIMIT: RateLimitPolicy = { max: 60, windowSeconds: 3600 };
@@ -30,7 +33,7 @@ function decode(raw: Buffer): string | null {
   // non-gzip, non-XML body simply fails to parse and is rejected below.)
   try {
     if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) {
-      return gunzipSync(raw).toString("utf8");
+      return gunzipSync(raw, { maxOutputLength: MAX_XML_BYTES }).toString("utf8");
     }
     return raw.toString("utf8");
   } catch {

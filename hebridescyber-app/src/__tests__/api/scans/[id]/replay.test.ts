@@ -8,7 +8,9 @@ const {
   triggerOnDemandWorkflowMock,
   validateNoSsrfMock,
   isDomainVerifiedMock,
+  freeTierMock,
 } = vi.hoisted(() => ({
+  freeTierMock: vi.fn(async () => false),
   authenticateApiRequestMock: vi.fn(),
   checkRateLimitMock: vi.fn(),
   triggerOnDemandWorkflowMock: vi.fn(),
@@ -48,6 +50,8 @@ vi.mock("@/lib/ownership", () => ({
   isDomainVerified: isDomainVerifiedMock,
 }));
 
+vi.mock("@/lib/freeTier", () => ({ isFreeTierExhausted: freeTierMock, FREE_TIER_EXHAUSTED_MESSAGE: "used" }));
+
 import handler from "@/pages/api/scans/[id]/replay";
 
 const OWNER_ID = "owner-1";
@@ -67,6 +71,17 @@ describe("POST /api/scans/[id]/replay", () => {
     triggerOnDemandWorkflowMock.mockReset().mockResolvedValue(undefined);
     validateNoSsrfMock.mockReset().mockResolvedValue(TARGET_URL);
     isDomainVerifiedMock.mockReset().mockResolvedValue(true);
+  });
+
+  it("counts against the free scan allowance", async () => {
+    authenticateApiRequestMock.mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
+    checkRateLimitMock.mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+    freeTierMock.mockResolvedValueOnce(true);
+    queues.scans = [{ data: { id: SCAN_ID, owner: OWNER_ID, target_url: TARGET_URL }, error: null }];
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(402);
+    expect(inserted).toEqual([]);
   });
 
   it("returns 405 for non-POST", async () => {
