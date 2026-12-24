@@ -1,4 +1,4 @@
--- 118: let Lookout customers add monitored sites.
+-- 119: let Lookout customers add monitored sites.
 --
 -- monitored_targets_cap() (063) gives 0 to any plan it doesn't name, and it
 -- didn't name the Lookout plans, so the insert policy (047) refused a paying
