@@ -167,7 +167,7 @@ separately in Azure Log Analytics).
   Upstash env vars before relying on this in production.**
 - Separately, free-tier accounts (no active subscription) are capped at
   **one scan, ever** (`src/lib/freeTier.ts`'s `isFreeTierExhausted`) —
-  admins exempt. This bounds worst-case cost exposure from a single free
+  admins exempt. A failed scan doesn't use it up, to a limit of three starts. This bounds worst-case cost exposure from a single free
   account independently of the hourly rate limit.
 - A burst of scheduled scans can't overwhelm anything Function-App-shaped
   anymore: `.github/workflows/scheduled-scans.yml` runs through a

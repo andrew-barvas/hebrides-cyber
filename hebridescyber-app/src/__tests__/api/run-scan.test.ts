@@ -388,6 +388,8 @@ describe("POST /api/run-scan", () => {
     await handler(req, res);
 
     expect(res._getStatusCode()).toBe(500);
-    expect((res._getJSONData() as { error: string }).error).toBe("boom");
+    // The detail is for our logs: it can name tables and columns (CLAUDE.md rule 31).
+    expect((res._getJSONData() as { error: string }).error).toBeTruthy();
+    expect(res._getData()).not.toContain("boom");
   });
 });
