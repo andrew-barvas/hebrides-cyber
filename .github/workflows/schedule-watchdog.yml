@@ -10,9 +10,14 @@ name: Schedule watchdog
 # emerging-threats.yml if none of its scheduled or dispatched runs started in
 # the last 3 hours.
 #
-# It reads run history and dispatches, nothing else: no checkout, no secrets,
-# only `actions: write`. Pull-request runs of the watched workflows don't wake
-# it. To watch another workflow, add a `kick <file> <minutes>` line.
+# Its second job, `late`, checks that every scheduled workflow has succeeded
+# recently enough and keeps one issue (label `scheduled-jobs`) naming those that
+# haven't: hebridescyber-app/src/scripts/check-scheduled-jobs.mjs, which holds
+# the list. A test fails when a workflow with a cron isn't on it.
+#
+# The jobs read run history, dispatch and write that issue, nothing else, and
+# hold no secrets. Pull-request runs of the watched workflows don't wake it. To
+# start another workflow when it's overdue, add a `kick <file> <minutes>` line.
 
 on:
   workflow_run:
@@ -69,3 +74,26 @@ jobs:
             fi
           }
           kick emerging-threats.yml 180
+
+  late:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hebridescyber-app/src/scripts
+      - name: Create the issue label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh label create scheduled-jobs --color B60205 --description "A scheduled job has stopped succeeding" 2>/dev/null || true
+      - name: Check that every scheduled job has succeeded recently
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node hebridescyber-app/src/scripts/check-scheduled-jobs.mjs
