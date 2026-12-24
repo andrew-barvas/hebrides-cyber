@@ -78,9 +78,10 @@ export type RegisterList = { assets: ListedAsset[]; nextCursor: string | null; s
 /** One page of the register, filtered on indexed columns only (§13). */
 export async function listAssets(
   sb: SupabaseClient,
-  input: { ownerId: string; callerId: string; query: RegisterQuery; kinds: AssetKind[]; now: Date }
+  /** A pageSize is for the CSV export, which has no summary strip. */
+  input: { ownerId: string; callerId: string; query: RegisterQuery; kinds: AssetKind[]; now: Date; pageSize?: number }
 ): Promise<ServiceResult<RegisterList>> {
-  const { ownerId, query, now } = input;
+  const { ownerId, query, now, pageSize = PAGE_SIZE } = input;
   const kinds = query.kind ? input.kinds.filter((k) => query.kind!.includes(k)) : input.kinds;
   if (kinds.length === 0) return { ok: true, value: { assets: [], nextCursor: null, summary: null, kinds: input.kinds } };
 
@@ -110,7 +111,7 @@ export async function listAssets(
   if (cursor) q = q.or(cursorFilter(query.sort, cursor));
   for (const o of sortOrder(query.sort)) q = q.order(o.column, { ascending: o.ascending, ...(o.nullsFirst === undefined ? {} : { nullsFirst: o.nullsFirst }) });
 
-  const { data, error } = await q.limit(PAGE_SIZE + 1);
+  const { data, error } = await q.limit(pageSize + 1);
   if (error) return { ok: false, status: isMissingSchemaError(error) ? 503 : 500, error: "register", cause: error };
   const rows = ((data ?? []) as unknown as Array<AssetListRow & { seen?: Array<{ source: SourceKind; removed_at: string | null }> | null; by?: unknown }>).map(
     ({ seen, ...r }) => {
@@ -118,8 +119,8 @@ export async function listAssets(
       return { ...r, seen_by: [...new Set((seen ?? []).filter((s) => !s.removed_at).map((s) => s.source))] } as AssetListRow & { seen_by: SourceKind[] };
     }
   );
-  const page = rows.slice(0, PAGE_SIZE);
-  const nextCursor = rows.length > PAGE_SIZE ? cursorFor(query.sort, page[page.length - 1]) : null;
+  const page = rows.slice(0, pageSize);
+  const nextCursor = rows.length > pageSize ? cursorFor(query.sort, page[page.length - 1]) : null;
 
   const people = page.some((r) => r.responsible_user) ? await loadTeamPeople(sb, ownerId) : [];
   const assets = page.map((r) => ({
@@ -128,7 +129,7 @@ export async function listAssets(
     responsible_label: responsibleLabel(r, people),
   }));
 
-  const summary = query.cursor ? null : await loadSummary(sb, ownerId, input.kinds);
+  const summary = query.cursor || input.pageSize ? null : await loadSummary(sb, ownerId, input.kinds);
   return { ok: true, value: { assets, nextCursor, summary, kinds: input.kinds } };
 }
 

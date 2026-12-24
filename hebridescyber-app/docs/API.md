@@ -2,6 +2,13 @@
 
 Trigger scans and read results from CI, scripts, and integrations.
 
+The same contract is published for tools as OpenAPI 3.1 at
+[`/openapi.json`](https://www.hebridescyber.co.uk/openapi.json): import it to
+generate a client or a request collection. It is built from the code
+(`src/lib/apiContract/`), and tests fail when a route, method, scope, status or
+response field and the file disagree, so a new `/api/v1` route or field needs
+an entry there as well as here. New fields may be added to v1 at any time.
+
 ## Authentication
 
 Every request needs an API key:
@@ -265,7 +272,7 @@ report shape with New/Fixed diffing.
 
 | Query param | Default | Notes |
 |-------------|---------|-------|
-| `format` | `csv` | `csv`, `json` or `sarif` |
+| `format` | `csv` | `csv`, `json`, `sarif` or `defectdojo` |
 
 CSV columns: `severity, title, detail, check_id, cve_ids, cvss_score,
 cvss_vector, known_exploited, epss, compliance_refs`. `cve_ids` and
@@ -1058,6 +1065,10 @@ to detect that case.
 Enforced per account. On `429`, back off for the seconds given in
 `Retry-After`/`retry_after_seconds` rather than retrying immediately.
 
+## `GET /api/pulse`
+
+The estate summary at the top of the Overview: always the caller's own account, every plan, 300 an hour. Answers `sites`, `findings`, `certificates`, `uptime`, `threats` and `tests` counts, `attention` (what needs a person, most urgent first: `{ key, count, text, href }`), `couldNotCheck` and `generatedAt`. A section is `null` when the account doesn't use it, or when it couldn't be read, in which case `couldNotCheck` names it. `findings.complete: false` means the counts are minimums. What each number counts: [`PULSE.md`](PULSE.md).
+
 ## `GET /api/estate/changes`
 
 Session-authenticated (the dashboard's own route, like `/api/findings`). `days` is 7, 30 or 90 (default 30). Answers what changed across every site you monitor in that window: `opened`, `fixed` and `openNow` finding counts by severity (critical, high, medium, low, total), `newHosts` (hostnames first seen in the window), the `hosts` with the most change, and up to ten `notableOpened` critical and high findings. Active false positives are left out; accepted and snoozed findings still count. A finding that was fixed and came back keeps its original first-seen date, so it appears in `openNow`, not `opened`. Before finding history exists the response is `{ "available": false }`.
@@ -1451,6 +1462,10 @@ Reads are limited to 600 an hour, edits to 120.
   the unknown, unassigned and no-criticality-set assets (null if a count
   failed). `kindsComplete: false` means the plan check for devices and kit
   failed and those rows were left out.
+  With `format=csv` the same filters return every match as `asset-register.csv`
+  (30 an hour). It is the whole list or an error, never part of it: over 20,000
+  matches is a `400`, and a failed plan check a `503`. Audited as `asset.exported`
+  with the filters used and the count.
 - `GET /api/asset-register/{id}` returns `{ asset, internet_facing, responsible_label, sources, events, editable, people, known, role }`:
   the asset, where it was seen, its newest 100 events, the fields the caller
   may change, the team people it can be assigned to, and what its source

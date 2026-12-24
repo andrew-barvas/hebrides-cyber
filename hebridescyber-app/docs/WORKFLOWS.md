@@ -22,6 +22,18 @@ the pin. Keep the pin until prowler supports Python 3.14.
 workflow's cron line, and the run shows red under Actions. Some jobs also open
 or comment on a GitHub issue; that is noted per row.
 
+**When a scheduled job stops succeeding**, for any reason including never
+starting, `schedule-watchdog.yml` keeps one issue labelled `scheduled-jobs` that
+names it, and closes the issue once every job has succeeded again. The list and
+each job's allowance are in `src/scripts/check-scheduled-jobs.mjs`: 36 hours for
+jobs that run several times a day, 48 hours for daily ones, 9 days for weekly
+and 34 days for monthly, because GitHub starts scheduled runs late. Adding a
+workflow with a cron means adding it there; a test fails until you do. To see
+the answer without touching the issue, run
+`node src/scripts/check-scheduled-jobs.mjs --dry-run` with `GITHUB_TOKEN` and
+`GITHUB_REPOSITORY` set. If GitHub stops scheduled runs altogether the watchdog
+stops with them, except that pushes and other workflows finishing also wake it.
+
 ## Deploy and quality gates
 
 | Workflow | Trigger | What it does | Secrets / variables | A failure means |
@@ -78,6 +90,7 @@ or comment on a GitHub issue; that is noted per row.
 | `db-size-guard.yml` (DB size guard) — **new, #268** | daily 06:15; manual | Writes the database size and largest tables to the job summary against the Supabase Free plan's 500 MB. Emails a warning from 70% (350 MB) | `DATABASE_URL`, `RESEND_API_KEY`; variable `ALERT_EMAIL` (optional, default hello@hebridescyber.co.uk) | **The database is at or above 85% (425 MB)**, or the size couldn't be read. Over 100% Supabase can make the project read-only. Look at the largest tables in the summary. Expected size after #268: about 17 MB |
 | `data-retention-cleanup.yml` | daily 04:00; manual | Deletes scan results older than 12 months, report PDFs older than 90 days and contact enquiries older than 12 months, as `/privacy` promises, and audit log entries older than 12 months | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AZURE_STORAGE_CONNECTION_STRING` (PDF cleanup skipped without it, OT-29) | Retention wasn't enforced today |
 | `deletion-requests.yml` (Account deletion reminders) | daily 06:47; manual | Emails the operator about erasure requests due within 7 days or overdue. Erasure itself stays a manual command | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_EMAIL` (optional) | A due reminder couldn't be sent: check the erasure queue by hand |
+| `schedule-watchdog.yml` (Schedule watchdog) | after other workflows finish; every 2 hours at :23; manual | Starts `emerging-threats.yml` when none of its runs began in the last 3 hours, and checks that every scheduled workflow has succeeded recently, keeping one issue labelled `scheduled-jobs` | none | `late` failed: GitHub's run history couldn't be read, so nothing is known about the jobs. A late job is an open issue, not a failed run |
 | `uptime.yml` (Uptime) | every 10 minutes; manual | Probes the live site's `/api/health` and checks the bare domain redirects to www; opens a GitHub issue labelled `uptime` when down or degraded and closes it on recovery | `SITE_URL` | The site is down or degraded (Supabase, Stripe or the queue check failed). Treat as an incident. Actions cron can run late, so this is a backstop, not the primary pager |
 
 ## Manual operations
