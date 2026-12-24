@@ -65,7 +65,7 @@ jobs:
       - run: npm ci
 
       - name: Install sqlmap
-        run: pip3 install --break-system-packages sqlmap==1.10.11
+        run: pip3 install --break-system-packages sqlmap==1.10.12
 
       - name: Install whatwaf (pinned to v1.9; not on PyPI)
         # WhatWaf has no PyPI package; install from the pinned v1.9 tag, whose
