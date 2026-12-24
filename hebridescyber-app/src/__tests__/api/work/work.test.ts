@@ -20,10 +20,14 @@ const SAM = "22222222-2222-4222-8222-222222222222";
 const ME = "44444444-4444-4444-8444-444444444444";
 const row = { id: ID, engagementId: "g1", reference: "HC-1", host: "app.example", check_id: "manual:1", severity: "high", title: "Broken <access> control", remediation: "Check the owner", business_impact: "Others' orders", retest: "not_retested", retestedAt: null, work: null };
 
+type Answer = { items: Array<{ key: string }>; error: string };
+
 async function call(handler: NextApiHandler, method: RequestMethod, body?: unknown, query: Record<string, string> = {}) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, query, body: body as never });
   await handler(req, res);
-  return { status: res._getStatusCode(), body: res._getData() ? res._getJSONData() : null, res };
+  // Typed here: CI's type check sees _getJSONData() as `unknown`.
+  const answer = (res._getData() ? res._getJSONData() : null) as Answer;
+  return { status: res._getStatusCode(), body: answer, res };
 }
 
 beforeEach(() => {
@@ -63,7 +67,7 @@ describe("GET /api/work", () => {
     expect(first.body).toMatchObject({ me: ME, matching: 60, page: 1, pages: 2, complete: false, couldNotCheck: ["threat"], counts: { total: 61, todo: 60, waiting: 1 } });
     expect(first.body.items).toHaveLength(50);
     expect((await call(list, "GET", undefined, { page: "2" })).body.items).toHaveLength(10);
-    expect((await call(list, "GET", undefined, { view: "waiting", product: "test" })).body.items.map((i: { key: string }) => i.key)).toEqual(["k99"]);
+    expect((await call(list, "GET", undefined, { view: "waiting", product: "test" })).body.items.map((i) => i.key)).toEqual(["k99"]);
     expect((await call(list, "GET", undefined, { view: "nonsense" })).status).toBe(400);
     expect(first.res.getHeader("Cache-Control")).toBe("private, no-store");
   });
