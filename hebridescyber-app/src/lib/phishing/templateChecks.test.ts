@@ -115,3 +115,15 @@ describe("render", () => {
     expect(renderTestPreview(stored, values, "sim.example").html).toContain("hr-team@sim.example");
   });
 });
+
+describe("findBareUrls on awkward text", () => {
+  it("still finds a name inside other text", () => {
+    expect(findBareUrls("mail bob@example.com, (shop.example.co.uk) or .example.net")).toEqual(["example.com", "shop.example.co.uk", "example.net"]);
+  });
+
+  it("answers at once for long dotted text", () => {
+    const started = performance.now();
+    expect(findBareUrls("a.".repeat(MAX_BODY_INPUT / 2))).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+});
