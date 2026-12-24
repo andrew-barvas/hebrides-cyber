@@ -8,7 +8,7 @@ const NOW = Date.UTC(2026, 10, 1);
 describe("consent state", () => {
   it("round-trips the owner when the nonce matches", () => {
     const nonce = newNonce();
-    expect(verifyState(signState(OWNER, nonce, CONFIG, NOW), nonce, CONFIG, NOW)).toEqual({ ok: true, ownerId: OWNER });
+    expect(verifyState(signState(OWNER, nonce, CONFIG, NOW), nonce, CONFIG, NOW)).toEqual({ ok: true, ownerId: OWNER, nonce, tenantId: null });
   });
 
   it("rejects a different browser (no or wrong nonce cookie)", () => {

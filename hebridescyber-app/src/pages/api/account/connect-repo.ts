@@ -23,6 +23,7 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { planGate } from "@/lib/planAccess";
 import { resolveGithubAuth } from "@/lib/githubApp";
+import { checkRepoProof, repoProofInstructions } from "@/lib/repoProof";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { repoTargetHost, sameSite } from "@/lib/repoTargets";
@@ -120,6 +121,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!accessRes.ok) {
     return res.status(400).json({ error: `GitHub returned ${accessRes.status} for ${githubRepo} — check the repo name and that access has been granted.` });
   }
+
+  // Our token reaching the repository says nothing about who is asking.
+  const proof = await checkRepoProof(githubRepo, caller.ownerId, token);
+  if (proof === "error") return res.status(502).json({ error: "GitHub didn't answer when we checked the repository. Please try again." });
+  if (proof === "missing") return res.status(403).json({ error: repoProofInstructions(githubRepo, caller.ownerId), code: "repo_proof_required" });
 
   // unique(owner, github_repo) makes this idempotent — reconnecting the same
   // repo (e.g. after the bot was re-added) never errors on a duplicate row.

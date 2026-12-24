@@ -11,6 +11,10 @@
 //      consent link started in one browser can't be completed in another
 //      (login CSRF: an attacker tricking a victim into attaching the
 //      attacker's tenant, or the reverse).
+//   3. Microsoft's redirect says which tenant consented, but anyone can write
+//      that address by hand, and our app token works for every tenant that has
+//      ever consented. So after consent the person signs in to that tenant, and
+//      the tenant is saved only if they hold an administrator role in it.
 // The HMAC key is derived from our app's own client secret with a fixed
 // label, so the flow needs no extra environment variable, and rotating the
 // secret simply invalidates any consent in flight.
@@ -37,14 +41,15 @@ function stateKey(config: M365AppConfig): Buffer {
   return createHmac("sha256", config.clientSecret).update("hebrides-m365-consent-state-v1").digest();
 }
 
-type StatePayload = { o: string; n: string; e: number };
+/** t: the tenant to sign in to, once consent has been confirmed (the second leg). */
+type StatePayload = { o: string; n: string; e: number; t?: string };
 
 export function newNonce(): string {
   return randomBytes(18).toString("base64url");
 }
 
-export function signState(ownerId: string, nonce: string, config: M365AppConfig, nowMs: number = Date.now()): string {
-  const payload: StatePayload = { o: ownerId, n: nonce, e: Math.floor(nowMs / 1000) + M365_STATE_TTL_SECONDS };
+export function signState(ownerId: string, nonce: string, config: M365AppConfig, nowMs: number = Date.now(), tenantId?: string): string {
+  const payload: StatePayload = { o: ownerId, n: nonce, e: Math.floor(nowMs / 1000) + M365_STATE_TTL_SECONDS, ...(tenantId ? { t: tenantId.toLowerCase() } : {}) };
   const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
   const mac = createHmac("sha256", stateKey(config)).update(body).digest("base64url");
   return `${body}.${mac}`;
@@ -56,7 +61,7 @@ function safeEqual(a: string, b: string): boolean {
   return ab.length === bb.length && timingSafeEqual(ab, bb);
 }
 
-export type StateCheck = { ok: true; ownerId: string } | { ok: false; reason: "malformed" | "bad_signature" | "expired" | "nonce_mismatch" };
+export type StateCheck = { ok: true; ownerId: string; nonce: string; /** Set on the way back from signing in. */ tenantId: string | null } | { ok: false; reason: "malformed" | "bad_signature" | "expired" | "nonce_mismatch" };
 
 /** Verifies the signature, the expiry and that the nonce matches the browser's cookie. */
 export function verifyState(state: unknown, cookieNonce: unknown, config: M365AppConfig, nowMs: number = Date.now()): StateCheck {
@@ -74,7 +79,7 @@ export function verifyState(state: unknown, cookieNonce: unknown, config: M365Ap
   if (typeof payload.o !== "string" || typeof payload.n !== "string" || typeof payload.e !== "number") return { ok: false, reason: "malformed" };
   if (payload.e * 1000 < nowMs) return { ok: false, reason: "expired" };
   if (typeof cookieNonce !== "string" || !safeEqual(cookieNonce, payload.n)) return { ok: false, reason: "nonce_mismatch" };
-  return { ok: true, ownerId: payload.o };
+  return { ok: true, ownerId: payload.o, nonce: payload.n, tenantId: typeof payload.t === "string" ? payload.t : null };
 }
 
 /**
@@ -91,6 +96,12 @@ export function adminConsentUrl(config: M365AppConfig, state: string, env: Env =
     state,
   });
   return `https://login.microsoftonline.com/organizations/v2.0/adminconsent?${params.toString()}`;
+}
+
+/** Microsoft's sign-in page for one tenant. The answer comes back to the same callback with a one-time code. */
+export function tenantSignInUrl(config: M365AppConfig, tenantId: string, state: string, nonce: string, env: Env = process.env): string {
+  const params = new URLSearchParams({ client_id: config.clientId, response_type: "code", response_mode: "query", scope: "openid profile", redirect_uri: redirectUri(env), state, nonce });
+  return `https://login.microsoftonline.com/${tenantId}/oauth2/v2.0/authorize?${params.toString()}`;
 }
 
 /** Set-Cookie value for the nonce: scoped to the callback path, gone after the TTL. Lax so the top-level redirect from Microsoft carries it. */
