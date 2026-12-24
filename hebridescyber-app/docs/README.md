@@ -3,8 +3,8 @@
 > **Moved 2026-11-20:** `marketing/`, `legal/`, the competitor and strategy
 > reviews, the Exploit, Lookout and sprint plans, the owner to-do list and
 > setup runbook, the roadmap, product ideas and reviews, the gap analysis,
-> the one-page overview and the November audit are now in a private repo. Links to them below no longer resolve here; see
-> [`PRIVATE-DOCS.md`](PRIVATE-DOCS.md).
+> the one-page overview and the audits are now in a private repo. Rows below
+> marked "private" name the file there; see [`PRIVATE-DOCS.md`](PRIVATE-DOCS.md).
 
 Which doc answers which question. No original content lives here — every
 row links to the file that owns that topic; if you find the same fact
@@ -36,39 +36,39 @@ entry).
 | ...see the high-level system picture / data flow | [`architecture.md`](architecture.md) |
 | ...see architecture / workflow / data-model **diagrams** (Mermaid, renderable to SVG/PNG) | [`diagrams/`](diagrams/README.md) |
 | ...see the data model, ER diagram and RLS/tenant-isolation tiers | [`DATA-MODEL.md`](DATA-MODEL.md) |
-| ...hand a funder/buyer a one-page, claim-verified overview | [`ONE-PAGE-OVERVIEW.md`](ONE-PAGE-OVERVIEW.md) |
+| ...hand a funder/buyer a one-page, claim-verified overview | `ONE-PAGE-OVERVIEW.md` ([private](PRIVATE-DOCS.md)) |
 | ...see how we compare with Burp Suite and why Burp MCP is not used | [`BURP-PARITY.md`](BURP-PARITY.md) |
 | ...understand the AI triage layer, its limits and data handling | [`AI-TRIAGE-DESIGN.md`](AI-TRIAGE-DESIGN.md) |
-| ...read the independent critical product/security/UX review (dated) | [`PRODUCT-REVIEW-2026-10.md`](PRODUCT-REVIEW-2026-10.md) |
+| ...read the independent critical product/security/UX review (dated) | `PRODUCT-REVIEW-2026-10.md` ([private](PRIVATE-DOCS.md)) |
 | ...understand the security model, threat handling, retention | [`security.md`](security.md) |
 | ...use the public REST API or the packaged GitHub Action | [`API.md`](API.md) |
 | ...know exactly what exists, how it's triggered, and how it's *actually*
   gated by plan (as opposed to how it's advertised) | [`FUNCTIONALITY-MATRIX.md`](FUNCTIONALITY-MATRIX.md) |
 | ...know how this compares to Intruder/Probely/Astra/etc., and where the
-  real product gaps are | [`COMPETITIVE-ANALYSIS.md`](COMPETITIVE-ANALYSIS.md) |
+  real product gaps are | `COMPETITIVE-ANALYSIS.md` ([private](PRIVATE-DOCS.md)) |
 | ...see the backlog of things that could be built, with reasoning and an
   ID to reference | [`ENHANCEMENTS.md`](ENHANCEMENTS.md) |
-| ...weigh a new product or revenue line (who pays, effort, kill criteria), or log an emerging threat against product ideas | [`PRODUCT-IDEAS.md`](PRODUCT-IDEAS.md) |
-| ...see the detailed design for the Lookout managed exposure review (P-06): tools, workflow, tiers, risks, owner decisions | [`DEFENSIVE-ASSESSMENT-PLAN.md`](DEFENSIVE-ASSESSMENT-PLAN.md) |
+| ...weigh a new product or revenue line (who pays, effort, kill criteria), or log an emerging threat against product ideas | `PRODUCT-IDEAS.md` ([private](PRIVATE-DOCS.md)) |
+| ...see the detailed design for the Lookout managed exposure review (P-06): tools, workflow, tiers, risks, owner decisions | `DEFENSIVE-ASSESSMENT-PLAN.md` ([private](PRIVATE-DOCS.md)) |
 | ...see which other tools could feed Lookout: 50 candidates scored for fit, a top 10 and a test plan | [`LOOKOUT-TOOL-SHORTLIST.md`](LOOKOUT-TOOL-SHORTLIST.md) |
-| ...see the design and phased build plan for Threat Watch, the per-threat "am I affected?" dashboard (not built) | [`THREAT-WATCH.md`](THREAT-WATCH.md) |
+| ...see the design and phased build plan for Threat Watch, the per-threat "am I affected?" dashboard (built to phase 7b) | [`THREAT-WATCH.md`](THREAT-WATCH.md) |
 | ...know what each number on the Overview's Pulse panel counts, and why there's no estate score | [`PULSE.md`](PULSE.md) |
 | ...see the asset register's model, access rules and phases | [`ASSET-REGISTER.md`](ASSET-REGISTER.md) |
 | ...see how the lookout./exploit. product sites are routed, the competitor page review behind them, and what Exploit needs before launch | [`PRODUCT-SITES.md`](PRODUCT-SITES.md) |
 | ...see what's actually blocking this from being safe to sell/scale, with
-  verifiable exit criteria | [`ROADMAP.md`](ROADMAP.md) |
-| ...see what stands between this and a paid launch, with acceptance criteria | [`LAUNCH-PRIORITY.md`](LAUNCH-PRIORITY.md) |
+  verifiable exit criteria | `ROADMAP.md` ([private](PRIVATE-DOCS.md)) |
+| ...see what stands between this and a paid launch, with acceptance criteria | `LAUNCH-PRIORITY.md` ([private](PRIVATE-DOCS.md)) |
 | ...pick up where the last session left off: current state, working rules, and the next five features with full briefs | [`NEXT-STEPS.md`](NEXT-STEPS.md) |
-| ...know what to actually work on next, sprint by sprint | [`SPRINT-PLAN.md`](SPRINT-PLAN.md) |
+| ...know what to actually work on next, sprint by sprint | `SPRINT-PLAN.md` ([private](PRIVATE-DOCS.md)) |
 | ...get oriented as a new contributor | [`ONBOARDING.md`](ONBOARDING.md) |
 | ...know the rules for writing or extending a scanner check | [`SCANNER-CONVENTIONS.md`](SCANNER-CONVENTIONS.md) |
-| ...read the Terms of Service, or see the reasoning behind it and what still needs solicitor review | live at `/terms` (`src/app/terms/page.tsx`); reasoning and open items in [`legal/terms-of-service-draft.md`](legal/terms-of-service-draft.md) — see `docs/ROADMAP.md` BETA-B1 |
+| ...read the Terms of Service, or see the reasoning behind it and what still needs solicitor review | live at `/terms` (`src/app/terms/page.tsx`); reasoning and open items in `legal/terms-of-service-draft.md` ([private](PRIVATE-DOCS.md)) — see `docs/ROADMAP.md` BETA-B1 |
 | ...understand *why* a past architectural decision was made (BullMQ
   deletion, Azure Container Apps rejection, etc.) | [`decisions/ENGINEERING-LOG-2026-08.md`](decisions/ENGINEERING-LOG-2026-08.md) (frozen — historical only, see its own banner) |
 | ...see day-to-day coding conventions and the deep technical reference | [`../CLAUDE.md`](../CLAUDE.md) |
 | ...find consultancy service-line market pricing (pen tests, IR retainers,
   compliance advisory) — a different question from the product-competitor
-  one above | [`../../marketing/09-competitor-services-catalogue.md`](../../marketing/09-competitor-services-catalogue.md) |
+  one above | `marketing/09-competitor-services-catalogue.md` ([private](PRIVATE-DOCS.md)) |
 
 ## Ownership rules (so nothing gets duplicated)
 
