@@ -16,8 +16,9 @@
 //     repo-wide evidence rule: a failed lookup is never an empty result).
 //
 // Runs in scanExecution.ts's executeScan, right after syncAssetInventory, on
-// every scan — but via crt.sh (Certificate Transparency) and HTTP probing
-// ONLY by default. DNS brute-force of common prefixes is a second,
+// every scan — but via crt.sh (Certificate Transparency) ONLY by
+// default, and this module never contacts a host it finds: the customer accepts or
+// rejects each one first (hostReview.ts). DNS brute-force of common prefixes is a second,
 // opt-in mode (bruteForce: true): it is active discovery against hosts that
 // may not exist yet, so it is gated the same way as the Tier A `offensive`
 // profile's other active-discovery tool (contentDiscovery.ts/ffuf) — callers
@@ -32,9 +33,6 @@ import { readAllRows } from "./pagedRead";
 export type DiscoveredAsset = {
   hostname: string;
   source: "crt.sh" | "dns-brute" | "existing";
-  httpStatus: number | null;
-  httpTitle: string | null;
-  tlsExpiry: string | null;
   firstSeen: string;
   lastSeen: string;
 };
@@ -66,7 +64,6 @@ const COMMON_PREFIXES = [
 ];
 
 const DNS_TIMEOUT = 5_000;
-const HTTP_PROBE_TIMEOUT = 5_000;
 const MAX_ASSETS_PER_DOMAIN = 200;
 
 type CrtShResult = {
@@ -140,33 +137,8 @@ async function discoverViaDnsBrute(domain: string): Promise<string[]> {
   return found;
 }
 
-async function probeHttp(hostname: string): Promise<{ status: number | null; title: string | null; tlsExpiry: string | null }> {
-  try {
-    const res = await fetch(`https://${hostname}`, {
-      method: "HEAD",
-      redirect: "follow",
-      signal: AbortSignal.timeout(HTTP_PROBE_TIMEOUT),
-    });
-    return { status: res.status, title: null, tlsExpiry: null };
-  } catch {
-    try {
-      const res = await fetch(`http://${hostname}`, {
-        method: "HEAD",
-        redirect: "follow",
-        signal: AbortSignal.timeout(HTTP_PROBE_TIMEOUT),
-      });
-      return { status: res.status, title: null, tlsExpiry: null };
-    } catch {
-      return { status: null, title: null, tlsExpiry: null };
-    }
-  }
-}
-
-/** New hosts probed per call — crt.sh alone can return close to
- *  MAX_ASSETS_PER_DOMAIN entries, and this runs inside a scan's own
- *  completion flow, so probing is capped and parallel rather than one
- *  sequential await per host (which could otherwise take minutes). */
-const MAX_NEW_HOSTS_PROBED = 30;
+/** New hosts registered per call; the next run takes the rest. */
+const MAX_NEW_HOSTS = 30;
 
 export async function runEasmDiscovery(
   supabaseAdmin: SupabaseClient,
@@ -207,11 +179,9 @@ export async function runEasmDiscovery(
     for (const h of crt.hosts) if (!allHosts.has(h)) allHosts.set(h, "crt.sh");
     for (const h of bruteHosts) if (!allHosts.has(h)) allHosts.set(h, "dns-brute");
 
-    // In an engagement run, hosts outside its signed scope aren't contacted; an ordinary scan registers them.
-    const newHostnames = [...allHosts.keys()].filter((h) => !existingHosts.has(h) && hostAllowedInRun(h)).slice(0, MAX_NEW_HOSTS_PROBED);
-    const probes = new Map(
-      await Promise.all(newHostnames.map(async (h) => [h, await probeHttp(h)] as const))
-    );
+    // Registered as candidates and not contacted: the customer decides first (hostReview.ts).
+    // In an engagement run, hosts outside its signed scope are left for an ordinary scan.
+    const toRegister = new Set([...allHosts.keys()].filter((h) => !existingHosts.has(h) && hostAllowedInRun(h)).slice(0, MAX_NEW_HOSTS));
 
     const assets: DiscoveredAsset[] = [];
     let newCount = 0;
@@ -221,19 +191,14 @@ export async function runEasmDiscovery(
       const isNew = !existingHosts.has(hostname);
       if (isNew) newCount++;
 
-      const probe = probes.get(hostname) ?? { status: null, title: null, tlsExpiry: null };
-
       assets.push({
         hostname,
         source,
-        httpStatus: probe.status,
-        httpTitle: probe.title,
-        tlsExpiry: probe.tlsExpiry,
         firstSeen: now,
         lastSeen: now,
       });
 
-      if (isNew && probes.has(hostname)) {
+      if (isNew && toRegister.has(hostname)) {
         await supabaseAdmin.from("asset_inventory").upsert(
           {
             owner: ownerId,

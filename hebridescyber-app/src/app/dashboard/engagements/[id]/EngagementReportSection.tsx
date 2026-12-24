@@ -12,12 +12,14 @@ import { downloadFile } from "@/lib/downloadFile";
 import { OUTCOME_LABEL, RETEST_LABEL } from "@/lib/engagementReportRules";
 
 type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null };
+type Version = { version: number; sha256: string; published_at: string; content_deleted_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string };
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
 export default function EngagementReportSection({ engagementId, accessToken, onLoaded }: { engagementId: string; accessToken: string; onLoaded?: (published: boolean) => void }) {
   const [data, setData] = useState<{ report: Report; items: Item[] } | null>(null);
+  const [versions, setVersions] = useState<Version[] | "failed">([]);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,6 +29,9 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
     if (r?.ok) setData((await r.json()) as { report: Report; items: Item[] });
     else setFailed(r?.status !== 404);
     onLoaded?.(r?.ok === true);
+    if (!r?.ok) return;
+    const v = await fetch(`/api/engagements/${engagementId}/report-versions`, { headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
+    setVersions(v?.ok ? ((await v.json()) as { versions: Version[] }).versions : "failed");
   }, [engagementId, accessToken, onLoaded]);
 
   useEffect(() => {
@@ -46,6 +51,14 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
       const { report } = (await r.json()) as { report: Report };
       setData((d) => (d ? { ...d, report: { ...d.report, ...report } } : d));
     } else setError("That didn't go through. Try again.");
+  }
+
+  async function downloadVersion(version: number) {
+    setBusy(true);
+    setError(null);
+    const ok = await downloadFile(`/api/engagements/${engagementId}/report-versions?version=${version}`, accessToken, `security-testing-report-v${version}.json`);
+    setBusy(false);
+    if (!ok) setError("That copy couldn't be downloaded. Try again in a minute.");
   }
 
   async function download(kind: "pdf" | "json") {
@@ -123,6 +136,35 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
         )}
       </div>
       <p className="mt-2 text-xs text-cybermuted">Confirming you&apos;ve read it isn&apos;t acceptance of any risk.</p>
+
+      {versions === "failed" && <p className="mt-4 text-sm text-cybermuted">The copies we keep couldn&apos;t be loaded. Refresh to try again.</p>}
+      {versions !== "failed" && versions.length > 0 && (
+        <details className="mt-4 border-t border-cyberborder pt-3 text-sm">
+          <summary className="cursor-pointer py-1">Copies we keep ({versions.length})</summary>
+          <p className="mt-2 text-xs text-cybermuted">
+            Each time this report is published or corrected, we keep it exactly as it was. The fingerprint (SHA-256) lets anyone check that a copy hasn&apos;t been changed. The files are deleted with the test&apos;s evidence.
+          </p>
+          <ul className="mt-2 space-y-3">
+            {versions.map((v) => (
+              <li key={v.version}>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    Version {v.version}, {v.published_at.slice(0, 10)}
+                  </span>
+                  {v.content_deleted_at ? (
+                    <span className="text-xs text-cybermuted">File deleted {v.content_deleted_at.slice(0, 10)}</span>
+                  ) : (
+                    <Button size="sm" variant="ghost" disabled={busy} aria-label={`Download version ${v.version}`} onClick={() => void downloadVersion(v.version)}>
+                      Download
+                    </Button>
+                  )}
+                </div>
+                <code className="block break-all text-xs text-cybermuted">{v.sha256}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </Card>
   );
 }

@@ -26,7 +26,7 @@ const live = (over: Partial<LiveFinding>): LiveFinding => ({
   scan_id: "s1",
   found_at: "2026-12-02T00:00:00Z",
   confirmed_at: "2026-12-03T00:00:00Z",
-  updated_at: "2026-12-03T00:00:00Z",
+  updated_at: "2026-12-03T00:00:00Z", evidence_sha256: null, evidence_shown_sha256: null, evidence_changed_at: null,
   ...over,
 });
 const row = (over: Partial<LiveFinding>) => ({ engagement_id: "e1", owner: "o1", created_by: "admin-1", ...live(over) });

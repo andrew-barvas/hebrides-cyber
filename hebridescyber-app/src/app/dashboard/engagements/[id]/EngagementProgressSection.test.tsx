@@ -36,6 +36,9 @@ const FINDING = {
   found_at: "2026-12-02T09:00:00.000Z",
   confirmed_at: "2026-12-03T09:00:00.000Z",
   updated_at: "2026-12-03T09:00:00.000Z",
+  evidence_sha256: "b".repeat(64),
+  evidence_shown_sha256: "b".repeat(64),
+  evidence_changed_at: null,
 } as CustomerProgress["findings"][number];
 
 let data: CustomerProgress;

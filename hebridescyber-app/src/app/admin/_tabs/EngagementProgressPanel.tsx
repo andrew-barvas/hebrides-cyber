@@ -6,6 +6,7 @@
 // their own monitoring. A confirmed finding and a shared log entry are shown to
 // the customer at once, and neither can be quietly taken back.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import EvidenceFingerprint from "@/components/EvidenceFingerprint";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
@@ -259,6 +260,7 @@ function FindingRow({ finding: f, disabled, valid, act }: { finding: LiveFinding
       </summary>
       <div className="mt-3 space-y-3">
         {fixed ? <p className="text-sm">{f.withdrawn_reason ? `Withdrawn: ${f.withdrawn_reason}` : "Withdrawn."}</p> : <FindingFields id={f.id} value={draft} onChange={setDraft} disabled={disabled} />}
+        <EvidenceFingerprint sha256={f.evidence_sha256} shownSha256={f.evidence_shown_sha256} changedAt={f.evidence_changed_at} />
         <div className="flex flex-wrap items-end gap-2">
           {!fixed && (
             <Button variant="secondary" disabled={disabled || !changed || !valid(draft)} onClick={() => edit({}, "Finding saved.")}>

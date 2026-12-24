@@ -33,12 +33,12 @@ describe("storeAdvisoryFacts", () => {
   it("refreshes by CVE and feed", async () => {
     const sb = fakeSupabase();
     expect(await storeAdvisoryFacts(sb.client, [candidate()], NOW)).toEqual({ stored: 1, migrationPending: false, error: null });
-    expect(sb.calls[0]).toMatchObject({ table: "threat_advisory_facts", op: "upsert", options: { onConflict: "cve_id,feed" } });
+    expect(sb.calls.find((c) => c.op === "upsert")).toMatchObject({ table: "threat_advisory_facts", op: "upsert", options: { onConflict: "cve_id,feed" } });
   });
 
   it("does nothing before migration 102, and reports any other failure", async () => {
     expect(await storeAdvisoryFacts(fakeSupabase(() => missing).client, [candidate()], NOW)).toEqual({ stored: 0, migrationPending: true, error: null });
-    expect(await storeAdvisoryFacts(fakeSupabase(() => ({ error: { message: "down" } })).client, [candidate()], NOW)).toEqual({ stored: 0, migrationPending: false, error: "could not store the advisory details: down" });
+    expect(await storeAdvisoryFacts(fakeSupabase(() => ({ error: { message: "down" } })).client, [candidate()], NOW)).toEqual({ stored: 0, migrationPending: false, error: "could not compare the fix advice: down" });
   });
 });
 

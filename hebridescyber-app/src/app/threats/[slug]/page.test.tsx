@@ -135,7 +135,7 @@ describe("/threats/[slug]", () => {
   });
 });
 
-const vuln = (cveId: string, over: Record<string, unknown> = {}) => ({ cveId, vendor: "Mitel", product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", kind: "sql-injection", date: "2026-12-18", exploited: true, ransomware: false, score: null, sources: ["cisa"], description: "CISA words.", vendorLinks: ["https://www.mitel.com/advisory"], vendorFacts: [], ...over });
+const vuln = (cveId: string, over: Record<string, unknown> = {}) => ({ cveId, vendor: "Mitel", product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", kind: "sql-injection", date: "2026-12-18", exploited: true, ransomware: false, score: null, cwes: [], epss: null, sources: ["cisa"], description: "CISA words.", vendorLinks: ["https://www.mitel.com/advisory"], vendorFacts: [], ...over });
 
 describe("/threats/cve-...", () => {
   beforeEach(() => {
@@ -159,6 +159,17 @@ describe("/threats/cve-...", () => {
     const meta = await generateMetadata({ params: Promise.resolve({ slug: "cve-2026-10001" }) });
     expect(meta.title).toBe("Mitel MiCollab: CVE-2026-10001 is being exploited | Hebrides Cyber");
     expect(meta.alternates?.canonical).toBe("https://www.hebridescyber.co.uk/threats/cve-2026-10001");
+  });
+
+  it("shows the weakness and likelihood only when a source states them", async () => {
+    exploited.result = { ok: true, value: vuln("CVE-2026-10001") };
+    const silent = await page("cve-2026-10001");
+    expect(silent.container.textContent).not.toMatch(/Type of weakness|Chance that attackers/);
+    silent.unmount();
+    exploited.result = { ok: true, value: vuln("CVE-2026-10001", { cwes: ["CWE-89"], epss: 0.004 }) };
+    const { container } = await page("cve-2026-10001");
+    expect(container.textContent).toContain("CWE-89");
+    expect(container.textContent).toContain("in the next 30 days: under 1%");
   });
 
   it("shows a vendor's score, affected versions and updates", async () => {

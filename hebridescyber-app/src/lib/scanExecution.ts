@@ -68,6 +68,7 @@ import { sendAttackSurfaceAlerts, monitoredDomain } from "./attackSurfaceMonitor
 import { sendServiceChangeAlerts } from "./serviceChangeAlerts";
 import type { ScanEvidence } from "./siteChanges";
 import { runEasmDiscovery } from "./easmDiscovery";
+import { loadHostReview, type HostReview } from "./hostReview";
 import { sendLookalikeDomainAlerts } from "./lookalikeDomainMonitor";
 import type { ReconResult } from "./scanners/recon";
 import { sendCriticalAlertEmail } from "./scanAlerts";
@@ -201,7 +202,9 @@ export async function runExtendedTools(
    * for the metadata check; null when the crawl failed, so "no documents"
    * is never inferred from a crawl that read nothing.
    */
-  crawlDocumentUrls: string[] | null = null
+  crawlDocumentUrls: string[] | null = null,
+  /** The customer's decisions on found hosts (hostReview.ts). Null: unreadable, so none is contacted. */
+  review: HostReview | null = null
 ): Promise<{ extended: Record<string, unknown>; findings: Finding[]; supersedesReconSubdomains: boolean }> {
   // Each entry below is gated on toolConfig.<name> — a disabled tool
   // resolves to exactly the same "not_configured"/"not_applicable" shape
@@ -275,7 +278,9 @@ export async function runExtendedTools(
       ? cveIndexObjectStore(supabaseAdmin).then((store) => runNetworkExposure(targetUrl, { cveIndex: createCveIndex(objectCveIndexStore(store)) }))
       : Promise.resolve({ status: "not_configured" as const, host: targetUrl, ports: [] as never[] }),
     toolConfig.subdomains
-      ? runSubdomainDiscovery(targetUrl)
+      ? review
+        ? runSubdomainDiscovery(targetUrl, review.isRejected)
+        : Promise.resolve({ status: "error" as const, subdomains: [] as [], findings: [] as [], note: "Your decisions on found hosts couldn't be read, so none were checked." })
       : Promise.resolve({ status: "not_configured" as const, subdomains: [] as never[], findings: [] as Finding[] }),
     toolConfig.deepTls
       ? runDeepTls(targetUrl, {
@@ -427,15 +432,16 @@ export async function runExtendedTools(
   // httpx runs AFTER the batch, not inside it: it probes the hostnames the
   // subdomain step discovered, so it needs that result first. Hosts that
   // resolved (or weren't resolution-checked) are worth a live-HTTP probe; one
-  // that definitively did not resolve is skipped. The target itself is always
-  // probed (runHttpProbe prepends it).
+  // that definitively did not resolve is skipped, and so is one the customer
+  // hasn't accepted yet: until then it only gets passive checks. The target
+  // itself is always probed (runHttpProbe prepends it).
   const subdomainsValue = subdomainsResult.status === "fulfilled" ? subdomainsResult.value : null;
   const probeHosts =
     subdomainsValue && subdomainsValue.status === "completed"
-      ? subdomainsValue.subdomains.filter((s) => s.resolves !== false).map((s) => s.host)
+      ? subdomainsValue.subdomains.filter((s) => s.resolves !== false && review?.isAccepted(s.host)).map((s) => s.host)
       : [];
   const httpxResult = toolConfig.httpx
-    ? await runHttpProbe(targetUrl, probeHosts)
+    ? { ...(await runHttpProbe(targetUrl, probeHosts)), ...(review ? {} : { incompleteChecks: ["http-probe.live", "http-probe.live-additional"] }) }
     : { status: "not_configured" as const, results: [] as HttpProbeRecord[] };
 
   // Content discovery (ffuf) — offensive-only; the profile gate + the worker's
@@ -1038,7 +1044,8 @@ export async function executeScan(
   });
 
   try {
-    const results = await runAllChecks(targetUrl, supabaseAdmin, ownerId);
+    const review = await loadHostReview(supabaseAdmin, ownerId);
+    const results = await runAllChecks(targetUrl, supabaseAdmin, ownerId, review);
     baseResults = results;
     ({ findings } = summariseResults(results));
 
@@ -1118,7 +1125,7 @@ export async function executeScan(
         crawl && crawl.status !== "error" && (crawl.status === "checked" || (crawl.documentUrls?.length ?? 0) > 0)
           ? (crawl.documentUrls ?? [])
           : null;
-      const toolOutcome = await runExtendedTools(targetUrl, repoConnection?.github_repo ?? null, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls);
+      const toolOutcome = await runExtendedTools(targetUrl, repoConnection?.github_repo ?? null, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls, review);
       extended = toolOutcome.extended;
       if ((extended.zap as { status?: string } | undefined)?.status === "completed") toolOutcome.findings.push(...redirectOnlyFindings(targetUrl, crawl));
       if (toolOutcome.supersedesReconSubdomains) {
