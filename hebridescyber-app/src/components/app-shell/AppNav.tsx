@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { CircleUser, ClipboardList, LayoutDashboard, ListChecks, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { CircleUser, ClipboardList, LayoutDashboard, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon };
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+  { href: "/dashboard/work", label: "Work list", icon: ListTodo },
   { href: "/dashboard/scans", label: "Scans", icon: ScanSearch },
   { href: "/dashboard/scans/history", label: "Trends", icon: TrendingUp },
   { href: "/dashboard/findings", label: "Findings", icon: ListChecks },
