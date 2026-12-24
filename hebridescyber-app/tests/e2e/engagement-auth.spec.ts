@@ -177,6 +177,25 @@ test("the report fits a phone screen without sideways scrolling", async ({ page 
 });
 
 for (const width of [1280, 375]) {
+  test(`the report can be downloaded as data at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, "reported", true);
+    await page.route(`**/api/engagements/${ID}/report-json`, (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { "Content-Disposition": 'attachment; filename="ENG-2026-001-report.json"' },
+        json: { format: "security-testing-report", version: 1 },
+      })
+    );
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download data (JSON)" }).click()]);
+    expect(download.suggestedFilename()).toBe("ENG-2026-001-report.json");
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    if (process.env.SHOT_DIR) await page.getByRole("heading", { name: "Your security testing report" }).locator("xpath=ancestor::section").screenshot({ path: `${process.env.SHOT_DIR}/report-${width}.png` });
+  });
+}
+
+for (const width of [1280, 375]) {
   test(`the attack path map is worked out on request and fits a ${width}px screen`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const api = await open(page, "in_window");
