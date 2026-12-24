@@ -2,7 +2,8 @@
 // for the asset register's store and routes. Filters eq / neq / in / is /
 // not-is-null / gte / lt / ilike-prefix, orders, ranges, and does inserts,
 // upserts (with onConflict and ignoreDuplicates), updates and deletes.
-// `.or()` is recorded, not evaluated. Used only by tests.
+// `.or()` is recorded, and evaluated only for the register's sort-by-name
+// cursor (cursorFilter), so paging ends. Used only by tests.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Row = Record<string, unknown>;
@@ -163,6 +164,8 @@ export function createFakeDb(initial: Record<string, Row[]> = {}): FakeDb {
       },
       or(expr: string) {
         db.ors.push({ table, expr });
+        const cursor = /^label\.gt\."([^"]*)",and\(label\.eq\."\1",id\.gt\.([\w-]+)\)$/.exec(expr);
+        if (cursor) filters.push((r) => String(r.label) > cursor[1] || (r.label === cursor[1] && String(r.id) > cursor[2]));
         return q;
       },
       order(col: string, opts: { ascending?: boolean; nullsFirst?: boolean } = {}) {

@@ -2,6 +2,13 @@
 
 Trigger scans and read results from CI, scripts, and integrations.
 
+The same contract is published for tools as OpenAPI 3.1 at
+[`/openapi.json`](https://www.hebridescyber.co.uk/openapi.json): import it to
+generate a client or a request collection. It is built from the code
+(`src/lib/apiContract/`), and tests fail when a route, method, scope, status or
+response field and the file disagree, so a new `/api/v1` route or field needs
+an entry there as well as here. New fields may be added to v1 at any time.
+
 ## Authentication
 
 Every request needs an API key:
@@ -265,7 +272,7 @@ report shape with New/Fixed diffing.
 
 | Query param | Default | Notes |
 |-------------|---------|-------|
-| `format` | `csv` | `csv`, `json` or `sarif` |
+| `format` | `csv` | `csv`, `json`, `sarif` or `defectdojo` |
 
 CSV columns: `severity, title, detail, check_id, cve_ids, cvss_score,
 cvss_vector, known_exploited, epss, compliance_refs`. `cve_ids` and
@@ -1451,6 +1458,10 @@ Reads are limited to 600 an hour, edits to 120.
   the unknown, unassigned and no-criticality-set assets (null if a count
   failed). `kindsComplete: false` means the plan check for devices and kit
   failed and those rows were left out.
+  With `format=csv` the same filters return every match as `asset-register.csv`
+  (30 an hour). It is the whole list or an error, never part of it: over 20,000
+  matches is a `400`, and a failed plan check a `503`. Audited as `asset.exported`
+  with the filters used and the count.
 - `GET /api/asset-register/{id}` returns `{ asset, internet_facing, responsible_label, sources, events, editable, people, known, role }`:
   the asset, where it was seen, its newest 100 events, the fields the caller
   may change, the team people it can be assigned to, and what its source
