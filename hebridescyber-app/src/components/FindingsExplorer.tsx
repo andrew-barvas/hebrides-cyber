@@ -853,7 +853,7 @@ export default function FindingsExplorer({
       )}
       {data?.truncated && (
         <Alert variant="warning" title="Showing part of your findings">
-          You have more open findings than one view can hold. Filter by site to see the rest.
+          You have more open findings than one view can hold, so the least severe are left out, here and in the CSV export.
         </Alert>
       )}
 
