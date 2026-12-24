@@ -15,6 +15,7 @@ import { chunk, readAllRows } from "./pagedRead";
 import { hasAgencyAccess } from "./planAccess";
 import { buildTriageIndex, loadTriageForHost } from "./findingTriage";
 import { policyFromRow, selectSlaAlerts, type LifecycleRow, type SlaItem, type SlaPolicyRow } from "./slaMonitoring";
+import { forPublicLog } from "./publicLog";
 
 /** Remediation SLAs are an Agency feature (planAccess.ts decides what that means). */
 export function hasSlaAccess(supabaseAdmin: SupabaseClient, ownerId: string): Promise<boolean> {
@@ -132,7 +133,7 @@ export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: stri
     const sent = await sendEmail({ to: user.email, subject, html });
     // Only mark what was actually delivered, so an email outage retries next scan.
     if (!sent.ok) {
-      console.error(`[slaAlerts] email failed for ${host}:`, sent.error);
+      console.error(`[slaAlerts] email failed for account ${ownerId}:`, forPublicLog(sent.error));
       return;
     }
 

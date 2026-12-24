@@ -12,6 +12,7 @@ import { describeRefusal, evaluateOffensiveGate, type OffensiveGateDecision } fr
 import { loadEngagementScopeFacts } from "./exploitability/load";
 import { scopeHostFromUrl } from "./exploitability/scope/scopeGuard";
 import { HaltController, runWithHalt } from "./toolHalt";
+import { forPublicLog } from "./publicLog";
 
 /** How often the gate is asked again during an offensive run. */
 export const WATCHDOG_INTERVAL_MS = 20_000;
@@ -112,7 +113,7 @@ export async function runOffensiveScan<T>(
     onHalt: async (decision) => {
       const reason = decision.reason;
       const scopeRefusal = "scopeRefusal" in decision ? (decision.scopeRefusal ?? null) : null;
-      console.warn(`[job ${job.id}] offensive run halted part-way (${reason}${scopeRefusal ? `: ${scopeRefusal}` : ""}); stopping its tools`);
+      console.warn(`[job ${job.id}] offensive run halted part-way (${reason}${scopeRefusal ? `: ${forPublicLog(scopeRefusal)}` : ""}); stopping its tools`);
       await logAuditEvent(admin, {
         actorId: job.owner,
         action: "offensive_scan.halted",

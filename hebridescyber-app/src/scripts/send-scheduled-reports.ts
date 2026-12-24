@@ -29,6 +29,7 @@ import { htmlToPdf } from "../lib/reportPdf";
 import { THREAT_EXPOSURES_TIER, THREAT_PORTFOLIO_TIER } from "../lib/threatWatch/config";
 import { runDuePortfolioReport, type PortfolioScheduleRow } from "../lib/threatWatch/portfolioReport";
 import { runDueThreatReport, type ThreatScheduleRow } from "../lib/threatWatch/threatReportSchedule";
+import { forPublicLog } from "../lib/publicLog";
 
 function writeStepOutput(name: string, value: string) {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
@@ -150,8 +151,8 @@ async function main() {
   console.log(
     `Scheduled reports: sent ${sent}, skipped ${skipped} (no sites), ${lapsed} skipped (no active paid plan), Threat Watch ${threatSent} sent and ${threatSkipped} skipped, ${errors.length} error(s), ${pdfFallbacks.length} PDF(s) sent as CSV.`,
   );
-  for (const err of errors) console.error(`  - ${err}`);
-  for (const fallback of pdfFallbacks) console.error(`  - ${fallback}`);
+  for (const err of errors) console.error(`  - ${forPublicLog(err)}`);
+  for (const fallback of pdfFallbacks) console.error(`  - ${forPublicLog(fallback)}`);
 
   // A PDF that fell back to CSV was still delivered, and its email says so, but
   // the run fails so a broken Chromium install is noticed rather than lasting.

@@ -61,6 +61,7 @@ import { sendTeamsNotice } from "./msTeams";
 import { ownerDomain } from "./scanners/registrableDomain";
 import { planIncludes } from "./planAccess";
 import { sendSlackNotice } from "./slack";
+import { forPublicLog } from "./publicLog";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -393,7 +394,7 @@ export async function sendLookalikeDomainAlerts(supabase: SupabaseClient, ownerI
   const result: LookalikeMonitorResult = { swept: false, candidatesChecked: 0, found: [], delivered: false, migrationPending: false, errors: [] };
   const fail = (message: string) => {
     result.errors.push(message);
-    console.error(`[lookalikeDomainMonitor] ${targetUrl}: ${message}`);
+    console.error(`[lookalikeDomainMonitor] account ${ownerId}: ${forPublicLog(message)}`);
   };
 
   try {

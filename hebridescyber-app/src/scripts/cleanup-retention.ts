@@ -29,6 +29,7 @@ import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
+import { forPublicLog } from "../lib/publicLog";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
@@ -96,7 +97,7 @@ async function main() {
   // Phishing awareness (migration 089): recipient emails and events after 12
   // months, keeping each campaign's aggregate summary.
   const phishing = await applyPhishingRetention(supabaseAdmin);
-  for (const e of phishing.errors) console.error("[retention] phishing:", e);
+  for (const e of phishing.errors) console.error("[retention] phishing:", forPublicLog(e));
   console.log(
     `[retention] phishing: summarised ${phishing.summarised} campaign(s), cleared ${phishing.campaignsCleared}, deleted ${phishing.assignmentsDeleted} closed training assignment(s).`
   );
@@ -106,7 +107,7 @@ async function main() {
   // days, closed exposures and their history after 12 months, webhook
   // deliveries after 30 days.
   const threats = await applyThreatWatchRetention(supabaseAdmin);
-  for (const e of threats.errors) console.error("[retention] threat watch:", e);
+  for (const e of threats.errors) console.error("[retention] threat watch:", forPublicLog(e));
   console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s), ${threats.deliveriesDeleted} old webhook deliver(ies) and ${threats.viewsDeleted} saved view(s) whose maker has left.`);
   if (threats.errors.length > 0) hadError = true;
 
@@ -126,7 +127,7 @@ async function main() {
   // Exploit engagements (migration 113): passwords and keys once the engagement
   // has ended, and evidence on the date agreed for each one.
   const engagements = await applyEngagementRetention(supabaseAdmin);
-  for (const e of engagements.errors) console.error("[retention] engagements:", e);
+  for (const e of engagements.errors) console.error("[retention] engagements:", forPublicLog(e));
   console.log(`[retention] engagements: erased ${engagements.secretsErased} secret(s) and deleted evidence from ${engagements.evidenceDeleted} record(s).`);
   if (engagements.errors.length > 0) hadError = true;
 
