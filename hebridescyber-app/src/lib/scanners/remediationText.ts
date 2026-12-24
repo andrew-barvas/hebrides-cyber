@@ -2713,7 +2713,7 @@ access control vulnerability.
 
 Re-scan to confirm the finding clears.`;
 
-export const API_SPEC_METHOD_CONFUSION = `This endpoint accepted an HTTP method that is not documented in the API spec.
+export const API_SPEC_METHOD_CONFUSION = `The server says this endpoint accepts an HTTP method that is not documented in the API spec.
 Undocumented methods can bypass access controls that are only applied to the
 expected method, or trigger unintended side effects (e.g. a DELETE on a
 path that only expects GET).

@@ -704,6 +704,11 @@ audit row and event (§11), as Threat Watch's bulk actions do.
 
 ### 8.4 CSV export (phase 2)
 
+**Built 2026-12-24** as `GET /api/asset-register?format=csv`
+(`src/lib/assetRegister/csv.ts`), with a download button on the register page.
+It differs from the design below: no tags column yet, not streamed, and over
+20,000 matches it refuses instead of cutting the list short.
+
 `GET /api/assets/export?format=csv` with the page's current filters: one row
 per asset with every §4 field, tag names joined by `; `, and the sources.
 Built with the existing `csvCell()` (`src/lib/csv.ts`), which neutralises

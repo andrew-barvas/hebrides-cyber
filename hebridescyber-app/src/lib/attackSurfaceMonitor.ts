@@ -356,7 +356,7 @@ async function previousScanAt(supabase: SupabaseClient, ownerId: string, scanId:
   return null;
 }
 
-async function loadOwner(supabase: SupabaseClient, ownerId: string): Promise<{ owner: OwnerContext; email: string | null; alerting: boolean }> {
+export async function loadOwner(supabase: SupabaseClient, ownerId: string): Promise<{ owner: OwnerContext; email: string | null; alerting: boolean }> {
   const [sub, user] = await Promise.all([
     supabase.from("subscriptions").select("plan, status, slack_webhook_url, ms_teams_webhook_url").eq("owner", ownerId).maybeSingle(),
     supabase.from("users").select("email, is_admin").eq("id", ownerId).maybeSingle(),
@@ -377,12 +377,19 @@ async function loadOwner(supabase: SupabaseClient, ownerId: string): Promise<{ o
   return { owner, email: u?.email ?? null, alerting };
 }
 
-async function deliver(owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string): Promise<{ delivered: boolean; errors: string[] }> {
+export type OwnerNotice = { subject: string; html: string; title: string; lines: string[]; dashboardUrl: string };
+
+function deliver(owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string) {
+  return deliverNotice(owner, email, { ...buildAttackSurfaceEmail(changes, siteUrl), title: noticeTitle(changes), lines: noticeLines(changes), dashboardUrl: `${siteUrl}/dashboard/assets` });
+}
+
+/** Sends one notice by email, and to Slack and Teams where the owner's plan and settings allow. */
+export async function deliverNotice(owner: OwnerContext, email: string | null, notice: OwnerNotice): Promise<{ delivered: boolean; errors: string[] }> {
+  const { subject, html, title, lines, dashboardUrl } = notice;
   const errors: string[] = [];
   let delivered = false;
 
   if (email) {
-    const { subject, html } = buildAttackSurfaceEmail(changes, siteUrl);
     const sent = await sendEmail({ to: email, subject, html });
     if (sent.ok) delivered = true;
     else errors.push(`email failed: ${sent.error}`);
@@ -390,9 +397,6 @@ async function deliver(owner: OwnerContext, email: string | null, changes: Chang
     errors.push("no email address on file");
   }
 
-  const title = noticeTitle(changes);
-  const lines = noticeLines(changes);
-  const dashboardUrl = `${siteUrl}/dashboard/assets`;
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {

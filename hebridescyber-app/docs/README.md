@@ -52,6 +52,8 @@ entry).
 | ...see the detailed design for the Lookout managed exposure review (P-06): tools, workflow, tiers, risks, owner decisions | [`DEFENSIVE-ASSESSMENT-PLAN.md`](DEFENSIVE-ASSESSMENT-PLAN.md) |
 | ...see which other tools could feed Lookout: 50 candidates scored for fit, a top 10 and a test plan | [`LOOKOUT-TOOL-SHORTLIST.md`](LOOKOUT-TOOL-SHORTLIST.md) |
 | ...see the design and phased build plan for Threat Watch, the per-threat "am I affected?" dashboard (not built) | [`THREAT-WATCH.md`](THREAT-WATCH.md) |
+| ...know what each number on the Overview's Pulse panel counts, and why there's no estate score | [`PULSE.md`](PULSE.md) |
+| ...see the asset register's model, access rules and phases | [`ASSET-REGISTER.md`](ASSET-REGISTER.md) |
 | ...see how the lookout./exploit. product sites are routed, the competitor page review behind them, and what Exploit needs before launch | [`PRODUCT-SITES.md`](PRODUCT-SITES.md) |
 | ...see what's actually blocking this from being safe to sell/scale, with
   verifiable exit criteria | [`ROADMAP.md`](ROADMAP.md) |

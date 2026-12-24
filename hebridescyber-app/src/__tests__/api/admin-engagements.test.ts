@@ -10,11 +10,13 @@ const m = vi.hoisted(() => ({
   resolve: vi.fn(),
   emails: vi.fn(),
   list: vi.fn(),
+  totals: vi.fn(),
   internal: vi.fn(),
 }));
 
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: m.requireAdmin, supabaseAdmin: { tag: "admin" } }));
 vi.mock("@/lib/lookoutCustomer", () => ({ resolveLookoutCustomer: m.resolve, customerEmails: m.emails }));
+vi.mock("@/lib/engagementTotals", () => ({ loadEngagementTotals: m.totals }));
 vi.mock("@/lib/engagements", async (original) => ({
   ...(await original<typeof import("@/lib/engagements")>()),
   listAllEngagements: m.list,
@@ -55,6 +57,7 @@ beforeEach(() => {
       truncated: false,
     },
   });
+  m.totals.mockResolvedValue({ settingUp: 1, testing: 1, endingSoon: 0, overdue: 0, reporting: 0 });
   m.emails.mockResolvedValue(new Map([[OWNER_A, "a@example.com"]]));
 });
 
@@ -86,7 +89,13 @@ describe("GET /api/admin/engagements", () => {
         { id: "e2", owner: OWNER_B, reference: "ENG-2", state: "in_window", owner_email: null },
       ],
       truncated: false,
+      totals: { settingUp: 1, testing: 1, endingSoon: 0, overdue: 0, reporting: 0 },
     });
+  });
+
+  it("still lists them when the totals can't be read, and says they are unknown", async () => {
+    m.totals.mockResolvedValue(null);
+    expect(await call()).toMatchObject({ status: 200, body: { totals: null } });
   });
 
   it("looks the customer up by email and lists only theirs, returning the account to create under", async () => {
@@ -97,6 +106,7 @@ describe("GET /api/admin/engagements", () => {
     expect(m.resolve).toHaveBeenCalledWith(expect.anything(), "A@Example.com");
     expect(m.list).toHaveBeenCalledWith(expect.anything(), OWNER_A);
     expect(m.emails).not.toHaveBeenCalled();
+    expect(m.totals).not.toHaveBeenCalled();
     expect(body).toEqual({ customer: { id: OWNER_A, email: "a@example.com" }, engagements: [{ id: "e1", owner: OWNER_A, reference: "ENG-1", state: "booked", owner_email: "a@example.com" }], truncated: true });
   });
 

@@ -48,12 +48,12 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
     } else setError("That didn't go through. Try again.");
   }
 
-  async function download() {
+  async function download(kind: "pdf" | "json") {
     setBusy(true);
     setError(null);
-    const ok = await downloadFile(`/api/engagements/${engagementId}/report-pdf`, accessToken, "security-testing-report.pdf");
+    const ok = await downloadFile(`/api/engagements/${engagementId}/report-${kind}`, accessToken, `security-testing-report.${kind}`);
     setBusy(false);
-    if (!ok) setError("The PDF couldn't be produced. Try again in a minute.");
+    if (!ok) setError(`The ${kind === "pdf" ? "PDF" : "data file"} couldn't be produced. Try again in a minute.`);
   }
 
   if (!data) return failed ? <p className="mt-6 text-sm text-cybermuted">Your report couldn&apos;t be loaded. Refresh to try again.</p> : null;
@@ -108,8 +108,11 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button variant="secondary" disabled={busy} onClick={() => void download()}>
+        <Button variant="secondary" disabled={busy} onClick={() => void download("pdf")}>
           Download PDF
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={() => void download("json")}>
+          Download data (JSON)
         </Button>
         {report.status === "published" ? (
           <Button disabled={busy} onClick={() => void acknowledge()}>
