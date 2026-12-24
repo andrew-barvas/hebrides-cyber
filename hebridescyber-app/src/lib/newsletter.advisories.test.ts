@@ -54,7 +54,7 @@ describe("generateDailyBlogPost with new advisories", () => {
     );
     // Every chained filter returns the same query; awaiting it gives no rows.
     const query: Record<string, unknown> = { then: (resolve: (v: unknown) => unknown) => resolve({ data: [] }) };
-    for (const m of ["select", "gte", "lte", "lt", "eq", "order", "limit"]) query[m] = () => query;
+    for (const m of ["select", "gt", "gte", "lte", "lt", "eq", "order", "limit"]) query[m] = () => query;
     return { from: () => query } as never;
   };
 

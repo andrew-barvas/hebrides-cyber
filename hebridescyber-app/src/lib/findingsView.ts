@@ -27,6 +27,7 @@ import { isMissingSchemaError } from "./dbErrors";
 import { assignmentKey, buildAssignmentIndex, loadAssignees, loadAssignments } from "./findingAssignments";
 import { buildTriageIndex, loadTriageForOwner, TRIAGE_STATES, type TriageIndex, type TriageState } from "./findingTriage";
 import { hostOf } from "./findingLifecycle";
+import { readAllRows } from "./pagedRead";
 import { WORK_STATUSES, effectiveStatus, type FindingStatus, type WorkStatus } from "./findingStatus";
 import { buildWorkStatusIndex, loadWorkStatuses, type WorkStatusIndex } from "./findingWork";
 import { hasSlaAccess } from "./slaAlerts";
@@ -570,13 +571,7 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
   });
 
   const [open, triage, slaAccess, exploitabilityAccess, assignments, assignees, work] = await Promise.all([
-    supabaseAdmin
-      .from("finding_lifecycle")
-      .select(LIFECYCLE_SELECT)
-      .eq("owner", ownerId)
-      .is("resolved_at", null)
-      .order("first_seen_at", { ascending: true })
-      .limit(MAX_OPEN_ROWS + 1),
+    readAllRows<LifecycleOpenRow>(() => supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", ownerId).is("resolved_at", null)),
     loadTriageForOwner(supabaseAdmin, ownerId),
     hasSlaAccess(supabaseAdmin, ownerId).catch(() => false),
     hasProAccess(supabaseAdmin, ownerId).catch(() => false),
@@ -585,7 +580,7 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
     loadWorkStatuses(supabaseAdmin, ownerId),
   ]);
 
-  if (open.error) {
+  if (!open.ok) {
     if (isMissingSchemaError(open.error)) return empty(false);
     return { ok: false, error: "Could not load findings" };
   }
@@ -595,9 +590,10 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
   // A failed assignment read shows nobody as assigned rather than failing the list.
   const assignmentIndex = !assignments.error && assignees.ok ? buildAssignmentIndex(assignments.rows, assignees.assignees) : new Map();
 
-  const all = (open.data ?? []) as LifecycleOpenRow[];
+  // Oldest first. When there are too many to show, the least severe are the ones left out.
+  const all = open.rows.sort((a, b) => a.first_seen_at.localeCompare(b.first_seen_at));
   const truncated = all.length > MAX_OPEN_ROWS;
-  const lifecycle = truncated ? all.slice(0, MAX_OPEN_ROWS) : all;
+  const lifecycle = truncated ? all.sort((a, b) => (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9)).slice(0, MAX_OPEN_ROWS) : all;
 
   let policy: SlaPolicy | null = null;
   if (slaAccess) {

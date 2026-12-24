@@ -175,18 +175,15 @@ three," never a forced mapping.
    no longer finds the issue moves its ticket to your workflow's done status
    and comments when it was verified — nothing in your tracker moves unless
    you turn that on.
-5. **"Recheck now"** (on demand, per finding) — just pushed a fix and don't
-   want to wait for the next scheduled scan? This triggers a real, fast
-   on-demand rescan of the target and tells you whether that one finding
-   came back fixed. It's a real rescan under the hood (the whole base check
-   suite runs, same as any "Scan now" click), not something scoped to just
-   that check — you may see other findings change too, and a Pro/Agency
-   Slack/Teams alert can fire if they do. **Not available for findings from
-   the extended scan tools** (nuclei, ZAP, nmap,
-   subdomain discovery, deep TLS, secret scanning, dependency-manifest
-   scanning, Docker base-image checks, or the authenticated-scan check) —
-   those only run on the scheduled cadence, so the button doesn't appear for
-   findings from them; run a new full scan to re-verify those.
+5. **"Check it's fixed"** (on demand, per finding) — just pushed a fix and
+   don't want to wait for the next scheduled scan? Most findings are answered
+   in a few minutes by a quick scan of the site. A finding from a deep check
+   (nuclei, ZAP, nmap, deep TLS, dependency scanning and the like) needs the
+   site's full scan, which is queued straight away and can take an hour or
+   more: up to three a day, on an active plan, for a monitored site, inside
+   its scan window. Either way it's a real scan, so you may see other
+   findings change too. If the check that found the issue doesn't finish,
+   you're told it couldn't be checked, never that it's fixed.
 
 ### 3.5 Notifications
 
@@ -194,6 +191,8 @@ Slack and Microsoft Teams webhooks (independent — set either, both, or
 neither), critical-finding email alerts (every active plan, including
 Basic), outbound webhooks on scan completion (HMAC-signed, for anyone
 building their own integration), and the monthly digest email.
+
+**Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
 
 **Uptime monitoring (Pro and above).** Connect your own UptimeRobot account under Dashboard → Integrations → Uptime monitoring (the free UptimeRobot plan checks every 5 minutes). Hebrides creates monitors for your verified sites in your account, shows whether each is up or down (on the Integrations card and next to each site under Assets → monitored sites), and sends one message (email, plus Slack/Teams if set) when a site goes down and one when it recovers. Your monitors and UptimeRobot's terms stay with your account; disconnecting here does not delete them.
 
@@ -217,7 +216,7 @@ severity.
 
 ### 3.6a Continuous attack-surface monitoring
 
-Three capabilities that watch your external surface between scans, not just
+Capabilities that watch your external surface between scans, not just
 during them:
 
 - **Standalone EASM discovery** (SCALE-2) — a sweep runs every ~6 hours,
@@ -226,6 +225,14 @@ during them:
   first certificate shows up in your discovered-assets inventory within hours
   rather than at your next full scan, and the next scheduled scan alerts you to
   it. It never brute-forces; it only populates the inventory.
+- **Change history** — the Changes tab under Assets compares each scan with
+  the last good one: new hostnames, certificates, DNS records, software
+  versions and open ports. A check that failed is listed as a gap, never as a
+  change.
+- **New service and software alerts** — when a scan sees an open port (other
+  than 80 and 443) or a technology that none of the site's last five scans
+  saw, you get an email, and a Slack or Teams message if set up. Active plans
+  only.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to

@@ -4,6 +4,7 @@
 // account is ever shown as responsible for its findings.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { readAllRows } from "./pagedRead";
 
 export const ASSIGN_BULK_MAX = 200;
 
@@ -44,15 +45,13 @@ async function readAssignees(supabaseAdmin: SupabaseClient, ownerId: string): Pr
 export type AssignmentLoad = { available: boolean; rows: AssignmentRow[]; error: boolean };
 
 export async function loadAssignments(supabaseAdmin: SupabaseClient, ownerId: string): Promise<AssignmentLoad> {
-  let data: unknown;
-  let error: { code?: string; message?: string } | null;
   try {
-    ({ data, error } = await supabaseAdmin.from("finding_assignments").select("target_host, check_id, assignee, assigned_at").eq("owner", ownerId));
+    const read = await readAllRows<AssignmentRow & { id: string }>(() => supabaseAdmin.from("finding_assignments").select("id, target_host, check_id, assignee, assigned_at").eq("owner", ownerId));
+    if (read.ok) return { available: true, rows: read.rows, error: false };
+    return isMissingSchemaError(read.error) ? { available: false, rows: [], error: false } : { available: true, rows: [], error: true };
   } catch {
     return { available: true, rows: [], error: true };
   }
-  if (error) return isMissingSchemaError(error) ? { available: false, rows: [], error: false } : { available: true, rows: [], error: true };
-  return { available: true, rows: (data ?? []) as AssignmentRow[], error: false };
 }
 
 /** Pure: (host, checkId) → current assignee, dropping anyone no longer on the account. */

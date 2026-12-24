@@ -62,6 +62,7 @@ vi.mock("@/lib/engagementReportPdf", async (original) => ({
 
 import reportHandler from "@/pages/api/engagements/[id]/report";
 import pdfHandler from "@/pages/api/engagements/[id]/report-pdf";
+import jsonHandler from "@/pages/api/engagements/[id]/report-json";
 
 type Handler = (req: NextApiRequest, res: NextApiResponse) => Promise<unknown>;
 async function call(handler: Handler, method: RequestMethod, body?: unknown) {
@@ -165,6 +166,33 @@ describe("POST /api/engagements/<id>/report", () => {
 
   it("rejects anything but acknowledge", async () => {
     expect((await call(reportHandler, "POST", { action: "delete" }))._getStatusCode()).toBe(400);
+  });
+});
+
+describe("GET /api/engagements/<id>/report-json", () => {
+  it("follows the same access rules", async () => {
+    expect((await call(jsonHandler, "POST"))._getStatusCode()).toBe(405);
+    m.auth.mockResolvedValue({ ownerId: OTHER, via: "session" });
+    expect((await call(jsonHandler, "GET"))._getStatusCode()).toBe(404);
+    m.auth.mockResolvedValue({ ownerId: OWNER, via: "session" });
+    reportRow = { ...reportRow, status: "draft" };
+    expect((await call(jsonHandler, "GET"))._getStatusCode()).toBe(404);
+    expect(m.loadPdf).not.toHaveBeenCalled();
+  });
+
+  it("returns the owner's report as a file", async () => {
+    const res = await call(jsonHandler, "GET");
+    expect(res._getStatusCode()).toBe(200);
+    expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="security-testing-report-eng-1.json"');
+    expect(res.getHeader("Cache-Control")).toBe("private, no-store");
+    expect(json(res)).toMatchObject({ format: "security-testing-report", version: 1, engagement: { reference: "ENG-1" }, findings: [] });
+  });
+
+  it("answers a fixed message when the report can't be read", async () => {
+    m.loadPdf.mockRejectedValue(new Error("relation engagement_report_items broke"));
+    const res = await call(jsonHandler, "GET");
+    expect(res._getStatusCode()).toBe(500);
+    expect(res._getData()).not.toContain("engagement_report_items");
   });
 });
 

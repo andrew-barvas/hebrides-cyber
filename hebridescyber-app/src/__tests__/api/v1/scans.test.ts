@@ -61,6 +61,8 @@ vi.mock("@/lib/apiAuth", () => ({
 }));
 
 import handler from "@/pages/api/v1/scans";
+import { scanListSchema, scanQueuedSchema } from "@/lib/apiContract/schemas";
+import { expectContract } from "@/lib/apiContract/testContract";
 
 const TARGET = "https://shop.example.com";
 
@@ -114,6 +116,7 @@ describe("/api/v1/scans", () => {
           { scan_id: "s2", target_url: TARGET, status: "queued", created_at: "t", score: null, summary: null },
         ],
       });
+      expectContract(scanListSchema, res._getJSONData());
       expect(m.eqCalls).toContain("owner=owner-1");
     });
 
@@ -174,6 +177,7 @@ describe("/api/v1/scans", () => {
       const res = await post();
       expect(res.statusCode).toBe(202);
       expect(res._getJSONData()).toMatchObject({ scan_id: "scan-old", status: "running", deduped: true });
+      expectContract(scanQueuedSchema, res._getJSONData());
       expect(m.scansInserts).toEqual([]);
       expect(m.trigger).not.toHaveBeenCalled();
     });
@@ -182,6 +186,7 @@ describe("/api/v1/scans", () => {
       const res = await post();
       expect(res.statusCode).toBe(202);
       expect(res._getJSONData()).toMatchObject({ scan_id: "scan-new", status: "queued" });
+      expectContract(scanQueuedSchema, res._getJSONData());
       expect(m.scansInserts[0]).toMatchObject({ owner: "owner-1", target_url: TARGET, status: "queued", owner_verified: true });
       expect(m.jobInserts[0]).toMatchObject({ owner: "owner-1", scan_id: "scan-new", status: "pending" });
       expect(m.trigger).toHaveBeenCalledTimes(1);

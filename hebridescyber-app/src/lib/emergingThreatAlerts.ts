@@ -40,6 +40,7 @@ import {
   type ThreatMatch,
 } from "./emergingThreats";
 import { sendTeamsThreatAlert } from "./msTeams";
+import { readAllRows } from "./pagedRead";
 import { planIncludes, plansFor } from "./planAccess";
 import { emergingThreatSteps } from "./scanners/remediationText";
 import { catalogueEntry } from "./kitWatch/catalogue";
@@ -157,16 +158,16 @@ export type OwnerContext = {
   teamsWebhookUrl: string | null;
 };
 
-type SubRow = { owner: string; plan: string | null; status: string | null; slack_webhook_url: string | null; ms_teams_webhook_url: string | null };
-const SUB_SELECT = "owner, plan, status, slack_webhook_url, ms_teams_webhook_url";
+type SubRow = { id?: string; owner: string; plan: string | null; status: string | null; slack_webhook_url: string | null; ms_teams_webhook_url: string | null };
+const SUB_SELECT = "id, owner, plan, status, slack_webhook_url, ms_teams_webhook_url";
 
 /** Owners on an active paid plan, plus admins (who may have no subscription). */
 export async function loadEligibleOwners(supabase: SupabaseClient): Promise<OwnerContext[]> {
   const [subs, admins] = await Promise.all([
-    supabase.from("subscriptions").select(SUB_SELECT).eq("status", "active").in("plan", [...plansFor("basic")]),
+    readAllRows<SubRow & { id: string }>(() => supabase.from("subscriptions").select(SUB_SELECT).eq("status", "active").in("plan", [...plansFor("basic")])),
     supabase.from("users").select("id").eq("is_admin", true),
   ]);
-  if (subs.error) throw new Error(`Could not load subscriptions: ${subs.error.message}`);
+  if (!subs.ok) throw new Error(`Could not load subscriptions: ${subs.error.message}`);
   if (admins.error) throw new Error(`Could not load admins: ${admins.error.message}`);
 
   const owners = new Map<string, OwnerContext>();
@@ -179,7 +180,7 @@ export async function loadEligibleOwners(supabase: SupabaseClient): Promise<Owne
     teamsWebhookUrl: row.ms_teams_webhook_url,
   });
   const adminIds = new Set(((admins.data ?? []) as Array<{ id: string }>).map((a) => a.id));
-  for (const row of (subs.data ?? []) as SubRow[]) owners.set(row.owner, toContext(row, adminIds.has(row.owner)));
+  for (const row of subs.rows) owners.set(row.owner, toContext(row, adminIds.has(row.owner)));
 
   const adminsWithoutPaidPlan = [...adminIds].filter((id) => !owners.has(id));
   if (adminsWithoutPaidPlan.length > 0) {

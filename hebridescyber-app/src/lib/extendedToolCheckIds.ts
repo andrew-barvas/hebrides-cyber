@@ -1,7 +1,8 @@
 // Single source of truth for "can this finding be re-verified by an
 // on-demand scan?" — imported by both src/pages/api/scans/[id]/retest-finding.ts
-// (server-side rejection) and src/components/ScanReportView.tsx (hides the
-// retest button proactively) so the two never drift apart.
+// (which queues the site's full scheduled scan for one that can't) and
+// src/components/ScanReportView.tsx (which says so on the button) so the two
+// never drift apart.
 //
 // The on-demand scan path (any "Scan now" click, including a retest) always
 // resolves to the "safe" scan profile — see src/scripts/run-queued-scan-jobs.ts's
@@ -45,6 +46,8 @@ export const EXTENDED_TOOL_PREFIXES = [
   "jwt-analysis",
   "cloudPosture",
   "m365",
+  "workspace",
+  "scorecard",
   "http-probe",
   "content-discovery",
   "credential-spray",
@@ -58,10 +61,10 @@ export const EXTENDED_TOOL_PREFIXES = [
 
 // Extended-tool checks whose namespace is shared with a base check, so the
 // prefix alone can't tell them apart. The apiSpecInjection tool and the base
-// suite's passive API-spec check both emit "api-spec.*"; only these three come
+// suite's passive API-spec check both emit "api-spec.*"; only these come
 // from the injection tool (scanners/apiSpec.ts's checkApiSpecInjection). Without
 // them, an on-demand scan's diff showed an API SQL injection as fixed.
-export const EXTENDED_CHECK_BASES: ReadonlySet<string> = new Set(["api-spec.sqli", "api-spec.sqli-path", "api-spec.xss"]);
+export const EXTENDED_CHECK_BASES: ReadonlySet<string> = new Set(["api-spec.sqli", "api-spec.sqli-path", "api-spec.xss", "api-spec.schema-violation"]);
 
 export function isExtendedToolFinding(checkId: string | undefined): boolean {
   if (!checkId) return false;

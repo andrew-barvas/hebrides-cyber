@@ -11,6 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revealSecrets } from "./credentialEncryption";
 import { hostnameFromUrl, isDomainVerified } from "./ownership";
+import { readAllRows } from "./pagedRead";
 import { normaliseMonitorUrl, type ProviderErrorKind, type UptimeMonitor, type UptimeProvider, type UptimeStatus } from "./uptimeProvider";
 import { uptimeRobotProvider } from "./uptimeRobot";
 
@@ -222,17 +223,18 @@ export const MAX_MONITORS_PER_REQUEST = 8;
  * rate-limit failure and marks the rest `skipped`.
  */
 export async function createMonitorsForTargets(db: SupabaseClient, ownerId: string, provider: UptimeProvider, targetUrls: string[]): Promise<CreateOutcome[]> {
-  const [{ data: targetRows, error: targetsError }, { data: existingRows, error: existingError }] = await Promise.all([
-    db.from("monitored_targets").select("target_url").eq("owner", ownerId),
+  const [targets, { data: existingRows, error: existingError }] = await Promise.all([
+    readAllRows<{ id: string; target_url: string }>(() => db.from("monitored_targets").select("id, target_url").eq("owner", ownerId)),
     db.from("uptime_monitors").select("target_url").eq("owner", ownerId).eq("provider", provider.id),
   ]);
   // Without these we can't tell "not one of your sites" or "already monitored"
   // from a failed read, so say it failed rather than guess either way.
-  const readError = targetsError ?? existingError;
-  if (readError) return targetUrls.map((targetUrl) => ({ targetUrl, result: "error", kind: "database", error: readError.message }));
+  const unread = (error: { message: string }): CreateOutcome[] => targetUrls.map((targetUrl) => ({ targetUrl, result: "error", kind: "database", error: error.message }));
+  if (!targets.ok) return unread(targets.error);
+  if (existingError) return unread(existingError);
 
   const monitored = new Map<string, string>();
-  for (const r of (targetRows ?? []) as Array<{ target_url: string }>) {
+  for (const r of targets.rows) {
     const key = normaliseMonitorUrl(r.target_url);
     if (key) monitored.set(key, r.target_url);
   }

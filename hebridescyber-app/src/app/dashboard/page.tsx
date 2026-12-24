@@ -19,6 +19,7 @@ import { planIncludes } from "@/lib/planAccess";
 import OnboardingChecklist from "@/components/OnboardingChecklist";
 import FleetOverview from "@/components/FleetOverview";
 import PartnerPortalPanel from "@/components/PartnerPortalPanel";
+import PulsePanel from "@/components/PulsePanel";
 import EmergingThreatsPanel from "@/components/EmergingThreatsPanel";
 import FixFirstPanel from "@/components/FixFirstPanel";
 import LookoutReportsBanner from "@/components/LookoutReportsBanner";
@@ -243,6 +244,8 @@ export default function DashboardPage() {
 
       <OnboardingChecklist {...flags} />
 
+      <PulsePanel token={sessionToken} />
+
       {planIncludes(plan, "agency") && <PortfolioReportButton token={sessionToken} />}
 
       <FleetOverview />
@@ -396,7 +399,7 @@ export default function DashboardPage() {
         />
       )}
 
-      {planIncludes(plan, "agency") && <PartnerPortalPanel />}
+      {planIncludes(plan, "agency") && <PartnerPortalPanel token={sessionToken} />}
 
       <PlanUpsell plan={plan} />
     </div>

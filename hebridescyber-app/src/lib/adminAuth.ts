@@ -1,31 +1,13 @@
 import type { NextApiRequest } from "next";
+import { tokenAssuranceLevel } from "./sessionAssurance";
 import { supabaseAdmin } from "./supabaseAdmin";
 
-export { supabaseAdmin };
+export { supabaseAdmin, tokenAssuranceLevel };
 
 function bearerToken(req: NextApiRequest): string | null {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) return null;
   return authHeader.slice("Bearer ".length);
-}
-
-/**
- * The `aal` claim of a Supabase access token ("aal1" = one factor, "aal2" = a
- * TOTP factor was also verified this session), or null when the token can't be
- * read. This only decodes the payload: it never vouches for the token, so call
- * it on a token `auth.getUser` has already accepted, as both callers here do.
- */
-export function tokenAssuranceLevel(token: string): string | null {
-  const payload = token.split(".")[1];
-  if (!payload) return null;
-  try {
-    const json = JSON.parse(Buffer.from(payload.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")) as {
-      aal?: unknown;
-    };
-    return typeof json.aal === "string" ? json.aal : null;
-  } catch {
-    return null;
-  }
 }
 
 /**

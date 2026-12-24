@@ -185,6 +185,14 @@ export default function PricingPage() {
                 </Link>
               </>
             )}
+            {error.code === "already_subscribed" && (
+              <>
+                {" "}
+                <Link href="/account" className="font-semibold text-neon hover:underline">
+                  Your account
+                </Link>
+              </>
+            )}
           </p>
         )}
         <div className="grid gap-5 sm:grid-cols-3">

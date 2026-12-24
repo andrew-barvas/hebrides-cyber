@@ -10,14 +10,19 @@
 // directly rather than calling run-scan. See src/lib/ownership.ts's
 // isDomainVerified for why this doesn't just re-check DNS live.
 //
+// With --windowed it looks only at sites that have a scan window. The nightly
+// run happens at one time of day, so a site whose window is shut then would
+// never be scanned; .github/workflows/scan-windows.yml runs this in between.
+//
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/enqueue-scheduled-scans.ts
 
+import { appendFileSync } from "node:fs";
 import { chunk, readAllRows } from "../lib/pagedRead";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { isScanDue, type Plan } from "../lib/scanCadence";
-import { isWithinScanWindow } from "../lib/scanWindows";
+import { isWithinScanWindow, windowMinutes, windowOpenedAt, windowSlackMs, type ScanWindow } from "../lib/scanWindows";
 import { recentRecheckRuns, type RecheckRuns } from "../lib/threatWatch/recheckRuns";
 
 type SubscriptionRow = { id: string; owner: string; plan: string };
@@ -31,6 +36,7 @@ type TargetRow = {
 };
 
 async function main() {
+  const windowedOnly = process.argv.includes("--windowed");
   const supabaseAdmin = createScriptSupabase();
 
   // Both lists are read in full or not at all: a list cut short at Supabase's
@@ -82,18 +88,22 @@ async function main() {
   let skippedAlreadyQueued = 0;
   let skippedTooRecent = 0;
   let skippedOutsideWindow = 0;
+  let skippedFailedTonight = 0;
 
   for (const target of targets) {
+    const window: ScanWindow = {
+      startTime: target.scan_window_start ?? null,
+      endTime: target.scan_window_end ?? null,
+      timezone: target.scan_window_tz ?? "UTC",
+    };
+    if (windowedOnly && windowMinutes(window) === null) continue;
+
     if (!(await isDomainVerified(supabaseAdmin, target.owner, target.target_url))) {
       skippedUnverified++;
       continue;
     }
 
-    if (!isWithinScanWindow({
-      startTime: target.scan_window_start ?? null,
-      endTime: target.scan_window_end ?? null,
-      timezone: target.scan_window_tz ?? "UTC",
-    }, new Date())) {
+    if (!isWithinScanWindow(window, new Date())) {
       skippedOutsideWindow++;
       continue;
     }
@@ -112,6 +122,26 @@ async function main() {
       continue;
     }
 
+    // One failed attempt per opening of the window. scan-windows.yml looks every
+    // hour, so a scan that can't work would otherwise start again each time, and
+    // an offensive one must never restart by itself.
+    const openedAt = windowOpenedAt(window, new Date());
+    if (openedAt) {
+      const { data: failed, error: failedError } = await supabaseAdmin
+        .from("scan_jobs")
+        .select("id")
+        .eq("owner", target.owner)
+        .eq("target_url", target.target_url)
+        .eq("status", "failed")
+        .gte("created_at", openedAt.toISOString())
+        .limit(50);
+      if (failedError || (failed ?? []).some((j) => !rechecks.jobIds.has(j.id))) {
+        if (failedError) console.error(`Failed to read earlier jobs of monitored target ${target.id}:`, failedError.message);
+        skippedFailedTonight++;
+        continue;
+      }
+    }
+
     // Plan-tier cadence gate (see src/lib/scanCadence.ts): skip targets that
     // were completed too recently for their owner's plan. No new column —
     // this just looks at the most recent completed `scans` row for this
@@ -128,7 +158,7 @@ async function main() {
         .limit(50);
       const lastScan = (lastScans ?? []).find((s) => !rechecks.scanIds.has(s.id));
 
-      if (!isScanDue(plan, lastScan?.created_at ?? null, new Date())) {
+      if (!isScanDue(plan, lastScan?.created_at ?? null, new Date(), windowSlackMs(window))) {
         skippedTooRecent++;
         continue;
       }
@@ -146,9 +176,11 @@ async function main() {
     enqueued++;
   }
 
+  // scan-windows.yml starts the scan workers only when there is something to do.
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `enqueued=${enqueued}\n`);
   console.log(
     `Enqueued ${enqueued} scan job(s). Skipped ${skippedUnverified} unverified, ` +
-      `${skippedAlreadyQueued} already-queued, ${skippedTooRecent} not-yet-due, ${skippedOutsideWindow} outside-window.`
+      `${skippedAlreadyQueued} already-queued, ${skippedTooRecent} not-yet-due, ${skippedOutsideWindow} outside-window, ${skippedFailedTonight} already-failed-this-window.`
   );
 }
 

@@ -49,16 +49,20 @@ const SAFE: Record<string, [number, string]> = {
   "lib/assetRegister/store.ts assets": [2, "200 keys at a time, unique per account and kind"],
   "lib/emergingThreatAlerts.ts subscriptions": [1, "our own admins without a paid plan, one row each"],
   "lib/emergingThreatAlerts.ts users": [1, "our own admins"],
+  "lib/engagementReports.ts scan_results": [1, "100 scans at a time, one row each"],
   "lib/exploitability/load.ts scan_results": [1, "one scan per host in one engagement's signed scope"],
   "lib/findingAssignments.ts users": [1, "the members of one team"],
   "lib/findingsView.ts scan_results": [1, "one scan per host, from at most 500 scans"],
   "lib/kevRecheck/service.ts emerging_threat_alerts": [1, "the known-exploited CVEs one recheck of one site covers"],
   "lib/kitWatch/job.ts emerging_threat_alerts": [1, "the known-exploited CVEs open on one piece of kit"],
+  "lib/lookoutCustomer.ts users": [2, "one account by id or email; then at most 100 ids at a time from the due list"],
   "lib/planAccess.ts subscriptions": [1, "the linked accounts of one partner, one row each"],
   "lib/planAccess.ts users": [1, "the linked accounts of one partner, one row each"],
   "lib/reportTrends.ts scan_results": [1, "200 scans at a time, one row each"],
   "lib/scanEvidence.ts scan_results": [1, "one scan per host, from at most 500 scans"],
   "lib/scanEvidence.ts version_reads": [1, "one scan per host, from at most 500 scans"],
+  "lib/siteChanges.ts scan_results": [1, "50 scans at a time, one row each"],
+  "lib/siteChanges.ts scans": [1, "both uses take at most 300, and the answer says when there were more"],
   "lib/teamAccess.ts users": [1, "the owners of the teams one person belongs to"],
   "lib/threatWatch/alerts.ts users": [1, "one account's owner and team admins"],
   "lib/threatWatch/exposures.ts threat_assets": [1, "the assets on one page of results"],
@@ -72,37 +76,9 @@ const SAFE: Record<string, [number, string]> = {
 /**
  * Reads that CAN be cut short on a large account and still need paging, with
  * what goes wrong past 1,000 rows. Not safe, only known: this list may shrink
- * but never grow.
+ * but never grow. Empty now: keep it that way.
  */
-const KNOWN_GAPS: Record<string, [number, string]> = {
-  "lib/accountErasure.ts scans": [1, "an erased account's older scans are left out of the plan"],
-  "lib/assetRegister/store.ts asset_sources": [1, "200 assets at a time, but an asset can have several sources"],
-  "lib/assetRegister/store.ts monitored_targets": [2, "sites past the cap look removed to the register"],
-  "lib/easmDiscovery.ts asset_inventory": [1, "known hostnames past the cap look new"],
-  "lib/easmPipeline.ts monitored_targets": [1, "sites past the cap are never swept"],
-  "lib/easmPipeline.ts subscriptions": [1, "accounts past the cap are never swept"],
-  "lib/emergingThreatAlerts.ts subscriptions": [1, "accounts past the cap get no alerts"],
-  "lib/estatePriority.ts assets": [1, "context past the cap reads as normal"],
-  "lib/estatePriority.ts monitored_targets": [1, "context past the cap reads as normal"],
-  "lib/findingAssignments.ts finding_assignments": [1, "assignments past the cap show as nobody"],
-  "lib/findingsView.ts finding_lifecycle": [1, "asks for 5,001 and gets 1,000, so `truncated` is never set"],
-  "lib/findingWork.ts finding_work_status": [1, "work statuses past the cap show as open"],
-  "lib/kevRecheck/service.ts emerging_threat_alerts": [1, "one CVE across every site of an account"],
-  "lib/monthlyDigest.ts monitored_targets": [1, "sites past the cap are left out of the email"],
-  "lib/monthlyDigest.ts scans": [1, "45 days of scans: older ones, and the comparison, drop out first"],
-  "lib/monthlyDigest.ts subscriptions": [1, "accounts past the cap get no email"],
-  "lib/newsletter.ts scan_results": [1, "a week of every scan: the published figures come out low"],
-  "lib/reportTrends.ts monitored_targets": [1, "sites past the cap have no trend"],
-  "lib/reportTrends.ts scans": [1, "asks for 3,000 and gets 1,000, so trends are shorter"],
-  "lib/scheduledReports.ts monitored_targets": [1, "sites past the cap are left out of the report"],
-  "lib/threatWatch/exposures.ts threat_assets": [1, "a filter by asset kind, 5,000 asked for"],
-  "lib/threatWatch/fixReport.ts threat_exposures": [1, "three reads of 5,000 through one helper"],
-  "lib/threatWatch/runner.ts scans": [1, "accounts scanned recently, 5,000 rows asked for"],
-  "lib/threatWatch/threatTickets.ts ticket_links": [1, "tickets past the cap stay open until a later poll"],
-  "lib/ticketLinks.ts ticket_links": [1, "tickets on one site past the cap are not closed"],
-  "lib/uptimeService.ts monitored_targets": [1, "a site past the cap reads as not monitored"],
-  "lib/weeklyFixEmail.ts subscriptions": [1, "accounts past the cap get no email"],
-};
+const KNOWN_GAPS: Record<string, [number, string]> = {};
 
 type Read = { table: string; line: number; text: string };
 

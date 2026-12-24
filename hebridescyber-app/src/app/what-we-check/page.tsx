@@ -327,7 +327,11 @@ export default function WhatWeCheckPage() {
           <p className="mx-auto mt-4 max-w-2xl text-cybertext/70">
             Every check listed here runs automatically as part of a Security Score scan. Nothing is
             hidden behind &ldquo;proprietary methodology&rdquo; — this is the actual list, kept in sync
-            with the scanner code.
+            with the scanner code. See also{" "}
+            <Link href="/how-scoring-works" className="text-neon underline hover:no-underline">
+              how scoring works
+            </Link>
+            .
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link

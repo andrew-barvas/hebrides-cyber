@@ -15,6 +15,7 @@ vi.mock("./estatePriority", async (orig) => ({ ...(await orig<typeof import("./e
 vi.mock("./email", async (orig) => ({ ...(await orig<typeof import("./email")>()), sendEmail: sendEmailMock }));
 
 import { buildWeeklyFixEmail, pickWeeklyFix, ratingStepFor, remediationFor, sendWeeklyFixEmails } from "./weeklyFixEmail";
+import { pagedAnswer } from "./threatWatch/testDb";
 
 const finding = (over: Partial<PrioritisedFinding> = {}): PrioritisedFinding =>
   ({
@@ -144,14 +145,14 @@ describe("sendWeeklyFixEmails", () => {
     ({
       from: (table: string) => {
         const q: Record<string, unknown> = {
-          select: () => q,
+          select: () => (table === "subscriptions" ? { eq: () => pagedAnswer(subs) } : q),
           eq: () => q,
           maybeSingle: async () => ({ data: { email: "owner@example.com" }, error: null }),
           update: (row: Record<string, unknown>) => {
             updates.push(row);
             return { eq: async () => ({ error: null }) };
           },
-          then: (r: (v: unknown) => void) => r(table === "subscriptions" ? { data: subs, error: null } : { data: [], error: null }),
+          then: (r: (v: unknown) => void) => r({ data: [], error: null }),
         };
         return q;
       },

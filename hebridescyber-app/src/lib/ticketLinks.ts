@@ -27,6 +27,7 @@ import {
 } from "./ticketProviders";
 import { TICKET_PROVIDERS, type TicketProvider } from "./ticketProviderList";
 import { revealSecrets } from "./credentialEncryption";
+import { readAllRows } from "./pagedRead";
 
 export { TICKET_PROVIDERS, type TicketProvider };
 
@@ -297,21 +298,18 @@ export async function findTicketLink(
   return (data as TicketLink | null) ?? null;
 }
 
-/** All open (not-yet-closed) links for one host — the input to the auto-close sweep. */
+/** All open (not-yet-closed) links for one host — the input to the auto-close sweep. Throws on a failed read. */
 export async function findOpenTicketLinks(
   supabaseAdmin: SupabaseClient,
   owner: string,
   provider: TicketProvider,
   targetHost: string
 ): Promise<TicketLink[]> {
-  const { data } = await supabaseAdmin
-    .from("ticket_links")
-    .select(TICKET_LINK_COLUMNS)
-    .eq("owner", owner)
-    .eq("provider", provider)
-    .eq("target_host", targetHost)
-    .is("closed_at", null);
-  return (data as TicketLink[] | null) ?? [];
+  const read = await readAllRows<TicketLink>(() =>
+    supabaseAdmin.from("ticket_links").select(TICKET_LINK_COLUMNS).eq("owner", owner).eq("provider", provider).eq("target_host", targetHost).is("closed_at", null)
+  );
+  if (!read.ok) throw new Error(`Could not read open tickets: ${read.error.message}`);
+  return read.rows;
 }
 
 /**

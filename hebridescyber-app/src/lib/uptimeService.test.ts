@@ -22,6 +22,7 @@ function fakeDb(tables: Record<string, Row[]>, opts: { failInsert?: boolean; fai
       let mode: "select" | "update" | "delete" = "select";
       let patch: Row = {};
       let returning = false;
+      let laterPage = false;
       const matching = () => (tables[table] ?? []).filter((r) => filters.every(([c, v]) => (r[c] ?? null) === v));
       const exec = () => {
         if (mode === "update") {
@@ -36,11 +37,13 @@ function fakeDb(tables: Record<string, Row[]>, opts: { failInsert?: boolean; fai
         }
         if (opts.failSelect === table) return { data: null, error: { message: `${table} read failed` } };
         // Copies, like a real read: a later write must not change what an earlier read saw.
-        return { data: matching().map((r) => ({ ...r })), error: null };
+        return { data: laterPage ? [] : matching().map((r, i) => ({ id: `row-${i}`, ...r })), error: null };
       };
       const b: Record<string, unknown> = {
         select: () => ((returning = mode === "update"), b),
         order: () => b,
+        limit: () => b,
+        gt: () => ((laterPage = true), b),
         eq: (c: string, v: unknown) => (filters.push([c, v]), b),
         is: (c: string, v: unknown) => (filters.push([c, v]), b),
         update: (p: Row) => ((mode = "update"), (patch = p), b),

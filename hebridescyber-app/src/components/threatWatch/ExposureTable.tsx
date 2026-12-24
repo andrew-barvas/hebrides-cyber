@@ -17,66 +17,16 @@ import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "@/lib/threatWatch/reasons";
 import { cn } from "@/lib/utils";
 import { FixTracker } from "./FixTracker";
+import { timeAgo } from "./timeAgo";
 import { VerdictBadge } from "./badges";
+import { WhyWeSayThis } from "./WhyWeSayThis";
 
 export { VerdictBadge };
 
 const VERDICT_ORDER: Record<Verdict, number> = { exposed: 0, possibly_exposed: 1, error: 2, not_seen: 3 };
 
-/** "3 hours ago", "2 days ago", "just now". */
-export function timeAgo(iso: string, now: number = Date.now()): string {
-  const ms = now - Date.parse(iso);
-  if (Number.isNaN(ms)) return "";
-  const mins = Math.floor(ms / 60000);
-  if (mins < 2) return "just now";
-  if (mins < 60) return `${mins} minutes ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  return `${Math.floor(hours / 24)} days ago`;
-}
-
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const shortDate = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? dateFormat.format(new Date(iso)) : "unknown");
-
-const OBSERVED_LABELS: Record<string, string> = {
-  product: "Product",
-  version: "Version",
-  packagedBy: "Packaged by",
-  port: "Port",
-  protocol: "Protocol",
-  kb: "Update",
-  feature: "CPU feature",
-  condition: "Condition",
-  vendor: "Vendor",
-  note: "Note",
-};
-const SOURCE_LABELS: Record<string, string> = { web_scan: "Website scan", service_scan: "Service scan", kit_watch: "Kit Watch", device_agent: "Device agent" };
-
-function Evidence({ row }: { row: ExposureView }) {
-  const observed = Object.entries(row.evidence.observed ?? {}).filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && v.length === 0));
-  return (
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
-      <dt className="text-cybermuted">Source</dt>
-      <dd className="text-cybertext">{SOURCE_LABELS[row.evidence.source] ?? row.evidence.source}</dd>
-      {observed.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="text-cybermuted">{OBSERVED_LABELS[k] ?? k}</dt>
-          <dd className="break-words font-mono text-cybertext">{Array.isArray(v) ? v.join(", ") : String(v)}</dd>
-        </div>
-      ))}
-      {row.evidence.ruleId && (
-        <>
-          <dt className="text-cybermuted">Matched rule</dt>
-          <dd className="font-mono text-cybertext">{row.evidence.ruleId}</dd>
-        </>
-      )}
-      <dt className="text-cybermuted">Threat version</dt>
-      <dd className="text-cybertext">{row.evidence.catalogueVersion}</dd>
-      <dt className="text-cybermuted">Evidence from</dt>
-      <dd className="text-cybertext">{shortDate(row.evidence.observedAt)}</dd>
-    </dl>
-  );
-}
 
 function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number; token: string; slug: string }) {
   const [open, setOpen] = useState(false);
@@ -143,7 +93,7 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
       {open && (
         <tr id={panelId} className="block border-b border-cyberborder bg-cyberbg/50 sm:table-row">
           <td colSpan={5} className="block p-3 sm:table-cell">
-            <Evidence row={row} />
+            <WhyWeSayThis row={row} />
           </td>
         </tr>
       )}

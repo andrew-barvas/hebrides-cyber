@@ -15,6 +15,9 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { abortEngagement, loadEngagement, sendEngagementFailure } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
+import { alertCustomer } from "@/lib/engagementAlerts";
+import { eraseSecretsAtEnd } from "@/lib/engagementHandling";
+import { notifyTeam } from "@/lib/engagementNotify";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements/[id]/abort";
@@ -62,6 +65,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       resourceId: id,
       metadata: { from: result.from, reason: body.reason ?? null, authorisations_revoked: result.revokedHosts.length, simulations_withdrawn: result.simulationsWithdrawn },
     });
+  }
+  await eraseSecretsAtEnd(supabaseAdmin, loaded.data, actorId);
+  // The stop is already done, so neither of these can hold it up or undo it.
+  if (result.outcome === "aborted") {
+    await Promise.all([alertCustomer(supabaseAdmin, loaded.data, "stopped"), actorId === loaded.data.owner && notifyTeam(loaded.data.reference, "The customer stopped testing. Stop anything you are doing by hand")]);
   }
   return res.status(200).json({ state: "aborted", authorisationsRevoked: result.revokedHosts.length, simulationsWithdrawn: result.simulationsWithdrawn });
 }

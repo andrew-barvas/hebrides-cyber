@@ -27,6 +27,7 @@ import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateSc
 import { applyPhishingRetention } from "../lib/phishing/retention";
 import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { isMissingSchemaError } from "../lib/dbErrors";
+import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
@@ -121,6 +122,13 @@ async function main() {
   } else if (!eventsError) {
     console.log(`[retention] deleted ${deletedEvents?.length ?? 0} asset_events row(s) older than ${ASSET_EVENTS_RETENTION_DAYS} days.`);
   }
+
+  // Exploit engagements (migration 113): passwords and keys once the engagement
+  // has ended, and evidence on the date agreed for each one.
+  const engagements = await applyEngagementRetention(supabaseAdmin);
+  for (const e of engagements.errors) console.error("[retention] engagements:", e);
+  console.log(`[retention] engagements: erased ${engagements.secretsErased} secret(s) and deleted evidence from ${engagements.evidenceDeleted} record(s).`);
+  if (engagements.errors.length > 0) hadError = true;
 
   const audit = await deleteOldAuditLogs(supabaseAdmin);
   if (audit.error) {
