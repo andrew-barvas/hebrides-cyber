@@ -176,6 +176,17 @@ describe("runEasmDiscovery", () => {
       expect(upserts).toHaveLength(0);
     }, 10_000);
 
+    it("doesn't print the customer's domain when crt.sh can't be read: Actions logs are public", async () => {
+      vi.stubGlobal("fetch", fetchMockFor({ crtShBody: "<html></html>" }));
+      const { client } = fakeSupabase([]);
+
+      await runEasmDiscovery(client, "owner-1", "example.com");
+
+      const logged = JSON.stringify(vi.mocked(console.warn).mock.calls);
+      expect(logged).toContain("account owner-1");
+      expect(logged).not.toContain("example.com");
+    });
+
     it("treats a 200 reply that is not a certificate list as a failure (crt.sh serves HTML error pages)", async () => {
       vi.stubGlobal("fetch", fetchMockFor({ crtShBody: "<html><body>Bad gateway</body></html>" }));
       const { client } = fakeSupabase([]);
