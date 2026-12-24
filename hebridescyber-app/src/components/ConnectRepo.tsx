@@ -112,7 +112,7 @@ export default function ConnectRepo() {
           known vulnerabilities. Install the Hebrides Cyber GitHub App on the
           repo first (or add the bot account as a collaborator, if the App
           isn&rsquo;t set up on this deployment yet) — we verify access
-          before saving the connection.
+          before saving the connection, and give you a line to add to the repo to show it&rsquo;s yours.
         </p>
 
         <p className="text-sm text-cybertext/60">
