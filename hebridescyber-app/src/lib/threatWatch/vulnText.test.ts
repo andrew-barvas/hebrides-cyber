@@ -5,7 +5,7 @@ import { affectedOf, fixOf, summaryOf } from "./vulnText";
 
 const facts = (over: Partial<VendorFacts> = {}): VendorFacts => ({ feed: "msrc", url: "https://v.test", exploited: false, exploitability: "less_likely", remote: true, affected: [], affectedTotal: 0, fixes: [], ...over });
 const vuln = (over: Partial<PublicVuln> = {}): PublicVuln => ({
-  cveId: "CVE-2026-1", vendor: "Microsoft", product: "Exchange", name: "n", kind: "code-execution", date: "2026-12-08", exploited: false, ransomware: false, score: 9.8, sources: ["msrc"], description: null, vendorLinks: [], vendorFacts: [facts()], ...over,
+  cveId: "CVE-2026-1", vendor: "Microsoft", product: "Exchange", name: "n", kind: "code-execution", date: "2026-12-08", exploited: false, ransomware: false, score: 9.8, cwes: [], epss: null, sources: ["msrc"], description: null, vendorLinks: [], vendorFacts: [facts()], ...over,
 });
 const first = (over: Partial<PublicVuln>) => summaryOf(vuln(over))[0];
 

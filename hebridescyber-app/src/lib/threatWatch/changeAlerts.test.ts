@@ -1,0 +1,194 @@
+// A likelihood jump or changed fix advice, from the feed job to the message,
+// against the in-memory database with the senders stubbed.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { NO_FACTS } from "./advisoryFacts";
+import { storeAdvisoryFacts } from "./advisoryFactsStore";
+import type { AdvisoryCandidate } from "./advisoryFeeds";
+import { MAX_SEND_ATTEMPTS } from "./alerts";
+import { runChangeAlerts } from "./changeAlerts";
+import { epssJumped, refreshIntel } from "./job";
+import { memoryDb, type MemoryDb } from "./testDb";
+
+const CVE = "CVE-2026-0001";
+const NOW = new Date("2026-12-24T12:00:00.000Z");
+type Row = Record<string, unknown>;
+const exposure = (over: Row = {}): Row => ({ id: "x1", owner: "o1", threat_id: "t1", asset_id: "a1", verdict: "exposed", status: "open", first_seen_at: "2026-12-20T00:00:00.000Z", ...over });
+
+function seed(over: Record<string, Row[]> = {}): MemoryDb {
+  const db = memoryDb({
+    subscriptions: [{ owner: "o1", plan: "pro", status: "active", slack_webhook_url: "https://hooks.slack.com/services/T/B/x", ms_teams_webhook_url: null }],
+    users: [{ id: "o1", email: "owner@example.test", is_admin: false }],
+    threats: [{ id: "t1", slug: "nemesiis", name: "NemesIIS", severity: "high", status: "published" }],
+    threat_cves: [{ id: "c1", threat_id: "t1", cve_id: CVE, kev_date_added: null, public_exploit_seen_at: null, epss_alert_base: 0.1, threats: { status: "published" }, "threats.status": "published" }],
+    threat_exposures: [exposure()],
+    ...over,
+  });
+  db.setNow(NOW.toISOString());
+  return db;
+}
+const sb = (db: MemoryDb) => db.client as unknown as SupabaseClient;
+const deps = () => ({ sendEmail: vi.fn(async (_input: { to: string | string[]; subject: string; html: string }) => ({ ok: true })), sendSlack: vi.fn(async (_u: string, _t: string, _l: string[], _k: string) => {}), sendTeams: vi.fn(async () => {}) });
+
+async function feed(db: MemoryDb, epss: number): Promise<string[]> {
+  const summary = { errors: [] as string[], intelWarnings: [] as string[], intelRefreshed: 0 };
+  const sources = { kev: null, loadEpss: async () => new Map([[CVE, { epss, percentile: 0.9 }]]), loadExploitDb: async () => null, loadPocIndex: async () => null };
+  await refreshIntel(sb(db), sources, NOW, summary as never, false);
+  return summary.errors;
+}
+const change = (over: Row = {}): Row => ({ id: "ch1", threat_id: "t1", cve_id: CVE, kind: "likelihood", from_score: 0.1, to_score: 0.4, source: null, change_key: "0.4", created_at: NOW.toISOString(), ...over });
+
+beforeEach(() => {
+  vi.stubEnv("THREAT_WATCH_ENABLED", "true");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+it("counts a rise of 0.2, or across a half, as a jump", () => {
+  expect([epssJumped(0.1, 0.3), epssJumped(0.1, 0.29), epssJumped(0.45, 0.5), epssJumped(0.5, 0.6), epssJumped(0.9, 0.1)]).toEqual([true, false, true, false, false]);
+});
+
+describe("a feed with one jump", () => {
+  it("sends one alert, and none on the next run", async () => {
+    const db = seed();
+    expect(await feed(db, 0.42)).toEqual([]);
+    const d = deps();
+    expect(await runChangeAlerts(sb(db), { now: NOW, deps: d })).toMatchObject({ messagesSent: 2, accountsTold: 1, errors: [] });
+    const mail = d.sendEmail.mock.calls[0][0];
+    expect(mail.subject).toBe("Attacks now more likely: NemesIIS");
+    expect(mail.html).toContain("42%, up from 10%");
+    expect(mail.html).toMatch(/It isn('|&#39;)t your own chance of being attacked/);
+    await feed(db, 0.42);
+    expect(await runChangeAlerts(sb(db), { now: NOW, deps: d })).toMatchObject({ messagesSent: 0, errors: [] });
+    expect(d.sendEmail).toHaveBeenCalledTimes(1);
+    expect(db.rows("threat_changes")).toHaveLength(1);
+  });
+
+  it("starts from the first score it sees, follows a draft quietly, and isn't reset by a fall", async () => {
+    const fresh = seed();
+    fresh.rows("threat_cves")[0].epss_alert_base = null;
+    await feed(fresh, 0.9);
+    expect(fresh.rows("threat_cves")[0].epss_alert_base).toBe(0.9);
+    await feed(fresh, 0.2);
+    await feed(fresh, 0.9);
+    expect(fresh.rows("threat_changes")).toEqual([]);
+  });
+
+  it("tries again when the change couldn't be recorded", async () => {
+    const db = seed();
+    db.fail({ table: "threat_changes", op: "upsert", message: "down", once: true });
+    expect(await feed(db, 0.42)).toEqual([`likelihood ${CVE}: down`]);
+    expect(db.rows("threat_cves")[0].epss_alert_base).toBe(0.1);
+    await feed(db, 0.42);
+    expect(db.rows("threat_changes")).toHaveLength(1);
+  });
+});
+
+describe("changed fix advice", () => {
+  const candidate = (kb: string, revisedAt = "2026-12-24T00:00:00.000Z"): AdvisoryCandidate => ({
+    feed: "msrc", key: CVE, cveId: CVE, title: "t", product: "IIS", score: 9, exploited: false, signal: "critical", severity: "critical", disclosedAt: "2026-12-01",
+    source: { url: "https://msrc.microsoft.com/x", title: "a" }, facts: { ...NO_FACTS, revisedAt, fixes: kb ? [{ kb, build: "1", restart: "yes", products: ["IIS"] }] : [] },
+  });
+
+  it("is recorded once, and never for a first sighting, an older advisory or an empty one", async () => {
+    const db = seed();
+    for (const c of [candidate("111"), candidate("111"), candidate("999", "2026-01-01T00:00:00.000Z")]) await storeAdvisoryFacts(sb(db), [c], NOW);
+    expect(db.rows("threat_changes")).toEqual([]);
+    // The older advisory's text is what's stored now, so go back to the newer one's first.
+    db.rows("threat_advisory_facts").splice(0);
+    await storeAdvisoryFacts(sb(db), [candidate("111")], NOW);
+    await storeAdvisoryFacts(sb(db), [candidate("")], NOW);
+    expect(db.rows("threat_changes")).toEqual([]);
+    db.rows("threat_advisory_facts").splice(0);
+    await storeAdvisoryFacts(sb(db), [candidate("111")], NOW);
+    for (let i = 0; i < 2; i++) expect(await storeAdvisoryFacts(sb(db), [candidate("222")], NOW)).toMatchObject({ error: null });
+    expect(db.rows("threat_changes")).toMatchObject([{ kind: "fix_advice", source: "msrc", cve_id: CVE }]);
+    const d = deps();
+    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    expect(d.sendSlack.mock.calls[0].slice(1, 3)).toEqual(["Fix advice changed: NemesIIS", [expect.stringContaining(`Microsoft changed its fix advice for ${CVE}`)]]);
+  });
+
+  it("isn't the same updates in another order, or the same moment written another way", async () => {
+    const db = seed();
+    const first = candidate("111");
+    first.facts.fixes[0].products = ["A", "B"];
+    await storeAdvisoryFacts(sb(db), [first], NOW);
+    db.rows("threat_advisory_facts")[0].revised_at = "2026-12-24T01:00:00+01:00"; // midnight UTC, as first said
+    const again = candidate("111");
+    again.facts.fixes[0].products = ["B", "A"];
+    await storeAdvisoryFacts(sb(db), [again], NOW);
+    expect(db.rows("threat_changes")).toEqual([]);
+    await storeAdvisoryFacts(sb(db), [candidate("222")], NOW);
+    expect(db.rows("threat_changes")).toHaveLength(1);
+  });
+
+  it("keeps the old text when the change couldn't be noted, so the next run sees it", async () => {
+    const db = seed();
+    await storeAdvisoryFacts(sb(db), [candidate("111")], NOW);
+    db.fail({ table: "threat_changes", op: "upsert", message: "down", once: true });
+    expect((await storeAdvisoryFacts(sb(db), [candidate("222")], NOW)).error).toMatch(/could not record changed fix advice/);
+    expect(JSON.stringify(db.rows("threat_advisory_facts"))).toContain("111");
+  });
+});
+
+describe("who hears about a change", () => {
+  it.each([
+    ["fixed", { status: "verified_fixed" }],
+    ["not seen", { verdict: "not_seen", status: null }],
+    ["first seen after the change", { first_seen_at: "2026-12-24T13:00:00.000Z" }],
+    ["another threat", { threat_id: "t2" }],
+  ])("nobody whose asset is %s", async (_why, over) => {
+    const d = deps();
+    await runChangeAlerts(sb(seed({ threat_exposures: [exposure(over)], threat_changes: [change()] })), { now: NOW, deps: d });
+    expect(d.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("nobody who switched it off, even if they switch it back on", async () => {
+    const db = seed({ threat_changes: [change()], threat_alert_routes: [{ owner: "o1", channels: {}, extra_recipients: [], escalate_first_hours: 24, escalate_second_hours: 168, change_alerts: false }] });
+    const d = deps();
+    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    db.rows("threat_alert_routes")[0].change_alerts = true;
+    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    expect(d.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it("puts every change to one threat in one message", async () => {
+    const d = deps();
+    await runChangeAlerts(sb(seed({ threat_changes: [change(), change({ id: "ch2", kind: "fix_advice", source: "oracle", change_key: "k" })] })), { now: NOW, deps: d });
+    expect(d.sendEmail).toHaveBeenCalledTimes(1);
+    expect(d.sendEmail.mock.calls[0][0].subject).toBe("New details: NemesIIS");
+  });
+});
+
+describe("failures", () => {
+  it("retries only the channel that failed, then gives up", async () => {
+    const db = seed({ threat_changes: [change()] });
+    const d = { ...deps(), sendSlack: vi.fn(async () => { throw new Error("slack down"); }) };
+    for (let i = 0; i < MAX_SEND_ATTEMPTS; i++) expect((await runChangeAlerts(sb(db), { now: NOW, deps: d })).errors).toHaveLength(1);
+    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    expect([d.sendEmail.mock.calls.length, d.sendSlack.mock.calls.length]).toEqual([1, MAX_SEND_ATTEMPTS]);
+    expect(db.rows("threat_change_alerts")[0]).toMatchObject({ channels_sent: ["email"], notified_at: null, gave_up_at: NOW.toISOString() });
+  });
+
+  it("sends nothing while off, unreadable, not migrated or already running", async () => {
+    const d = deps();
+    const run = (db: MemoryDb) => runChangeAlerts(sb(db), { now: NOW, deps: d });
+    const down = seed();
+    down.fail({ table: "threat_changes", op: "select", message: "down" });
+    expect((await run(down)).errors).toHaveLength(1);
+    const old = seed();
+    old.fail({ table: "threat_changes", op: "select", message: "no table", code: "42P01" });
+    expect(await run(old)).toMatchObject({ skipped: "migration 122 is not applied", errors: [] });
+    const busy = seed({ threat_changes: [change()], threat_watch_runs: [{ job: "threat-watch-alerts", last_started_at: NOW.toISOString() }] });
+    for (const r of busy.rows("threat_watch_runs")) r.job = (await import("./alerts")).ALERT_JOB;
+    expect((await run(busy)).skipped).toMatch(/in progress/);
+    const broken = seed({ threat_changes: [change()] });
+    broken.fail({ table: "threat_exposures", op: "select", message: "down" });
+    expect((await run(broken)).errors).toEqual(["Could not read exposures: down"]);
+    expect((await run(seed({ threat_changes: [change()], tool_kill_switches: [{ tool_name: "threat_watch.alerts", disabled: true }] }))).skipped).toMatch(/switch is off/);
+    vi.stubEnv("THREAT_WATCH_ENABLED", "");
+    expect((await run(seed({ threat_changes: [change()] }))).skipped).toMatch(/not true/);
+    expect(d.sendEmail).not.toHaveBeenCalled();
+  });
+});

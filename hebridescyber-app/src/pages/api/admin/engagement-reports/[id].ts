@@ -8,7 +8,9 @@
 // executive summary, and every test area accounted for (engagementCoverage.ts). A
 // published report can go back to draft until the customer acknowledges it, asks
 // for a retest or issues a letter from it. Once acknowledged it is frozen, except
-// for what a retest records (engagement-retests.ts). Admins only.
+// for what a retest records (engagement-retests.ts). Each publication, and each
+// change to a published report, keeps an exact copy (engagementReportVersions.ts):
+// a report that can't be kept isn't published. Admins only.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
@@ -17,6 +19,7 @@ import { coverageProblem } from "@/lib/engagementCoverage";
 import { alertCustomer } from "@/lib/engagementAlerts";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { loadCoverage } from "@/lib/engagementProgress";
+import { keepReportVersion } from "@/lib/engagementReportVersions";
 import { reportReliedOn } from "@/lib/engagementRetests";
 import { loadEngagement } from "@/lib/engagements";
 import { ENGAGEMENT_OUTCOMES, MAX_REPORT_ITEMS, RETEST_STATUSES, publishProblem } from "@/lib/engagementReports";
@@ -106,8 +109,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
       if (itemError) return res.status(500).json({ error: itemError.message });
     }
+    // Kept before anyone is told: what the customer reads must be what we hold.
+    let kept: { version: number; sha256: string } | null = null;
+    if (body.status === "published" ? moving || editing : report.status === "published" && editing && !moving) {
+      const copy = await keepReportVersion(supabaseAdmin, id, adminId);
+      if (!copy.ok) {
+        if (!moving) return res.status(500).json({ error: `Your changes were saved, but no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.` });
+        const undone = await supabaseAdmin.from("engagement_reports").update({ status: "draft", published_at: null }).eq("id", id).eq("status", "published");
+        return res.status(500).json({ error: undone.error ? `The report is published but no copy was kept (${copy.error.message}). Take it back to draft and publish it again.` : `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` });
+      }
+      kept = copy.data;
+    }
     if (editing && report.status === "published") {
-      await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement_report.edited", resourceType: "engagement_report", resourceId: id, metadata: { engagement_id: report.engagement_id, items: (body.items ?? []).length, summary: body.summary !== undefined } });
+      await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement_report.edited", resourceType: "engagement_report", resourceId: id, metadata: { engagement_id: report.engagement_id, items: (body.items ?? []).length, summary: body.summary !== undefined, ...(kept ?? {}) } });
     }
     if (moving) {
       await logAuditEvent(supabaseAdmin, {
@@ -115,7 +129,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         action: body.status === "published" ? "engagement_report.published" : "engagement_report.unpublished",
         resourceType: "engagement_report",
         resourceId: id,
-        metadata: { engagement_id: report.engagement_id },
+        metadata: { engagement_id: report.engagement_id, ...(kept ?? {}) },
       });
       if (body.status === "published") {
         const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);

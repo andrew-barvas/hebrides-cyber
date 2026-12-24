@@ -202,7 +202,7 @@ export async function loadSiteChanges(supabase: SupabaseClient, ownerId: string,
 
   const [earlier, hosts] = await Promise.all([
     scansQuery().lt("created_at", since).limit(MAX_BASELINE_SCANS),
-    readAllRows<{ id: string; hostname: string; first_seen_at: string }>(() => supabase.from("asset_inventory").select("id, hostname, first_seen_at").eq("owner", ownerId).gte("first_seen_at", since)),
+    readAllRows<{ id: string; hostname: string; first_seen_at: string }>(() => supabase.from("asset_inventory").select("id, hostname, first_seen_at").eq("owner", ownerId).neq("review_state", "rejected").gte("first_seen_at", since)),
   ]);
   if (earlier.error) return { ok: false, error: earlier.error };
   if (!hosts.ok && !isMissingSchemaError(hosts.error)) return { ok: false, error: hosts.error };

@@ -166,7 +166,9 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 
 | Table / column | What | Access |
 |---|---|---|
-| `threat_alert_routes` | One row per account: channels per route (`urgent`, `exposed`, `possibly`), extra email recipients from the team, escalation hours. No row means the defaults | The owner reads. No client writes |
+| `threat_alert_routes` | One row per account: channels per route (`urgent`, `exposed`, `possibly`), extra email recipients from the team, escalation hours, and whether to send change alerts (`change_alerts`, 122). No row means the defaults | The owner reads. No client writes |
+| `threat_changes` (122) | One row per change to a published threat: a CVE's EPSS score jumped, or a source changed its fix advice. Unique per threat, CVE, kind and new value | Service role only |
+| `threat_change_alerts` (122) | Who was told about a change, per channel, with attempts | Service role only |
 | `threat_alerts` | The dedupe ledger: unique per owner, threat, asset and verdict level (1 Possibly exposed, 2 Exposed), with the channels delivered, attempts, `notified_at`, `gave_up_at` and the escalation stamps | The owner reads. No client writes |
 | `webhook_deliveries` | Queued webhook events: unique per webhook and `event_id`, `status` (`pending`/`delivering`/`succeeded`/`dead`), attempt, next attempt, last response. Claimed by `claim_webhook_deliveries()` | The owner reads. No client writes |
 | `webhooks.events` | The events a webhook gets (default `scan.completed`) | As `webhooks` |
@@ -214,6 +216,7 @@ erDiagram
     engagements ||--o{ engagement_testing_windows : slots
     engagements ||--o| engagement_reports : "reported in"
     engagement_reports ||--o{ engagement_report_items : contains
+    engagement_reports ||--o{ engagement_report_versions : "kept as published"
     engagements ||--o{ engagement_coverage : "test areas"
     engagements ||--o{ engagement_findings : "confirmed as we go"
     engagements ||--o{ engagement_activity : "test log"
@@ -337,7 +340,7 @@ flowchart TB
     T1[Tier 1 - owner read + owner write via RLS:<br/>scans, monitored_targets, verifications, repo_connections,<br/>api_keys, webhooks, subscriptions webhook URLs]:::t1
     T2[Tier 2 - owner read, SERVICE-ROLE write only:<br/>scan_results, scan_jobs, finding_lifecycle, finding_triage,<br/>asset_inventory, dns_snapshots, emerging_threat_alerts,<br/>lookalike_domains, ticket_links, deletion_requests,<br/>m365_tenants - tenant ID only, no secret,<br/>exploitability_assessments, engagements, engagement_scope_hosts,<br/>engagement_contacts, engagement_testing_windows,<br/>exploit_chains, exploit_simulations,<br/>finding_comments - team members read too]:::t2
     T3[Tier 3 - validate-before-save, service-role write:<br/>ticket_integrations, oncall, siem_integrations,<br/>cloud_credentials, target_auth_credentials,<br/>uptime_integrations - key encrypted, no client policy,<br/>workspace_connections - refresh token sealed, no client policy]:::t3
-    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_finding_work,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts<br/>read and written only through API routes]:::t4
+    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items,<br/>engagement_report_versions, threat_changes, threat_change_alerts,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_finding_work,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts<br/>read and written only through API routes]:::t4
     N1["Secrets at rest: Tier-3 tokens, keys, session cookies and cloud credentials<br/>are sealed with AES-256-GCM on write (credentialEncryption.ts); legacy plaintext rows<br/>are rewritten by encrypt-stored-secrets.yml. S-1/S-2 are fixed in code; OT-05 confirms the key in Azure"]:::t3
     N3["No CVE tables: 069's cve_cpe_matches, cve_records, cve_index_state dropped in 081.<br/>The index is objects in the Supabase Storage bucket cve-index"]:::t2
     N2["Dead schema: organizations, org_members, rbac, sso_providers<br/>migrations 034-036 - zero code importers. No multi-org/MSP tenancy exists."]:::t4

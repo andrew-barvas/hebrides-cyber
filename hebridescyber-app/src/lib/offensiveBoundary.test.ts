@@ -122,7 +122,7 @@ describe("other checks that contact discovered hosts", () => {
     expect(await checkTakeover(TARGET, found)).not.toHaveProperty("incompleteChecks");
   });
 
-  it("contacts only newly discovered hosts that are in scope", async () => {
+  it("contacts no newly discovered host, and registers only those in scope", async () => {
     const asked: string[] = [];
     vi.stubGlobal("fetch", async (url: string) => {
       const { hostname } = new URL(url);
@@ -130,9 +130,11 @@ describe("other checks that contact discovered hosts", () => {
       asked.push(hostname);
       return new Response(null, { status: 200 });
     });
-    const db = { from: () => ({ select: () => ({ eq: () => ({ like: () => pagedAnswer([]) }) }), upsert: async () => ({ error: null }) }) } as unknown as SupabaseClient;
+    const saved: string[] = [];
+    const db = { from: () => ({ select: () => ({ eq: () => ({ like: () => pagedAnswer([]) }) }), upsert: async (row: { hostname?: string }) => (row.hostname && saved.push(row.hostname), { error: null }) }) } as unknown as SupabaseClient;
     await inRun(() => runEasmDiscovery(db, "owner-1", "example.com", { targetUrl: TARGET }));
-    expect([...new Set(asked)]).toEqual(["api.example.com"]);
+    expect(asked).toEqual([]);
+    expect(saved).toEqual(["api.example.com"]);
   });
 });
 

@@ -19,8 +19,8 @@ import { hoursSince, readRun, RUN_JOBS, STALE_AFTER_HOURS } from "./watermark";
 /** How long an entry stays on the list. Its own page stays up. */
 export const LIST_DAYS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const KEV_COLUMNS = "cve_id, vendor, product, name, description, date_added, ransomware, vendor_links";
-const FACT_COLUMNS = "cve_id, feed, title, advisory_url, product, score, vector, exploited, exploitability, affected, affected_total, fixes, disclosed_at, created_at";
+const KEV_COLUMNS = "cve_id, vendor, product, name, description, date_added, ransomware, vendor_links, cwes, epss";
+const FACT_COLUMNS = "cve_id, feed, title, advisory_url, product, score, vector, exploited, exploitability, affected, affected_total, fixes, disclosed_at, created_at, cwes, epss";
 const CVE_SLUG = /^cve-\d{4}-\d{4,}$/;
 
 export type VendorFacts = {
@@ -48,13 +48,17 @@ export type PublicVuln = {
   sources: Array<"cisa" | AdvisoryFeed>;
   /** CISA's own words, quoted on the page. */
   description: string | null;
+  /** Weakness types as the sources state them. Empty when none does. */
+  cwes: string[];
+  /** FIRST's EPSS score, 0 to 1. Null when we have none. */
+  epss: number | null;
   vendorLinks: string[];
   vendorFacts: VendorFacts[];
 };
 export type VulnList = { vulns: PublicVuln[]; lastCheckedAt: string | null; lastCheckFailed: boolean };
 
-type KevRow = { cve_id: string; vendor: string | null; product: string; name: string | null; description: string | null; date_added: string; ransomware: boolean; vendor_links: string[] | null };
-type FactRow = Pick<AdvisoryFactRow, "cve_id" | "feed" | "title" | "advisory_url" | "product" | "score" | "vector" | "exploited" | "exploitability" | "affected" | "affected_total" | "fixes" | "disclosed_at"> & { created_at: string };
+type KevRow = { cve_id: string; vendor: string | null; product: string; name: string | null; description: string | null; date_added: string; ransomware: boolean; vendor_links: string[] | null; cwes?: string[] | null; epss?: number | string | null };
+type FactRow = Pick<AdvisoryFactRow, "cve_id" | "feed" | "title" | "advisory_url" | "product" | "score" | "vector" | "exploited" | "exploitability" | "affected" | "affected_total" | "fixes" | "disclosed_at"> & { created_at: string; cwes?: string[] | null; epss?: number | string | null };
 
 const factDate = (f: Pick<FactRow, "disclosed_at" | "created_at">) => f.disclosed_at ?? f.created_at.slice(0, 10);
 
@@ -84,6 +88,8 @@ export function mergeVulns(kev: KevRow[], facts: FactRow[]): PublicVuln[] {
       score: scores.length > 0 ? Math.max(...scores) : null,
       sources: [...(k ? (["cisa"] as const) : []), ...fs.map((x) => x.feed)],
       description: k?.description ?? null,
+      cwes: [...new Set([...(k?.cwes ?? []), ...fs.flatMap((x) => x.cwes ?? [])])].sort((a, b) => Number(a.slice(4)) - Number(b.slice(4))),
+      epss: [k?.epss, ...fs.map((x) => x.epss)].filter((e) => e !== null && e !== undefined).map(Number)[0] ?? null,
       vendorLinks: (k?.vendor_links ?? []).filter((url) => !fs.some((x) => x.advisory_url === url)),
       vendorFacts: fs.map((x) => ({
         feed: x.feed,
@@ -198,6 +204,8 @@ export function vulnItem(v: PublicVuln, reviewed: Map<string, string> = new Map(
     ransomware: v.ransomware,
     critical: v.score !== null && v.score >= CRITICAL_SCORE,
     score: v.score,
+    cwes: v.cwes,
+    epss: v.epss,
     sources: v.sources,
   };
 }

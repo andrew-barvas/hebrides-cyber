@@ -87,8 +87,8 @@ export async function eraseSecretsAtEnd(admin: SupabaseClient, engagement: { id:
 export const RETEST_NOTE_DAYS = 30;
 
 /**
- * Deletes the evidence, every note about it and the conversation, keeping what was found, its
- * result and what to do about it. The number of records it was deleted from.
+ * Deletes the evidence, every note about it, the conversation and the content of each kept report,
+ * keeping what was found, its result, what to do about it, and the fingerprints. The number of records it was deleted from.
  * Nothing goes while a retest is waiting under a live permission: it needs the
  * evidence, and that is 31 days at most.
  */
@@ -102,7 +102,8 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
   const reportId = (report.data as { id: string } | null)?.id;
   const retestIds = asked.filter((r) => !r.answered_at || Date.parse(r.answered_at) + RETEST_NOTE_DAYS * DAY_MS <= now.getTime()).map((r) => r.id);
   const steps = [
-    admin.from("engagement_findings").update({ evidence: "" }).eq("engagement_id", engagementId).neq("evidence", "").select("id"),
+    admin.from("engagement_report_versions").update({ content: null, content_deleted_at: now.toISOString() }).eq("engagement_id", engagementId).not("content", "is", null).select("id"),
+    admin.from("engagement_findings").update({ evidence: "", evidence_deleted_at: now.toISOString() }).eq("engagement_id", engagementId).neq("evidence", "").select("id"),
     admin.from("engagement_activity").update({ source_ip: null }).eq("engagement_id", engagementId).not("source_ip", "is", null).select("id"),
     admin.from("engagement_messages").delete().eq("engagement_id", engagementId).select("id"),
     admin.from("engagement_findings").update({ withdrawn_reason: null }).eq("engagement_id", engagementId).not("withdrawn_reason", "is", null).select("id"),
