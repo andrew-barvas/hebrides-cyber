@@ -191,7 +191,7 @@ for (const width of [1280, 375]) {
     expect(download.suggestedFilename()).toBe("ENG-2026-001-report.json");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    if (process.env.SHOT_DIR) await page.getByRole("heading", { name: "Your security testing report" }).locator("xpath=ancestor::section").screenshot({ path: `${process.env.SHOT_DIR}/report-${width}.png` });
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/report-${width}.png` });
   });
 }
 

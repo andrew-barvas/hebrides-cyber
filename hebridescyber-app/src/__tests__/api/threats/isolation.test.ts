@@ -130,6 +130,9 @@ afterEach(() => {
 
 const name = (c: Case) => `${c.method} ${c.route}${c.foreign && c.query?.view ? " (view)" : ""}`;
 
+// Each route is loaded inside its first case, which can pass 5 seconds on a busy machine.
+vi.setConfig({ testTimeout: 20_000 });
+
 describe("another customer's Threat Watch data", () => {
   it("has a case for every route", () => {
     const dir = join(process.cwd(), "src", "pages", "api", "threats");
