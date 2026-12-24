@@ -155,7 +155,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `generate-fix-pr.ts` | POST | session only | manual, **no UI caller exists** | Pro/Agency | ✅ server — `planGate(…, "pro")` at PR time (a repo connection outlives a downgrade), then 10/hr rate limit (E-12) |
 | `scans/[id]/ai-fix.ts` | POST | key-or-session | manual, per-finding | none | ✅ server — 10/hr rate limit (E-12, fixed); no plan gate, Azure OpenAI spend still uncapped per-request within that limit |
 | `scans/[id]/create-ticket.ts` | POST | key-or-session | manual, per-finding | none | ✅ server — 10/hr rate limit (E-12, fixed); no plan gate |
-| `scans/[id]/retest-finding.ts` | POST | key-or-session | manual, per-finding | none | ✅ server — 10/hr rate limit, plus a correctness gate: 400s any finding from an extended scan tool (`src/lib/extendedToolCheckIds.ts`) since the on-demand path this triggers never runs them (E-30) |
+| `scans/[id]/retest-finding.ts` | POST, GET | key-or-session | manual, per-finding | POST: none for base findings, any active plan for deep checks | ✅ server — 10/hr. A deep-check finding queues the site's own scheduled scan (3/day, inside its scan window, never the offensive profiles); GET `?checkId=` on the new scan answers `running`, `failed`, `still_present`, `fixed` or `not_checked` (`src/lib/findingRetest.ts`) (E-30) |
 | `scans/[id]/shares.ts` | GET/POST/DELETE | session only | manual | max 10/scan, max 365-day expiry (hardcoded, not plan-varied) | ✅ server (caps), ❌ not plan-differentiated |
 | `scans/[id]/replay.ts` | POST | key-or-session | manual | none | ✅ server — 10/hr rate limit; resolves scan profile from `monitored_targets`, defaults to `safe` |
 

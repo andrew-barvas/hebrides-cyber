@@ -20,6 +20,7 @@ import { readAllRows } from "./pagedRead";
 import type { Finding } from "./scanners";
 import { findingCheckIds } from "./findingConsolidation";
 import { isExtendedToolFinding } from "./extendedToolCheckIds";
+import { EXTENDED_TOOL_NAMES, type ExtendedToolName } from "./scanProfiles";
 
 /** A finding resolved this recently that shows up again is the same
  *  occurrence (a flapping check, a transient scanner error), not a new one:
@@ -127,6 +128,13 @@ export function findingSource(checkId: string, fromExtended: boolean, extendedTo
   const prefix = normaliseToolKey(checkId.startsWith("crawl.auth.") ? "auth-check" : checkId.split(".")[0]);
   const key = TOOL_ALIASES[prefix] ?? prefix;
   return extendedToolKeys.some((k) => normaliseToolKey(k) === key) ? key : "extended";
+}
+
+/** The scan tool that produced an extended finding, or null when the finding is a base check's or its tool is retired. */
+export function extendedToolOf(checkId: string): ExtendedToolName | null {
+  if (!isExtendedToolFinding(checkId)) return null;
+  const source = findingSource(checkId, true, [...EXTENDED_TOOL_NAMES]);
+  return EXTENDED_TOOL_NAMES.find((t) => normaliseToolKey(t) === source) ?? null;
 }
 
 /** Could a scan with this coverage have detected `checkId`, a finding from `source`? */

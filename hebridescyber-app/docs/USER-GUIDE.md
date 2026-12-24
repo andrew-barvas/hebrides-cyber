@@ -175,18 +175,15 @@ three," never a forced mapping.
    no longer finds the issue moves its ticket to your workflow's done status
    and comments when it was verified — nothing in your tracker moves unless
    you turn that on.
-5. **"Recheck now"** (on demand, per finding) — just pushed a fix and don't
-   want to wait for the next scheduled scan? This triggers a real, fast
-   on-demand rescan of the target and tells you whether that one finding
-   came back fixed. It's a real rescan under the hood (the whole base check
-   suite runs, same as any "Scan now" click), not something scoped to just
-   that check — you may see other findings change too, and a Pro/Agency
-   Slack/Teams alert can fire if they do. **Not available for findings from
-   the extended scan tools** (nuclei, ZAP, nmap,
-   subdomain discovery, deep TLS, secret scanning, dependency-manifest
-   scanning, Docker base-image checks, or the authenticated-scan check) —
-   those only run on the scheduled cadence, so the button doesn't appear for
-   findings from them; run a new full scan to re-verify those.
+5. **"Check it's fixed"** (on demand, per finding) — just pushed a fix and
+   don't want to wait for the next scheduled scan? Most findings are answered
+   in a few minutes by a quick scan of the site. A finding from a deep check
+   (nuclei, ZAP, nmap, deep TLS, dependency scanning and the like) needs the
+   site's full scan, which is queued straight away and can take an hour or
+   more: up to three a day, on an active plan, for a monitored site, inside
+   its scan window. Either way it's a real scan, so you may see other
+   findings change too. If the check that found the issue doesn't finish,
+   you're told it couldn't be checked, never that it's fixed.
 
 ### 3.5 Notifications
 
