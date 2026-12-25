@@ -73,7 +73,7 @@ When unsure, pick the higher level and downgrade later.
 | **Email** | Alerts, scan-complete, reports, newsletters | Resend | alerts silently not sent | Admin email health (`/api/admin/email-health`) |
 | **Rate limiting** | Shared counters | Upstash Redis | **fails open** (no throttling) | none: check configuration |
 | **Error tracking** | Web, API and worker errors | Sentry | blind | none: it is the monitor |
-| **Uptime** | External pings of `/api/health` | `uptime.yml` (every 10 min; opens a GitHub issue, which emails repo watchers, when the site is down or degraded, and closes it on recovery), customers' own UptimeRobot | late detection (Actions cron is best-effort) | the issue / email it sends |
+| **Uptime** | External pings of `/api/health` | `uptime.yml` (every 30 min; opens a GitHub issue, which emails repo watchers, when the site is down or degraded, and closes it on recovery), customers' own UptimeRobot | late detection (Actions cron is best-effort) | the issue / email it sends |
 | **PDF reports and files** | Report PDFs, uploads | Azure Blob Storage | reports fail | worker and API errors |
 | **AI features** | Triage, blog and newsletter write-ups | Azure OpenAI (optional) | those features off | feature is off unless configured |
 | **Source and CI** | Repository, workflows, secrets | GitHub | cannot deploy or scan | GitHub status |
@@ -92,9 +92,9 @@ it is the scan or report job):
 | Workflow | When | What it does |
 |---|---|---|
 | `scheduled-scans.yml` | daily 03:00 | enqueue due targets, run the full-tool scan worker |
-| `uptime.yml` / `uptime-sync.yml` | every 10 / 15 min | ping `/api/health` / sync customer UptimeRobot monitors |
+| `uptime.yml` / `uptime-sync.yml` | every 30 min | ping `/api/health` / sync customer UptimeRobot monitors |
 | `scheduled-reports.yml` | hourly :15 | send due scheduled reports |
-| `publish-scheduled-posts.yml` | hourly :12 | publish scheduled blog posts |
+| `publish-scheduled-posts.yml` | every 3 h (:12) | publish scheduled blog posts |
 | `emerging-threats.yml` | every 6 h (:40) | emerging-threat alerts |
 | `easm-discovery.yml` | every 6 h (:25) | new-hostname sweep and alerts, and alerts for hosts gone from DNS |
 | `data-retention-cleanup.yml` | daily 04:00 | enforce published retention windows |
@@ -674,6 +674,39 @@ clock"). Without it they still run on GitHub's schedule, hours late.
      write to Actions; the site's log says which job.
    - nothing recent: pg_net isn't sending, or the site didn't answer in 30
      seconds.
+
+### 6.20 Development checks on our own runner
+
+Off by default. It matters only once the repo is private, when Actions minutes
+are billed (`docs/WORKFLOWS.md`, "Development checks on our own runner").
+
+**Never register a self-hosted runner while the repo is public:** anyone could
+open a pull request that runs their code on it.
+
+**Turn it on** (after the repo is private):
+
+1. Make a virtual machine with Ubuntu 24.04 and use it for nothing else. The
+   checks run code from npm packages and dependency updates, so don't use your
+   everyday computer or WSL, which can read your Windows files. Keep no
+   passwords or keys on it.
+2. Install Docker, git, curl, xz-utils and python3. Make a user for the runner
+   that is in the `docker` group and can use `sudo` without a password.
+3. In GitHub: Settings, Actions, Runners, New self-hosted runner. Follow the
+   Linux steps as that user, give it the extra label `dev-checks`, and install
+   it as a service.
+4. Settings, Secrets and variables, Actions, Variables: add
+   `DEV_CHECKS_RUNNER` with the value `dev-checks`.
+5. Open a pull request. The log of "Lint, typecheck, test" should name your
+   runner under "Set up job".
+
+One runner does one job at a time, so a pull request's checks queue.
+
+**If the machine is off,** checks wait, and so do merges and deploys, because a
+deploy needs "Lint, typecheck, test". Delete the variable
+(`gh variable delete DEV_CHECKS_RUNNER`), cancel the waiting run and re-run it:
+it goes to GitHub's runners.
+
+**If its disk fills up,** run `docker system prune -a` on it.
 
 ## 7. Security incidents
 

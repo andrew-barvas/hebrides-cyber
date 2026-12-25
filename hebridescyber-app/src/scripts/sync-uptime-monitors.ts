@@ -1,6 +1,6 @@
 // Refreshes every connected UptimeRobot account's monitor statuses and sends
 // one down / recovered message per outage. Run by
-// .github/workflows/uptime-sync.yml every 15 minutes.
+// .github/workflows/uptime-sync.yml every 30 minutes.
 //
 // Without this the dashboard would only learn about an outage when the
 // customer next opened it. Each owner costs one UptimeRobot list request
