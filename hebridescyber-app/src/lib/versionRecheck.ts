@@ -73,7 +73,7 @@ export async function executeVersionRecheck(supabase: SupabaseClient, scanId: st
     const { error: statusError } = await supabase.from("scans").update({ status: "rechecked", completed_at: new Date().toISOString() }).eq("id", scanId);
     if (statusError) throw new Error(`Could not finish the recheck: ${statusError.message}`);
 
-    await logAuditEvent(supabase, { actorId: ownerId, action: "scan.rechecked", resourceType: "scan", resourceId: scanId, metadata: { target_url: targetUrl, tools: Object.keys(extended) } });
+    await logAuditEvent(supabase, { actorId: ownerId, ownerId, action: "scan.rechecked", resourceType: "scan", resourceId: scanId, metadata: { target_url: targetUrl, tools: Object.keys(extended) } });
     return { ok: true };
   } catch (err) {
     const error = messageOf(err);

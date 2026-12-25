@@ -159,9 +159,6 @@ async function toRecords(rows: TriageDbRow[], now: Date): Promise<TriageRecord[]
   }));
 }
 
-/** The account an entry is about, when it is about one: erasing the person who acted must not erase the customer's record. */
-const oneOwner = (rows: Array<{ owner: string }>): string | null => (rows.every((r) => r.owner === rows[0].owner) ? rows[0].owner : null);
-
 const auditSummary = (r: Resolved & { check_id: string; state?: string; reason?: string; expires_at?: string | null }) => ({
   owner: r.owner,
   host: r.host,
@@ -170,6 +167,25 @@ const auditSummary = (r: Resolved & { check_id: string; state?: string; reason?:
   ...(r.reason ? { reason: r.reason.slice(0, 200) } : {}),
   ...(r.expires_at !== undefined ? { expires_at: r.expires_at } : {}),
 });
+
+/** One entry for each account a bulk request touched, so neither log shows the other's sites. */
+async function auditByAccount(caller: ApiCaller, action: "finding.triaged" | "finding.untriaged", rows: Array<Pick<TriageDbRow, "owner" | "target_host" | "check_id" | "state" | "reason" | "expires_at">>): Promise<void> {
+  for (const ownerId of new Set(rows.map((r) => r.owner))) {
+    const own = rows.filter((r) => r.owner === ownerId);
+    await logAuditEvent(supabaseAdmin, {
+      actorId: caller.ownerId,
+      ownerId,
+      action,
+      resourceType: "finding",
+      resourceId: own.length === 1 ? `${own[0].target_host}/${own[0].check_id}` : null,
+      metadata: {
+        via: caller.via,
+        count: own.length,
+        items: own.map((r) => auditSummary({ owner: r.owner, host: r.target_host, check_id: r.check_id, state: r.state, reason: r.reason, expires_at: r.expires_at })),
+      },
+    });
+  }
+}
 
 async function handleGet(req: NextApiRequest, res: NextApiResponse, caller: ApiCaller) {
   const hostParam = typeof req.query.host === "string" ? req.query.host : undefined;
@@ -241,18 +257,7 @@ async function handlePut(req: NextApiRequest, res: NextApiResponse, caller: ApiC
     return res.status(500).json({ error: "Could not save the triage" });
   }
 
-  await logAuditEvent(supabaseAdmin, {
-    actorId: caller.ownerId,
-    ownerId: oneOwner(rows),
-    action: "finding.triaged",
-    resourceType: "finding",
-    resourceId: rows.length === 1 ? `${rows[0].target_host}/${rows[0].check_id}` : null,
-    metadata: {
-      via: caller.via,
-      count: rows.length,
-      items: rows.map((r) => auditSummary({ owner: r.owner, host: r.target_host, check_id: r.check_id, state: r.state, reason: r.reason, expires_at: r.expires_at })),
-    },
-  });
+  await auditByAccount(caller, "finding.triaged", rows);
 
   const records = await toRecords((data ?? []) as TriageDbRow[], now);
   if (bulkRequest) return res.status(200).json({ count: records.length, items: records });
@@ -310,21 +315,8 @@ async function handleDelete(req: NextApiRequest, res: NextApiResponse, caller: A
     deleted.push(...((data ?? []) as TriageDbRow[]));
   }
 
-  if (deleted.length > 0) {
-    await logAuditEvent(supabaseAdmin, {
-      actorId: caller.ownerId,
-      ownerId: oneOwner(deleted),
-      action: "finding.untriaged",
-      resourceType: "finding",
-      resourceId: deleted.length === 1 ? `${deleted[0].target_host}/${deleted[0].check_id}` : null,
-      metadata: {
-        via: caller.via,
-        count: deleted.length,
-        // What the decision was, since the row itself is gone.
-        items: deleted.map((r) => auditSummary({ owner: r.owner, host: r.target_host, check_id: r.check_id, state: r.state, reason: r.reason, expires_at: r.expires_at })),
-      },
-    });
-  }
+  // Records what each decision was, since the row itself is gone.
+  await auditByAccount(caller, "finding.untriaged", deleted);
 
   return res.status(200).json({
     deleted: deleted.length,

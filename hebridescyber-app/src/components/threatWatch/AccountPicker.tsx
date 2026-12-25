@@ -9,9 +9,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { Label } from "@/components/ui/input";
 
-type Account = { ownerId: string; email: string | null; own: boolean };
+type Account = { ownerId: string; email: string | null; own: boolean; role?: string };
 
-export function AccountPicker({ token, account, path }: { token: string; account: string; path: string }) {
+/** `roles` leaves out the teams where yours isn't one of them. Give it a constant. */
+export function AccountPicker({ token, account, path, roles }: { token: string; account: string; path: string; roles?: readonly string[] }) {
   const id = useId();
   const router = useRouter();
   const [teams, setTeams] = useState<Account[]>([]);
@@ -21,7 +22,7 @@ export function AccountPicker({ token, account, path }: { token: string; account
       try {
         const res = await fetch("/api/findings/accounts", { headers: { Authorization: `Bearer ${token}` } });
         const body = res.ok ? ((await res.json()) as { accounts?: Account[] }) : {};
-        if (!cancelled) setTeams((body.accounts ?? []).filter((a) => !a.own));
+        if (!cancelled) setTeams((body.accounts ?? []).filter((a) => !a.own && (!roles || roles.includes(a.role ?? ""))));
       } catch {
         // Your own board still works without the list of teams.
       }
@@ -29,7 +30,7 @@ export function AccountPicker({ token, account, path }: { token: string; account
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, roles]);
   if (teams.length === 0) return null;
   return (
     <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">

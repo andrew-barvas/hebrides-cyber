@@ -47,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!parsed) return;
     const { error } = await supabaseAdmin.from("custom_nuclei_templates").delete().eq("id", parsed.id).eq("owner", caller.ownerId);
     if (error) return respondInternalError(res, "account/custom-checks", error);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "custom_check.deleted", resourceType: "custom_check", resourceId: parsed.id });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "custom_check.deleted", resourceType: "custom_check", resourceId: parsed.id });
     return res.status(200).json({ ok: true });
   }
 
@@ -85,6 +85,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error.code === "23505") return res.status(409).json({ error: `You already have a check with the id "${check.id}".` });
     return respondInternalError(res, "account/custom-checks", error);
   }
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "custom_check.created", resourceType: "custom_check", resourceId: data.id, metadata: { template_id: check.id, severity: check.severity } });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "custom_check.created", resourceType: "custom_check", resourceId: data.id, metadata: { template_id: check.id, severity: check.severity } });
   return res.status(201).json({ check: data });
 }

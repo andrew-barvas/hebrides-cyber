@@ -879,8 +879,8 @@ form:
 
 Engine-driven events have `actor: null` with `metadata.source` set to the job
 name. **Export:** `GET /api/account/audit-export?prefix=threat&format=csv|json`
-(session, account owner or team admin, the account's own rows, 90 days per
-request, rate limited). Admins keep the existing Audit tab.
+(session, account owner or a team admin or auditor, the account's own rows, 366
+days per request, rate limited; see "activity log" in [API.md](API.md)). Admins keep the existing Audit tab.
 `threat_exposure_events` is the customer-visible history. The audit log is
 the tamper-evident record.
 
@@ -1409,8 +1409,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     `threat_exposure.status_changed`/`.assigned`, `threat_alert_route.updated`,
     `webhook.events_changed`, `webhook_delivery.redelivered`/`.dead`,
     `api_key.scopes_changed`, `audit_log.exported`.
-    `GET /api/account/audit-export` (CSV or JSON, at most 90 days) for the
-    owner or a team admin.
+    `GET /api/account/audit-export` (CSV or JSON, at most 366 days) for the
+    owner, or a team admin or auditor.
   - Kill switches `threat_watch.alerts` and `threat_watch.webhooks` on the
     admin Threats tab.
   - Deviations:

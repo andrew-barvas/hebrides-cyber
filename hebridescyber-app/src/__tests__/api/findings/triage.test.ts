@@ -210,6 +210,16 @@ describe("/api/findings/triage", () => {
       expect(logAuditEventMock.mock.calls[0][1]).toMatchObject({ action: "finding.triaged", resourceId: null, metadata: { count: 2 } });
     });
 
+    it("records each account's findings in that account's own log only", async () => {
+      tables.scans.data = [{ id: SCAN, owner: "owner-2", target_url: "https://theirs.example" }];
+      callerCanActForMock.mockResolvedValue(true);
+      const decision = { state: "false_positive", reason: "Confirmed" };
+      expect((await call("PUT", { items: [{ targetHost: "shop.example", checkId: "a.b", ...decision }, { scanId: SCAN, checkId: "c.d", ...decision }] }))._getStatusCode()).toBe(200);
+      const logs = logAuditEventMock.mock.calls.map((c) => c[1]);
+      expect(logs.map((l) => [l.ownerId, l.resourceId])).toEqual([["o1", "shop.example/a.b"], ["owner-2", "theirs.example/c.d"]]);
+      expect(JSON.stringify(logs[0])).not.toContain("theirs.example");
+    });
+
     it("caps a bulk request, and reports which item is invalid", async () => {
       const item = { targetHost: "shop.example", checkId: "a.b", state: "accepted_risk", reason: "Because" };
       expect((await call("PUT", { items: Array(201).fill(item) }))._getStatusCode()).toBe(400);

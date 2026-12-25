@@ -60,7 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: saved, error: ackError } = await supabaseAdmin.from("lookout_reports").update({ status: "acknowledged", acknowledged_at: now, acknowledged_by: caller.ownerId }).eq("id", id).eq("status", "published").eq("updated_at", row.updated_at).is("save_started_at", null).select("id").maybeSingle();
     if (ackError) return respondInternalError(res, "lookout/reports/id", ackError);
     if (!saved) return res.status(409).json({ error: CHANGED });
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "lookout_report.acknowledged", resourceType: "lookout_report", resourceId: id, metadata: {} });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "lookout_report.acknowledged", resourceType: "lookout_report", resourceId: id, metadata: {} });
     return res.status(200).json({ acknowledged: true, acknowledged_at: now });
   }
 

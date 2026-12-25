@@ -60,7 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ownerId = state.ownerId;
 
   if (param(req.query.error)) {
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "m365_tenant.consent_declined", resourceType: "m365_tenant", metadata: { error: param(req.query.error)?.slice(0, 100) } });
+    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "m365_tenant.consent_declined", resourceType: "m365_tenant", metadata: { error: param(req.query.error)?.slice(0, 100) } });
     return finish(res, "declined");
   }
 
@@ -73,13 +73,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const token = await getAppToken(tenantId, config);
   if (!token.ok) {
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "m365_tenant.consent_failed", resourceType: "m365_tenant", resourceId: tenantId, metadata: { reason: token.error.message } });
+    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "m365_tenant.consent_failed", resourceType: "m365_tenant", resourceId: tenantId, metadata: { reason: token.error.message } });
     return finish(res, "consent_not_found");
   }
   if (token.body.tenantId && token.body.tenantId.toLowerCase() !== tenantId.toLowerCase()) return finish(res, "invalid_tenant");
   const missing = missingRoles(token.body.roles, M365_REQUIRED_APP_ROLES);
   if (missing.length > 0) {
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "m365_tenant.consent_failed", resourceType: "m365_tenant", resourceId: tenantId, metadata: { missing } });
+    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "m365_tenant.consent_failed", resourceType: "m365_tenant", resourceId: tenantId, metadata: { missing } });
     return finish(res, "missing_permissions");
   }
 
@@ -90,7 +90,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const refuse = async (outcome: "not_tenant_admin" | "tenant_in_use") => {
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "m365_tenant.connection_refused", resourceType: "m365_tenant", resourceId: tenantId, metadata: { reason: outcome } });
+    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "m365_tenant.connection_refused", resourceType: "m365_tenant", resourceId: tenantId, metadata: { reason: outcome } });
     return finish(res, outcome);
   };
   const code = param(req.query.code);
@@ -115,6 +115,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return finish(res, "error");
   }
 
-  await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "m365_tenant.connected", resourceType: "m365_tenant", resourceId: tenantId.toLowerCase() });
+  await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "m365_tenant.connected", resourceType: "m365_tenant", resourceId: tenantId.toLowerCase() });
   return finish(res, "connected");
 }

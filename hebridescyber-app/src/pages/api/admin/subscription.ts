@@ -53,6 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAuditEvent(supabaseAdmin, {
     actorId: adminId,
+    ownerId,
     action: "admin.subscription_overridden",
     resourceType: "subscription",
     resourceId: ownerId,

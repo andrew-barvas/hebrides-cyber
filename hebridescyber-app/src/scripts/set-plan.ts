@@ -96,6 +96,7 @@ async function main() {
 
   await logAuditEvent(supabaseAdmin, {
     actorId: null,
+    ownerId: authUser.id,
     action: "admin.subscription_overridden",
     resourceType: "subscription",
     resourceId: authUser.id,

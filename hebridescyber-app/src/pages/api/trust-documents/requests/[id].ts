@@ -64,7 +64,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         <p style="color:#4b5563;">The link works for ${DOWNLOAD_TTL_DAYS} days and up to ${MAX_DOWNLOADS} downloads. Please don't forward it.</p>
         <p style="color:#6b7280;font-size:12px;">Sent by Hebrides Cyber on behalf of ${e(d.target_host)}. You're receiving this because you asked for the document on its security profile.</p>`),
     });
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "trust_document_request.approved", resourceType: "trust_document", resourceId: d.id, metadata: { requestId: id, emailed: sent.ok } });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "trust_document_request.approved", resourceType: "trust_document", resourceId: d.id, metadata: { requestId: id, emailed: sent.ok } });
     return res.status(200).json({ status: "approved", expiresAt, emailed: sent.ok });
   }
 
@@ -75,6 +75,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     subject: `Your document request to ${d.target_host}`.slice(0, 150),
     html: wrap(`<p>Hello ${e(r.requester_name)},</p><p>The owner of ${e(d.target_host)} isn't able to share <b>${e(d.title)}</b> through this request. You may want to contact them directly.</p><p style="color:#6b7280;font-size:12px;">Sent by Hebrides Cyber on behalf of ${e(d.target_host)}.</p>`),
   });
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "trust_document_request.declined", resourceType: "trust_document", resourceId: d.id, metadata: { requestId: id, emailed: sent.ok } });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "trust_document_request.declined", resourceType: "trust_document", resourceId: d.id, metadata: { requestId: id, emailed: sent.ok } });
   return res.status(200).json({ status: "declined", emailed: sent.ok });
 }

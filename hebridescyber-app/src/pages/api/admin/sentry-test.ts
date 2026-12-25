@@ -32,6 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAuditEvent(supabaseAdmin, {
     actorId: adminId,
+    ownerId: null,
     action: "admin.sentry_test_sent",
     resourceType: "sentry",
     metadata: { eventId, delivered },

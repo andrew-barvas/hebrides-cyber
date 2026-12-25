@@ -1089,6 +1089,7 @@ export async function executeScan(
 
   await logAuditEvent(supabaseAdmin, {
     actorId: ownerId,
+    ownerId,
     action: "scan.started",
     resourceType: "scan",
     resourceId: scanId,
@@ -1401,6 +1402,7 @@ export async function executeScan(
     }).eq("id", scanId);
     await logAuditEvent(supabaseAdmin, {
       actorId: ownerId,
+      ownerId,
       action: "scan.completed",
       resourceType: "scan",
       resourceId: scanId,
@@ -1453,6 +1455,7 @@ export async function executeScan(
     }
     await logAuditEvent(supabaseAdmin, {
       actorId: ownerId,
+      ownerId,
       action: "scan.failed",
       resourceType: "scan",
       resourceId: scanId,

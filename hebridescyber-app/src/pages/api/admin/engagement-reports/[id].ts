@@ -50,7 +50,7 @@ const patchSchema = z.object({
   seen_updated_at: z.string().max(40).optional(),
 });
 
-type ReportRow = { id: string; engagement_id: string; status: ReportStatus; summary: string; updated_at?: string | null; last_edited_by?: string | null; save_started_at?: string | null };
+type ReportRow = { id: string; engagement_id: string; owner: string; status: ReportStatus; summary: string; updated_at?: string | null; last_edited_by?: string | null; save_started_at?: string | null };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -127,11 +127,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!done.ok) return res.status(500).json({ error: done.error.message });
     const saved = done.data;
     if (editing && report.status === "published") {
-      await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement_report.edited", resourceType: "engagement_report", resourceId: id, metadata: { engagement_id: report.engagement_id, items: (body.items ?? []).length, summary: body.summary !== undefined, ...(kept ?? {}) } });
+      await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: report.owner, action: "engagement_report.edited", resourceType: "engagement_report", resourceId: id, metadata: { engagement_id: report.engagement_id, items: (body.items ?? []).length, summary: body.summary !== undefined, ...(kept ?? {}) } });
     }
     if (moving) {
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
+        ownerId: report.owner,
         action: body.status === "published" ? "engagement_report.published" : "engagement_report.unpublished",
         resourceType: "engagement_report",
         resourceId: id,

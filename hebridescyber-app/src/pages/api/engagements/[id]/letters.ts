@@ -61,7 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const done = await withdrawLetter(supabaseAdmin, engagement.id, body.letterId, access.callerId);
     if (!done.ok) return respondInternalError(res, ROUTE, done.error, { publicMessage: "Could not withdraw the letter" });
     if (!done.data) return res.status(409).json({ error: "That letter is already withdrawn." });
-    await logAuditEvent(supabaseAdmin, { actorId: access.callerId, action: "engagement_letter.withdrawn", resourceType: "engagement", resourceId: engagement.id, metadata: { letter_id: body.letterId } });
+    await logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: engagement.owner, action: "engagement_letter.withdrawn", resourceType: "engagement", resourceId: engagement.id, metadata: { letter_id: body.letterId } });
     return res.status(200).json({ ok: true });
   }
 
@@ -95,6 +95,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }),
   });
   if (!saved.ok) return respondInternalError(res, ROUTE, saved.error, { publicMessage: "Could not issue the letter" });
-  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, action: "engagement_letter.issued", resourceType: "engagement", resourceId: engagement.id, metadata: { letter_id: saved.data.id, systems_shown: body.showSystems, findings_shown: body.showFindings } });
+  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: engagement.owner, action: "engagement_letter.issued", resourceType: "engagement", resourceId: engagement.id, metadata: { letter_id: saved.data.id, systems_shown: body.showSystems, findings_shown: body.showFindings } });
   return res.status(201).json({ letter: { ...saved.data, url: letterUrl(saved.data.code) } });
 }

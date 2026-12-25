@@ -174,7 +174,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 | `webhook_deliveries` | Queued webhook events: unique per webhook and `event_id`, `status` (`pending`/`delivering`/`succeeded`/`dead`), attempt, next attempt, last response. Claimed by `claim_webhook_deliveries()` | The owner reads. No client writes |
 | `webhooks.events` | The events a webhook gets (default `scan.completed`) | As `webhooks` |
 | `api_keys.scopes` | The key's scopes (`src/lib/apiScopes.ts`) | As `api_keys` |
-| `audit_logs.owner` | The account an audit event belongs to, for the account's export. Null on older rows | Service role only |
+| `audit_logs.owner` | The account an audit event belongs to, for the account's activity log and export. Null on many older rows | Service role only |
 
 `cleanup-retention.ts` deletes deliveries after 30 days. A resolved exposure's ledger rows are deleted by the alert job.
 

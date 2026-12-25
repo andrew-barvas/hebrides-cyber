@@ -95,6 +95,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // control), not just successes.
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: result.verified ? "domain_verification.succeeded" : "domain_verification.failed",
       resourceType: "domain",
       resourceId: domain,

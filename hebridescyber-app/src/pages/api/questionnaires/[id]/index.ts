@@ -69,7 +69,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return respondInternalError(res, ROUTE, error);
     }
     if (!data?.length) return res.status(404).json({ error: "Questionnaire not found" });
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "questionnaire.deleted", resourceType: "questionnaire", resourceId: id });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "questionnaire.deleted", resourceType: "questionnaire", resourceId: id });
     return res.status(204).end();
   }
 

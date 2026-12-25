@@ -54,6 +54,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (error) return respondInternalError(res, ROUTE, error, { publicMessage: "Could not record your acknowledgement" });
   // Another tab acknowledged (or an admin took it back to draft) in between.
   if (!saved) return res.status(409).json({ error: CHANGED });
-  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, action: "engagement_report.acknowledged", resourceType: "engagement_report", resourceId: report.id, metadata: { engagement_id: engagement.id } });
+  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: engagement.owner, action: "engagement_report.acknowledged", resourceType: "engagement_report", resourceId: report.id, metadata: { engagement_id: engagement.id } });
   return res.status(200).json({ report: saved });
 }

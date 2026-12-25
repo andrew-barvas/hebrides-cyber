@@ -85,7 +85,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await supabaseAdmin.storage.from("trust-documents").remove([key]).then(() => undefined, () => undefined);
     return respondInternalError(res, "trust-documents", error, { publicMessage: "Couldn't save the document. Try again." });
   }
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "trust_document.uploaded", resourceType: "trust_document", resourceId: id, metadata: { host, kind: body.kind, visibility: body.visibility, sizeBytes: pdf.bytes.length } });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "trust_document.uploaded", resourceType: "trust_document", resourceId: id, metadata: { host, kind: body.kind, visibility: body.visibility, sizeBytes: pdf.bytes.length } });
   const [document] = publicDocuments([{ ...row, uploaded_at: new Date().toISOString(), deleted_at: null }]);
   return res.status(201).json({ document });
 }
