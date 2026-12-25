@@ -150,6 +150,8 @@ without needing to be asked.
     action it describes.
 23. RLS is enabled on every table; the only path that bypasses it is
     server-side code using the service role key.
+    So each route checks who is asking itself. A route that takes an ID needs
+    a case in `tests/db/secondAccount.db.test.ts`, which fails without one.
 
 ### Migrations
 
