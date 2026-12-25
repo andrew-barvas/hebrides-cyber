@@ -26,7 +26,7 @@
 
 import { hostAllowedInRun } from "./toolHalt";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchCrtSh } from "./scanners/recon";
+import { QUICK, readCertificates, type CrtShPatience } from "./crtSh";
 import { registerEasmHosts } from "./assetRegister/hooks";
 import { readAllRows } from "./pagedRead";
 
@@ -70,29 +70,24 @@ type CrtShResult = {
   hosts: string[];
   /** Each hostname's earliest certificate date, as crt.sh reports it. */
   firstCertificates: Map<string, string>;
-  /** False when crt.sh could not be read; `hosts` is then empty because we could not look, not because there is nothing. */
-  ok: boolean;
+  /** Why crt.sh could not be read, or null when it was. `hosts` is then empty because we could not look, not because there is nothing. */
+  failure: string | null;
 };
 
 /**
  * Hostnames under `domain` from Certificate Transparency, each with its
- * earliest certificate date. Shares recon.ts's fetch, so crt.sh's brief
- * 502/503s are retried once. A failed lookup (network error, non-200, or a
- * reply that is not a certificate list, which crt.sh sometimes sends as a 200
- * HTML page) is `ok: false`, never an empty success.
+ * earliest certificate date. A failed lookup has a `failure`, and is never an
+ * empty success (crtSh.ts does the reading and retrying).
  */
-async function discoverViaCrtSh(domain: string): Promise<CrtShResult> {
-  const failed: CrtShResult = { hosts: [], firstCertificates: new Map(), ok: false };
+async function discoverViaCrtSh(domain: string, patience: CrtShPatience): Promise<CrtShResult> {
+  const failed = (failure: string): CrtShResult => ({ hosts: [], firstCertificates: new Map(), failure });
   try {
-    // "%" is crt.sh's wildcard and must be percent-encoded itself.
-    const res = await fetchCrtSh(`https://crt.sh/?q=${encodeURIComponent(`%.${domain}`)}&output=json`);
-    if (!res.ok) return failed;
-    const body: unknown = await res.json();
-    if (!Array.isArray(body)) return failed;
+    const read = await readCertificates(domain, patience);
+    if (!read.ok) return failed(read.reason);
 
     const first = new Map<string, string>();
     const latest = new Map<string, string>();
-    for (const entry of body as Array<{ name_value?: unknown; not_before?: unknown }>) {
+    for (const entry of read.certificates as Array<{ name_value?: unknown; not_before?: unknown }>) {
       if (typeof entry?.name_value !== "string") continue;
       const notBefore = typeof entry.not_before === "string" ? entry.not_before : "";
       for (const name of entry.name_value.split("\n")) {
@@ -110,9 +105,9 @@ async function discoverViaCrtSh(domain: string): Promise<CrtShResult> {
     const hosts = [...latest.keys()]
       .sort((a, b) => (latest.get(b) ?? "").localeCompare(latest.get(a) ?? "") || a.localeCompare(b))
       .slice(0, MAX_ASSETS_PER_DOMAIN);
-    return { hosts, firstCertificates: first, ok: true };
+    return { hosts, firstCertificates: first, failure: null };
   } catch {
-    return failed;
+    return failed("unreadable reply");
   }
 }
 
@@ -154,6 +149,8 @@ export async function runEasmDiscovery(
      * domain, so every real caller passes it.
      */
     targetUrl?: string;
+    /** How long to keep trying crt.sh. Defaults to a scan's short wait. */
+    crtSh?: CrtShPatience;
   } = {},
 ): Promise<EasmResult> {
   try {
@@ -168,11 +165,11 @@ export async function runEasmDiscovery(
     const existingHosts = new Set(existing.rows.map((r) => r.hostname));
 
     const [crt, bruteHosts] = await Promise.all([
-      discoverViaCrtSh(domain),
+      discoverViaCrtSh(domain, options.crtSh ?? QUICK),
       options.bruteForce ? discoverViaDnsBrute(domain) : Promise.resolve([] as string[]),
     ]);
     // The account, not the domain: Actions logs are public.
-    if (!crt.ok) console.warn(`[easmDiscovery] crt.sh could not be read for account ${ownerId}; no certificate evidence this run`);
+    if (crt.failure) console.warn(`[easmDiscovery] crt.sh could not be read for account ${ownerId} (${crt.failure}); no certificate evidence this run`);
 
     const allHosts = new Map<string, "crt.sh" | "dns-brute" | "existing">();
     for (const h of existingHosts) allHosts.set(h, "existing");
@@ -224,7 +221,7 @@ export async function runEasmDiscovery(
       newAssets: newCount,
       assets,
       firstCertificates: crt.firstCertificates,
-      ctRead: crt.ok,
+      ctRead: crt.failure === null,
     };
   } catch (err) {
     // No domain: sweeps run in GitHub Actions, whose logs are public.

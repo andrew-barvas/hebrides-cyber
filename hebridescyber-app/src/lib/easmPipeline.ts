@@ -30,6 +30,10 @@ import { isDomainVerified } from "./ownership";
 import { runEasmDiscovery } from "./easmDiscovery";
 import { monitoredDomain, sendSweepHostnameAlerts } from "./attackSurfaceMonitor";
 import { chunk, readAllRows } from "./pagedRead";
+import { QUICK, SWEEP } from "./crtSh";
+
+/** A run may spend this long being patient with crt.sh; the job is stopped at 30 minutes (easm-discovery.yml). */
+const PATIENCE_BUDGET_MS = 10 * 60_000;
 
 export type EasmPipelineResult = {
   targetsConsidered: number;
@@ -57,10 +61,12 @@ export type EasmPipelineResult = {
  */
 export async function runEasmPipeline(
   supabaseAdmin: SupabaseClient,
-  opts: { dryRun?: boolean; discover?: typeof runEasmDiscovery; alert?: typeof sendSweepHostnameAlerts } = {},
+  opts: { dryRun?: boolean; discover?: typeof runEasmDiscovery; alert?: typeof sendSweepHostnameAlerts; now?: () => number } = {},
 ): Promise<EasmPipelineResult> {
   const discover = opts.discover ?? runEasmDiscovery;
   const alert = opts.alert ?? sendSweepHostnameAlerts;
+  const now = opts.now ?? Date.now;
+  let patienceUsed = 0;
   const result: EasmPipelineResult = {
     targetsConsidered: 0,
     targetsSwept: 0,
@@ -112,7 +118,13 @@ export async function runEasmPipeline(
       // bruteForce stays false: it is Tier-A-offensive-gated in the scan path
       // and must never run from an untriggered standalone sweep. targetUrl is
       // the monitored site, so the rows match what that site's scans look for.
-      sweep = await discover(supabaseAdmin, target.owner, domain, { bruteForce: false, targetUrl: target.target_url });
+      const startedAt = now();
+      sweep = await discover(supabaseAdmin, target.owner, domain, {
+        bruteForce: false,
+        targetUrl: target.target_url,
+        crtSh: patienceUsed < PATIENCE_BUDGET_MS ? SWEEP : QUICK,
+      });
+      patienceUsed += now() - startedAt;
       result.targetsSwept++;
       result.newAssets += sweep.newAssets;
       if (!sweep.ctRead) result.ctFailed++;

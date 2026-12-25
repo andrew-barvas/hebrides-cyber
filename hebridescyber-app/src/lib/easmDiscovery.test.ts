@@ -180,6 +180,7 @@ describe("runEasmDiscovery", () => {
 
       const logged = JSON.stringify(vi.mocked(console.warn).mock.calls);
       expect(logged).toContain("account owner-1");
+      expect(logged).toContain("not a certificate list");
       expect(logged).not.toContain("example.com");
     });
 
