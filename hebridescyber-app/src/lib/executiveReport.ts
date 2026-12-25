@@ -24,6 +24,7 @@
 // - Escaping: every value is HTML-escaped including quotes, and a logo is only
 //   used if it is an https URL (the report is rendered by a headless browser).
 import type { Finding } from "./scanners";
+import { GAP_WORDS, checkGaps } from "./checkGaps";
 import { computeCriticalPaths, computeChokepoints } from "./attackPathAnalysis";
 import { COMPLIANCE_REPORT_DISCLAIMER, generateComplianceReport, withComplianceRefs } from "./complianceReport";
 import { partitionByTriage, TRIAGE_STATE_LABELS, type TriageIndex } from "./findingTriage";
@@ -32,7 +33,6 @@ import { confirmedProof } from "./proofEvidence";
 import { ATTACK_ATTRIBUTION, getAttackRefs, getCweIds, getWhatToLog, type AttackRef } from "./scanners/attackMap";
 import { evidenceSummary, readEvidence } from "./findingEvidence";
 import { bandText, bandWording, confidenceText } from "./exploitability/labels";
-import { signedInCrawlStatus } from "./signedInCrawlStatus";
 import { SCAN_NOTHING_MATCHED, SCAN_SERVICES_UNCHECKED, describeScanAsset, readScanThreatWatch, relatedFindingIds } from "./threatWatch/scanSnapshot";
 import { VERDICT_LABELS } from "./threatWatch/reasons";
 
@@ -76,7 +76,6 @@ const SEVERITY_COLOUR: Record<Finding["severity"], string> = {
   info: "#475569",
 };
 const EFFORT_LABEL: Record<NonNullable<Finding["fixDifficulty"]>, string> = { trivial: "minutes", easy: "under an hour", moderate: "a few hours", hard: "days" };
-const NOT_RUN = new Set(["error", "not_configured", "partial"]);
 const TOP_N = 5;
 const EXPLOITABILITY_N = 10;
 const DETAIL_CHARS = 280;
@@ -136,23 +135,6 @@ export function prioritise(findings: Finding[]): Finding[] {
   );
 }
 
-/** Checks that did not complete: their silence is not a clean result. */
-export function incompleteChecks(results: Record<string, unknown> | null): { name: string; status: keyof typeof STATUS_WORDS }[] {
-  const out: { name: string; status: keyof typeof STATUS_WORDS }[] = [];
-  for (const [name, value] of Object.entries(results ?? {})) {
-    if (name === "extended" || !value || typeof value !== "object") continue;
-    const status = (value as { status?: unknown }).status;
-    if (typeof status === "string" && NOT_RUN.has(status)) out.push({ name, status: status as keyof typeof STATUS_WORDS });
-  }
-  // Nested under extended.authCheck, so the loop above never sees it.
-  const signedIn = signedInCrawlStatus(results);
-  if (signedIn?.state === "failed") out.push({ name: "signed-in crawl", status: "error" });
-  else if (signedIn?.state === "partial") out.push({ name: "signed-in crawl", status: "partial" });
-  return out;
-}
-
-const STATUS_WORDS: Record<"error" | "partial" | "not_configured", string> = { error: "could not complete", partial: "completed only in part", not_configured: "was not available" };
-
 function severityCounts(findings: Finding[]): Record<Finding["severity"], number> {
   const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
   for (const f of findings) counts[f.severity]++;
@@ -195,7 +177,7 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
   const rating = ratingFor(input.score);
   const top = ordered.filter((f) => f.severity !== "info").slice(0, TOP_N);
   const compliance = generateComplianceReport(input.targetUrl, withComplianceRefs(open));
-  const incomplete = incompleteChecks(input.results);
+  const incomplete = checkGaps(input.results);
   const attackPaths = computeCriticalPaths(open);
   const chokepoints = computeChokepoints(attackPaths).filter((c) => c.pathCount > 1);
   const titleByCheckId = new Map(open.filter((f) => f.checkId).map((f) => [f.checkId as string, f.title]));
@@ -304,7 +286,7 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
   const incompleteHtml = incomplete.length
     ? `<h2>Checks that did not finish</h2>
        <p class="muted">No findings from these checks does not mean no problems: ${incomplete.length === 1 ? "it was" : "they were"} not able to look in full.</p>
-       <ul>${incomplete.map((c) => `<li>${e(c.name)} — ${e(STATUS_WORDS[c.status])}</li>`).join("")}</ul>`
+       <ul>${incomplete.map((c) => `<li>${e(c.name)} — ${e(GAP_WORDS[c.status])}</li>`).join("")}</ul>`
     : `<p class="muted">Every automated check in this scan completed.</p>`;
 
   const generated = now.toISOString().slice(0, 10);

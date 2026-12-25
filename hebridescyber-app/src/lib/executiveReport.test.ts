@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { collectWhatToLog, escapeHtml, incompleteChecks, plainText, prioritise, ratingFor, renderExecutiveReportHtml, safeLogoUrl, REPORT_MUTED, REPORT_TEXT, type ExecutiveReportInput } from "./executiveReport";
+import { collectWhatToLog, escapeHtml, plainText, prioritise, ratingFor, renderExecutiveReportHtml, safeLogoUrl, REPORT_MUTED, REPORT_TEXT, type ExecutiveReportInput } from "./executiveReport";
 import { buildTriageIndex, EMPTY_TRIAGE_INDEX, type TriageDbRow } from "./findingTriage";
 import type { Finding } from "./scanners";
 
@@ -51,17 +51,16 @@ describe("helpers", () => {
     ];
     expect(prioritise(list).map((x) => x.title)).toEqual(["crit", "kev", "epss", "easy", "hard", "unrated", "unrated2"]);
   });
-  it("lists only checks that did not finish", () => {
-    expect(incompleteChecks({ tls: { status: "checked" }, dns: { status: "error" }, ports: { status: "partial" }, waf: { status: "not_configured" }, extended: { status: "error" }, n: null, s: "x" })).toEqual([
-      { name: "dns", status: "error" },
-      { name: "ports", status: "partial" },
-      { name: "waf", status: "not_configured" },
-    ]);
-    expect(incompleteChecks(null)).toEqual([]);
-  });
 });
 
 describe("renderExecutiveReportHtml", () => {
+  it("names a deep check that failed, and never says every check completed", () => {
+    const html = renderExecutiveReportHtml(input({ results: { tls: { status: "checked" }, extended: { deepTls: { status: "error" } } } }));
+    expect(html).toContain("Detailed encryption check");
+    expect(html).not.toContain("Every automated check in this scan completed");
+    expect(renderExecutiveReportHtml(input())).toContain("Every automated check in this scan completed");
+  });
+
   it("prints text in the shared dark report colours, not the old hard-to-read grey", () => {
     const html = renderExecutiveReportHtml(input());
     expect(html).toContain(`color: ${REPORT_TEXT}`);

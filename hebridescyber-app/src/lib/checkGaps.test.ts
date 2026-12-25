@@ -1,0 +1,29 @@
+import { expect, it } from "vitest";
+import { checkGaps } from "./checkGaps";
+import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
+
+const names = (r: Record<string, unknown> | null) => checkGaps(r).map((g) => [g.name, g.status]);
+
+it("lists base and deep checks that failed or only partly ran, in plain words", () => {
+  expect(names({ tls: { status: "checked" }, dns: { status: "error" }, ports: { status: "partial" }, extended: { deepTls: { status: "error" }, networkExposure: { status: "completed", incompleteChecks: ["x"] }, nmap: { status: "completed" } } })).toEqual([
+    ["DNS and email protection", "error"],
+    ["Open ports", "partial"],
+    ["Detailed encryption check", "error"],
+    ["Services open to the internet", "partial"],
+  ]);
+});
+
+it("doesn't list a deep check the scan left out, or one that needs something nobody connected", () => {
+  expect(names({ apiSpec: { status: "not_configured" }, hibp: { status: "not_configured" }, extended: { nuclei: { status: "not_configured" }, cmsmap: { status: "not_applicable" }, deepTls: { status: "skipped" } } })).toEqual([["Data breaches", "not_configured"]]);
+});
+
+it("says once when the saved sign-in was refused", () => {
+  expect(names({ extended: { authCheck: { status: "checked", crawl: { status: "error", note: "n" } } } })).toEqual([["Signed-in pages", "error"]]);
+  expect(names({ extended: { authCheck: { status: "error", note: "n" } } })).toEqual([["Signed-in pages", "error"]]);
+});
+
+it("copes with nothing stored, and never shows a tool's name", () => {
+  expect(checkGaps(null)).toEqual([]);
+  expect(checkGaps({ extended: null, n: null, s: "x" })).toEqual([]);
+  for (const t of EXTENDED_TOOL_NAMES.filter((t) => t !== "authCheck")) expect(checkGaps({ extended: { [t]: { status: "error" } } })[0].name).not.toBe(t);
+});
