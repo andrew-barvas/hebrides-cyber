@@ -103,6 +103,7 @@ const CASES: Case[] = [
   c("engagements/[id]/progress", "GET", "engagement"),
   c("engagements/[id]/handling", "GET", "engagement"),
   c("engagements/[id]/letters", "GET", "engagement"),
+  c("engagements/[id]/fix-dates", "GET", "engagement"),
   c("engagements/[id]/messages", "GET", "engagement"),
   c("engagements/[id]/report", "GET", "engagement"),
   c("engagements/[id]/report-json", "GET", "engagement"),

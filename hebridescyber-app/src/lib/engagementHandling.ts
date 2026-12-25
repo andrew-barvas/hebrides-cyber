@@ -105,6 +105,7 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
     admin.from("engagement_report_versions").update({ content: null, content_deleted_at: now.toISOString() }).eq("engagement_id", engagementId).not("content", "is", null).select("id"),
     admin.from("engagement_findings").update({ evidence: "", evidence_deleted_at: now.toISOString() }).eq("engagement_id", engagementId).neq("evidence", "").select("id"),
     admin.from("engagement_activity").update({ source_ip: null }).eq("engagement_id", engagementId).not("source_ip", "is", null).select("id"),
+    admin.from("engagement_fix_dates").update({ note: "" }).eq("engagement_id", engagementId).neq("note", "").select("id"),
     admin.from("engagement_messages").delete().eq("engagement_id", engagementId).select("id"),
     admin.from("engagement_findings").update({ withdrawn_reason: null }).eq("engagement_id", engagementId).not("withdrawn_reason", "is", null).select("id"),
     admin.from("engagement_activity").update({ response_note: "" }).eq("engagement_id", engagementId).neq("response_note", "").select("id"),
