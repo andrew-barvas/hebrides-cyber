@@ -22,6 +22,14 @@ Final passes (all in `executeScan()` / `summariseResults()`), in order:
 7. False-positive triage exclusion, then AI summary (Azure OpenAI if configured, else templated), then `scoreFromFindings()`: 100 minus each finding's penalty (`scanners/riskScore.ts`) — flat severity penalties of critical 30 / high 15 / medium 7 / low 2 / info 0, each raised to at least the CVSS band's penalty, multiplied for CISA KEV (1.5x, 2x if ransomware) and high EPSS, and lowered (0.75x) only for a *measured* EPSS below 0.01 on a non-KEV finding. Capped at 45 per finding, floored at 0. A finding with no CVSS or intel costs exactly its flat penalty, so most scores are unchanged, and stored scores are never rewritten.
 8. After completion: finding lifecycle, asset inventory sync, alerts and webhooks (not scanner checks).
 
+**Active testing is switched off** (`src/lib/activeTesting.ts`). The table below
+is what each profile asks for. While the switch is off, only `PASSIVE_TOOLS` run,
+nuclei, zap and deepTls run as they do under `exposure`, and proof-of-exploit
+rechecks don't run. A new tool stays off until it is added to `PASSIVE_TOOLS`.
+Findings made this way are marked, so a passive scan never closes one only an
+active scan could see (`findingLifecycle.ts`). Turning it on: the owner's
+decision (OT-13), then change the constant and check the wording that reads it.
+
 Scan profiles (`src/lib/scanProfiles.ts`, **39** extended tool keys in `EXTENDED_TOOL_NAMES`):
 
 | Profile | Tools enabled |

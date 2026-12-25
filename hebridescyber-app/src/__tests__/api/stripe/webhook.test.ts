@@ -291,7 +291,7 @@ describe("POST /api/stripe/webhook", () => {
       expect(res._getStatusCode()).toBe(200);
       const body = String(fetchMock.mock.calls[0][1].body);
       expect(body).toContain("scan shop.test automatically, starting within a day");
-      expect(body).toContain("Scheduled scans send test attack input");
+      expect(body).not.toContain("attack input");
       vi.unstubAllGlobals();
     });
 

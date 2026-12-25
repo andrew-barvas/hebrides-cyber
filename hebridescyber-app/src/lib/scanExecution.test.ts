@@ -3,6 +3,9 @@
 // that nothing after completion can turn a completed scan into a failure.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+// These cover what runs with active testing on; activeTesting.test.ts covers it off.
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => true }));
+
 const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, nucleiMock, record, engineFault, posture, resolveAuthMock, proofMock, reportMock, slackMock, teamsMock } = vi.hoisted(() => {
   const calls: string[] = [];
   return {

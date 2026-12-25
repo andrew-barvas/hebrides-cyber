@@ -1,3 +1,4 @@
+import { activeTestingEnabled } from "@/lib/activeTesting";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type Stripe from "stripe";
 import { buffer } from "node:stream/consumers";
@@ -105,7 +106,7 @@ async function paymentFailed(stripeSubscriptionId: string): Promise<void> {
 function scannerWelcome(planLabel: string, siteUrl: string, { status, added }: MonitoringResult): string {
   const next =
     added.length > 0
-      ? `Your scans are set up. We'll scan ${added.join(", ")} automatically, starting within a day.${status === "at_limit" ? " Your plan's monitored sites are now all in use, so not every site you've proved is included." : ""} Scheduled scans send test attack input, as our terms explain. To stop scanning a site or choose lighter checks: ${siteUrl}/dashboard/assets`
+      ? `Your scans are set up. We'll scan ${added.join(", ")} automatically, starting within a day.${status === "at_limit" ? " Your plan's monitored sites are now all in use, so not every site you've proved is included." : ""} ${activeTestingEnabled() ? "Scheduled scans send test attack input, as our terms explain. " : ""}To stop scanning a site or choose lighter checks: ${siteUrl}/dashboard/assets`
       : status === "monitored" || status === "at_limit"
         ? `Your monitored sites are here: ${siteUrl}/dashboard/assets`
         : `To start your scans, prove a site is yours. We'll then scan it automatically: ${siteUrl}/dashboard/assets`;

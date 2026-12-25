@@ -21,6 +21,7 @@ import { readAllRows } from "./pagedRead";
 import type { Finding } from "./scanners";
 import { findingCheckIds } from "./findingConsolidation";
 import { customTemplateOf, isExtendedToolFinding } from "./extendedToolCheckIds";
+import { ACTIVE_TESTING_OFF_SINCE } from "./activeTesting";
 import { EXTENDED_TOOL_NAMES, type ExtendedToolName } from "./scanProfiles";
 
 /** A finding resolved this recently that shows up again is the same
@@ -34,6 +35,8 @@ export const BACKFILL_SCAN_LIMIT = 45;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ScanCoverage = {
+  /** Tools held to their passive mode this scan because active testing is off (activeTesting.ts). */
+  heldBackTools?: Set<string>;
   /** Any extended tool completed. */
   extendedRan: boolean;
   /** Normalised keys of the extended tools that completed. */
@@ -84,6 +87,7 @@ export function scanCoverage(
   const completedTools = new Set<string>();
   const incompleteChecks = new Set<string>();
   const customTemplatesRun = new Set<string>();
+  const heldBackTools = new Set<string>();
   for (const [key, value] of Object.entries(extended ?? {})) {
     const status = (value as { status?: unknown } | null)?.status;
     // Kept apart from completedTools: the customer's templates say nothing about any other finding.
@@ -97,6 +101,7 @@ export function scanCoverage(
     // rejected, budget hit), its silence about crawl.auth.* findings isn't a fix.
     const crawlStatus = normaliseToolKey(key) === "authcheck" ? (value as { crawl?: { status?: unknown } } | null)?.crawl?.status : undefined;
     if ((status === "completed" || status === "checked") && (crawlStatus === undefined || crawlStatus === "checked")) completedTools.add(normaliseToolKey(key));
+    if ((value as { activeTestingOff?: unknown } | null)?.activeTestingOff === true) heldBackTools.add(normaliseToolKey(key));
     const incomplete = (value as { incompleteChecks?: unknown } | null)?.incompleteChecks;
     if (Array.isArray(incomplete)) for (const prefix of incomplete) if (typeof prefix === "string" && prefix) incompleteChecks.add(prefix);
   }
@@ -109,7 +114,7 @@ export function scanCoverage(
     const incomplete = (value as { incompleteChecks?: unknown }).incompleteChecks;
     if (Array.isArray(incomplete)) for (const id of incomplete) if (typeof id === "string") incompleteBaseChecks.add(id);
   }
-  return { extendedRan: completedTools.size > 0, completedTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun };
+  return { extendedRan: completedTools.size > 0, completedTools, heldBackTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun };
 }
 
 /** Whether `checkId` is, or extends with ":…", one of the ids a check reported it could not evaluate. */
@@ -151,16 +156,26 @@ export function extendedToolOf(checkId: string): ExtendedToolName | null {
   return EXTENDED_TOOL_NAMES.find((t) => normaliseToolKey(t) === source) ?? null;
 }
 
-/** Could a scan with this coverage have detected `checkId`, a finding from `source`? */
-export function isCovered(source: string, coverage: ScanCoverage, checkId?: string): boolean {
+/** Is there proof that a passive run can see this finding: one found it, or it was seen since active testing went off? */
+function seenPassively(finding: { metadata?: Record<string, unknown>; lastSeenAt?: string | null }): boolean {
+  return finding.metadata?.foundWithoutActiveTesting === true || (finding.lastSeenAt ? Date.parse(finding.lastSeenAt) >= Date.parse(ACTIVE_TESTING_OFF_SINCE) : false);
+}
+
+/**
+ * Could a scan with this coverage have detected `checkId`, a finding from
+ * `source`? A tool held to its passive mode (activeTesting.ts) only counts for a
+ * finding a passive run is known to see (`passive`).
+ */
+export function isCovered(source: string, coverage: ScanCoverage, checkId?: string, passive = false): boolean {
   // Whatever the source says: rows from before this was tracked say "extended".
   const customTemplate = customTemplateOf(checkId);
   if (customTemplate !== null) return coverage.customTemplatesRun?.has(customTemplate) ?? false;
   if (isIncomplete(checkId, coverage.incompleteChecks)) return false;
   // A check that moved out of the base suite: rows from before still say "base".
-  if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId);
+  if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId, passive);
   if (source === "base") return !checkId || (!coverage.failedBaseChecks.has(baseCheckKey(checkId)) && !isIncomplete(checkId, coverage.incompleteBaseChecks));
   if (source === "extended") return coverage.extendedRan;
+  if (coverage.heldBackTools?.has(source) && !passive) return false;
   return coverage.completedTools.has(source);
 }
 
@@ -171,11 +186,11 @@ export function isCovered(source: string, coverage: ScanCoverage, checkId?: stri
  * tools, and a base check that errored looked at nothing. Findings with no
  * checkId can't be matched at all, so they stay as they were (detectable).
  */
-export function canDetectFromResults(results: Record<string, unknown> | null | undefined): (finding: { checkId?: string }) => boolean {
+export function canDetectFromResults(results: Record<string, unknown> | null | undefined): (finding: { checkId?: string; metadata?: Record<string, unknown>; lastSeenAt?: string | null }) => boolean {
   const extended = (results?.extended ?? null) as Record<string, unknown> | null;
   const coverage = scanCoverage(extended, results);
   const toolKeys = Object.keys(extended ?? {});
-  return (finding) => !finding.checkId || isCovered(findingSource(finding.checkId, isExtendedToolFinding(finding.checkId), toolKeys), coverage, finding.checkId);
+  return (finding) => !finding.checkId || isCovered(findingSource(finding.checkId, isExtendedToolFinding(finding.checkId), toolKeys), coverage, finding.checkId, seenPassively(finding));
 }
 
 export type LifecycleDbRow = {
@@ -315,7 +330,7 @@ export function planLifecycleSync(input: {
       out.push({ ...prior, resolved_at: scanAt });
       continue;
     }
-    if (isCovered(prior.source, coverage, prior.check_id)) out.push({ ...prior, resolved_at: scanAt });
+    if (isCovered(prior.source, coverage, prior.check_id, seenPassively({ lastSeenAt: prior.last_seen_at }))) out.push({ ...prior, resolved_at: scanAt });
   }
 
   return out;
