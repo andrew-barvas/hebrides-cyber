@@ -107,7 +107,10 @@ describe("/api/findings/assign", () => {
       expect.objectContaining({ owner: OWNER, target_host: "www.example.com", check_id: "headers.hsts", assignee: MEMBER, assigned_by: OWNER }),
       expect.objectContaining({ owner: OWNER, target_host: "shop.example.com", check_id: "dns.spf", assignee: MEMBER }),
     ]);
-    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "finding.assigned" }));
+    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      action: "finding.assigned",
+      metadata: expect.objectContaining({ items: [{ owner: OWNER, host: "www.example.com", check_id: "headers.hsts" }, { owner: OWNER, host: "shop.example.com", check_id: "dns.spf" }] }),
+    }));
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     const email = sendEmailMock.mock.calls[0][0] as { to: string; subject: string; html: string };
     expect(email.to).toBe("dev@example.com");
@@ -134,7 +137,7 @@ describe("/api/findings/assign", () => {
       { owner: OWNER, target_host: "www.example.com", check_id: "headers.hsts" },
       { owner: OWNER, target_host: "shop.example.com", check_id: "dns.spf" },
     ]);
-    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "finding.unassigned" }));
+    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "finding.unassigned", metadata: expect.objectContaining({ items: expect.arrayContaining([{ owner: OWNER, host: "shop.example.com", check_id: "dns.spf" }]) }) }));
   });
 
   it("rejects a bad host or an empty list", async () => {

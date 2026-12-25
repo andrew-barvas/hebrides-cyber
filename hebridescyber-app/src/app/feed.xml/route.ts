@@ -4,11 +4,8 @@
 // feed lists both together, newest first, exactly as the blog index and
 // sitemap already do.
 //
-// Hand-rolled XML, no dependency: this codebase already hand-rolls the
-// smaller XML/feed-adjacent surfaces it touches rather than adding a
-// library for them (src/lib/newsletter.ts parses third-party security-news
-// RSS with regex, not a parser dependency) and an RSS <channel> is a small,
-// fixed shape.
+// The XML itself is src/lib/rss.ts, shared with the threats-only feed
+// (src/app/threats/feed.xml/route.ts).
 //
 // Kept in sync with sitemap.ts's query: same status/published_at filter,
 // same blog/<slug> URL construction, so a feed item never points at a post
@@ -19,6 +16,7 @@ import { listAdvisoriesFirstPublishedBetween, publicAdvisoriesEnabled, type Advi
 import { autoListEnabled, listVulns, vulnItem } from "@/lib/threatWatch/publicVulns";
 import { groupByDay, type ItemDay } from "@/lib/threatWatch/vulnFilter";
 import { advisoryDate, advisoryUrl, firstSentence } from "@/lib/threatWatch/advisoryText";
+import { newestItems, renderRss, rssResponse, type FeedItem } from "@/lib/rss";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 const FEED_TITLE = "Security Weekly — Hebrides Cyber";
@@ -38,20 +36,6 @@ type FeedPost = {
   meta_description: string | null;
   published_at: string;
 };
-
-/** XML text-node escaping. Covers the characters that are ever unsafe inside an element's text content (attribute-only escapes like &apos; aren't needed here — every field below lands in a text node, never an attribute). */
-export function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-/** RFC 822 date, the format RSS's <pubDate> requires. Returns null for an unparseable value rather than emitting "Invalid Date". */
-function rfc822(iso: string): string | null {
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Date(t).toUTCString() : null;
-}
 
 /** A public threat advisory first published recently (docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md). */
 export type FeedAdvisory = AdvisoryLink;
@@ -74,8 +58,6 @@ function dayItem(day: ItemDay): FeedItem {
   };
 }
 
-type FeedItem = { title: string; url: string; description: string; date: string };
-
 export function buildFeedXml(posts: FeedPost[], now: Date, advisories: FeedAdvisory[] = [], days: ItemDay[] = []): string {
   let entries: FeedItem[] = posts.map((post) => ({
     title: post.title,
@@ -84,39 +66,17 @@ export function buildFeedXml(posts: FeedPost[], now: Date, advisories: FeedAdvis
     date: post.published_at,
   }));
   if (advisories.length > 0 || days.length > 0) {
-    // Posts arrive newest first; advisories and days of vulnerabilities are merged in by date. A stable sort keeps same-date order.
-    const time = (iso: string) => (Number.isFinite(Date.parse(iso)) ? Date.parse(iso) : 0);
-    entries = [
-      ...entries,
-      ...advisories.map((a) => ({ title: `Advisory: ${a.name}`, url: advisoryUrl(a.slug), description: firstSentence(a.summary), date: a.firstPublishedAt })),
-      ...days.map(dayItem),
-    ]
-      .sort((x, y) => time(y.date) - time(x.date))
-      .slice(0, MAX_ITEMS);
+    // Posts arrive newest first; advisories and days of vulnerabilities are merged in by date.
+    entries = newestItems(
+      [
+        ...entries,
+        ...advisories.map((a) => ({ title: `Advisory: ${a.name}`, url: advisoryUrl(a.slug), description: firstSentence(a.summary), date: a.firstPublishedAt })),
+        ...days.map(dayItem),
+      ],
+      MAX_ITEMS
+    );
   }
-  const items = entries
-    .map((item) => {
-      const pubDate = rfc822(item.date);
-      return `    <item>
-      <title>${escapeXml(item.title)}</title>
-      <link>${escapeXml(item.url)}</link>
-      <guid isPermaLink="true">${escapeXml(item.url)}</guid>
-      <description>${escapeXml(item.description)}</description>${pubDate ? `\n      <pubDate>${pubDate}</pubDate>` : ""}
-    </item>`;
-    })
-    .join("\n");
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0">
-  <channel>
-    <title>${escapeXml(FEED_TITLE)}</title>
-    <link>${escapeXml(SITE_URL)}/blog</link>
-    <description>${escapeXml(FEED_DESCRIPTION)}</description>
-    <lastBuildDate>${now.toUTCString()}</lastBuildDate>
-${items}
-  </channel>
-</rss>
-`;
+  return renderRss({ title: FEED_TITLE, link: `${SITE_URL}/blog`, description: FEED_DESCRIPTION, now }, entries);
 }
 
 export async function GET(): Promise<Response> {
@@ -130,14 +90,7 @@ export async function GET(): Promise<Response> {
 
   const now = new Date();
   const [advisories, days] = await Promise.all([recentAdvisories(now), recentVulns(now)]);
-  const xml = buildFeedXml((data ?? []) as FeedPost[], now, advisories, days);
-  return new Response(xml, {
-    headers: {
-      "Content-Type": "application/rss+xml; charset=utf-8",
-      // Readers may keep a copy for 15 minutes; nothing in between caches it.
-      "Cache-Control": "public, max-age=900",
-    },
-  });
+  return rssResponse(buildFeedXml((data ?? []) as FeedPost[], now, advisories, days));
 }
 
 /** The last VULN_FEED_DAYS days of the automatic list; none while it is off or can't be read. */

@@ -23,6 +23,7 @@ describe("engagementReportJson", () => {
     expect(out.findings[1].cvss).toBeNull();
     expect(out.findings[0].retest).toEqual({ status: "fixed", tested_at: "2026-12-20", note: "Header present" });
     expect(out.coverage).toHaveLength(12);
+    expect(out.coverage![0]).toMatchObject({ list: "web", area: "INFO" });
     expect(out.defences).toBeNull();
     expect(out.scope).toEqual({ in_scope: ["a.example"], out_of_scope: ["old.example"] });
   });

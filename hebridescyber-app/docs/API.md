@@ -720,6 +720,17 @@ curl -X POST https://www.hebridescyber.co.uk/api/findings/comments \
 - Audited as `finding.comment_added` / `finding.comment_deleted`. Before
   migration 091 `GET` returns `available: false` and writes answer `503`.
 
+### `GET /api/findings/history`
+
+What has happened to one finding, newest first: scans that found it, stopped
+finding it or found it again, and people's decisions, status changes,
+assignments and comments. Session or API key.
+
+- `?host=&checkId=` returns `{ items: [{ at, text, by, reason? }] }`. `by` is an
+  email address, or `null` for something a scan did.
+- `account` (session only) works as for comments.
+- Comments are mentioned, not quoted. What people did is kept for 12 months.
+
 ### `GET /api/findings/board`
 
 The board's data: every open finding in columns by status, plus what scans

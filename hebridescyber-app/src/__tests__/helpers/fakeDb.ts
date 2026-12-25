@@ -15,6 +15,13 @@ export type FakeDb = {
   rpc: (name: string, args: Row) => Promise<Answer>;
 };
 
+/** Postgres's jsonb @>: every key and list entry of `want` is somewhere in `have`. */
+function holds(have: unknown, want: unknown): boolean {
+  if (Array.isArray(want)) return Array.isArray(have) && want.every((w) => have.some((h) => holds(h, w)));
+  if (want && typeof want === "object") return Boolean(have) && typeof have === "object" && !Array.isArray(have) && Object.entries(want).every(([k, v]) => k in (have as Row) && holds((have as Row)[k], v));
+  return have === want;
+}
+
 let seq = 0;
 const newId = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 
@@ -83,6 +90,7 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
+      contains: (c: string, v: unknown) => (filters.push((r) => holds(r[c], v)), q),
       is: (c: string, v: null) => (filters.push((r) => (r[c] ?? null) === v), q),
       // Only "col.is.null" and "col.lt.value" terms.
       or: (terms: string) => {

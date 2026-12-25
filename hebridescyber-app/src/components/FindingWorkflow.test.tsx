@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { FindingComments, FindingWorkPanel, SeverityBadge, StatusBadge, StatusMoveForm, formatWhen, putFindingStatus, stillDetectedText } from "./FindingWorkflow";
+import { FindingComments, FindingHistory, FindingWorkPanel, SeverityBadge, StatusBadge, StatusMoveForm, formatWhen, putFindingStatus, stillDetectedText } from "./FindingWorkflow";
 
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -100,6 +100,32 @@ describe("StatusMoveForm", () => {
     render(<StatusMoveForm token="tok" finding={{ ...finding, status: "resolved" }} onMoved={() => {}} onCancel={() => {}} />);
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
     expect(screen.getByText(/reopens by itself/)).toBeInTheDocument();
+  });
+});
+
+describe("FindingHistory", () => {
+  const show = () => render(<FindingHistory token="tok" account="acct" host="shop.example" checkId="c" title="No CSP" version="open" />);
+
+  it("loads when opened, and shows who did what and why", async () => {
+    fetchMock.mockResolvedValue(okJson({ items: [{ at: "2026-12-02T10:00:00Z", text: "Marked Snoozed", by: "me@x.test", reason: "After the sale" }, { at: "2026-12-01T10:00:00Z", text: "First found by a scan", by: null }] }));
+    show();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Show history of No CSP/ }));
+    const [first, last] = await screen.findAllByRole("listitem");
+    expect(first).toHaveTextContent("Marked Snoozed by me@x.test");
+    expect(first).toHaveTextContent("After the sale");
+    expect(last).not.toHaveTextContent(" by me");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/findings/history?host=shop.example&checkId=c&account=acct");
+  });
+
+  it("loads again when the finding changes, and says when it can't", async () => {
+    fetchMock.mockResolvedValue(okJson({ items: [] }));
+    const { rerender } = show();
+    fireEvent.click(screen.getByRole("button", { name: /Show history/ }));
+    expect(await screen.findByText("Nothing recorded yet.")).toBeInTheDocument();
+    fetchMock.mockResolvedValue(okJson({ error: "Could not load the history" }, 500));
+    rerender(<FindingHistory token="tok" account="acct" host="shop.example" checkId="c" title="No CSP" version="mitigated" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the history");
   });
 });
 

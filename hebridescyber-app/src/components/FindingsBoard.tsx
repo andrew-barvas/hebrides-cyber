@@ -13,6 +13,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Columns3 } from "lucide-react";
 import {
   FindingComments,
+  FindingHistory,
   SeverityBadge,
   StatusBadge,
   StatusMoveForm,
@@ -165,6 +166,7 @@ function BoardCardView({
       {commentsOpen && (
         <div id={`${id}-comments`}>
           <FindingComments token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} onCountChange={setComments} />
+          <FindingHistory token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} version={`${card.status} ${card.assigneeEmail} ${comments}`} />
         </div>
       )}
     </article>

@@ -4,6 +4,7 @@
 // itself. No internal ids, and no payload or steps to exploit anything. It
 // names no supplier, as an Agency customer may pass it on under their brand.
 import { scoreCvss31 } from "./cvss";
+import { listOf } from "./engagementCoverage";
 import { summariseDefence } from "./engagementDefence";
 import { engagementPdfFileName, type EngagementPdfInput } from "./engagementReportPdf";
 
@@ -29,7 +30,7 @@ export function engagementReportJson(input: EngagementPdfInput) {
     },
     report: { status: report.status, published_at: report.published_at, acknowledged_at: report.acknowledged_at, summary: report.summary },
     scope: { in_scope: input.inScope, out_of_scope: input.outOfScope },
-    coverage: (input.coverage ?? []).map((c) => ({ area: c.area, name: c.name, status: c.status, note: c.note })),
+    coverage: (input.coverage ?? []).map((c) => ({ list: listOf(c.area), area: c.area, name: c.name, status: c.status, note: c.note })),
     findings: [...input.items]
       .sort((a, b) => a.priority - b.priority)
       .map((i) => {

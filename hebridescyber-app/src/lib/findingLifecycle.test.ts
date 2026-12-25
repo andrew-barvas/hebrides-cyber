@@ -225,7 +225,9 @@ describe("backfillFirstSeen", () => {
 describe("syncFindingLifecycle", () => {
   function client(opts: { existing?: unknown[]; loadError?: { code: string; message: string }; history?: unknown[] }) {
     const upsert = vi.fn().mockResolvedValue({ error: null });
+    const insert = vi.fn().mockResolvedValue({ error: null });
     const from = vi.fn((table: string) => {
+      if (table === "audit_logs") return { insert };
       const builder: Record<string, unknown> = {};
       for (const m of ["select", "eq", "neq", "lt", "order"]) builder[m] = () => builder;
       if (table === "finding_lifecycle") {
@@ -241,7 +243,7 @@ describe("syncFindingLifecycle", () => {
       }
       return builder;
     });
-    return { client: { from } as never, upsert, from };
+    return { client: { from } as never, upsert, from, insert };
   }
 
   const input = {
@@ -277,6 +279,24 @@ describe("syncFindingLifecycle", () => {
     expect(options).toEqual({ onConflict: "owner,target_host,check_id" });
     expect(rows).toHaveLength(1); // the finding without a checkId isn't tracked
     expect(rows[0]).toMatchObject({ target_host: "shop.example", check_id: "headers.csp-absent", first_seen_at: daysBefore(3) });
+  });
+
+  it("records when a fixed finding comes back, with when it was fixed", async () => {
+    const { client: c, insert } = client({ existing: [existing({ check_id: "headers.csp-absent", first_seen_at: daysBefore(9), resolved_at: daysBefore(3) }), existing({ check_id: "still.gone", resolved_at: daysBefore(3) })] });
+    await syncFindingLifecycle(c, input);
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(insert.mock.calls[0][0]).toMatchObject({
+      owner: "o1",
+      actor: null,
+      action: "finding.reopened",
+      metadata: { items: [{ owner: "o1", host: "shop.example", check_id: "headers.csp-absent", first_seen_at: daysBefore(9), resolved_at: daysBefore(3), found_at: SCAN_AT }] },
+    });
+  });
+
+  it("records nothing about a finding that was open already", async () => {
+    const { client: c, insert } = client({ existing: [existing({ check_id: "headers.csp-absent" })] });
+    await syncFindingLifecycle(c, input);
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it("skips the history walk once the site has rows", async () => {

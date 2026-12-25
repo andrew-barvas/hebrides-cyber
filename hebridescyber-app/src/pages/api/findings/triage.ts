@@ -159,6 +159,9 @@ async function toRecords(rows: TriageDbRow[], now: Date): Promise<TriageRecord[]
   }));
 }
 
+/** The account an entry is about, when it is about one: erasing the person who acted must not erase the customer's record. */
+const oneOwner = (rows: Array<{ owner: string }>): string | null => (rows.every((r) => r.owner === rows[0].owner) ? rows[0].owner : null);
+
 const auditSummary = (r: Resolved & { check_id: string; state?: string; reason?: string; expires_at?: string | null }) => ({
   owner: r.owner,
   host: r.host,
@@ -240,6 +243,7 @@ async function handlePut(req: NextApiRequest, res: NextApiResponse, caller: ApiC
 
   await logAuditEvent(supabaseAdmin, {
     actorId: caller.ownerId,
+    ownerId: oneOwner(rows),
     action: "finding.triaged",
     resourceType: "finding",
     resourceId: rows.length === 1 ? `${rows[0].target_host}/${rows[0].check_id}` : null,
@@ -309,6 +313,7 @@ async function handleDelete(req: NextApiRequest, res: NextApiResponse, caller: A
   if (deleted.length > 0) {
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: oneOwner(deleted),
       action: "finding.untriaged",
       resourceType: "finding",
       resourceId: deleted.length === 1 ? `${deleted[0].target_host}/${deleted[0].check_id}` : null,

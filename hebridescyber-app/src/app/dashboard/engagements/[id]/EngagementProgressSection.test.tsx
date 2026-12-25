@@ -88,6 +88,14 @@ describe("EngagementProgressSection", () => {
     expect(screen.getByText("There is no API")).toBeInTheDocument();
   });
 
+  it("groups the areas when more than one list is used", async () => {
+    data = progress({ coverage: fullCoverage([{ area: "AOBJ", status: "done", note: "" }], ["api", "cloud"]) });
+    show();
+    expect(await screen.findByText(/1 of 18 areas done, following the OWASP API Security Top 10 \(2023\) and/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "API" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Cloud account" })).toBeInTheDocument();
+  });
+
   it("shows confirmed findings with a score, and a withdrawn one's reason, until the report takes over", async () => {
     data = progress({ findings: [FINDING, { ...FINDING, id: "f2", title: "Gone", status: "withdrawn", withdrawn_reason: "Not a real problem", evidence: "", business_impact: "", remediation: "", cvss_vector: null }] });
     const first = show();
