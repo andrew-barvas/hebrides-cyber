@@ -12,6 +12,8 @@ import { CRITICAL_SCORE } from "./advisoryFeeds";
 import { FEED_LABELS, isRemoteUnauthenticated, type AdvisoryFactRow, type AdvisoryFeed, type AdvisoryFix, type Exploitability } from "./advisoryFacts";
 import { readThreatSwitches, threatWatchEnabled } from "./config";
 import { cached, PUBLIC_PAGES_SWITCH, type AdvisoriesResult, type PublicAdvisory } from "./publicAdvisories";
+import { readMovements } from "./likelihood";
+import type { Movement } from "./likelihoodText";
 import type { ListItem } from "./vulnFilter";
 import { kindOf } from "./vulnKinds";
 import { hoursSince, readRun, RUN_JOBS, STALE_AFTER_HOURS } from "./watermark";
@@ -54,6 +56,8 @@ export type PublicVuln = {
   cwes: string[];
   /** FIRST's EPSS score, 0 to 1. Null when we have none. */
   epss: number | null;
+  /** How it has moved lately, on the flaw's own page. */
+  epssMoved?: Movement;
   vendorLinks: string[];
   vendorFacts: VendorFacts[];
 };
@@ -170,7 +174,10 @@ export async function loadVuln(supabase: SupabaseClient, slug: string): Promise<
         supabase.from("exploited_vulnerabilities").select(KEV_COLUMNS).eq("cve_id", cveId).limit(1),
         supabase.from("threat_advisory_facts").select(FACT_COLUMNS).eq("cve_id", cveId).limit(10),
       ]);
-      return mergeVulns(rowsOf<KevRow>(kev), rowsOf<FactRow>(facts))[0] ?? null;
+      const vuln = mergeVulns(rowsOf<KevRow>(kev), rowsOf<FactRow>(facts))[0] ?? null;
+      if (!vuln) return null;
+      const moved = (await readMovements(supabase, new Map([[cveId, vuln.epss]]))).get(cveId);
+      return moved ? { ...vuln, epssMoved: moved } : vuln;
     })
   );
 }
