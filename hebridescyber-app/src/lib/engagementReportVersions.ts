@@ -12,12 +12,12 @@ export { sha256Hex, type ReportVersion } from "./reportVersions";
 
 const TABLE = "engagement_report_versions";
 
-/** Keeps a copy of the report as it stands. */
-export async function keepReportVersion(admin: SupabaseClient, reportId: string, actorId: string, now = new Date()): Promise<Loaded<{ version: number; sha256: string }>> {
+/** Keeps a copy of the report as it stands. `publishedAt`: it is about to be published, and the copy says so. */
+export async function keepReportVersion(admin: SupabaseClient, reportId: string, actorId: string, { now = new Date(), publishedAt }: { now?: Date; publishedAt?: string } = {}): Promise<Loaded<{ version: number; sha256: string }>> {
   try {
     const loaded = await loadEngagementReportForPdf(admin, reportId);
     if (!loaded) return { ok: false, error: { message: "the report could not be read back" } };
-    const content = JSON.stringify(engagementReportJson({ ...loaded, now }), null, 2);
+    const content = JSON.stringify(engagementReportJson({ ...loaded, ...(publishedAt ? { report: { ...loaded.report, status: "published" as const, published_at: publishedAt } } : {}), now }), null, 2);
     return await addReportVersion(admin, TABLE, { reportId, content, columns: { engagement_id: loaded.engagementId, owner: loaded.owner }, actorId, now });
   } catch (err) {
     return { ok: false, error: { message: (err as Error).message } };

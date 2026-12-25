@@ -9,6 +9,9 @@
 --   lookout_reports.last_edited_by, engagement_reports.last_edited_by
 --       who last changed the report. With REPORT_SECOND_REVIEWER=true somebody
 --       else has to publish it (src/lib/reportSignOff.ts). Null: not recorded.
+--   lookout_reports.save_started_at, engagement_reports.save_started_at
+--       set while a save is under way, so a half-written report can't be
+--       published or confirmed as read (src/lib/reportSave.ts).
 --
 -- Service-role only in both directions, as 075 and 106. RLS on, no policies.
 --
@@ -16,6 +19,8 @@
 
 alter table public.lookout_reports add column if not exists last_edited_by uuid references auth.users (id) on delete set null;
 alter table public.engagement_reports add column if not exists last_edited_by uuid references auth.users (id) on delete set null;
+alter table public.lookout_reports add column if not exists save_started_at timestamptz;
+alter table public.engagement_reports add column if not exists save_started_at timestamptz;
 
 create table if not exists public.lookout_report_versions (
   id uuid primary key default gen_random_uuid(),

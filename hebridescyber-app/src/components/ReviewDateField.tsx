@@ -26,7 +26,7 @@ export function ReviewDateField({ value, onChange }: { value: number | null; onC
           </option>
         ))}
       </select>
-      <p className="text-xs text-cybermuted">On that date the finding goes back in your open list. Your weekly email warns you first.</p>
+      <p className="text-xs text-cybermuted">On that date the finding goes back in your open list. If your weekly email is on, it warns you first.</p>
     </div>
   );
 }

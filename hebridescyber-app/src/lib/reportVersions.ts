@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Loaded } from "./engagementProgress";
+import { isMissingSchemaError } from "./dbErrors";
 
 export type VersionTable = "engagement_report_versions" | "lookout_report_versions";
 export type ReportVersion = { version: number; sha256: string; published_at: string; content_deleted_at: string | null };
@@ -35,6 +36,7 @@ export async function addReportVersion(
 /** Newest first, without the content. */
 export async function listVersions(admin: SupabaseClient, table: VersionTable, reportId: string): Promise<Loaded<ReportVersion[]>> {
   const { data, error } = await admin.from(table).select("version, sha256, published_at, content_deleted_at").eq("report_id", reportId).order("version", { ascending: false });
+  if (isMissingSchemaError(error)) return { ok: true, data: [] };
   return error ? { ok: false, error } : { ok: true, data: (data ?? []) as ReportVersion[] };
 }
 
@@ -42,6 +44,8 @@ export async function listVersions(admin: SupabaseClient, table: VersionTable, r
 export async function openVersion(admin: SupabaseClient, table: VersionTable, reportId: string, version?: number): Promise<Loaded<{ version: number; content: string; sha256: string } | null>> {
   const query = admin.from(table).select("version, content, sha256").eq("report_id", reportId);
   const { data, error } = await (version === undefined ? query.order("version", { ascending: false }).limit(1) : query.eq("version", version)).maybeSingle();
+  // Before the migration there can be no copy. Keeping one still fails.
+  if (isMissingSchemaError(error)) return { ok: true, data: null };
   if (error) return { ok: false, error };
   const row = data as { version: number; content: string | null; sha256: string } | null;
   if (!row || row.content === null) return { ok: true, data: null };

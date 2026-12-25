@@ -163,6 +163,16 @@ describe("/api/admin/engagement-reports", () => {
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.redrafted" }));
   });
 
+  it("doesn't touch the findings when the report was published or is being saved meanwhile", async () => {
+    reportRow = { id: RID, status: "draft" };
+    updateMissed = true;
+    expect((await call(indexHandler, "POST", { body: { engagementId: EID, replace: true } })).status).toBe(409);
+    expect(calls.find((c) => c.table === "engagement_reports" && c.op === "update")!.filters).toContainEqual(["eq", "status", "draft"]);
+    reportRow = { id: RID, status: "draft", save_started_at: new Date().toISOString() };
+    expect((await call(indexHandler, "POST", { body: { engagementId: EID, replace: true } })).status).toBe(409);
+    expect(calls.some((c) => c.op === "delete")).toBe(false);
+  });
+
   it("won't replace a published report", async () => {
     reportRow = { id: RID, status: "published" };
     expect((await call(indexHandler, "POST", { body: { engagementId: EID, replace: true } })).status).toBe(409);
@@ -181,7 +191,8 @@ describe("/api/admin/engagement-reports/<id>", () => {
   });
 
   const patch = (body: unknown) => call(itemHandler, "PATCH", { query: { id: RID }, body });
-  const reportUpdate = () => calls.find((c) => c.table === "engagement_reports" && c.op === "update")?.payload as Record<string, unknown> | undefined;
+  /** The last change to the report: the first only holds it. */
+  const reportUpdate = () => calls.filter((c) => c.table === "engagement_reports" && c.op === "update").at(-1)?.payload as Record<string, unknown> | undefined;
 
   it("reads the report with its items", async () => {
     const { status, body } = await call(itemHandler, "GET", { query: { id: RID } });
@@ -233,7 +244,8 @@ describe("/api/admin/engagement-reports/<id>", () => {
     const { status, body } = await patch({ status: "published" });
     expect(status).toBe(500);
     expect(body.error).toMatch(/wasn't published.*disk full.*still a draft/);
-    expect(calls.filter((c) => c.table === "engagement_reports" && c.op === "update").at(-1)?.payload).toEqual({ status: "draft", published_at: null });
+    expect(calls.some((c) => c.table === "engagement_reports" && (c.payload as { status?: string } | undefined)?.status === "published")).toBe(false);
+    expect(reportUpdate()).toMatchObject({ save_started_at: null });
     expect(auditMock).not.toHaveBeenCalled();
   });
 

@@ -5,7 +5,7 @@
 // business with one admin couldn't publish anything. Either way the audit log
 // says whether a second person published it. Pure.
 
-type EditedReport = { last_edited_by?: string | null; updated_at?: string | null };
+type EditedReport = { last_edited_by?: string | null; updated_at?: string | null; save_started_at?: string | null };
 
 export const secondReviewerRequired = (env: Record<string, string | undefined> = process.env): boolean => env.REPORT_SECOND_REVIEWER === "true";
 
@@ -42,6 +42,7 @@ export function signOffProblem(o: {
   if (!o.required) return null;
   if (o.moving && o.status === "published") {
     if (o.editing) return "Save your changes first. Then someone else can read the report and publish it.";
+    if (o.report.save_started_at) return "The last save of this report didn't finish. Check it and save it again, then ask another admin to publish it.";
     if (!o.report.last_edited_by) return SIGN_OFF_BLOCKED.unknown;
     if (o.report.last_edited_by === o.adminId) return SIGN_OFF_BLOCKED.yours;
     if (!o.seen || o.seen !== o.report.updated_at) return "The report has changed since you opened it. Reload, read it again and then publish it.";
