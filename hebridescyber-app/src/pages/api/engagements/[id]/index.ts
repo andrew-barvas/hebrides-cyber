@@ -28,7 +28,7 @@ import {
   sendEngagementFailure,
   updateEngagement,
 } from "@/lib/engagements";
-import { checkTransition } from "@/lib/exploitability/scope/engagementState";
+import { transitionBlockers, type TransitionFacts } from "@/lib/exploitability/scope/engagementState";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { parseBody } from "@/lib/validate";
 
@@ -159,9 +159,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const now = new Date();
   let checked: string | null | undefined;
   if (body.to) {
-    let includedHosts: Parameters<typeof checkTransition>[2]["includedHosts"] = [];
+    let includedHosts: TransitionFacts["includedHosts"] = [];
     let emergencyContacts = 0;
-    let secondApprover: Parameters<typeof checkTransition>[2]["secondApprover"];
+    let secondApprover: TransitionFacts["secondApprover"];
     if (body.to === "authorised") {
       if (secondApproverRequired()) {
         const handling = await loadHandling(supabaseAdmin, id);
@@ -177,7 +177,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (contacts.status !== "ok") return sendEngagementFailure(res, ROUTE, contacts);
       emergencyContacts = contacts.data.filter((c) => c.kind === "emergency").length;
     }
-    const decision = checkTransition(
+    const blockers = transitionBlockers(
       engagement.state,
       body.to,
       {
@@ -193,8 +193,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       },
       now,
     );
-    if (!decision.ok) {
-      return res.status(409).json({ error: "The engagement can't move to that state.", reason: decision.reason, host: decision.host, state: engagement.state });
+    if (blockers.length > 0) {
+      return res.status(409).json({ error: "The engagement can't move to that state.", ...blockers[0], blockers, state: engagement.state });
     }
     changes.state = body.to;
     if (body.to === "authorised") Object.assign(changes, { approved_by: adminId, approved_at: now.toISOString() });

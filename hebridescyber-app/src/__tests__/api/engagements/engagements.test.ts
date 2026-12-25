@@ -183,6 +183,16 @@ describe("PATCH /api/engagements/{id}", () => {
     expect(m.update).not.toHaveBeenCalled();
   });
 
+  it("lists everything in the way, not just the first thing", async () => {
+    m.load.mockResolvedValue({ status: "ok", data: engagement({ contract_signed_at: null, roe_signed_at: null }) });
+    m.hostFacts.mockResolvedValue({ status: "ok", data: [{ host: "a.test", domainVerified: true, authorizationLinkedAndCurrent: false }] });
+    const { status, body } = await call(patchHandler, "PATCH", { to: "authorised" });
+    expect(status).toBe(409);
+    expect(body.reason).toBe("contract_not_signed");
+    expect(body.blockers).toEqual([{ reason: "contract_not_signed" }, { reason: "roe_not_signed" }, { reason: "authorization_missing", host: "a.test" }]);
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
   it("fails closed when the host facts can't be read", async () => {
     m.hostFacts.mockResolvedValue({ status: "error", error: { message: "down" } });
     expect((await call(patchHandler, "PATCH", { to: "authorised" })).status).toBe(500);

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { ENGAGEMENT_STATES, canTransition } from "./exploitability/scope/engagementState";
-import { NEXT_STATE, REFUSAL_TEXT, SCOPE_REFUSAL_TEXT, WINDOW_PROBLEM_TEXT, describeRefusal, editedDates, fromLocalInput, parseHosts, toLocalInput } from "./engagementAdmin";
+import { NEXT_STATE, REFUSAL_TEXT, SCOPE_REFUSAL_TEXT, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, toLocalInput } from "./engagementAdmin";
 
 const TOOLS = /sqlmap|hydra|ffuf|nuclei|strix|cairn|exploit|payload|brute|spray/i;
 
@@ -27,6 +27,13 @@ describe("refusal wording", () => {
     expect(describeRefusal({ error: "The engagement can't move to that state.", reason: "no_emergency_contact" }, "x")).toBe("Add at least one emergency stop contact first.");
     expect(describeRefusal({ reason: "domain_not_verified", host: "shop.example.com" }, "x")).toBe("shop.example.com: The customer hasn't verified ownership of this host's domain.");
     expect(describeRefusal({ reason: "authorization_ends_before_window", host: "shop.example.com" }, "x")).toMatch(/^shop\.example\.com: The customer's authorisation for this host ends before the engagement window does\./);
+  });
+
+  it("lists every blocker when there are several, keeping known reasons only", () => {
+    const body = { reason: "contract_not_signed", blockers: [{ reason: "contract_not_signed" }, { reason: "domain_not_verified", host: "shop.example.com" }, { reason: "toString" }, null] };
+    expect(describeBlockers(body)).toEqual(["Record the signed contract first.", "shop.example.com: The customer hasn't verified ownership of this host's domain."]);
+    expect(describeBlockers({ reason: "contract_not_signed" })).toEqual([]);
+    expect(describeBlockers({ blockers: "all" })).toEqual([]);
   });
 
   it("falls back to the route's message, then to the caller's, for anything else", () => {
