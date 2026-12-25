@@ -324,7 +324,10 @@ flowchart LR
 - **The worker gate.** An offensive job runs only when the owner is on Tier A,
   holds a current authorisation for the target, and the domain is verified;
   otherwise it runs as `safe` and the refusal is audited. The Tier A plan is
-  not sold or shown on the pricing page.
+  not sold or shown on the pricing page. While active testing is switched off
+  (`activeTesting.ts`) even a run that passes is passive: the Engagements tab
+  says so, no re-check is planned as ready, and the audit record of the run
+  carries `active_testing: false`.
 - **The engagement record.** Scope, contacts, testing windows, signed contract
   and rules of engagement, and expiry (admin Engagements tab). The worker
   checks the signed scope, window and expiry before and during a run, and tests

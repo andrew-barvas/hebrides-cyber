@@ -16,7 +16,7 @@ import { FixDates } from "@/components/engagements/FixDates";
 import { MessageThread } from "@/components/engagements/MessageThread";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
-import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, toLocalInput } from "@/lib/engagementAdmin";
+import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, passiveRunWarning, toLocalInput } from "@/lib/engagementAdmin";
 import { CONTACT_LABEL, STATE_LABEL, canStop, formatWhen } from "@/lib/engagementStatus";
 import type { EngagementTotals } from "@/lib/engagementTotals";
 import { cn } from "@/lib/utils";
@@ -35,7 +35,7 @@ type Customer = { id: string; email: string | null };
 type ListAnswer = { customer: Customer | null; engagements: Row[]; truncated?: boolean; totals?: EngagementTotals | null };
 type Notice = { variant: "success" | "danger" | "info" | "warning"; text: string; list?: string[] } | null;
 
-const PROFILES: Array<[string, string]> = [
+const PROFILES: Array<[AdminEngagementSummary["scan_profile"], string]> = [
   ["exposure", "Exposure (default)"],
   ["safe", "Passive only"],
   ["offensive", "Active testing"],
@@ -228,8 +228,9 @@ export default function EngagementsTab({ token }: { token: string }) {
 function CreateForm({ token, customer, onCreated, onError }: { token: string; customer: Customer; onCreated: (id: string) => void; onError: (text: string) => void }) {
   const [reference, setReference] = useState("");
   const [customerName, setCustomerName] = useState("");
-  const [profile, setProfile] = useState("exposure");
+  const [profile, setProfile] = useState<AdminEngagementSummary["scan_profile"]>("exposure");
   const [busy, setBusy] = useState(false);
+  const passive = passiveRunWarning(profile);
 
   async function create() {
     setBusy(true);
@@ -264,7 +265,7 @@ function CreateForm({ token, customer, onCreated, onError }: { token: string; cu
         </div>
         <div className="space-y-1">
           <Label htmlFor="eng-profile">Testing profile</Label>
-          <select id="eng-profile" value={profile} onChange={(e) => setProfile(e.target.value)} className={cn(SELECT, "block")}>
+          <select id="eng-profile" value={profile} onChange={(e) => setProfile(e.target.value as AdminEngagementSummary["scan_profile"])} className={cn(SELECT, "block")}>
             {PROFILES.map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
@@ -276,6 +277,7 @@ function CreateForm({ token, customer, onCreated, onError }: { token: string; cu
           Book engagement
         </Button>
       </div>
+      {passive && <Alert variant="warning">{passive}</Alert>}
     </div>
   );
 }
@@ -339,6 +341,7 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
   const e = view.engagement;
   const editable = e.state === "booked" || e.state === "scoped";
   const next = NEXT_STATE[e.state];
+  const passive = e.state === "aborted" || e.state === "closed" ? null : passiveRunWarning(e.scan_profile);
   const patch = (body: unknown, done: string) => send(`/api/engagements/${id}`, { method: "PATCH", body: JSON.stringify(body) }, done, (err) => {
       const list = describeBlockers(err.body);
       return list.length > 1 ? { text: `${list.length} things are in the way:`, list } : describeRefusal(err.body, err.message);
@@ -373,6 +376,7 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
           )}
         </Alert>
       )}
+      {passive && <Alert variant="warning">{passive}</Alert>}
       {!editable && e.state !== "aborted" && e.state !== "closed" && <Alert variant="info">Scope, contacts, windows and signed documents are fixed once an engagement is authorised, so what was checked stays on record.</Alert>}
 
       <StateControls
