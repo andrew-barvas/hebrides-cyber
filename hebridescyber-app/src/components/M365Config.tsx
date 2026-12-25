@@ -140,6 +140,10 @@ export default function M365Config() {
               <p className="text-xs text-cybermuted">
                 You&apos;ll be sent to Microsoft to sign in as a Global Administrator and approve read-only access.
               </p>
+              <p className="text-xs text-cybermuted">
+                If your Microsoft 365 was bought through GoDaddy or another reseller, your admin account may not be a Global Administrator, and
+                Microsoft will say &quot;Need admin approval&quot;. Ask the reseller for that role first.
+              </p>
             </div>
           )
         )}

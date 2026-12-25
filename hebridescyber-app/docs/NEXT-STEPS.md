@@ -25,7 +25,7 @@ repo ([`PRIVATE-DOCS.md`](PRIVATE-DOCS.md)), folder `docs/audit-2026-12/`.
 | Asset register | Phase 1 and tags built | `ASSET_REGISTER_ENABLED` is a setting on the site, which `gh` can't read |
 | Domain ownership | Expires and is re-checked | #383 (migration 107); `reverify-domains.yml` hasn't run yet |
 | Admin panel | Needs two-step sign-in, checked on the server | #380 |
-| Exploit | Not launched, not to be marketed | Engagements, scope, stop button and admin tab are merged (#260, #261, #263, #266, #288, #384) |
+| Exploit | Built and live for staff, not launched, not to be marketed | What is built: [`PRODUCTS.md`](PRODUCTS.md#exploit). Active testing is switched off (#470), so its scans are passive. `tests/db/engagementRehearsal.db.test.ts` runs whole engagements from request to deleted evidence. Left: the owner's contract, cover, wording and go decision |
 | Phishing awareness | Built, off | `phishing-jobs.yml` is skipped until `PHISHING_ENABLED=true` |
 | Device agent | Built, no release | `src/lib/deviceAgent/agentRelease.json` has `"version": null` |
 | Scanner tool updates | **Failing** since 2026-11-01 | `scanner-tool-updates.yml`; owner item OT-49 |

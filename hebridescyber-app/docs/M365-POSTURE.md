@@ -28,6 +28,10 @@ the customer's admin consents.
 2. `state` is `base64url({owner, nonce, expiry}).HMAC`. The HMAC key is
    derived from `M365_CLIENT_SECRET` with a fixed label.
 3. A Global Administrator signs in at Microsoft and approves the permissions.
+   A reseller such as GoDaddy can hold that role itself and give the customer's
+   "admin" lesser ones; Microsoft then says "Need admin approval", and
+   they can only go back without connecting. The card warns about this before
+   they start.
 4. Microsoft redirects to `GET /api/account/m365-callback?tenant=…&admin_consent=True&state=…`.
    The callback:
    - is rate-limited by IP;
