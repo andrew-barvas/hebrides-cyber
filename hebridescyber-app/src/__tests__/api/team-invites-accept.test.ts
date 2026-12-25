@@ -89,7 +89,7 @@ describe("POST /api/team/invites/accept", () => {
     state.tables.team_members = [people(25)];
     const res = await accept();
     expect(res._getStatusCode()).toBe(409);
-    expect(res._getJSONData().error).toMatch(/full/);
+    expect((res._getJSONData() as { error: string }).error).toMatch(/full/);
     expect(state.upserts).toEqual([]);
     expect(state.updates).toEqual([]);
   });
@@ -133,7 +133,7 @@ describe("POST /api/team/invites/accept", () => {
     state.tables.users = [{ data: { email: "sam@example.com" }, error: null }];
     const res = await accept({ token, action });
     expect(res._getStatusCode()).toBe(403);
-    expect(res._getJSONData().error).toMatch(/expired/);
+    expect((res._getJSONData() as { error: string }).error).toMatch(/expired/);
     expect(state.deletes).toEqual([]);
   });
 
