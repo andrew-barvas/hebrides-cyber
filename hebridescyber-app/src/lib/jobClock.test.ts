@@ -45,7 +45,7 @@ describe("runClockTick", () => {
     { workflow: "ten.yml", everyMinutes: 10, offsetMinutes: 0 },
     { workflow: "hourly.yml", everyMinutes: 60, offsetMinutes: 15 },
   ];
-  // Migration 131's rules; tests/db/jobClock.db.test.ts proves the real ones.
+  // Migration 132's rules; tests/db/jobClock.db.test.ts proves the real ones.
   let rows: Map<string, { slot: number; claimed: number; started: boolean }>;
   let now: Date;
   const store = {

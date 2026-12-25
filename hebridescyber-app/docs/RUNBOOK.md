@@ -634,7 +634,7 @@ true`; scans queued for hours; job executions failing.
 The clock starts the frequent jobs on time (`docs/WORKFLOWS.md`, "The job
 clock"). Without it they still run on GitHub's schedule, hours late.
 
-**Turn it on** (once migration 131 is live):
+**Turn it on** (once migration 132 is live):
 
 1. Make a secret of 48 random characters, for example `openssl rand -hex 24`.
    Set it as `JOB_CLOCK_SECRET` in the Azure Static Web App's environment

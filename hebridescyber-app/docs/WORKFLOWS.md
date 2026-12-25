@@ -43,7 +43,7 @@ that matter by the minute. It is **off until the owner turns it on**
 (`docs/RUNBOOK.md` 6.19).
 
 1. Every two minutes the database's scheduler (pg_cron) runs
-   `job_clock_tick()` (migration 131), which sends a signed call to
+   `job_clock_tick()` (migration 132), which sends a signed call to
    `POST /api/clock/tick` through pg_net.
 2. The site works out which jobs are due (`src/lib/jobClock.ts`), claims each
    turn in `job_clock` so it is started once, and dispatches the workflow with

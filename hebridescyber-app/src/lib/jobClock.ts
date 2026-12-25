@@ -35,7 +35,7 @@ export const CLOCK_JOBS: ClockJob[] = [
   { workflow: "scheduled-scans.yml", everyMinutes: 1440, offsetMinutes: 180 },
 ];
 
-/** What a tick signs, with the time (webhooks.ts's signature format). Migration 131 signs the same. */
+/** What a tick signs, with the time (webhooks.ts's signature format). Migration 132 signs the same. */
 export const CLOCK_MESSAGE = "job-clock";
 
 /** The most recent time a job was due, `now` included. */
