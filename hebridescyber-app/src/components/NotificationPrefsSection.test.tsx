@@ -31,6 +31,19 @@ describe("NotificationPrefsSection", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/account/notification-prefs", { headers: { Authorization: "Bearer tok" } });
   });
 
+  it("switches one site alert off and leaves the rest on", async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: { method?: string }) => (init?.method === "PATCH" ? json(200, { ok: true }) : json(200, { notify_email: true, alerts_off: ["dns_changes"] })));
+    render(<NotificationPrefsSection />);
+    const certs = await screen.findByRole("checkbox", { name: /certificate is about to run out/ });
+    expect(certs).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /DNS or email settings change/ })).not.toBeChecked();
+    fireEvent.click(certs);
+    fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+    await screen.findByText("Saved.");
+    const patch = fetchMock.mock.calls.find((c) => (c[1] as { method?: string } | undefined)?.method === "PATCH");
+    expect(JSON.parse((patch?.[1] as { body: string }).body).alerts_off).toEqual(["dns_changes", "certificates"]);
+  });
+
   it("renders nothing without a session", async () => {
     getSessionMock.mockResolvedValue({ data: { session: null } });
     const { container } = render(<NotificationPrefsSection />);

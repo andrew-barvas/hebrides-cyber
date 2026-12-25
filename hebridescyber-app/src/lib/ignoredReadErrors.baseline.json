@@ -29,7 +29,6 @@
   "lib/scanners/cloudPosture.ts": 1,
   "lib/securityProfile.ts": 2,
   "lib/siemIntegration.ts": 1,
-  "lib/slaAlerts.ts": 1,
   "lib/teamAccess.ts": 3,
   "lib/threatWatch/tracker.ts": 2,
   "lib/webhooks.ts": 1,

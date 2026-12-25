@@ -156,6 +156,7 @@ export type CertificateRead = {
   subject: string;
   subjectAltNames: string[];
   issuer: string;
+  validFrom: string | null;
   validTo: string | null;
   daysUntilExpiry: number | null;
   fingerprint: string | null;
@@ -174,6 +175,7 @@ export async function readCertificate(host: string, timeoutMs = 6_000): Promise<
     subject: firstName(hs.cert.subject?.CN) ?? host,
     subjectAltNames: extractSANs(hs.cert),
     issuer: firstName(hs.cert.issuer?.O) ?? firstName(hs.cert.issuer?.CN) ?? "unknown",
+    validFrom: hs.cert.valid_from ?? null,
     validTo: hs.cert.valid_to,
     daysUntilExpiry: daysUntil(hs.cert.valid_to),
     fingerprint: hs.cert.fingerprint256 ?? null,
