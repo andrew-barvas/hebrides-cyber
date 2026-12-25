@@ -90,6 +90,21 @@ describe("validateCustomTemplate: keeps requests on the scanned site", () => {
 });
 
 describe("validateCustomTemplate: nothing that reads files or runs code", () => {
+  // The parsed document has no comments, so only the raw text shows these.
+  it.each([
+    ["on its own line", `${base(GOOD_HTTP)}# !include:other.yaml\n`],
+    ["indented in a block", base(GOOD_HTTP.replace("    matchers:", "    # !include:/root/nuclei-templates/x.yaml\n    matchers:"))],
+    ["after a value", base(GOOD_HTTP).replace("severity: HIGH", "severity: HIGH # !include:other.yaml")],
+    ["with Windows line endings", `${base(GOOD_HTTP)}# !include:other.yaml\n`.replace(/\n/g, "\r\n")],
+    ["inside text", base(GOOD_HTTP.replace("Admin console", "# !include:other.yaml"))],
+  ])("refuses nuclei's include comment %s", (_where, yaml) => {
+    expect(problems(yaml)).toEqual([expect.stringContaining("!include")]);
+  });
+
+  it("still accepts ordinary comments", () => {
+    expect(problems(`# include: the admin page\n${base(GOOD_HTTP)}# see other.yaml\n`)).toEqual([]);
+  });
+
   it.each([
     ["file helper", '{{file("/etc/passwd")}}'],
     ["exec helper", '{{exec("id")}}'],
