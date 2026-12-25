@@ -1,7 +1,7 @@
 // Searches of the public threat list that you want to be emailed about
 // (src/lib/threatWatch/threatSearches.ts). Any plan; a logged-in session only.
 //   GET                → { searches: [{ id, query }] }, your own
-//   POST { query }     → 201 { search }. `query` is the search part of a /threats address.
+//   POST { query }     → 201 { search, onlyClose }. `query` is the search part of a /threats address.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
@@ -40,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(status).json({ error });
     }
     await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "threat_search.saved", resourceType: "threat_search", resourceId: added.search.id });
-    return res.status(201).json({ search: added.search });
+    return res.status(201).json({ search: added.search, onlyClose: added.onlyClose });
   } catch (err) {
     return respondInternalError(res, ROUTE, err as Error, { publicMessage: "Could not load or save your searches. Try again." });
   }

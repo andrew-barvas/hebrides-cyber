@@ -31,7 +31,7 @@ describe("savedQuery", () => {
     expect(savedQuery("?q=exchange&days=7&sort=name&status=exploited&junk=1")).toBe("?q=exchange&status=exploited");
   });
   it("is null when nothing narrows it, so nobody is emailed about everything", () => {
-    for (const q of ["", "?days=7", "?sort=name", "?q=%20", "?q=!!"]) expect(savedQuery(q), q).toBeNull();
+    for (const q of ["", "?status=bogus", "?days=7", "?sort=name", "?q=%20", "?q=!!"]) expect(savedQuery(q), q).toBeNull();
   });
   it("says a search in words", () => {
     expect(describeSearch("?q=exchange&status=exploited&vendor=Microsoft&likelihood=10")).toBe('"exchange", being exploited, Microsoft, 10% or more likely to be attacked');
@@ -59,6 +59,17 @@ describe("saving a search", () => {
     for (let i = 1; i < MAX_SEARCHES; i++) await add(`?q=thing${i}`);
     expect((await add("?q=onemore")).status).toBe("full");
     expect(await listSearches(db.client, "u2")).toEqual([]);
+  });
+
+  it("says when only near spellings match, as those are never sent", async () => {
+    expect(await add("?q=exchnage")).toMatchObject({ status: "ok", onlyClose: true });
+    expect(await add("?q=exchange")).toMatchObject({ status: "ok", onlyClose: false });
+    expect(await add("?q=notlisted")).toMatchObject({ status: "ok", onlyClose: false });
+  });
+
+  it("does nothing before its table exists", async () => {
+    db.fail({ table: "threat_searches", op: "*", message: "no table", code: "42P01" });
+    expect(await run()).toMatchObject({ skipped: "migration 142 is not applied", errors: [] });
   });
 
   it("saves nothing when the list can't be read, or the first email would hold all of it", async () => {

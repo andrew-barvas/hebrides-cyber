@@ -19,7 +19,7 @@ beforeEach(() => {
     if (refuse) return reply(500, { error: refuse });
     if (init?.method === "POST") {
       saved = [...saved, { id: "s1", query: JSON.parse(String(init.body)).query }];
-      return reply(201, { search: saved[saved.length - 1] });
+      return reply(201, { search: saved[saved.length - 1], onlyClose: saved[saved.length - 1].query.includes("exchnage") });
     }
     if (init?.method === "DELETE") {
       saved = saved.filter((s) => !url.endsWith(s.id));
@@ -60,6 +60,12 @@ describe("saved threat searches", () => {
     expect(screen.queryByRole("button", { name: "Email me new ones" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: 'Stop emails for "exchange"' }));
     await waitFor(() => expect(screen.queryByRole("link", { name: '"exchange"' })).toBeNull());
+  });
+
+  it("warns about a spelling that only nearly matches", async () => {
+    render(<SavedSearches filter={{ ...NO_VULN_FILTER, q: "exchnage" }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Email me new ones" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("nothing matches that spelling exactly"));
   });
 
   it("doesn't offer to save what narrows nothing", async () => {

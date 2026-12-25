@@ -17,6 +17,7 @@ export const filterOf = (query: string): VulnFilter => {
  */
 export function savedQuery(query: string): string | null {
   const f = { ...filterOf(query), days: "", sort: "" };
+  if (!STATUS_OPTIONS.some((o) => o.value === f.status)) f.status = "";
   // The search ignores everything but letters and numbers, so "!!" would match it all.
   if (!/[a-z0-9]/i.test(f.q.normalize("NFKD"))) f.q = "";
   return filterToQuery(f) || null;

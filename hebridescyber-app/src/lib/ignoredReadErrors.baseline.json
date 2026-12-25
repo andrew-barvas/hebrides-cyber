@@ -70,7 +70,7 @@
   "pages/api/scans/[id]/screenshots/[file].ts": 1,
   "pages/api/scans/[id]/shares.ts": 2,
   "pages/api/stripe/customer-portal.ts": 1,
-  "pages/api/stripe/webhook.ts": 2,
+  "pages/api/stripe/webhook.ts": 1,
   "pages/api/team/invites/accept.ts": 2,
   "pages/api/v1/scans.ts": 1,
   "pages/api/verify-ownership.ts": 1,

@@ -55,11 +55,15 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
 
   async function save() {
     setBusy(true);
-    const r = await call<{ search: SavedSearch }>("", { method: "POST", body: JSON.stringify({ query }) });
+    const r = await call<{ search: SavedSearch; onlyClose: boolean }>("", { method: "POST", body: JSON.stringify({ query }) });
     setBusy(false);
     if (!r) return;
     setSearches((s) => [...s, r.search]);
-    setSaid("Saved. We'll email you when something new matches, once a day at most.");
+    setSaid(
+      r.onlyClose
+        ? "Saved, but nothing matches that spelling exactly. We only email exact matches, so check it's right."
+        : "Saved. We'll email you when something new matches, once a day at most.",
+    );
   }
 
   async function stop(s: SavedSearch) {

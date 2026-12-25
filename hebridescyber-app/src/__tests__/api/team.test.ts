@@ -79,7 +79,8 @@ describe("POST /api/team (createTeam) — E-02 plan gate", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const down = { data: null, error: { message: "down" } };
     const team = { data: { id: "t1", name: "T", created_at: "2026-01-01" }, error: null };
-    for (const q of [{ teams: [down] }, { teams: [team], team_members: [down] }, { teams: [{ data: null, error: null }], team_members: [down] }]) {
+    const cases: QueueMap[] = [{ teams: [down] }, { teams: [team], team_members: [down] }, { teams: [{ data: null, error: null }], team_members: [down] }];
+    for (const q of cases) {
       queues = q;
       const { req, res } = mockReqRes("GET");
       await handler(req, res);

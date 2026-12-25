@@ -42,7 +42,7 @@ export async function listSearches(supabase: SupabaseClient, owner: string): Pro
   return ((data ?? []) as SavedSearch[]).map(({ id, query }) => ({ id, query }));
 }
 
-export type AddResult = { status: "ok"; search: SavedSearch } | { status: "empty" | "exists" | "full" | "off" };
+export type AddResult = { status: "ok"; search: SavedSearch; /** Only near spellings match today, and those are never emailed. */ onlyClose: boolean } | { status: "empty" | "exists" | "full" | "off" };
 
 export async function addSearch(supabase: SupabaseClient, owner: string, asked: string, opts: { load?: Load; now?: Date } = {}): Promise<AddResult> {
   const query = savedQuery(asked);
@@ -53,12 +53,14 @@ export async function addSearch(supabase: SupabaseClient, owner: string, asked: 
   const items = await (opts.load ?? loadPublicItems)(supabase);
   if (!items.ok) throw new Error(items.error);
   if (!items.value) return { status: "off" };
-  const seen = [...new Set(keysOf(matching(items.value, query, opts.now ?? new Date())))].slice(-SEEN_MAX);
+  const now = opts.now ?? new Date();
+  const onlyClose = filterItems(items.value, filterOf(query), now.toISOString().slice(0, 10)).close;
+  const seen = [...new Set(keysOf(matching(items.value, query, now)))].slice(-SEEN_MAX);
   const { data, error } = await supabase.from("threat_searches").insert({ owner, query, seen }).select("id, query").single();
   if (error?.code === "23505") return { status: "exists" };
   if (error || !data) throw new Error(error?.message ?? "nothing was saved");
   const saved = data as SavedSearch;
-  return { status: "ok", search: { id: saved.id, query: saved.query } };
+  return { status: "ok", search: { id: saved.id, query: saved.query }, onlyClose };
 }
 
 /** False when it isn't this person's, or is already gone. */
@@ -150,6 +152,8 @@ async function tell(supabase: SupabaseClient, owner: string, found: Found[], now
       const seen = [...new Set([...f.row.seen, ...keysOf(f.items)])].slice(-SEEN_MAX);
       const update = supabase.from("threat_searches").update({ seen, emailed_at: now.toISOString() }).eq("id", f.row.id);
       const { data, error } = await (f.row.emailed_at ? update.eq("emailed_at", f.row.emailed_at) : update.is("emailed_at", null)).select("id");
+      // Its answer may be all that was lost, so it is put back like the rest.
+      if (error) claimed.push(f);
       if (error) throw new Error(`could not record a search email: ${error.message}`);
       if ((data ?? []).length > 0) claimed.push(f);
     }

@@ -71,8 +71,40 @@ describe("what changed since the last test", () => {
     expect(r.json.comparison.previous).toEqual({ id: OLD, reference: "ENG-1" });
     expect(of("still")).toEqual([["back", "came_back"], ["still", "none"]]);
     expect(of("new")).toEqual([["fresh", "none"], ["wider", "new_system"]]);
-    expect(of("gone")).toEqual([["elsewhere", "not_in_scope"], ["fixed", "fixed"], ["quiet", "not_found"], ["skipped", "not_tested"]]);
+    expect(of("gone")).toEqual([["elsewhere", "not_in_scope"], ["fixed", "fixed"], ["quiet", "not_reported"], ["skipped", "not_tested"]]);
     expect(r.raw).not.toMatch(/private/);
+  });
+
+  const add = (...items: object[]) => db.rows("engagement_report_items").push(...(items as never[]));
+  const noteOf = async (title: string) => {
+    const c = (await compare()).json.comparison as Record<string, Array<{ title: string; note: string }>>;
+    return ["still", "new", "gone"].flatMap((g) => c[g].filter((f) => f.title === title).map((f) => [g, f.note]));
+  };
+
+  it("matches findings our testers wrote by title, as each test gives them a new id", async () => {
+    add(item("r1", "manual:aaaa1111", { title: "Shared  login" }), item("r2", "manual:bbbb2222", { title: "shared login" }));
+    add(item("r1", "manual:aaaa3333", { title: "Only then" }), item("r2", "manual:bbbb4444", { title: "Only now" }));
+    expect(await noteOf("shared login")).toEqual([["still", "none"]]);
+    expect(await noteOf("Shared  login")).toEqual([]);
+    expect(await noteOf("Only then")).toEqual([["gone", "by_hand"]]);
+    expect(await noteOf("Only now")).toEqual([["new", "by_hand"]]);
+  });
+
+  it("counts one this test's own retest showed to be fixed as fixed", async () => {
+    add(item("r1", "mended"), item("r2", "mended", { retest_status: "fixed" }), item("r2", "quick", { retest_status: "fixed" }));
+    expect(await noteOf("Finding mended")).toEqual([["gone", "fixed"]]);
+    expect(await noteOf("Finding quick")).toEqual([["gone", "found_and_fixed"]]);
+  });
+
+  it("doesn't call one new that the last report listed without confirming", async () => {
+    add(item("r1", "maybe", { outcome: "not_tested" }), item("r2", "maybe"));
+    expect(await noteOf("Finding maybe")).toEqual([["new", "listed_before"]]);
+  });
+
+  it("says when it was seen again but not confirmed, or judged a false alarm", async () => {
+    add(item("r1", "faint"), item("r2", "faint", { outcome: "not_confirmed" }), item("r1", "alarm"), item("r2", "alarm", { outcome: "false_positive" }));
+    expect(await noteOf("Finding faint")).toEqual([["gone", "not_confirmed"]]);
+    expect(await noteOf("Finding alarm")).toEqual([["gone", "false_positive"]]);
   });
 
   it("says nothing until both reports are published, or when there was no test before", async () => {

@@ -29,14 +29,14 @@ describe("booking a repeat", () => {
     expect(screen.getByText(/has to be signed and authorised again/)).toBeInTheDocument();
     await book();
     expect(JSON.parse(api.mock.calls[0][2].body)).toEqual({ owner: "o", reference: "ENG-2", scanProfile: "safe", previousEngagementId: "old" });
-    expect(onBooked).toHaveBeenCalledWith("new", "Repeat booked. Not added, because the customer no longer proves they own them: gone.example.", false);
+    expect(onBooked).toHaveBeenCalledWith("new", "Repeat booked. Not added, because we couldn't confirm the customer still owns them: gone.example.", false);
   });
 
   it("says when the systems or contacts couldn't be copied, or nothing was booked", async () => {
     api.mockResolvedValueOnce({ engagement: { id: "new" }, notAdded: null, contactsCopied: false });
     show();
     await book();
-    expect(onBooked).toHaveBeenCalledWith("new", "Repeat booked. The systems couldn't be copied, so add them by hand. The contacts couldn't be copied, so add them by hand.", false);
+    expect(onBooked).toHaveBeenCalledWith("new", "Repeat booked. The systems couldn't all be copied, so check the list below and add the rest by hand. The contacts couldn't be copied, so add them by hand.", false);
     api.mockRejectedValueOnce(new Error("Reference already used"));
     await book();
     expect(await screen.findByText("Reference already used")).toBeInTheDocument();

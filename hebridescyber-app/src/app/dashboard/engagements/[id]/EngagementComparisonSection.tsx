@@ -5,7 +5,7 @@
 // again is never listed as fixed.
 import { useEffect, useState } from "react";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { NOTE_TEXT, type ComparedFinding, type Comparison } from "@/lib/engagementComparisonText";
+import { NOTE_TEXT, isFixed, type ComparedFinding, type Comparison } from "@/lib/engagementComparisonText";
 
 export default function EngagementComparisonSection({ engagementId, accessToken }: { engagementId: string; accessToken: string }) {
   const [data, setData] = useState<Comparison | null>(null);
@@ -37,9 +37,9 @@ export default function EngagementComparisonSection({ engagementId, accessToken 
       </CardHeader>
       <div className="space-y-4">
         <Group title="Still there" findings={data.still} />
-        <Group title="New" findings={data.new} />
-        <Group title="Shown to be fixed" findings={data.gone.filter((f) => f.note === "fixed")} />
-        <Group title="Not found or not checked this time" findings={data.gone.filter((f) => f.note !== "fixed")} />
+        <Group title="New in this report" findings={data.new} />
+        <Group title="Shown to be fixed" findings={data.gone.filter(isFixed)} />
+        <Group title="Not confirmed this time" findings={data.gone.filter((f) => !isFixed(f))} />
         {data.still.length + data.new.length + data.gone.length === 0 && <p className="text-sm">Neither test confirmed any findings.</p>}
       </div>
     </Card>
@@ -57,7 +57,7 @@ function Group({ title, findings }: { title: string; findings: ComparedFinding[]
           <li key={i} className="break-words">
             <span className="mr-2 text-xs uppercase text-cybermuted">{f.severity}</span>
             {f.title} <span className="font-mono text-xs text-cybermuted">{f.host}</span>
-            {f.note !== "fixed" && NOTE_TEXT[f.note] && <span className="block text-xs text-cybermuted">{NOTE_TEXT[f.note]}</span>}
+            {NOTE_TEXT[f.note] && <span className="block text-xs text-cybermuted">{NOTE_TEXT[f.note]}</span>}
           </li>
         ))}
       </ul>

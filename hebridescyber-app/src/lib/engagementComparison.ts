@@ -2,8 +2,8 @@
 //
 // Both sides come from the published reports, so it only ever says what the
 // customer has already been shown. "Fixed" is only said of a finding a retest
-// showed to be fixed: one that wasn't found this time is called that, and one
-// nobody could look for again says so.
+// showed to be fixed. Why another isn't in this report isn't recorded (its
+// check may not have run), so it is only said to be missing from it.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import type { Loaded } from "./engagementProgress";
@@ -12,21 +12,40 @@ import { SEVERITIES, type FindingSeverity } from "./findingsView";
 
 type Item = { report_id: string; host: string; check_id: string; title: string; severity: FindingSeverity; outcome: string; retest_status: string };
 
-const keyOf = (i: Item) => `${i.host} ${i.check_id}`;
+/** Our testers' own findings get a new id each time, so they are matched by title. */
+const byHand = (i: Item) => i.check_id.startsWith("manual:");
+const keyOf = (i: Item) => `${i.host} ${byHand(i) ? `by hand: ${i.title.toLowerCase().replace(/\s+/g, " ").trim()}` : i.check_id}`;
 const byWorst = (a: ComparedFinding, b: ComparedFinding) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.title.localeCompare(b.title);
+const byKey = (items: readonly Item[]) => new Map(items.map((i) => [keyOf(i), i]));
 
 export function compareItems(before: readonly Item[], now: readonly Item[], hostsBefore: ReadonlySet<string>, hostsNow: ReadonlySet<string>): Omit<Comparison, "previous"> {
+  const [listedBefore, listedNow] = [byKey(before), byKey(now)];
+  const was = byKey(before.filter((i) => i.outcome === "confirmed"));
+  const is = byKey(now.filter((i) => i.outcome === "confirmed"));
   const show = (i: Item, note: ComparedFinding["note"]): ComparedFinding => ({ host: i.host, title: i.title, severity: i.severity, note });
-  const confirmed = (items: readonly Item[]) => new Map(items.filter((i) => i.outcome === "confirmed").map((i) => [keyOf(i), i]));
-  const was = confirmed(before);
-  const is = confirmed(now);
-  const untested = new Set(now.filter((i) => i.outcome === "not_tested").map(keyOf));
-  const still = [...is].filter(([k]) => was.has(k)).map(([k, i]) => show(i, was.get(k)!.retest_status === "fixed" ? "came_back" : "none"));
-  const fresh = [...is].filter(([k]) => !was.has(k)).map(([, i]) => show(i, hostsBefore.has(i.host) ? "none" : "new_system"));
-  const gone = [...was]
-    .filter(([k]) => !is.has(k))
-    .map(([k, i]) => show(i, i.retest_status === "fixed" ? "fixed" : !hostsNow.has(i.host) ? "not_in_scope" : untested.has(k) ? "not_tested" : "not_found"));
-  return { still: still.sort(byWorst), new: fresh.sort(byWorst), gone: gone.sort(byWorst) };
+  const out: Omit<Comparison, "previous"> = { still: [], new: [], gone: [] };
+
+  for (const [k, i] of is) {
+    const old = was.get(k);
+    if (i.retest_status === "fixed") out.gone.push(show(i, old ? "fixed" : "found_and_fixed"));
+    else if (old) out.still.push(show(i, old.retest_status === "fixed" ? "came_back" : "none"));
+    else out.new.push(show(i, listedBefore.has(k) ? "listed_before" : !hostsBefore.has(i.host) ? "new_system" : byHand(i) ? "by_hand" : "none"));
+  }
+  for (const [k, i] of was) {
+    if (is.has(k)) continue;
+    const outcome = listedNow.get(k)?.outcome;
+    out.gone.push(
+      show(
+        i,
+        i.retest_status === "fixed" ? "fixed"
+        : !hostsNow.has(i.host) ? "not_in_scope"
+        : outcome === "not_tested" || outcome === "not_confirmed" || outcome === "false_positive" ? outcome
+        : byHand(i) ? "by_hand"
+        : "not_reported",
+      ),
+    );
+  }
+  return { still: out.still.sort(byWorst), new: out.new.sort(byWorst), gone: out.gone.sort(byWorst) };
 }
 
 /** Null when this engagement repeats none, or either report isn't published. */

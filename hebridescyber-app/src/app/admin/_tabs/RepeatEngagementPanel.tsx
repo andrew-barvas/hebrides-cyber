@@ -13,7 +13,7 @@ type Booked = { engagement: { id: string }; notAdded: string[] | null; contactsC
 
 function outcome(r: Booked): { text: string; complete: boolean } {
   const missing = [
-    r.notAdded === null ? "The systems couldn't be copied, so add them by hand." : r.notAdded.length > 0 ? `Not added, because the customer no longer proves they own them: ${r.notAdded.join(", ")}.` : "",
+    r.notAdded === null ? "The systems couldn't all be copied, so check the list below and add the rest by hand." : r.notAdded.length > 0 ? `Not added, because we couldn't confirm the customer still owns them: ${r.notAdded.join(", ")}.` : "",
     r.contactsCopied ? "" : "The contacts couldn't be copied, so add them by hand.",
   ].filter(Boolean);
   return { text: ["Repeat booked.", ...missing].join(" "), complete: missing.length === 0 };
