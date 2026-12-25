@@ -24,7 +24,7 @@ import { checkBusinessLogic, type BusinessLogicResult } from "./businessLogic";
 import { checkApiSpecPassive, type ApiSpecResult } from "./apiSpec";
 import { checkTakeover, type TakeoverResult } from "./takeover";
 import { checkDomainRegistration, type DomainRegistrationResult } from "./domainRegistration";
-import { checkEndOfLife, eolSeverity, type EndOfLifeResult } from "./endOfLife";
+import { checkEndOfLife, eolSeverity, undecidedEol, type EndOfLifeResult } from "./endOfLife";
 import { checkSubdomainCerts, type SubdomainCertsResult } from "./subdomainCerts";
 import { pastCertHosts } from "../subdomainCertHistory";
 import { checkCrawl, type CrawlResult } from "./crawler";
@@ -392,14 +392,27 @@ export async function runAllChecks(
   // input resolves" pattern as wpVulnDb.
   //
   // "Not applicable" means the software was read and had nothing to look up.
-  // When it couldn't be read, it's an error.
+  // When it couldn't be read, it's an error; and what the page's scripts alone
+  // showed says nothing about the rest, which goes in incompleteChecks.
   const notRead = { status: "error" as const, note: "The site's software couldn't be read this scan." };
   const endOfLifeRead = await endOfLifePending;
-  const endOfLife: EndOfLifeResult = endOfLifeRead.status === "not_applicable" && softwareUnread ? notRead : endOfLifeRead;
+  const endOfLife: EndOfLifeResult = !softwareUnread
+    ? endOfLifeRead
+    : endOfLifeRead.status === "checked"
+      ? { ...endOfLifeRead, incompleteChecks: undecidedEol(webapp) }
+      : endOfLifeRead.status === "not_applicable"
+        ? notRead
+        : endOfLifeRead;
   const softwareCveRead = await checkSoftwareCveDb(
     softwareCveCandidates(fingerprint.status === "checked" ? fingerprint.riskySoftware : [], endOfLife)
   );
-  const softwareCveDb: SoftwareCveDbResult = softwareCveRead.status === "not_applicable" && softwareUnread ? notRead : softwareCveRead;
+  const softwareCveDb: SoftwareCveDbResult = !softwareUnread
+    ? softwareCveRead
+    : softwareCveRead.status === "checked"
+      ? { ...softwareCveRead, incompleteChecks: ["softwareCveDb.wordpressCore", "softwareCveDb.nvdCpe"] }
+      : softwareCveRead.status === "not_applicable"
+        ? notRead
+        : softwareCveRead;
 
   const recon = reviewedRecon(await reconPending, review);
 

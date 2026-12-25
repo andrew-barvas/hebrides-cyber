@@ -44,6 +44,7 @@ vi.mock("./softwareCveDb", stub(["checkSoftwareCveDb"]));
 vi.mock("./takeover", stub(["checkTakeover"]));
 vi.mock("./subdomainCerts", stub(["checkSubdomainCerts"]));
 
+import { canDetectFromResults } from "../findingLifecycle";
 import { runAllChecks, summariseResults } from "./index";
 
 const SITE = "https://example.com";
@@ -103,6 +104,32 @@ describe("runAllChecks", () => {
     Object.assign(c.results, { checkFingerprint: fingerprint, checkSoftwareCveDb: NOTHING, checkEndOfLife: NOTHING });
     const results = await runAllChecks(SITE);
     expect([results.softwareCveDb?.status, results.endOfLife?.status]).toEqual([expected, expected]);
+  });
+
+  const jQueryRead = () => ({ status: "checked", jsLibraries: [{ name: "jQuery", version: "3.7.1", isVulnerable: false, reason: "" }] });
+  const OLD_SOFTWARE = ["eol.unsupported:php", "eol.approaching:nginx", "softwareCveDb.nvdCpe:php-php:7.4", "softwareCveDb.wordpressCore:1"];
+  it.each([
+    ["didn't answer", () => ({ status: "error", note: "down" }), false],
+    ["sent an error page", () => software({ httpStatus: 503 }), false],
+    ["was read", () => software(), true],
+  ])("reading only the page's scripts settles those libraries, not the server's software, when the site %s", async (_when, fingerprint, settled) => {
+    Object.assign(c.results, {
+      checkFingerprint: fingerprint,
+      checkWebApp: jQueryRead,
+      checkEndOfLife: () => ({ status: "checked", items: [], evaluated: ["jQuery"] }),
+      checkSoftwareCveDb: () => ({ status: "checked", findings: [] }),
+    });
+    const canSee = canDetectFromResults(await runAllChecks(SITE));
+    expect(OLD_SOFTWARE.map((checkId) => canSee({ checkId }))).toEqual(OLD_SOFTWARE.map(() => settled));
+    expect(canSee({ checkId: "eol.unsupported:jquery" })).toBe(true);
+  });
+
+  it("doesn't take the software on an error page for the site's own", async () => {
+    Object.assign(c.results, {
+      checkFingerprint: () => software({ httpStatus: 503, technologies: [{ name: "Apache", version: "2.4.62", confidence: "high" }] }),
+      checkEndOfLife: () => ({ status: "checked", items: [], evaluated: ["Apache"] }),
+    });
+    expect(canDetectFromResults(await runAllChecks(SITE))({ checkId: "eol.unsupported:apache-http-server" })).toBe(false);
   });
 
   it.each([
