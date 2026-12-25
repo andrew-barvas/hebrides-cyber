@@ -88,6 +88,14 @@ describe("checkGraphql", () => {
     expect(await checkGraphql("https://x.test/")).toMatchObject({ endpoints: [{ introspection: { open: false } }] });
   });
 
+  it("doesn't say introspection is off when the schema query got no answer", async () => {
+    const server = graphqlServer({ introspection: false, suggestions: true });
+    stub((url, init) => (String(init?.body ?? "").includes("__schema") ? html("busy", 503) : server(url, init)));
+    const result = await checkGraphql("https://x.test/");
+    expect(buildGraphqlFindings(result)).toEqual([]);
+    expect(result).toMatchObject({ status: "checked", incompleteChecks: ["graphql.introspection:/graphql", "graphql.suggestions:/graphql"] });
+  });
+
   it("does not look for suggestions when the typo probe fails", async () => {
     stub((url, init) => {
       if (url.pathname === "/graphql" && init?.method === "POST") {
@@ -98,7 +106,7 @@ describe("checkGraphql", () => {
       }
       return html("x", 404);
     });
-    expect(await checkGraphql("https://x.test/")).toMatchObject({ endpoints: [{ suggestionsLeak: false }] });
+    expect(await checkGraphql("https://x.test/")).toMatchObject({ endpoints: [{ suggestionsLeak: false }], incompleteChecks: ["graphql.suggestions:/graphql"] });
   });
 
   it("finds an IDE by its own page text, not by a 200, and de-duplicates", async () => {

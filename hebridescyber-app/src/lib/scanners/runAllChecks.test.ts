@@ -2,15 +2,15 @@
 // How runAllChecks fits its checks together. The checks themselves are stubbed.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const c = vi.hoisted(() => ({ results: {} as Record<string, () => unknown>, calls: [] as string[] }));
+const c = vi.hoisted(() => ({ results: {} as Record<string, (...args: unknown[]) => unknown>, calls: [] as string[] }));
 const stub = vi.hoisted(() => (names: string[]) => async (original: () => Promise<Record<string, unknown>>) => ({
   ...(await original()),
   ...Object.fromEntries(
     names.map((name) => [
       name,
-      async () => {
+      async (...args: unknown[]) => {
         c.calls.push(name);
-        return c.results[name]?.() ?? { status: "error", note: "stub" };
+        return c.results[name]?.(...args) ?? { status: "error", note: "stub" };
       },
     ])
   ),
@@ -85,6 +85,15 @@ describe("runAllChecks", () => {
     expect(c.calls).not.toContain("checkTakeover");
   });
 
+  it("lets the certificate check look up earlier scans only when there is a database", async () => {
+    const certs = vi.fn<(...args: unknown[]) => unknown>(() => ({ status: "error", note: "stub" }));
+    Object.assign(c.results, { checkRecon: () => ({ status: "checked", ip: null, shodan: null, subdomains: [] }), checkSubdomainCerts: certs });
+    await runAllChecks(SITE);
+    await runAllChecks(SITE, { from: () => { throw new Error("down"); } } as never, "owner");
+    expect(certs.mock.calls.map((args) => typeof args[3])).toEqual(["undefined", "function"]);
+    expect(await (certs.mock.calls[1][3] as () => Promise<unknown>)()).toBeNull();
+  });
+
   const NOTHING = () => ({ status: "not_applicable", note: "nothing to look up" });
   it.each([
     ["the site didn't answer", () => ({ status: "error", note: "down" }), "error"],
@@ -94,6 +103,17 @@ describe("runAllChecks", () => {
     Object.assign(c.results, { checkFingerprint: fingerprint, checkSoftwareCveDb: NOTHING, checkEndOfLife: NOTHING });
     const results = await runAllChecks(SITE);
     expect([results.softwareCveDb?.status, results.endOfLife?.status]).toEqual([expected, expected]);
+  });
+
+  it.each([
+    ["didn't answer", () => ({ status: "error", note: "down" }), true],
+    ["sent an error page", () => software({ httpStatus: 503 }), true],
+    ["was read", () => software(), false],
+  ])("tells the web app check whether the CMS is unknown or absent, when the site %s", async (_when, fingerprint, unread) => {
+    const webapp = vi.fn(() => ({ status: "error", note: "stub" }));
+    Object.assign(c.results, { checkFingerprint: fingerprint, checkWebApp: webapp });
+    await runAllChecks(SITE);
+    expect(webapp).toHaveBeenCalledWith(SITE, expect.objectContaining({ isWordPress: false, unread }));
   });
 
   it("doesn't take unread pages for a site with no WordPress plugins", async () => {

@@ -145,6 +145,12 @@ describe("checkWaybackDiscovery: live probes", () => {
     expect(await checkWaybackDiscovery(ORIGIN)).toMatchObject({ status: "checked", discovered: [] });
   });
 
+  it("reports nothing, and closes nothing, when it couldn't learn how the site answers unknown paths", async () => {
+    const site = stubSite({ rows: [["original", "statuscode", "mimetype"], [`${ORIGIN}/admin-old`, "200", "text/html"]], live: { "/admin-old": () => new Response("maybe just the shell") } });
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url.includes("/hc-probe-") ? new Response("", { status: 503 }) : site(url, init)));
+    expect(await checkWaybackDiscovery(ORIGIN)).toMatchObject({ status: "checked", discovered: [], incompleteChecks: [waybackCheckId("/admin-old")] });
+  });
+
   it("reads a reply with no body as empty text", async () => {
     stubSite({
       rows: [HEADER, [`${ORIGIN}/empty-endpoint`, "200", "text/html"]],
