@@ -55,7 +55,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     await send(url, "Test message from Hebrides Cyber", ["Alerts for your account will be posted here."], `${site}/dashboard/integrations`);
   } catch (err) {
-    console.error(`[${ROUTE}] ${parsed.provider} failed:`, (err as Error).message);
+    console.error("[account/notification-test] test message refused:", name, (err as Error).message);
     return res.status(502).json({ error: `${name} didn't accept the test message. Check the link, or create a new one.` });
   }
   return res.status(200).json({ ok: true });

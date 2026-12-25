@@ -67,7 +67,7 @@ describe("POST /api/account/notification-webhooks", () => {
     const { req, res } = mockReqRes("POST", { msTeamsWebhookUrl: "https://outlook.office.com/webhook/x" });
     await handler(req, res);
     expect(res._getStatusCode()).toBe(400);
-    expect(res._getJSONData().error).toContain("switched off this kind of Teams link");
+    expect(JSON.parse(res._getData()).error).toContain("switched off this kind of Teams link");
   });
 
   it("rejects a caller authenticated via API key rather than a session", async () => {
