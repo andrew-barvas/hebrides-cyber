@@ -10,6 +10,7 @@
 // A new route that takes an id fails the first test until it has a case or a
 // reason not to.
 import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -197,6 +198,8 @@ const ID_ELSEWHERE: Case[] = [
   ask("exploitability/chains/index", (i) => ({ engagementId: i.engagement })),
   ask("findings/triage", (i) => ({ scanId: i.scan })),
   ask("generate-report", (i) => ({ scan_id: i.scan })),
+  ask("lookout/report-versions", (i) => ({ id: i.lookout })),
+  ask("lookout/report-versions", (i) => ({ id: i.lookout, version: "1" })),
   ask("lookout/report-pdf", (i) => ({ id: i.lookout, format: "html" })),
   ask("team/invites/index", (i) => ({ team_id: i.team })),
   ask("webhooks/deliveries", (i) => ({ webhook_id: i.webhook }), { listing: true }),
@@ -346,6 +349,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.kit = await seed("kit_items", { owner, other_name: "Router", label: HOST });
     ids.kitAlert = await seed("emerging_threat_alerts", { owner, target_host: HOST, cve_id: "CVE-2026-1", confidence: "affected", product: "Router", kit_item_id: ids.kit });
     ids.lookout = await seed("lookout_reports", { customer: ANN, status: "published", summary: HOST });
+    const copy = JSON.stringify({ period_start: "2026-11-01", period_end: "2026-11-30", summary: HOST, items: [], galleryScanId: null, lookalikes: [], breaches: [], trends: [] });
+    await seed("lookout_report_versions", { report_id: ids.lookout, customer: ANN, version: 1, content: copy, sha256: createHash("sha256").update(copy).digest("hex"), published_at: at(-1) });
     ids.questionnaire = await seed("questionnaires", { owner, name: HOST, source_format: "csv", headers: "[\"Q\",\"A\"]", rows: "[[\"Q\",\"A\"],[\"Do you patch?\",\"\"]]", question_column: 0 });
     ids.answer = await seed("questionnaire_answers", { owner, questionnaire_id: ids.questionnaire, row_index: 1, question: "Do you patch?", answer: "Yes", draft_answer: "Yes", status: "draft" });
     await seed("security_profiles", { owner, target_host: HOST, slug: "annprofile123" });
