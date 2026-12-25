@@ -21,11 +21,17 @@ function matchesAllowedHost(hostname: string, allowedHosts: readonly string[]): 
 
 const SLACK_HOSTS = ["hooks.slack.com"] as const;
 
-// outlook.office.com/office365.com cover classic "Incoming Webhook"
-// connectors; *.webhook.office.com covers Teams Workflows-based webhooks
-// (see msTeams.ts's own header comment on why this app still targets the
-// legacy MessageCard schema both accept).
-const TEAMS_HOSTS = ["outlook.office.com", "outlook.office365.com", "webhook.office.com"] as const;
+// A webhook made with Teams' Workflows app (Power Automate) lives at
+// <environment>.environment.api.powerplatform.com/…/triggers/manual/paths/invoke.
+const TEAMS_HOSTS = ["environment.api.powerplatform.com"] as const;
+const TEAMS_PATH = /\/triggers\/[^/]+\/paths\/invoke\/?$/;
+
+// Links Microsoft has switched off: Office 365 connectors (retired May 2026)
+// and the first Workflows addresses (stopped 30 November 2025).
+const RETIRED_TEAMS_HOSTS = ["outlook.office.com", "outlook.office365.com", "webhook.office.com", "logic.azure.com"] as const;
+
+export const RETIRED_TEAMS_URL_MESSAGE =
+  "Microsoft has switched off this kind of Teams link. Create a new one with the Workflows app in Teams and paste it here.";
 
 function isValidVendorWebhookUrl(url: string, allowedHosts: readonly string[]): boolean {
   let parsed: URL;
@@ -42,5 +48,10 @@ export function isValidSlackWebhookUrl(url: string): boolean {
 }
 
 export function isValidTeamsWebhookUrl(url: string): boolean {
-  return isValidVendorWebhookUrl(url, TEAMS_HOSTS);
+  return isValidVendorWebhookUrl(url, TEAMS_HOSTS) && TEAMS_PATH.test(new URL(url).pathname);
+}
+
+/** A saved or pasted Teams link that can no longer deliver anything. */
+export function isRetiredTeamsWebhookUrl(url: string): boolean {
+  return isValidVendorWebhookUrl(url, RETIRED_TEAMS_HOSTS);
 }
