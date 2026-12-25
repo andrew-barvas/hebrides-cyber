@@ -22,6 +22,7 @@ vi.mock("@/lib/adminAuth", async () => {
     },
   };
 });
+vi.mock("@/lib/lookoutReportVersions", () => ({ keepLookoutVersion: async () => ({ ok: true, data: { version: 1, sha256: "abc" } }) }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
 
 import handler from "@/pages/api/admin/lookout/reports/[id]";
@@ -67,7 +68,7 @@ describe("/api/admin/lookout/reports/[id]", () => {
   it("returns the report and its items in priority order", async () => {
     const res = await call("GET");
     expect(res._getStatusCode()).toBe(200);
-    expect(json(res)).toEqual({ report: { id: REPORT_ID, status: "draft", customer: "cust-1", summary: "s" }, items: [{ id: ITEM_ID, priority: 1 }] });
+    expect(json(res)).toEqual({ report: { id: REPORT_ID, status: "draft", customer: "cust-1", summary: "s" }, items: [{ id: ITEM_ID, priority: 1 }], sign_off: { required: false, blocked: null } });
     const items = state.calls.find((c) => c.table === "lookout_report_items")!;
     expect(items.filters).toEqual([
       ["eq", "report_id", REPORT_ID],
@@ -108,7 +109,7 @@ describe("/api/admin/lookout/reports/[id]", () => {
     ]);
     const save = state.calls.find((c) => c.table === "lookout_reports" && c.op === "update")!;
     expect(save.values).toMatchObject({ summary: "New summary", status: "published", published_at: expect.any(String), updated_at: expect.any(String) });
-    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ actorId: "admin-1", action: "lookout_report.published", resourceId: REPORT_ID, metadata: { customer: "cust-1" } }));
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ actorId: "admin-1", action: "lookout_report.published", resourceId: REPORT_ID, metadata: { customer: "cust-1", second_person: false, version: 1, sha256: "abc" } }));
   });
 
   it("takes a published report back to draft, clearing its publish date", async () => {

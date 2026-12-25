@@ -74,7 +74,8 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
 
     const q: Record<string, unknown> = {
       select: (cols?: string) => {
-        columns = !cols || cols === "*" ? null : cols.split(",").map((c) => c.trim());
+        // A joined table, `other(a, b)`, is seeded whole under its name.
+        columns = !cols || cols === "*" ? null : cols.replace(/\([^()]*\)/g, "").split(",").map((c) => c.trim());
         // "findings:results->findings" reads as the row's own `findings`.
         columns = columns?.map((c) => c.split(":")[0]) ?? null;
         return q;

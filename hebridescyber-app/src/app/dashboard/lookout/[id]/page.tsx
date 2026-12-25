@@ -17,6 +17,9 @@ import ScoreTrend from "@/components/ScoreTrend";
 import { formatChange, type ReportTrends } from "@/lib/reportTrends";
 import { ThreatFixSection } from "@/components/threatWatch/ThreatFixSection";
 import type { FixReport } from "@/lib/threatWatch/fixEvidence";
+import type { LastReport } from "@/lib/lookoutLastReportText";
+import { LastReportSection } from "./LastReportSection";
+import { ReportCopies, type ReportVersion } from "./ReportCopies";
 
 type Report = { id: string; period_start: string; period_end: string; status: string; summary: string; published_at: string | null; acknowledged_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; analyst_note: string; business_impact: string; fix_owner: string };
@@ -28,7 +31,7 @@ const FIX_OWNER_LABEL: Record<string, string> = { customer: "You", it_supplier: 
 export default function LookoutReportPage() {
   const { accessToken } = useAppSession();
   const params = useParams<{ id: string }>();
-  const [data, setData] = useState<{ report: Report; items: Item[]; galleryScanId?: string | null; lookalikes?: Lookalikes; breaches?: ReportBreaches; trends?: ReportTrends; threats?: FixReport } | null>(null);
+  const [data, setData] = useState<{ report: Report; items: Item[]; galleryScanId?: string | null; lookalikes?: Lookalikes; breaches?: ReportBreaches; trends?: ReportTrends; threats?: FixReport; lastReport?: LastReport; versions?: ReportVersion[] } | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -131,6 +134,7 @@ export default function LookoutReportPage() {
           </li>
         ))}
       </ol>
+      <LastReportSection last={data.lastReport} />
       {data.lookalikes?.available && (
         <section aria-labelledby="lookalikes-heading" className="space-y-2 rounded-lg border border-cyberborder bg-cyberpanel p-4">
           <h2 id="lookalikes-heading" className="font-semibold text-cybertext">Lookalike domains</h2>
@@ -202,6 +206,7 @@ export default function LookoutReportPage() {
         </section>
       )}
       {data.galleryScanId && accessToken && <EstateScreenshots scanId={data.galleryScanId} token={accessToken} />}
+      {accessToken && <ReportCopies reportId={report.id} token={accessToken} versions={data.versions ?? []} />}
       <div className="print:hidden">
         {report.status === "acknowledged" ? (
           <p className="text-sm text-cybermuted">You marked this report as read on {new Date(report.acknowledged_at!).toLocaleDateString("en-GB")}.</p>

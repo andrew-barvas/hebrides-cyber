@@ -329,12 +329,14 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
 
   describe("lookout_reports and lookout_report_items", () => {
     it("are service-role-only: admins write and customers read through the API", async () => {
-      await asActor(db, service, async (c) => {
-        await c.query("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date)", [A]);
-      });
-      for (const table of ["lookout_reports", "lookout_report_items"]) {
-        expect(await count(asA, `select 1 from ${table}`)).toBe(0);
-        expect(await count(anon, `select 1 from ${table}`)).toBe(0);
+      // Written for good (asActor rolls back), so there is something not to see.
+      const report = await db.pool.query("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date) returning id", [A]);
+      try {
+        await db.pool.query("insert into lookout_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
+        await db.pool.query("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, A]);
+        await expectServiceRoleOnly(["lookout_reports", "lookout_report_items", "lookout_report_versions"]);
+      } finally {
+        await db.pool.query("delete from lookout_reports where id = $1", [report.rows[0].id]);
       }
       const ins = "insert into lookout_reports (customer, period_start, period_end) values (gen_random_uuid(), current_date, current_date)";
       expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);

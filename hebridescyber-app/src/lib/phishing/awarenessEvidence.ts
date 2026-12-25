@@ -65,7 +65,8 @@ export async function loadAwarenessEvidence(sb: SupabaseClient, owner: string, n
     sb.from("training_assignments").select("assigned_at, due_at, completed_at, waived_at, required, reminder_count, escalated_at").eq("owner", owner).gte("assigned_at", since).limit(5000),
     sb.from("phishing_campaigns").select("name, completed_at, window_end, summary").eq("owner", owner).eq("status", "done").gte("window_end", since).limit(200),
   ]);
-  // Best effort: the evidence pack and report are complete without it.
-  if (a.error || c.error) return null;
+  // Thrown, not null: null means there is nothing to show. Callers decide whether they can do without it.
+  const failed = a.error ?? c.error;
+  if (failed) throw new Error(failed.message);
   return awarenessEvidence((a.data ?? []) as AssignmentState[], (c.data ?? []) as CampaignLite[], now);
 }

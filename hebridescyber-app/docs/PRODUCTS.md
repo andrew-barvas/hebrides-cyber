@@ -81,7 +81,8 @@ flowchart LR
   exploitability band with "Why?" on Pro and up. Findings from a tool the site's
   current profile no longer runs drop out of the ranking (#259).
 - **Working the list.** Findings Explorer across all sites; bulk triage
-  (accept, false positive, snooze); **assign to a person** with an email to the
+  (accept, false positive, snooze); an accepted risk can have an end date, and
+  the weekly email warns before it passes; **assign to a person** with an email to the
   assignee (#249); **team members read the owner's findings** read-only,
   defaulting to "assigned to me" (#250); SLA deadlines (Agency); tickets in
   Jira, Linear, ServiceNow or GitHub with auto-close.
@@ -230,6 +231,11 @@ flowchart LR
 
 - **The report (#242).** Period, summary, prioritised items with severity,
   site, who fixes it, why it matters and the engineer's note; acknowledgement.
+- **Stays as sent.** Each published version is kept with its fingerprint, and
+  the customer can download any of them. A second person can be required to
+  publish (`REPORT_SECOND_REVIEWER`, off by default).
+- **What happened to last time's findings.** Fixed, still there, decided, or
+  not checked since. Never "fixed" without a scan that looked.
 - **Dated PDF and estate gallery (#252).** `lookout-report-<period end>.pdf`,
   with up to 12 host screenshots from the latest scan in the period, so
   forgotten sites show at a glance. Admins can preview drafts.
@@ -251,8 +257,8 @@ flowchart LR
 
 ### Data it uses
 
-`lookout_reports` and `lookout_report_items` (migration 075, service role
-only), plus the customer's `finding_lifecycle`, `finding_triage`, the estate
+`lookout_reports`, `lookout_report_items` (migration 075) and
+`lookout_report_versions` (124, all service role only), plus the customer's `finding_lifecycle`, `finding_triage`, the estate
 ranking, `lookalike_domains`, each site's latest scan's breach result and host
 screenshots in Azure Blob. The PDF is rendered on request and not stored.
 

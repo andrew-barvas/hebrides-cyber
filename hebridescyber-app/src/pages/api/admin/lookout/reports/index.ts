@@ -49,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { items, summary } = await loadDraftInputs(supabaseAdmin, customer, body.period_days);
     const { data: report, error } = await supabaseAdmin
       .from("lookout_reports")
-      .insert({ customer, period_start: start.toISOString().slice(0, 10), period_end: end.toISOString().slice(0, 10), summary, created_by: adminId })
+      .insert({ customer, period_start: start.toISOString().slice(0, 10), period_end: end.toISOString().slice(0, 10), summary, created_by: adminId, last_edited_by: adminId })
       .select("id, customer, period_start, period_end, status, summary")
       .single();
     if (error || !report) return res.status(500).json({ error: error?.message ?? "Could not create the report" });

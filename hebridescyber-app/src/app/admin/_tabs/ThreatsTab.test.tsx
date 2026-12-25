@@ -76,6 +76,15 @@ describe("ThreatsTab", () => {
     expect(names()).toEqual(["IIS flaw"]);
   });
 
+  it("shows how long each draft has waited, and how many are late", async () => {
+    render(<ThreatsTab token="t" />);
+    const iis = (await screen.findByText("IIS flaw")).closest("button")!;
+    expect(within(iis).getByText(/days late$/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Drafts \(2\), 2 late/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "due" } });
+    expect(screen.queryAllByText(/ flaw$/).map((n) => n.textContent)).toEqual(["IIS flaw", "WebLogic flaw"]);
+  });
+
   it("shows what the advisory says in the editor, without filling the draft from it", async () => {
     render(<ThreatsTab token="t" />);
     fireEvent.click(await screen.findByText("IIS flaw"));

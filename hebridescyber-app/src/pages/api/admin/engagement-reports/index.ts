@@ -17,6 +17,7 @@ import { loadLiveFindings, mergeLiveFindings } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { canDraftReport, draftReportItems, draftReportSummary, loadEngagementFindings } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
+import { signOffState } from "@/lib/reportSignOff";
 import { parseBody } from "@/lib/validate";
 
 const createSchema = z.object({ engagementId: z.string().uuid(), replace: z.boolean().optional() });
@@ -36,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: items, error: itemsError } = await supabaseAdmin.from("engagement_report_items").select("*").eq("report_id", (report as { id: string }).id).order("priority", { ascending: true });
     if (itemsError) return res.status(500).json({ error: itemsError.message });
     await auditEvidenceRead(supabaseAdmin, adminId, engagementId, "report");
-    return res.status(200).json({ report, items: items ?? [] });
+    return res.status(200).json({ report, items: items ?? [], sign_off: signOffState(report, adminId) });
   }
 
   if (req.method === "POST") {
@@ -72,7 +73,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (deleteError) return res.status(500).json({ error: deleteError.message });
       const { data: saved, error: saveError } = await supabaseAdmin
         .from("engagement_reports")
-        .update({ summary, updated_at: new Date().toISOString() })
+        .update({ summary, updated_at: new Date().toISOString(), last_edited_by: adminId })
         .eq("id", current.id)
         .select("*")
         .single();
@@ -81,7 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     } else {
       const { data: created, error: createError } = await supabaseAdmin
         .from("engagement_reports")
-        .insert({ engagement_id: engagement.id, owner: engagement.owner, summary, created_by: adminId })
+        .insert({ engagement_id: engagement.id, owner: engagement.owner, summary, created_by: adminId, last_edited_by: adminId })
         .select("*")
         .single();
       // Two "Draft report" clicks race to the unique engagement_id.
