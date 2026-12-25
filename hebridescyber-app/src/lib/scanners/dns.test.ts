@@ -37,6 +37,9 @@ vi.mock("node:dns/promises", () => {
 
 import { checkDns } from "./dns";
 
+/** How node:dns says a name or record type doesn't exist. */
+const noRecord = () => Object.assign(new Error("queryTxt ENOTFOUND"), { code: "ENOTFOUND" });
+
 // resolveTxt is called for three different names in one checkDns() run
 // (the domain itself for SPF, then _dmarc, then per-selector DKIM probes,
 // then conditionally _mta-sts/_smtp._tls) — route by the queried name so
@@ -45,7 +48,7 @@ import { checkDns } from "./dns";
 function routeResolveTxt(byName: Record<string, string[][] | "reject">) {
   resolveTxtMock.mockImplementation(async (name: string) => {
     const entry = byName[name];
-    if (entry === undefined || entry === "reject") throw new Error("ENOTFOUND");
+    if (entry === undefined || entry === "reject") throw noRecord();
     return entry;
   });
 }
@@ -61,10 +64,10 @@ function stubDoh(body: unknown, status = 200) {
 
 describe("checkDns", () => {
   beforeEach(() => {
-    resolveTxtMock.mockReset().mockRejectedValue(new Error("ENOTFOUND"));
+    resolveTxtMock.mockReset().mockRejectedValue(noRecord());
     resolveCaaMock.mockReset().mockResolvedValue([]);
     resolve4Mock.mockReset().mockResolvedValue(["93.184.216.34"]);
-    resolve6Mock.mockReset().mockRejectedValue(new Error("ENOTFOUND"));
+    resolve6Mock.mockReset().mockRejectedValue(noRecord());
     resolveMxMock.mockReset().mockResolvedValue([]); // no MX by default — MTA-STS/TLS-RPT skipped
     vi.unstubAllGlobals();
     stubDoh({ Status: 0 }); // DNSSEC DS lookup (DNS-over-HTTPS) — no DS answer by default
@@ -72,6 +75,38 @@ describe("checkDns", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("reads a record that arrives in 255-character pieces as one", async () => {
+    const pad = "ip4:203.0.113.1 ".repeat(15);
+    routeResolveTxt({
+      "example.com": [[`v=spf1 ${pad}`, "+all"]],
+      "_dmarc.example.com": [["v=DMARC1; p=reject; ", "rua=mailto:dmarc@example.com"]],
+    });
+    const result = await checkDns("https://example.com");
+    if (result.status !== "checked") throw new Error("expected checked");
+    expect(result.spf.issues.join()).toContain("+all");
+    expect(result.dmarc.noReporting).toBe(false);
+  });
+
+  it("reads the domain's own DMARC policy, not the one for its subdomains", async () => {
+    routeResolveTxt({ "_dmarc.example.com": [["v=DMARC1; sp=none; p=reject; rua=mailto:d@example.com"]] });
+    const result = await checkDns("https://example.com");
+    if (result.status !== "checked") throw new Error("expected checked");
+    expect(result.dmarc.policy).toBe("reject");
+  });
+
+  it("keeps the records it could read when one lookup times out", async () => {
+    routeResolveTxt({ "example.com": [["v=spf1 -all"]] });
+    const others = resolveTxtMock.getMockImplementation()!;
+    resolveTxtMock.mockImplementation(async (name: string) => {
+      if (name.startsWith("_dmarc.")) throw Object.assign(new Error("queryTxt ETIMEOUT"), { code: "ETIMEOUT" });
+      return others(name);
+    });
+    const result = await checkDns("https://example.com");
+    if (result.status !== "checked") throw new Error("expected checked");
+    expect(result.spf.present).toBe(true);
+    expect(result.incompleteChecks).toEqual(["dns.dmarc-missing", "dns.dmarc-none", "dns.dmarc-partial-enforcement", "dns.dmarc-no-reporting"]);
   });
 
   it("returns status: checked with sensible defaults when nothing resolves", async () => {

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { Finding } from "./scanners";
-import { buildPublicProfile, isProfileSlug, newProfileSlug, renderBadgeSvg } from "./securityProfile";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { buildPublicProfile, isProfileSlug, loadLatestScanForProfile, newProfileSlug, renderBadgeSvg } from "./securityProfile";
 
 const NOW = new Date("2026-11-14T12:00:00Z");
 const f = (checkId: string): Finding => ({ checkId, severity: "high", title: "t", detail: "d" });
@@ -40,5 +41,38 @@ describe("slugs and badge", () => {
     const stale = renderBadgeSvg({ score: 82, stale: true }, rating);
     expect(stale).toContain("not checked recently");
     expect(stale).not.toContain("82");
+  });
+});
+
+describe("loadLatestScanForProfile", () => {
+  /** Answers the scans read, then the results read. */
+  const db = (scans: unknown[], result: unknown) => {
+    const query = (data: unknown): unknown => new Proxy({}, { get: (_t, key) => (key === "then" ? (resolve: (v: unknown) => void) => resolve({ data, error: null }) : () => query(data)) });
+    return { from: (table: string) => query(table === "scans" ? scans : result) } as unknown as SupabaseClient;
+  };
+  const row = { owner: "o1", target_host: "a.example", slug: "s" };
+  const scans = [
+    { id: "other", target_url: "https://b.example", created_at: "2026-11-13T00:00:00Z" },
+    { id: "s1", target_url: "https://a.example/", created_at: "2026-11-12T00:00:00Z" },
+  ];
+  const result = (dns: unknown) => ({ score: 90, created_at: "2026-11-12T00:01:00Z", results: { findings: [], tls: { status: "checked" }, dns, headers: { status: "error" } } });
+
+  it("says which areas the host's latest scan could judge", async () => {
+    expect(await loadLatestScanForProfile(db(scans, result({ status: "checked" })), row)).toEqual({
+      score: 90,
+      checkedAt: "2026-11-12T00:01:00Z",
+      findings: [],
+      evaluated: { tls: true, dns: true, headers: false },
+    });
+  });
+
+  it("doesn't let a badge claim email protection when the DMARC lookup got no answer", async () => {
+    const scan = await loadLatestScanForProfile(db(scans, result({ status: "checked", incompleteChecks: ["dns.dmarc-missing"] })), row);
+    expect(scan!.evaluated.dns).toBe(false);
+  });
+
+  it("is null when the host has no completed scan, or no stored result", async () => {
+    expect(await loadLatestScanForProfile(db(scans.slice(0, 1), null), row)).toBeNull();
+    expect(await loadLatestScanForProfile(db(scans, null), row)).toBeNull();
   });
 });

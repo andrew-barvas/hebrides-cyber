@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { QUICK, readCertificates, SWEEP } from "./crtSh";
+import { QUICK, readCertificates, SCAN, SWEEP } from "./crtSh";
 
 const CERTS = [{ name_value: "api.example.com", not_before: "2026-12-01T00:00:00" }];
 const good = () => new Response(JSON.stringify(CERTS), { status: 200 });
@@ -60,9 +60,10 @@ describe("readCertificates", () => {
     expect(await readCertificates("example.com", FAST)).toEqual({ ok: false, reason: Array(4).fill("connection failed").join(", ") });
   });
 
-  it("keeps a scan's wait under half a minute and a sweep's under four", () => {
+  it("keeps the longest wait in bounds", () => {
     const worst = (p: typeof QUICK) => p.timeoutMs * (p.waitsMs.length + 1) + p.waitsMs.reduce((a, b) => a + b, 0);
     expect(worst(QUICK)).toBeLessThan(30_000);
+    expect(worst(SCAN)).toBeLessThan(90_000);
     expect(worst(SWEEP)).toBeLessThan(240_000);
   });
 });

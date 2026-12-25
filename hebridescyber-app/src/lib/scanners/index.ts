@@ -277,6 +277,10 @@ export async function runAllChecks(
   /** The customer's decisions on found hosts. Null: they couldn't be read, so no found host is contacted. */
   review?: HostReview | null
 ): Promise<ScanResults> {
+  // Not in the batch below: crt.sh can need more than a minute of retries, and
+  // only the last checks need its list.
+  const reconPending = checkRecon(targetUrl).catch((): ReconResult => ({ status: "error", note: "check crashed" }));
+
   const settled1 = await Promise.allSettled([
     checkTls(targetUrl),
     checkHeaders(targetUrl),
@@ -286,7 +290,6 @@ export async function runAllChecks(
     checkCloudMisconfig(targetUrl),
     checkFingerprint(targetUrl),
     checkOpenPorts(targetUrl),
-    checkRecon(targetUrl),
     checkSafeBrowsing(targetUrl),
     checkWaybackDiscovery(targetUrl),
     checkHibp(targetUrl),
@@ -309,15 +312,14 @@ export async function runAllChecks(
   const cloudMisconfig = unwrap(settled1[5], { status: "error", publicBuckets: [], note: "check crashed" } as CloudMisconfigResult);
   const fingerprint = unwrap(settled1[6], { status: "error" } as FingerprintResult);
   const ports = unwrap(settled1[7], { status: "error" } as PortsResult);
-  const recon = reviewedRecon(unwrap(settled1[8], { status: "error" } as ReconResult), review);
-  const safeBrowsing = unwrap(settled1[9], { status: "error" } as SafeBrowsingResult);
-  const waybackDiscovery = unwrap(settled1[10], { status: "error" } as WaybackDiscoveryResult);
-  const hibp = unwrap(settled1[11], { status: "error" } as HibpResult);
-  const businessLogic = unwrap(settled1[12], { status: "error", note: "check crashed" } as BusinessLogicResult);
-  const domainRegistration = unwrap(settled1[13], { status: "error", note: "check crashed" } as DomainRegistrationResult);
-  const backendExposure = unwrap(settled1[14], { status: "error", note: "check crashed" } as BackendExposureResult);
-  const graphql = unwrap(settled1[15], { status: "error", note: "check crashed" } as GraphqlResult);
-  const jsSecrets = unwrap(settled1[16], { status: "error", note: "check crashed" } as JsSecretsResult);
+  const safeBrowsing = unwrap(settled1[8], { status: "error" } as SafeBrowsingResult);
+  const waybackDiscovery = unwrap(settled1[9], { status: "error" } as WaybackDiscoveryResult);
+  const hibp = unwrap(settled1[10], { status: "error" } as HibpResult);
+  const businessLogic = unwrap(settled1[11], { status: "error", note: "check crashed" } as BusinessLogicResult);
+  const domainRegistration = unwrap(settled1[12], { status: "error", note: "check crashed" } as DomainRegistrationResult);
+  const backendExposure = unwrap(settled1[13], { status: "error", note: "check crashed" } as BackendExposureResult);
+  const graphql = unwrap(settled1[14], { status: "error", note: "check crashed" } as GraphqlResult);
+  const jsSecrets = unwrap(settled1[15], { status: "error", note: "check crashed" } as JsSecretsResult);
 
   // CMS deep scans only run for the CMS fingerprint.ts actually detected.
   const detectedTechs = fingerprint.status === "checked" ? fingerprint.technologies : [];
@@ -370,19 +372,32 @@ export async function runAllChecks(
 
   // Depends on webapp's WordPress plugin detection, so it can't join the
   // Promise.all batches above — those run before webapp exists.
-  const wpVulnDb = await checkWpVulnDb(
+  const wpVulnRead = await checkWpVulnDb(
     webapp.status === "checked" && webapp.wordpress ? webapp.wordpress.plugins : [],
     webapp.status === "checked" && webapp.wordpress ? (webapp.wordpress.themes ?? []) : []
   );
+  // No plugins seen because the site's pages couldn't be read isn't "none installed".
+  const wpVulnDb: WpVulnDbResult = wpVulnRead.status === "not_applicable" && webapp.status !== "checked" ? { status: "error", note: "The site's pages couldn't be read this scan." } : wpVulnRead;
 
   // Depends on fingerprint's riskySoftware detection (WordPress core, PHP,
   // Apache) and on end-of-life verdicts, which add versions the hand-set
   // table misses (PHP 8.1, Apache 2.2), so it can't join the
   // Promise.allSettled batch above either — same "enrichment runs after its
   // input resolves" pattern as wpVulnDb.
-  const softwareCveDb = await checkSoftwareCveDb(
-    softwareCveCandidates(fingerprint.status === "checked" ? fingerprint.riskySoftware : [], await endOfLifePending)
+  //
+  // "Not applicable" means the software was read and had nothing to look up.
+  // When it couldn't be read (the site was down or sent an error page), last
+  // scan's findings must stay open.
+  const softwareUnread = fingerprint.status !== "checked" || fingerprint.httpStatus !== undefined;
+  const notRead = { status: "error" as const, note: "The site's software couldn't be read this scan." };
+  const endOfLifeRead = await endOfLifePending;
+  const endOfLife: EndOfLifeResult = endOfLifeRead.status === "not_applicable" && softwareUnread ? notRead : endOfLifeRead;
+  const softwareCveRead = await checkSoftwareCveDb(
+    softwareCveCandidates(fingerprint.status === "checked" ? fingerprint.riskySoftware : [], endOfLife)
   );
+  const softwareCveDb: SoftwareCveDbResult = softwareCveRead.status === "not_applicable" && softwareUnread ? notRead : softwareCveRead;
+
+  const recon = reviewedRecon(await reconPending, review);
 
   // Both need recon's Certificate Transparency subdomains as their candidate
   // list, and are independent of each other.
@@ -406,7 +421,6 @@ export async function runAllChecks(
         ).catch((err: Error): SubdomainCertsResult => ({ status: "error", note: err.message })),
       ]);
 
-  const endOfLife = await endOfLifePending;
   const scriptInventory = await scriptInventoryPending;
   const cookieConsent = await cookieConsentPending;
 
@@ -591,12 +605,16 @@ export function summariseResults(results: ScanResults): { summary: string; findi
     }
   }
 
+  // A record whose lookup got no answer isn't missing.
+  const dnsUnread = results.dns.status === "checked" ? results.dns.incompleteChecks : undefined;
+  if (dnsUnread) findings.splice(0, findings.length, ...findings.filter((f) => !f.checkId || !dnsUnread.includes(f.checkId)));
+
   // --- Exposure -------------------------------------------------------------
   if (results.exposure.status === "checked") {
     for (const file of results.exposure.exposed) {
       findings.push({ checkId: `exposure.exposed-file:${file.path}`, severity: file.severity, title: `${file.name} accessible at ${file.path}`, detail: file.hint, remediation: FIX.EXPOSED_FILE, metadata: { path: file.path }, ...(file.evidence ? { evidence: file.evidence } : {}) });
     }
-    if (!results.exposure.securityTxt) {
+    if (!results.exposure.securityTxt && !results.exposure.incompleteChecks?.includes("exposure.no-security-txt")) {
       findings.push({ checkId: "exposure.no-security-txt", severity: "info", title: "No security.txt found", detail: "Add /.well-known/security.txt with a contact address so researchers can report vulnerabilities.", remediation: FIX.SECURITY_TXT_MISSING });
     }
   }
