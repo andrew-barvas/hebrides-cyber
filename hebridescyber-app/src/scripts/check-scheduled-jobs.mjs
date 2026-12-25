@@ -109,12 +109,28 @@ export async function checkJobs(api, jobs = JOBS, now = new Date()) {
     jobs.map(async (job) => {
       const workflow = byFile.get(job.file);
       // Runs for a pull request or push say nothing about the schedule.
-      const pages = workflow ? await Promise.all(["schedule", "workflow_dispatch"].map((event) => api("GET", `/actions/workflows/${job.file}/runs?event=${event}&per_page=30`))) : [];
+      const pages = workflow ? await Promise.all(["schedule", "workflow_dispatch"].map((event) => api("GET", `/actions/workflows/${job.file}/runs?event=${event}&per_page=100`))) : [];
       const runs = pages.flatMap((p) => p.workflow_runs).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
       return { job, problem: judge(job, workflow, runs, now) };
     }),
   );
   return checked.flatMap(({ job, problem }) => (problem ? [{ file: job.file, what: job.what, problem }] : []));
+}
+
+const CLOCK_QUIET_MINUTES = 60;
+
+/**
+ * Whether the job clock (src/lib/jobClock.ts) is still starting jobs. It starts
+ * uptime.yml every 10 minutes, and GitHub's own schedule never counts as a
+ * dispatched run. Only asked when JOB_CLOCK_ENABLED is "true".
+ * @param {Api} api
+ * @param {Date} [now]
+ * @returns {Promise<Problem[]>}
+ */
+export async function checkClock(api, now = new Date()) {
+  const { workflow_runs: [newest] } = await api("GET", "/actions/workflows/uptime.yml/runs?event=workflow_dispatch&per_page=1");
+  if (newest && now.getTime() - Date.parse(newest.created_at) <= CLOCK_QUIET_MINUTES * 60_000) return [];
+  return [{ file: "job-clock", what: "The clock that starts jobs on time", problem: "It has stopped, so jobs run only when GitHub gets to them, hours late. See docs/RUNBOOK.md 6.19." }];
 }
 
 /** @param {Problem[]} problems */
@@ -169,9 +185,10 @@ async function main() {
   const { GITHUB_REPOSITORY: repo, GITHUB_TOKEN: token } = process.env;
   if (!repo || !token) throw new Error("GITHUB_REPOSITORY and GITHUB_TOKEN are required");
   const api = githubApi(repo, token);
-  const problems = await checkJobs(api);
+  const problems = [...(await checkJobs(api)), ...(process.env.JOB_CLOCK_ENABLED === "true" ? await checkClock(api) : [])];
   for (const p of problems) console.log(`LATE ${p.file}: ${p.problem}`);
-  console.log(`${JOBS.length - problems.length} of ${JOBS.length} scheduled jobs are on time.`);
+  const late = problems.filter((p) => p.file !== "job-clock").length;
+  console.log(`${JOBS.length - late} of ${JOBS.length} scheduled jobs are on time.`);
   if (process.argv.includes("--dry-run")) return;
   console.log(`Issue: ${await syncIssue(api, problems)}.`);
 }

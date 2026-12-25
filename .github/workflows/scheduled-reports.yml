@@ -16,6 +16,11 @@ on:
     - cron: "15 * * * *"
   workflow_dispatch: {}
 
+# One run at a time: two at once could send a report twice.
+concurrency:
+  group: scheduled-reports
+  cancel-in-progress: false
+
 jobs:
   send:
     runs-on: ubuntu-latest

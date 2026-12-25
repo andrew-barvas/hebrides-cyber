@@ -1529,6 +1529,10 @@ email is a test preview to the signed-in engineer's own address.
   (`PHISHING_REPORT_INBOUND_SECRET`, `503` while unset) is for the inbound-mail
   webhook: every genuine lesson link in a forwarded email counts as that person
   reporting it. Answers `{ recorded }`.
+- `POST /api/clock/tick` isn't for customers: the database's scheduler calls it to
+  start due jobs (`docs/WORKFLOWS.md`, "The job clock"). It needs
+  `X-Clock-Signature` (`JOB_CLOCK_SECRET`, `503` while unset, `401` if wrong or
+  over five minutes old).
 - Admin only: `GET /api/admin/phishing?customer=` (overview),
   `POST /api/admin/phishing/templates`, `GET /PATCH /POST /api/admin/phishing/templates/{id}`
   (`action`: `approve`, `retire`, `test`), `POST /api/admin/phishing/authorizations`
