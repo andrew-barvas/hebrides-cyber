@@ -412,7 +412,7 @@ All three new routes are disallowed in `robots.ts` alongside `/login` — auth-f
 
 **Seed users (#280).** `seed-users.ts` has no fallback password: `SEED_USER_PASSWORD` (12+ characters) is required and is no longer printed.
 
-**Terms acceptance (`src/lib/terms.ts`, migration 125).** `TERMS_VERSION` is the date shown on `/terms`. The tick box on `/signup` sends it as sign-up metadata; `/auth/callback` writes `users.terms_version` and `terms_accepted_at` with the service role and audits `account.terms_accepted`. Metadata only counts when it equals the version in force. Anyone it misses (older accounts, Google, a failed write) is asked by `TermsPrompt` in `AppShell`, through `/api/account/terms`. Changing `TERMS_VERSION` asks everyone again, so change it only when the terms change in a way people must agree to. The browser can't write either column (migration 115's column grants).
+**Terms acceptance (`src/lib/terms.ts`, migration 128).** `TERMS_VERSION` is the date shown on `/terms`. The tick box on `/signup` sends it as sign-up metadata; `/auth/callback` writes `users.terms_version` and `terms_accepted_at` with the service role and audits `account.terms_accepted`. Metadata only counts when it equals the version in force. Anyone it misses (older accounts, Google, a failed write) is asked by `TermsPrompt` in `AppShell`, through `/api/account/terms`. Changing `TERMS_VERSION` asks everyone again, so change it only when the terms change in a way people must agree to. The browser can't write either column (migration 115's column grants).
 
 ## Data export (`GET /api/account/export`)
 

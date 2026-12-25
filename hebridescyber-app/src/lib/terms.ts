@@ -1,4 +1,4 @@
-// Which Terms of Service are in force, and who has accepted them (migration 125).
+// Which Terms of Service are in force, and who has accepted them (migration 128).
 //
 // When /terms changes in a way people must agree to, change TERMS_VERSION: the
 // page's date follows it, and everyone signed in is asked once (TermsPrompt).

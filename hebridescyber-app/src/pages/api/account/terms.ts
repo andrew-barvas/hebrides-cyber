@@ -3,7 +3,7 @@
 //   POST  { version }  records it; 409 when the terms changed since the page loaded
 //
 // Session only: accepting the terms is something a person does, not an API key.
-// Before migration 125 nobody is asked, because an answer couldn't be kept.
+// Before migration 128 nobody is asked, because an answer couldn't be kept.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";

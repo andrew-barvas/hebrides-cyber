@@ -132,6 +132,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
 
   lookout_reports: ON_REQUEST,
   lookout_report_items: ON_REQUEST,
+  lookout_report_versions: ON_REQUEST,
   engagements: ON_REQUEST,
   engagement_activity: ON_REQUEST,
   engagement_alerts: ON_REQUEST,

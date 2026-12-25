@@ -21,7 +21,8 @@ const KNOWN_NON_IDEMPOTENT: Record<string, string> = {
 };
 
 // Numbers that are intentionally absent from the sequence.
-const KNOWN_GAPS = new Set([23]);
+// 127 is reserved by the device agent token branch: take it out of here when 127 lands.
+const KNOWN_GAPS = new Set([23, 127]);
 
 describe.skipIf(!DB_TESTS_ENABLED)("migrations (real Postgres)", () => {
   let db: TestDb;

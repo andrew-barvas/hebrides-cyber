@@ -1,4 +1,4 @@
--- Migration 125: which version of the Terms of Service each person accepted,
+-- Migration 128: which version of the Terms of Service each person accepted,
 -- and when (src/lib/terms.ts).
 --
 --   users.terms_version       the date of the terms accepted, e.g. 2026-12-18
