@@ -63,6 +63,13 @@ describe("POST /api/account/notification-webhooks", () => {
     expect(res._getStatusCode()).toBe(400);
   });
 
+  it("explains that a retired Teams link needs replacing", async () => {
+    const { req, res } = mockReqRes("POST", { msTeamsWebhookUrl: "https://outlook.office.com/webhook/x" });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(400);
+    expect(res._getJSONData().error).toContain("switched off this kind of Teams link");
+  });
+
   it("rejects a caller authenticated via API key rather than a session", async () => {
     authenticateApiRequestMock.mockResolvedValue({ ownerId: OWNER_ID, via: "key" });
     const { req, res } = mockReqRes("POST", { slackWebhookUrl: "https://hooks.slack.com/services/x" });
@@ -90,7 +97,7 @@ describe("POST /api/account/notification-webhooks", () => {
     queues.users = [{ data: { is_admin: true }, error: null }];
     queues.subscriptions = [{ data: null, error: null }];
     queues.subscriptions.push({ data: null, error: null }); // the insert() call
-    const { req, res } = mockReqRes("POST", { msTeamsWebhookUrl: "https://outlook.office.com/webhook/x" });
+    const { req, res } = mockReqRes("POST", { msTeamsWebhookUrl: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x" });
     await handler(req, res);
     expect(res._getStatusCode()).toBe(200);
   });
