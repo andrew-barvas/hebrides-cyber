@@ -19,7 +19,7 @@ async function send(to: string, subject: string, html: string): Promise<boolean>
 }
 
 export async function notifyTeam(reference: string, what: string): Promise<boolean> {
-  return send(process.env.CONTACT_EMAIL || "hello@hebridescyber.co.uk", `Engagement ${reference}: ${what}`, body([`${what}.`], { href: `${site()}/admin`, text: "Open the Engagements tab" }));
+  return send(process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk", `Engagement ${reference}: ${what}`, body([`${what}.`], { href: `${site()}/admin`, text: "Open the Engagements tab" }));
 }
 
 export const engagementUrl = (id: string) => `${site()}/dashboard/engagements/${id}`;

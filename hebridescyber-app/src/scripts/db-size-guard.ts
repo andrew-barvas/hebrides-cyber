@@ -43,7 +43,7 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, `${report}\n`);
 
   if (assessment.level !== "ok") {
-    const to = process.env.ALERT_EMAIL ?? "hello@hebridescyber.co.uk";
+    const to = process.env.ALERT_EMAIL || "admin@hebridescyber.co.uk";
     const sent = await sendEmail({
       to,
       subject: `Database at ${assessment.percent}% of the Supabase Free limit`,

@@ -56,7 +56,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     resourceId: caller.ownerId,
   });
 
-  const notifyEmail = process.env.CONTACT_EMAIL || "hello@hebridescyber.co.uk";
+  const notifyEmail = process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk";
   const result = await sendEmail({
     to: notifyEmail,
     subject: `Account deletion request — ${email ?? caller.ownerId}`,
