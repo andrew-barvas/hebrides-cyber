@@ -27,7 +27,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("the activity log against r
     // 450 events, in runs of ten a microsecond apart or at the same moment.
     await q(
       `insert into audit_logs (owner, actor, actor_email, action, resource_id, created_at)
-       select $1, case when g % 3 = 0 then $2 else $1 end::uuid, 'x@act.test', case when g % 7 = 0 then 'phishing_campaign.scheduled' else 'team.invite_created' end, g::text,
+       select $1::uuid, case when g % 3 = 0 then $2::uuid else $1::uuid end, 'x@act.test', case when g % 7 = 0 then 'phishing_campaign.scheduled' else 'team.invite_created' end, g::text,
               '2026-12-20T12:00:00.123456Z'::timestamptz - (g / 10) * interval '1 microsecond'
          from generate_series(1, 450) g`,
       [ANN, CARL]

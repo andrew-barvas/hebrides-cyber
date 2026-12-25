@@ -22,6 +22,9 @@ async function call(query: Record<string, string> = {}, method: "GET" | "POST" =
   return res;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as any;
+
 beforeEach(() => {
   holder.db = memoryDb({
     audit_logs: Array.from({ length: 60 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, owner: OWNER, actor: OWNER, actor_email: "o@example.test", action: i % 2 ? "api_key.created" : "team.invite_created", resource_type: null, resource_id: null, metadata: null, created_at: new Date(Date.now() - (i + 1) * 60_000).toISOString() })),
@@ -35,16 +38,16 @@ beforeEach(() => {
 
 describe("GET /api/account/activity", () => {
   it("gives a screen of events and a way to the rest, and records nothing about looking", async () => {
-    const first = (await call())._getJSONData();
+    const first = json(await call());
     expect(first.events).toHaveLength(50);
-    const rest = (await call({ cursor: first.next_cursor }))._getJSONData();
+    const rest = json(await call({ cursor: first.next_cursor }));
     expect(rest.events).toHaveLength(10);
     expect(rest.next_cursor).toBeNull();
     expect(holder.db!.rows("audit_logs")).toHaveLength(60);
   });
 
   it("narrows to one area", async () => {
-    const { events } = (await call({ area: "team" }))._getJSONData();
+    const { events } = json(await call({ area: "team" }));
     expect(events).toHaveLength(30);
   });
 
