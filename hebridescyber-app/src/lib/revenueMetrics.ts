@@ -29,7 +29,8 @@ function monthlyValue(sub: RevenueSubRow): number | null {
   return PLAN_PRICE_GBP[sub.plan] ?? null;
 }
 
-const toPence = (gbp: number) => Math.round(gbp * 100) / 100;
+/** Up to the next whole pound. To the penny first, so adding up thirds and twelfths can't tip a whole number over. */
+const wholePounds = (gbp: number) => Math.ceil(Math.round(gbp * 100) / 100);
 
 export type MrrBreakdown = {
   payingMrrGbp: number;
@@ -79,12 +80,12 @@ export function computeMrr(subs: RevenueSubRow[]): MrrBreakdown {
   }
 
   return {
-    payingMrrGbp: toPence(payingMrrGbp),
+    payingMrrGbp: wholePounds(payingMrrGbp),
     payingCount,
     compedCount,
     bespokeCount,
     unknownPeriodCount,
-    byPlan: [...byPlan.entries()].map(([plan, v]) => ({ plan, count: v.count, mrrGbp: toPence(v.mrrGbp) })),
+    byPlan: [...byPlan.entries()].map(([plan, v]) => ({ plan, count: v.count, mrrGbp: wholePounds(v.mrrGbp) })),
   };
 }
 

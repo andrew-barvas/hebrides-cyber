@@ -5,9 +5,6 @@ import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
 import SentryTestCard from "./SentryTestCard";
 
-/** Whole pounds plain, anything else with its pence. */
-const pounds = (gbp: number) => gbp.toLocaleString("en-GB", { minimumFractionDigits: Number.isInteger(gbp) ? 0 : 2 });
-
 export default function OverviewTab({ token }: { token: string }) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -32,7 +29,7 @@ export default function OverviewTab({ token }: { token: string }) {
             revenueMetrics.ts). Detail is in the Revenue panel below. */}
         <StatCard
           label="Paying MRR"
-          value={`£${pounds(metrics.revenue.payingMrrGbp)}`}
+          value={`£${metrics.revenue.payingMrrGbp.toLocaleString()}`}
           sub={`${metrics.revenue.payingCount} paying · basic £${ENTITLEMENTS.basic.priceGbpPerMonth} · pro £${ENTITLEMENTS.pro.priceGbpPerMonth} · agency £${ENTITLEMENTS.agency.priceGbpPerMonth}`}
         />
       </div>
@@ -41,7 +38,7 @@ export default function OverviewTab({ token }: { token: string }) {
         <h3 className="mb-3 font-mono text-xs text-cybermuted uppercase tracking-wide">// revenue &amp; churn</h3>
         <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
           <div>
-            <p className="text-xl font-bold text-neon">£{pounds(metrics.revenue.payingMrrGbp)}</p>
+            <p className="text-xl font-bold text-neon">£{metrics.revenue.payingMrrGbp.toLocaleString()}</p>
             <p className="text-xs text-cybertext/50">Paying MRR · {metrics.revenue.payingCount} subs</p>
           </div>
           <div>

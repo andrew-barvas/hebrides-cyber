@@ -54,18 +54,20 @@ describe("computeMrr", () => {
   it.each([
     ["lookout_essentials", "monthly", 149],
     ["lookout_essentials", "quarterly", 133],
-    ["lookout_essentials", "annual", 124.17],
+    ["lookout_essentials", "annual", 125],
     ["lookout_assured", "monthly", 299],
-    ["lookout_assured", "quarterly", 266.33],
-    ["lookout_assured", "annual", 249.17],
+    ["lookout_assured", "quarterly", 267],
+    ["lookout_assured", "annual", 250],
   ])("counts %s paid %s as £%d a month", (plan, billing_period, monthly) => {
     const r = computeMrr([{ plan, status: "active", source: "stripe", billing_period }]);
     expect(r).toMatchObject({ payingMrrGbp: monthly, payingCount: 1, bespokeCount: 0, unknownPeriodCount: 0, byPlan: [{ plan, count: 1, mrrGbp: monthly }] });
   });
 
-  it("rounds the total once, so three yearly customers don't drift from Stripe", () => {
+  it("rounds up to whole pounds once, on the total, so it doesn't drift from Stripe", () => {
     const sub = { plan: "lookout_essentials", status: "active", source: "stripe", billing_period: "annual" };
-    expect(computeMrr([sub, sub, sub]).payingMrrGbp).toBe(372.5);
+    expect(computeMrr([sub, sub, sub]).payingMrrGbp).toBe(373); // £372.50, not 3 x £125
+    // Whole pounds stay as they are, whatever the adding up leaves behind.
+    for (const years of [12, 24, 60, 120]) expect(computeMrr(Array(years).fill(sub)).payingMrrGbp).toBe((years * 1490) / 12);
   });
 
   it("says when it doesn't know how a Lookout customer pays, and never guesses", () => {
