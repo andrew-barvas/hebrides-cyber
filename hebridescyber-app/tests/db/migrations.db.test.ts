@@ -20,9 +20,8 @@ const KNOWN_NON_IDEMPOTENT: Record<string, string> = {
   "037_ip_allowlist.sql": "create policy without a preceding drop policy if exists",
 };
 
-// Numbers that are intentionally absent from the sequence. 132 is taken by a
-// branch in progress: take it out when that lands.
-const KNOWN_GAPS = new Set([23, 132]);
+// Numbers that are intentionally absent from the sequence.
+const KNOWN_GAPS = new Set([23]);
 
 describe.skipIf(!DB_TESTS_ENABLED)("migrations (real Postgres)", () => {
   let db: TestDb;
