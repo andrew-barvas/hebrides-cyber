@@ -186,11 +186,13 @@ export async function applyScopeChanges(
       await refuse(host, "domain_not_verified");
       continue;
     }
+    // Which register asset this is, for reference. The host stored beside it is the copy that gets signed.
+    // Read before the old row goes, so a failed read leaves the scope as it was.
+    const { data: asset, error: assetError } = await admin.from("assets").select("id").eq("owner", engagement.owner).eq("kind", "web_host").eq("asset_key", host).maybeSingle();
+    if (assetError) return failure(assetError);
     // One active row per host: changing a host's in/out flag replaces its row, so the history stays.
     const { error: replaceError } = await softRemove(host);
     if (replaceError) return failure(replaceError);
-    // Which register asset this is, for reference. The host stored beside it is the copy that gets signed.
-    const { data: asset } = await admin.from("assets").select("id").eq("owner", engagement.owner).eq("kind", "web_host").eq("asset_key", host).maybeSingle();
     const { error } = await admin.from("engagement_scope_hosts").insert({
       engagement_id: engagement.id,
       owner: engagement.owner,

@@ -61,7 +61,6 @@
   "pages/api/fix-plans/index.ts": 1,
   "pages/api/generate-report.ts": 2,
   "pages/api/keys.ts": 1,
-  "pages/api/lookout/reports/[id].ts": 1,
   "pages/api/plans/[token]/done.ts": 1,
   "pages/api/profile/[slug]/documents/[id]/request.ts": 1,
   "pages/api/reports/[token].ts": 3,
