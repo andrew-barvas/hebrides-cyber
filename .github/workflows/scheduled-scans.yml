@@ -33,6 +33,7 @@ name: Scheduled Scans
 #   SUPABASE_SERVICE_ROLE_KEY    - server-side only, never exposed to logs
 #   RESEND_API_KEY               - post-scan emails (alerts, scan complete)
 #   CREDENTIALS_ENC_KEY          - decrypts stored customer credentials (same value as the app's)
+#   M365_CLIENT_ID, _SECRET      - optional, Microsoft 365 checks (same values as the app's)
 
 on:
   schedule:
@@ -210,6 +211,10 @@ jobs:
           # one of them is skipped as undecryptable. Must be the same value as
           # the app's CREDENTIALS_ENC_KEY.
           CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
+          # Our Microsoft app registration, which reads the settings of the tenants
+          # customers connect (m365Graph.ts). Without both, every scan skips them.
+          M365_CLIENT_ID: ${{ secrets.M365_CLIENT_ID }}
+          M365_CLIENT_SECRET: ${{ secrets.M365_CLIENT_SECRET }}
           # Our own AWS identity, used only to sts:AssumeRole into customers'
           # read-only audit roles for the Prowler IAM check (prowlerIam.ts).
           # Needs sts:AssumeRole and nothing else; blank means the check

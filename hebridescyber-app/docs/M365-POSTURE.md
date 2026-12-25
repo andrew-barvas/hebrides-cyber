@@ -37,6 +37,8 @@ the customer's admin consents.
      which only works if our app really is consented there, checks the
      token's `tid`, and checks its `roles` include every permission in
      `M365_REQUIRED_APP_ROLES`;
+   - sends the person to sign in to that tenant, and checks they hold an
+     administrator role there and that no other account has the tenant;
    - only then upserts `m365_tenants` and audits `m365_tenant.connected`.
    The browser always lands on `/dashboard/integrations?m365=<outcome>`.
    Microsoft's error text is never reflected.
@@ -186,14 +188,13 @@ These are for `docs/OWNER-TODO.md`. That file isn't edited by this change.
    add the five in the table above. Don't grant admin consent in our own
    tenant unless it's also the test tenant. Under Certificates & secrets,
    create a client secret. Set `M365_CLIENT_ID` and `M365_CLIENT_SECRET` in
-   the SWA app settings **and** in the scan-worker secrets, because the
-   workers run `executeScan()`.
+   the SWA app settings **and** as GitHub repository secrets, because the scan
+   workers run `executeScan()` (`scheduled-scans.yml`, `on-demand-scan.yml`).
 2. **Microsoft publisher verification.** Link a verified Microsoft AI Cloud
    Partner Program (MPN) ID to the app registration. Without it, the consent
    screen shows "unverified", and tenants that only allow consent to verified
    publishers can't connect.
 3. **Microsoft 365 developer tenant** for testing (see below).
-4. **Approve the privacy-notice text** below and publish it on `/privacy`.
 
 ## Verifying against a Microsoft 365 developer tenant
 
@@ -237,28 +238,6 @@ test end to end:
 8. **Disconnect:** click Disconnect. The row is gone, the next scan reports
    `not_configured`, and the card shows the revoke steps.
 
-## Draft privacy-notice addition (needs owner approval)
+## Privacy notice
 
-> **Microsoft 365 connection (optional).** If you connect your Microsoft 365
-> tenant, a Global Administrator in your organisation grants our application
-> read-only access through Microsoft's own consent screen. We store your
-> tenant ID and when you connected. We don't store passwords, access tokens
-> or any credential of yours. When a scan runs, we read your tenant's
-> security configuration from Microsoft Graph: security defaults and
-> Conditional Access policies, which accounts hold the Global Administrator
-> role, guest and app-consent settings, your verified domains, whether
-> sign-in logs are available, and, for each enabled user, the forwarding and
-> redirect actions of their inbox rules. We don't read the content of email,
-> files, calendars or chats. We keep the results of each check as part of
-> that scan's findings. That includes the user names of Global
-> Administrators and of mailboxes that forward outside your organisation, and
-> the external addresses they forward to. They're kept for as long as we keep
-> the scan. Our lawful basis is our contract with you, and the legitimate
-> interest of securing your organisation's accounts. You can disconnect at
-> any time from Integrations, after which we stop reading your tenant. To
-> remove our access entirely, a Global Administrator deletes the Hebrides
-> Cyber enterprise application in the Microsoft Entra admin center.
-
-Before publishing, the owner should check the retention wording against the
-existing scan-retention section of `/privacy`, and add the processing to the
-records of processing activities.
+Published in `/privacy`, section 2i. Update it when a check starts reading something new.
