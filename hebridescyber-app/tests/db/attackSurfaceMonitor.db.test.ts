@@ -100,7 +100,7 @@ describe.skipIf(!enabled)("attack-surface alerts against real PostgREST + Postgr
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     expect(await pending()).toEqual([]);
     expect((await snapshot()).mx).toEqual(["10 mx.attacker.example"]);
-    // The columns migration 132 added: a first answer is stored, not reported.
+    // The columns migration 133 added: a first answer is stored, not reported.
     expect((await q("select dkim, dnssec, caa, known_fields from dns_snapshots where owner = $1", [OWNER])).rows[0]).toEqual({
       dkim: null, dnssec: "signed", caa: ["0 issue letsencrypt.org"], known_fields: ["ns", "mx", "spf", "dmarc", "dkim", "dnssec", "caa"],
     });

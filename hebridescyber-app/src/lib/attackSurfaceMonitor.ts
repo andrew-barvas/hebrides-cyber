@@ -85,7 +85,7 @@ export type DnsResolver = {
   isSigned(name: string): Promise<boolean>;
 };
 
-/** What dns_snapshots held before migration 132. */
+/** What dns_snapshots held before migration 133. */
 const FIRST_FIELDS: readonly DnsField[] = ["ns", "mx", "spf", "dmarc"];
 export const DNS_FIELDS = ["ns", "mx", "spf", "dmarc", "dkim", "dnssec", "caa"] as const;
 export type DnsField = (typeof DNS_FIELDS)[number];

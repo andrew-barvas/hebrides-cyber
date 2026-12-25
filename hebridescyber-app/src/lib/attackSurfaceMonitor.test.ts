@@ -591,10 +591,10 @@ describe("sendAttackSurfaceAlerts", () => {
     expect(snapshot()).toMatchObject({ mx: ["10 new.example"], captured_at: "2026-10-06T11:59:59+00:00" });
   });
 
-  it("goes on with the first four records until migration 132 is applied", async () => {
+  it("goes on with the first four records until migration 133 is applied", async () => {
     const real = makeClient();
     const missing = { data: null, error: { code: "42703", message: "column dns_snapshots.dkim does not exist" } };
-    const before132 = { from: (table: string) => {
+    const beforeWider = { from: (table: string) => {
       const q = (real as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }).from(table);
       if (table !== "dns_snapshots") return q;
       const select = q.select.bind(q);
@@ -611,7 +611,7 @@ describe("sendAttackSurfaceAlerts", () => {
       };
       return q;
     } } as never;
-    const result = await sendAttackSurfaceAlerts(before132, OWNER, SCAN, TARGET, RECON, { resolver: resolverFor({ ...ZONE, mx: [{ priority: 5, exchange: "new.example" }], signed: true }), now: NOW });
+    const result = await sendAttackSurfaceAlerts(beforeWider, OWNER, SCAN, TARGET, RECON, { resolver: resolverFor({ ...ZONE, mx: [{ priority: 5, exchange: "new.example" }], signed: true }), now: NOW });
     expect(result).toMatchObject({ migrationPending: false, delivered: true });
     expect(result.reported?.dnsChanges.map((c) => c.field)).toEqual(["mx"]);
   });
