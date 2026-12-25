@@ -48,6 +48,11 @@ describe("sendCertificateReminders", () => {
     });
   });
 
+  it("sends nothing about a site that gave no answer", async () => {
+    for (let i = 0; i < 3; i++) read.mockResolvedValueOnce("no-answer" as never);
+    expect(await run()).toEqual({ sites: 3, unanswered: 3, sent: 0, errors: [] });
+  });
+
   it("reminds a paying account once per stage, and again after the next stage", async () => {
     expect(await run()).toEqual({ sites: 3, unanswered: 1, sent: 1, errors: [] });
     expect(read.mock.calls.flat().sort()).toEqual(["a.test", "b.test", "down.test"]);

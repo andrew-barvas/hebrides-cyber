@@ -244,7 +244,7 @@ async function analyseSpfWithLookups(records: string[][], lookup: SpfLookup, dom
 // as info-level and worded as "not detected", never "DKIM missing". Claiming
 // otherwise would violate the rule that we never report a finding we cannot
 // evidence, and would be a false positive on a correctly configured domain.
-const COMMON_DKIM_SELECTORS = [
+export const COMMON_DKIM_SELECTORS = [
   "google", // Google Workspace
   "selector1", // Microsoft 365
   "selector2", // Microsoft 365 (rotation pair)
@@ -272,7 +272,7 @@ type DkimAnalysis = {
 // A DKIM key record is a TXT value containing a p= public key tag. The v=DKIM1
 // tag is recommended but genuinely optional per RFC 6376, so we key off p=
 // and treat v= as a bonus signal rather than requiring it.
-function looksLikeDkimRecord(value: string): boolean {
+export function looksLikeDkimRecord(value: string): boolean {
   return /(^|;)\s*p\s*=/.test(value) && (/v\s*=\s*DKIM1/i.test(value) || /(^|;)\s*k\s*=/.test(value));
 }
 
@@ -441,7 +441,7 @@ type DnssecAnalysis = {
 
 const DS_RR_TYPE = 43;
 
-async function checkDnssec(domain: string): Promise<DnssecAnalysis> {
+export async function checkDnssec(domain: string): Promise<DnssecAnalysis> {
   // Node's dns module has no DS record type (dns.resolve throws on it), so ask
   // Cloudflare's DNS-over-HTTPS JSON API for the parent-zone delegation signer,
   // as recon.ts does for A records. A DS record at the parent is what makes a

@@ -31,6 +31,12 @@ export function describeRefusal(body: { error?: unknown; reason?: unknown; host?
   return typeof body.host === "string" ? `${body.host}: ${reason}` : reason;
 }
 
+/** Every reason a move was refused, in words, when the route listed them. Empty when it didn't. */
+export function describeBlockers(body: { blockers?: unknown } & Record<string, unknown>): string[] {
+  if (!Array.isArray(body.blockers)) return [];
+  return body.blockers.map((b) => (b && typeof b === "object" ? describeRefusal(b, "") : "")).filter(Boolean);
+}
+
 export const SCOPE_REFUSAL_TEXT: Readonly<Record<ScopeHostRefusal["reason"], string>> = {
   invalid_host: "not a valid host name",
   domain_not_verified: "the customer hasn't verified this domain, so it can't be in scope (it can still be excluded)",
