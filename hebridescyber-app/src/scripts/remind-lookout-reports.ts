@@ -15,7 +15,7 @@ async function main() {
     console.log("No Lookout reports are late or due soon.");
     return;
   }
-  const sent = await sendEmail({ to: process.env.CONTACT_EMAIL || "hello@hebridescyber.co.uk", ...mail });
+  const sent = await sendEmail({ to: process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk", ...mail });
   if (!sent.ok) {
     console.error(`Lookout reports are due but the reminder could not be sent: ${sent.error}`);
     process.exit(1);

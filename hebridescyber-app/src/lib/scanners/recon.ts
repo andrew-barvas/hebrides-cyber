@@ -1,6 +1,6 @@
 // Passive reconnaissance: Shodan InternetDB (free, no key) + crt.sh subdomain
 // enumeration via Certificate Transparency logs. No credentials required.
-import { QUICK, readCertificates } from "../crtSh";
+import { readCertificates, SCAN } from "../crtSh";
 import { ownerDomain } from "./registrableDomain";
 
 export type ReconResult =
@@ -94,7 +94,7 @@ async function queryShodan(ip: string): Promise<ShodanData | null | "failed"> {
 
 async function queryCrtSh(domain: string): Promise<SubdomainEntry[] | null> {
   try {
-    const read = await readCertificates(domain, QUICK);
+    const read = await readCertificates(domain, SCAN);
     if (!read.ok) return null;
 
     const byName = new Map<string, SubdomainEntry>();

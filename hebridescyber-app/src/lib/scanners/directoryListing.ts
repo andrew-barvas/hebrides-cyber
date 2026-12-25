@@ -7,14 +7,14 @@
 import {
   type Baseline,
   normaliseBody,
-  fetchBaseline,
+  fetchBaseline, isNoAnswer,
   matchesBaselineHeaders,
   isCatchAllBody,
 } from "./httpProbe";
 import { buildHttpEvidence, type FindingEvidence } from "../findingEvidence";
 
 export type DirectoryListingResult =
-  | { status: "checked"; listings: OpenDirectory[] }
+  | { status: "checked"; listings: OpenDirectory[]; /** checkIds whose request got no answer (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "error"; note: string };
 
 export type OpenDirectory = {
@@ -60,13 +60,14 @@ function countListedEntries(body: string): number | null {
   return hrefs ? hrefs.length : null;
 }
 
-async function probeDirectory(baseUrl: string, path: string, baseline: Baseline): Promise<OpenDirectory | null> {
+async function probeDirectory(baseUrl: string, path: string, baseline: Baseline): Promise<OpenDirectory | null | "no-answer"> {
   const url = baseUrl.replace(/\/$/, "") + path;
   try {
     const res = await fetch(url, {
       redirect: "manual", // a redirect elsewhere (e.g. to a 404 page) is not a listing
       signal: AbortSignal.timeout(6000),
     });
+    if (isNoAnswer(res.status)) return "no-answer";
     if (res.status !== 200) return null;
 
     const contentType = res.headers.get("content-type") ?? "";
@@ -74,7 +75,7 @@ async function probeDirectory(baseUrl: string, path: string, baseline: Baseline)
 
     if (matchesBaselineHeaders(baseline, res)) return null;
 
-    const text = await res.text().catch(() => "");
+    const text = await res.text();
     if (!INDEX_TITLE.test(text) || !PARENT_DIRECTORY.test(text)) return null;
 
     const masked = normaliseBody(text, path);
@@ -87,7 +88,7 @@ async function probeDirectory(baseUrl: string, path: string, baseline: Baseline)
       evidence: buildHttpEvidence({ url, status: res.status, headers: res.headers, matched: heading }),
     };
   } catch {
-    return null; // Network errors are not findings.
+    return "no-answer"; // Not a finding, and not proof the listing is off either.
   }
 }
 
@@ -96,13 +97,12 @@ export async function checkDirectoryListing(targetUrl: string): Promise<Director
     const origin = new URL(targetUrl).origin;
     const baseline = await fetchBaseline(origin);
 
-    const results = await Promise.allSettled(CANDIDATE_PATHS.map((p) => probeDirectory(origin, p, baseline)));
+    const results = await Promise.all(CANDIDATE_PATHS.map((p) => probeDirectory(origin, p, baseline)));
+    if (results.every((r) => r === "no-answer")) return { status: "error", note: "The site didn't answer, so directory listings weren't checked." };
 
-    const listings = results
-      .filter((r): r is PromiseFulfilledResult<OpenDirectory> => r.status === "fulfilled" && r.value !== null)
-      .map((r) => r.value);
-
-    return { status: "checked", listings };
+    const listings = results.filter((r): r is OpenDirectory => r !== null && r !== "no-answer");
+    const incompleteChecks = CANDIDATE_PATHS.filter((_, i) => results[i] === "no-answer").map((p) => `directory-listing.open-directory:${p}`);
+    return { status: "checked", listings, ...(incompleteChecks.length ? { incompleteChecks } : {}) };
   } catch (err) {
     return { status: "error", note: `Directory listing scan failed: ${(err as Error).message}` };
   }
