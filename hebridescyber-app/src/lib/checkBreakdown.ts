@@ -55,6 +55,8 @@ export function headersRow(headers: HeadersResult | undefined): BreakdownRow | n
 
 export function emailRow(dns: DnsResult | undefined): BreakdownRow | null {
   if (dns?.status !== "checked") return null;
+  // A lookup that got no answer: we can't say either is missing.
+  if (dns.incompleteChecks?.some((id) => id === "dns.spf-missing" || id === "dns.dmarc-missing")) return null;
   const spf = dns.spf.present;
   const dmarc = dns.dmarc.present;
   // DKIM informs the detail but not pass/fail: a custom selector can't be
