@@ -131,6 +131,17 @@ describe("sendServiceChangeAlerts", () => {
     expect(sendEmailMock.mock.calls[0][0].subject).toBe("shop.test now answers from a different network");
   });
 
+  it("isn't put off by an older deep scan it only reads for its ports", async () => {
+    const deep = { networkExposure: { status: "completed", ports: [{ port: 443, service: "https" }] } };
+    seenAt(...Array.from({ length: 5 }, () => ["203.0.113.4"]), ["198.51.100.1"]);
+    const results = replies.scan_results.data as Array<Record<string, unknown>>;
+    results.forEach((r, n) => (r.tls = cert(n === 5 ? "Odd CA" : "Let's Encrypt")));
+    Object.assign(results[5], deep);
+    const seen = await run({ ...at("192.0.2.1"), ...deep, tls: cert("Odd CA") });
+    expect(seen.address?.now).toEqual(["192.0.2.1"]);
+    expect(seen.issuer?.now).toBe("Odd CA");
+  });
+
   it("says nothing about an address when it can't tell a move from normal behaviour", async () => {
     seenAt(["203.0.113.4"], ["203.0.113.4"]);
     await run(at("203.0.9.9")); // same network

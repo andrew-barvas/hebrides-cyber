@@ -694,6 +694,18 @@ describe("sendAttackSurfaceAlerts", () => {
     expect(retry.reported?.dnsChanges).toHaveLength(1);
   });
 
+  it("still retries a DNS change when another scan stored something while its email was failing", async () => {
+    Object.assign(snapshot()!, { known_fields: ALL_KNOWN.filter((f) => f !== "dkim") });
+    sendEmailMock.mockImplementationOnce(async () => {
+      Object.assign(snapshot()!, { dkim: ["google (key 01020304)"], known_fields: ALL_KNOWN, captured_at: "2026-10-06T12:00:05+00:00" });
+      return { ok: false, error: "down" };
+    });
+    const zone = { ...ZONE, mx: [{ priority: 5, exchange: "new.example" }], dkim: { google: dnsError("ESERVFAIL") } };
+    expect((await run(zone)).delivered).toBe(false);
+    expect(snapshot()).toMatchObject({ mx: ZONE_VALUES.mx, dkim: ["google (key 01020304)"], known_fields: ALL_KNOWN });
+    expect((await run(zone)).reported?.dnsChanges.map((c) => c.field)).toEqual(["mx"]);
+  });
+
   it("retries a released hostname a week later even though its certificate is now older than 14 days", async () => {
     db.asset_inventory = [asset("shop.example.com", false)];
     const recon = { ...RECON, subdomains: [{ name: "shop.example.com", issuer: "R11", notBefore: daysAgo(12), firstNotBefore: daysAgo(12) }] } as ReconResult;

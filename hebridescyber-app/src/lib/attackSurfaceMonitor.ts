@@ -551,6 +551,27 @@ async function releaseHostnames(supabase: SupabaseClient, ownerId: string, claim
   return errors;
 }
 
+/**
+ * Puts a claimed DNS change back so the next scan reports it again. When another
+ * scan has stored something since, only the changed records go back, over
+ * whatever that scan left. Returns an error message, or null.
+ */
+async function releaseDns(supabase: SupabaseClient, ownerId: string, domain: string, claimedAt: string, before: Record<string, unknown>, changes: DnsChange[]): Promise<string | null> {
+  let stamp = claimedAt;
+  let values = before;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const put = await supabase.from("dns_snapshots").update(values).eq("owner", ownerId).eq("target_host", domain).eq("captured_at", stamp).select("target_host");
+    if (put.error) return put.error.message;
+    if ((put.data ?? []).length > 0) return null;
+    const row = await supabase.from("dns_snapshots").select("captured_at").eq("owner", ownerId).eq("target_host", domain).maybeSingle();
+    if (row.error) return row.error.message;
+    if (!row.data) return null; // the account's data was removed meanwhile
+    stamp = (row.data as { captured_at: string }).captured_at;
+    values = { ...Object.fromEntries(changes.map((c) => [c.field, c.before])), captured_at: new Date().toISOString() };
+  }
+  return "other scans kept changing it";
+}
+
 export async function sendAttackSurfaceAlerts(
   supabase: SupabaseClient,
   ownerId: string,
@@ -691,13 +712,8 @@ export async function sendAttackSurfaceAlerts(
     // Nothing delivered: release the claims so the next scan retries.
     for (const message of await releaseHostnames(supabase, ownerId, claimedHosts, now)) fail(`could not release new hostnames for a retry: ${message}`);
     if (claimedDns.length > 0 && previous) {
-      const { error } = await supabase
-        .from("dns_snapshots")
-        .update({ ...snapshotColumns(previous.snapshot, fields), captured_at: previous.capturedAt })
-        .eq("owner", ownerId)
-        .eq("target_host", domain)
-        .eq("captured_at", now);
-      if (error) fail(`could not release the DNS change for a retry: ${error.message}`);
+      const problem = await releaseDns(supabase, ownerId, domain!, now, { ...snapshotColumns(previous.snapshot, fields), captured_at: previous.capturedAt }, claimedDns);
+      if (problem) fail(`could not release the DNS change for a retry: ${problem}`);
     }
     return result;
   } catch (err) {

@@ -104,15 +104,15 @@ export async function sendServiceChangeAlerts(
       return scanIds.flatMap((id) => evidence.byScan.get(id) ?? []);
     };
     const earlier = await load(ids.slice(0, COMPARED_SCANS));
+    const issuer = newCertificateIssuer(current, earlier);
+    const address = movedAddress(current, earlier);
     // A run of quick scans would leave nothing to compare a deep one with, and
     // what it found would count as known from then on without anyone being told.
     const isDeep = (e: ScanEvidence) => e.networkExposure?.status === "completed" && Boolean(e.networkExposure.ports?.length);
     if (isDeep(current) && !earlier.some(isDeep) && ids.length > COMPARED_SCANS) earlier.push(...(await load(ids.slice(COMPARED_SCANS))).filter(isDeep).slice(0, 1));
 
     const seen = firstSeenServices(current, earlier);
-    const issuer = newCertificateIssuer(current, earlier);
     const anySeen = seen.ports.length > 0 || seen.software.length > 0;
-    const address = movedAddress(current, earlier);
     if (!anySeen && !issuer && !address) return result;
     const { owner, email, wants } = await loadOwner(supabase, ownerId);
     const siteUrl = opts.siteUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";

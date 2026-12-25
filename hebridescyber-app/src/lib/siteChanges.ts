@@ -84,7 +84,7 @@ function certificateText(c: Certificate): string {
 
 /** Changes and gaps from scans in the order they ran, newest first. The first scan of each site only sets what the next is compared with. */
 export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]; gaps: SiteGap[] } {
-  const last = new Map<string, { everyday?: Ports; deep?: Ports; software?: Software; certificate?: Certificate; dns?: DnsRecords }>();
+  const last = new Map<string, { everyday?: Ports; deep?: Ports; software?: Software; certificate?: Certificate; dns?: DnsRecords; found?: ScanEvidence[] }>();
   const changes: SiteChange[] = [];
   const gaps: SiteGap[] = [];
 
@@ -132,6 +132,10 @@ export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]
       }
     }
 
+    const found = before.found ?? [];
+    const moved = movedAddress(scan, found);
+    if (moved) add("dns", `The site moved to a different network: ${moved.now.join(", ")} (before: ${moved.before.join(", ")})`);
+
     const missing: ChangeKind[] = [];
     if (before.everyday && !now.everyday) missing.push("port");
     if (before.software && !now.software) missing.push("software");
@@ -147,6 +151,7 @@ export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]
       software: now.software ?? before.software,
       certificate: now.certificate ?? before.certificate,
       dns: dns ?? before.dns,
+      found: scan.ips?.length ? [{ ips: scan.ips }, ...found].slice(0, ADDRESS_SCANS) : found,
     });
   }
   return { changes: newestFirst(changes), gaps: newestFirst(gaps) };
@@ -193,6 +198,8 @@ export function newCertificateIssuer(current: ScanEvidence, earlier: ScanEvidenc
   return { now, before: before[0] };
 }
 
+/** Scans of a site, newest first, that its address is compared with. */
+const ADDRESS_SCANS = 5;
 const networkOf = (ip: string) => ip.split(".").slice(0, 2).join(".");
 
 /**
