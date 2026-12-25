@@ -1,6 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+
+const active = vi.hoisted(() => ({ on: false }));
+vi.mock("./activeTesting", () => ({ activeTestingEnabled: () => active.on }));
+
 import { ENGAGEMENT_STATES, canTransition } from "./exploitability/scope/engagementState";
-import { NEXT_STATE, REFUSAL_TEXT, SCOPE_REFUSAL_TEXT, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, toLocalInput } from "./engagementAdmin";
+import { NEXT_STATE, REFUSAL_TEXT, SCOPE_REFUSAL_TEXT, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, passiveRunWarning, toLocalInput } from "./engagementAdmin";
 
 const TOOLS = /sqlmap|hydra|ffuf|nuclei|strix|cairn|exploit|payload|brute|spray/i;
 
@@ -12,6 +16,24 @@ describe("NEXT_STATE", () => {
         expect(NEXT_STATE[from] === to, `${from} -> ${to}`).toBe(canTransition(from, to));
       }
     }
+  });
+});
+
+describe("passiveRunWarning", () => {
+  beforeEach(() => {
+    active.on = false;
+  });
+
+  it("says an active-testing engagement's scans are passive while the switch is off, without naming a tool", () => {
+    expect(passiveRunWarning("offensive")).toMatch(/^Active testing is switched off for the whole platform, so our scans of this engagement only look/);
+    expect(passiveRunWarning("offensive")).not.toMatch(TOOLS);
+  });
+
+  it("has nothing to add for a passive engagement, or once the switch is on", () => {
+    expect(passiveRunWarning("safe")).toBeNull();
+    expect(passiveRunWarning("exposure")).toBeNull();
+    active.on = true;
+    expect(passiveRunWarning("offensive")).toBeNull();
   });
 });
 

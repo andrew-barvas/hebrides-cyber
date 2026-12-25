@@ -158,7 +158,7 @@ describe("auditOffensiveGate", () => {
       action: "offensive_scan.ran",
       resourceType: "scan_job",
       resourceId: "job-1",
-      metadata: { target_url: URL, profile: "offensive", engagement_id: ENG },
+      metadata: { target_url: URL, profile: "offensive", engagement_id: ENG, active_testing: false },
     });
   });
 
