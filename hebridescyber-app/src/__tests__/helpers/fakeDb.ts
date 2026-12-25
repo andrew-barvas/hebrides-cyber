@@ -84,6 +84,16 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
       is: (c: string, v: null) => (filters.push((r) => (r[c] ?? null) === v), q),
+      // Only "col.is.null" and "col.lt.value" terms.
+      or: (terms: string) => {
+        const tests = terms.split(",").map((t) => {
+          const [, c, how, v] = /^(\w+)\.(is|lt)\.(.+)$/.exec(t) ?? [];
+          if (!c || (how === "is" && v !== "null")) throw new Error(`fakeDb: or(${t}) isn't supported`);
+          return (r: Row) => (how === "is" ? (r[c] ?? null) === null : r[c] != null && String(r[c]) < v);
+        });
+        filters.push((r) => tests.some((f) => f(r)));
+        return q;
+      },
       not: (c: string, how: string, v: unknown) => {
         if (how === "in") {
           const ids = String(v).slice(1, -1).split(",");
