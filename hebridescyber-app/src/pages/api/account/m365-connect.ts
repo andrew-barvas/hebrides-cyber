@@ -51,7 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (isMissingSchemaError(error)) return res.status(503).json({ error: "Microsoft 365 connections aren't available yet — try again shortly." });
       return respondInternalError(res, "account/m365-connect", error);
     }
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "m365_tenant.disconnected", resourceType: "m365_tenant" });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "m365_tenant.disconnected", resourceType: "m365_tenant" });
     return res.status(200).json({
       ok: true,
       // Forgetting the tenant stops our scans. Removing the consent itself is
@@ -72,6 +72,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const nonce = newNonce();
   res.setHeader("Set-Cookie", nonceCookie(nonce));
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "m365_tenant.consent_started", resourceType: "m365_tenant" });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "m365_tenant.consent_started", resourceType: "m365_tenant" });
   return res.status(200).json({ url: adminConsentUrl(config, signState(caller.ownerId, nonce, config)) });
 }

@@ -124,6 +124,7 @@ export async function auditOffensiveGate(
   if (decision.allowed) {
     await logAuditEvent(admin, {
       actorId: job.owner,
+      ownerId: job.owner,
       action: "offensive_scan.ran",
       resourceType: "scan_job",
       resourceId: job.id,
@@ -133,6 +134,7 @@ export async function auditOffensiveGate(
   }
   await logAuditEvent(admin, {
     actorId: job.owner,
+    ownerId: job.owner,
     action: "offensive_scan.refused",
     resourceType: "scan_job",
     resourceId: job.id,
@@ -148,6 +150,7 @@ export async function auditOffensiveGate(
   if (decision.engagementId && (decision.reason === "out_of_engagement_scope" || decision.reason === "engagement_profile_disallows")) {
     await logAuditEvent(admin, {
       actorId: job.owner,
+      ownerId: job.owner,
       action: "engagement_scope.refused",
       resourceType: "engagement",
       resourceId: decision.engagementId,

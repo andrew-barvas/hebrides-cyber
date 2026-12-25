@@ -281,6 +281,12 @@ does.
   account, sites, findings, settings and history, up to three times an hour.
   Passwords, tokens and webhook addresses are left out. The file lists what
   else isn't in it and why. A team member gets their own data, not the owner's.
+- **Activity log.** Account, "Open the activity log" lists who changed what and
+  when: the team and roles, keys and connections, sites and scans, findings,
+  testing and reports. Pick a part and a period, and download it as CSV or JSON.
+  The owner can read it, and so can the team's admins and auditors. Entries are
+  kept for 12 months. Phishing tests aren't in it, as a reader could be one of
+  the people tested. Two-factor changes appear when made on the account page.
 
 ### 3.8 Content
 

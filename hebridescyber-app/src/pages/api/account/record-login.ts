@@ -120,6 +120,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAuditEvent(supabaseAdmin, {
     actorId: caller.ownerId,
+    ownerId: caller.ownerId,
     action: result.status === "recorded" ? "login_recorder.succeeded" : "login_recorder.failed",
     resourceType: "monitored_target",
     resourceId: monitoredTargetId,

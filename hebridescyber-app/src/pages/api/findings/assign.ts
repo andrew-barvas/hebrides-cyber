@@ -76,7 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return respondInternalError(res, "findings/assign", error);
       }
     }
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "finding.unassigned", resourceType: "finding", metadata: { via: caller.via, count: unique.length } });
+    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "finding.unassigned", resourceType: "finding", metadata: { via: caller.via, count: unique.length } });
     return res.status(200).json({ count: unique.length, assignee: null });
   }
 
@@ -96,10 +96,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   await logAuditEvent(supabaseAdmin, {
     actorId: ownerId,
+    ownerId,
     action: "finding.assigned",
     resourceType: "finding",
     resourceId: unique.length === 1 ? `${unique[0].host}/${unique[0].checkId}` : null,
-    metadata: { via: caller.via, count: unique.length, assignee: assignee.id },
+    metadata: { via: caller.via, count: unique.length, assignee: assignee.id, assignee_email: assignee.email },
   });
 
   if (assignee.id !== ownerId && assignee.email) {

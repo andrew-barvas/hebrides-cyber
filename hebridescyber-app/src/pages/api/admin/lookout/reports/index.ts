@@ -61,7 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const done = await endSave(supabaseAdmin, "lookout_reports", reportId, token);
     if (written.error) return res.status(500).json({ error: written.error.message });
     if (!done.ok) return res.status(500).json({ error: done.error.message });
-    await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "lookout_report.created", resourceType: "lookout_report", resourceId: reportId, metadata: { customer, items: items.length } });
+    await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: customer, action: "lookout_report.created", resourceType: "lookout_report", resourceId: reportId, metadata: { customer, items: items.length } });
     return res.status(201).json({ report, items: items.length });
   }
 

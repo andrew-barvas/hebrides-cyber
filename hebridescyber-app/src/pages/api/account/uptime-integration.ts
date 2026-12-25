@@ -38,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       supabaseAdmin.from("uptime_integrations").delete().eq("owner", caller.ownerId).eq("provider", "uptimerobot"),
     ]);
     if (error || monitorsError) return respondInternalError(res, "account/uptime-integration", error ?? monitorsError);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "uptime.disconnected", resourceType: "uptime_integration", metadata: { provider: "uptimerobot" } });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "uptime.disconnected", resourceType: "uptime_integration", metadata: { provider: "uptimerobot" } });
     return res.status(200).json({ ok: true });
   }
 
@@ -72,6 +72,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
   if (error) return respondInternalError(res, "account/uptime-integration", error);
 
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "uptime.connected", resourceType: "uptime_integration", metadata: { provider: "uptimerobot" } });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "uptime.connected", resourceType: "uptime_integration", metadata: { provider: "uptimerobot" } });
   return res.status(200).json({ ok: true, provider: "uptimerobot" });
 }

@@ -84,7 +84,7 @@ export async function executeFindingRecheck(sb: SupabaseClient, job: RecheckJob,
     }
     await must(sb.from("scan_jobs").update({ retest_outcome: outcome }).eq("id", job.id), "Could not save the recheck's result");
     await must(sb.from("scans").update({ status: "rechecked", completed_at: now }).eq("id", scanId), "Could not finish the recheck");
-    await logAuditEvent(sb, { actorId: job.owner, action: "scan.rechecked", resourceType: "scan", resourceId: scanId, metadata: { target_url: job.target_url, tools: plan.tools, check_id: plan.checkIds[0], outcome } });
+    await logAuditEvent(sb, { actorId: job.owner, ownerId: job.owner, action: "scan.rechecked", resourceType: "scan", resourceId: scanId, metadata: { target_url: job.target_url, tools: plan.tools, check_id: plan.checkIds[0], outcome } });
     return { ok: true, outcome };
   } catch (err) {
     const error = err instanceof Error ? err.message : "unknown error";

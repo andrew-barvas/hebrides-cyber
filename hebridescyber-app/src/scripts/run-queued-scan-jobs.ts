@@ -503,6 +503,7 @@ export async function runOne(
         console.warn(`${logPrefix({ id: job.id, scan_id: scanId ?? job.scan_id })} Lookout plan: profile "${requestedProfile}" lowered to "${allowed}"`);
         await logAuditEvent(supabaseAdmin, {
           actorId: job.owner,
+          ownerId: job.owner,
           action: "lookout_scan.profile_lowered",
           resourceType: "scan_job",
           resourceId: job.id,

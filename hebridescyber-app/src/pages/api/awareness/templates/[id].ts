@@ -46,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!template || template.owner !== access.ownerId) return res.status(404).json({ error: "Template not found" });
   const config = readPhishingConfig();
   const audit = (action: string, resourceId: string, metadata: Record<string, unknown> = {}) =>
-    logAuditEvent(supabaseAdmin, { actorId: access.callerId, action, resourceType: "phishing_template", resourceId, metadata: { owner: access.ownerId, by_customer: true, ...metadata } });
+    logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: access.ownerId, action, resourceType: "phishing_template", resourceId, metadata: { owner: access.ownerId, by_customer: true, ...metadata } });
 
   if (req.method === "GET") {
     return res.status(200).json({ template, previewHtml: templatePreviewHtml(template, await companyNameOf(supabaseAdmin, access.ownerId)) });

@@ -210,10 +210,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (body.to === "in_window") await alertCustomer(supabaseAdmin, engagement, "testing_started");
   if (body.to === "closed") await eraseSecretsAtEnd(supabaseAdmin, engagement, adminId);
   if (detailFields.length > 0) {
-    await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement.updated", resourceType: "engagement", resourceId: id, metadata: { fields: detailFields } });
+    await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: engagement.owner, action: "engagement.updated", resourceType: "engagement", resourceId: id, metadata: { fields: detailFields } });
   }
   if (body.to) {
-    await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement.state_changed", resourceType: "engagement", resourceId: id, metadata: { from: engagement.state, to: body.to } });
+    await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: engagement.owner, action: "engagement.state_changed", resourceType: "engagement", resourceId: id, metadata: { from: engagement.state, to: body.to } });
   }
   return res.status(200).json({ engagement: updated.data });
 }

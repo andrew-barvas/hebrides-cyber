@@ -51,7 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Engagements aren't available yet." });
   const engagement = loaded.data;
   const now = new Date();
-  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: adminId, action, resourceType: "engagement", resourceId: id, metadata });
+  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: id, metadata });
   res.setHeader("Cache-Control", "private, no-store");
 
   if (!body) {

@@ -100,6 +100,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const report = done.data;
     await logAuditEvent(supabaseAdmin, {
       actorId: adminId,
+      ownerId: engagement.owner,
       action: current ? "engagement_report.redrafted" : "engagement_report.created",
       resourceType: "engagement_report",
       resourceId: reportId,

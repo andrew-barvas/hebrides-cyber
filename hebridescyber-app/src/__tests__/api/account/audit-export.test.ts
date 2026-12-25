@@ -5,8 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import { AUDIT_EXPORT_MAX_ROWS, csvCell, loadAuditExport, readWindow, toCsv } from "@/lib/auditExport";
+import { AUDIT_EXPORT_MAX_ROWS, csvCell, readWindow, toCsv } from "@/lib/auditExport";
 
 const { holder, authMock } = vi.hoisted(() => ({ holder: { db: null as MemoryDb | null }, authMock: vi.fn() }));
 
@@ -44,21 +43,6 @@ beforeEach(() => {
   authMock.mockResolvedValue({ ownerId: OWNER, via: "session" });
 });
 
-/** An audit log that answers as Supabase does: never more than 1,000 rows, whatever is asked for. */
-function cappedAuditLog(rows: Array<Record<string, unknown>>): SupabaseClient {
-  const from = () => {
-    let first = 0;
-    let last = Infinity;
-    const b: Record<string, unknown> = {};
-    for (const m of ["select", "eq", "like", "gte", "lte", "order"]) b[m] = () => b;
-    b.limit = (n: number) => ((last = n - 1), b);
-    b.range = (a: number, z: number) => ((first = a), (last = z), b);
-    b.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: rows.slice(first, Math.min(last + 1, first + 1000)), error: null }).then(resolve);
-    return b;
-  };
-  return { from } as unknown as SupabaseClient;
-}
-
 function call(query: Record<string, string>) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query });
   return Promise.resolve(handler(req, res)).then(() => res);
@@ -78,27 +62,44 @@ describe("GET /api/account/audit-export", () => {
     const res = await call({ prefix: "threat" });
     expect(res._getHeaders()["content-type"]).toContain("text/csv");
     const csv = res._getData() as string;
-    expect(csv.split("\r\n")[0]).toBe("created_at,action,actor,actor_email,resource_type,resource_id,metadata");
+    expect(csv.split("\r\n")[0]).toBe("created_at,action,actor,actor_email,resource_type,resource_id,metadata,area,what,who");
     expect(csv).toContain("threat_alert.sent");
     expect(csv).not.toContain("t9");
     expect(holder.db!.rows("audit_logs").some((r) => r.action === "audit_log.exported" && r.owner === OWNER)).toBe(true);
   });
 
-  it("exports every event past the 1,000 rows Supabase sends at once, and says when it had to stop", async () => {
-    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `a-${String(i).padStart(5, "0")}`, owner: OWNER, actor: null, actor_email: null, action: "threat_alert.sent", resource_type: "threat", resource_id: `r${i}`, metadata: null, created_at: new Date(NOW - 86_400_000 - i * 1000).toISOString() }));
-    const load = async (n: number) => {
-      const answered = await loadAuditExport(cappedAuditLog(rows(n)), OWNER, "threat", { from: ago(30), to: ago(0) });
-      if (!answered.ok) throw new Error(answered.error);
-      return answered;
-    };
-    const all = await load(2500);
-    expect(all.rows).toHaveLength(2500);
-    expect(new Set(all.rows.map((r) => r.resource_id)).size).toBe(2500);
-    expect(all.rows[0].resource_id).toBe("r0"); // newest first
-    expect(all.truncated).toBe(false);
-    const cut = await load(AUDIT_EXPORT_MAX_ROWS + 1);
-    expect(cut.rows).toHaveLength(AUDIT_EXPORT_MAX_ROWS);
-    expect(cut.truncated).toBe(true);
+  it("exports every event past the 1,000 rows Supabase sends at once, and gives the rest in a second part", async () => {
+    const total = AUDIT_EXPORT_MAX_ROWS + 3;
+    holder.db = memoryDb({ audit_logs: Array.from({ length: total }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`, owner: OWNER, actor: null, actor_email: null, action: "scan.completed", resource_type: "scan", resource_id: `r${i}`, metadata: null, created_at: new Date(NOW - 86_400_000 - i * 1000).toISOString() })) });
+    holder.db.maxRows = 1000;
+    const first = await call({ format: "json", area: "sites" });
+    const a = json(first);
+    expect(a.events).toHaveLength(AUDIT_EXPORT_MAX_ROWS);
+    expect(a.truncated).toBe(true);
+    expect(a.events[0].resource_id).toBe("r0"); // newest first
+    expect(first._getHeaders()["x-next-cursor"]).toBe(a.next_cursor);
+    const b = json(await call({ format: "json", area: "sites", cursor: a.next_cursor }));
+    expect(b.events.map((e: { resource_id: string }) => e.resource_id)).toEqual(["r5000", "r5001", "r5002"]);
+    expect(b).toMatchObject({ truncated: false, next_cursor: null });
+    expect(holder.db.rows("audit_logs").filter((r) => r.action === "audit_log.exported")).toHaveLength(1);
+  });
+
+  it("exports everything unless asked for one area", async () => {
+    holder.db!.rows("audit_logs").push({ id: "00000000-0000-4000-8000-000000000001", owner: OWNER, actor: OWNER, actor_email: "o@example.test", action: "team_member.role_changed", resource_type: "team", resource_id: "team", metadata: { email: "m@example.test", new_role: "auditor", target_user_id: ADMIN }, created_at: ago(1) });
+    expect(json(await call({ format: "json" })).events.map((e: { action: string }) => e.action)).toEqual(expect.arrayContaining(["team_member.role_changed", "threat_alert.sent"]));
+    const team = json(await call({ format: "json", area: "team" })).events;
+    expect(team).toEqual([expect.objectContaining({ what: "Team role changed", who: "o@example.test", metadata: { email: "m@example.test", new_role: "auditor" } })]);
+  });
+
+  it("lets a team auditor export the account, but not a plain member", async () => {
+    const membership = holder.db!.rows("team_members").find((m) => m.user_id === ADMIN)!;
+    authMock.mockResolvedValue({ ownerId: ADMIN, via: "session" });
+    membership.role = "auditor";
+    expect((await call({ account: OWNER }))._getStatusCode()).toBe(200);
+    for (const role of ["member", "developer"]) {
+      membership.role = role;
+      expect((await call({ account: OWNER }))._getStatusCode()).toBe(404);
+    }
   });
 
   it("lets a team admin export the account, but no other role", async () => {
@@ -116,7 +117,10 @@ describe("GET /api/account/audit-export", () => {
     authMock.mockResolvedValue({ ownerId: OWNER, via: "session" });
     expect((await call({ prefix: "scan" }))._getStatusCode()).toBe(400);
     expect((await call({ format: "xml" }))._getStatusCode()).toBe(400);
-    expect((await call({ from: ago(120), to: ago(0) }))._getStatusCode()).toBe(400);
+    expect((await call({ from: ago(400), to: ago(0) }))._getStatusCode()).toBe(400);
+    expect((await call({ area: "phishing" }))._getStatusCode()).toBe(400);
+    expect((await call({ area: "team", prefix: "threat" }))._getStatusCode()).toBe(400);
+    expect((await call({ cursor: "rubbish" }))._getStatusCode()).toBe(400);
     authMock.mockResolvedValue(null);
     expect((await call({}))._getStatusCode()).toBe(401);
   });
@@ -127,13 +131,13 @@ describe("auditExport helpers", () => {
     expect(csvCell("=HYPERLINK(1)")).toBe(`"'=HYPERLINK(1)"`);
     expect(csvCell('say "hi"')).toBe(`"say ""hi"""`);
     expect(csvCell({ a: 1 })).toBe(`"{""a"":1}"`);
-    expect(toCsv([])).toBe("created_at,action,actor,actor_email,resource_type,resource_id,metadata\r\n");
+    expect(toCsv([])).toBe("created_at,action,actor,actor_email,resource_type,resource_id,metadata,area,what,who\r\n");
   });
 
-  it("defaults to 30 days and caps a request at 90", () => {
+  it("defaults to 30 days and caps a request at a year", () => {
     const now = new Date("2026-12-15T00:00:00.000Z");
     expect(readWindow(undefined, undefined, now)).toEqual({ from: "2026-11-15T00:00:00.000Z", to: "2026-12-15T00:00:00.000Z" });
-    expect(readWindow("2026-01-01", "2026-12-15", now)).toHaveProperty("error");
+    expect(readWindow("2025-01-01", "2026-12-15", now)).toHaveProperty("error");
     expect(readWindow("nope", undefined, now)).toHaveProperty("error");
   });
 });

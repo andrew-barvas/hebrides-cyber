@@ -153,7 +153,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
   }
 
-  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(db, { actorId: adminId, action, resourceType: "engagement", resourceId: engagement.id, metadata });
+  const audit = (action: string, metadata: Record<string, unknown>, ownerId: string | null = engagement.owner) => logAuditEvent(db, { actorId: adminId, ownerId, action, resourceType: "engagement", resourceId: engagement.id, metadata });
   /** The normalised host when it is in scope; otherwise null, once an answer has been sent. */
   const inScope = async (raw: string): Promise<string | null> => {
     const host = normaliseScopeHost(raw);
@@ -220,7 +220,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (error) return res.status(500).json({ error: error.message });
       if (!data) return res.status(409).json({ error: "That finding has changed or can't make that move. Only a confirmed finding can be withdrawn, and a confirmed one can't go back to draft." });
       const verb = body.status === "confirmed" ? "confirmed" : body.status === "withdrawn" ? "withdrawn" : "updated";
-      await audit(`engagement_finding.${verb}`, { finding_id: body.findingId, severity: (data as { severity: string }).severity, ...(body.changes?.evidence !== undefined ? { evidence_sha256: (data as { evidence_sha256?: string | null }).evidence_sha256 ?? null } : {}) });
+      await audit(`engagement_finding.${verb}`, { finding_id: body.findingId, severity: (data as { severity: string }).severity, ...(body.changes?.evidence !== undefined ? { evidence_sha256: (data as { evidence_sha256?: string | null }).evidence_sha256 ?? null } : {}) }, (data as { status: string }).status === "draft" ? null : engagement.owner); // A draft stays out of the customer's own log.
       // Also when one already confirmed turns out to be critical. The alert goes once per finding.
       const { severity, status } = data as { severity: string; status: string };
       if (status === "confirmed" && severity === "critical") await alertCustomer(db, engagement, "critical_finding", body.findingId);

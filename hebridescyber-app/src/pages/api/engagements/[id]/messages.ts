@@ -34,7 +34,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!access) return;
   const { engagement, callerId, isOwner } = access;
   const fail = (error: { message: string }, publicMessage: string) => respondInternalError(res, ROUTE, error, { publicMessage });
-  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: callerId, action, resourceType: "engagement", resourceId: engagement.id, metadata });
+  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: callerId, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: engagement.id, metadata });
   res.setHeader("Cache-Control", "private, no-store");
 
   // Messages go with the evidence, so nothing new is taken once that date has

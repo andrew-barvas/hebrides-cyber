@@ -116,10 +116,10 @@ async function main() {
     }
     if (decision.renewed) {
       renewed++;
-      await logAuditEvent(db, { actorId: row.owner, action: "domain_verification.renewed", resourceType: "domain", resourceId: row.domain });
+      await logAuditEvent(db, { actorId: row.owner, ownerId: row.owner, action: "domain_verification.renewed", resourceType: "domain", resourceId: row.domain });
     }
     if (decision.notice === "expired") {
-      await logAuditEvent(db, { actorId: row.owner, action: "domain_verification.lapsed", resourceType: "domain", resourceId: row.domain });
+      await logAuditEvent(db, { actorId: row.owner, ownerId: row.owner, action: "domain_verification.lapsed", resourceType: "domain", resourceId: row.domain });
     }
     if (decision.notice && row.expires_at) {
       const { data: user } = await db.from("users").select("email").eq("id", row.owner).maybeSingle();

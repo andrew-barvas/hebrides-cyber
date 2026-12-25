@@ -305,6 +305,7 @@ export async function seedAdvisoryDrafts(supabase: SupabaseClient, candidates: A
     summary.drafted.push(c.key);
     await logAuditEvent(supabase, {
       actorId: null,
+      ownerId: null,
       action: "threat.drafted",
       resourceType: "threat",
       resourceId: id,

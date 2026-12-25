@@ -18,8 +18,13 @@ export type AuditEvent = {
   actorEmail?: string | null;
   /** "<resource>.<verb>" — e.g. "api_key.created", "domain_verification.failed". Keep this vocabulary stable; the admin audit UI's search filters on it. */
   action: string;
-  /** The account the event belongs to (migration 094), for the account's own audit export. Engine events have no actor, so set this. */
-  ownerId?: string | null;
+  /**
+   * The account the event belongs to (migration 094), which is not always the
+   * person who did it. The account's activity log is read by it, so it is
+   * required: null is only for events about no customer's account. Whether a
+   * customer sees the event is decided in auditCatalogue.ts.
+   */
+  ownerId: string | null;
   resourceType?: string | null;
   resourceId?: string | null;
   metadata?: Record<string, unknown> | null;

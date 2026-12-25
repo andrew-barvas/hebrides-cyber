@@ -167,7 +167,7 @@ export async function applyEngagementRetention(admin: SupabaseClient, now = new 
 
 /** Our side opened a customer's engagement evidence: who, when and what, never the content. */
 export function auditEvidenceRead(admin: SupabaseClient, adminId: string, engagementId: string, what: string): Promise<void> {
-  return logAuditEvent(admin, { actorId: adminId, action: "engagement_evidence.viewed", resourceType: "engagement", resourceId: engagementId, metadata: { what } });
+  return logAuditEvent(admin, { actorId: adminId, ownerId: null, action: "engagement_evidence.viewed", resourceType: "engagement", resourceId: engagementId, metadata: { what } });
 }
 
 export type Handling = { evidence_retention_days: number; evidence_deleted_at: string | null; approved_at: string | null; created_by: string | null; details_changed_by: string | null; approved_by: string | null };

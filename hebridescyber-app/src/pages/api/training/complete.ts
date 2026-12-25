@@ -35,7 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const r = await completeAssignment(supabaseAdmin, assignment, parsed.data.answers);
     if (!r.ok) return r.status >= 500 ? respondInternalError(res, ROUTE, { message: r.error }) : res.status(r.status).json({ error: r.error });
     if (r.value.completed && !r.value.alreadyDone) {
-      await logAuditEvent(supabaseAdmin, { actorId: null, action: "training_assignment.completed", resourceType: "training_assignment", resourceId: assignment.id, metadata: { owner: assignment.owner, course_id: assignment.course_id, score: r.value.score } });
+      await logAuditEvent(supabaseAdmin, { actorId: null, ownerId: assignment.owner, action: "training_assignment.completed", resourceType: "training_assignment", resourceId: assignment.id, metadata: { owner: assignment.owner, course_id: assignment.course_id, score: r.value.score } });
     }
     return res.status(200).json(r.value);
   } catch (err) {
