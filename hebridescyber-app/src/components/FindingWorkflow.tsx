@@ -22,6 +22,7 @@ import {
 } from "@/lib/findingStatus";
 import { SNOOZE_PRESET_DAYS, TRIAGE_REASON_MAX, TRIAGE_REASON_MIN, reasonLength } from "@/lib/findingTriage";
 import { COMMENT_MAX, type FindingComment } from "@/lib/findingWork";
+import type { FindingHistoryEntry } from "@/lib/findingHistory";
 import type { FindingSeverity } from "@/lib/findingsView";
 import { cn } from "@/lib/utils";
 
@@ -422,6 +423,65 @@ export function FindingComments({
  * current status (with a warning if a later scan still saw it), a "Move to…"
  * form, and the comments.
  */
+/** When scans found and lost this finding, and what people did about it. Loaded when opened. */
+export function FindingHistory({ token, account, host, checkId, title, version }: { token: string | null; account?: string; host: string; checkId: string; title: string; /** Changes when the finding does, to load it again. */ version?: string }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<FindingHistoryEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !token) return;
+    let cancelled = false;
+    const params = new URLSearchParams({ host, checkId });
+    if (account) params.set("account", account);
+    fetch(`/api/findings/history?${params}`, { headers: { Authorization: `Bearer ${token}` } })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(await readError(res, "Could not load the history"));
+        const body = (await res.json()) as { items: FindingHistoryEntry[] };
+        if (cancelled) return;
+        setItems(body.items);
+        setError(null);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, token, account, host, checkId, version]);
+
+  return (
+    <section className="space-y-2">
+      <Button variant="ghost" size="sm" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        {open ? "Hide history" : "Show history"}{" "}<span className="sr-only">of {title} on {host}</span>
+      </Button>
+      <div id={id} hidden={!open} className="space-y-2">
+        {error && <Alert variant="danger">{error}</Alert>}
+        {!error && !items && <p className="text-xs text-cybermuted">Loading history…</p>}
+        {!error && items && (
+          <>
+            {items.length === 0 && <p className="text-xs text-cybermuted">Nothing recorded yet.</p>}
+            <ol className="space-y-1 border-l border-cyberborder pl-3">
+              {items.map((e, i) => (
+                <li key={i} className="text-xs text-cybertext/90">
+                  <time dateTime={e.at} className="text-cybermuted">
+                    {formatWhen(e.at)}
+                  </time>{" "}
+                  {e.text}
+                  {e.by && <span className="break-all text-cybermuted"> by {e.by}</span>}
+                  {e.reason && <span className="block whitespace-pre-wrap break-words text-cybermuted">{e.reason}</span>}
+                </li>
+              ))}
+            </ol>
+            <p className="text-xs text-cybermuted">Changes people made are kept for 12 months.</p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function FindingWorkPanel({
   id,
   token,
@@ -477,6 +537,7 @@ export function FindingWorkPanel({
         />
       )}
       <FindingComments token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} />
+      <FindingHistory token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} version={finding.status} />
     </div>
   );
 }
