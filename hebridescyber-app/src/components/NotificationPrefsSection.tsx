@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import SiteAlertHistory from "@/components/SiteAlertHistory";
 import { ALERT_KINDS, ALERT_KIND_LABELS, type AlertKind } from "@/lib/alertKinds";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -191,6 +192,7 @@ export default function NotificationPrefsSection() {
             {message}
           </p>
         )}
+        <SiteAlertHistory />
       </div>
     </div>
   );

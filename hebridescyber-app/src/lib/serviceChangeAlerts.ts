@@ -13,6 +13,7 @@
 // Only what appeared is sent. Something missing may just not have answered, so
 // "gone" is left to the history. Never throws: the scan is already complete.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { AlertKind } from "./alertKinds";
 import { deliverNotice, loadOwner, type OwnerNotice } from "./attackSurfaceMonitor";
 import { escapeHtml } from "./email";
 import { hostOf } from "./findingLifecycle";
@@ -31,7 +32,7 @@ const WHY =
 const ISSUER_WHY =
   "If you or your hosting provider changed who supplies your certificates, there is nothing to do. If nobody did, check your domain and hosting accounts now: whoever can get a certificate for your site may be able to pass themselves off as it.";
 
-function notice(title: string, intro: string, items: string[], why: string, siteUrl: string): OwnerNotice {
+function notice(kind: AlertKind, title: string, intro: string, items: string[], why: string, siteUrl: string): OwnerNotice {
   const dashboardUrl = `${siteUrl}/dashboard/assets/changes`;
   const p = (text: string) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.5;">${escapeHtml(text)}</p>`;
   const html = `
@@ -43,11 +44,11 @@ function notice(title: string, intro: string, items: string[], why: string, site
       <p style="margin:16px 0 0;font-size:13px;"><a href="${dashboardUrl}">See the change history</a></p>
     </div>
   `;
-  return { title, subject: title, html, lines: [...items, why], dashboardUrl };
+  return { kind, title, subject: title, html, lines: [...items, why], dashboardUrl };
 }
 
 export function certificateIssuerNotice(site: string, issuer: { now: string; before: string }, siteUrl: string): OwnerNotice {
-  return notice(`The certificate on ${site} comes from a new issuer`, "Your latest scan saw a certificate from an issuer none of your recent scans had seen.", [`Now issued by ${issuer.now}`, `Before, by ${issuer.before}`], ISSUER_WHY, siteUrl);
+  return notice("certificates", `The certificate on ${site} comes from a new issuer`, "Your latest scan saw a certificate from an issuer none of your recent scans had seen.", [`Now issued by ${issuer.now}`, `Before, by ${issuer.before}`], ISSUER_WHY, siteUrl);
 }
 
 export function serviceChangeNotice(site: string, seen: FirstSeen, siteUrl: string): OwnerNotice {
@@ -55,7 +56,7 @@ export function serviceChangeNotice(site: string, seen: FirstSeen, siteUrl: stri
   const listed = items.slice(0, MAX_LISTED);
   if (items.length > listed.length) listed.push(`…and ${items.length - listed.length} more in the change history`);
   const title = `New service or software seen on ${site}`;
-  return notice(title, "Your latest scan saw these for the first time in recent scans.", listed, WHY, siteUrl);
+  return notice("new_services", title, "Your latest scan saw these for the first time in recent scans.", listed, WHY, siteUrl);
 }
 
 export type ServiceChangeResult = { seen: FirstSeen | null; issuer: { now: string; before: string } | null; delivered: boolean; errors: string[] };

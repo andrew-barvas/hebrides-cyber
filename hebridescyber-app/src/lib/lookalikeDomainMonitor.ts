@@ -51,17 +51,14 @@
 //     a sweep here costs real external requests with no one to tell.
 //   - Before migration 053 this quietly does nothing. It never throws: a
 //     scan is already complete by the time this runs.
-import { sendTracked } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parse } from "tldts";
 import { isMissingSchemaError } from "./dbErrors";
-import { escapeHtml, sendEmail } from "./email";
+import { escapeHtml } from "./email";
 import { LOOKALIKE_TECHNIQUE_LABELS, emailResponseSteps, lookalikeTechniqueLabel } from "./lookalikeResponse";
-import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
-import { sendTeamsNotice } from "./msTeams";
+import type { OwnerContext } from "./emergingThreatAlerts";
 import { ownerDomain } from "./scanners/registrableDomain";
-import { loadOwner } from "./attackSurfaceMonitor";
-import { sendSlackNotice } from "./slack";
+import { deliverNotice, loadOwner } from "./attackSurfaceMonitor";
 import { forPublicLog } from "./publicLog";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -334,40 +331,8 @@ export type LookalikeMonitorOptions = {
   checkCandidate?: (domain: string) => Promise<CandidateCheckResult>;
 };
 
-async function deliver(supabase: SupabaseClient, owner: OwnerContext, email: string | null, domain: string, findings: LookalikeFinding[], siteUrl: string): Promise<{ delivered: boolean; errors: string[] }> {
-  const errors: string[] = [];
-  let delivered = false;
-
-  if (email) {
-    const { subject, html } = buildLookalikeDomainEmail(domain, findings, siteUrl);
-    const sent = await sendEmail({ to: email, subject, html });
-    if (sent.ok) delivered = true;
-    else errors.push(`email failed: ${sent.error}`);
-  } else {
-    errors.push("no email address on file");
-  }
-
-  const title = noticeTitle(domain, findings);
-  const lines = noticeLines(domain, findings);
-  const dashboardUrl = `${siteUrl}/dashboard/assets`;
-  const channels = channelsFor(owner);
-  if (channels.slack) {
-    try {
-      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl));
-      delivered = true;
-    } catch (err) {
-      errors.push(`Slack failed: ${(err as Error).message}`);
-    }
-  }
-  if (channels.teams) {
-    try {
-      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl));
-      delivered = true;
-    } catch (err) {
-      errors.push(`Teams failed: ${(err as Error).message}`);
-    }
-  }
-  return { delivered, errors };
+function deliver(supabase: SupabaseClient, owner: OwnerContext, email: string | null, domain: string, findings: LookalikeFinding[], siteUrl: string) {
+  return deliverNotice(supabase, owner, email, { kind: "lookalike_domains", ...buildLookalikeDomainEmail(domain, findings, siteUrl), title: noticeTitle(domain, findings), lines: noticeLines(domain, findings), dashboardUrl: `${siteUrl}/dashboard/assets` });
 }
 
 export async function sendLookalikeDomainAlerts(supabase: SupabaseClient, ownerId: string, targetUrl: string, opts: LookalikeMonitorOptions = {}): Promise<LookalikeMonitorResult> {

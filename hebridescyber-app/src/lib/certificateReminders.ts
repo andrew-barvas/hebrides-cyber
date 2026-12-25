@@ -44,7 +44,7 @@ export function certificateNotice(reminders: CertReminder[], siteUrl: string) {
       <p><a href="${escapeHtml(dashboardUrl)}">Open your assets</a></p>
       <p style="color:#4b5563;font-size:12px;">You get up to four reminders for each certificate, the last with a day or two to go. You can switch them off in your account settings.</p>
     </div>`;
-  return { subject: title, html, title, lines, dashboardUrl };
+  return { kind: "certificates" as const, subject: title, html, title, lines, dashboardUrl };
 }
 
 export type ReminderResult = { sites: number; unanswered: number; sent: number; errors: string[] };

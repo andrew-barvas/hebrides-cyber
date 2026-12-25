@@ -54,6 +54,8 @@ import { planIncludes } from "./planAccess";
 import type { ReconResult } from "./scanners/recon";
 import { COMMON_DKIM_SELECTORS, checkDnssec, looksLikeDkimRecord } from "./scanners/dns";
 import { isWithinDomain, ownerDomain } from "./scanners/registrableDomain";
+import { recordSiteAlert } from "./siteAlertHistory";
+import type { SiteAlertChannel } from "./siteAlertHistoryText";
 import { sendSlackNotice } from "./slack";
 
 /** Hostnames listed in one alert; the rest are counted. */
@@ -492,23 +494,28 @@ export async function loadOwner(supabase: SupabaseClient, ownerId: string): Prom
   return { owner, email: u?.email ?? null, alerting, wants: (kind) => alerting && !off.includes(kind) };
 }
 
-export type OwnerNotice = { subject: string; html: string; title: string; lines: string[]; dashboardUrl: string };
+export type OwnerNotice = { kind: AlertKind; subject: string; html: string; title: string; lines: string[]; dashboardUrl: string };
 
 function deliver(supabase: SupabaseClient, owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string) {
-  return deliverNotice(supabase, owner, email, { ...buildAttackSurfaceEmail(changes, siteUrl), title: noticeTitle(changes), lines: noticeLines(changes), dashboardUrl: `${siteUrl}/dashboard/assets` });
+  return deliverNotice(supabase, owner, email, { kind: changes.newHostnames.length > 0 ? "new_hostnames" : "dns_changes", ...buildAttackSurfaceEmail(changes, siteUrl), title: noticeTitle(changes), lines: noticeLines(changes), dashboardUrl: `${siteUrl}/dashboard/assets` });
 }
 
-/** Sends one notice by email, and to Slack and Teams where the owner's plan and settings allow. */
+/** Sends one notice by email, and to Slack and Teams where the owner's plan and settings allow, and records it for the owner's alert history. */
 export async function deliverNotice(supabase: SupabaseClient, owner: OwnerContext, email: string | null, notice: OwnerNotice): Promise<{ delivered: boolean; errors: string[] }> {
-  const { subject, html, title, lines, dashboardUrl } = notice;
+  const { kind, subject, html, title, lines, dashboardUrl } = notice;
   const errors: string[] = [];
-  let delivered = false;
+  const sentTo: SiteAlertChannel[] = [];
+  const failed: SiteAlertChannel[] = [];
 
   if (email) {
     const sent = await sendEmail({ to: email, subject, html });
-    if (sent.ok) delivered = true;
-    else errors.push(`email failed: ${sent.error}`);
+    if (sent.ok) sentTo.push("email");
+    else {
+      failed.push("email");
+      errors.push(`email failed: ${sent.error}`);
+    }
   } else {
+    failed.push("email");
     errors.push("no email address on file");
   }
 
@@ -516,20 +523,23 @@ export async function deliverNotice(supabase: SupabaseClient, owner: OwnerContex
   if (channels.slack) {
     try {
       await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl));
-      delivered = true;
+      sentTo.push("slack");
     } catch (err) {
+      failed.push("slack");
       errors.push(`Slack failed: ${(err as Error).message}`);
     }
   }
   if (channels.teams) {
     try {
       await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl));
-      delivered = true;
+      sentTo.push("teams");
     } catch (err) {
+      failed.push("teams");
       errors.push(`Teams failed: ${(err as Error).message}`);
     }
   }
-  return { delivered, errors };
+  await recordSiteAlert(supabase, owner.ownerId, { kind, title, channels: sentTo, failed });
+  return { delivered: sentTo.length > 0, errors };
 }
 
 const chunks = <T,>(items: T[]) => Array.from({ length: Math.ceil(items.length / STAMP_CHUNK) }, (_, i) => items.slice(i * STAMP_CHUNK, (i + 1) * STAMP_CHUNK));

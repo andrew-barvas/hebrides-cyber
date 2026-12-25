@@ -1597,6 +1597,12 @@ Tier A only. Records or revokes the per-site authorization that the opt-in `offe
 - `DELETE { "targetUrl" }` revokes it on any plan.
 - Being authorised is not enough on its own: the scan worker still requires Tier A, an unexpired and unrevoked authorization, and a verified domain, and otherwise runs the scan under `safe` and records the refusal.
 
+### `GET /api/account/site-alert-history`
+
+The alerts sent about the account's own sites in the last 90 days, newest first, and any that didn't get through. Logged-in session only, on any plan.
+
+`200` → `{ "days": 90, "entries": [{ "at", "kind", "title", "sent", "channels", "failed" }] }`, where `channels` and `failed` hold `email`, `slack` or `teams`.
+
 ### `GET /PATCH /api/account/notification-prefs`
 
 Reads or updates email preferences on your subscription: `notify_email`, `notify_score_threshold` (0–100 or `null`), `notify_severity_min` (`info`…`critical` or `null`) and `notify_weekly_fix` (the weekly "one thing to fix" email, default `true`). `PATCH` takes any subset.
