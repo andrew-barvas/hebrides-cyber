@@ -22,7 +22,8 @@ vi.mock("@/lib/threatWatch/publicAdvisories", () => ({
   },
 }));
 
-import { buildFeedXml, dynamic, escapeXml, GET } from "./route";
+import { escapeXml } from "@/lib/rss";
+import { buildFeedXml, dynamic, GET } from "./route";
 
 describe("escapeXml", () => {
   it("escapes &, < and >", () => {

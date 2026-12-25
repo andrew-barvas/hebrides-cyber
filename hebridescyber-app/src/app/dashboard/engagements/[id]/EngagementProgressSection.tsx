@@ -13,7 +13,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { scoreCvss31 } from "@/lib/cvss";
-import { COVERAGE_LABEL, areaName, coverageProgress } from "@/lib/engagementCoverage";
+import { COVERAGE_LABEL, areaName, byList, coverageProgress, guidesFor } from "@/lib/engagementCoverage";
 import { DEFENCE_RESPONSES, RESPONSE_LABEL, defenceAdvice, describeMinutes, type DefenceResponse, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, CustomerProgress } from "@/lib/engagementProgress";
 import { formatWhen } from "@/lib/engagementStatus";
@@ -63,19 +63,23 @@ export default function EngagementProgressSection({ engagementId, accessToken, h
 
 function Coverage({ entries }: { entries: CustomerProgress["coverage"] }) {
   const { done, applicable } = coverageProgress(entries);
+  const lists = byList(entries);
   return (
     <Card className="mt-6">
       <CardHeader>
         <div>
           <CardTitle as="h2">What&apos;s been tested</CardTitle>
           <CardDescription>
-            {done} of {applicable} areas done, by the OWASP Web Security Testing Guide.
+            {done} of {applicable} areas done, following {guidesFor(entries)}.
           </CardDescription>
         </div>
       </CardHeader>
       <progress className="h-2 w-full accent-neon" max={applicable} value={done} aria-label="Test areas done" />
+      {lists.map((l) => (
+      <div key={l.id}>
+      {lists.length > 1 && <h3 className="mt-4 text-sm font-medium">{l.name}</h3>}
       <ul className="mt-3 divide-y divide-cyberborder text-sm">
-        {entries.map((c) => (
+        {l.entries.map((c) => (
           <li key={c.area} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
             <span>
               <span className="font-medium">{c.name}</span> <span className="text-cybermuted">{c.status === "not_applicable" && c.note ? c.note : c.plain}</span>
@@ -84,6 +88,8 @@ function Coverage({ entries }: { entries: CustomerProgress["coverage"] }) {
           </li>
         ))}
       </ul>
+      </div>
+      ))}
     </Card>
   );
 }

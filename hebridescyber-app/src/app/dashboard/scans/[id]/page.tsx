@@ -300,14 +300,16 @@ function ExportButton({
   scanId: string;
   token: string | null;
   kind?: keyof typeof EXPORTS;
-  format: "csv" | "json" | "md";
+  format: "csv" | "json" | "sarif" | "md";
   targetUrl: string;
 }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function download() {
     if (!token) return;
     setBusy(true);
+    setError(null);
     try {
       const res = await fetch(`/api/v1/scans/${scanId}/${kind}?format=${format}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -324,22 +326,23 @@ function ExportButton({
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      // Non-fatal — the report itself already rendered fine; a failed
-      // export attempt shouldn't need its own visible error state for a
-      // secondary action like this one.
+      setError("The download failed. Please try again.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <button
-      onClick={download}
-      disabled={!token || busy}
-      className="rounded-md border border-cyberborder px-4 py-2 text-sm font-medium text-cybertext/60 hover:border-neon hover:text-neon transition-colors disabled:opacity-40"
-    >
-      {busy ? "Exporting…" : `↓ ${EXPORTS[kind].label(format)}`}
-    </button>
+    <span className="inline-flex flex-col items-start gap-1">
+      <button
+        onClick={download}
+        disabled={!token || busy}
+        className="rounded-md border border-cyberborder px-4 py-2 text-sm font-medium text-cybertext/60 hover:border-neon hover:text-neon transition-colors disabled:opacity-40"
+      >
+        {busy ? "Exporting…" : `↓ ${EXPORTS[kind].label(format)}`}
+      </button>
+      {error && <span role="alert" className="text-xs text-danger">{error}</span>}
+    </span>
   );
 }
 
@@ -721,6 +724,8 @@ export default function ScanDetailPage() {
               <div className="no-print flex flex-wrap gap-2">
                 <ReplayButton scanId={result.scan_id} token={sessionToken} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} format="csv" targetUrl={targetUrl} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} format="json" targetUrl={targetUrl} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} format="sarif" targetUrl={targetUrl} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} kind="compliance" format="md" targetUrl={targetUrl} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} kind="remediation-pack" format="md" targetUrl={targetUrl} />
                 <ExecutivePdfButton scanId={result.scan_id} token={sessionToken} targetUrl={targetUrl} />

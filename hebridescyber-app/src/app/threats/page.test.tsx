@@ -65,13 +65,13 @@ beforeEach(() => {
 describe("/threats", () => {
   it("lists published advisories, then retired ones under their own heading", async () => {
     const { container } = render(await ThreatAdvisoriesPage({}));
-    const links = [...container.querySelectorAll('a[href^="/threats/"]')].map((a) => a.getAttribute("href"));
+    const links = [...container.querySelectorAll('a[href^="/threats/"]:not([href$=".xml"])')].map((a) => a.getAttribute("href"));
     expect(links).toEqual(["/threats/nemesiis", "/threats/iis2bleed", "/threats/old-one"]);
     expect(screen.getByRole("heading", { name: "No longer tracked" })).toBeInTheDocument();
     expect(container.textContent).toContain("nemesiis summary first.");
     expect(container.textContent).not.toContain("Then more.");
     expect(container.textContent).toContain("Known exploited");
-    expect(screen.getByRole("link", { name: /RSS/ })).toHaveAttribute("href", "/feed.xml");
+    expect(screen.getByRole("link", { name: /RSS/ })).toHaveAttribute("href", "/threats/feed.xml");
     expect(container.textContent).toContain("Serious software vulnerabilities, including the ones attackers are using now, with what to do about each.");
     expect(screen.queryByRole("heading", { name: "Latest vulnerabilities" })).toBeNull();
   });

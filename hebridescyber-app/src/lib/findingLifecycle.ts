@@ -15,6 +15,7 @@
 // Identity is checkId, same as findingsDiff.ts; findings without one can't
 // be tracked across scans and are skipped.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { logAuditEvent } from "./audit";
 import { isMissingSchemaError } from "./dbErrors";
 import { readAllRows } from "./pagedRead";
 import type { Finding } from "./scanners";
@@ -381,6 +382,15 @@ async function loadHistory(
   return history;
 }
 
+/** The row forgets when a finding was last fixed once it comes back, so its history (findingHistory.ts) keeps it. */
+async function logReopened(supabase: SupabaseClient, ownerId: string, host: string, scanAt: string, before: LifecycleDbRow[], after: LifecycleDbRow[]): Promise<void> {
+  const open = new Set(after.filter((r) => !r.resolved_at).map((r) => r.check_id));
+  const items = before
+    .filter((r) => r.resolved_at && open.has(r.check_id))
+    .map((r) => ({ owner: ownerId, host, check_id: r.check_id, first_seen_at: r.first_seen_at, resolved_at: r.resolved_at, found_at: scanAt }));
+  if (items.length > 0) await logAuditEvent(supabase, { ownerId, action: "finding.reopened", resourceType: "finding", metadata: { count: items.length, items } });
+}
+
 /**
  * Records this scan's findings against the site's lifecycle rows. Never
  * throws, and does nothing before migration 043 — the scan has already
@@ -462,6 +472,7 @@ export async function syncFindingLifecycle(
         return null;
       }
     }
+    await logReopened(supabaseAdmin, input.ownerId, host, input.scanAt, rows, upserts);
     return host;
   } catch (err) {
     console.error("[findingLifecycle] sync threw:", (err as Error).message);

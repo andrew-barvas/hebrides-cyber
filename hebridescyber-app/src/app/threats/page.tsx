@@ -24,7 +24,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.
 export const metadata: Metadata = {
   title: "Threat advisories | Hebrides Cyber",
   description: "Serious software vulnerabilities and the ones attackers are using now, updated through the day, with what to do about each.",
-  alternates: { canonical: `${SITE_URL}/threats` },
+  alternates: { canonical: `${SITE_URL}/threats`, types: { "application/rss+xml": `${SITE_URL}/threats/feed.xml` } },
 };
 
 const LINK = "text-atlantic underline-offset-2 hover:underline dark:text-neon";
@@ -77,8 +77,8 @@ export default async function ThreatAdvisoriesPage({ searchParams }: Props) {
         <h1 className="text-3xl font-bold text-slatedark dark:text-cybertext sm:text-4xl">Threat advisories</h1>
         <p className="mt-3 text-slatedark/80 dark:text-cybermuted">Serious software vulnerabilities, including the ones attackers are using now, with what to do about each.</p>
         <p className="mt-2 text-sm">
-          <a href="/feed.xml" className={LINK}>
-            Follow new advisories by RSS
+          <a href="/threats/feed.xml" className={LINK}>
+            Follow new threats by RSS
           </a>
           {" · "}
           <Link href="/threat-watch" className="text-atlantic underline-offset-2 hover:underline dark:text-neon">
