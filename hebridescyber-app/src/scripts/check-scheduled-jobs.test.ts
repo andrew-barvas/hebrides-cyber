@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import { JOBS, UNWATCHED, checkJobs, issueBody, judge, syncIssue } from "./check-scheduled-jobs.mjs";
+import { JOBS, UNWATCHED, checkClock, checkJobs, issueBody, judge, syncIssue } from "./check-scheduled-jobs.mjs";
 
 const WORKFLOWS = resolve(__dirname, "../../../.github/workflows");
 const now = new Date("2026-12-24T12:00:00Z");
@@ -129,5 +129,21 @@ describe("syncIssue", () => {
     const { api, writes } = fakeApi(() => []);
     expect(await syncIssue(api, [])).toBe("unchanged");
     expect(writes()).toEqual([]);
+  });
+});
+
+describe("checkClock", () => {
+  const dispatched = (minutes: number | null) => vi.fn(async () => ({ workflow_runs: minutes === null ? [] : [{ created_at: hoursAgo(minutes / 60), conclusion: "success" }] }));
+
+  it("is quiet while the clock is starting jobs", async () => {
+    const api = dispatched(12);
+    expect(await checkClock(api, now)).toEqual([]);
+    expect(api).toHaveBeenCalledWith("GET", "/actions/workflows/uptime.yml/runs?event=workflow_dispatch&per_page=1");
+  });
+
+  it("says so when it hasn't started anything for an hour, or ever", async () => {
+    for (const minutes of [61, null]) {
+      expect(await checkClock(dispatched(minutes), now)).toEqual([expect.objectContaining({ file: "job-clock", problem: expect.stringMatching(/stopped/i) })]);
+    }
   });
 });

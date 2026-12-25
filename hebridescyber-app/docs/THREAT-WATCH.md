@@ -2115,7 +2115,11 @@ this when it dispatches `scheduled-scans.yml`.
   dispatched run waits behind one that is still running. E-79's dispatch of
   the scan worker is unchanged.
 
-**Recommended next (owner, OT-87).** Use a scheduler outside GitHub. The
+**Since built: the job clock** (`docs/WORKFLOWS.md`), which starts this job at its
+own cron times once the owner turns it on. It replaces the recommendation below;
+the watchdog stays as the fallback.
+
+**Recommended at the time (owner, OT-87).** Use a scheduler outside GitHub. The
 simplest is a schedule-triggered Azure Container Apps Job running
 `threats:check` and `threats:advisories`, alongside the scan-worker job once
 `scan-workers.tf` is applied. That removes the dependency on GitHub's

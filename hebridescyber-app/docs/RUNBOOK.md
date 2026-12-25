@@ -469,7 +469,8 @@ occasionally skipped.
    - retention, deletion deadlines: the next daily run. **A missed
      `deletion-requests` run matters** because erasure requests have a 30-day
      legal deadline; check Admin → GDPR for anything close.
-5. Do not run a workflow twice in a hurry if it sends email; check its log first.
+5. **Is the job clock on, and has it stopped?** See 6.19.
+6. Do not run a workflow twice in a hurry if it sends email; check its log first.
 
 ### 6.13 GitHub-side problems
 
@@ -628,6 +629,52 @@ true`; scans queued for hours; job executions failing.
 **Verify:** a test scan completes from the job, and
 `checks.queue.oldestWaitSeconds` falls back to minutes.
 
+### 6.19 Job clock
+
+The clock starts the frequent jobs on time (`docs/WORKFLOWS.md`, "The job
+clock"). Without it they still run on GitHub's schedule, hours late.
+
+**Turn it on** (once migration 132 is live):
+
+1. Make a secret of 48 random characters, for example `openssl rand -hex 24`.
+   Set it as `JOB_CLOCK_SECRET` in the Azure Static Web App's environment
+   variables. `GITHUB_PAT` must be there too: "Run scan" already uses it.
+2. In Supabase, SQL Editor, run this with the same secret in place of `SECRET`:
+
+   ```sql
+   create extension if not exists pg_cron;
+   create extension if not exists pg_net;
+   create extension if not exists pgcrypto with schema extensions;
+   select vault.create_secret('SECRET', 'job_clock_secret');
+   select cron.schedule('job-clock', '*/2 * * * *', 'select public.job_clock_tick()');
+   select cron.schedule('job-clock-history', '7 3 * * *',
+     $$delete from cron.job_run_details where end_time < now() - interval '2 days'$$);
+   ```
+
+3. Within a few minutes `select * from job_clock` shows a row for each job, with
+   `started_at` filled in, and Actions shows runs started by
+   `workflow_dispatch`. Each job starts once straight away; that's expected.
+4. Set the GitHub repository variable `JOB_CLOCK_ENABLED` to `true`, so the
+   watchdog reports a clock that stops.
+
+**Turn it off:** `select cron.unschedule('job-clock');` and set
+`JOB_CLOCK_ENABLED` to `false`. Nothing else changes.
+
+**It has stopped:**
+
+1. `select status, return_message, start_time from cron.job_run_details order by
+   start_time desc limit 5;` An error about `job_clock_secret` means the Vault
+   secret is missing. No rows means the schedule is gone: run step 2's
+   `cron.schedule` lines again.
+2. `select status_code, content, created from net._http_response order by
+   created desc limit 5;`
+   - `401`: the two secrets differ.
+   - `503`: `JOB_CLOCK_SECRET` isn't set in Azure, or is shorter than 32.
+   - `502`: a job couldn't be started. Usually `GITHUB_PAT` has expired or can't
+     write to Actions; the site's log says which job.
+   - nothing recent: pg_net isn't sending, or the site didn't answer in 30
+     seconds.
+
 ## 7. Security incidents
 
 Treat any of these as **SEV1** until proven otherwise.
@@ -660,6 +707,7 @@ Web App's application settings (**owner-held**).
 | `RESEND_API_KEY` | GH, Azure | Resend → API keys | Emails stop until updated (6.10) |
 | `CREDENTIALS_ENC_KEY` | GH, Azure (same value) | see 7.4 | **Rotating makes stored third-party credentials unreadable** |
 | `GH_PAT` | GH | GitHub → Developer settings → tokens | On-demand scans stop dispatching until updated |
+| `JOB_CLOCK_SECRET` | Azure, and Supabase Vault as `job_clock_secret` (same value) | make a new one, set it in Azure, then `select vault.update_secret((select id from vault.secrets where name = 'job_clock_secret'), 'NEW')` | The job clock is refused until both match; jobs fall back to GitHub's schedule (6.19) |
 | `GH_APP_PRIVATE_KEY` / `GH_APP_ID` | GH | the GitHub App's settings → generate a new private key | Customer-repo features fail until updated |
 | `AZURE_STATIC_WEB_APPS_API_TOKEN` | GH | Azure portal → the SWA → reset deployment token | Deploys fail until updated |
 | `AZURE_CREDENTIALS` | GH | Azure (service principal) | Only the Container Apps paths use it; images go to ghcr.io with the workflow's own token |
