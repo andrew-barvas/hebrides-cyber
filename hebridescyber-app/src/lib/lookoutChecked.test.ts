@@ -36,6 +36,14 @@ it("reads each site's latest scan in the period, and names sites with none", asy
   });
 });
 
+it("keeps a full scan's failed deep checks when a quick scan came after it", async () => {
+  const d = db();
+  d.tables.scans.push(scan("a3", "a.test", "2026-12-24T00:00:00Z"));
+  d.tables.scan_results.push({ scan_id: "a3", results: { dns: { status: "error" } } });
+  const got = await load(d);
+  expect(got.ok && got.sites[0]).toEqual({ host: "a.test", scannedOn: "2026-12-24", gaps: [{ name: "DNS and email protection", status: "error" }, { name: "Detailed encryption check", status: "error" }] });
+});
+
 it.each(["monitored_targets", "scans", "scan_results"])("says so when %s can't be read, never that all was checked", async (table) => {
   const d = db();
   d.failing[table] = { message: "down" };
@@ -53,8 +61,8 @@ it("draws only what wasn't checked, with the text escaped", async () => {
   expect(checkedSectionHtml(undefined)).toBe("");
 });
 
-it("only says every check finished when there were sites and none has a gap", () => {
-  expect(checkedSummary({ sites: [{ host: "a", scannedOn: "2026-12-20", gaps: [] }] })).toMatch(/^Every check/);
-  expect(checkedSummary({ sites: [] })).toMatch(/no monitored sites/);
-  expect(checkedSummary({ sites: [{ host: "a", scannedOn: null, gaps: [] }] })).toMatch(/didn't run in full/);
+it("only says no check failed when there were sites and none has a gap", () => {
+  expect(checkedSummary({ sites: [{ host: "a", scannedOn: "2026-12-20", gaps: [] }] })).toMatch(/^None of the checks we ran/);
+  expect(checkedSummary({ sites: [] })).toMatch(/no monitored sites now/);
+  expect(checkedSummary({ sites: [{ host: "a", scannedOn: null, gaps: [] }] })).toMatch(/doesn't mean all is well/);
 });

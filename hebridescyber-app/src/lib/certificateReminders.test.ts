@@ -9,12 +9,17 @@ const inDays = (n: number) => new Date(now.getTime() + n * 86_400_000).toISOStri
 const cert = (left: number, lifetime = 365) => ({ validTo: inDays(left), validFrom: inDays(left - lifetime) });
 
 describe("stageFor", () => {
-  it.each([[31, null], [30, 30], [15, 30], [14, 14], [7.5, 14], [7, 7], [1.5, 7], [0.5, 1], [-1, null]] as const)("%s days left is stage %s", (left, stage) => {
+  it.each([[31, null], [30, 30], [15, 30], [14, 14], [7.5, 14], [7, 7], [2.5, 7], [1.5, 1], [0.5, 1], [-1, null]] as const)("%s days left is stage %s", (left, stage) => {
     expect(stageFor(cert(left), now)).toBe(stage);
   });
   it("leaves a certificate that renews itself alone until a week is left", () => {
     expect(stageFor(cert(29, 90), now)).toBeNull();
     expect(stageFor(cert(6, 90), now)).toBe(7);
+  });
+  it("leaves out stages a short certificate reaches every time it renews on schedule", () => {
+    expect(stageFor(cert(6, 47), now)).toBeNull();
+    expect(stageFor(cert(1.5, 47), now)).toBe(1);
+    expect(stageFor(cert(1.5, 6), now)).toBeNull();
   });
   it("says nothing without an end date", () => {
     expect(stageFor({ validTo: null, validFrom: null }, now)).toBeNull();
@@ -37,7 +42,7 @@ describe("sendCertificateReminders", () => {
     deliver.mockReset().mockResolvedValue({ delivered: true, errors: [] });
     const target = (id: string, owner: string, target_url: string) => ({ id, owner, target_url });
     db = fakeDb({
-      monitored_targets: [target("1", "paid", "https://a.test/"), target("2", "paid", "https://b.test"), target("3", "paid", "https://down.test"), target("4", "paid", "http://plain.test"), target("5", "free", "https://free.test")],
+      monitored_targets: [target("1", "paid", "https://a.test/"), target("2", "paid", "https://b.test"), target("3", "paid", "https://down.test"), target("4", "paid", "http://plain.test"), target("5", "free", "https://free.test"), target("6", "paid", "https://a.test:8443")],
       subscriptions: [{ owner: "paid", plan: "basic", status: "active" }, { owner: "free", plan: "basic", status: "canceled" }],
       users: [{ id: "paid", email: "p@x.test", is_admin: false }, { id: "free", email: "f@x.test", is_admin: false }],
     });

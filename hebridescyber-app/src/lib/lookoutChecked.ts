@@ -8,6 +8,15 @@ import { hostOf } from "./findingLifecycle";
 import { CHECKED_TITLE, CHECKED_UNREADABLE, siteText, uncheckedSites, checkedSummary, type ReportChecked } from "./lookoutCheckedText";
 import { readAllRows } from "./pagedRead";
 
+/** How far back to look for a full scan behind quick ones. */
+const EARLIER_SCANS = 10;
+const hasDeep = (r: Record<string, unknown>) => Boolean(r.extended && typeof r.extended === "object" && Object.keys(r.extended).length > 0);
+
+async function readResults(admin: SupabaseClient, scanId: string): Promise<Record<string, unknown> | null> {
+  const { data, error } = await admin.from("scan_results").select("results").eq("scan_id", scanId).maybeSingle();
+  return error ? null : ((data as { results: Record<string, unknown> | null } | null)?.results ?? null);
+}
+
 /** Never throws: a failed read is `ok: false`. */
 export async function loadReportChecked(admin: SupabaseClient, customer: string, periodStart: string, periodEnd: string): Promise<ReportChecked> {
   try {
@@ -19,24 +28,29 @@ export async function loadReportChecked(admin: SupabaseClient, customer: string,
     ]);
     if (!targets.ok || !scans.ok) return { ok: false };
     const hosts = [...new Set(targets.rows.map((t) => hostOf(t.target_url)).filter((h): h is string => h !== null))].sort();
-    const newest = new Map<string, { id: string; created_at: string }>();
-    for (const s of scans.rows) {
-      const host = hostOf(s.target_url);
-      const seen = host ? newest.get(host) : undefined;
-      if (host && (!seen || Date.parse(s.created_at) > Date.parse(seen.created_at))) newest.set(host, s);
-    }
+    const scansOf = (host: string) => scans.rows.filter((s) => hostOf(s.target_url) === host).sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at));
     const sites = [];
     // One at a time: a scan's stored results can be large.
     for (const host of hosts) {
-      const scan = newest.get(host);
-      if (!scan) {
+      const [newest, ...earlier] = scansOf(host);
+      if (!newest) {
         sites.push({ host, scannedOn: null, gaps: [] });
         continue;
       }
-      const read = await admin.from("scan_results").select("results").eq("scan_id", scan.id).maybeSingle();
-      const results = (read.data as { results: Record<string, unknown> | null } | null)?.results;
-      if (read.error || !results) return { ok: false };
-      sites.push({ host, scannedOn: scan.created_at.slice(0, 10), gaps: checkGaps(results).map(({ name, status }) => ({ name, status })) });
+      const results = await readResults(admin, newest.id);
+      if (!results) return { ok: false };
+      const gaps = checkGaps(results);
+      // A quick scan runs no deep checks, so those come from the last scan that did.
+      if (!hasDeep(results)) {
+        for (const scan of earlier.slice(0, EARLIER_SCANS)) {
+          const before = await readResults(admin, scan.id);
+          if (!before) return { ok: false };
+          if (!hasDeep(before)) continue;
+          gaps.push(...checkGaps({ extended: before.extended }));
+          break;
+        }
+      }
+      sites.push({ host, scannedOn: newest.created_at.slice(0, 10), gaps: gaps.map(({ name, status }) => ({ name, status })) });
     }
     return { ok: true, sites };
   } catch {

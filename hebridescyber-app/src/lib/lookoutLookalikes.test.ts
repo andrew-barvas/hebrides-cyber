@@ -1,5 +1,7 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { lookalikeSummarySentence, lookalikesForPeriod } from "./lookoutLookalikes";
+import { fakeDb } from "@/__tests__/helpers/fakeDb";
+import { loadReportLookalikes, lookalikeSummarySentence, lookalikesForPeriod } from "./lookoutLookalikes";
 import { renderLookoutReportHtml } from "./lookoutReportPdf";
 
 const row = (domain: string, notified: string | null, firstSeen = "2025-01-01T00:00:00Z") => ({
@@ -26,6 +28,19 @@ describe("lookalikesForPeriod", () => {
   });
 });
 
+describe("loadReportLookalikes", () => {
+  const load = (d: ReturnType<typeof fakeDb>) => loadReportLookalikes(d as unknown as SupabaseClient, "c1", "2026-11-01", "2026-11-19");
+  const db = (swept_at: string) => fakeDb({ lookalike_domains: [], lookalike_domain_sweeps: [{ owner: "c1", target_domain: "example.com", swept_at }] });
+
+  it("says when nobody looked, so an empty list isn't an all-clear", async () => {
+    expect(await load(db("2026-11-10T00:00:00Z"))).toEqual({ available: true, newInPeriod: [], totalKnown: 0 });
+    expect(await load(db("2026-10-10T00:00:00Z"))).toEqual({ available: true, newInPeriod: [], totalKnown: 0, notLooked: true });
+    const d = db("2026-11-10T00:00:00Z");
+    d.failing.lookalike_domain_sweeps = { message: "down" };
+    expect(await load(d)).toMatchObject({ available: false, failed: true });
+  });
+});
+
 describe("lookalikeSummarySentence", () => {
   it("names up to three, or says nothing when there are none", () => {
     const s = lookalikesForPeriod([row("a.com", "2026-11-02T00:00:00Z"), row("b.com", "2026-11-03T00:00:00Z"), row("c.com", "2026-11-04T00:00:00Z"), row("d.com", "2026-11-05T00:00:00Z")], "2026-11-01", "2026-11-30");
@@ -48,6 +63,9 @@ describe("the PDF's lookalike section", () => {
     expect(html).toContain("exmple.com");
     expect(html).toContain("1 lookalike domain known in all");
     expect(renderLookoutReportHtml({ ...base, lookalikes: { available: true, newInPeriod: [], totalKnown: 2 } })).toContain("No new lookalike domains of yours were spotted this period (2 known from before)");
+    const unlooked = renderLookoutReportHtml({ ...base, lookalikes: { available: true, newInPeriod: [], totalKnown: 2, notLooked: true } });
+    expect(unlooked).toContain("We didn't look for lookalike domains in this period");
+    expect(unlooked).not.toContain("No new lookalike");
     expect(renderLookoutReportHtml({ ...base, lookalikes: { available: false, newInPeriod: [], totalKnown: 0 } })).not.toContain("Lookalike domains");
   });
 });

@@ -13,7 +13,7 @@ import { readCertificate, type CertificateRead } from "./scanners/tls";
 
 export type CertStage = 1 | 7 | 14 | 30;
 const DAY_MS = 86_400_000;
-/** Issued for this long or less, a certificate is nearly always renewed by a machine, often with under 30 days left. */
+/** Issued for this long or less, a certificate is nearly always renewed by a machine, well before a tenth of its life is left. */
 const SHORT_LIFETIME_DAYS = 100;
 const AT_ONCE = 8;
 
@@ -22,9 +22,11 @@ export function stageFor(cert: Pick<CertificateRead, "validFrom" | "validTo">, n
   const end = Date.parse(cert.validTo ?? "");
   const left = (end - now.getTime()) / DAY_MS;
   if (!(left >= 0)) return null;
-  const automatic = end - Date.parse(cert.validFrom ?? "") <= SHORT_LIFETIME_DAYS * DAY_MS;
-  const stages: CertStage[] = automatic ? [1, 7] : [1, 7, 14, 30];
-  return stages.find((s) => left <= s) ?? null;
+  const life = (end - Date.parse(cert.validFrom ?? "")) / DAY_MS;
+  // Not a stage it reaches at every renewal, or a healthy site gets an email each time.
+  const stages = ([1, 7, 14, 30] as const).filter((s) => !(life <= SHORT_LIFETIME_DAYS) || s <= life / 10);
+  // The last one goes from two days out: the daily job can start hours late, and could miss the final day.
+  return stages.find((s) => left <= Math.max(s, 2)) ?? null;
 }
 
 export type CertReminder = { host: string; validTo: string; stage: CertStage; issuer: string };
@@ -40,7 +42,7 @@ export function certificateNotice(reminders: CertReminder[], siteUrl: string) {
       <ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>
       <p>Once a certificate runs out, browsers warn visitors away from the site. Renew it, or ask whoever looks after the site to. If it renews by itself, this means it hasn't yet, so check that the renewal is working.</p>
       <p><a href="${escapeHtml(dashboardUrl)}">Open your assets</a></p>
-      <p style="color:#4b5563;font-size:12px;">You get up to four reminders for each certificate, the last with a day to go. You can switch them off in your account settings.</p>
+      <p style="color:#4b5563;font-size:12px;">You get up to four reminders for each certificate, the last with a day or two to go. You can switch them off in your account settings.</p>
     </div>`;
   return { subject: title, html, title, lines, dashboardUrl };
 }
@@ -70,8 +72,9 @@ export async function sendCertificateReminders(supabase: SupabaseClient, deps: R
   const wanted = new Map<string, Set<string>>();
   for (const t of targets.rows) {
     if (!paid.has(t.owner) || !URL.canParse(t.target_url)) continue;
-    const { protocol, hostname } = new URL(t.target_url);
-    if (protocol === "https:") wanted.set(hostname, (wanted.get(hostname) ?? new Set()).add(t.owner));
+    const { protocol, hostname, port } = new URL(t.target_url);
+    // We read the certificate on 443; one on another port may be different.
+    if (protocol === "https:" && !port) wanted.set(hostname, (wanted.get(hostname) ?? new Set()).add(t.owner));
   }
   out.sites = wanted.size;
 

@@ -134,6 +134,13 @@ describe("GET/PATCH /api/account/notification-prefs — E-50/E-51", () => {
     expect(res._getStatusCode()).toBe(500);
   });
 
+  it("PATCH doesn't say saved when the account has no plan to save against", async () => {
+    queues.subscriptions = [{ data: [], error: null }];
+    const { req, res } = mockReqRes("PATCH", { notify_email: false });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(409);
+  });
+
   it("PATCH rejects an empty body with 400", async () => {
     const { req, res } = mockReqRes("PATCH", {});
     await handler(req, res);

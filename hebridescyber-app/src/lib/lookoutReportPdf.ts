@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { isScreenshotFileName, SCREENSHOT_CONTAINER } from "./estateScreenshots";
 import type { ReportStatus } from "./lookoutReports";
+import { LOOKALIKES_NOT_LOOKED } from "./lookoutCheckedText";
 import type { ReportLookalikes } from "./lookoutLookalikes";
 import type { ReportBreaches } from "./lookoutBreaches";
 import { emailResponseSteps } from "./lookalikeResponse";
@@ -96,6 +97,8 @@ export function renderLookoutReportHtml(input: LookoutPdfInput): string {
        <p class="muted">${lookalikes.totalKnown} lookalike domain${lookalikes.totalKnown === 1 ? "" : "s"} known in all.</p>
        <p><b>What to do</b></p><ol>${emailResponseSteps().map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
        <p class="muted">Step-by-step blocking instructions and a ready-written registrar report for each domain are in your portal, under this report and on the Assets page.</p>`
+      : lookalikes?.notLooked
+        ? `<h2>Lookalike domains</h2><p class="muted">${LOOKALIKES_NOT_LOOKED}</p>`
       : lookalikes?.available
         ? `<h2>Lookalike domains</h2><p class="muted">No new lookalike domains of yours were spotted this period${lookalikes.totalKnown ? ` (${lookalikes.totalKnown} known from before)` : ""}.</p>`
         : "";

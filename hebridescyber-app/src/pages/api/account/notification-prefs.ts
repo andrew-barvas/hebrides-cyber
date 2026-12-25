@@ -63,10 +63,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: "No fields to update" });
   }
 
-  const { error } = await supabaseAdmin
+  const { data: saved, error } = await supabaseAdmin
     .from("subscriptions")
     .update(updates)
-    .eq("owner", auth.ownerId);
+    .eq("owner", auth.ownerId)
+    .select("owner");
 
   if (error) {
     if (isMissingSchemaError(error)) {
@@ -76,5 +77,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     return res.status(500).json({ error: "Could not save preferences" });
   }
+  if (saved?.length === 0) return res.status(409).json({ error: "There's no plan on this account to save these against." });
   return res.json({ ok: true, ...updates });
 }

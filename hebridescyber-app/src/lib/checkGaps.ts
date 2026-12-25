@@ -43,11 +43,15 @@ const BASE_NAMES: Record<string, string> = {
   jsSecrets: "Secrets in page scripts",
   graphql: "GraphQL",
   zap: "Web application scan",
+  threat_watch: "Threat Watch matching",
 };
+/** A check added without a name here: never show the stored key. */
+const UNNAMED = "Another check";
 /** Nothing is missing when these are off: the customer hasn't connected anything for them to read. */
 const OPTIONAL = new Set(["apiSpec", "zap"]);
 
-const DEEP_NAMES: Record<ExtendedToolName, string> = {
+const DEEP_NAMES: Record<ExtendedToolName | "customNuclei", string> = {
+  customNuclei: "Your own checks",
   nuclei: "Known-flaw templates",
   zap: "Web application scan",
   sqlmap: "Database injection check",
@@ -103,8 +107,8 @@ export function checkGaps(results: Record<string, unknown> | null | undefined): 
     if (key === "extended") continue;
     const status = statusOf(value);
     if (status === "not_configured" && OPTIONAL.has(key)) continue;
-    if (status === "error" || status === "partial" || status === "not_configured") out.push({ key, name: BASE_NAMES[key] ?? key, status });
-    else if (incomplete(value)) out.push({ key, name: BASE_NAMES[key] ?? key, status: "partial" });
+    if (status === "error" || status === "partial" || status === "not_configured") out.push({ key, name: BASE_NAMES[key] ?? UNNAMED, status });
+    else if (incomplete(value)) out.push({ key, name: BASE_NAMES[key] ?? UNNAMED, status: "partial" });
   }
   const deep = results?.extended;
   for (const [key, value] of Object.entries(deep && typeof deep === "object" ? deep : {})) {
@@ -112,7 +116,7 @@ export function checkGaps(results: Record<string, unknown> | null | undefined): 
     if (key === "authCheck") continue;
     const status = statusOf(value);
     const gap = status === "error" || status === "partial" ? status : incomplete(value) ? "partial" : null;
-    if (gap) out.push({ key: `extended.${key}`, name: DEEP_NAMES[key as ExtendedToolName] ?? key, status: gap });
+    if (gap) out.push({ key: `extended.${key}`, name: DEEP_NAMES[key as ExtendedToolName] ?? UNNAMED, status: gap });
   }
   const signedIn = signedInCrawlStatus(results);
   if (signedIn?.state === "failed") out.push({ key: "signed-in", name: "Signed-in pages", status: "error" });

@@ -20,13 +20,13 @@ import type { FixReport } from "@/lib/threatWatch/fixEvidence";
 import type { LastReport } from "@/lib/lookoutLastReportText";
 import { CheckedSection } from "./CheckedSection";
 import { LastReportSection } from "./LastReportSection";
-import type { ReportChecked } from "@/lib/lookoutCheckedText";
+import { LOOKALIKES_NOT_LOOKED, type ReportChecked } from "@/lib/lookoutCheckedText";
 import { ReportCopies, type ReportVersion } from "./ReportCopies";
 
 type Report = { id: string; period_start: string; period_end: string; status: string; summary: string; published_at: string | null; acknowledged_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; analyst_note: string; business_impact: string; fix_owner: string };
 
-type Lookalikes = { available: boolean; newInPeriod: Array<{ domain: string; targetDomain: string; how: string; spottedAt: string }>; totalKnown: number };
+type Lookalikes = { available: boolean; newInPeriod: Array<{ domain: string; targetDomain: string; how: string; spottedAt: string }>; totalKnown: number; notLooked?: true };
 
 const FIX_OWNER_LABEL: Record<string, string> = { customer: "You", it_supplier: "Your IT supplier", hosting_provider: "Your hosting provider", unknown: "To be agreed" };
 
@@ -145,7 +145,7 @@ export default function LookoutReportPage() {
           <h2 id="lookalikes-heading" className="font-semibold text-cybertext">Lookalike domains</h2>
           {data.lookalikes.newInPeriod.length === 0 ? (
             <p className="text-sm text-cybermuted">
-              No new lookalike domains of yours were spotted this period{data.lookalikes.totalKnown ? ` (${data.lookalikes.totalKnown} known from before)` : ""}.
+              {data.lookalikes.notLooked ? LOOKALIKES_NOT_LOOKED : `No new lookalike domains of yours were spotted this period${data.lookalikes.totalKnown ? ` (${data.lookalikes.totalKnown} known from before)` : ""}.`}
             </p>
           ) : (
             <>

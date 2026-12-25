@@ -22,6 +22,15 @@ it("says once when the saved sign-in was refused", () => {
   expect(names({ extended: { authCheck: { status: "error", note: "n" } } })).toEqual([["Signed-in pages", "error"]]);
 });
 
+it("names the customer's own checks and Threat Watch, and never shows a stored key", () => {
+  expect(names({ threat_watch: { status: "error" }, brandNew: { status: "error" }, extended: { customNuclei: { status: "error" }, newTool: { status: "partial" } } })).toEqual([
+    ["Threat Watch matching", "error"],
+    ["Another check", "error"],
+    ["Your own checks", "error"],
+    ["Another check", "partial"],
+  ]);
+});
+
 it("copes with nothing stored, and never shows a tool's name", () => {
   expect(checkGaps(null)).toEqual([]);
   expect(checkGaps({ extended: null, n: null, s: "x" })).toEqual([]);

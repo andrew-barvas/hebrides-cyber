@@ -6,7 +6,9 @@
 // Agency plan (admins exempt), matching where SLA monitoring is sold. Email
 // only for now; Slack/Teams could follow via the existing channel webhooks.
 // Never throws — same contract as every other post-scan hook in
-// scanExecution.ts. Findings with an active triage (findingTriage.ts) are
+// scanExecution.ts — but returns what went wrong, so the daily job (slaDaily.ts)
+// can fail visibly. Sent first and marked after: two runs at once could send an
+// alert twice, but one that stops halfway can't lose it. Findings with an active triage (findingTriage.ts) are
 // skipped; before migration 046 nothing counts as triaged.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
@@ -83,9 +85,15 @@ export function buildSlaAlertEmail(host: string, alerts: { dueSoon: SlaItem[]; b
   return { subject, html };
 }
 
-export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: string, host: string, now: Date = new Date()): Promise<void> {
+export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: string, host: string, now: Date = new Date()): Promise<string[]> {
+  const problems: string[] = [];
+  const fail = (message: string) => {
+    problems.push(message);
+    console.error(`[slaAlerts] account ${ownerId}: ${forPublicLog(message)}`);
+    return problems;
+  };
   try {
-    if (!(await hasSlaAccess(supabaseAdmin, ownerId))) return;
+    if (!(await hasSlaAccess(supabaseAdmin, ownerId))) return problems;
 
     const [{ data: policyRow, error: policyError }, lifecycle, triage] = await Promise.all([
       supabaseAdmin
@@ -105,16 +113,14 @@ export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: stri
     ]);
     if (policyError || !lifecycle.ok) {
       const loadError = policyError ?? (lifecycle.ok ? null : lifecycle.error);
-      if (!isMissingSchemaError(loadError)) console.error("[slaAlerts] load failed:", loadError?.message);
-      return;
+      return isMissingSchemaError(loadError) ? problems : fail(`load failed: ${loadError?.message}`);
     }
 
     // A triage lookup that failed for another reason means we can't tell
     // what's been accepted — alerting on it anyway would email about
     // findings the customer deliberately set aside, so wait for next scan.
     if (triage.error) {
-      console.error("[slaAlerts] triage load failed:", triage.error);
-      return;
+      return fail(`triage load failed: ${triage.error}`);
     }
 
     const alerts = selectSlaAlerts(
@@ -123,18 +129,18 @@ export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: stri
       now,
       buildTriageIndex(triage.rows, now)
     );
-    if (alerts.dueSoon.length === 0 && alerts.breached.length === 0) return;
+    if (alerts.dueSoon.length === 0 && alerts.breached.length === 0) return problems;
 
-    const { data: user } = await supabaseAdmin.from("users").select("email").eq("id", ownerId).maybeSingle();
-    if (!user?.email) return;
+    const { data: user, error: userError } = await supabaseAdmin.from("users").select("email").eq("id", ownerId).maybeSingle();
+    if (userError) return fail(`could not load the user: ${userError.message}`);
+    if (!user?.email) return fail("no email address on file");
 
     const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
     const { subject, html } = buildSlaAlertEmail(host, alerts, `${siteUrl}/dashboard/sla`);
     const sent = await sendEmail({ to: user.email, subject, html });
     // Only mark what was actually delivered, so an email outage retries next scan.
     if (!sent.ok) {
-      console.error(`[slaAlerts] email failed for account ${ownerId}:`, forPublicLog(sent.error));
-      return;
+      return fail(`email failed: ${sent.error}`);
     }
 
     const stamp = now.toISOString();
@@ -143,12 +149,13 @@ export async function sendSlaAlerts(supabaseAdmin: SupabaseClient, ownerId: stri
     const mark = async (values: Record<string, string>, items: SlaItem[]) => {
       for (const ids of chunk(items.map((i) => i.id))) {
         const { error } = await supabaseAdmin.from("finding_lifecycle").update(values).in("id", ids);
-        if (error) console.error("[slaAlerts] could not mark findings as alerted:", error.message);
+        if (error) fail(`could not mark findings as alerted: ${error.message}`);
       }
     };
     await mark({ sla_breach_notified_at: stamp }, alerts.breached);
     await mark({ sla_warned_at: stamp }, alerts.dueSoon);
   } catch (err) {
-    console.error("[slaAlerts] threw:", (err as Error).message);
+    fail((err as Error).message);
   }
+  return problems;
 }
