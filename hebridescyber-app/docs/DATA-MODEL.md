@@ -249,10 +249,13 @@ erDiagram
     users {
         uuid id PK "= auth.users.id"
         bool is_admin "self-grant blocked by migration 017"
+        text terms_version "accepted Terms version (125), server-written"
+        timestamptz terms_accepted_at
     }
     subscriptions {
         text plan "basic|pro|agency|tier_a|lookout_essentials|lookout_assured"
         text status "active|past_due|cancelled"
+        timestamptz grace_until "failed payment: active until then (126)"
         text source "stripe|admin override (052)"
         bool notify_weekly_fix "default true (079)"
         timestamptz weekly_fix_sent_at "plus weekly_fix_host, _check_id, _title"

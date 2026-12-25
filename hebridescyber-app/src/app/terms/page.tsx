@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { TERMS_UPDATED } from "@/lib/terms";
 
 export const metadata: Metadata = {
   title: "Terms of Service — Hebrides Cyber",
@@ -7,7 +8,6 @@ export const metadata: Metadata = {
   alternates: { canonical: "/terms" },
 };
 
-const LAST_UPDATED = "18 December 2026";
 const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
@@ -28,7 +28,7 @@ export default function TermsPage() {
         <div className="mb-10">
           <p className="font-mono text-xs text-neon mb-2" aria-hidden="true">// terms-of-service.md</p>
           <h1 className="text-3xl font-bold text-slatedark dark:text-cybertext">Terms of Service</h1>
-          <p className="mt-2 text-sm text-slatedark/50 dark:text-cybermuted">Last updated: {LAST_UPDATED}</p>
+          <p className="mt-2 text-sm text-slatedark/50 dark:text-cybermuted">Last updated: {TERMS_UPDATED}</p>
         </div>
 
         <div className="prose prose-slate max-w-none dark:prose-invert dark:prose-headings:text-neon dark:prose-a:text-neon dark:prose-strong:text-cybertext dark:prose-code:text-neon dark:prose-code:bg-cyberpanel">

@@ -409,6 +409,12 @@ All three new routes are disallowed in `robots.ts` alongside `/login` — auth-f
 
 **Seed users (#280).** `seed-users.ts` has no fallback password: `SEED_USER_PASSWORD` (12+ characters) is required and is no longer printed.
 
+**Terms acceptance (`src/lib/terms.ts`, migration 125).** `TERMS_VERSION` is the date shown on `/terms`. The tick box on `/signup` sends it as sign-up metadata; `/auth/callback` writes `users.terms_version` and `terms_accepted_at` with the service role and audits `account.terms_accepted`. Metadata only counts when it equals the version in force. Anyone it misses (older accounts, Google, a failed write) is asked by `TermsPrompt` in `AppShell`, through `/api/account/terms`. Changing `TERMS_VERSION` asks everyone again, so change it only when the terms change in a way people must agree to. The browser can't write either column (migration 115's column grants).
+
+## Data export (`GET /api/account/export`)
+
+`src/lib/accountExport.ts` lists every table holding an account's data as exported or, with a reason, left out. `tests/db/accountExport.db.test.ts` reads the real schema and fails on a table in neither list, so **a new table with an `owner`, or a foreign key leading back to a user, needs an entry**. Columns named like a secret are dropped unless they are in `SAFE_COLUMNS`; `omit` covers secrets with innocent names, such as webhook addresses. `scan_results` holds only the latest finished scan of each site (25 at most), to keep the file a size the server can answer with. Session only, no account parameter, three an hour, audited as `account.data_exported`. A failed read fails the export: it never sends part of an account as the whole.
+
 ## Account erasure (30-day promise)
 
 /privacy promises erasure within 30 days of a request. `POST /api/account/request-deletion` (session only, never an API key) records it in `deletion_requests` (`048_deletion_requests.sql`: one pending row per owner, `due_at` = +30 days, **no foreign key** so the record of fulfilment survives the erasure, owner-read, service-role-write) via `src/lib/accountErasure.ts`'s `recordDeletionRequest`, audits it and emails the operator; a repeat request returns the same deadline and sends nothing. Erasure stays a deliberate operator step: `npm run account:erase -- <email or user id> [--confirm] [--keep-stripe-subscription]` (dry run by default) runs `planErasure`/`eraseAccount`, which cancels a still-billing Stripe subscription first (if that fails nothing else happens), deletes report PDFs and security-profile documents, clears the person from the audit log, deletes the auth user (ON DELETE CASCADE does the rest), clears the audit log once more for anything written meanwhile (Stripe's cancellation webhook records the address) and marks the request completed. Everything up to deleting the user can be repeated, so after a failure fix the cause and run the same command again. The dry run also calls the database function below, so it stops before anything is changed if `099_account_erasure.sql` isn't applied.
@@ -611,8 +617,13 @@ change. See rule 18.
 #### Payments
 
 Stripe webhooks at `src/pages/api/stripe/webhook.ts` update `subscriptions` on
-`checkout.session.completed`, `invoice.payment_failed` and
-`customer.subscription.deleted`. Requires `STRIPE_WEBHOOK_SECRET` and the
+`checkout.session.completed`, `customer.subscription.updated`,
+`invoice.payment_failed` and
+`customer.subscription.deleted`. **A failed payment keeps the plan on for 7
+days** (`src/lib/paymentGrace.ts`, migration 126): the row stays `active` with
+`grace_until` set, so no plan check changes, and one email goes out. The hourly
+enqueue run (`lapseExpiredGrace`) then marks it `past_due` and sends one more. A
+payment that succeeds clears the date. Requires `STRIPE_WEBHOOK_SECRET` and the
 `STRIPE_PRICE_*` vars. Until the price IDs are set, checkout answers 503
 `checkout_unavailable` (customer wording plus a contact link on /pricing; the
 missing variable is logged server-side, never sent to the browser). `plan` is

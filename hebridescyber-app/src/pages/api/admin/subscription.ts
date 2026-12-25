@@ -44,6 +44,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       source: "admin",
       granted_by: adminId,
       grant_reason: reason,
+      grace_until: null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "owner" }

@@ -81,6 +81,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }} # tells a customer when a failed payment pauses their plan
         run: npm run queue:enqueue-scheduled-scans
 
   work:
