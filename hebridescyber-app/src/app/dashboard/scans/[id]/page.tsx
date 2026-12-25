@@ -304,10 +304,12 @@ function ExportButton({
   targetUrl: string;
 }) {
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function download() {
     if (!token) return;
     setBusy(true);
+    setError(null);
     try {
       const res = await fetch(`/api/v1/scans/${scanId}/${kind}?format=${format}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -324,22 +326,23 @@ function ExportButton({
       a.remove();
       URL.revokeObjectURL(url);
     } catch {
-      // Non-fatal — the report itself already rendered fine; a failed
-      // export attempt shouldn't need its own visible error state for a
-      // secondary action like this one.
+      setError("The download failed. Please try again.");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <button
-      onClick={download}
-      disabled={!token || busy}
-      className="rounded-md border border-cyberborder px-4 py-2 text-sm font-medium text-cybertext/60 hover:border-neon hover:text-neon transition-colors disabled:opacity-40"
-    >
-      {busy ? "Exporting…" : `↓ ${EXPORTS[kind].label(format)}`}
-    </button>
+    <span className="inline-flex flex-col items-start gap-1">
+      <button
+        onClick={download}
+        disabled={!token || busy}
+        className="rounded-md border border-cyberborder px-4 py-2 text-sm font-medium text-cybertext/60 hover:border-neon hover:text-neon transition-colors disabled:opacity-40"
+      >
+        {busy ? "Exporting…" : `↓ ${EXPORTS[kind].label(format)}`}
+      </button>
+      {error && <span role="alert" className="text-xs text-danger">{error}</span>}
+    </span>
   );
 }
 

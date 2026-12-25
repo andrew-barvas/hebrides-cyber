@@ -96,7 +96,7 @@ it is the scan or report job):
 | `scheduled-reports.yml` | hourly :15 | send due scheduled reports |
 | `publish-scheduled-posts.yml` | hourly :12 | publish scheduled blog posts |
 | `emerging-threats.yml` | every 6 h (:40) | emerging-threat alerts |
-| `easm-discovery.yml` | every 6 h (:25) | new-hostname sweep and alerts |
+| `easm-discovery.yml` | every 6 h (:25) | new-hostname sweep and alerts, and alerts for hosts gone from DNS |
 | `data-retention-cleanup.yml` | daily 04:00 | enforce published retention windows |
 | `deletion-requests.yml` | daily 06:47 | alert before the 30-day erasure deadline |
 | `daily-blog.yml` | daily 07:00 | generate the daily post |
