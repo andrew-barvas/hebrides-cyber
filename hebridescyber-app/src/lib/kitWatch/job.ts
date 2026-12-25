@@ -15,6 +15,7 @@
 //     as seen and is not sent again.
 //   - Before migration 088 every read answers "missing table"; the job then
 //     does nothing and says so.
+import { sendTracked } from "../chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createCveIndex, type CveIndexStore } from "../cveIndex";
 import { isMissingSchemaError } from "../dbErrors";
@@ -216,7 +217,7 @@ async function deliverEolNotices(supabase: SupabaseClient, owner: OwnerContext, 
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {
-      await sendSlackNotice(owner.slackWebhookUrl!, title, lines, `${siteUrl}${KIT_WATCH_PATH}`);
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, `${siteUrl}${KIT_WATCH_PATH}`));
       delivered = true;
     } catch (err) {
       errors.push(`Slack end-of-life notice for owner ${owner.ownerId} failed: ${(err as Error).message}`);
@@ -224,7 +225,7 @@ async function deliverEolNotices(supabase: SupabaseClient, owner: OwnerContext, 
   }
   if (channels.teams) {
     try {
-      await sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, `${siteUrl}${KIT_WATCH_PATH}`);
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, `${siteUrl}${KIT_WATCH_PATH}`));
       delivered = true;
     } catch (err) {
       errors.push(`Teams end-of-life notice for owner ${owner.ownerId} failed: ${(err as Error).message}`);
