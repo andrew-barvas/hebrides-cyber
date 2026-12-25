@@ -136,7 +136,7 @@ describe("GET /api/trust-download", () => {
     expect(eqs).toContainEqual(["trust_document_requests", "token_hash", hashDownloadToken(TOKEN)]);
     expect(eqs.some(([, , v]) => v === TOKEN)).toBe(false);
     expect(writes.find((w) => w.op === "update")?.row).toEqual({ download_count: 2 });
-    expect(auditMock.mock.calls[0][1]).toMatchObject({ actorId: "o1", action: "trust_document.downloaded" });
+    expect(auditMock.mock.calls[0][1]).toMatchObject({ actorId: null, ownerId: "o1", action: "trust_document.downloaded" });
   });
 
   it("refuses expired, used-up and malformed links, and a deleted document", async () => {

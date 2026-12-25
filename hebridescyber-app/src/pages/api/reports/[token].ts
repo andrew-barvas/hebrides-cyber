@@ -52,18 +52,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq("id", share.id)
     .then(undefined, () => {});
 
-  // No authenticated actor for a public link — actorId stays null. Logged
-  // per-view rather than folded into view_count's aggregate counter because
-  // this is the one audit-worthy action in the whole app with no
-  // authenticated actor at all: knowing *when* an externally-reachable
-  // report was opened is what an incident review would actually want.
-  void logAuditEvent(supabaseAdmin, {
-    action: "share_link.viewed",
-    resourceType: "scan",
-    resourceId: share.scan_id,
-    metadata: { share_id: share.id },
-  });
-
   const { data: scan, error: scanError } = await supabaseAdmin
     .from("scans")
     .select("id, owner, target_url, status, created_at")
@@ -72,6 +60,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (scanError) return unread(scanError);
   if (!scan) return res.status(404).json({ error: "This share link is invalid or has expired." });
+
+  // No authenticated actor for a public link — actorId stays null. Logged
+  // per-view rather than folded into view_count's aggregate counter because
+  // this is the one audit-worthy action in the whole app with no
+  // authenticated actor at all: knowing *when* an externally-reachable
+  // report was opened is what an incident review would actually want.
+  void logAuditEvent(supabaseAdmin, {
+    ownerId: scan.owner,
+    action: "share_link.viewed",
+    resourceType: "scan",
+    resourceId: share.scan_id,
+    metadata: { share_id: share.id },
+  });
 
   const { data: result, error: resultError } = await supabaseAdmin
     .from("scan_results")

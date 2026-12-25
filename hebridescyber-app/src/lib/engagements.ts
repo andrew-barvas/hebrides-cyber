@@ -152,7 +152,7 @@ export async function applyScopeChanges(
 ): Promise<EngagementResult<ScopeChanges>> {
   const result: ScopeChanges = { added: [], removed: [], refused: [] };
   const audit = (action: string, metadata: Record<string, unknown>) =>
-    logAuditEvent(admin, { actorId, action, resourceType: "engagement", resourceId: engagement.id, metadata });
+    logAuditEvent(admin, { actorId, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: engagement.id, metadata });
   const refuse = async (host: string, reason: ScopeHostRefusal["reason"]) => {
     result.refused.push({ host, reason });
     await audit("engagement_scope.refused", { host, reason });

@@ -62,6 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   await logAuditEvent(supabaseAdmin, {
     actorId: me,
+    ownerId: me,
     action: "engagement_finding.updated",
     resourceType: "engagement",
     resourceId: finding.engagementId,

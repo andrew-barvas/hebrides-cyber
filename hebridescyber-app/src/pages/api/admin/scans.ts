@@ -82,6 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .in("status", ["pending", "running"]);
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
+        ownerId: null,
         action: "admin.scan_cancelled",
         resourceType: "scan",
         resourceId: scanId,
@@ -113,6 +114,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await triggerOnDemandWorkflow();
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
+        ownerId: null,
         action: "admin.scan_retried",
         resourceType: "scan",
         resourceId: scanId,

@@ -39,7 +39,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const [status, error] = REFUSED[added.status];
       return res.status(status).json({ error });
     }
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "threat_search.saved", resourceType: "threat_search", resourceId: added.search.id });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "threat_search.saved", resourceType: "threat_search", resourceId: added.search.id });
     return res.status(201).json({ search: added.search, onlyClose: added.onlyClose });
   } catch (err) {
     return respondInternalError(res, ROUTE, err as Error, { publicMessage: "Could not load or save your searches. Try again." });

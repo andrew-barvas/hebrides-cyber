@@ -79,6 +79,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const engagement = data as unknown as { id: string };
   await logAuditEvent(supabaseAdmin, {
     actorId: adminId,
+    ownerId: body.owner,
     action: "engagement.created",
     resourceType: "engagement",
     resourceId: engagement.id,

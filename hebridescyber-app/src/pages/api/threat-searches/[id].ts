@@ -21,6 +21,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } catch (err) {
     return respondInternalError(res, "threat-searches/[id]", err as Error, { publicMessage: "Could not remove that search. Try again." });
   }
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "threat_search.removed", resourceType: "threat_search", resourceId: id as string });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "threat_search.removed", resourceType: "threat_search", resourceId: id as string });
   return res.status(200).json({ ok: true });
 }

@@ -22,6 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return res.status(500).json({ error: error.message });
     await logAuditEvent(supabaseAdmin, {
       actorId: adminId,
+      ownerId: null,
       action: "admin.stale_jobs_recovered",
       resourceType: "scan_jobs",
       metadata: { count: resetCount ?? 0 },

@@ -122,6 +122,7 @@ export async function runOffensiveScan<T>(
       console.warn(`[job ${job.id}] offensive run halted part-way (${reason}${scopeRefusal ? `: ${forPublicLog(scopeRefusal)}` : ""}); stopping its tools`);
       await logAuditEvent(admin, {
         actorId: job.owner,
+        ownerId: job.owner,
         action: "offensive_scan.halted",
         resourceType: "scan_job",
         resourceId: job.id,

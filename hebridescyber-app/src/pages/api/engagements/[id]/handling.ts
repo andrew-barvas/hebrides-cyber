@@ -60,7 +60,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const body = parseBody(bodySchema, req.body, res);
   if (!body) return;
   if (!access.isOwner) return res.status(403).json({ error: "Only the customer can use this." });
-  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: callerId, action, resourceType: "engagement", resourceId: engagement.id, metadata });
+  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: callerId, ownerId: engagement.owner, action, resourceType: "engagement", resourceId: engagement.id, metadata });
 
   if (body.action === "erase") {
     const erased = await eraseSecrets(supabaseAdmin, engagement.id, body.secretId);

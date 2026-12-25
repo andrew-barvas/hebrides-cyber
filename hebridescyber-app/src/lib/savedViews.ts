@@ -32,11 +32,17 @@ export type ViewFailure = { ok: false; status: 400 | 403 | 404 | 409 | 500 | 503
 /** Who is asking, on which account. */
 export type ViewScope = { ownerId: string; callerId: string; role: string };
 
+/** Written out in full, so auditCatalogue.test.ts can hold the catalogue to them. */
+const ACTIONS = {
+  threat_view: { created: "threat_view.created", updated: "threat_view.updated", deleted: "threat_view.deleted" },
+  finding_view: { created: "finding_view.created", updated: "finding_view.updated", deleted: "finding_view.deleted" },
+};
+
 /** What each kind of view remembers, and how it is checked on the way out. */
 export type ViewKind<Spec> = {
   /** saved_views.scope. */
   scope: "threat_exposures" | "findings";
-  /** Audit resource type, and the first half of its actions. */
+  /** Audit resource type, and the key to its actions below. */
   resource: "threat_view" | "finding_view";
   /** The saved columns for a (possibly partial) set of values. */
   toColumns: (v: Partial<Spec>) => Record<string, unknown>;
@@ -144,7 +150,7 @@ export function viewStore<Spec extends object>(kind: ViewKind<Spec>) {
       .maybeSingle();
     if (error) return failure(error);
     let row = data as Row;
-    await audit(supabase, s, `${kind.resource}.created`, row);
+    await audit(supabase, s, ACTIONS[kind.resource].created, row);
     if (v.is_default) {
       const set = await setDefault(supabase, s, row.id);
       if (!set.ok) return set;
@@ -171,7 +177,7 @@ export function viewStore<Spec extends object>(kind: ViewKind<Spec>) {
     if (error) return failure(error);
     if (!data) return NOT_FOUND;
     let next = data as Row;
-    await audit(supabase, s, `${kind.resource}.updated`, next);
+    await audit(supabase, s, ACTIONS[kind.resource].updated, next);
     if (u.is_default) {
       const set = await setDefault(supabase, s, row.id);
       if (!set.ok) return set;
@@ -186,7 +192,7 @@ export function viewStore<Spec extends object>(kind: ViewKind<Spec>) {
     if (!mayEdit(read.row, s)) return { ok: false, status: 403, error: "Only the person who made this view, the account owner or a team admin can delete it." };
     const { error } = await supabase.from("saved_views").delete().eq("id", id).eq("owner", s.ownerId);
     if (error) return failure(error);
-    await audit(supabase, s, `${kind.resource}.deleted`, read.row);
+    await audit(supabase, s, ACTIONS[kind.resource].deleted, read.row);
     return { ok: true };
   }
 

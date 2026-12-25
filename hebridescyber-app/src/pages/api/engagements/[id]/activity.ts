@@ -59,6 +59,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq("id", body.activityId)
     .eq("engagement_id", access.engagement.id);
   if (saveError) return respondInternalError(res, ROUTE, saveError, { publicMessage: "Could not save your answer" });
-  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, action: "engagement_activity.answered", resourceType: "engagement", resourceId: access.engagement.id, metadata: { activity_id: body.activityId, response: body.response } });
+  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: access.engagement.owner, action: "engagement_activity.answered", resourceType: "engagement", resourceId: access.engagement.id, metadata: { activity_id: body.activityId, response: body.response } });
   return res.status(200).json({ ok: true });
 }

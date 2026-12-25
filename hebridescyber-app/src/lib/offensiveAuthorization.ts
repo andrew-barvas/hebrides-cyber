@@ -168,6 +168,7 @@ export async function recordOffensiveAuthorization(
     }
     await logAuditEvent(supabaseAdmin, {
       actorId: params.authorizedBy,
+      ownerId: params.owner,
       action: "offensive_scan.authorized",
       resourceType: "monitored_target",
       resourceId: host,
@@ -199,6 +200,7 @@ export async function revokeOffensiveAuthorization(
     }
     await logAuditEvent(supabaseAdmin, {
       actorId: params.actorId,
+      ownerId: params.owner,
       action: "offensive_scan.revoked",
       resourceType: "monitored_target",
       resourceId: host,
