@@ -6,7 +6,7 @@
 // Run with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... RESEND_API_KEY=... npm run reminders:due
 import { sendCertificateReminders } from "../lib/certificateReminders";
-import { filterConsole } from "../lib/publicLog";
+import { filterConsole, forPublicLog } from "../lib/publicLog";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { sendDailySlaAlerts } from "../lib/slaDaily";
 
@@ -25,7 +25,7 @@ async function main() {
     console.log(`Overdue findings: ${sla.value.sites} sites checked.`);
     errors.push(...sla.value.errors);
   } else errors.push(`Overdue findings: ${(sla.reason as Error).message}`);
-  for (const e of errors) console.error(e);
+  for (const e of errors) console.error(forPublicLog(e));
   if (errors.length > 0) process.exit(1);
 }
 
