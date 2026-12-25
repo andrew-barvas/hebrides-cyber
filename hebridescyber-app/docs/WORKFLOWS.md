@@ -34,6 +34,45 @@ the answer without touching the issue, run
 `GITHUB_REPOSITORY` set. If GitHub stops scheduled runs altogether the watchdog
 stops with them, except that pushes and other workflows finishing also wake it.
 
+## The job clock
+
+GitHub starts scheduled runs a few times a day whatever their cron says, but
+starts a dispatched run at once. In the week to 25 December 2026, 53 of 3,423
+turns (1.5%) started within five minutes. The job clock fixes that for the jobs
+that matter by the minute. It is **off until the owner turns it on**
+(`docs/RUNBOOK.md` 6.19).
+
+1. Every two minutes the database's scheduler (pg_cron) runs
+   `job_clock_tick()` (migration 131), which sends a signed call to
+   `POST /api/clock/tick` through pg_net.
+2. The site works out which jobs are due (`src/lib/jobClock.ts`), claims each
+   turn in `job_clock` so it is started once, and dispatches the workflow with
+   `GITHUB_PAT`.
+3. A start that failed is tried again at the next tick. After missed ticks each
+   job starts once, not once per missed turn.
+
+It starts `uptime`, `webhook-deliveries`, `uptime-sync`, `phishing-jobs` (when
+switched on), `publish-scheduled-posts`, `scheduled-reports`,
+`device-inventory-match`, `scan-windows`, `easm-discovery`, `emerging-threats`
+and `scheduled-scans`, each at the times in its own cron line; a test compares
+the two. The other scheduled workflows are left to GitHub, because a few hours
+don't matter to them.
+
+**GitHub's schedule stays on as the fallback**, so a job can also run when it
+wasn't due. Every job in the list must be safe to run twice: it runs one copy at
+a time (`concurrency`, tested) and records what it has done.
+
+**Cost:** none. pg_cron and pg_net are Supabase extensions, and Actions minutes
+are free for a public repository. The alternative, a timer job on Azure
+Container Apps, bills for its run time beyond a monthly free grant and needs
+infrastructure that has never been applied (`azure/terraform/scan-workers.tf`).
+
+**Is it working?** With the variable `JOB_CLOCK_ENABLED` set to `true`,
+`schedule-watchdog.yml` adds the clock to its issue when it has started nothing
+for an hour. To measure punctuality (the aim is 95% of turns started within five
+minutes, over a week), run `npx tsx src/scripts/measure-job-clock.ts` with
+`GITHUB_TOKEN` set. It only reads.
+
 ## Deploy and quality gates
 
 | Workflow | Trigger | What it does | Secrets / variables | A failure means |
@@ -93,7 +132,7 @@ stops with them, except that pushes and other workflows finishing also wake it.
 | `db-size-guard.yml` (DB size guard) — **new, #268** | daily 06:15; manual | Writes the database size and largest tables to the job summary against the Supabase Free plan's 500 MB. Emails a warning from 70% (350 MB) | `DATABASE_URL`, `RESEND_API_KEY`; variable `ALERT_EMAIL` (optional, default admin@hebridescyber.co.uk) | **The database is at or above 85% (425 MB)**, or the size couldn't be read. Over 100% Supabase can make the project read-only. Look at the largest tables in the summary. Expected size after #268: about 17 MB |
 | `data-retention-cleanup.yml` | daily 04:00; manual | Deletes scan results older than 12 months, report PDFs older than 90 days and contact enquiries older than 12 months, as `/privacy` promises, and audit log entries older than 12 months | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AZURE_STORAGE_CONNECTION_STRING` (PDF cleanup skipped without it, OT-29) | Retention wasn't enforced today |
 | `deletion-requests.yml` (Account deletion reminders) | daily 06:47; manual | Emails the operator about erasure requests due within 7 days or overdue. Erasure itself stays a manual command | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_EMAIL` (optional) | A due reminder couldn't be sent: check the erasure queue by hand |
-| `schedule-watchdog.yml` (Schedule watchdog) | after other workflows finish; every 2 hours at :23; manual | Starts `emerging-threats.yml` when none of its runs began in the last 3 hours, and checks that every scheduled workflow has succeeded recently, keeping one issue labelled `scheduled-jobs` | none | `late` failed: GitHub's run history couldn't be read, so nothing is known about the jobs. A late job is an open issue, not a failed run |
+| `schedule-watchdog.yml` (Schedule watchdog) | after other workflows finish; every 2 hours at :23; manual | Starts `emerging-threats.yml` when none of its runs began in the last 3 hours, and checks that every scheduled workflow has succeeded recently, and that the job clock is alive, keeping one issue labelled `scheduled-jobs` | variable `JOB_CLOCK_ENABLED` (`true` once the clock is on) | `late` failed: GitHub's run history couldn't be read, so nothing is known about the jobs. A late job is an open issue, not a failed run |
 | `uptime.yml` (Uptime) | every 10 minutes; manual | Probes the live site's `/api/health` and checks the bare domain redirects to www; opens a GitHub issue labelled `uptime` when down or degraded and closes it on recovery | `SITE_URL` | The site is down or degraded (Supabase, Stripe or the queue check failed). Treat as an incident. Actions cron can run late, so this is a backstop, not the primary pager |
 
 ## Manual operations

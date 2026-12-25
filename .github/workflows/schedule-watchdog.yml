@@ -15,6 +15,11 @@ name: Schedule watchdog
 # haven't: hebridescyber-app/src/scripts/check-scheduled-jobs.mjs, which holds
 # the list. A test fails when a workflow with a cron isn't on it.
 #
+# The job clock (docs/WORKFLOWS.md) starts the frequent jobs on time by
+# dispatching them. Those runs don't wake this: they come every few minutes. The
+# ones GitHub's own schedule starts still do, so this outlives the clock, and
+# `late` reports a clock that has stopped (variable JOB_CLOCK_ENABLED).
+#
 # The jobs read run history, dispatch and write that issue, nothing else, and
 # hold no secrets. Pull-request runs of the watched workflows don't wake it. To
 # start another workflow when it's overdue, add a `kick <file> <minutes>` line.
@@ -41,7 +46,7 @@ concurrency:
 
 jobs:
   kick:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch' }}
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -77,7 +82,7 @@ jobs:
           kick scan-windows.yml 60
 
   late:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch' }}
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -97,4 +102,5 @@ jobs:
       - name: Check that every scheduled job has succeeded recently
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          JOB_CLOCK_ENABLED: ${{ vars.JOB_CLOCK_ENABLED }}
         run: node hebridescyber-app/src/scripts/check-scheduled-jobs.mjs
