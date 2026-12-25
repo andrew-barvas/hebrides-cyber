@@ -8,7 +8,8 @@
 //   - any other deep finding: the site's own full scan.
 import { canDetectFromResults, extendedToolOf } from "./findingLifecycle";
 import { findingCheckIds } from "./findingConsolidation";
-import { enablesOffensiveTools, resolveToolConfig, type ExtendedToolName, type ScanProfile } from "./scanProfiles";
+import { customTemplateOf } from "./extendedToolCheckIds";
+import { enablesOffensiveTools, isNonIntrusiveProfile, resolveToolConfig, type ExtendedToolName, type ScanProfile } from "./scanProfiles";
 import { isWithinScanWindow, type ScanWindow } from "./scanWindows";
 import type { Finding } from "./scanners";
 
@@ -32,7 +33,9 @@ export function fullRetestRefusal(checkId: string, target: RetestTarget | null, 
   // An authorised testing run isn't started from a button on a finding.
   if (enablesOffensiveTools(profile, overrides)) return "This site is set to authorised testing, so its findings are rechecked as part of that work.";
   const tool = extendedToolOf(checkId);
-  if (!tool || !resolveToolConfig(profile, overrides)[tool]) return "This site's scan profile no longer runs the check that found this. Change the profile under Assets to recheck it.";
+  // A non-intrusive profile keeps nuclei but never runs the customer's own checks (scanExecution.ts).
+  const ownCheckOff = customTemplateOf(checkId) !== null && isNonIntrusiveProfile(profile);
+  if (!tool || ownCheckOff || !resolveToolConfig(profile, overrides)[tool]) return "This site's scan profile no longer runs the check that found this. Change the profile under Assets to recheck it.";
   const window: ScanWindow = { startTime: target.scan_window_start, endTime: target.scan_window_end, timezone: target.scan_window_tz ?? "UTC" };
   if (!isWithinScanWindow(window, now)) {
     return `This site may only be scanned between ${window.startTime?.slice(0, 5)} and ${window.endTime?.slice(0, 5)} (${window.timezone}). Try again then.`;

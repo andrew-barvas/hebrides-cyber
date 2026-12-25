@@ -23,6 +23,13 @@ describe("isExtendedToolFinding", () => {
   });
 });
 
+describe("findings from a customer's own checks", () => {
+  it("are extended: an on-demand scan never runs them", () => {
+    expect(isExtendedToolFinding("custom-nuclei:internal-admin")).toBe(true);
+    expect(isExtendedToolFinding("custom-nuclei:v1.2-admin")).toBe(true);
+  });
+});
+
 describe("API-spec findings", () => {
   it("are extended only when the injection tool produced them", () => {
     expect(isExtendedToolFinding("api-spec.sqli:GET:/users:id")).toBe(true);

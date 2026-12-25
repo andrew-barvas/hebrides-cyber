@@ -16,7 +16,7 @@ function db(result: { data?: unknown; error?: { message: string } | null }) {
 }
 
 const rows = [{ template_id: "internal-admin", yaml: "yaml" }];
-const okRun = (findings: unknown[] = []) => vi.fn(async () => ({ status: "completed" as const, findings: findings as never, skipped: [] }));
+const okRun = (findings: unknown[] = []) => vi.fn(async () => ({ status: "completed" as const, findings: findings as never, ran: ["internal-admin"], skipped: [] }));
 
 beforeEach(() => gate.mockReset().mockResolvedValue("ok"));
 
@@ -32,25 +32,40 @@ describe("runCustomChecksForOwner", () => {
   it("turns results into findings with a stable per-template check id", async () => {
     const { client } = db({ data: rows });
     const out = await runCustomChecksForOwner(client, "o", "https://example.com", okRun([{ severity: "high", title: "Admin open", detail: "Matched at: https://example.com/a", templateId: "internal-admin" }]));
-    expect(out).toEqual([expect.objectContaining({ checkId: "custom-nuclei:internal-admin", severity: "high", title: "[Custom check] Admin open" })]);
+    expect(out.findings).toEqual([expect.objectContaining({ checkId: "custom-nuclei:internal-admin", severity: "high", title: "[Custom check] Admin open" })]);
   });
 
-  it.each(["denied", "error"])("runs nothing when the plan gate says %s", async (verdict) => {
+  it("records which templates ran, and which no longer validate", async () => {
+    const run = vi.fn(async () => ({ status: "completed" as const, findings: [], ran: ["internal-admin"], skipped: ["old-one"] }));
+    const { record } = await runCustomChecksForOwner(db({ data: rows }).client, "o", "https://example.com", run);
+    expect(record).toEqual({ status: "completed", templatesRun: ["internal-admin"], templatesSkipped: ["old-one"] });
+  });
+
+  it.each([
+    ["nuclei failed", { status: "error", findings: [], skipped: [], note: "timed out" }, "error"],
+    ["nuclei isn't installed", { status: "not_configured", findings: [], skipped: [] }, "not_configured"],
+  ])("never records a completed run when %s", async (_why, result, status) => {
+    const { record } = await runCustomChecksForOwner(db({ data: rows }).client, "o", "https://example.com", (async () => result) as never);
+    expect(record.status).toBe(status);
+    expect(record).not.toHaveProperty("templatesRun");
+  });
+
+  it.each([["denied", "not_configured"], ["error", "error"]])("runs nothing when the plan gate says %s", async (verdict, status) => {
     gate.mockResolvedValue(verdict);
     const { client } = db({ data: rows });
     const run = okRun();
-    expect(await runCustomChecksForOwner(client, "o", "https://example.com", run)).toEqual([]);
+    expect(await runCustomChecksForOwner(client, "o", "https://example.com", run)).toMatchObject({ findings: [], record: { status } });
     expect(run).not.toHaveBeenCalled();
   });
 
   it("skips quietly with no checks, and never fails the scan on a load or run error", async () => {
     const none = okRun();
-    expect(await runCustomChecksForOwner(db({ data: [] }).client, "o", "https://example.com", none)).toEqual([]);
+    expect(await runCustomChecksForOwner(db({ data: [] }).client, "o", "https://example.com", none)).toEqual({ findings: [], record: { status: "not_configured" } });
     expect(none).not.toHaveBeenCalled();
-    expect(await runCustomChecksForOwner(db({ error: { message: "boom" } }).client, "o", "https://example.com", none)).toEqual([]);
+    expect(await runCustomChecksForOwner(db({ error: { message: "boom" } }).client, "o", "https://example.com", none)).toMatchObject({ findings: [], record: { status: "error" } });
     const throwing = vi.fn(async () => {
       throw new Error("nuclei exploded");
     });
-    expect(await runCustomChecksForOwner(db({ data: rows }).client, "o", "https://example.com", throwing as never)).toEqual([]);
+    expect(await runCustomChecksForOwner(db({ data: rows }).client, "o", "https://example.com", throwing as never)).toMatchObject({ findings: [], record: { status: "error" } });
   });
 });

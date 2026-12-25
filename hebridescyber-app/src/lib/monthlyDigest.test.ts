@@ -110,6 +110,9 @@ describe("sendMonthlyDigest", () => {
     ["a deep tool that ran and didn't find it", "nuclei.exposed-panel", { extended: { nuclei: { status: "completed" } } }, "1 fixed"],
     ["a base check that errored", "tls.expired", { base: { tls: { status: "error" } } }, "0 fixed"],
     ["a base check that ran and didn't find it", "tls.expired", { base: { tls: { status: "checked" } } }, "1 fixed"],
+    ["a customer's own check that didn't run", "custom-nuclei:internal-admin", {}, "0 fixed"],
+    ["a customer's own checks that ran without that template", "custom-nuclei:internal-admin", { extended: { customNuclei: { status: "completed", templatesRun: ["another"] } } }, "0 fixed"],
+    ["a customer's own check that ran and didn't find it", "custom-nuclei:internal-admin", { extended: { customNuclei: { status: "completed", templatesRun: ["internal-admin"] } } }, "1 fixed"],
   ])("counts a missing finding as fixed only if the latest scan could have seen it: %s", async (_name, checkId, latest, want) => {
     const scans: Scan[] = [
       { id: "scan-latest", url: SITE, daysAgo: 0, score: 80, ...latest },
