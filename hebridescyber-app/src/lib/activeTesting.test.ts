@@ -63,7 +63,7 @@ describe("with active testing off", () => {
 
 describe("the exploitability rating", () => {
   it("says no test input was sent, whatever the site's scan type", () => {
-    const [a] = assessFindings([{ checkId: "nuclei.finding:CVE-2024-1234", severity: "high", title: "t", detail: "d", remediation: "" }], { host: "a.test", scanProfile: "full" });
+    const [a] = assessFindings([{ checkId: "exposure.exposed-file:/.env", severity: "high", title: "t", detail: "d", remediation: "" }], { host: "a.test", scanProfile: "full" });
     expect(a.nonIntrusive).toBe(true);
   });
 });
