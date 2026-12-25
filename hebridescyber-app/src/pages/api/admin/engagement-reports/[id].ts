@@ -3,14 +3,15 @@
 //   GET   → { report, items } (every item, in priority order)
 //   PATCH { summary?, status?: "published" | "draft", items?: [{ id, included?,
 //           priority?, outcome?, evidence?, business_impact?, remediation?,
-//           analyst_note?, retest_status?, retested_at? }] }
+//           analyst_note?, retest_status?, retested_at? }], seen_updated_at? }
 // Publishing needs a finished engagement (reported, closed or stopped), an
 // executive summary, and every test area accounted for (engagementCoverage.ts). A
 // published report can go back to draft until the customer acknowledges it, asks
 // for a retest or issues a letter from it. Once acknowledged it is frozen, except
 // for what a retest records (engagement-retests.ts). Each publication, and each
 // change to a published report, keeps an exact copy (engagementReportVersions.ts):
-// a report that can't be kept isn't published. Admins only.
+// a report that can't be kept isn't published. A second person can be required to
+// publish it (reportSignOff.ts), who sends the updated_at they read. Admins only.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
@@ -25,6 +26,8 @@ import { loadEngagement } from "@/lib/engagements";
 import { ENGAGEMENT_OUTCOMES, MAX_REPORT_ITEMS, RETEST_STATUSES, publishProblem } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { canTransition, type ReportStatus } from "@/lib/lookoutReports";
+import { BEING_SAVED, endSave, isBeingSaved, startSave } from "@/lib/reportSave";
+import { isSecondPerson, secondReviewerRequired, signOffProblem } from "@/lib/reportSignOff";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
@@ -44,9 +47,10 @@ const patchSchema = z.object({
   summary: z.string().max(20000).optional(),
   items: z.array(itemSchema).max(MAX_REPORT_ITEMS).optional(),
   status: z.enum(["published", "draft"]).optional(),
+  seen_updated_at: z.string().max(40).optional(),
 });
 
-type ReportRow = { id: string; engagement_id: string; status: ReportStatus; summary: string };
+type ReportRow = { id: string; engagement_id: string; status: ReportStatus; summary: string; updated_at?: string | null; last_edited_by?: string | null; save_started_at?: string | null };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -73,6 +77,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (report.status === "acknowledged") return res.status(409).json({ error: "The customer has acknowledged this report, so it can't be changed." });
     const moving = body.status !== undefined && body.status !== report.status;
     if (moving && !canTransition(report.status, body.status!, "admin")) return res.status(409).json({ error: `A ${report.status} report can't move to ${body.status}.` });
+    const editing = body.summary !== undefined || (body.items ?? []).length > 0;
+    const unsigned = signOffProblem({ required: secondReviewerRequired(), report, adminId, moving, status: body.status, current: report.status, editing, seen: body.seen_updated_at });
+    if (unsigned) return res.status(409).json({ error: unsigned });
     if (moving && body.status === "published") {
       const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
       if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Could not load the engagement" });
@@ -84,42 +91,41 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     // Whatever others already rely on can't be rewritten under them, by an edit
     // as much as by going back to draft.
-    const editing = body.summary !== undefined || (body.items ?? []).length > 0;
     if (report.status === "published" && (editing || moving)) {
       const relied = await reportReliedOn(supabaseAdmin, report.engagement_id);
       if (!relied.ok) return res.status(500).json({ error: relied.error.message });
       if (relied.data) return res.status(409).json({ error: relied.data });
     }
 
-    // The report row first, and only if its status is still the one read above:
-    // a customer acknowledging meanwhile freezes it, and this must not undo that.
-    const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (body.summary !== undefined) update.summary = body.summary;
-    if (moving) {
-      update.status = body.status;
-      update.published_at = body.status === "published" ? new Date().toISOString() : null;
-    }
-    const { data: saved, error: saveError } = await supabaseAdmin.from("engagement_reports").update(update).eq("id", id).eq("status", report.status).select("*").maybeSingle();
-    if (saveError) return res.status(500).json({ error: saveError.message });
-    if (!saved) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have acknowledged it). Reload and try again." });
-
+    // Held from here to endSave, and only if it is still as read above: a customer
+    // acknowledging meanwhile freezes it, and this must not undo that.
+    if (isBeingSaved(report)) return res.status(409).json({ error: BEING_SAVED });
+    const held = await startSave(supabaseAdmin, "engagement_reports", id, report, { ...(body.summary !== undefined ? { summary: body.summary } : {}), ...(editing ? { last_edited_by: adminId } : {}) });
+    if (!held.ok) return res.status(500).json({ error: held.error.message });
+    const token = held.data;
+    if (!token) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have acknowledged it). Reload and try again." });
+    const stop = async (message: string) => {
+      await endSave(supabaseAdmin, "engagement_reports", id, token);
+      return res.status(500).json({ error: message });
+    };
     for (const item of body.items ?? []) {
       const { id: itemId, ...changes } = item;
       if (Object.keys(changes).length === 0) continue;
       const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
-      if (itemError) return res.status(500).json({ error: itemError.message });
+      if (itemError) return stop(itemError.message);
     }
-    // Kept before anyone is told: what the customer reads must be what we hold.
+    // Kept before it is published: what the customer reads must be what we hold.
+    const publishing = moving && body.status === "published";
+    const publishedAt = new Date().toISOString();
     let kept: { version: number; sha256: string } | null = null;
-    if (body.status === "published" ? moving || editing : report.status === "published" && editing && !moving) {
-      const copy = await keepReportVersion(supabaseAdmin, id, adminId);
-      if (!copy.ok) {
-        if (!moving) return res.status(500).json({ error: `Your changes were saved, but no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.` });
-        const undone = await supabaseAdmin.from("engagement_reports").update({ status: "draft", published_at: null }).eq("id", id).eq("status", "published");
-        return res.status(500).json({ error: undone.error ? `The report is published but no copy was kept (${copy.error.message}). Take it back to draft and publish it again.` : `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` });
-      }
+    if (publishing || (report.status === "published" && editing && !moving)) {
+      const copy = await keepReportVersion(supabaseAdmin, id, adminId, publishing ? { publishedAt } : {});
+      if (!copy.ok) return stop(publishing ? `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` : `Your changes were saved, but no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.`);
       kept = copy.data;
     }
+    const done = await endSave(supabaseAdmin, "engagement_reports", id, token, moving ? { status: body.status, published_at: publishing ? publishedAt : null } : {});
+    if (!done.ok) return res.status(500).json({ error: done.error.message });
+    const saved = done.data;
     if (editing && report.status === "published") {
       await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement_report.edited", resourceType: "engagement_report", resourceId: id, metadata: { engagement_id: report.engagement_id, items: (body.items ?? []).length, summary: body.summary !== undefined, ...(kept ?? {}) } });
     }
@@ -129,12 +135,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         action: body.status === "published" ? "engagement_report.published" : "engagement_report.unpublished",
         resourceType: "engagement_report",
         resourceId: id,
-        metadata: { engagement_id: report.engagement_id, ...(kept ?? {}) },
+        metadata: { engagement_id: report.engagement_id, ...(body.status === "published" ? { second_person: !editing && isSecondPerson(report, adminId) } : {}), ...(kept ?? {}) },
       });
       if (body.status === "published") {
         const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
         // Published again after a correction is news too, so each time counts.
-        if (loaded.status === "ok") await alertCustomer(supabaseAdmin, loaded.data, "report_published", String(update.published_at));
+        if (loaded.status === "ok") await alertCustomer(supabaseAdmin, loaded.data, "report_published", publishedAt);
       }
     }
     return res.status(200).json({ report: saved });

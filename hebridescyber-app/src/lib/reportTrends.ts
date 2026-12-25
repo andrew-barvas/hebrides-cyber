@@ -17,7 +17,8 @@ import { readAllRows } from "./pagedRead";
 
 export type ScorePoint = { at: string; score: number };
 export type SiteTrend = { host: string; start: number | null; end: number | null; change: number | null };
-export type ReportTrends = { available: boolean; sites: SiteTrend[]; average: ScorePoint[] };
+/** `failed`: the read broke, so no history says nothing. */
+export type ReportTrends = { available: boolean; sites: SiteTrend[]; average: ScorePoint[]; failed?: true };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
@@ -171,8 +172,8 @@ export async function loadReportTrends(db: SupabaseClient, ownerId: string, peri
     const endMs = endOfDay(periodEnd);
     if (Number.isNaN(startMs) || Number.isNaN(endMs)) return { available: false, sites: [], average: [] };
     const history = await loadScoreHistory(db, ownerId, new Date(startMs - 90 * DAY_MS), new Date(endMs));
-    return history ? buildReportTrends(history, periodStart, periodEnd) : { available: false, sites: [], average: [] };
+    return history ? buildReportTrends(history, periodStart, periodEnd) : { available: false, failed: true, sites: [], average: [] };
   } catch {
-    return { available: false, sites: [], average: [] };
+    return { available: false, failed: true, sites: [], average: [] };
   }
 }

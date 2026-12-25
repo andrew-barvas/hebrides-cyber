@@ -17,6 +17,9 @@ import ScoreTrend from "@/components/ScoreTrend";
 import { formatChange, type ReportTrends } from "@/lib/reportTrends";
 import { ThreatFixSection } from "@/components/threatWatch/ThreatFixSection";
 import type { FixReport } from "@/lib/threatWatch/fixEvidence";
+import type { LastReport } from "@/lib/lookoutLastReportText";
+import { LastReportSection } from "./LastReportSection";
+import { ReportCopies, type ReportVersion } from "./ReportCopies";
 
 type Report = { id: string; period_start: string; period_end: string; status: string; summary: string; published_at: string | null; acknowledged_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; analyst_note: string; business_impact: string; fix_owner: string };
@@ -28,9 +31,10 @@ const FIX_OWNER_LABEL: Record<string, string> = { customer: "You", it_supplier: 
 export default function LookoutReportPage() {
   const { accessToken } = useAppSession();
   const params = useParams<{ id: string }>();
-  const [data, setData] = useState<{ report: Report; items: Item[]; galleryScanId?: string | null; lookalikes?: Lookalikes; breaches?: ReportBreaches; trends?: ReportTrends; threats?: FixReport } | null>(null);
+  const [data, setData] = useState<{ report: Report; items: Item[]; galleryScanId?: string | null; lookalikes?: Lookalikes; breaches?: ReportBreaches; trends?: ReportTrends; threats?: FixReport; lastReport?: LastReport; versions?: ReportVersion[]; keptVersion?: number | null } | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ackError, setAckError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -44,16 +48,17 @@ export default function LookoutReportPage() {
   async function acknowledge() {
     if (!accessToken || !data) return;
     setBusy(true);
+    setAckError(null);
     const res = await fetch(`/api/lookout/reports/${data.report.id}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "acknowledge" }),
+      body: JSON.stringify({ action: "acknowledge", version: data.keptVersion ?? null }),
     });
     setBusy(false);
     if (res.ok) {
       const body = (await res.json()) as { acknowledged_at?: string };
       setData({ ...data, report: { ...data.report, status: "acknowledged", acknowledged_at: body.acknowledged_at ?? new Date().toISOString() } });
-    } else setError("Couldn't record that. Please try again.");
+    } else setAckError(res.status === 409 ? "This report has been updated since you opened it. Reload the page to read the latest version." : "Couldn't record that. Please try again.");
   }
 
   async function downloadPdf() {
@@ -131,6 +136,7 @@ export default function LookoutReportPage() {
           </li>
         ))}
       </ol>
+      <LastReportSection last={data.lastReport} />
       {data.lookalikes?.available && (
         <section aria-labelledby="lookalikes-heading" className="space-y-2 rounded-lg border border-cyberborder bg-cyberpanel p-4">
           <h2 id="lookalikes-heading" className="font-semibold text-cybertext">Lookalike domains</h2>
@@ -202,6 +208,7 @@ export default function LookoutReportPage() {
         </section>
       )}
       {data.galleryScanId && accessToken && <EstateScreenshots scanId={data.galleryScanId} token={accessToken} />}
+      {accessToken && <ReportCopies reportId={report.id} token={accessToken} versions={data.versions ?? []} />}
       <div className="print:hidden">
         {report.status === "acknowledged" ? (
           <p className="text-sm text-cybermuted">You marked this report as read on {new Date(report.acknowledged_at!).toLocaleDateString("en-GB")}.</p>
@@ -209,6 +216,11 @@ export default function LookoutReportPage() {
           <Button onClick={acknowledge} disabled={busy}>
             {busy ? "Saving…" : "I've read this report"}
           </Button>
+        )}
+        {ackError && (
+          <p role="alert" className="mt-2 text-sm text-danger">
+            {ackError}
+          </p>
         )}
         <p className="mt-2 text-xs text-cybermuted">Marking it as read tells your engineer you&apos;ve seen it. It doesn&apos;t mean you accept any of the risks it describes.</p>
       </div>

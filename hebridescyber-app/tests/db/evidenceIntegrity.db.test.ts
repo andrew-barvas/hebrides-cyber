@@ -1,5 +1,5 @@
 // @vitest-environment node
-// What the triggers in migrations 121 and 122 keep true whoever writes the row.
+// What the triggers in migrations 121, 122 and 125 keep true whoever writes the row.
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
@@ -39,6 +39,23 @@ describe.skipIf(!DB_TESTS_ENABLED)("evidence and host decisions (migrations 121 
       await q("update engagement_report_versions set content = null, content_deleted_at = now()");
       expect((await q("select sha256 from engagement_report_versions")).rows[0].sha256).toBe(sha("{}"));
       await expect(q("update engagement_report_versions set content = '{}', content_deleted_at = null")).rejects.toThrow();
+    });
+  });
+
+  describe("kept Lookout reports", () => {
+    beforeEach(async () => {
+      await q("delete from lookout_reports");
+      const { rows } = await q("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date) returning id", [OWNER]);
+      await q("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', $3, now())", [rows[0].id, OWNER, sha("{}")]);
+    });
+
+    it.each(["content = '{ }'", "version = 2", "sha256 = repeat('a', 64)", "content = null"])("refuses %s", async (change) => {
+      await expect(q(`update lookout_report_versions set ${change}`)).rejects.toThrow();
+    });
+
+    it("goes with the report", async () => {
+      await q("delete from lookout_reports");
+      expect((await q("select 1 from lookout_report_versions")).rowCount).toBe(0);
     });
   });
 

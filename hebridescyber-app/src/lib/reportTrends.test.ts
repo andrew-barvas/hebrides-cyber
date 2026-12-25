@@ -111,6 +111,6 @@ describe("loadScoreHistory", () => {
   it("is null on a read failure, and loadReportTrends then reports no trend", async () => {
     const broken = db({ scans: { data: null, error: { message: "boom" } } });
     expect(await loadScoreHistory(broken, "o", new Date(), new Date())).toBeNull();
-    expect(await loadReportTrends(broken, "o", "2026-10-01", "2026-10-31")).toEqual({ available: false, sites: [], average: [] });
+    expect(await loadReportTrends(broken, "o", "2026-10-01", "2026-10-31")).toEqual({ available: false, failed: true, sites: [], average: [] });
   });
 });

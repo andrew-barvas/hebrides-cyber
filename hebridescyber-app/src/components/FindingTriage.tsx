@@ -9,6 +9,7 @@
 // Deliberately free of ScanReportView imports — ScanReportView renders these.
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ReviewDateField, canHaveReviewDate } from "@/components/ReviewDateField";
 import { Label } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Textarea } from "@/components/ui/textarea";
@@ -63,13 +64,14 @@ const CHOICE_HINT: Record<TriageState, string> = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The state and expiry a menu choice stands for, as of `now`. */
-export function triagePayloadFor(choice: TriageChoice, now: Date): { state: TriageState; expiresAt: string | null } {
+/** The state and expiry a menu choice stands for, as of `now`. `reviewDays` is the optional end date of an accepted finding. */
+export function triagePayloadFor(choice: TriageChoice, now: Date, reviewDays: number | null = null): { state: TriageState; expiresAt: string | null } {
   if (choice.startsWith("snooze-")) {
     const days = Number(choice.slice("snooze-".length));
     return { state: "snoozed", expiresAt: new Date(now.getTime() + days * DAY_MS).toISOString() };
   }
-  return { state: choice as TriageState, expiresAt: null };
+  const state = choice as TriageState;
+  return { state, expiresAt: reviewDays && canHaveReviewDate(state) ? new Date(now.getTime() + reviewDays * DAY_MS).toISOString() : null };
 }
 
 export function formatTriageDate(iso: string): string {
@@ -110,6 +112,7 @@ export function TriageMenu({
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<TriageChoice>("accepted_risk");
   const [reason, setReason] = useState("");
+  const [reviewDays, setReviewDays] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,6 +123,7 @@ export function TriageMenu({
   function close() {
     setOpen(false);
     setReason("");
+    setReviewDays(null);
     setError(null);
     setChoice("accepted_risk");
   }
@@ -130,7 +134,7 @@ export function TriageMenu({
     setSaving(true);
     setError(null);
     try {
-      const payload = triagePayloadFor(choice, new Date());
+      const payload = triagePayloadFor(choice, new Date(), reviewDays);
       const body = await callTriageApi("PUT", token, { scanId, checkId, reason: reason.trim(), ...payload });
       onTriaged(viewTriageFrom(body.item as TriageRecord));
       close();
@@ -155,6 +159,7 @@ export function TriageMenu({
       <p id={hintId} className="text-xs text-cybermuted">
         {CHOICE_HINT[state]}
       </p>
+      {canHaveReviewDate(state) && <ReviewDateField value={reviewDays} onChange={setReviewDays} />}
       <div className="space-y-1">
         <Label htmlFor={reasonId} className="text-xs">
           Reason (required)

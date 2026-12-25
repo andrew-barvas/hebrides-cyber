@@ -115,6 +115,18 @@ describe("EngagementReportPanel", () => {
     }
   });
 
+  it("sends the version that was read when publishing, and says why it can't be published", async () => {
+    current = { report: { ...report("draft"), updated_at: "2026-12-20T10:00:00Z" } as never, items: [ITEM], sign_off: { required: true, blocked: "yours" } } as never;
+    const { unmount } = render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);
+    expect(await screen.findByRole("button", { name: /Publish/ })).toBeDisabled();
+    expect(screen.getByText(/someone else has to publish it/)).toBeInTheDocument();
+    unmount();
+    current = { ...current, sign_off: { required: true, blocked: null } } as never;
+    render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);
+    fireEvent.click(await screen.findByRole("button", { name: /Publish/ }));
+    await waitFor(() => expect(bodyOf("PATCH")?.body).toEqual({ status: "published", seen_updated_at: "2026-12-20T10:00:00Z" }));
+  });
+
   it("shows when each finding's source scan ran", async () => {
     current = { report: report("draft"), items: [ITEM] };
     render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);

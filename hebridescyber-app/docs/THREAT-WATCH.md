@@ -833,6 +833,18 @@ routing and lease as §8.3. The ledger `threat_change_alerts` stops repeats and
 retries only the channel that failed. `threat_alert_routes.change_alerts`
 switches it off, and what happened while it was off is never sent later.
 
+### 8.6 Alert history and the review queue
+
+- **What we sent.** `GET /api/threats/alert-history` (`alertHistory.ts`), under
+  the alert settings: 90 days of alerts sent, reminders, ones we gave up on and
+  ones still waiting. Sent and failed ones come from `audit_logs`, because the
+  ledger drops an exposure's rows once it is dealt with. The raw send error
+  stays on the server: it can hold a webhook address.
+- **Drafts waiting for us.** `draftDue.ts` gives each draft a review target: a
+  day when exploited, three for a CVSS of 9 or more, otherwise two weeks. The
+  admin tab shows and sorts by it, and `threat-drafts-due.yml` emails us daily
+  while any are due. These are our own targets, not a promise to customers.
+
 ## 9. Audit log
 
 All writes go through `logAuditEvent` (`audit.ts`), best-effort, never gating

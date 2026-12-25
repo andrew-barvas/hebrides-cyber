@@ -15,19 +15,21 @@ vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authMock, supabaseAdmi
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: adminMock, supabaseAdmin: { tag: "admin" } }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
 vi.mock("@/lib/htmlPdf", () => ({ renderHtmlPdf: pdfMock }));
-vi.mock("@/lib/lookoutLookalikes", () => ({ loadReportLookalikes: async () => ({ available: false, newInPeriod: [], totalKnown: 0 }) }));
-vi.mock("@/lib/lookoutBreaches", () => ({ loadReportBreaches: async () => ({ available: false, sites: [] }) }));
-vi.mock("@/lib/reportTrends", async (orig) => ({ ...(await orig<typeof import("@/lib/reportTrends")>()), loadReportTrends: async () => ({ available: true, sites: [{ host: "a.example", start: 50, end: 70, change: 20 }], average: [{ at: "2026-11-01", score: 50 }, { at: "2026-11-19", score: 70 }] }) }));
-vi.mock("@/lib/lookoutReportPdf", async (orig) => ({ ...(await orig<typeof import("@/lib/lookoutReportPdf")>()), loadReportForPdf: loadMock, loadEstateGallery: galleryMock }));
+vi.mock("@/lib/lookoutReportVersions", () => ({ loadLookoutReport: loadMock }));
+vi.mock("@/lib/lookoutReportPdf", async (orig) => ({ ...(await orig<typeof import("@/lib/lookoutReportPdf")>()), loadEstateGallery: galleryMock }));
 
 import customer from "@/pages/api/lookout/report-pdf";
 import admin from "@/pages/api/admin/lookout/report-pdf";
 
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const EMPTY = { galleryScanId: null, lookalikes: { available: false, newInPeriod: [], totalKnown: 0 }, breaches: { available: false, sites: [] }, trends: { available: true, sites: [{ host: "a.example", start: 50, end: 70, change: 20 }], average: [{ at: "2026-11-01", score: 50 }, { at: "2026-11-19", score: 70 }] }, awareness: null, threats: null, lastReport: null };
 const report = (status: string) => ({
-  customer: "c1",
-  report: { period_start: "2026-10-20", period_end: "2026-11-19", status, summary: "s", published_at: null, acknowledged_at: null },
-  items: [],
+  ok: true as const,
+  data: {
+    report: { id: ID, customer: "c1", period_start: "2026-10-20", period_end: "2026-11-19", status, summary: "s", published_at: null, acknowledged_at: null },
+    content: { period_start: "2026-10-20", period_end: "2026-11-19", summary: "s", items: [], ...EMPTY },
+    keptVersion: null,
+  },
 });
 
 async function call(handler: typeof customer, query: Record<string, string>) {
@@ -57,7 +59,7 @@ describe("Lookout report PDF: the less common paths", () => {
 
   it("answers 500 when the report can't be read or the PDF can't be rendered", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    loadMock.mockRejectedValue(new Error("db down"));
+    loadMock.mockResolvedValue({ ok: false, error: { message: "db down" } });
     expect((await call(customer, { id: ID }))._getStatusCode()).toBe(500);
     expect((await call(admin, { id: ID }))._getStatusCode()).toBe(500);
     loadMock.mockResolvedValue(report("published"));
@@ -76,7 +78,7 @@ describe("Lookout report PDF: the less common paths", () => {
     expect(post.res._getStatusCode()).toBe(405);
     authMock.mockResolvedValueOnce(null);
     expect((await call(customer, { id: ID }))._getStatusCode()).toBe(401);
-    loadMock.mockResolvedValue(null);
+    loadMock.mockResolvedValue({ ok: true, data: null });
     expect((await call(admin, { id: ID }))._getStatusCode()).toBe(404);
   });
 

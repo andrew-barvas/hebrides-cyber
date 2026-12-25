@@ -16,6 +16,7 @@ import type { ThreatListItem, ThreatCveRow, ThreatRow, VersionRow } from "@/lib/
 import type { ThreatDraft } from "@/lib/threatWatch/catalogue";
 import type { DryRunCounts } from "@/lib/threatWatch/dryRun";
 import { NO_FILTER, filterThreats, type AdvisoryFactRow, type ListFilter } from "@/lib/threatWatch/advisoryFacts";
+import { draftDue, dueText } from "@/lib/threatWatch/draftDue";
 import { AdvisoryFactsPanel } from "@/components/threatWatch/AdvisoryFactsPanel";
 import { EMPTY_FORM, draftFromForm, formFromDraft, type EditorForm } from "@/lib/threatWatch/editorText";
 import { advisoryUrl } from "@/lib/threatWatch/advisoryText";
@@ -47,6 +48,14 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       {children(id)}
       {hint && <p className="text-xs text-cybermuted">{hint}</p>}
     </div>
+  );
+}
+
+function DraftDueBadge({ waitingDays, daysLeft }: { waitingDays: number; daysLeft: number }) {
+  return (
+    <span title={`Waiting ${waitingDays} day${waitingDays === 1 ? "" : "s"}`} className={`rounded border px-1.5 ${daysLeft < 0 ? "border-warning/40 bg-warning/10 text-warning" : "border-cyberborder text-cybermuted"}`}>
+      {dueText(daysLeft)}
+    </span>
   );
 }
 
@@ -174,6 +183,8 @@ export default function ThreatsTab({ token }: { token: string }) {
   const all = list?.threats ?? [];
   const shown = filterThreats(all, filter);
   const groups = (["draft", "published", "retired"] as const).map((status) => ({ status, items: shown.filter((t) => t.status === status) }));
+  const now = new Date();
+  const lateDrafts = shown.filter((t) => t.status === "draft" && draftDue(t, now).daysLeft < 0).length;
   const sourceNames = [...new Set(all.flatMap((t) => t.sources))].sort();
   const status = detail?.threat.status;
   const publicSlug = detail?.threat.slug ?? detail?.draft.slug ?? form.slug;
@@ -256,6 +267,7 @@ export default function ThreatsTab({ token }: { token: string }) {
               <select aria-label="Sort" className={inputClass} value={filter.sort} onChange={(e) => setFilter((f) => ({ ...f, sort: e.target.value as ListFilter["sort"] }))}>
                 <option value="newest">Newest first</option>
                 <option value="score">Highest score</option>
+                <option value="due">Drafts due first</option>
               </select>
             </div>
             <label className="flex items-center gap-2 max-md:min-h-11 text-sm text-cybertext">
@@ -270,7 +282,7 @@ export default function ThreatsTab({ token }: { token: string }) {
           {groups.map((g) => (
             <div key={g.status}>
               <h3 className="mb-1 font-mono text-xs uppercase tracking-wide text-cybermuted">
-                {STATUS_HEADINGS[g.status]} ({g.items.length})
+                {STATUS_HEADINGS[g.status]} ({g.items.length}){g.status === "draft" && lateDrafts > 0 ? `, ${lateDrafts} late` : ""}
               </h3>
               <ul className="space-y-1">
                 {g.items.map((t) => (
@@ -290,6 +302,7 @@ export default function ThreatsTab({ token }: { token: string }) {
                       </span>
                       <span className="mt-1 flex flex-wrap gap-1 text-xs">
                         {t.exploited && <span className="rounded border border-danger/40 bg-danger/10 px-1.5 text-danger">Exploited</span>}
+                        {t.status === "draft" && <DraftDueBadge {...draftDue(t, now)} />}
                         {t.score !== null && <span className="rounded border border-cyberborder px-1.5 text-cybertext">CVSS {t.score.toFixed(1)}</span>}
                         {t.sources.map((s) => (
                           <span key={s} className="rounded border border-cyberborder px-1.5 text-cybermuted">
