@@ -40,7 +40,7 @@ export const PLAN_LABELS: Record<SubscriptionPlan, string> = {
 };
 
 /** The Lookout managed exposure review plans, as opposed to the scanner plans. */
-export function isLookoutPlan(plan: string | null | undefined): boolean {
+export function isLookoutPlan(plan: string | null | undefined): plan is "lookout_essentials" | "lookout_assured" {
   return plan === "lookout_essentials" || plan === "lookout_assured";
 }
 

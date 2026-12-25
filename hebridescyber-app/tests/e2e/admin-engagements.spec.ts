@@ -27,7 +27,7 @@ const METRICS = {
   scansByStatus: {},
   planBreakdown: [],
   mrrUsd: 0,
-  revenue: { payingMrrGbp: 0, payingCount: 0, compedCount: 0, bespokeCount: 0, byPlan: [], pastDueCount: 0, newSubs30d: 0, cancellations30d: 0, churnRatePct: null },
+  revenue: { payingMrrGbp: 0, payingCount: 0, compedCount: 0, bespokeCount: 0, unknownPeriodCount: 0, byPlan: [], pastDueCount: 0, newSubs30d: 0, cancellations30d: 0, churnRatePct: null },
   recentSignups: [],
 };
 

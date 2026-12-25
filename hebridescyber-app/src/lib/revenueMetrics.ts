@@ -7,7 +7,9 @@
 // and isn't reachable in CI; the subscription rows are already kept in sync
 // by the Stripe webhook, so MRR is computed from them.
 
-import { perPlan } from "./entitlements";
+import { LOOKOUT_PRICES_GBP, perPlan } from "./entitlements";
+import { isLookoutPlan } from "./planAccess";
+import { isBillingPeriod, PERIOD_MONTHS } from "./stripePrices";
 
 /**
  * Published monthly price per plan, in GBP. `null` means the plan has no
@@ -15,12 +17,19 @@ import { perPlan } from "./entitlements";
  * its real amount isn't knowable from published data and it is counted
  * separately rather than guessed or treated as £0.
  */
-// Lookout bills monthly, quarterly or annually, and the period lives on the
-// Stripe price, not the subscription row, so its monthly amount isn't
-// knowable here either: counted as bespoke rather than guessed.
+// Lookout has no single monthly price either: monthlyValue() works it out from
+// how often the customer pays (subscriptions.billing_period).
 export const PLAN_PRICE_GBP: Record<string, number | null> = perPlan("priceGbpPerMonth");
 
-export type RevenueSubRow = { plan: string; status: string; source?: string | null };
+export type RevenueSubRow = { plan: string; status: string; source?: string | null; billing_period?: string | null };
+
+/** What one paying subscription is worth a month, or null when that isn't known. */
+function monthlyValue(sub: RevenueSubRow): number | null {
+  if (isLookoutPlan(sub.plan)) return isBillingPeriod(sub.billing_period) ? LOOKOUT_PRICES_GBP[sub.plan][sub.billing_period] / PERIOD_MONTHS[sub.billing_period] : null;
+  return PLAN_PRICE_GBP[sub.plan] ?? null;
+}
+
+const toPence = (gbp: number) => Math.round(gbp * 100) / 100;
 
 export type MrrBreakdown = {
   payingMrrGbp: number;
@@ -29,6 +38,8 @@ export type MrrBreakdown = {
   compedCount: number;
   /** Active subs on a known plan with no fixed price (Tier A) — excluded from MRR. */
   bespokeCount: number;
+  /** Active Lookout subs with no billing period recorded: excluded from MRR, not guessed. */
+  unknownPeriodCount: number;
   byPlan: { plan: string; count: number; mrrGbp: number }[];
 };
 
@@ -45,14 +56,16 @@ export function computeMrr(subs: RevenueSubRow[]): MrrBreakdown {
   let payingCount = 0;
   let compedCount = 0;
   let bespokeCount = 0;
+  let unknownPeriodCount = 0;
   const byPlan = new Map<string, { count: number; mrrGbp: number }>();
 
   for (const sub of active) {
     const comped = sub.source === "admin";
-    const price = PLAN_PRICE_GBP[sub.plan] ?? null;
+    const price = monthlyValue(sub);
     const contribution = !comped && price !== null ? price : 0;
 
     if (comped) compedCount += 1;
+    else if (price === null && isLookoutPlan(sub.plan)) unknownPeriodCount += 1;
     else if (price === null) bespokeCount += 1;
     else {
       payingCount += 1;
@@ -66,11 +79,12 @@ export function computeMrr(subs: RevenueSubRow[]): MrrBreakdown {
   }
 
   return {
-    payingMrrGbp,
+    payingMrrGbp: toPence(payingMrrGbp),
     payingCount,
     compedCount,
     bespokeCount,
-    byPlan: [...byPlan.entries()].map(([plan, v]) => ({ plan, ...v })),
+    unknownPeriodCount,
+    byPlan: [...byPlan.entries()].map(([plan, v]) => ({ plan, count: v.count, mrrGbp: toPence(v.mrrGbp) })),
   };
 }
 

@@ -5,7 +5,7 @@ import { buffer } from "node:stream/consumers";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { PLAN_LABELS, isLookoutPlan, isSubscriptionPlan, type SubscriptionPlan } from "@/lib/planAccess";
-import { planForPriceId } from "@/lib/stripePrices";
+import { billingPeriodOf, isBillingPeriod, planForPriceId, type BillingPeriod } from "@/lib/stripePrices";
 import { sendPaymentFailedEmail, startGrace } from "@/lib/paymentGrace";
 import { sendPlainEmail } from "@/lib/plainEmail";
 import { startMonitoring, type MonitoringResult } from "@/lib/startMonitoring";
@@ -207,10 +207,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         let currentPeriodEnd: string | null = null;
         let stripeSubscriptionId: string | null = null;
+        const chosen = session.metadata?.period;
+        let billingPeriod: BillingPeriod | null = isBillingPeriod(chosen) ? chosen : null;
         if (typeof session.subscription === "string") {
           stripeSubscriptionId = session.subscription;
           const sub = await getStripe().subscriptions.retrieve(session.subscription);
           currentPeriodEnd = new Date(sub.current_period_end * 1000).toISOString();
+          const paid = billingPeriodOf(sub.items?.data[0]?.price);
+          if (paid !== undefined) billingPeriod = paid;
         }
 
         const stripeCustomerId = typeof session.customer === "string" ? session.customer : null;
@@ -226,6 +230,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             // A real checkout always supersedes a prior admin plan override.
             source: "stripe",
             current_period_end: currentPeriodEnd,
+            billing_period: billingPeriod,
             updated_at: new Date().toISOString(),
           },
           { onConflict: "owner" }
@@ -257,9 +262,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           }
         }
 
-        // The billing period (monthly/quarterly/annual, Lookout only) lives on
-        // the Stripe price; it is recorded here for support, not stored on
-        // the subscription row, since nothing gates on it.
         await markProcessed(event.id, "stripe.checkout.completed", {
           actor: owner,
           metadata: { plan, period: session.metadata?.period ?? null },
@@ -273,6 +275,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // a change in the billing portal (stripePrices.ts).
         const rawPlan = sub.metadata?.plan;
         const plan = planForPriceId(sub.items?.data[0]?.price?.id) ?? (isSubscriptionPlan(rawPlan) ? rawPlan : undefined);
+        const period = billingPeriodOf(sub.items?.data[0]?.price);
         const status = sub.status === "active" ? "active"
           : sub.status === "past_due" ? "past_due"
           : sub.status === "canceled" ? "cancelled"
@@ -288,6 +291,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           ...(status === "past_due" ? {} : { status, grace_until: null }),
           current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
           updated_at: new Date().toISOString(),
+          // Read from the price, so a change made in the billing portal counts.
+          ...(period === undefined ? {} : { billing_period: period }),
         };
         if (plan !== undefined) {
           updatePayload.plan = plan;

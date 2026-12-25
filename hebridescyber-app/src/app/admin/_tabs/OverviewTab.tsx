@@ -5,6 +5,9 @@ import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
 import SentryTestCard from "./SentryTestCard";
 
+/** Whole pounds plain, anything else with its pence. */
+const pounds = (gbp: number) => gbp.toLocaleString("en-GB", { minimumFractionDigits: Number.isInteger(gbp) ? 0 : 2 });
+
 export default function OverviewTab({ token }: { token: string }) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -29,7 +32,7 @@ export default function OverviewTab({ token }: { token: string }) {
             revenueMetrics.ts). Detail is in the Revenue panel below. */}
         <StatCard
           label="Paying MRR"
-          value={`£${metrics.revenue.payingMrrGbp.toLocaleString()}`}
+          value={`£${pounds(metrics.revenue.payingMrrGbp)}`}
           sub={`${metrics.revenue.payingCount} paying · basic £${ENTITLEMENTS.basic.priceGbpPerMonth} · pro £${ENTITLEMENTS.pro.priceGbpPerMonth} · agency £${ENTITLEMENTS.agency.priceGbpPerMonth}`}
         />
       </div>
@@ -38,7 +41,7 @@ export default function OverviewTab({ token }: { token: string }) {
         <h3 className="mb-3 font-mono text-xs text-cybermuted uppercase tracking-wide">// revenue &amp; churn</h3>
         <div className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
           <div>
-            <p className="text-xl font-bold text-neon">£{metrics.revenue.payingMrrGbp.toLocaleString()}</p>
+            <p className="text-xl font-bold text-neon">£{pounds(metrics.revenue.payingMrrGbp)}</p>
             <p className="text-xs text-cybertext/50">Paying MRR · {metrics.revenue.payingCount} subs</p>
           </div>
           <div>
@@ -58,6 +61,11 @@ export default function OverviewTab({ token }: { token: string }) {
             <p className="text-xs text-cybertext/50">Cancelled (30d)</p>
           </div>
         </div>
+        {metrics.revenue.unknownPeriodCount > 0 && (
+          <p className="mt-3 text-xs text-warning">
+            {metrics.revenue.unknownPeriodCount} Lookout not in MRR: how often they pay isn&apos;t recorded. Check Stripe.
+          </p>
+        )}
         {(metrics.revenue.compedCount > 0 || metrics.revenue.bespokeCount > 0 || metrics.revenue.pastDueCount > 0) && (
           <p className="mt-3 border-t border-cyberborder/50 pt-3 text-xs text-cybermuted">
             {metrics.revenue.pastDueCount > 0 && <span className="text-amber-400">{metrics.revenue.pastDueCount} past-due (at risk)</span>}
