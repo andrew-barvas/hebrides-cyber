@@ -1,4 +1,4 @@
--- Migration 124: Lookout reports stay as they were sent, and a second person can
+-- Migration 125: Lookout reports stay as they were sent, and a second person can
 -- be asked to check any report before it goes out.
 --
 --   lookout_report_versions

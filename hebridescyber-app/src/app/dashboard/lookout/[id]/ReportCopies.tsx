@@ -1,6 +1,6 @@
 "use client";
 
-// The copies we keep of a published Lookout report (migration 124), each with its
+// The copies we keep of a published Lookout report (migration 125), each with its
 // fingerprint, so a copy the customer saved can be checked later.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

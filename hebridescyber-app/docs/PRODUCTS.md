@@ -258,7 +258,7 @@ flowchart LR
 ### Data it uses
 
 `lookout_reports`, `lookout_report_items` (migration 075) and
-`lookout_report_versions` (124, all service role only), plus the customer's `finding_lifecycle`, `finding_triage`, the estate
+`lookout_report_versions` (125, all service role only), plus the customer's `finding_lifecycle`, `finding_triage`, the estate
 ranking, `lookalike_domains`, each site's latest scan's breach result and host
 screenshots in Azure Blob. The PDF is rendered on request and not stored.
 

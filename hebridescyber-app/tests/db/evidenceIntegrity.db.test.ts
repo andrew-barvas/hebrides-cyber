@@ -1,5 +1,5 @@
 // @vitest-environment node
-// What the triggers in migrations 121, 122 and 124 keep true whoever writes the row.
+// What the triggers in migrations 121, 122 and 125 keep true whoever writes the row.
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";

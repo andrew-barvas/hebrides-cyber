@@ -1,4 +1,4 @@
-// A second person checks a report before it goes to a customer (migration 124):
+// A second person checks a report before it goes to a customer (migration 125):
 // Lookout reports and Exploit engagement reports alike. With
 // REPORT_SECOND_REVIEWER=true, whoever last changed a report can't publish it, and
 // the person who does must have the current version open. Off by default: a

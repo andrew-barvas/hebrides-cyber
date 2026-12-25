@@ -1,5 +1,5 @@
 // Kept copies of published reports, for Exploit (migration 121) and Lookout
-// (migration 124): the exact text and its SHA-256, numbered from 1. A database
+// (migration 125): the exact text and its SHA-256, numbered from 1. A database
 // trigger refuses any change to a kept copy.
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
