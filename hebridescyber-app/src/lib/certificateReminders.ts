@@ -40,7 +40,7 @@ export function certificateNotice(reminders: CertReminder[], siteUrl: string) {
       <ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>
       <p>Once a certificate runs out, browsers warn visitors away from the site. Renew it, or ask whoever looks after the site to. If it renews by itself, this means it hasn't yet, so check that the renewal is working.</p>
       <p><a href="${escapeHtml(dashboardUrl)}">Open your assets</a></p>
-      <p style="color:#4b5563;font-size:12px;">You get up to four reminders for each certificate, the last with a day to go.</p>
+      <p style="color:#4b5563;font-size:12px;">You get up to four reminders for each certificate, the last with a day to go. You can switch them off in your account settings.</p>
     </div>`;
   return { subject: title, html, title, lines, dashboardUrl };
 }
@@ -92,6 +92,8 @@ export async function sendCertificateReminders(supabase: SupabaseClient, deps: R
 
   for (const [owner, reminders] of due) {
     try {
+      const { owner: account, email, wants } = await loadOwner(supabase, owner);
+      if (!wants("certificates")) continue;
       // Claimed before sending, so two runs can't both send it; given back if it doesn't go.
       const rows = reminders.map((r) => ({ owner, host: r.host, valid_to: r.validTo, stage: r.stage }));
       const { data, error } = await supabase.from("certificate_reminders").upsert(rows, { onConflict: "owner,host,valid_to,stage", ignoreDuplicates: true }).select("id, host");
@@ -101,7 +103,6 @@ export async function sendCertificateReminders(supabase: SupabaseClient, deps: R
       const won = new Set(claimed.map((c) => c.host));
       let delivered = false;
       try {
-        const { owner: account, email } = await loadOwner(supabase, owner);
         const sent = await deliver(account, email, certificateNotice(reminders.filter((r) => won.has(r.host)).sort((a, b) => a.stage - b.stage), siteUrl));
         delivered = sent.delivered;
         out.errors.push(...sent.errors.map(forPublicLog));

@@ -89,8 +89,8 @@ export async function sendServiceChangeAlerts(
 
     const seen = firstSeenServices(current, earlier);
     if (seen.ports.length === 0 && seen.software.length === 0) return result;
-    const { owner, email, alerting } = await loadOwner(supabase, ownerId);
-    if (!alerting) return result;
+    const { owner, email, wants } = await loadOwner(supabase, ownerId);
+    if (!wants("new_services")) return result;
 
     result.seen = seen;
     const siteUrl = opts.siteUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";

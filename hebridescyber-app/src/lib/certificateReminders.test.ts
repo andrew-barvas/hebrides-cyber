@@ -65,6 +65,13 @@ describe("sendCertificateReminders", () => {
     expect(db.tables.certificate_reminders).toEqual([]);
   });
 
+  it("sends nothing to an account that switched these off, and claims nothing", async () => {
+    db.tables.subscriptions[0].alerts_off = ["certificates"];
+    expect(await run()).toMatchObject({ sent: 0, errors: [] });
+    expect(deliver).not.toHaveBeenCalled();
+    expect(db.tables.certificate_reminders ?? []).toEqual([]);
+  });
+
   it("fails loudly when the sites can't be read, and reports a plan that can't be", async () => {
     db.failing.subscriptions = { message: "down" };
     expect((await run()).errors).toContain("an account's plan could not be read");
