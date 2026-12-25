@@ -19,6 +19,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "./estatePriority";
+import { endingDecisions, type EndingDecision } from "./decisionExpiry";
 import { loadFindingsView, type HostDetail } from "./findingsView";
 import { readAllRows } from "./pagedRead";
 import { estimateFixMinutes, getFixDifficulty } from "./scanners/fixDifficulty";
@@ -43,6 +44,8 @@ export type WeeklyFixInput = {
   siteUrl: string;
   ratingStep?: RatingStep | null;
   threats?: ThreatNudge | null;
+  /** Accepted findings that go back in the open list soon. */
+  ending?: EndingDecision[];
   now?: Date;
 };
 
@@ -116,6 +119,20 @@ function threatBlocks(threats: ThreatNudge | null | undefined, siteUrl: string, 
   return { top, bottom };
 }
 
+const ENDING_SHOWN = 5;
+/** Pure. Decisions whose end date is near, or nothing. */
+function endingBlock(ending: EndingDecision[], siteUrl: string): string {
+  if (ending.length === 0) return "";
+  const day = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const more = ending.length - ENDING_SHOWN;
+  return `<h3 style="margin:16px 0 6px;font-size:14px;">Decisions that end soon</h3>
+      <p style="margin:0 0 8px;font-size:14px;line-height:1.5;">You accepted these until a date. After it they go back in your open list, unless you <a href="${siteUrl}/dashboard/findings" style="color:#0b3d5b;">decide again</a>.</p>
+      <ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.5;">${ending
+        .slice(0, ENDING_SHOWN)
+        .map((d) => `<li><b>${escapeHtml(d.title)}</b> on ${escapeHtml(d.host)}: ends ${day(d.endsOn)}</li>`)
+        .join("")}${more > 0 ? `<li>And ${more} more.</li>` : ""}</ul>`;
+}
+
 /** Pure. */
 export function buildWeeklyFixEmail(input: WeeklyFixInput): { subject: string; html: string } {
   const blocks = threatBlocks(input.threats, input.siteUrl, input.now ?? new Date());
@@ -125,12 +142,17 @@ export function buildWeeklyFixEmail(input: WeeklyFixInput): { subject: string; h
       ${html}
       ${footer}
     </div>`;
+  const ending = input.ending ?? [];
+  const endingHtml = endingBlock(ending, input.siteUrl);
   const stillOpen = input.threats?.stillOpen ?? [];
   const urgentSubject = stillOpen.length ? `Still open: ${stillOpen[0].name}${stillOpen.length > 1 ? ` and ${stillOpen.length - 1} more` : ""}` : null;
   if (!input.finding) {
+    if (ending.length > 0 && !blocks.top && !blocks.bottom) {
+      return { subject: `${ending.length} decision${ending.length === 1 ? "" : "s"} about a finding end${ending.length === 1 ? "s" : ""} soon`, html: wrap(endingHtml) };
+    }
     return {
       subject: (urgentSubject ?? "Threat Watch couldn't check some of your systems").slice(0, 150),
-      html: wrap(`<h2 style="margin:0 0 16px;font-size:20px;">Threat Watch this week</h2>${blocks.top}${blocks.bottom}`),
+      html: wrap(`<h2 style="margin:0 0 16px;font-size:20px;">Threat Watch this week</h2>${blocks.top}${blocks.bottom}${endingHtml}`),
     };
   }
   const finding = input.finding;
@@ -167,7 +189,8 @@ export function buildWeeklyFixEmail(input: WeeklyFixInput): { subject: string; h
       ${step}
       <p style="margin:0 0 16px;"><a href="${reportUrl}" style="display:inline-block;background:#0b3d5b;color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:6px;font-size:14px;">Open the report and check it's fixed</a></p>
       ${remaining}
-      ${blocks.bottom}`);
+      ${blocks.bottom}
+      ${endingHtml}`);
   return { subject: (urgentSubject ?? `One thing to fix this week: ${finding.title}`).slice(0, 150), html };
 }
 
@@ -212,7 +235,8 @@ async function sendForOwner(supabaseAdmin: SupabaseClient, sub: SubRow, now: Dat
   if (!loaded.ok) report(`Threat Watch items left out: ${loaded.error}`);
   const threats = loaded.ok ? loaded.nudge : null;
   const threatItems = threats ? threats.stillOpen.length + threats.uncheckable.length : 0;
-  if (!finding && threatItems === 0) return "skipped";
+  const ending = endingDecisions(view.data.rows, now);
+  if (!finding && threatItems === 0 && ending.length === 0) return "skipped";
 
   let last: LastSuggestion = null;
   if (sub.weekly_fix_host && sub.weekly_fix_check_id) {
@@ -233,6 +257,7 @@ async function sendForOwner(supabaseAdmin: SupabaseClient, sub: SubRow, now: Dat
     siteUrl,
     ratingStep: finding && ratingStepFor(view.data.detailByHost.get(finding.host), openOnHost, finding.checkId),
     threats,
+    ending,
     now,
   });
   const sent = await sendEmail({ to, subject: email.subject, html: email.html });

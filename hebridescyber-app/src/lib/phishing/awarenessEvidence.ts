@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml } from "../email";
 import type { CampaignSummary } from "./results";
 import { completionStats, type AssignmentState, type CompletionStats } from "./trainingSchedule";
+import { isMissingSchemaError } from "../dbErrors";
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
@@ -65,7 +66,9 @@ export async function loadAwarenessEvidence(sb: SupabaseClient, owner: string, n
     sb.from("training_assignments").select("assigned_at, due_at, completed_at, waived_at, required, reminder_count, escalated_at").eq("owner", owner).gte("assigned_at", since).limit(5000),
     sb.from("phishing_campaigns").select("name, completed_at, window_end, summary").eq("owner", owner).eq("status", "done").gte("window_end", since).limit(200),
   ]);
-  // Best effort: the evidence pack and report are complete without it.
-  if (a.error || c.error) return null;
+  // Thrown, not null: null means there is nothing to show. Callers decide whether they can do without it.
+  const failed = [a.error, c.error].find((e) => e && !isMissingSchemaError(e));
+  if (failed) throw new Error(failed.message);
+  if (a.error || c.error) return null; // the tables aren't there yet
   return awarenessEvidence((a.data ?? []) as AssignmentState[], (c.data ?? []) as CampaignLite[], now);
 }
