@@ -23,6 +23,7 @@ had been right, and the module that settled it.
 - [Remediation, tickets, finding lifecycle, alerts, admin panel](#real-remediation-prs-vs-ai-tailored-fixes-vs-static-remediation-text-vs-the-remediation-pack)
 - [Portfolio, findings view, assignment and team view, estate map, evidence pack](#portfolio-report-agency)
 - [Lookout reports, weekly fix email, CVE index storage, DB size guard](#lookout-reports-managed-exposure-review)
+- [Offensive gate (Tier A), authorization expiry](#offensive-gate-tier-a)
 - [GitHub access, repository-to-site linking, content generation](#github-access-for-customer-repos)
 - [Sign-up, erasure, secrets at rest, audit log](#sign-up-password-reset-and-auto-provisioned-profiles)
 - [Mobile & PWA, database schema](#mobile--pwa)
@@ -327,6 +328,34 @@ Tables `lookout_reports` and `lookout_report_items` (migration 075, #242) are se
 The local CPE → CVE index behind service CVE matching is gzipped objects, not Postgres: `src/lib/cveIndexObjects.ts` writes 1,024 match objects (sharded by a hash of `vendor:product`) and 256 record objects (by a hash of the CVE id), about 63 MB. Each record lists its products, so an update or rejection removes a CVE's old criteria everywhere, as `replace_cve_batch` used to. The writer buffers: one flush per incremental run, and a full rebuild writes each object once. `src/lib/objectStore.ts` chooses the backend: the private Supabase Storage bucket `cve-index` by default, or Azure Blob with `CVE_INDEX_STORE=azure` (never switched implicitly, because a new backend starts empty). Migration 081 dropped `cve_cpe_matches`, `cve_records`, `cve_index_state` and `replace_cve_batch`, taking the database from 629 MB to about 17 MB against the Free plan's 500 MB. Lookups still answer `error` when the index is missing, half-built or more than 7 days stale.
 
 `db-size-guard.yml` (daily 06:15 UTC) runs `src/scripts/db-size-guard.ts` with `src/lib/dbSize.ts` (`FREE_PLAN_LIMIT_MB = 500`, `WARN_AT = 0.7`, `FAIL_AT = 0.85`): it writes the size and largest tables to the job summary, emails `ALERT_EMAIL` (default hello@hebridescyber.co.uk) from 70% and fails the run from 85%.
+
+## Offensive gate (Tier A)
+
+Moved verbatim from CLAUDE.md on 2026-12-25; "rule 10" is CLAUDE.md's.
+
+Tier A unlocks the opt-in **`offensive` profile** — the only one enabling
+`OFFENSIVE_ONLY_TOOLS` (`contentDiscovery`, `credentialSpray`, `strix`,
+`cairn`). Being on Tier A is necessary but not sufficient:
+`run-queued-scan-jobs.ts` is the authoritative gate, deciding through
+`evaluateOffensiveGate` (`src/lib/offensiveGate.ts`) — an `offensive` job runs
+only when the owner is on Tier A **and** has a current
+`offensive_scan_authorizations` row for the target **and** the owner verified
+the domain themselves (`isDomainVerifiedByOwner`: no admin shortcut, here, in
+the authorisation route or in engagements) **and** the `offensive.all`
+kill-switch row isn't set (an unreadable kill-switch table counts as set, and
+also switches the offensive-only tools off in `executeScan`) **and**, when that row is linked to an engagement (Exploit, P-07), the
+target is inside the engagement's signed scope, window, testing windows and
+expiry (`checkScope`, "active"). `OFFENSIVE_REQUIRE_ENGAGEMENT=1` makes an
+engagement mandatory for every offensive run. Otherwise it is downgraded to
+`safe` and audited (`offensive_scan.refused`, plus `engagement_scope.refused`
+on the engagement). A run that starts is re-checked every 20 seconds and its
+tools killed on a refusal (`runOffensiveScan`, `toolHalt.ts`); every tool must
+go through `execTool` (rule 10), a check that sends test input through
+`haltableFetch`, or a stop can't reach it. Anything that contacts a host found
+during the run asks `hostAllowedInRun` first. This reverses the default "no destructive payloads"
+posture for Tier A only, per-scan and per-target. **Owner action before
+enabling the destructive tools: customer contracts/ToS must authorise real
+attack traffic.**
 
 ## Offensive-scan authorizations expire (#280, audit M5)
 
