@@ -73,9 +73,9 @@ test("the executive summary counts open findings", async ({ page }) => {
 });
 
 test("downloads the findings as SARIF, and says when a download fails", async ({ page }) => {
-  await page.route("**/api/v1/scans/*/export?format=sarif", (route) => route.fulfill({ status: 200, contentType: "application/sarif+json", body: "{}" }));
-  await page.route("**/api/v1/scans/*/export?format=json", (route) => route.fulfill({ status: 500, body: "{}" }));
   await openReport(page);
+  await page.route(/\/export\?format=sarif$/, (route) => route.fulfill({ status: 200, contentType: "application/sarif+json", body: "{}" }));
+  await page.route(/\/export\?format=json$/, (route) => route.fulfill({ status: 500, body: "{}" }));
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export SARIF" }).click();
   expect((await download).suggestedFilename()).toMatch(/-findings\.sarif$/);
