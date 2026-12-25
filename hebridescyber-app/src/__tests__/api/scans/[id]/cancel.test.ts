@@ -60,7 +60,7 @@ describe("POST /api/scans/[id]/cancel", () => {
     db.rows("scans")[0].status = "pending";
     const res = await call();
     expect(res._getStatusCode()).toBe(409);
-    expect(res._getJSONData().error).toMatch(/hasn't started/);
+    expect(JSON.parse(res._getData()).error).toMatch(/hasn't started/);
     db.rows("scan_jobs").push({ id: "j", owner: "o", scan_id: "s", status: "pending", retest_check_ids: null });
     db.fail({ table: "scan_jobs", op: "update", message: "no column", code: "PGRST204" });
     expect((await call())._getStatusCode()).toBe(503);
