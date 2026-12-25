@@ -2,8 +2,8 @@
 //   GET    ?team_id=…   → { invites: [{ id, email, role, expires_at }] }
 //   DELETE { team_id, id } → { cancelled: true }
 // Owner or admin only, session only, like inviting itself (members.ts).
-// Creating an invite happens in POST /api/team/members, when the invited
-// address has no account yet.
+// Creating an invite happens in POST /api/team/members; answering one in
+// POST /api/team/invites/accept.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
