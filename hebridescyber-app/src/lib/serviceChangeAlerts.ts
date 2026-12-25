@@ -94,7 +94,7 @@ export async function sendServiceChangeAlerts(
 
     result.seen = seen;
     const siteUrl = opts.siteUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
-    const sent = await deliverNotice(owner, email, serviceChangeNotice(host, seen, siteUrl));
+    const sent = await deliverNotice(supabase, owner, email, serviceChangeNotice(host, seen, siteUrl));
     result.delivered = sent.delivered;
     result.errors.push(...sent.errors);
   } catch (err) {

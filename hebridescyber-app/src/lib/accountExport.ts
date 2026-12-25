@@ -122,6 +122,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   asset_sources: WORKING,
   asset_sync_runs: WORKING,
   asset_list_checks: WORKING,
+  chat_alert_failures: WORKING,
   lookalike_domain_sweeps: WORKING,
   kev_alerts: WORKING,
   webhook_deliveries: WORKING,

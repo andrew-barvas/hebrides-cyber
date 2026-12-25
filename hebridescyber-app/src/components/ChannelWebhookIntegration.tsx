@@ -7,7 +7,7 @@
 // → zero rows updated, no error), so they reported "Saved" while persisting
 // nothing.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getSession } from "@/lib/auth";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { Alert } from "@/components/ui/alert";
@@ -50,6 +50,7 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
   const [url, setUrl] = useState(savedUrl);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [failedAt, setFailedAt] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const inputId = `${provider}-webhook-url`;
   const retired = provider === "teams" && isRetiredTeamsWebhookUrl(savedUrl);
@@ -74,6 +75,7 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
         ok: true,
         text: trimmed ? "Saved — alerts will post to this channel when scans complete." : "Removed — this channel won't receive alerts.",
       });
+      setFailedAt(null);
       await refreshSubscription();
     } catch (err) {
       setResult({ ok: false, text: (err as Error).message });
@@ -81,6 +83,22 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
       setSaving(false);
     }
   }
+
+  useEffect(() => {
+    if (!savedUrl) return;
+    let cancelled = false;
+    (async () => {
+      const session = await getSession();
+      if (!session) return;
+      const res = await fetch("/api/account/notification-webhooks", { headers: { Authorization: `Bearer ${session.access_token}` } });
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const { failures } = (await res.json()) as { failures?: Array<{ channel: Provider; last_failed_at: string }> };
+      if (!cancelled) setFailedAt(failures?.find((f) => f.channel === provider)?.last_failed_at ?? null);
+    })().catch((err: Error) => console.error("[integrations] could not check for failed alerts:", err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [provider, savedUrl]);
 
   async function sendTest() {
     setTesting(true);
@@ -95,6 +113,7 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? `Test failed (${res.status})`);
+      setFailedAt(null);
       // Teams accepts a message before posting it, so only the channel shows that it arrived.
       setResult({ ok: true, text: "Test sent. Check that it appears in the channel." });
     } catch (err) {
@@ -117,6 +136,11 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
       {retired && (
         <Alert variant="warning" className="mb-3">
           Teams alerts aren&apos;t reaching you. {RETIRED_TEAMS_URL_MESSAGE}
+        </Alert>
+      )}
+      {failedAt && !retired && (
+        <Alert variant="warning" className="mb-3">
+          An alert on {new Date(failedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} wasn&apos;t accepted. Send a test. If it fails, create a new link and save it here.
         </Alert>
       )}
       <form onSubmit={save} className="flex flex-col gap-2 sm:flex-row sm:items-end">

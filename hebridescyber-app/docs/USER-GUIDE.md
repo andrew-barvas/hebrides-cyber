@@ -194,7 +194,7 @@ neither), critical-finding email alerts (every active plan, including
 Basic), outbound webhooks on scan completion (HMAC-signed, for anyone
 building their own integration), and the monthly digest email.
 
-**Setting up Microsoft Teams.** In Teams, open the Workflows app and choose the template "Send webhook alerts to a channel" (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL, and paste it under Dashboard → Integrations → Microsoft Teams. Save, then press "Send test" and check that the message appears in the channel. Links made with the older Incoming Webhook connector no longer work, because Microsoft retired it in May 2026; the Integrations page tells you if yours is one. Slack has the same "Send test" button.
+**Setting up Microsoft Teams.** In Teams, open the Workflows app and choose the template "Send webhook alerts to a channel" (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL, and paste it under Dashboard → Integrations → Microsoft Teams. Save, then press "Send test" and check that the message appears in the channel. Links made with the older Incoming Webhook connector no longer work, because Microsoft retired it in May 2026; the Integrations page tells you if yours is one. Slack has the same "Send test" button. If Slack or Teams stops accepting your alerts, we email you once and show a warning on the Integrations page until it works again.
 
 **Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
 

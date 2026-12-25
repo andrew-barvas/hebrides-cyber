@@ -8,6 +8,7 @@
 // Callers are responsible for everything BEFORE this: creating the `scans`
 // row, verifying ownership, and the SSRF check (validateNoSsrf). This
 // function assumes all of that already happened.
+import { sendTracked } from "./chatAlertHealth";
 import { pickRepoForTarget, type RepoConnectionRow } from "./repoTargets";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runAllChecks, summariseResults, scoreFromFindings, generateAiSummary, enrichFindingsWithCvss, enrichFindingsWithThreatIntel, type Finding } from "./scanners";
@@ -1566,12 +1567,12 @@ async function sendChangeAlertIfDue(
   };
 
   if (sub.slack_webhook_url) {
-    await sendSlackAlert(sub.slack_webhook_url, alertPayload).catch((err) =>
+    await sendTracked(supabaseAdmin, ownerId, "slack", () => sendSlackAlert(sub.slack_webhook_url, alertPayload)).catch((err) =>
       console.error("[scanExecution] slack change alert failed:", (err as Error).message)
     );
   }
   if (sub.ms_teams_webhook_url) {
-    await sendTeamsAlert(sub.ms_teams_webhook_url, alertPayload).catch((err) =>
+    await sendTracked(supabaseAdmin, ownerId, "teams", () => sendTeamsAlert(sub.ms_teams_webhook_url, alertPayload)).catch((err) =>
       console.error("[scanExecution] teams change alert failed:", (err as Error).message)
     );
   }

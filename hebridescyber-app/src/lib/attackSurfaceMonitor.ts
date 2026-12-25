@@ -39,6 +39,7 @@
 //   - Before migration 049 every read fails with a missing-schema error and
 //     this quietly does nothing. It never throws: a scan is already complete
 //     by the time this runs.
+import { sendTracked } from "./chatAlertHealth";
 import { Resolver } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { forPublicLog } from "./publicLog";
@@ -381,12 +382,12 @@ export async function loadOwner(supabase: SupabaseClient, ownerId: string): Prom
 
 export type OwnerNotice = { subject: string; html: string; title: string; lines: string[]; dashboardUrl: string };
 
-function deliver(owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string) {
-  return deliverNotice(owner, email, { ...buildAttackSurfaceEmail(changes, siteUrl), title: noticeTitle(changes), lines: noticeLines(changes), dashboardUrl: `${siteUrl}/dashboard/assets` });
+function deliver(supabase: SupabaseClient, owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string) {
+  return deliverNotice(supabase, owner, email, { ...buildAttackSurfaceEmail(changes, siteUrl), title: noticeTitle(changes), lines: noticeLines(changes), dashboardUrl: `${siteUrl}/dashboard/assets` });
 }
 
 /** Sends one notice by email, and to Slack and Teams where the owner's plan and settings allow. */
-export async function deliverNotice(owner: OwnerContext, email: string | null, notice: OwnerNotice): Promise<{ delivered: boolean; errors: string[] }> {
+export async function deliverNotice(supabase: SupabaseClient, owner: OwnerContext, email: string | null, notice: OwnerNotice): Promise<{ delivered: boolean; errors: string[] }> {
   const { subject, html, title, lines, dashboardUrl } = notice;
   const errors: string[] = [];
   let delivered = false;
@@ -402,7 +403,7 @@ export async function deliverNotice(owner: OwnerContext, email: string | null, n
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {
-      await sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl);
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Slack failed: ${(err as Error).message}`);
@@ -410,7 +411,7 @@ export async function deliverNotice(owner: OwnerContext, email: string | null, n
   }
   if (channels.teams) {
     try {
-      await sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl);
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Teams failed: ${(err as Error).message}`);
@@ -596,7 +597,7 @@ export async function sendAttackSurfaceAlerts(
     if (claimedHosts.length === 0 && claimedDns.length === 0) return result; // another scan got there first
 
     const changes: ChangeSet = { site: domain ?? host, newHostnames: claimedHosts, dnsChanges: claimedDns };
-    const sent = await deliver(owner, email, changes, siteUrl);
+    const sent = await deliver(supabase, owner, email, changes, siteUrl);
     sent.errors.forEach(fail);
     if (sent.delivered) {
       result.delivered = true;
@@ -739,7 +740,7 @@ export async function sendSweepHostnameAlerts(
     if (claim.claimed.length === 0) return result; // a scan got there first
 
     const changes: ChangeSet = { site: domain, newHostnames: claim.claimed, dnsChanges: [], source: "sweep" };
-    const sent = await deliver(owner, email, changes, siteUrl);
+    const sent = await deliver(supabase, owner, email, changes, siteUrl);
     sent.errors.forEach(fail);
     if (sent.delivered) {
       result.delivered = true;

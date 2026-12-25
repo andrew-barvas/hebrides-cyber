@@ -4,6 +4,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { CHAT_CHANNEL_NAMES, clearChatFailure } from "@/lib/chatAlertHealth";
 import { respondInternalError } from "@/lib/apiError";
 import { sendTeamsNotice } from "@/lib/msTeams";
 import { planGate } from "@/lib/planAccess";
@@ -14,7 +15,6 @@ import { isRetiredTeamsWebhookUrl, RETIRED_TEAMS_URL_MESSAGE } from "@/lib/webho
 
 const ROUTE = "account/notification-test";
 const bodySchema = z.object({ provider: z.enum(["slack", "teams"]) });
-const NAMES = { slack: "Slack", teams: "Microsoft Teams" } as const;
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
@@ -27,7 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const parsed = parseBody(bodySchema, req.body, res);
   if (!parsed) return;
-  const name = NAMES[parsed.provider];
+  const name = CHAT_CHANNEL_NAMES[parsed.provider];
 
   // The plan the alerts themselves need: a test that works must mean alerts will.
   const gate = await planGate(supabaseAdmin, caller.ownerId, "pro");
@@ -58,5 +58,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     console.error("[account/notification-test] test message refused:", name, (err as Error).message);
     return res.status(502).json({ error: `${name} didn't accept the test message. Check the link, or create a new one.` });
   }
+  await clearChatFailure(supabaseAdmin, caller.ownerId, parsed.provider);
   return res.status(200).json({ ok: true });
 }
