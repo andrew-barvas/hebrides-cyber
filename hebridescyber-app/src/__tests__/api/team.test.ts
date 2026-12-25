@@ -75,6 +75,22 @@ describe("POST /api/team (createTeam) — E-02 plan gate", () => {
     expect(res._getStatusCode()).toBe(201);
   });
 
+  it("says it couldn't read the team, rather than that there is none", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const down = { data: null, error: { message: "down" } };
+    const team = { data: { id: "t1", name: "T", created_at: "2026-01-01" }, error: null };
+    for (const q of [{ teams: [down] }, { teams: [team], team_members: [down] }, { teams: [{ data: null, error: null }], team_members: [down] }]) {
+      queues = q;
+      const { req, res } = mockReqRes("GET");
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+    }
+    queues = { subscriptions: [{ data: { plan: "agency", status: "active" }, error: null }], teams: [down, team] };
+    const { req, res } = mockReqRes("POST", { name: "Second" });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+  });
+
   it("leaves GET (viewing the team) unaffected by plan — a downgraded owner can still see who's on it", async () => {
     queues.teams = [{ data: null, error: null }];
     queues.team_members = [{ data: [], error: null }];

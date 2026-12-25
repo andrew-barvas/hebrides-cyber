@@ -72,11 +72,12 @@ async function markProcessed(
  * (checkout.completed gets this for free, already has `owner` in scope).
  */
 async function lookupSubscriptionOwner(stripeSubscriptionId: string): Promise<{ owner: string | null; email: string | null }> {
-  const { data: sub } = await supabaseAdmin
+  const { data: sub, error } = await supabaseAdmin
     .from("subscriptions")
     .select("owner")
     .eq("stripe_subscription_id", stripeSubscriptionId)
     .maybeSingle();
+  mustSucceed("read whose subscription it is", { error });
   if (!sub?.owner) return { owner: null, email: null };
 
   // Two queries, not an embed: subscriptions.owner references auth.users,
@@ -95,9 +96,10 @@ async function sendWelcomeEmail(email: string, plan: SubscriptionPlan, monitorin
 
 /** Starts the grace period for a failed payment, with one email however many events report it. */
 async function paymentFailed(stripeSubscriptionId: string): Promise<void> {
+  // Read first: grace starts once, so a failure after it would lose the email for good.
+  const { email } = await lookupSubscriptionOwner(stripeSubscriptionId);
   const grace = await startGrace(supabaseAdmin, stripeSubscriptionId);
   if (!grace) return;
-  const { email } = await lookupSubscriptionOwner(stripeSubscriptionId);
   if (email) await sendPaymentFailedEmail(email, grace.plan, grace.until);
 }
 
@@ -245,11 +247,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const monitoring = await startMonitoring(supabaseAdmin, owner, { via: "checkout" });
 
         // Send welcome email (once per user — flag prevents duplicates on retry).
-        const { data: profile } = await supabaseAdmin
+        const { data: profile, error: profileError } = await supabaseAdmin
           .from("users")
           .select("email, onboarding_email_sent")
           .eq("id", owner)
           .maybeSingle();
+
+        mustSucceed("read who to welcome", { error: profileError });
 
         if (profile && !profile.onboarding_email_sent) {
           if (await sendWelcomeEmail(profile.email, plan, monitoring)) {

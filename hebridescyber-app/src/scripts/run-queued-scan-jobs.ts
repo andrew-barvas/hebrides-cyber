@@ -39,6 +39,7 @@ import { findThreatRecheckForJob, rechecksPaused, settleThreatRecheckForJob } fr
 import { recheckScanConfig as threatRecheckScanConfig } from "../lib/threatWatch/safeChecks";
 import { recheckScanConfig } from "../lib/kevRecheck/plan";
 import { findRecheckForJob, linkRecheckScan, settleRecheckForJob } from "../lib/kevRecheck/service";
+import { saveForSure } from "../lib/saveForSure";
 import { settleFailedJob } from "../lib/scanJobFailure";
 import { sweepScanFailures } from "../lib/scanFailureEmail";
 import type { FailureClass } from "../lib/scanFailure";
@@ -318,7 +319,7 @@ async function runFindingRecheck(supabaseAdmin: SupabaseClient, job: QueuedJob, 
     else await failJob(result.error, true);
     return false;
   }
-  await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
+  await finishJob(supabaseAdmin, job.id);
   console.log(`${logPrefix({ id: job.id, scan_id: scanId })} completed (one finding rechecked)`);
   return true;
 }
@@ -386,7 +387,7 @@ export async function runOne(
       return false;
     }
     if (existing?.status === "completed" || existing?.status === "rechecked") {
-      await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
+      await finishJob(supabaseAdmin, job.id);
       console.log(`${logPrefix({ id: job.id, scan_id: scanId })} skipped — already completed`);
       return true;
     }
@@ -434,7 +435,7 @@ export async function runOne(
         return false;
       }
       // Never started, so nothing failed: the site is still due, and is queued again when the window opens.
-      await supabaseAdmin.from("scan_jobs").update({ status: "completed", last_error: "Not started: the site's scan window had closed." }).eq("id", job.id);
+      await finishJob(supabaseAdmin, job.id, { last_error: "Not started: the site's scan window had closed." });
       console.log(`${logPrefix(job)} not started: outside the site's scan window`);
       return true;
     }
@@ -571,7 +572,7 @@ export async function runOne(
       await failJob(recheck.error, true);
       return false;
     }
-    await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
+    await finishJob(supabaseAdmin, job.id);
     console.log(`${logPrefix({ id: job.id, scan_id: scanId })} completed (recheck: versions only)`);
     return true;
   }
@@ -599,9 +600,18 @@ export async function runOne(
     return false;
   }
 
-  await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
+  await finishJob(supabaseAdmin, job.id);
   console.log(`${logPrefix({ id: job.id, scan_id: scanId })} completed — score ${outcome.score}`);
   return true;
+}
+
+/** The scan itself is already saved, so a job that can't be marked done is reported, not failed. */
+async function finishJob(supabase: SupabaseClient, jobId: string, more: Record<string, unknown> = {}): Promise<void> {
+  try {
+    await saveForSure("that the job finished", () => supabase.from("scan_jobs").update({ ...more, status: "completed" }).eq("id", jobId));
+  } catch (err) {
+    console.error(`[job ${jobId}]`, (err as Error).message);
+  }
 }
 
 // Guarded so importing decideScanConfig() from a test doesn't also trigger

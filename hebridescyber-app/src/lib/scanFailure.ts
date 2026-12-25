@@ -36,6 +36,8 @@ const TEMPORARY: readonly RegExp[] = [
   /\b(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|ETIMEDOUT|ESOCKETTIMEDOUT|EPIPE|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ENETDOWN|UND_ERR_\w+)\b/,
   /\btime(?:d)?[ -]?out\b|operation was aborted/i,
   /connection (?:reset|refused|closed|terminated|timed out)|terminating connection|too many (?:connections|clients|requests)|could not connect to server/i,
+  // Our own database, after three tries (saveForSure.ts).
+  /^could not save that the scan finished/i,
   /\b(?:bad gateway|service unavailable|gateway time-?out)\b/i,
   /\b(?:status(?: code)?|HTTP)[ :]*(?:429|502|503|504|52[0-4])\b/i,
 ];
