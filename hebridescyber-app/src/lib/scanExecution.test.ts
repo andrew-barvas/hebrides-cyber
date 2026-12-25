@@ -69,6 +69,8 @@ vi.mock("./scanReport", async (orig) => {
   return { ...actual, buildScanReport: reportMock };
 });
 vi.mock("./slack", () => ({ sendSlackAlert: slackMock }));
+const { trackedMock } = vi.hoisted(() => ({ trackedMock: vi.fn((_db: unknown, _owner: string, _channel: string, send: () => Promise<void>) => send()) }));
+vi.mock("./chatAlertHealth", () => ({ sendTracked: trackedMock }));
 vi.mock("./msTeams", () => ({ sendTeamsAlert: teamsMock }));
 vi.mock("./exploitability", async (orig) => {
   const actual = await orig<typeof import("./exploitability")>();
@@ -502,6 +504,7 @@ describe("executeScan: the Slack and Teams change alert", () => {
   }
 
   beforeEach(() => {
+    trackedMock.mockClear();
     slackMock.mockClear();
     teamsMock.mockClear();
   });
@@ -511,6 +514,7 @@ describe("executeScan: the Slack and Teams change alert", () => {
     const payload = expect.objectContaining({ scanId: "scan-alert", newFindingsCount: 2, fixedFindingsCount: 0 });
     expect(slackMock).toHaveBeenCalledWith(sub.slack_webhook_url, payload);
     expect(teamsMock).toHaveBeenCalledWith(sub.ms_teams_webhook_url, payload);
+    expect(trackedMock.mock.calls.map(([, owner, channel]) => [owner, channel])).toEqual([["owner-1", "slack"], ["owner-1", "teams"]]);
   });
 
   it("isn't sent when nothing is new, without a plan, on a lapsed or Basic plan, or with no webhook", async () => {

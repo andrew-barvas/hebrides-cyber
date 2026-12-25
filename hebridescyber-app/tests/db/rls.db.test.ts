@@ -1179,6 +1179,20 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("chat_alert_failures (129)", () => {
+    it("is service-role-only, with one row per account and channel", async () => {
+      const add = "insert into chat_alert_failures (owner, channel) values ($1, $2)";
+      await db.pool.query(add, [A, "slack"]);
+      try {
+        await expectServiceRoleOnly(["chat_alert_failures"]);
+        await expect(db.pool.query(add, [A, "slack"])).rejects.toThrow();
+        await expect(db.pool.query(add, [A, "email"])).rejects.toThrow();
+      } finally {
+        await db.pool.query("delete from chat_alert_failures where owner = $1", [A]);
+      }
+    });
+  });
+
   describe("public content", () => {
     it("exposes only published blog posts to anon", async () => {
       await db.pool.query("insert into blog_posts (slug, title, excerpt, body, status, published_at) values ('pub', 't', 'e', 'b', 'published', now()), ('draft', 't', 'e', 'b', 'draft', null)");

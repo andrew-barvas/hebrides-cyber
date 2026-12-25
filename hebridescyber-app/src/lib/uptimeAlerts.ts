@@ -3,6 +3,7 @@
 // sent to every channel the owner already configured: Slack and Teams
 // webhooks on their subscription, and email. Never throws; a channel that
 // fails is logged and the others still go out.
+import { sendTracked } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { sendSlackNotice } from "./slack";
@@ -44,10 +45,10 @@ export async function sendUptimeAlert(db: SupabaseClient, ownerId: string, kind:
 
     const sends: Array<Promise<unknown>> = [];
     if (sub?.slack_webhook_url) {
-      sends.push(sendSlackNotice(sub.slack_webhook_url as string, title, lines, dashboard).catch((err) => console.error("[uptimeAlerts] Slack failed:", (err as Error).message)));
+      sends.push(sendTracked(db, ownerId, "slack", () => sendSlackNotice(sub.slack_webhook_url as string, title, lines, dashboard)).catch((err) => console.error("[uptimeAlerts] Slack failed:", (err as Error).message)));
     }
     if (sub?.ms_teams_webhook_url) {
-      sends.push(sendTeamsNotice(sub.ms_teams_webhook_url as string, title, lines, dashboard).catch((err) => console.error("[uptimeAlerts] Teams failed:", (err as Error).message)));
+      sends.push(sendTracked(db, ownerId, "teams", () => sendTeamsNotice(sub.ms_teams_webhook_url as string, title, lines, dashboard)).catch((err) => console.error("[uptimeAlerts] Teams failed:", (err as Error).message)));
     }
     if (user?.email) {
       const html =
