@@ -33,6 +33,7 @@
     "blog:publish-scheduled": "tsx src/scripts/publish-scheduled-posts.ts",
     "retention:cleanup": "tsx src/scripts/cleanup-retention.ts",
     "assets:reconcile": "tsx src/scripts/reconcile-asset-register.ts",
+    "assets:compare": "tsx src/scripts/compare-asset-lists.ts",
     "account:erase": "tsx src/scripts/erase-user-data.ts",
     "account:set-plan": "tsx src/scripts/set-plan.ts",
     "lookout:reports-due": "tsx src/scripts/remind-lookout-reports.ts",

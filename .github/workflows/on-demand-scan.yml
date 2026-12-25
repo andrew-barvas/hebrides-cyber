@@ -94,6 +94,7 @@ jobs:
           AI_TRIAGE: ${{ vars.AI_TRIAGE }}
           # Threat Watch section of each scan report (threatWatch/scanSnapshotLoad.ts): off unless the repo variable is "true".
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          ONE_ASSET_LIST: ${{ vars.ONE_ASSET_LIST }}
           # Out-of-band (interactsh) for nuclei's ssrf/oast templates: blank keeps the public
           # pool, a host uses a self-hosted server, DISABLE_OAST=1 turns it off (nuclei.ts).
           INTERACTSH_SERVER: ${{ vars.INTERACTSH_SERVER }}

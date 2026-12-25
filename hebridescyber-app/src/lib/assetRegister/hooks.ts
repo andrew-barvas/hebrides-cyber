@@ -55,7 +55,7 @@ export function reachedHosts(root: string | null, results: Pick<ScanResults, "he
 async function readInventoryRows(sb: SupabaseClient, owner: string, hostnames: string[]): Promise<InventoryRow[]> {
   const rows: InventoryRow[] = [];
   for (let i = 0; i < hostnames.length; i += 200) {
-    const { data, error } = await sb.from("asset_inventory").select("id, hostname, last_seen_at").eq("owner", owner).in("hostname", hostnames.slice(i, i + 200));
+    const { data, error } = await sb.from("asset_inventory").select("id, hostname, first_seen_at, last_seen_at").eq("owner", owner).in("hostname", hostnames.slice(i, i + 200));
     if (error) throw new Error(`asset_inventory: ${error.message}`);
     rows.push(...((data ?? []) as InventoryRow[]));
   }

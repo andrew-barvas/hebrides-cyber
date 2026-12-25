@@ -1,4 +1,4 @@
-// A published Lookout report stays as it was sent (migration 124). Publishing
+// A published Lookout report stays as it was sent (migration 125). Publishing
 // keeps everything the customer's page and PDF show, and both read that copy
 // back, so later scans, a later fix or a changed plan can't alter a report
 // somebody has already been given. A draft is built from today's data, and so is

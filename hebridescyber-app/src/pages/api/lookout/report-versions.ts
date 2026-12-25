@@ -1,5 +1,5 @@
 // GET /api/lookout/report-versions?id=<report id> — each copy of the published
-// report we kept (migration 124), newest first: { versions }. With &version=<n>,
+// report we kept (migration 125), newest first: { versions }. With &version=<n>,
 // that copy exactly as it was published. For the customer it was written for,
 // while it is published.
 import type { NextApiRequest, NextApiResponse } from "next";

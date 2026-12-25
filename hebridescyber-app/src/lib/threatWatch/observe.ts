@@ -43,7 +43,8 @@ export function sourceAllowed(owner: Pick<OwnerContext, "isAdmin" | "status" | "
   return owner.isAdmin || (owner.status === "active" && planIncludes(owner.plan, tier));
 }
 
-async function readWeb(supabase: SupabaseClient, ownerId: string, now: Date): Promise<SourceRead<HostScanRow[]>> {
+/** Each website's latest scan with evidence, within the look-back. Throws when it can't be read. */
+export async function latestHostScans(supabase: SupabaseClient, ownerId: string, now: Date): Promise<Map<string, ScanCandidate>> {
   const since = new Date(now.getTime() - SCAN_LOOKBACK_DAYS * DAY_MS).toISOString();
   const { data: scans, error } = await supabase
     .from("scans")
@@ -53,11 +54,19 @@ async function readWeb(supabase: SupabaseClient, ownerId: string, now: Date): Pr
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(MAX_SCANS);
-  if (error) return { ok: false, note: "we couldn't read this account's scans" };
+  if (error) throw new Error(`Could not read scans: ${error.message}`);
+  return latestScanPerHost(await scansWithEvidence(supabase, (scans ?? []) as Array<ScanCandidate & { status: string }>));
+}
+
+async function readWeb(supabase: SupabaseClient, ownerId: string, now: Date): Promise<SourceRead<HostScanRow[]>> {
   let latest: Map<string, ScanCandidate>;
   let byScan: Map<string, StoredScanResults>;
   try {
-    latest = latestScanPerHost(await scansWithEvidence(supabase, (scans ?? []) as Array<ScanCandidate & { status: string }>));
+    latest = await latestHostScans(supabase, ownerId, now);
+  } catch {
+    return { ok: false, note: "we couldn't read this account's scans" };
+  }
+  try {
     if (latest.size === 0) return { ok: true, value: [] };
     const ids = [...latest.values()].map((s) => s.id);
     byScan = await loadScanEvidence<StoredScanResults>(supabase, ids);
@@ -158,7 +167,7 @@ export function mergeObservations(sources: OwnerSources, stored: StoredAsset[], 
     switch (s.kind) {
       case "web_host":
         if (!sources.web.ok) add(unobservedAsset(s, sources.web.note, "error"));
-        else add(unobservedAsset(s, `we haven't scanned ${s.label} in the last ${SCAN_LOOKBACK_DAYS} days`));
+        else add(unobservedAsset(s, `we haven't scanned ${s.asset_key} in the last ${SCAN_LOOKBACK_DAYS} days`));
         break;
       case "service": {
         const host = hostOfServiceKey(s.asset_key);
