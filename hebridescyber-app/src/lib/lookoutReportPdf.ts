@@ -14,6 +14,8 @@ import { awarenessSectionHtml, type AwarenessEvidence } from "./phishing/awarene
 import type { FixReport } from "./threatWatch/fixEvidence";
 import { lastReportSectionHtml } from "./lookoutLastReport";
 import type { LastReport } from "./lookoutLastReportText";
+import { checkedSectionHtml } from "./lookoutChecked";
+import type { ReportChecked } from "./lookoutCheckedText";
 import { threatFixSectionHtml } from "./threatWatch/fixReport";
 
 export const GALLERY_MAX = 12;
@@ -43,6 +45,8 @@ export type LookoutPdfInput = {
   threats?: FixReport;
   /** What became of the previous report's findings; left out for a first report. */
   lastReport?: LastReport;
+  /** Sites and checks the scans in the period didn't cover. */
+  checked?: ReportChecked;
   now?: Date;
 };
 
@@ -164,6 +168,7 @@ export function renderLookoutReportHtml(input: LookoutPdfInput): string {
   ${rows || '<p class="muted">Nothing needs fixing from this period.</p>'}
 
   ${lastReportSectionHtml(input.lastReport)}
+  ${checkedSectionHtml(input.checked)}
   ${threatFixSectionHtml(input.threats ?? null)}
 
   ${lookalikeHtml}

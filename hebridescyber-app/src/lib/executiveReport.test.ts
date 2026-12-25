@@ -123,11 +123,11 @@ describe("renderExecutiveReportHtml", () => {
   it("says which checks did not finish, singular and plural", () => {
     const one = renderExecutiveReportHtml(input({ results: { dns: { status: "error" } } }));
     expect(one).toContain("Checks that did not finish");
-    expect(one).toContain("dns — could not complete");
+    expect(one).toContain("DNS and email protection — could not complete");
     expect(one).toContain("it was not able");
     const two = renderExecutiveReportHtml(input({ results: { dns: { status: "error" }, ports: { status: "partial" }, waf: { status: "not_configured" } } }));
     expect(two).toContain("they were not able");
-    expect(two).toContain("ports — completed only in part");
+    expect(two).toContain("Open ports — completed only in part");
   });
 
   it("handles an unscored scan with no findings, no summary and no scan date", () => {

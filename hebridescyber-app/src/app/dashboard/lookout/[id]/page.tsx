@@ -18,7 +18,9 @@ import { formatChange, type ReportTrends } from "@/lib/reportTrends";
 import { ThreatFixSection } from "@/components/threatWatch/ThreatFixSection";
 import type { FixReport } from "@/lib/threatWatch/fixEvidence";
 import type { LastReport } from "@/lib/lookoutLastReportText";
+import { CheckedSection } from "./CheckedSection";
 import { LastReportSection } from "./LastReportSection";
+import type { ReportChecked } from "@/lib/lookoutCheckedText";
 import { ReportCopies, type ReportVersion } from "./ReportCopies";
 
 type Report = { id: string; period_start: string; period_end: string; status: string; summary: string; published_at: string | null; acknowledged_at: string | null };
@@ -31,7 +33,7 @@ const FIX_OWNER_LABEL: Record<string, string> = { customer: "You", it_supplier: 
 export default function LookoutReportPage() {
   const { accessToken } = useAppSession();
   const params = useParams<{ id: string }>();
-  const [data, setData] = useState<{ report: Report; items: Item[]; galleryScanId?: string | null; lookalikes?: Lookalikes; breaches?: ReportBreaches; trends?: ReportTrends; threats?: FixReport; lastReport?: LastReport; versions?: ReportVersion[]; keptVersion?: number | null } | null>(null);
+  const [data, setData] = useState<{ report: Report; items: Item[]; galleryScanId?: string | null; lookalikes?: Lookalikes; breaches?: ReportBreaches; trends?: ReportTrends; threats?: FixReport; lastReport?: LastReport; checked?: ReportChecked; versions?: ReportVersion[]; keptVersion?: number | null } | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ackError, setAckError] = useState<string | null>(null);
@@ -137,6 +139,7 @@ export default function LookoutReportPage() {
         ))}
       </ol>
       <LastReportSection last={data.lastReport} />
+      <CheckedSection checked={data.checked} />
       {data.lookalikes?.available && (
         <section aria-labelledby="lookalikes-heading" className="space-y-2 rounded-lg border border-cyberborder bg-cyberpanel p-4">
           <h2 id="lookalikes-heading" className="font-semibold text-cybertext">Lookalike domains</h2>

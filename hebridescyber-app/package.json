@@ -44,6 +44,7 @@
     "uptime:sync": "tsx src/scripts/sync-uptime-monitors.ts",
     "threats:check": "tsx src/scripts/check-emerging-threats.ts",
     "threats:watch": "tsx src/scripts/run-threat-watch.ts",
+    "reminders:due": "tsx src/scripts/send-due-reminders.ts",
     "threats:drafts-due": "tsx src/scripts/remind-threat-drafts.ts",
     "threats:advisories": "tsx src/scripts/check-vendor-advisories.ts",
     "threats:exploited": "tsx src/scripts/sync-exploited-list.ts",
