@@ -25,7 +25,7 @@
 //    on-call integration; still open at escalate_second_hours, again.
 //
 // Copy is defensive only: the threat, what we saw, and where the fix is.
-import { NO_CHANNEL } from "./alertHistoryText";
+import { NO_CHANNEL, TOO_LATE } from "./alertHistoryText";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent, type AuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
@@ -594,7 +594,7 @@ async function sendUnsent(
   const tooOld = new Date(now.getTime() - UNSENT_MAX_DAYS * DAY_MS).toISOString();
   const stale = rows.filter((r) => r.created_at < tooOld);
   if (stale.length > 0) {
-    const { error: e } = await supabase.from("threat_alerts").update({ gave_up_at: nowIso, last_error: "Not delivered within 14 days." }).in("id", stale.map((r) => r.id));
+    const { error: e } = await supabase.from("threat_alerts").update({ gave_up_at: nowIso, last_error: TOO_LATE }).in("id", stale.map((r) => r.id));
     if (e) out.errors.push(`Could not give up on old alerts: ${e.message}`);
     else out.gaveUp += stale.length;
   }

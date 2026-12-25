@@ -18,7 +18,7 @@ function builder(table: string) {
     maybeSingle: async () => (table === "lookout_report_versions" ? { data: null, error: null } : table === "scans" ? { data: { id: "scan-9" }, error: null } : { data: state.report, error: null }),
     update: (row: unknown) => {
       state.updates.push(row);
-      const u: Record<string, unknown> = { eq: () => u, then: (r: (v: unknown) => void) => r({ error: null }) };
+      const u: Record<string, unknown> = { eq: () => u, is: () => u, select: () => u, maybeSingle: async () => ({ data: { id: "r1" }, error: null }) };
       return u;
     },
   };

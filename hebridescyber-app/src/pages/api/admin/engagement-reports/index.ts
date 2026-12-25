@@ -17,6 +17,7 @@ import { loadLiveFindings, mergeLiveFindings } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { canDraftReport, draftReportItems, draftReportSummary, loadEngagementFindings } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
+import { BEING_SAVED, endSave, isBeingSaved, startSave } from "@/lib/reportSave";
 import { signOffState } from "@/lib/reportSignOff";
 import { parseBody } from "@/lib/validate";
 
@@ -54,9 +55,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(409).json({ error: "Nothing has been tested yet: a report can be drafted once the engagement's testing window is open.", state: engagement.state });
     }
 
-    const { data: existing, error: existingError } = await supabaseAdmin.from("engagement_reports").select("id, status").eq("engagement_id", engagement.id).maybeSingle();
+    const { data: existing, error: existingError } = await supabaseAdmin.from("engagement_reports").select("id, status, updated_at, save_started_at").eq("engagement_id", engagement.id).maybeSingle();
     if (existingError) return res.status(500).json({ error: existingError.message });
-    const current = existing as { id: string; status: string } | null;
+    const current = existing as { id: string; status: string; updated_at: string | null; save_started_at: string | null } | null;
     if (current && !body.replace) return res.status(409).json({ error: EXISTS, reportId: current.id });
     if (current && current.status !== "draft") return res.status(409).json({ error: "Only a draft can be rebuilt. Take the report back to draft first.", reportId: current.id });
 
@@ -67,35 +68,36 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { items, dropped } = mergeLiveFindings(draftReportItems(found.findings), live.data);
     const summary = draftReportSummary(items, found.includedHosts.length);
 
-    let report: Record<string, unknown>;
+    // Held while the findings are written, so a half-built report can't be published.
+    let reportId: string;
+    let token: string;
     if (current) {
-      const { error: deleteError } = await supabaseAdmin.from("engagement_report_items").delete().eq("report_id", current.id);
-      if (deleteError) return res.status(500).json({ error: deleteError.message });
-      const { data: saved, error: saveError } = await supabaseAdmin
-        .from("engagement_reports")
-        .update({ summary, updated_at: new Date().toISOString(), last_edited_by: adminId })
-        .eq("id", current.id)
-        .select("*")
-        .single();
-      if (saveError || !saved) return res.status(500).json({ error: saveError?.message ?? "Could not rebuild the report" });
-      report = saved as Record<string, unknown>;
+      if (isBeingSaved(current)) return res.status(409).json({ error: BEING_SAVED });
+      const held = await startSave(supabaseAdmin, "engagement_reports", current.id, current, { last_edited_by: adminId });
+      if (!held.ok) return res.status(500).json({ error: held.error.message });
+      if (!held.data) return res.status(409).json({ error: "The report changed while you were rebuilding it. Reload and try again.", reportId: current.id });
+      reportId = current.id;
+      token = held.data;
     } else {
+      token = new Date().toISOString();
       const { data: created, error: createError } = await supabaseAdmin
         .from("engagement_reports")
-        .insert({ engagement_id: engagement.id, owner: engagement.owner, summary, created_by: adminId, last_edited_by: adminId })
-        .select("*")
+        .insert({ engagement_id: engagement.id, owner: engagement.owner, summary, created_by: adminId, last_edited_by: adminId, updated_at: token, save_started_at: token })
+        .select("id")
         .single();
       // Two "Draft report" clicks race to the unique engagement_id.
       if (createError?.code === "23505") return res.status(409).json({ error: EXISTS });
       if (createError || !created) return res.status(500).json({ error: createError?.message ?? "Could not create the report" });
-      report = created as Record<string, unknown>;
+      reportId = (created as { id: string }).id;
     }
 
-    const reportId = report.id as string;
-    if (items.length > 0) {
-      const { error: itemsError } = await supabaseAdmin.from("engagement_report_items").insert(items.map((i) => ({ ...i, report_id: reportId })));
-      if (itemsError) return res.status(500).json({ error: itemsError.message });
-    }
+    const table = () => supabaseAdmin.from("engagement_report_items");
+    const cleared = current ? await table().delete().eq("report_id", reportId) : { error: null };
+    const written = cleared.error || items.length === 0 ? cleared : await table().insert(items.map((i) => ({ ...i, report_id: reportId })));
+    const done = await endSave(supabaseAdmin, "engagement_reports", reportId, token, written.error ? {} : { summary });
+    if (written.error) return res.status(500).json({ error: written.error.message });
+    if (!done.ok) return res.status(500).json({ error: done.error.message });
+    const report = done.data;
     await logAuditEvent(supabaseAdmin, {
       actorId: adminId,
       action: current ? "engagement_report.redrafted" : "engagement_report.created",

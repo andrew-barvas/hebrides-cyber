@@ -64,7 +64,7 @@ export default function ThreatAlertHistory({ token }: { token: string }) {
                 </span>
                 <span className="block text-xs text-cybermuted">
                   <span className={STATE_PROBLEM.has(e.state) ? "text-warning" : undefined}>{STATE_LABELS[e.state]}</span>
-                  {e.channels.length > 0 && ` by ${e.channels.map((c) => CHANNEL_LABELS[c]).join(", ")}`} · {ROUTE_LABELS[e.route].label} · {e.assets} asset{e.assets === 1 ? "" : "s"}
+                  {e.channels.length > 0 && ` by ${e.channels.map((c) => CHANNEL_LABELS[c]).join(", ")}`}{e.route && ` · ${ROUTE_LABELS[e.route].label} · ${e.assets} asset${e.assets === 1 ? "" : "s"}`}
                 </span>
               </li>
             ))}

@@ -10,6 +10,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { endSave } from "@/lib/reportSave";
 import { parseBody } from "@/lib/validate";
 import { loadDraftInputs } from "@/lib/lookoutReports";
 import { customerEmails, resolveLookoutCustomer } from "@/lib/lookoutCustomer";
@@ -47,17 +48,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const end = new Date();
     const start = new Date(end.getTime() - body.period_days * 86_400_000);
     const { items, summary } = await loadDraftInputs(supabaseAdmin, customer, body.period_days);
+    // Held while the findings are written, so a half-built report can't be published.
+    const token = new Date().toISOString();
     const { data: report, error } = await supabaseAdmin
       .from("lookout_reports")
-      .insert({ customer, period_start: start.toISOString().slice(0, 10), period_end: end.toISOString().slice(0, 10), summary, created_by: adminId, last_edited_by: adminId })
+      .insert({ customer, period_start: start.toISOString().slice(0, 10), period_end: end.toISOString().slice(0, 10), summary, created_by: adminId, last_edited_by: adminId, updated_at: token, save_started_at: token })
       .select("id, customer, period_start, period_end, status, summary")
       .single();
     if (error || !report) return res.status(500).json({ error: error?.message ?? "Could not create the report" });
-    if (items.length > 0) {
-      const { error: itemsError } = await supabaseAdmin.from("lookout_report_items").insert(items.map((i) => ({ ...i, report_id: (report as { id: string }).id })));
-      if (itemsError) return res.status(500).json({ error: itemsError.message });
-    }
-    await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "lookout_report.created", resourceType: "lookout_report", resourceId: (report as { id: string }).id, metadata: { customer, items: items.length } });
+    const reportId = (report as { id: string }).id;
+    const written = items.length > 0 ? await supabaseAdmin.from("lookout_report_items").insert(items.map((i) => ({ ...i, report_id: reportId }))) : { error: null };
+    const done = await endSave(supabaseAdmin, "lookout_reports", reportId, token);
+    if (written.error) return res.status(500).json({ error: written.error.message });
+    if (!done.ok) return res.status(500).json({ error: done.error.message });
+    await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "lookout_report.created", resourceType: "lookout_report", resourceId: reportId, metadata: { customer, items: items.length } });
     return res.status(201).json({ report, items: items.length });
   }
 

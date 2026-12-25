@@ -26,6 +26,7 @@ import { loadEngagement } from "@/lib/engagements";
 import { ENGAGEMENT_OUTCOMES, MAX_REPORT_ITEMS, RETEST_STATUSES, publishProblem } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { canTransition, type ReportStatus } from "@/lib/lookoutReports";
+import { BEING_SAVED, endSave, isBeingSaved, startSave } from "@/lib/reportSave";
 import { isSecondPerson, secondReviewerRequired, signOffProblem } from "@/lib/reportSignOff";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
@@ -49,7 +50,7 @@ const patchSchema = z.object({
   seen_updated_at: z.string().max(40).optional(),
 });
 
-type ReportRow = { id: string; engagement_id: string; status: ReportStatus; summary: string; updated_at?: string | null; last_edited_by?: string | null };
+type ReportRow = { id: string; engagement_id: string; status: ReportStatus; summary: string; updated_at?: string | null; last_edited_by?: string | null; save_started_at?: string | null };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -96,38 +97,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (relied.data) return res.status(409).json({ error: relied.data });
     }
 
-    // The report row first, and only if its status is still the one read above:
-    // a customer acknowledging meanwhile freezes it, and this must not undo that.
-    const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (body.summary !== undefined) update.summary = body.summary;
-    if (editing) update.last_edited_by = adminId;
-    if (moving) {
-      update.status = body.status;
-      update.published_at = body.status === "published" ? new Date().toISOString() : null;
-    }
-    let saving = supabaseAdmin.from("engagement_reports").update(update).eq("id", id).eq("status", report.status);
-    if (moving && report.updated_at) saving = saving.eq("updated_at", report.updated_at);
-    const { data: saved, error: saveError } = await saving.select("*").maybeSingle();
-    if (saveError) return res.status(500).json({ error: saveError.message });
-    if (!saved) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have acknowledged it). Reload and try again." });
-
+    // Held from here to endSave, and only if it is still as read above: a customer
+    // acknowledging meanwhile freezes it, and this must not undo that.
+    if (isBeingSaved(report)) return res.status(409).json({ error: BEING_SAVED });
+    const held = await startSave(supabaseAdmin, "engagement_reports", id, report, { ...(body.summary !== undefined ? { summary: body.summary } : {}), ...(editing ? { last_edited_by: adminId } : {}) });
+    if (!held.ok) return res.status(500).json({ error: held.error.message });
+    const token = held.data;
+    if (!token) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have acknowledged it). Reload and try again." });
+    const stop = async (message: string) => {
+      await endSave(supabaseAdmin, "engagement_reports", id, token);
+      return res.status(500).json({ error: message });
+    };
     for (const item of body.items ?? []) {
       const { id: itemId, ...changes } = item;
       if (Object.keys(changes).length === 0) continue;
       const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
-      if (itemError) return res.status(500).json({ error: itemError.message });
+      if (itemError) return stop(itemError.message);
     }
-    // Kept before anyone is told: what the customer reads must be what we hold.
+    // Kept before it is published: what the customer reads must be what we hold.
+    const publishing = moving && body.status === "published";
+    const publishedAt = new Date().toISOString();
     let kept: { version: number; sha256: string } | null = null;
-    if (body.status === "published" ? moving || editing : report.status === "published" && editing && !moving) {
-      const copy = await keepReportVersion(supabaseAdmin, id, adminId);
-      if (!copy.ok) {
-        if (!moving) return res.status(500).json({ error: `Your changes were saved, but no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.` });
-        const undone = await supabaseAdmin.from("engagement_reports").update({ status: "draft", published_at: null }).eq("id", id).eq("status", "published");
-        return res.status(500).json({ error: undone.error ? `The report is published but no copy was kept (${copy.error.message}). Take it back to draft and publish it again.` : `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` });
-      }
+    if (publishing || (report.status === "published" && editing && !moving)) {
+      const copy = await keepReportVersion(supabaseAdmin, id, adminId, publishing ? { publishedAt } : {});
+      if (!copy.ok) return stop(publishing ? `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` : `Your changes were saved, but no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.`);
       kept = copy.data;
     }
+    const done = await endSave(supabaseAdmin, "engagement_reports", id, token, moving ? { status: body.status, published_at: publishing ? publishedAt : null } : {});
+    if (!done.ok) return res.status(500).json({ error: done.error.message });
+    const saved = done.data;
     if (editing && report.status === "published") {
       await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement_report.edited", resourceType: "engagement_report", resourceId: id, metadata: { engagement_id: report.engagement_id, items: (body.items ?? []).length, summary: body.summary !== undefined, ...(kept ?? {}) } });
     }
@@ -142,7 +140,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (body.status === "published") {
         const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
         // Published again after a correction is news too, so each time counts.
-        if (loaded.status === "ok") await alertCustomer(supabaseAdmin, loaded.data, "report_published", String(update.published_at));
+        if (loaded.status === "ok") await alertCustomer(supabaseAdmin, loaded.data, "report_published", publishedAt);
       }
     }
     return res.status(200).json({ report: saved });

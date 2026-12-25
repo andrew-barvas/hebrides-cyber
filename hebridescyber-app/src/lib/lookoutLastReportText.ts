@@ -2,7 +2,7 @@
 // Lookout report's page and PDF. No server imports. The rules are in
 // lookoutLastReport.ts.
 
-export type LastReportOutcome = "fixed" | "open" | "accepted" | "not_an_issue" | "not_checked";
+export type LastReportOutcome = "fixed" | "open" | "accepted" | "not_an_issue" | "not_applicable" | "not_checked";
 export type LastReportItem = { host: string; title: string; severity: string; outcome: LastReportOutcome; fixedOn: string | null };
 /** Null: there is no earlier report, or it had no findings. */
 export type LastReport = { ok: true; periodEnd: string; items: LastReportItem[] } | { ok: false } | null;
@@ -12,6 +12,7 @@ const OUTCOME_TEXT: Record<LastReportOutcome, string> = {
   open: "Still there",
   accepted: "Still there: you decided to leave it",
   not_an_issue: "Not an issue",
+  not_applicable: "Doesn't apply here",
   not_checked: "Not checked since",
 };
 

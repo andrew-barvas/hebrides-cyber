@@ -40,6 +40,16 @@ it("puts what hasn't gone out yet first, and says when every channel is off", as
   expect(entries.map((e) => [e.state, e.assets])).toEqual([["waiting", 2], ["retrying", 1], ["sent", 1], ["no_channel", 1]]);
 });
 
+it("includes alerts that were never delivered, and updates about a threat", async () => {
+  const update = (kind: string, daysAgo: number) => ({ ...log("sent", daysAgo, { threat: "big-flaw", kinds: ["kev"], channels: ["email"] }), action: `threat_change_alert.${kind}` });
+  const entries = await load(db([update("sent", 3), update("failed", 4)], [waiting({ created_at: at(20), gave_up_at: at(6), last_error: "Not delivered within 14 days." })]));
+  expect(entries.map((e) => [e.state, e.route, e.channels, e.at])).toEqual([
+    ["update_sent", null, ["email"], at(3)],
+    ["update_failed", null, [], at(4)],
+    ["failed", "exposed", [], at(6)],
+  ]);
+});
+
 it("leaves out other accounts, old entries and other kinds of event", async () => {
   const mine = { threat: "big-flaw", route: "exposed", exposure_ids: ["e1"], channels: ["email"] };
   expect(await load(db([log("sent", 1, mine, "someone-else"), log("sent", ALERT_HISTORY_DAYS + 1, mine), { ...log("sent", 1, mine), action: "threat_exposure.updated" }], [waiting({ owner: "someone-else" })]))).toEqual([]);

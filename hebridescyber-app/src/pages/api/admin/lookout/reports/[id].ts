@@ -14,6 +14,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
 import { keepLookoutVersion } from "@/lib/lookoutReportVersions";
 import { canTransition, FIX_OWNERS, type ReportStatus } from "@/lib/lookoutReports";
+import { BEING_SAVED, endSave, isBeingSaved, startSave } from "@/lib/reportSave";
 import { isSecondPerson, secondReviewerRequired, signOffProblem, signOffState } from "@/lib/reportSignOff";
 
 const itemSchema = z.object({
@@ -39,7 +40,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { data: report, error } = await supabaseAdmin.from("lookout_reports").select("*").eq("id", id).maybeSingle();
   if (error) return res.status(500).json({ error: error.message });
   if (!report) return res.status(404).json({ error: "Report not found" });
-  const row = report as { status: ReportStatus; customer: string; updated_at?: string | null; last_edited_by?: string | null };
+  const row = report as { status: ReportStatus; customer: string; updated_at?: string | null; last_edited_by?: string | null; save_started_at?: string | null };
   const current = row.status;
 
   if (req.method === "GET") {
@@ -58,39 +59,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const unsigned = signOffProblem({ required: secondReviewerRequired(), report: row, adminId, moving, status: body.status, current, editing, seen: body.seen_updated_at });
     if (unsigned) return res.status(409).json({ error: unsigned });
 
-    // The report row first, and only if it is still as read above: a customer
+    // Held from here to endSave, and only if it is still as read above: a customer
     // confirming meanwhile freezes it, and this must not undo that.
-    const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
-    if (body.summary !== undefined) update.summary = body.summary;
-    if (editing) update.last_edited_by = adminId;
-    if (moving) {
-      update.status = body.status;
-      update.published_at = body.status === "published" ? new Date().toISOString() : null;
-    }
-    let saving = supabaseAdmin.from("lookout_reports").update(update).eq("id", id).eq("status", current);
-    if (moving && row.updated_at) saving = saving.eq("updated_at", row.updated_at);
-    const { data: saved, error: saveError } = await saving.select("*").maybeSingle();
-    if (saveError) return res.status(500).json({ error: saveError.message });
-    if (!saved) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have confirmed they've read it). Reload and try again." });
+    if (isBeingSaved(row)) return res.status(409).json({ error: BEING_SAVED });
+    const held = await startSave(supabaseAdmin, "lookout_reports", id, row, { ...(body.summary !== undefined ? { summary: body.summary } : {}), ...(editing ? { last_edited_by: adminId } : {}) });
+    if (!held.ok) return res.status(500).json({ error: held.error.message });
+    const token = held.data;
+    if (!token) return res.status(409).json({ error: "The report changed while you were editing it (the customer may have confirmed they've read it). Reload and try again." });
+    const stop = async (error: string) => {
+      await endSave(supabaseAdmin, "lookout_reports", id, token);
+      return res.status(500).json({ error });
+    };
     for (const item of body.items ?? []) {
       const { id: itemId, ...changes } = item;
       if (Object.keys(changes).length === 0) continue;
       const { error: itemError } = await supabaseAdmin.from("lookout_report_items").update(changes).eq("id", itemId).eq("report_id", id);
-      if (itemError) return res.status(500).json({ error: itemError.message });
+      if (itemError) return stop(itemError.message);
     }
 
-    // Kept before anyone is told: the customer reads this copy from now on.
+    // Kept before it is published: the customer reads this copy from then on.
     const publishing = moving && body.status === "published";
     let kept: { version: number; sha256: string } | null = null;
     if (publishing || (current === "published" && !moving && editing)) {
       const copy = await keepLookoutVersion(supabaseAdmin, id, adminId, { onlyIfChanged: !publishing });
-      if (!copy.ok) {
-        if (!publishing) return res.status(500).json({ error: `Your changes were saved, but the customer still sees the earlier version, because no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.` });
-        const undone = await supabaseAdmin.from("lookout_reports").update({ status: "draft", published_at: null }).eq("id", id).eq("status", "published");
-        return res.status(500).json({ error: undone.error ? `The report is published but no copy was kept (${copy.error.message}). Take it back to draft and publish it again.` : `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` });
-      }
+      if (!copy.ok) return stop(publishing ? `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` : `Your changes were saved, but the customer still sees the earlier version, because no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.`);
       kept = copy.data;
     }
+    const done = await endSave(supabaseAdmin, "lookout_reports", id, token, moving ? { status: body.status, published_at: publishing ? new Date().toISOString() : null } : {});
+    if (!done.ok) return res.status(500).json({ error: done.error.message });
+    const saved = done.data;
     const customer = row.customer;
     if (moving) {
       const secondPerson = publishing ? { second_person: !editing && isSecondPerson(row, adminId) } : {};

@@ -38,6 +38,8 @@ function builder(table: string) {
     ilike: (col: string, val: unknown) => (call.filters.push(["ilike", col, val]), b),
     in: (col: string, val: unknown) => (call.filters.push(["in", col, val]), b),
     insert: (row: unknown) => ((call.insert = row), b),
+    update: () => b,
+    maybeSingle: async () => ({ data: { id: "r1" }, error: null }),
     single: async () => result(),
     then: (r: (v: unknown) => void) => r(result()),
   };

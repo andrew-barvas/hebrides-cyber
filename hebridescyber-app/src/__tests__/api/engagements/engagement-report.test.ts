@@ -42,6 +42,7 @@ function builder(table: string) {
     select: (cols: string) => ((call.columns ??= cols), b),
     order: () => b,
     eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
+    is: (col: string, val: unknown) => (call.filters.push(["is", col, val]), b),
     update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
     maybeSingle: async () => respond(call),
     then: (r: (v: unknown) => void) => r(respond(call)),
@@ -155,6 +156,14 @@ describe("POST /api/engagements/<id>/report", () => {
   it("answers 409 when an acknowledgement races another", async () => {
     ackRow = null;
     expect((await call(reportHandler, "POST", { action: "acknowledge" }))._getStatusCode()).toBe(409);
+  });
+
+  it("refuses to record it for a version they haven't seen, or during a correction", async () => {
+    reportRow = { ...reportRow, updated_at: "t2" };
+    expect((await call(reportHandler, "POST", { action: "acknowledge", seen_updated_at: "t1" }))._getStatusCode()).toBe(409);
+    expect(calls.some((c) => c.op === "update")).toBe(false);
+    expect((await call(reportHandler, "POST", { action: "acknowledge", seen_updated_at: "t2" }))._getStatusCode()).toBe(200);
+    expect(calls.find((c) => c.op === "update")!.filters).toEqual(expect.arrayContaining([["eq", "updated_at", "t2"], ["is", "save_started_at", null]]));
   });
 
   it("doesn't let an admin acknowledge for the customer", async () => {

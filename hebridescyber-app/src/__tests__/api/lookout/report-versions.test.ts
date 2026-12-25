@@ -141,6 +141,68 @@ describe("publishing", () => {
   });
 });
 
+describe("while a report is being saved", () => {
+  const justNow = () => new Date().toISOString();
+
+  it("is held for the length of the save, then released with a new date", async () => {
+    const from = m.db.from;
+    const during: unknown[] = [];
+    m.db.from = (t) => {
+      if (t === "lookout_report_items") during.push(report().save_started_at);
+      return from(t);
+    };
+    expect((await patch({ items: [{ id: ITEM, analyst_note: "n" }] })).status).toBe(200);
+    expect(during[0]).toEqual(expect.any(String));
+    expect(report().save_started_at).toBeNull();
+    expect(report().updated_at).not.toBe(during[0]);
+  });
+
+  it("can't be published or edited by anyone else, until that save is clearly dead", async () => {
+    report().save_started_at = justNow();
+    expect((await patch({ status: "published" })).status).toBe(409);
+    expect((await patch({ summary: "Mine" })).status).toBe(409);
+    expect(report()).toMatchObject({ status: "draft", summary: "First words" });
+    report().save_started_at = "2026-12-01T00:00:00.000Z";
+    expect((await patch({ summary: "Mine" })).status).toBe(200);
+  });
+
+  it("is released when a finding can't be saved", async () => {
+    m.db.failing.lookout_report_items = { message: "down" };
+    expect((await patch({ items: [{ id: ITEM, analyst_note: "n" }] })).status).toBe(500);
+    expect(report().save_started_at).toBeNull();
+  });
+});
+
+describe("confirming it has been read", () => {
+  const ack = (version?: number | null) => call(customerReport, "POST", { body: { action: "acknowledge", ...(version === undefined ? {} : { version }) } });
+
+  it("counts only for the version the customer had open", async () => {
+    await patch({ status: "published" });
+    expect((await call(customerReport, "GET")).body().keptVersion).toBe(1);
+    await patch({ summary: "Corrected words" });
+    expect((await ack(1)).status).toBe(409);
+    expect((await ack()).status).toBe(409);
+    expect(report().status).toBe("published");
+    expect((await ack(2)).status).toBe(200);
+    expect(report().status).toBe("acknowledged");
+  });
+
+  it("waits while a correction is being saved", async () => {
+    await patch({ status: "published" });
+    report().save_started_at = new Date().toISOString();
+    expect((await ack(1)).status).toBe(409);
+    expect(report().status).toBe("published");
+  });
+
+  it("works for a report published before copies were kept, or before the table exists", async () => {
+    report().status = "published";
+    m.db.failing.lookout_report_versions = { code: "PGRST205", message: "Could not find the table" };
+    const page = (await call(customerReport, "GET")).body();
+    expect(page).toMatchObject({ report: { summary: "First words" }, keptVersion: null, versions: [] });
+    expect((await ack(null)).status).toBe(200);
+  });
+});
+
 describe("with a second person required", () => {
   beforeEach(() => vi.stubEnv("REPORT_SECOND_REVIEWER", "true"));
 
@@ -152,6 +214,12 @@ describe("with a second person required", () => {
     expect((await patch({ status: "published", seen_updated_at: "older" })).status).toBe(409);
     expect(report().status).toBe("draft");
     expect((await patch({ status: "published", seen_updated_at: "t0" })).status).toBe(200);
+  });
+
+  it("won't publish after a save that never finished", async () => {
+    m.admin.mockResolvedValue("bob");
+    report().save_started_at = "2026-12-01T00:00:00.000Z";
+    expect((await patch({ status: "published", seen_updated_at: "t0" })).body().error).toMatch(/didn't finish/);
   });
 
   it("refuses an edit made straight to a published report", async () => {
