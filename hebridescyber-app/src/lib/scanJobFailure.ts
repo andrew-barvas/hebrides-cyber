@@ -52,7 +52,9 @@ export async function settleFailedJob(
       if (scanId) {
         await updateUnfinishedScan(supabase, scanId, { status: "queued", error_detail: null });
         // Cancelled between those two writes: the cancel ended the job, so the scan stays ended too.
-        const { data: after } = await supabase.from("scan_jobs").select("failure_code").eq("id", job.id).maybeSingle();
+        const { data: after, error: afterError } = await supabase.from("scan_jobs").select("failure_code").eq("id", job.id).maybeSingle();
+        // Not knowing leaves the scan queued: the job row still decides whether it runs, and cancelling again puts the scan right.
+        if (afterError) console.error(`[job ${job.id}] couldn't check for a cancel while queueing the retry: ${afterError.message}`);
         if (after?.failure_code === "cancelled") await updateUnfinishedScan(supabase, scanId, { status: "failed", error_detail: CANCELLED_DETAIL });
       }
       return { retryAt, code: failure.code };
