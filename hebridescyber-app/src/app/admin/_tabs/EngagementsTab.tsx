@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
+import { FixDates } from "@/components/engagements/FixDates";
 import { MessageThread } from "@/components/engagements/MessageThread";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
@@ -420,6 +421,10 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
       <EngagementReportPanel engagementId={id} state={e.state} token={token} />
 
       <RecheckPlanPanel engagementId={id} state={e.state} token={token} />
+
+      <Section title="Fix dates">
+        <FixDates engagementId={id} accessToken={token} asTeam />
+      </Section>
 
       <EngagementRetestPanel engagementId={id} token={token} />
     </Card>

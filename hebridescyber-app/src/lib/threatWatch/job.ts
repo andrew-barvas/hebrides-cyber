@@ -22,6 +22,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
 import type { CveTechRanges, KevAddition } from "../emergingThreats";
+import { recordLikelihood, scoresOf } from "./likelihood";
 import type { EpssIndex, ExploitDbIndex, KevIndex, PocIndex } from "../scanners/threatIntel";
 import { z } from "zod";
 import { stableJson } from "./assets";
@@ -356,6 +357,10 @@ export async function refreshIntel(supabase: SupabaseClient, sources: IntelSourc
       }
     }
     summary.intelRefreshed++;
+  }
+  if (epss && !dryRun) {
+    const historyError = await recordLikelihood(supabase, scoresOf(cveIds, epss), now);
+    if (historyError) summary.intelWarnings.push(historyError);
   }
 }
 

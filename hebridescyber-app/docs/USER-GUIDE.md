@@ -206,6 +206,8 @@ building their own integration), and the monthly digest email.
 
 **Uptime monitoring (Pro and above).** Connect your own UptimeRobot account under Dashboard → Integrations → Uptime monitoring (the free UptimeRobot plan checks every 5 minutes). Hebrides creates monitors for your verified sites in your account, shows whether each is up or down (on the Integrations card and next to each site under Assets → monitored sites), and sends one message (email, plus Slack/Teams if set) when a site goes down and one when it recovers. Your monitors and UptimeRobot's terms stay with your account; disconnecting here does not delete them.
 
+**Cancelling a scan.** Open a scan that hasn't finished and choose Cancel. One that is running starts no new tools after about half a minute, but checks already under way finish first, which can take a few minutes. Nothing it found is kept.
+
 ### 3.6 Scheduling and the public API
 
 Scans run on-demand (dashboard button or `POST /api/v1/scans`, queued and

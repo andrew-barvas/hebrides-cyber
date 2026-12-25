@@ -154,3 +154,11 @@ describe("ScanList", () => {
     expect(within(rows[1]).getByText("https://b.example.com")).toBeInTheDocument();
   });
 });
+
+describe("a cancelled scan", () => {
+  it("says cancelled, not failed", () => {
+    render(<ScanList scans={[scan({ status: "failed", score: null, cancelled: true })]} />);
+    expect(screen.getByText("cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).toBeNull();
+  });
+});

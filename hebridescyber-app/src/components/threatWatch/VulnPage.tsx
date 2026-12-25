@@ -6,6 +6,7 @@ import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { FEED_LABELS } from "@/lib/threatWatch/advisoryFacts";
 import { advisoryDate } from "@/lib/threatWatch/advisoryText";
+import { movedText, percentText } from "@/lib/threatWatch/likelihoodText";
 import type { PublicVuln } from "@/lib/threatWatch/publicVulns";
 import { SOURCE_LABELS } from "@/lib/threatWatch/vulnFilter";
 import { weaknessLabel } from "@/lib/threatWatch/weaknesses";
@@ -21,6 +22,7 @@ const BODY = "mt-2 space-y-2 text-slatedark/80 dark:text-cybermuted";
 
 export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
   const cisa = v.sources.includes("cisa");
+  const moved = movedText(v.epss, v.epssMoved);
   const fix = fixOf(v);
   const affected = affectedOf(v.vendorFacts);
   const from = v.sources.map((s) => SOURCE_LABELS[s]).join(" and ");
@@ -55,7 +57,7 @@ export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
             {v.cwes.length > 0 && <p>Type of weakness: {v.cwes.map(weaknessLabel).join(", ")}.</p>}
             {v.epss !== null && (
               <p>
-                Chance that attackers anywhere use it in the next 30 days: {v.epss < 0.01 ? "under 1%" : `${Math.round(v.epss * 100)}%`} (FIRST&apos;s EPSS score). It isn&apos;t your own chance of being attacked.
+                Chance that attackers anywhere use it in the next 30 days: {percentText(v.epss)} (FIRST&apos;s EPSS score).{moved && ` ${moved}`} It isn&apos;t your own chance of being attacked.
               </p>
             )}
           </div>

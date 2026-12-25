@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import { FixDates } from "@/components/engagements/FixDates";
 import { MessageThread } from "@/components/engagements/MessageThread";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
@@ -171,6 +172,17 @@ export default function EngagementStatusPage() {
       {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
       {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
       {accessToken && reportPublished && <EngagementFollowUpSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}
+      {accessToken && (
+        <Card className="mt-6">
+          <CardHeader>
+            <div>
+              <CardTitle as="h2">Fix dates</CardTitle>
+              <CardDescription>Agree with us when each finding will be fixed. Choose one or more to suggest a date. Once agreed, it&apos;s on your work list too.</CardDescription>
+            </div>
+          </CardHeader>
+          <FixDates key={String(reportPublished)} engagementId={engagement.id} accessToken={accessToken} />
+        </Card>
+      )}
       {accessToken && (
         <Card className="mt-6">
           <CardHeader>

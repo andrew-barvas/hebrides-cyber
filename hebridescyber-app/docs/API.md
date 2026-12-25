@@ -731,6 +731,30 @@ assignments and comments. Session or API key.
 - `account` (session only) works as for comments.
 - Comments are mentioned, not quoted. What people did is kept for 12 months.
 
+### `/api/findings/views`
+
+Saved views of the findings list: the filters, and how the list is shown. Every
+plan; signed-in session only.
+
+- `GET` returns `{ views }`: your own and the ones shared with the team.
+- `POST { name, filters, list, shared?, is_default? }`: `201 { view }`. `list`
+  is `grouped`, `rows` or `priority`. At most 50 a person.
+- `PATCH /api/findings/views/{id}` changes any of those; `DELETE` removes it.
+- `?account=` as above. Anyone on the team can save views for themselves; the
+  owner, admins and developers can share one. Someone else's personal view is
+  `404`. A view whose filters no longer exist comes back with `broken` set, and
+  is never opened with a filter missing.
+
+### `POST /api/scans/{id}/cancel`
+
+Stops one of your scans. The owner, a team admin or a developer.
+
+- `200 { state: "cancelled" }` when it hadn't started, `202 { state:
+  "stopping" }` when it was running. No new tool starts after about half a
+  minute; built-in checks already under way finish first, which can take a few
+  minutes. Its results aren't stored, unless it was storing them as you asked.
+- `409` when it has finished, never started, or is a recheck of one finding.
+
 ### `GET /api/findings/board`
 
 The board's data: every open finding in columns by status, plus what scans

@@ -12,6 +12,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { listPublicAdvisories, loadPublicAdvisory, publicAdvisoriesEnabled, type PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
+import { movedText } from "@/lib/threatWatch/likelihoodText";
 import { advisoryDate, advisoryUrl, epssWording, firstSentence } from "@/lib/threatWatch/advisoryText";
 import { autoListEnabled, isCveSlug, loadVuln, reviewedByCve, vulnSlug, type PublicVuln } from "@/lib/threatWatch/publicVulns";
 import { summaryOf } from "@/lib/threatWatch/vulnText";
@@ -109,7 +110,7 @@ export default async function ThreatAdvisoryPage({ params }: Props) {
   const ransomware = a.cves.some((c) => c.kevRansomware);
   const updated = Date.parse(a.versionPublishedAt) > Date.parse(a.publishedAt);
   const likelihood = a.cves
-    .map((c) => ({ c, words: epssWording(c.epss, c.epssPercentile) }))
+    .map((c) => ({ c, words: epssWording(c.epss, c.epssPercentile), moved: movedText(c.epss, c.epssMoved) }))
     .filter((x) => x.words !== null || x.c.publicExploit !== "unknown");
   const jsonLd = {
     "@context": "https://schema.org",
@@ -176,12 +177,13 @@ export default async function ThreatAdvisoryPage({ params }: Props) {
         {likelihood.length > 0 && (
           <Section title="Likelihood">
             <ul className="space-y-1">
-              {likelihood.map(({ c, words }) => (
+              {likelihood.map(({ c, words, moved }) => (
                 <li key={c.cveId}>
                   {a.cves.length > 1 && <span className="font-mono text-xs">{c.cveId}: </span>}
                   {words}
                   {words && c.publicExploit !== "unknown" && ". "}
                   {c.publicExploit !== "unknown" && `Public exploit code seen: ${c.publicExploit}`}
+                  {moved && `${words || c.publicExploit !== "unknown" ? ". " : ""}The chance of attack in the next 30 days: ${moved.charAt(0).toLowerCase()}${moved.slice(1)}`}
                 </li>
               ))}
             </ul>

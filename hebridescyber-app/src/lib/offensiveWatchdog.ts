@@ -11,7 +11,7 @@ import { logAuditEvent } from "./audit";
 import { describeRefusal, evaluateOffensiveGate, type OffensiveGateDecision } from "./offensiveGate";
 import { loadEngagementScopeFacts } from "./exploitability/load";
 import { scopeHostFromUrl } from "./exploitability/scope/scopeGuard";
-import { HaltController, runWithHalt } from "./toolHalt";
+import { currentHalt, HaltController, runWithHalt } from "./toolHalt";
 import { forPublicLog } from "./publicLog";
 
 /** How often the gate is asked again during an offensive run. */
@@ -106,6 +106,12 @@ export async function runOffensiveScan<T>(
   options: { intervalMs?: number; check?: () => Promise<OffensiveGateDecision> } = {},
 ): Promise<T> {
   const controller = new HaltController({ allowedHosts: await hostsForRun(admin, job, engagementId) });
+  // The customer cancelling the scan halts the run around this one; pass it on.
+  const outer = currentHalt();
+  const unlink = outer?.onHalt(() => {
+    controller.halt(outer.reason ?? "stopped");
+    return controller.settled();
+  });
   const watchdog = startOffensiveWatchdog({
     controller,
     intervalMs: options.intervalMs,
@@ -127,6 +133,7 @@ export async function runOffensiveScan<T>(
   try {
     return await runWithHalt(controller, run);
   } finally {
+    unlink?.();
     watchdog.stop();
     // The worker may exit straight after this, so wait until anything that
     // ignored the stop has been forced.
