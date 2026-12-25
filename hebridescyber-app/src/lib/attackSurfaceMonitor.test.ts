@@ -40,7 +40,7 @@ const OWNER = "owner-1";
 const SCAN = "scan-new";
 const TARGET = "https://www.shop.example.com";
 const SLACK = "https://hooks.slack.com/services/T00/B00/xyz";
-const TEAMS = "https://mytenant.webhook.office.com/webhookb2/abc";
+const TEAMS = "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x";
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString().slice(0, 19); // crt.sh style, no zone
 
 // ---- DNS ------------------------------------------------------------------------

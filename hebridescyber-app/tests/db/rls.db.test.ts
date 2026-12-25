@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -122,6 +122,7 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
   asset_sync_runs: { sql: "insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", param: A },
   asset_list_checks: { sql: "insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", param: A },
+  agent_retired_tokens: { sql: "insert into agent_retired_tokens (token_hash, device_id) values (repeat('c', 64), $1)", param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 
@@ -200,6 +201,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       }
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'monitored_target', now())", [o]);
       await q("insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'threat_watch', true)", [o]);
+      const agent = await q("insert into agent_devices (owner, name, token_hash, token_prefix) values ($1, 'PC', encode(sha256($2::bytea), 'hex'), 'hcd_x') returning id", [o, `now-${o}`]);
+      await q("insert into agent_retired_tokens (token_hash, device_id) values (encode(sha256($1::bytea), 'hex'), $2)", [`old-${o}`, agent.rows[0].id]);
       const job = await q("insert into scan_jobs (owner, target_url, scan_profile) values ($1, $2, 'exposure') returning id", [o, `https://${h}`]);
       const recheck = await q("insert into exposure_rechecks (owner, target_url, target_host, reason, scan_job_id) values ($1, $2, $3, 'kev', $4) returning id", [o, `https://${h}`, h, job.rows[0].id]);
       await q("insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product, recheck_id, recheck_status, match_tech, match_ranges) values ($1, $2, 'CVE-2099-9', 'affected', 'OpenSSH', $3, 'queued', 'svc:22/tcp', '[{\"source\":\"nvd\",\"endExcluding\":\"9.8\"}]')", [o, h, recheck.rows[0].id]);

@@ -194,6 +194,8 @@ neither), critical-finding email alerts (every active plan, including
 Basic), outbound webhooks on scan completion (HMAC-signed, for anyone
 building their own integration), and the monthly digest email.
 
+**Setting up Microsoft Teams.** In Teams, open the Workflows app and choose the template "Send webhook alerts to a channel" (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL, and paste it under Dashboard → Integrations → Microsoft Teams. Save, then press "Send test" and check that the message appears in the channel. Links made with the older Incoming Webhook connector no longer work, because Microsoft retired it in May 2026; the Integrations page tells you if yours is one. Slack has the same "Send test" button.
+
 **Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
 
 **Uptime monitoring (Pro and above).** Connect your own UptimeRobot account under Dashboard → Integrations → Uptime monitoring (the free UptimeRobot plan checks every 5 minutes). Hebrides creates monitors for your verified sites in your account, shows whether each is up or down (on the Integrations card and next to each site under Assets → monitored sites), and sends one message (email, plus Slack/Teams if set) when a site goes down and one when it recovers. Your monitors and UptimeRobot's terms stay with your account; disconnecting here does not delete them.

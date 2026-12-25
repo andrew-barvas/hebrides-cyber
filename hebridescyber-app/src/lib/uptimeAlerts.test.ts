@@ -38,7 +38,7 @@ describe("buildUptimeMessage", () => {
 
 describe("sendUptimeAlert", () => {
   it("sends to every configured channel", async () => {
-    await sendUptimeAlert(db({ slack_webhook_url: "https://hooks.slack.com/x", ms_teams_webhook_url: "https://example.webhook.office.com/y" }, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk");
+    await sendUptimeAlert(db({ slack_webhook_url: "https://hooks.slack.com/x", ms_teams_webhook_url: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x" }, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk");
     expect(m.slack).toHaveBeenCalledTimes(1);
     expect(m.teams).toHaveBeenCalledTimes(1);
     expect(m.email).toHaveBeenCalledWith(expect.objectContaining({ to: "me@example.co.uk", subject: "shop.example.co.uk is down" }));

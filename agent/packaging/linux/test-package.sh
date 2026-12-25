@@ -51,6 +51,9 @@ check_installed() {
   for u in service timer; do
     [ "$(mode /usr/lib/systemd/system/hebrides-agent.$u)" = "644 root:root" ] || fail "hebrides-agent.$u missing or wrong mode"
   done
+  # The report runs with /etc read-only apart from this folder: without it the
+  # renewed token can never be saved.
+  grep -qx 'ReadWritePaths=/etc/hebrides-agent' /usr/lib/systemd/system/hebrides-agent.service || fail "the service can't save a renewed token"
   # Ubuntu's container images tell dpkg to leave out documentation.
   if ! grep -qs '^path-exclude=/usr/share/doc' /etc/dpkg/dpkg.cfg.d/*; then
     [ -s /usr/share/doc/hebrides-agent/THIRD-PARTY-LICENSES ] || fail "third-party licences missing"

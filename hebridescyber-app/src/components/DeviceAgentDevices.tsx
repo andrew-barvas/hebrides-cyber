@@ -7,6 +7,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AGENT_RELEASE, guideUrl, installGuides, releaseUrl, unavailableNote, type AgentRelease } from "@/lib/deviceAgent/agentRelease";
+import type { TokenNotice } from "@/lib/deviceAgent/tokenNotice";
 import { cn } from "@/lib/utils";
 
 type PatchItem = {
@@ -31,7 +32,8 @@ type Device = {
   hostname: string | null;
   os: { family: string | null; name: string | null; version: string | null };
   agent_version: string | null;
-  status: "passes" | "at_risk" | "fails" | "unknown" | "stale" | "never_reported" | "revoked";
+  status: "passes" | "at_risk" | "fails" | "unknown" | "stale" | "never_reported" | "token_expired" | "revoked";
+  token_notice?: TokenNotice | null;
   evaluation: { summary?: string; overdue?: PatchItem[]; dueSoon?: PatchItem[]; gaps?: string[] } | null;
   match: { cve_count: number; os_eol: { cycle: string; state: string; eolDate: string | null } | null; coverage: { softwareTotal: number; softwareChecked: number } | null } | null;
   matched_at: string | null;
@@ -44,7 +46,14 @@ export const STATUS_LABELS: Record<Device["status"], { label: string; tone: stri
   unknown: { label: "Not enough evidence", tone: "border-cyberborder text-cybermuted" },
   stale: { label: "No recent report", tone: "border-warning/40 text-warning" },
   never_reported: { label: "Waiting for first report", tone: "border-cyberborder text-cybermuted" },
+  token_expired: { label: "Token expired", tone: "border-warning/40 bg-warning/10 text-warning" },
   revoked: { label: "Revoked", tone: "border-cyberborder text-cybermuted" },
+};
+
+const TOKEN_NOTICES: Record<TokenNotice, string> = {
+  expired: "This device sent no report for 30 days, so its token has expired. To use it again, revoke it, add it again and run enrol with the new token.",
+  reused: "Something tried to report with a token this device had already replaced, and we refused it. This happens when a device is restored from a backup or copied to another machine. If you did neither, revoke the device and add it again.",
+  not_renewing: "This device isn't renewing its token. Install the latest agent on it. If it's already up to date, check the agent can write to its settings file.",
 };
 
 const BASIS: Record<string, string> = {
@@ -146,6 +155,7 @@ function DeviceRow({ device, onRevoke }: { device: Device; onRevoke: (id: string
             {device.hostname ?? "—"} · {os || "OS not reported yet"} · last report {date(device.last_seen_at)}
           </p>
           {ev?.summary && device.status !== "revoked" && <p className="mt-1 text-xs text-cybertext">{ev.summary}</p>}
+          {device.token_notice && <p className="mt-1 text-xs text-warning">{TOKEN_NOTICES[device.token_notice]}</p>}
         </div>
         <div className="flex items-center gap-2">
           <span className={cn("rounded-full border px-2 py-0.5 text-xs font-medium", s.tone)}>{s.label}</span>

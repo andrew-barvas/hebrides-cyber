@@ -390,7 +390,7 @@ describe("alert copy", () => {
 
 describe("channelsFor", () => {
   const owner = (over: Partial<OwnerContext>): OwnerContext => ({
-    ownerId: "o", plan: "pro", status: "active", isAdmin: false, slackWebhookUrl: SLACK, teamsWebhookUrl: "https://example.webhook.office.com/x", ...over,
+    ownerId: "o", plan: "pro", status: "active", isAdmin: false, slackWebhookUrl: SLACK, teamsWebhookUrl: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x", ...over,
   });
   it("gates chat channels to active Pro/Agency, admins exempt, and needs a webhook", () => {
     expect(channelsFor(owner({}))).toEqual({ slack: true, teams: true });
