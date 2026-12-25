@@ -17,8 +17,10 @@
 // fails the job, which is retried, and the run exits 1.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
+import { readsRegister } from "../assetRegister/readSwitch";
 import { isMissingSchemaError } from "../dbErrors";
 import { EVIDENCE_STATUSES } from "../scanEvidence";
+import { forPublicLog } from "../publicLog";
 import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
 import { compactFacts, sha256, stableJson, type ObservedAsset } from "./assets";
 import { readSnapshot, type ThreatSnapshot } from "./catalogue";
@@ -34,6 +36,7 @@ import { claimEvalJobs, enqueueEvalJobs, finishEvalJob, type EvalJob, type EvalJ
 import { emptyCounts, planExposure, sameCounts, summarise, type EventDraft, type ExposurePatch, type ExposureRow, type SummaryCounts } from "./reconcile";
 import { policyFromRow, type SlaPolicyRow } from "../slaMonitoring";
 import { episodeStart, EPISODE_KINDS, type DeadlinePolicy, type TimelineEvent } from "./timeline";
+import { linkToRegister, storedFromRegister } from "./registerList";
 import { needsOpenedAt, trackerInsert, trackerPatch } from "./trackerFields";
 import { catchUpSince, fullSweepDue, readRun, recordRun, RUN_JOBS, succeededRecently } from "./watermark";
 
@@ -159,7 +162,10 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
     return q.order("id", { ascending: true }).limit(PAGE_ROWS);
   });
   if (!storedRead.ok) throw new Error(`Could not load assets: ${storedRead.error.message}`);
-  const stored = storedRead.rows;
+  // Which list this run reads (docs/ASSET-REGISTER.md 6.6). An unreadable register fails the job, which is retried.
+  const onRegister = readsRegister("threat_watch");
+  const fromRegister = onRegister ? await storedFromRegister(supabase, ownerId, storedRead.rows, { create: !opts.dryRun }) : null;
+  const stored = fromRegister?.stored ?? storedRead.rows;
 
   // Read before the evidence, so an exposure is never paired with evidence
   // older than its status: if it changes while we work, the guarded update
@@ -182,7 +188,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const storedByKey = new Map(stored.map((s) => [`${s.kind}|${s.asset_key}`, s]));
   const idByKey = new Map(stored.map((s) => [`${s.kind}|${s.asset_key}`, s.id]));
   const assetRows = merged.assets
-    .map((a) => ({ a, w: assetWrite(a, storedByKey.get(`${a.kind}|${a.key}`)) }))
+    .map((a) => ({ a, w: assetWrite({ ...a, label: fromRegister?.names(a.kind, a.key) ?? a.label }, storedByKey.get(`${a.kind}|${a.key}`)) }))
     .filter((x) => x.w !== null)
     .map(({ a, w }) => ({ owner: ownerId, kind: a.kind, asset_key: a.key, ...w!, updated_at: nowIso }));
   if (!opts.dryRun) {
@@ -194,6 +200,11 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
     if (merged.removed.length > 0) {
       const { error } = await supabase.from("threat_assets").delete().in("id", merged.removed.map((r) => r.id));
       if (error) throw new Error(`Could not remove assets: ${error.message}`);
+    }
+    const linked = await linkToRegister(supabase, ownerId, { create: onRegister });
+    if (!linked.ok) {
+      if (onRegister) throw new Error(`Could not tie assets to the register: ${linked.error}`);
+      console.error(`[threatWatch] assets not tied to the register for account ${ownerId}: ${forPublicLog(linked.error)}`);
     }
   } else {
     for (const r of assetRows) if (!idByKey.has(`${r.kind}|${r.asset_key}`)) idByKey.set(`${r.kind}|${r.asset_key}`, `dry:${r.kind}|${r.asset_key}`);

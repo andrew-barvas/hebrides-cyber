@@ -134,6 +134,8 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean } = {}) {
       if (roe) Object.assign(e, { roe_document_ref: roe.documentRef, roe_document_sha256: roe.documentSha256 ?? null, roe_signed_at: pg(roe.signedAt), roe_signed_by_name: roe.signedByName, roe_signed_by_role: roe.signedByRole });
       return { json: { engagement: e } };
     },
+    // The customer's own sites with a current ownership proof (ScopePicker).
+    [`GET /api/engagements/${ID}/scope`]: { json: { choices: [{ host: "portal.example.com", name: "Customer portal" }, { host: "shop.example.com", name: null }] } },
     [`POST /api/engagements/${ID}/scope`]: (call) => {
       const body = call.body as { add?: { host: string; included: boolean }[]; remove?: string[] };
       const removed = (body.remove ?? []).filter((h) => scope.some((s) => s.host === h));
@@ -217,6 +219,15 @@ test("an analyst books an engagement, sets its scope, sees why authorising was r
     { add: [{ host: "shop.example.com", included: true }, { host: "www.example.com", included: true }, { host: "unverified.example.com", included: true }] },
     { remove: ["www.example.com"] },
   ]);
+
+  // Or picked from the sites the customer has proved are theirs, less the ones already listed.
+  const proved = page.getByRole("group", { name: "Sites the customer has proved are theirs" });
+  await expect(proved.getByRole("checkbox")).toHaveCount(1);
+  await proved.getByRole("checkbox", { name: "portal.example.com" }).check();
+  await proved.getByRole("button", { name: "Add 1 selected" }).click();
+  await expect(page.getByRole("button", { name: "Remove portal.example.com" })).toBeVisible();
+  await expect(page.getByText("The customer hasn't proved it owns any other site on its asset list.")).toBeVisible();
+  expect(api.to("POST", `/api/engagements/${ID}/scope`).at(-1)?.body).toEqual({ add: [{ host: "portal.example.com", included: true }] });
 
   // State: booked → scoped succeeds; scoped → authorised is refused, with the reason shown.
   await page.getByRole("button", { name: "Move to Scope agreed" }).click();

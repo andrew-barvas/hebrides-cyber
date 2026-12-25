@@ -361,7 +361,7 @@ export async function reconcileOwner(sb: SupabaseClient, owner: string, now: Dat
 
   const [targets, inventory, devices, kit] = await Promise.all([
     readMonitoredTargets(sb, owner),
-    readPaged<InventoryRow>(sb, "asset_inventory", "id, hostname, last_seen_at", owner),
+    readPaged<InventoryRow & { review_state?: string }>(sb, "asset_inventory", "id, hostname, first_seen_at, last_seen_at, review_state", owner),
     readPaged<DeviceRow>(sb, "agent_devices", "id, name, last_seen_at, revoked_at", owner),
     readPaged<KitRow>(sb, "kit_items", "id, label, model, catalogue_id, other_name", owner),
   ]);
@@ -387,6 +387,8 @@ export async function reconcileOwner(sb: SupabaseClient, owner: string, now: Dat
       }
     }
     for (const row of inventory.rows) {
+      // A host the customer said isn't theirs is never added. One already here was retired when they said so.
+      if (row.review_state === "rejected" && !linkedAs.has(row.id)) continue;
       for (const source of linkedAs.get(row.id) ?? ["scan_inventory"]) {
         const o = observeInventoryHost(row, source as "scan_inventory" | "easm");
         if (o) observations.push(o);
