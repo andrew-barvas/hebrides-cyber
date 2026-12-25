@@ -28,7 +28,7 @@ describe("evaluateThreat: acceptance", () => {
     expect(["medium", "low"]).toContain(a.confidence);
     expect(a.confidence).toBe("low");
     expect(a.reason).toBe("version_unknown");
-    const words = reasonText(a.reason, { product: String(a.evidence.observed.product) });
+    const words = reasonText(a.reason, { product: String(a.evidence.observed.product) }, true);
     expect(words).toContain("We can see IIS");
     expect(words).toContain("Install the device agent");
   });

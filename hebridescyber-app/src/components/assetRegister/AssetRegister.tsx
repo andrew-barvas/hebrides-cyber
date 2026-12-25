@@ -20,6 +20,7 @@ import { CRITICALITY_LABELS, ENVIRONMENT_LABELS, KIND_LABELS, SOURCE_LABELS, STA
 import type { AssetKind } from "@/lib/assetRegister/keys";
 import type { AssetStatus, SourceKind, StatusReason } from "@/lib/assetRegister/sync";
 import type { EffectiveInternetFacing } from "@/lib/assetRegister/internetFacing";
+import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
 import { downloadFile } from "@/lib/downloadFile";
 import { cn } from "@/lib/utils";
 
@@ -159,7 +160,7 @@ function FilterSelect<T extends string>({ id, label, value, onChange, options }:
 
 const detailHref = (id: string, account: string) => `${REGISTER_PATH}/${id}${account ? `?account=${encodeURIComponent(account)}` : ""}`;
 
-export default function AssetRegister({ token, initialAccount = "" }: { token: string | null; initialAccount?: string }) {
+export default function AssetRegister({ token, initialAccount = "", agentAvailable = AGENT_AVAILABLE }: { token: string | null; initialAccount?: string; agentAvailable?: boolean }) {
   const [filters, setFilters] = useState<RegisterFilters>(DEFAULT_REGISTER_FILTERS);
   const [search, setSearch] = useState("");
   const [account, setAccount] = useState(initialAccount);
@@ -393,9 +394,14 @@ export default function AssetRegister({ token, initialAccount = "" }: { token: s
             title="Nothing here yet"
             description={
               <>
-                Add a site to monitor on the <Link className="text-neon underline" href="/dashboard/assets">Assets page</Link>, list your{" "}
-                <Link className="text-neon underline" href="/dashboard/cyber-essentials/kit">office kit</Link>, or install the{" "}
-                <Link className="text-neon underline" href="/dashboard/cyber-essentials/devices">device agent</Link>.
+                Add a site to monitor on the <Link className="text-neon underline" href="/dashboard/assets">Assets page</Link>{agentAvailable ? ", list your " : " or list your "}
+                <Link className="text-neon underline" href="/dashboard/cyber-essentials/kit">office kit</Link>
+                {agentAvailable && (
+                  <>
+                    , or install the <Link className="text-neon underline" href="/dashboard/cyber-essentials/devices">device agent</Link>
+                  </>
+                )}
+                .
               </>
             }
           />

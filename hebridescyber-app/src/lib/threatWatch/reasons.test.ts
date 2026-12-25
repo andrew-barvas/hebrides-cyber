@@ -23,7 +23,10 @@ describe("reasons", () => {
   });
 
   it("explains IIS without a version the way the acceptance test asks", () => {
-    expect(reasonText("version_unknown", { product: "IIS" })).toBe("We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.");
+    expect(reasonText("version_unknown", { product: "IIS" }, true)).toBe("We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.");
+    expect(reasonText("version_unknown", { product: "IIS" }, false)).toBe("We can see IIS, but not which version or update it has. Check the version on this machine.");
+    expect(reasonText("patch_level_unknown", { product: "IIS" }, true)).toContain("Install the device agent on this server to find out.");
+    expect(reasonText("patch_level_unknown", { product: "IIS" }, false)).toContain("Check the installed updates on this server.");
     expect(reasonText("patch_level_unknown", { product: "IIS" })).toContain("That can't be seen from outside.");
     expect(reasonText("version_in_range", { product: "Apache", version: "2.4.58" })).toBe("Exposed: we saw Apache 2.4.58, a version the fix doesn't cover.");
     expect(reasonText("version_in_range")).toBe("Exposed: we saw the affected software, a version the fix doesn't cover.");

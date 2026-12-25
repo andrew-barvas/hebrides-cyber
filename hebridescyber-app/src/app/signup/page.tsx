@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getSession, signInWithMagicLink } from "@/lib/auth";
 import { safeNextPath } from "@/lib/safeRedirect";
+import { TERMS_VERSION } from "@/lib/terms";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 
 // Explicit "create an account" entry point. Mechanically this is the same
@@ -44,7 +45,8 @@ function SignupForm() {
 
     const { error: signUpError } = await signInWithMagicLink(
       email,
-      companyName.trim() ? { company_name: companyName.trim() } : undefined,
+      // Kept with the new account; /auth/callback records it (src/lib/terms.ts).
+      { terms_version: TERMS_VERSION, ...(companyName.trim() ? { company_name: companyName.trim() } : {}) },
       redirectTo
     );
     setSubmitting(false);
@@ -95,6 +97,14 @@ function SignupForm() {
               onChange={(e) => setCompanyName(e.target.value)}
               className="w-full rounded-md border border-cyberborder bg-cyberbg px-3 py-2.5 text-sm text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40 transition-colors"
             />
+            <label className="flex items-start gap-2 text-sm text-cybertext/80">
+              <input type="checkbox" name="terms" required className="mt-1 size-4 shrink-0 accent-neon" />
+              <span>
+                I accept the{" "}
+                <Link href="/terms" target="_blank" className="text-neon underline">Terms of Service</Link>. Our{" "}
+                <Link href="/privacy" target="_blank" className="text-neon underline">Privacy Policy</Link> says how we use your details.
+              </span>
+            </label>
             {error && (
               <p role="alert" className="text-sm text-red-400">{error}</p>
             )}

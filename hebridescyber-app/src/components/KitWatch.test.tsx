@@ -88,9 +88,16 @@ describe("itemStatus", () => {
 });
 
 describe("KitWatch", () => {
+  it("doesn't suggest the device agent while there's nothing to install", async () => {
+    serve(view());
+    render(<KitWatch token="tok" agentAvailable={false} />);
+    expect(await screen.findByText("Nothing listed yet")).toBeInTheDocument();
+    expect(screen.queryByText(/device agent/i)).not.toBeInTheDocument();
+  });
+
   it("shows the empty state and points at the device agent", async () => {
     serve(view());
-    render(<KitWatch token="tok" />);
+    render(<KitWatch token="tok" agentAvailable />);
     expect(await screen.findByText("Nothing listed yet")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Set up the device agent" })).toHaveAttribute("href", "/dashboard/cyber-essentials/devices");
     expect(fetchMock).toHaveBeenCalledWith("/api/kit-watch", expect.objectContaining({ method: "GET", headers: { Authorization: "Bearer tok" } }));

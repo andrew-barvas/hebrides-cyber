@@ -781,8 +781,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect((await attempt(c, "update users set full_name = 'x' where id = $1", [A])).rowCount).toBe(0);
         expect((await attempt(c, "insert into users (id, email) values (gen_random_uuid(), 'new@x.test')")).ok).toBe(false);
         // Invitations and training access find people by email, so it isn't theirs to change.
-        for (const column of ["email", "stripe_customer_id"]) {
-          const r = await attempt(c, `update users set ${column} = 'someone.else@x.test' where id = $1`, [B]);
+        for (const column of ["email", "stripe_customer_id", "terms_version", "terms_accepted_at"]) {
+          const value = column === "terms_accepted_at" ? "2026-01-01" : "someone.else@x.test";
+          const r = await attempt(c, `update users set ${column} = '${value}' where id = $1`, [B]);
           expect(r.ok, column).toBe(false);
           expect(r.code, column).toBe("42501");
         }
