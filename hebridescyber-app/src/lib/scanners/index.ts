@@ -321,6 +321,10 @@ export async function runAllChecks(
   const graphql = unwrap(settled1[14], { status: "error", note: "check crashed" } as GraphqlResult);
   const jsSecrets = unwrap(settled1[15], { status: "error", note: "check crashed" } as JsSecretsResult);
 
+  // The site was down or sent an error page, so its software is unknown rather
+  // than absent, and last scan's findings about it must stay open.
+  const softwareUnread = fingerprint.status !== "checked" || fingerprint.httpStatus !== undefined;
+
   // CMS deep scans only run for the CMS fingerprint.ts actually detected.
   const detectedTechs = fingerprint.status === "checked" ? fingerprint.technologies : [];
   const cmsType = getCmsType(detectedTechs);
@@ -330,6 +334,7 @@ export async function runAllChecks(
     isDrupal: cmsType === "drupal",
     isMagento: cmsType === "magento",
     isShopify: cmsType === "shopify",
+    unread: softwareUnread,
   };
 
   // Site crawl (E-70): page-level checks on every reachable page. Seeded with
@@ -386,9 +391,7 @@ export async function runAllChecks(
   // input resolves" pattern as wpVulnDb.
   //
   // "Not applicable" means the software was read and had nothing to look up.
-  // When it couldn't be read (the site was down or sent an error page), last
-  // scan's findings must stay open.
-  const softwareUnread = fingerprint.status !== "checked" || fingerprint.httpStatus !== undefined;
+  // When it couldn't be read, it's an error.
   const notRead = { status: "error" as const, note: "The site's software couldn't be read this scan." };
   const endOfLifeRead = await endOfLifePending;
   const endOfLife: EndOfLifeResult = endOfLifeRead.status === "not_applicable" && softwareUnread ? notRead : endOfLifeRead;

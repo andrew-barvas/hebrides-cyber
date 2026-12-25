@@ -2,15 +2,15 @@
 // How runAllChecks fits its checks together. The checks themselves are stubbed.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const c = vi.hoisted(() => ({ results: {} as Record<string, () => unknown>, calls: [] as string[] }));
+const c = vi.hoisted(() => ({ results: {} as Record<string, (...args: unknown[]) => unknown>, calls: [] as string[] }));
 const stub = vi.hoisted(() => (names: string[]) => async (original: () => Promise<Record<string, unknown>>) => ({
   ...(await original()),
   ...Object.fromEntries(
     names.map((name) => [
       name,
-      async () => {
+      async (...args: unknown[]) => {
         c.calls.push(name);
-        return c.results[name]?.() ?? { status: "error", note: "stub" };
+        return c.results[name]?.(...args) ?? { status: "error", note: "stub" };
       },
     ])
   ),
@@ -94,6 +94,17 @@ describe("runAllChecks", () => {
     Object.assign(c.results, { checkFingerprint: fingerprint, checkSoftwareCveDb: NOTHING, checkEndOfLife: NOTHING });
     const results = await runAllChecks(SITE);
     expect([results.softwareCveDb?.status, results.endOfLife?.status]).toEqual([expected, expected]);
+  });
+
+  it.each([
+    ["didn't answer", () => ({ status: "error", note: "down" }), true],
+    ["sent an error page", () => software({ httpStatus: 503 }), true],
+    ["was read", () => software(), false],
+  ])("tells the web app check whether the CMS is unknown or absent, when the site %s", async (_when, fingerprint, unread) => {
+    const webapp = vi.fn(() => ({ status: "error", note: "stub" }));
+    Object.assign(c.results, { checkFingerprint: fingerprint, checkWebApp: webapp });
+    await runAllChecks(SITE);
+    expect(webapp).toHaveBeenCalledWith(SITE, expect.objectContaining({ isWordPress: false, unread }));
   });
 
   it("doesn't take unread pages for a site with no WordPress plugins", async () => {

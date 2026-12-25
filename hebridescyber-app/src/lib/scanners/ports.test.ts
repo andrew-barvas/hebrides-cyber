@@ -22,7 +22,7 @@ function network(open: number[], timeout: number[] = []) {
     queueMicrotask(() => {
       if (open.includes(port)) onConnect?.();
       else if (timeout.includes(port)) socket.emit("timeout");
-      else socket.emit("error", new Error("ECONNREFUSED"));
+      else socket.emit("error", Object.assign(new Error("ECONNREFUSED"), { code: "ECONNREFUSED" }));
     });
     return socket;
   });
@@ -47,8 +47,19 @@ describe("checkOpenPorts", () => {
     expect(result.riskyPorts.map((p) => `${p.port}:${p.risk}`).sort()).toEqual(["3306:high", "6379:critical"]);
   });
 
-  it("treats timeouts and refusals as closed", async () => {
+  it("treats refusals, and silence from a host that answers elsewhere, as closed", async () => {
     network([], [3389]);
+    expect(await checkOpenPorts("https://example.com")).toEqual({ status: "checked", openPorts: [], riskyPorts: [] });
+  });
+
+  it("counts a host with several addresses as refusing when one of them does", async () => {
+    const refused = Object.assign(new Error("ECONNREFUSED"), { code: "ECONNREFUSED" });
+    const noRoute = Object.assign(new Error("ENETUNREACH"), { code: "ENETUNREACH" });
+    createConnectionMock.mockImplementation((opts: { port?: number } | undefined) => {
+      const socket = Object.assign(new EventEmitter(), { destroy: vi.fn(), setTimeout: vi.fn() });
+      if (opts?.port !== undefined) queueMicrotask(() => socket.emit("error", new AggregateError([noRoute, refused])));
+      return socket;
+    });
     expect(await checkOpenPorts("https://example.com")).toEqual({ status: "checked", openPorts: [], riskyPorts: [] });
   });
 

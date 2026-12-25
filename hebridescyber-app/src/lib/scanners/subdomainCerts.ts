@@ -7,9 +7,11 @@
 // since a host still being issued certificates is most likely in use.
 //
 // Evidence: a finding needs a completed handshake and a certificate read
-// from it (tls.ts's readCertificate, which also reads expired ones). A host
-// that doesn't answer on 443 is no evidence either way — CT logs list plenty
-// of hostnames that no longer exist.
+// from it (tls.ts's readCertificate, which also reads expired ones). CT logs
+// list plenty of hostnames that no longer exist: one with no DNS record, or
+// with 443 closed, serves no certificate. One that times out proves nothing,
+// and since findings are keyed by certificate, not host, any open one could be
+// the certificate it still serves, so all of them stay open.
 //
 // Certificates are grouped: a wildcard served on ten hosts is one renewal,
 // so one finding, keyed by the certificate's name (stable across renewals).
@@ -100,21 +102,25 @@ export async function checkSubdomainCerts(
   const known = pickHosts(targetHost, subdomains, Infinity);
   const hosts = known.filter((h) => hostAllowedInRun(h)).slice(0, MAX_SUBDOMAIN_CERT_HOSTS);
   const outOfScope = known.some((h) => !hostAllowedInRun(h));
-  const incomplete = outOfScope ? { incompleteChecks: ["subdomain-certs.expired", "subdomain-certs.expiring"] } : {};
+  const unread = { incompleteChecks: ["subdomain-certs.expired", "subdomain-certs.expiring"] };
   if (hosts.length === 0) {
     const note = outOfScope ? "The other hostnames on this domain are outside this engagement's scope." : "No other hostnames on this domain were found in Certificate Transparency logs.";
-    return { status: "not_applicable", note, ...incomplete };
+    return { status: "not_applicable", note, ...(outOfScope ? unread : {}) };
   }
 
   const certs: CertificateRead[] = [];
+  let silent = false;
   for (let i = 0; i < hosts.length; i += CONCURRENCY) {
-    const batch = await Promise.all(hosts.slice(i, i + CONCURRENCY).map((h) => readCertificate(h).catch(() => null)));
-    for (const cert of batch) if (cert) certs.push(cert);
+    const batch = await Promise.all(hosts.slice(i, i + CONCURRENCY).map((h) => readCertificate(h).catch(() => "no-answer" as const)));
+    for (const cert of batch) {
+      if (cert === "no-answer") silent = true;
+      else if (cert) certs.push(cert);
+    }
   }
 
   // Nothing answered at all: no evidence about any of them, including the
   // ones flagged last time — so not "checked".
   if (certs.length === 0) return { status: "error", note: `None of the ${hosts.length} subdomains checked answered on port 443.` };
 
-  return { status: "checked", hostsChecked: hosts.length, hostsAnswering: certs.length, issues: groupCertIssues(certs, mainCertFingerprint), ...incomplete };
+  return { status: "checked", hostsChecked: hosts.length, hostsAnswering: certs.length, issues: groupCertIssues(certs, mainCertFingerprint), ...(outOfScope || silent ? unread : {}) };
 }
