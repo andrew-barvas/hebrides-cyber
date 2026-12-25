@@ -23,6 +23,7 @@ const m = vi.hoisted(() => ({
   mark: vi.fn(),
   list: vi.fn(),
   view: vi.fn(),
+  choices: vi.fn(),
 }));
 
 vi.mock("@/lib/adminAuth", () => ({
@@ -49,6 +50,8 @@ vi.mock("@/lib/engagements", async (original) => ({
   listOwnerEngagements: m.list,
   loadEngagementView: m.view,
 }));
+
+vi.mock("@/lib/engagementScopeChoices", () => ({ loadScopeChoices: m.choices }));
 
 import createHandler from "@/pages/api/engagements/index";
 import patchHandler from "@/pages/api/engagements/[id]/index";
@@ -285,6 +288,23 @@ describe("PATCH /api/engagements/{id}", () => {
     m.load.mockResolvedValue({ status: "not_found" });
     expect((await call(patchHandler, "PATCH", { to: "authorised" })).status).toBe(404);
     expect((await call(patchHandler, "PATCH", {})).status).toBe(400);
+  });
+});
+
+describe("GET /api/engagements/{id}/scope", () => {
+  it("lists the engagement's own customer's confirmed sites", async () => {
+    m.choices.mockResolvedValue({ status: "ok", data: [{ host: "a.test", name: null }] });
+    const { status, body } = await call(scopeHandler, "GET");
+    expect(status).toBe(200);
+    expect(body).toEqual({ choices: [{ host: "a.test", name: null }] });
+    expect(m.choices.mock.calls[0][1]).toBe(OWNER);
+  });
+
+  it("is 403 for anyone but an admin, and fails when the list can't be read", async () => {
+    m.choices.mockResolvedValue({ status: "error", error: { message: "down" } });
+    expect((await call(scopeHandler, "GET")).status).toBe(500);
+    m.requireAdmin.mockResolvedValue(null);
+    expect((await call(scopeHandler, "GET")).status).toBe(403);
   });
 });
 

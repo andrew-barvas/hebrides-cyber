@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "version_reads"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -121,6 +121,7 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   contact_enquiries: { sql: "insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', $1::text)", param: "m" },
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
   asset_sync_runs: { sql: "insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", param: A },
+  asset_list_checks: { sql: "insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 
@@ -198,6 +199,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await q("insert into asset_tags (asset_id, tag_id, owner) values ($1, $2, $3)", [asset.rows[0].id, tag.rows[0].id, o]);
       }
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'monitored_target', now())", [o]);
+      await q("insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'threat_watch', true)", [o]);
       const job = await q("insert into scan_jobs (owner, target_url, scan_profile) values ($1, $2, 'exposure') returning id", [o, `https://${h}`]);
       const recheck = await q("insert into exposure_rechecks (owner, target_url, target_host, reason, scan_job_id) values ($1, $2, $3, 'kev', $4) returning id", [o, `https://${h}`, h, job.rows[0].id]);
       await q("insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product, recheck_id, recheck_status, match_tech, match_ranges) values ($1, $2, 'CVE-2099-9', 'affected', 'OpenSSH', $3, 'queued', 'svc:22/tcp', '[{\"source\":\"nvd\",\"endExcluding\":\"9.8\"}]')", [o, h, recheck.rows[0].id]);
@@ -329,12 +331,14 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
 
   describe("lookout_reports and lookout_report_items", () => {
     it("are service-role-only: admins write and customers read through the API", async () => {
-      await asActor(db, service, async (c) => {
-        await c.query("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date)", [A]);
-      });
-      for (const table of ["lookout_reports", "lookout_report_items"]) {
-        expect(await count(asA, `select 1 from ${table}`)).toBe(0);
-        expect(await count(anon, `select 1 from ${table}`)).toBe(0);
+      // Written for good (asActor rolls back), so there is something not to see.
+      const report = await db.pool.query("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date) returning id", [A]);
+      try {
+        await db.pool.query("insert into lookout_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
+        await db.pool.query("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, A]);
+        await expectServiceRoleOnly(["lookout_reports", "lookout_report_items", "lookout_report_versions"]);
+      } finally {
+        await db.pool.query("delete from lookout_reports where id = $1", [report.rows[0].id]);
       }
       const ins = "insert into lookout_reports (customer, period_start, period_end) values (gen_random_uuid(), current_date, current_date)";
       expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
@@ -890,8 +894,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into asset_sources (asset_id, owner, source, source_id) values ($1, $2, 'easm', 'gone.test')", [asset.rows[0].id, owner]);
       await q("insert into asset_events (asset_id, owner, kind) values ($1, $2, 'first_seen')", [asset.rows[0].id, owner]);
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", [owner]);
+      await q("insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", [owner]);
       await q("delete from auth.users where id = $1", [owner]);
-      for (const table of [...TABLES, "asset_sync_runs"]) {
+      for (const table of [...TABLES, "asset_sync_runs", "asset_list_checks"]) {
         const { rows } = await q(`select count(*)::int n from ${table} where owner = $1`, [owner]);
         expect(rows[0].n, table).toBe(0);
       }

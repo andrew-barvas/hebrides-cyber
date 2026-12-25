@@ -199,6 +199,24 @@ describe("sendWeeklyFixEmails", () => {
     expect(await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") })).toEqual({ sent: 1, skipped: 0, errors: ["o1: Threat Watch items left out: boom"] });
   });
 
+  it("warns about accepted risks whose end date is near, even in a quiet week", async () => {
+    rankMock.mockReturnValue([]);
+    const accepted = finding({ title: "Old <TLS>", triage: { state: "accepted_risk", reason: "private reason", expiresAt: "2026-12-01T00:00:00Z" } });
+    loadViewMock.mockResolvedValue({ ok: true, data: { rows: [accepted], detailByHost: new Map() } });
+    expect(await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") })).toMatchObject({ sent: 1, errors: [] });
+    const { subject, html } = sendEmailMock.mock.calls[0][0];
+    expect(subject).toBe("1 decision about a finding ends soon");
+    expect(html).toContain("Old &lt;TLS&gt;");
+    expect(html).toContain("1 Dec 2026");
+    expect(html).not.toContain("private reason");
+    expect(html).not.toContain("Threat Watch this week");
+
+    rankMock.mockReturnValue([finding()]);
+    await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") });
+    expect(sendEmailMock.mock.calls[1][0].subject).toContain("One thing to fix this week");
+    expect(sendEmailMock.mock.calls[1][0].html).toContain("Old &lt;TLS&gt;");
+  });
+
   it("adds the rating line from the site's latest score and open findings", async () => {
     loadViewMock.mockResolvedValue({ ok: true, data: { rows: [], detailByHost: new Map([["shop.example.com", { scanId: "scan-1", score: 85, findings: [{ checkId: "tls.cert-expiring-soon", severity: "high" }] }]]) } });
     await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") });

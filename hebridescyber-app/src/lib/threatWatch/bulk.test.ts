@@ -2,7 +2,8 @@
 // database, with the real single-row functions behind them.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTag, deleteTag, findTag, listTags } from "../assetRegister/tags";
-import { editContext, registerAssets } from "./assetContext";
+import { editContext } from "./assetContext";
+import { registerAssets } from "./registerAssets";
 import { BULK_MAX, BULK_TICKET_MAX, bulkSchema, runBulk, type BulkAction } from "./bulk";
 import { addMitigation, MAX_ACTIVE_MITIGATIONS, removeMitigation } from "./mitigations";
 import { memoryDb, type MemoryDb } from "./testDb";

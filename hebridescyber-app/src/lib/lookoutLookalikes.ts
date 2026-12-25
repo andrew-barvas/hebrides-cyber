@@ -11,7 +11,8 @@ import { lookalikeTechniqueLabel } from "./lookalikeDomainMonitor";
 export const REPORT_LOOKALIKES_MAX = 20;
 
 export type ReportLookalike = { domain: string; targetDomain: string; how: string; spottedAt: string; certificateSeenAt: string };
-export type ReportLookalikes = { available: boolean; newInPeriod: ReportLookalike[]; totalKnown: number };
+/** `failed`: the read broke, so an empty list says nothing. */
+export type ReportLookalikes = { available: boolean; newInPeriod: ReportLookalike[]; totalKnown: number; failed?: true };
 
 type Row = { candidate_domain: string; target_domain: string; technique: string; first_seen_at: string; notified_at: string | null };
 
@@ -38,12 +39,13 @@ export async function loadReportLookalikes(supabaseAdmin: SupabaseClient, custom
       .select("candidate_domain, target_domain, technique, first_seen_at, notified_at")
       .eq("owner", customer);
     if (error) {
-      if (!isMissingSchemaError(error)) console.error("[lookout-lookalikes] read failed:", error.message);
-      return { available: false, newInPeriod: [], totalKnown: 0 };
+      if (isMissingSchemaError(error)) return { available: false, newInPeriod: [], totalKnown: 0 };
+      console.error("[lookout-lookalikes] read failed:", error.message);
+      return { available: false, failed: true, newInPeriod: [], totalKnown: 0 };
     }
     return { available: true, ...lookalikesForPeriod((data ?? []) as Row[], periodStart, periodEnd) };
   } catch {
-    return { available: false, newInPeriod: [], totalKnown: 0 };
+    return { available: false, failed: true, newInPeriod: [], totalKnown: 0 };
   }
 }
 

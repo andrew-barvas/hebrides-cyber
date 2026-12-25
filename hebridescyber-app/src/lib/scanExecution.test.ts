@@ -17,7 +17,7 @@ const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, 
     attackSurfaceMock: vi.fn(),
     lookalikeMock: vi.fn(),
     whatwafMock: vi.fn(),
-    customChecksMock: vi.fn(async () => []),
+    customChecksMock: vi.fn(async () => ({ findings: [], record: { status: "not_configured" } })),
     nucleiMock: vi.fn(async () => ({ status: "completed", findings: [] })),
     record: (name: string, value: unknown = undefined) => vi.fn(async () => (calls.push(name), value)),
   };

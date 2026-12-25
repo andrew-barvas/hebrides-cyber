@@ -63,6 +63,8 @@ export type SourceObservation = {
   discoveredVia: string | null;
   /** When this source last saw the asset. Null when it never has: a monitored site not yet scanned, a device that has never reported. */
   seenAt: string | null;
+  /** When this source first saw it, when it keeps that. */
+  firstSeenAt?: string | null;
   /** The source row exists but no longer counts: a revoked device. */
   revokedAt?: string | null;
   /** monitored_target only: the site's criticality and environment (067), for the back-fill. */
@@ -327,7 +329,7 @@ export function planAssetSync(input: AssetSyncInput): AssetSyncPlan {
     const derivedAt = later(prior?.internetFacingDerivedAt ?? null, reachedAt);
     const derived = freshEvidence(derivedAt, now) ? true : null;
 
-    const firstSeen = w.observations.reduce<string | null>((acc, o) => earlier(acc, o.seenAt), prior?.firstSeenAt ?? null);
+    const firstSeen = w.observations.reduce<string | null>((acc, o) => earlier(acc, o.firstSeenAt ?? o.seenAt), prior?.firstSeenAt ?? null);
     const lastSeen = liveLinks.reduce<string | null>((acc, l) => later(acc, l.lastSeenAt), null) ?? prior?.lastSeenAt ?? null;
 
     let status: AssetStatus;

@@ -17,7 +17,8 @@ export type SiteBreaches =
   | { host: string; status: "checked"; affectedAliasCount: number; breaches: Array<Pick<HibpBreach, "name" | "title" | "breachDate" | "dataClasses" | "affectedAliasCount">> }
   | { host: string; status: "not_verified" };
 
-export type ReportBreaches = { available: boolean; sites: SiteBreaches[] };
+/** `failed`: the read broke, so an empty list says nothing. */
+export type ReportBreaches = { available: boolean; sites: SiteBreaches[]; failed?: true };
 
 type ScanRow = { target_url: string; created_at: string; scan_results: Array<{ hibp: HibpResult | null }> | { hibp: HibpResult | null } | null };
 
@@ -67,11 +68,11 @@ export async function loadReportBreaches(supabaseAdmin: SupabaseClient, customer
       .limit(REPORT_SCAN_LOOKBACK);
     if (error) {
       console.error("[lookout-breaches] read failed:", error.message);
-      return { available: false, sites: [] };
+      return { available: false, failed: true, sites: [] };
     }
     return breachesFromScans((data ?? []) as ScanRow[]);
   } catch {
-    return { available: false, sites: [] };
+    return { available: false, failed: true, sites: [] };
   }
 }
 

@@ -25,6 +25,7 @@ on:
       - "hebridescyber-app/src/worker/tools/commix*.ts"
       - "hebridescyber-app/src/worker/tools/dalfox*.ts"
       - "hebridescyber-app/src/worker/tools/nuclei*.ts"
+      - "hebridescyber-app/src/worker/tools/customNuclei*.ts"
       - "hebridescyber-app/src/worker/tools/gospider*.ts"
       - "hebridescyber-app/src/worker/tools/kiterunner*.ts"
       - "hebridescyber-app/src/worker/tools/httpProbe*.ts"
@@ -258,6 +259,7 @@ jobs:
           src/worker/tools/sqlmap.integration.test.ts
           src/worker/tools/dalfox.integration.test.ts
           src/worker/tools/nuclei.integration.test.ts
+          src/worker/tools/customNuclei.integration.test.ts
           src/worker/tools/gospider.integration.test.ts
           src/worker/tools/kiterunner.integration.test.ts
           src/worker/tools/httpProbe.integration.test.ts
