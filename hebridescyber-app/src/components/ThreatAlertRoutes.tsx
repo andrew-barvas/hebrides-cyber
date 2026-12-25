@@ -5,6 +5,7 @@
 // the account's Threat Watch audit export (§9). Hidden while Threat Watch is
 // switched off (the API answers 404).
 import { useCallback, useEffect, useState } from "react";
+import ThreatAlertHistory from "@/components/ThreatAlertHistory";
 import { Button } from "@/components/ui/button";
 import { ALERT_CHANNELS, ALERT_ROUTES, CHANNEL_LABELS, ROUTE_LABELS, type AlertChannel, type AlertRoute, type PlanChannels, type RoutingTable } from "@/lib/threatWatch/alertRouting";
 
@@ -231,6 +232,8 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
               <button onClick={() => exportAudit("json")} className="text-neon hover:underline max-md:min-w-11">JSON</button>
             </span>
           </div>
+
+          <ThreatAlertHistory token={token} />
         </div>
       )}
     </section>

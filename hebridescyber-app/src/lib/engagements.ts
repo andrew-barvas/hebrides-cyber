@@ -57,7 +57,7 @@ type DbError = { code?: string; message?: string };
 export type EngagementFailure = { status: "not_found" | "unavailable" } | { status: "error"; error: DbError };
 export type EngagementResult<T> = { status: "ok"; data: T } | EngagementFailure;
 
-const failure = (error: DbError): EngagementFailure => (isMissingSchemaError(error) ? { status: "unavailable" } : { status: "error", error });
+export const failure = (error: DbError): EngagementFailure => (isMissingSchemaError(error) ? { status: "unavailable" } : { status: "error", error });
 
 /** Answers for a load or write that didn't succeed. */
 export function sendEngagementFailure(res: NextApiResponse, route: string, failed: EngagementFailure): void {
@@ -189,6 +189,8 @@ export async function applyScopeChanges(
     // One active row per host: changing a host's in/out flag replaces its row, so the history stays.
     const { error: replaceError } = await softRemove(host);
     if (replaceError) return failure(replaceError);
+    // Which register asset this is, for reference. The host stored beside it is the copy that gets signed.
+    const { data: asset } = await admin.from("assets").select("id").eq("owner", engagement.owner).eq("kind", "web_host").eq("asset_key", host).maybeSingle();
     const { error } = await admin.from("engagement_scope_hosts").insert({
       engagement_id: engagement.id,
       owner: engagement.owner,
@@ -196,6 +198,7 @@ export async function applyScopeChanges(
       included: entry.included,
       trust_group: entry.trustGroup ?? null,
       added_by: actorId,
+      asset_id: (asset as { id: string } | null)?.id ?? null,
     });
     if (error) return failure(error);
     result.added.push({ host, included: entry.included });

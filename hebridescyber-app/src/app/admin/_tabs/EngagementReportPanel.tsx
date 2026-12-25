@@ -12,13 +12,14 @@ import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { BAND_LABEL, ENGAGEMENT_OUTCOMES, OUTCOME_LABEL, RETEST_LABEL, RETEST_STATUSES, canDraftReport } from "@/lib/engagementReportRules";
+import { SIGN_OFF_BLOCKED, type SignOffState } from "@/lib/reportSignOff";
 import type { EngagementState } from "@/lib/exploitability/types";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
 
 const SELECT = "h-10 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
 
-type Report = { id: string; status: "draft" | "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null };
+type Report = { id: string; status: "draft" | "published" | "acknowledged"; summary: string; updated_at?: string; published_at: string | null; acknowledged_at: string | null };
 type Item = {
   id: string;
   host: string;
@@ -46,7 +47,7 @@ const TEXT_FIELDS: Array<[keyof Edit & ("evidence" | "business_impact" | "remedi
 ];
 
 export default function EngagementReportPanel({ engagementId, state, token }: { engagementId: string; state: EngagementState; token: string }) {
-  const [data, setData] = useState<{ report: Report | null; items: Item[] } | null>(null);
+  const [data, setData] = useState<{ report: Report | null; items: Item[]; sign_off?: SignOffState } | null>(null);
   const [summary, setSummary] = useState("");
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [notice, setNotice] = useState<Notice>(null);
@@ -55,7 +56,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
 
   const load = useCallback(async () => {
     try {
-      const got = await apiFetch<{ report: Report | null; items: Item[] }>(`/api/admin/engagement-reports?engagementId=${engagementId}`, token);
+      const got = await apiFetch<{ report: Report | null; items: Item[]; sign_off?: SignOffState }>(`/api/admin/engagement-reports?engagementId=${engagementId}`, token);
       setData(got);
       setSummary(got.report?.summary ?? "");
       setEdits({});
@@ -100,6 +101,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
 
   if (!data) return notice ? <Alert variant={notice.variant}>{notice.text}</Alert> : null;
   const { report, items } = data;
+  const blocked = data.sign_off?.blocked ?? null;
   const draftable = canDraftReport(state);
 
   if (!report) {
@@ -146,7 +148,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
           Preview PDF
         </Button>
         {report.status === "draft" && (
-          <Button disabled={busy || unsaved} onClick={() => run(`/api/admin/engagement-reports/${report.id}`, { method: "PATCH", body: JSON.stringify({ status: "published" }) }, "Published to the customer.")}>
+          <Button disabled={busy || unsaved || blocked !== null} onClick={() => run(`/api/admin/engagement-reports/${report.id}`, { method: "PATCH", body: JSON.stringify({ status: "published", seen_updated_at: report.updated_at }) }, "Published to the customer.")}>
             Publish
           </Button>
         )}
@@ -162,6 +164,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
         )}
       </div>
       {unsaved && report.status === "draft" && <p className="text-xs text-warning">Save your changes before publishing.</p>}
+      {!unsaved && blocked && report.status === "draft" && <p className="text-xs text-warning">{SIGN_OFF_BLOCKED[blocked]}</p>}
 
       {confirmingRebuild && (
         <Alert variant="info">

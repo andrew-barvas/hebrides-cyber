@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
@@ -163,6 +163,16 @@ describe("/api/admin/engagement-reports", () => {
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.redrafted" }));
   });
 
+  it("doesn't touch the findings when the report was published or is being saved meanwhile", async () => {
+    reportRow = { id: RID, status: "draft" };
+    updateMissed = true;
+    expect((await call(indexHandler, "POST", { body: { engagementId: EID, replace: true } })).status).toBe(409);
+    expect(calls.find((c) => c.table === "engagement_reports" && c.op === "update")!.filters).toContainEqual(["eq", "status", "draft"]);
+    reportRow = { id: RID, status: "draft", save_started_at: new Date().toISOString() };
+    expect((await call(indexHandler, "POST", { body: { engagementId: EID, replace: true } })).status).toBe(409);
+    expect(calls.some((c) => c.op === "delete")).toBe(false);
+  });
+
   it("won't replace a published report", async () => {
     reportRow = { id: RID, status: "published" };
     expect((await call(indexHandler, "POST", { body: { engagementId: EID, replace: true } })).status).toBe(409);
@@ -181,7 +191,8 @@ describe("/api/admin/engagement-reports/<id>", () => {
   });
 
   const patch = (body: unknown) => call(itemHandler, "PATCH", { query: { id: RID }, body });
-  const reportUpdate = () => calls.find((c) => c.table === "engagement_reports" && c.op === "update")?.payload as Record<string, unknown> | undefined;
+  /** The last change to the report: the first only holds it. */
+  const reportUpdate = () => calls.filter((c) => c.table === "engagement_reports" && c.op === "update").at(-1)?.payload as Record<string, unknown> | undefined;
 
   it("reads the report with its items", async () => {
     const { status, body } = await call(itemHandler, "GET", { query: { id: RID } });
@@ -225,7 +236,7 @@ describe("/api/admin/engagement-reports/<id>", () => {
     const { status } = await patch({ status: "published" });
     expect(status).toBe(200);
     expect(reportUpdate()).toMatchObject({ status: "published", published_at: expect.any(String) });
-    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: { engagement_id: EID, version: 1, sha256: "a".repeat(64) } }));
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: { engagement_id: EID, second_person: false, version: 1, sha256: "a".repeat(64) } }));
   });
 
   it("doesn't publish a report it couldn't keep a copy of", async () => {
@@ -233,7 +244,8 @@ describe("/api/admin/engagement-reports/<id>", () => {
     const { status, body } = await patch({ status: "published" });
     expect(status).toBe(500);
     expect(body.error).toMatch(/wasn't published.*disk full.*still a draft/);
-    expect(calls.filter((c) => c.table === "engagement_reports" && c.op === "update").at(-1)?.payload).toEqual({ status: "draft", published_at: null });
+    expect(calls.some((c) => c.table === "engagement_reports" && (c.payload as { status?: string } | undefined)?.status === "published")).toBe(false);
+    expect(reportUpdate()).toMatchObject({ save_started_at: null });
     expect(auditMock).not.toHaveBeenCalled();
   });
 
@@ -247,6 +259,36 @@ describe("/api/admin/engagement-reports/<id>", () => {
     expect((await patch({ summary: "Again" })).body.error).toMatch(/changes were saved, but no copy/);
     await patch({ status: "draft" });
     expect(keepMock).toHaveBeenCalledTimes(2);
+  });
+
+  describe("with a second person required", () => {
+    const seen = "2026-12-20T10:00:00+00:00";
+    beforeEach(() => {
+      vi.stubEnv("REPORT_SECOND_REVIEWER", "true");
+      reportRow = { ...reportRow, last_edited_by: "admin-2", updated_at: seen };
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("won't let whoever last changed it publish it", async () => {
+      reportRow = { ...reportRow, last_edited_by: "admin-1" };
+      const { status, body } = await patch({ status: "published", seen_updated_at: seen });
+      expect(status).toBe(409);
+      expect(body.error).toMatch(/someone else has to publish it/);
+      expect(reportUpdate()).toBeUndefined();
+    });
+
+    it("won't publish a version the reviewer hasn't seen", async () => {
+      expect((await patch({ status: "published", seen_updated_at: "2026-12-19T00:00:00+00:00" })).status).toBe(409);
+      expect((await patch({ status: "published" })).status).toBe(409);
+      expect(reportUpdate()).toBeUndefined();
+    });
+
+    it("publishes for someone else who has the current version open, and records it", async () => {
+      expect((await patch({ status: "published", seen_updated_at: seen })).status).toBe(200);
+      expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: expect.objectContaining({ second_person: true }) }));
+    });
   });
 
   it("takes a published report back to draft", async () => {

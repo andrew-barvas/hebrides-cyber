@@ -195,6 +195,19 @@ describe("FindingsExplorer", () => {
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
   });
 
+  it("gives accepted risks the end date chosen", async () => {
+    render(<FindingsExplorer token="tok" />);
+    await screen.findByText("Old Apache");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all 1 findings for Old Apache" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept / authorise" }));
+    fireEvent.change(screen.getByLabelText("Look at this again"), { target: { value: "180" } });
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Agreed with Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply to 1 finding" }));
+    await screen.findByText("1 finding marked as accepted / authorised.");
+    const sent = JSON.parse((fetchMock.mock.calls.find((c) => (c[1] as { method?: string } | undefined)?.method === "PUT")?.[1] as { body: string }).body);
+    expect(Math.round((Date.parse(sent.items[0].expiresAt) - Date.now()) / 86_400_000)).toBe(180);
+  });
+
   it("marks false positives and snoozes with an expiry", async () => {
     render(<FindingsExplorer token="tok" />);
     await screen.findByText("Old Apache");

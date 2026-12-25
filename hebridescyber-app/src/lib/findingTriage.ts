@@ -44,6 +44,8 @@ export const TRIAGE_REASON_MAX = 2000;
 /** The longest an expiry may be set into the future. */
 export const TRIAGE_MAX_EXPIRY_DAYS = 365;
 export const SNOOZE_PRESET_DAYS = [7, 30, 90] as const;
+/** Kept clear of the maximum, so a clock that runs fast can't get one refused. */
+export const REVIEW_PRESET_DAYS = [30, 90, 180, 360] as const;
 /** Most findings one PUT/DELETE /api/findings/triage request may carry. */
 export const TRIAGE_BULK_MAX = 200;
 
@@ -112,7 +114,7 @@ export function normaliseTriageHost(input: string): string | null {
   return hostOf(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`);
 }
 
-function triageKey(host: string, checkId: string): string {
+export function triageKey(host: string, checkId: string): string {
   return `${host.toLowerCase()} ${checkId}`;
 }
 

@@ -11,7 +11,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { downloadFile } from "@/lib/downloadFile";
 import { OUTCOME_LABEL, RETEST_LABEL } from "@/lib/engagementReportRules";
 
-type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null };
+type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null; updated_at?: string };
 type Version = { version: number; sha256: string; published_at: string; content_deleted_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string };
 
@@ -44,13 +44,13 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
     const r = await fetch(`/api/engagements/${engagementId}/report`, {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "acknowledge" }),
+      body: JSON.stringify({ action: "acknowledge", seen_updated_at: data?.report.updated_at }),
     }).catch(() => null);
     setBusy(false);
     if (r?.ok) {
       const { report } = (await r.json()) as { report: Report };
       setData((d) => (d ? { ...d, report: { ...d.report, ...report } } : d));
-    } else setError("That didn't go through. Try again.");
+    } else setError(r?.status === 409 ? "This report has been updated since you opened it. Reload the page to read the latest version." : "That didn't go through. Try again.");
   }
 
   async function downloadVersion(version: number) {

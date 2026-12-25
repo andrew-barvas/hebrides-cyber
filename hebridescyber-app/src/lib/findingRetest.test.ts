@@ -32,6 +32,12 @@ describe("fullRetestRefusal", () => {
   it.each(["offensive", "ai-pentest"])("never starts the %s profile", (scan_profile) => {
     expect(fullRetestRefusal("nuclei.cve-1", target({ scan_profile }), null, NOON)).toMatch(/authorised testing/);
   });
+  it("allows a customer's own check only where the profile runs those", () => {
+    expect(fullRetestRefusal("custom-nuclei:internal-admin", target(), null, NOON)).toBeNull();
+    // Exposure keeps nuclei but never sends a customer's own requests.
+    expect(fullRetestRefusal("custom-nuclei:internal-admin", target({ scan_profile: "exposure" }), null, NOON)).toMatch(/no longer runs/);
+    expect(fullRetestRefusal("nuclei.cve-1", target({ scan_profile: "exposure" }), null, NOON)).toBeNull();
+  });
   it("respects the site's scan window", () => {
     const night = target({ scan_window_start: "22:00:00", scan_window_end: "06:00:00", scan_window_tz: "UTC" });
     expect(fullRetestRefusal("nuclei.cve-1", night, null, NOON)).toContain("between 22:00 and 06:00 (UTC)");
@@ -43,6 +49,15 @@ describe("retestOutcome", () => {
   it("is still present when reported, or folded into another tool's finding", () => {
     expect(retestOutcome("tls.expiring", { findings: [finding("tls.expiring")] })).toBe("still_present");
     expect(retestOutcome("nuclei.a", { findings: [finding("zap.b", { corroboratedBy: [{ tool: "nuclei", checkId: "nuclei.a", title: "t" }] } as Partial<Finding>)] })).toBe("still_present");
+  });
+  it("is fixed for a customer's own check only when that template ran", () => {
+    const id = "custom-nuclei:internal-admin";
+    const results = (customNuclei: unknown, findings: Finding[] = []) => ({ findings, extended: { nuclei: { status: "completed" }, customNuclei } });
+    expect(retestOutcome(id, { findings: [] })).toBe("not_checked");
+    expect(retestOutcome(id, results({ status: "error", note: "x" }))).toBe("not_checked");
+    expect(retestOutcome(id, results({ status: "completed", templatesRun: ["another"] }))).toBe("not_checked");
+    expect(retestOutcome(id, results({ status: "completed", templatesRun: ["internal-admin"] }))).toBe("fixed");
+    expect(retestOutcome(id, results({ status: "completed", templatesRun: ["internal-admin"] }, [finding(id)]))).toBe("still_present");
   });
   it("is fixed only when the check that found it ran", () => {
     expect(retestOutcome("tls.expiring", { findings: [], tls: { status: "checked" } })).toBe("fixed");

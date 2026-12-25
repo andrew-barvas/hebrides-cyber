@@ -66,8 +66,21 @@ export const EXTENDED_TOOL_PREFIXES = [
 // them, an on-demand scan's diff showed an API SQL injection as fixed.
 export const EXTENDED_CHECK_BASES: ReadonlySet<string> = new Set(["api-spec.sqli", "api-spec.sqli-path", "api-spec.xss", "api-spec.schema-violation"]);
 
+/**
+ * A customer's own nuclei check (customChecks.ts) is "custom-nuclei:<template id>".
+ * It has no "." to split on, and a template id may contain one, so it is matched
+ * by this prefix and never through the list above.
+ */
+export const CUSTOM_CHECK_PREFIX = "custom-nuclei:";
+
+/** The customer's template behind a finding, or null when it came from one of our own checks. */
+export function customTemplateOf(checkId: string | undefined): string | null {
+  return checkId?.startsWith(CUSTOM_CHECK_PREFIX) ? checkId.slice(CUSTOM_CHECK_PREFIX.length) : null;
+}
+
 export function isExtendedToolFinding(checkId: string | undefined): boolean {
   if (!checkId) return false;
+  if (customTemplateOf(checkId) !== null) return true;
   // The signed-in crawl (crawl.auth.*) only runs in the extended suite; the anonymous crawl.* does not.
   if (checkId.startsWith("crawl.auth.")) return true;
   if (EXTENDED_CHECK_BASES.has(checkId.split(":")[0])) return true;

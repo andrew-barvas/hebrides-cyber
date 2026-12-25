@@ -6,6 +6,7 @@
 // service role can read. They are never part of a published snapshot. The
 // public pages show a chosen few of them through publicVulns.ts.
 
+import { draftDue } from "./draftDue";
 export const ADVISORY_FEEDS = ["msrc", "oracle", "ncsc"] as const;
 export type AdvisoryFeed = (typeof ADVISORY_FEEDS)[number];
 export const FEED_LABELS: Record<AdvisoryFeed, string> = { msrc: "Microsoft", oracle: "Oracle", ncsc: "NCSC" };
@@ -169,13 +170,13 @@ export function summariseFacts(rows: Array<Pick<AdvisoryFactRow, "score" | "expl
   return { score: scores.length > 0 ? Math.max(...scores) : null, exploited: kevDateAdded !== null || rows.some((r) => r.exploited) };
 }
 
-export type ListFilter = { text: string; source: string; exploitedOnly: boolean; sort: "newest" | "score" };
+export type ListFilter = { text: string; source: string; exploitedOnly: boolean; sort: "newest" | "score" | "due" };
 export const NO_FILTER: ListFilter = { text: "", source: "", exploitedOnly: false, sort: "newest" };
 
-type Filterable = { name: string; slug: string; cves: string[]; sources: string[]; score: number | null; exploited: boolean };
+type Filterable = { name: string; slug: string; cves: string[]; sources: string[]; score: number | null; exploited: boolean; created_at?: string };
 
-/** The list as filtered. "newest" keeps the server's order; "score" puts unscored threats last. */
-export function filterThreats<T extends Filterable>(items: T[], f: ListFilter): T[] {
+/** The list as filtered. "newest" keeps the server's order; "score" puts unscored threats last; "due" puts the drafts to review first at the top. */
+export function filterThreats<T extends Filterable>(items: T[], f: ListFilter, now: Date = new Date()): T[] {
   const text = f.text.trim().toLowerCase();
   const kept = items.filter(
     (t) =>
@@ -183,5 +184,9 @@ export function filterThreats<T extends Filterable>(items: T[], f: ListFilter): 
       (!f.exploitedOnly || t.exploited) &&
       (!text || [t.name, t.slug, ...t.cves].some((v) => v.toLowerCase().includes(text)))
   );
+  if (f.sort === "due") {
+    const left = (t: T) => (t.created_at ? draftDue({ ...t, created_at: t.created_at }, now).daysLeft : Infinity);
+    return [...kept].sort((a, b) => left(a) - left(b));
+  }
   return f.sort === "score" ? [...kept].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)) : kept;
 }

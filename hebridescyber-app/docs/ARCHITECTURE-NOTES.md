@@ -23,6 +23,7 @@ had been right, and the module that settled it.
 - [Remediation, tickets, finding lifecycle, alerts, admin panel](#real-remediation-prs-vs-ai-tailored-fixes-vs-static-remediation-text-vs-the-remediation-pack)
 - [Portfolio, findings view, assignment and team view, estate map, evidence pack](#portfolio-report-agency)
 - [Lookout reports, weekly fix email, CVE index storage, DB size guard](#lookout-reports-managed-exposure-review)
+- [Offensive gate (Tier A), authorization expiry](#offensive-gate-tier-a)
 - [GitHub access, repository-to-site linking, content generation](#github-access-for-customer-repos)
 - [Sign-up, erasure, secrets at rest, audit log](#sign-up-password-reset-and-auto-provisioned-profiles)
 - [Mobile & PWA, database schema](#mobile--pwa)
@@ -312,6 +313,9 @@ Tables `lookout_reports` and `lookout_report_items` (migration 075, #242) are se
 
 - **Drafting (admin).** `POST /api/admin/lookout/reports { customer, period_days }` creates a draft prefilled from the customer's estate ranking and the period's drift (`lookoutReports.ts`). Since #256 `customer` is the customer's sign-up email or user id (`lookoutCustomer.ts`): emails match exactly and case-insensitively against `public.users` with LIKE wildcards escaped; an unknown email is a 404, input that is neither is a 400, and more than one match asks for the user id. `GET ?customer=` filters the same way and each row carries `customer_email`. `PATCH /api/admin/lookout/reports/<id>` edits the summary and items and publishes; a published report can go back to draft until the customer acknowledges it, after which it is frozen.
 - **Reading (customer).** `GET /api/lookout/reports` lists published reports; `GET /api/lookout/reports/<id>` returns one with its included items in priority order, plus `galleryScanId`, `lookalikes` and `breaches`; drafts and other customers' reports are 404. `POST … { action: "acknowledge" }` records "I've read this" once, and is not acceptance of risk. Pages: `/dashboard/lookout` and `/dashboard/lookout/<id>`.
+- **Kept copies** (125, `lookoutReportVersions.ts`): publishing stores everything the page and PDF show, and its SHA-256, in `lookout_report_versions`; a published report is read from that copy, so later scans never change what was sent. A correction adds a version. If any section can't be read, nothing is published. Reports published before 124 still read live data. The customer downloads copies from `GET /api/lookout/report-versions`.
+- **Last time's findings** (`lookoutLastReport.ts`): each included finding of the previous published report is Fixed (only when a later scan could have seen it and didn't), Still there, decided, or Not checked since.
+- **Second person** (`reportSignOff.ts`, Exploit reports too): with `REPORT_SECOND_REVIEWER=true`, whoever last changed a report can't publish it, and whoever does must have the current version open. Off by default. The audit log records `second_person` either way.
 - **When one is due.** `lookoutReportDue.ts` counts from the end of the last published period, or the start of the subscription: a month on Assured, a quarter on Essentials. Shown at the top of the admin tab (`GET /api/admin/lookout/reports-due`) and emailed to us on Mondays (`lookout-reports-due.yml`).
 - **Setup list (customer).** `LookoutSetup.tsx` on `/dashboard/lookout`, on a Lookout plan only: domain proved, first check finished, office kit listed. Each ticks itself from stored rows (`lookoutSetup.ts`); a failed read says so.
 - **PDF (#252).** `src/lib/lookoutReportPdf.ts`'s pure `renderLookoutReportHtml` lays out the period, summary and items, with a DRAFT marker or the acknowledgement date; text is escaped and gallery images are accepted only as JPEG data URIs, so the PDF render fetches nothing. `loadEstateGallery` takes up to 12 host screenshots (Azure Blob, #241) from the customer's latest scan by the period's end that has any, and is empty without `AZURE_STORAGE_CONNECTION_STRING`. `GET /api/lookout/report-pdf?id=` (customer, published only, rate-limited, `?format=html`) and `GET /api/admin/lookout/report-pdf?id=` (admin, drafts included).
@@ -327,6 +331,34 @@ Tables `lookout_reports` and `lookout_report_items` (migration 075, #242) are se
 The local CPE → CVE index behind service CVE matching is gzipped objects, not Postgres: `src/lib/cveIndexObjects.ts` writes 1,024 match objects (sharded by a hash of `vendor:product`) and 256 record objects (by a hash of the CVE id), about 63 MB. Each record lists its products, so an update or rejection removes a CVE's old criteria everywhere, as `replace_cve_batch` used to. The writer buffers: one flush per incremental run, and a full rebuild writes each object once. `src/lib/objectStore.ts` chooses the backend: the private Supabase Storage bucket `cve-index` by default, or Azure Blob with `CVE_INDEX_STORE=azure` (never switched implicitly, because a new backend starts empty). Migration 081 dropped `cve_cpe_matches`, `cve_records`, `cve_index_state` and `replace_cve_batch`, taking the database from 629 MB to about 17 MB against the Free plan's 500 MB. Lookups still answer `error` when the index is missing, half-built or more than 7 days stale.
 
 `db-size-guard.yml` (daily 06:15 UTC) runs `src/scripts/db-size-guard.ts` with `src/lib/dbSize.ts` (`FREE_PLAN_LIMIT_MB = 500`, `WARN_AT = 0.7`, `FAIL_AT = 0.85`): it writes the size and largest tables to the job summary, emails `ALERT_EMAIL` (default hello@hebridescyber.co.uk) from 70% and fails the run from 85%.
+
+## Offensive gate (Tier A)
+
+Moved verbatim from CLAUDE.md on 2026-12-25; "rule 10" is CLAUDE.md's.
+
+Tier A unlocks the opt-in **`offensive` profile** — the only one enabling
+`OFFENSIVE_ONLY_TOOLS` (`contentDiscovery`, `credentialSpray`, `strix`,
+`cairn`). Being on Tier A is necessary but not sufficient:
+`run-queued-scan-jobs.ts` is the authoritative gate, deciding through
+`evaluateOffensiveGate` (`src/lib/offensiveGate.ts`) — an `offensive` job runs
+only when the owner is on Tier A **and** has a current
+`offensive_scan_authorizations` row for the target **and** the owner verified
+the domain themselves (`isDomainVerifiedByOwner`: no admin shortcut, here, in
+the authorisation route or in engagements) **and** the `offensive.all`
+kill-switch row isn't set (an unreadable kill-switch table counts as set, and
+also switches the offensive-only tools off in `executeScan`) **and**, when that row is linked to an engagement (Exploit, P-07), the
+target is inside the engagement's signed scope, window, testing windows and
+expiry (`checkScope`, "active"). `OFFENSIVE_REQUIRE_ENGAGEMENT=1` makes an
+engagement mandatory for every offensive run. Otherwise it is downgraded to
+`safe` and audited (`offensive_scan.refused`, plus `engagement_scope.refused`
+on the engagement). A run that starts is re-checked every 20 seconds and its
+tools killed on a refusal (`runOffensiveScan`, `toolHalt.ts`); every tool must
+go through `execTool` (rule 10), a check that sends test input through
+`haltableFetch`, or a stop can't reach it. Anything that contacts a host found
+during the run asks `hostAllowedInRun` first. This reverses the default "no destructive payloads"
+posture for Tier A only, per-scan and per-target. **Owner action before
+enabling the destructive tools: customer contracts/ToS must authorise real
+attack traffic.**
 
 ## Offensive-scan authorizations expire (#280, audit M5)
 
