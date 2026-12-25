@@ -43,6 +43,8 @@ function advisoryItem(a: PublicAdvisory): AdvisoryItem {
     ransomware: a.cves.some((c) => c.kevRansomware),
     critical: a.severity === "critical",
     score: null,
+    cwes: [],
+    epss: null,
     sources: ["ours"],
     severity: a.severity,
     summary: firstSentence(a.summary),

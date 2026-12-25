@@ -58,6 +58,7 @@ type KevEntry = {
   dateAdded?: string;
   shortDescription?: string;
   notes?: string;
+  cwes?: unknown;
 };
 /**
  * `ransomware` is all the finding pass needs. The descriptive fields are kept
@@ -76,6 +77,8 @@ export type KevRecord = {
   description?: string;
   /** CISA's notes: links to the vendor's advisory, separated by semicolons. */
   notes?: string;
+  /** Weakness types CISA states, e.g. "CWE-79". */
+  cwes?: string[];
 };
 export type KevIndex = Map<string, KevRecord>;
 export type EpssIndex = Map<string, { epss: number; percentile: number }>;
@@ -86,6 +89,12 @@ const CVE_RE = /^CVE-\d{4}-\d{4,}$/i;
 const KEV_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const text = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+/** "CWE-79" and the like, once each; undefined when the source states none. */
+function weaknesses(v: unknown): string[] | undefined {
+  const list = Array.isArray(v) ? v.filter((c): c is string => typeof c === "string" && /^CWE-\d{1,5}$/.test(c)) : [];
+  return list.length > 0 ? [...new Set(list)] : undefined;
+}
 
 export function parseKev(body: unknown): KevIndex {
   const index: KevIndex = new Map();
@@ -102,6 +111,7 @@ export function parseKev(body: unknown): KevIndex {
       dateAdded: dateAdded && KEV_DATE_RE.test(dateAdded) ? dateAdded : undefined,
       description: text(entry.shortDescription),
       notes: text(entry.notes),
+      cwes: weaknesses(entry.cwes),
     });
   }
   return index;

@@ -333,9 +333,12 @@ part of `/threats` is automatic: every CVE CISA has added to its KEV list since
   versions and the named updates. CISA's description is quoted. No AI, and a
   vendor's silence is reported as such.
 - **Search and filters** (`vulnFilter.ts`, `ThreatBrowser.tsx`): status, vendor,
-  type of flaw, date, source and order, over the automatic entries and our own
+  type of flaw, weakness (CWE), likelihood (EPSS), date, source and order, over the automatic entries and our own
   advisories. Kept in the address. Misspellings are forgiven only when nothing
   matches as typed, never for a term with a digit in it.
+- **Weakness and likelihood** (123): the CWEs are the ones CISA states, and the
+  scores are FIRST's. An entry without one never matches that filter. No feed
+  states ATT&CK techniques, so there is no filter for them.
 - **Our advisory wins:** the list links to a published threat with the same
   CVE, and the CVE's address redirects to it.
 - **RSS** gets one item a day (14 days); the **sitemap** gets every CVE page.
@@ -813,6 +816,22 @@ hours after the first alert, the job sends an escalation to the team admins
 and the on-call integration, if there is one. If it is still `open` at 7 days,
 the job escalates again, and the item appears at the top of the weekly fix
 email. Escalation timings are per-account settings with these defaults.
+
+### 8.5 Change alerts (migration 123)
+
+`changeAlerts.ts` tells an account when something changes about a published
+threat it has an unfixed exposure to, first seen before the change:
+
+- **Likelihood:** a CVE's EPSS score rises by 0.2 or more, or crosses 0.5,
+  measured from the score last alerted on (`threat_cves.epss_alert_base`). A
+  slow drift adds up; a fall never alerts.
+- **Fix advice:** a source changes the fixes or workarounds in an advisory it
+  revised. A first sighting, an older revision or an empty answer doesn't count.
+
+One message per account and threat, by email, Slack and Teams, through the same
+routing and lease as §8.3. The ledger `threat_change_alerts` stops repeats and
+retries only the channel that failed. `threat_alert_routes.change_alerts`
+switches it off, and what happened while it was off is never sent later.
 
 ## 9. Audit log
 

@@ -14,7 +14,6 @@
 // API route.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { diffFindings } from "./findingsDiff";
-import { customTemplateOf } from "./extendedToolCheckIds";
 import { canDetectFromResults } from "./findingLifecycle";
 import type { Finding } from "./scanners";
 import { escapeHtml, sendEmail } from "./email";
@@ -46,6 +45,8 @@ const MIN_COMPARISON_GAP_MS = 20 * 24 * 60 * 60 * 1000;
 const LOOKBACK_MS = 45 * 24 * 60 * 60 * 1000;
 // Findings are large, so only this many sites' are held at once (two scans each).
 const SITES_AT_ONCE = 50;
+// Whole stored results are larger still, so fewer are held at once.
+const RESULTS_AT_ONCE = 5;
 
 export async function sendMonthlyDigest(supabaseAdmin: SupabaseClient): Promise<MonthlyDigestResult> {
   const activeSubs = await readAllRows<{ id: string; owner: string }>(() => supabaseAdmin.from("subscriptions").select("id, owner").eq("status", "active"));
@@ -79,18 +80,34 @@ async function loadResults(supabaseAdmin: SupabaseClient, scans: ScanRow[]): Pro
   return byScan;
 }
 
-/** What one stored result found, and its record of the customer's own checks (customChecks.ts). */
-type StoredFindings = { findings: Finding[]; customNuclei: unknown };
-
 /** The findings of these stored results, by result id. Throws on a failed read. */
-async function loadFindings(supabaseAdmin: SupabaseClient, resultIds: string[]): Promise<Map<string, StoredFindings>> {
-  const byResult = new Map<string, StoredFindings>();
+async function loadFindings(supabaseAdmin: SupabaseClient, resultIds: string[]): Promise<Map<string, Finding[]>> {
+  const byResult = new Map<string, Finding[]>();
   for (const ids of chunk(resultIds)) {
-    const read = await readAllRows<{ id: string; findings: unknown; custom: unknown }>(() =>
-      supabaseAdmin.from("scan_results").select("id, findings:results->findings, custom:results->extended->customNuclei").in("id", ids)
+    const read = await readAllRows<{ id: string; findings: unknown }>(() =>
+      supabaseAdmin.from("scan_results").select("id, findings:results->findings").in("id", ids)
     );
     if (!read.ok) throw new Error(read.error.message);
-    for (const r of read.rows) byResult.set(r.id, { findings: Array.isArray(r.findings) ? (r.findings as Finding[]) : [], customNuclei: r.custom });
+    for (const r of read.rows) byResult.set(r.id, Array.isArray(r.findings) ? (r.findings as Finding[]) : []);
+  }
+  return byResult;
+}
+
+type CanDetect = ReturnType<typeof canDetectFromResults>;
+
+/**
+ * What each of these stored results' scans could have detected, by result id.
+ * Coverage depends on the status of every check, so it needs the whole result;
+ * only the small summary is kept. Throws on a failed read.
+ */
+async function loadCoverage(supabaseAdmin: SupabaseClient, resultIds: string[]): Promise<Map<string, CanDetect>> {
+  const byResult = new Map<string, CanDetect>();
+  for (const ids of chunk(resultIds, RESULTS_AT_ONCE)) {
+    const read = await readAllRows<{ id: string; results: Record<string, unknown> | null }>(() =>
+      supabaseAdmin.from("scan_results").select("id, results").in("id", ids)
+    );
+    if (!read.ok) throw new Error(read.error.message);
+    for (const r of read.rows) byResult.set(r.id, canDetectFromResults(r.results));
   }
   return byResult;
 }
@@ -144,6 +161,13 @@ async function sendDigestForOwner(supabaseAdmin: SupabaseClient, ownerId: string
   for (const part of chunk(pairs, SITES_AT_ONCE)) {
     // Findings are only needed where there is something to compare.
     const findings = await loadFindings(supabaseAdmin, part.flatMap((p) => (p.comparison ? [p.latest.result.id, p.comparison.result.id] : [])));
+    const diffOf = (latest: ScoredScan, comparison: ScoredScan, canDetect?: CanDetect) =>
+      diffFindings(findings.get(latest.result.id) ?? [], findings.get(comparison.result.id) ?? [], { canDetect });
+    // Coverage only matters where a finding is gone: was it fixed, or not looked for?
+    const coverage = await loadCoverage(
+      supabaseAdmin,
+      part.flatMap((p) => (p.comparison && diffOf(p.latest, p.comparison).fixed.length > 0 ? [p.latest.result.id] : []))
+    );
     for (const { targetUrl, latest, comparison } of part) {
       let scoreDelta: number | null = null;
       let newCount: number | null = null;
@@ -152,12 +176,8 @@ async function sendDigestForOwner(supabaseAdmin: SupabaseClient, ownerId: string
         if (typeof latest.result.score === "number" && typeof comparison.result.score === "number") {
           scoreDelta = latest.result.score - comparison.result.score;
         }
-        const current = findings.get(latest.result.id);
-        const ranCheck = canDetectFromResults({ extended: { customNuclei: current?.customNuclei } });
-        const diff = diffFindings(current?.findings ?? [], findings.get(comparison.result.id)?.findings ?? [], {
-          // A customer's own check is fixed only if its template ran this time.
-          canDetect: (f) => customTemplateOf(f.checkId) === null || ranCheck(f),
-        });
+        // No coverage on record (a result deleted meanwhile) can't vouch for a fix.
+        const diff = diffOf(latest, comparison, coverage.get(latest.result.id) ?? (() => false));
         newCount = diff.added.length;
         fixedCount = diff.fixed.length;
       }

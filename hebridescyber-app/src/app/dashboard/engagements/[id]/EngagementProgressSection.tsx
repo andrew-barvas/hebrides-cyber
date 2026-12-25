@@ -7,6 +7,7 @@
 // with nothing to show yet stay hidden. Once the report is published it lists
 // the findings, so the ones here are left out (hideFindings).
 import { useCallback, useEffect, useState } from "react";
+import EvidenceFingerprint from "@/components/EvidenceFingerprint";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
@@ -123,6 +124,7 @@ function Findings({ findings }: { findings: CustomerProgress["findings"] }) {
                     <details className="mt-2">
                       <summary className="cursor-pointer text-cybermuted">Evidence and how to fix it</summary>
                       {f.evidence && <p className="mt-2 whitespace-pre-line break-words">{f.evidence}</p>}
+                      {f.evidence && <EvidenceFingerprint sha256={f.evidence_sha256} shownSha256={f.evidence_shown_sha256} changedAt={f.evidence_changed_at} />}
                       {f.remediation && <p className="mt-2 whitespace-pre-line break-words">{f.remediation}</p>}
                     </details>
                   )}

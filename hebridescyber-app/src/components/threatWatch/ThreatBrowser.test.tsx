@@ -4,7 +4,7 @@ import ThreatBrowser, { type AdvisoryItem } from "./ThreatBrowser";
 import { NO_VULN_FILTER, type ListItem } from "@/lib/threatWatch/vulnFilter";
 
 const item = (n: number, over: Partial<ListItem> = {}): ListItem => ({
-  key: `CVE-2026-${n}`, href: `/threats/cve-2026-${n}`, cves: [`CVE-2026-${n}`], vendor: "Mitel", product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", kind: "sql-injection", date: "2026-12-18", exploited: true, ransomware: false, critical: false, score: null, sources: ["cisa"], ...over,
+  key: `CVE-2026-${n}`, href: `/threats/cve-2026-${n}`, cves: [`CVE-2026-${n}`], vendor: "Mitel", product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", kind: "sql-injection", date: "2026-12-18", exploited: true, ransomware: false, critical: false, score: null, cwes: [], epss: null, sources: ["cisa"], ...over,
 });
 const EXCHANGE = item(10009, { vendor: "Microsoft", product: "Microsoft Exchange Server", name: "Exchange Remote Code Execution", kind: "code-execution", exploited: false, critical: true, score: 9.8, sources: ["msrc"], date: "2026-12-08" });
 const OURS: AdvisoryItem = { ...item(1), key: "nemesiis", href: "/threats/nemesiis", vendor: null, product: "NemesIIS", name: "NemesIIS", kind: "code-execution", sources: ["ours"], severity: "critical", summary: "A flaw in .NET.", retired: false };

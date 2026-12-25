@@ -121,7 +121,7 @@ export function buildEstateMap(inventory: readonly InventoryRow[], scans: readon
 
 export async function loadEstateMap(supabaseAdmin: SupabaseClient, ownerId: string): Promise<{ ok: true; map: EstateMap } | { ok: false; error: string }> {
   const [inventory, scans, view] = await Promise.all([
-    supabaseAdmin.from("asset_inventory").select("hostname, kind, first_seen_at, last_seen_at").eq("owner", ownerId),
+    supabaseAdmin.from("asset_inventory").select("hostname, kind, first_seen_at, last_seen_at").eq("owner", ownerId).neq("review_state", "rejected"),
     supabaseAdmin
       .from("scans")
       .select("id, target_url, created_at, scan_results(httpx:results->extended->httpx->results, tls:results->tls)")

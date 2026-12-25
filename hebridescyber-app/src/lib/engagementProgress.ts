@@ -55,6 +55,10 @@ export type LiveFinding = {
   found_at: string;
   confirmed_at: string | null;
   updated_at: string;
+  /** SHA-256 of the evidence (migration 121): now, when the customer was first shown it, and when it last changed after that. */
+  evidence_sha256: string | null;
+  evidence_shown_sha256: string | null;
+  evidence_changed_at: string | null;
 };
 
 export type ActivityEntry = {
@@ -73,7 +77,7 @@ export type ActivityEntry = {
   responded_at: string | null;
 };
 
-const FINDING_COLUMNS = "id, source, host, check_id, area, severity, cvss_vector, title, evidence, business_impact, remediation, attack_refs, status, withdrawn_reason, scan_id, found_at, confirmed_at, updated_at";
+const FINDING_COLUMNS = "id, source, host, check_id, area, severity, cvss_vector, title, evidence, business_impact, remediation, attack_refs, status, withdrawn_reason, scan_id, found_at, confirmed_at, updated_at, evidence_sha256, evidence_shown_sha256, evidence_changed_at";
 const ACTIVITY_COLUMNS = "id, host, area, kind, description, source_ip, started_at, ended_at, shared_at, response, noticed_at, response_note, responded_at";
 const SEVERITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 

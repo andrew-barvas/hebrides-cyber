@@ -59,6 +59,7 @@ describe("/api/threats/alert-routes", () => {
       extra_recipients: [],
       escalate_first_hours: 24,
       escalate_second_hours: 168,
+      change_alerts: true,
       team: [{ user_id: MEMBER, email: "sam@example.test", role: "admin" }],
       plan: { email: true, chat: true, webhooks: true, siem: false, escalation: true },
     });
@@ -74,8 +75,9 @@ describe("/api/threats/alert-routes", () => {
     expect(holder.db!.rows("audit_logs")).toEqual([expect.objectContaining({ action: "threat_alert_route.updated", owner: OWNER })]);
 
     // A later change keeps what it doesn't mention.
+    await call("PUT", { change_alerts: false });
     const again = await call("PUT", { escalate_second_hours: 72 });
-    expect(json(again)).toMatchObject({ extra_recipients: [MEMBER], escalate_first_hours: 12, escalate_second_hours: 72 });
+    expect(json(again)).toMatchObject({ extra_recipients: [MEMBER], escalate_first_hours: 12, escalate_second_hours: 72, change_alerts: false });
     expect(json(again).routing.possibly.slack).toBe(false);
   });
 
