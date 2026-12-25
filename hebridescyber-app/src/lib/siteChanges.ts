@@ -176,6 +176,21 @@ export function firstSeenServices(current: ScanEvidence, earlier: ScanEvidence[]
   };
 }
 
+/** One issuer is written several ways ("DigiCert Inc", "DigiCert, Inc."). */
+const issuerKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/( (llc|inc|ltd|limited|corporation|corp|co))+ ?$/, "").trim();
+
+/** The certificate's issuer, when none of the earlier scans' certificates came from it. Several, because a site behind a hosting network can alternate. */
+export function newCertificateIssuer(current: ScanEvidence, earlier: ScanEvidence[]): { now: string; before: string } | null {
+  const readable = (e: ScanEvidence) => {
+    const issuer = certificate(e)?.issuer;
+    return issuer && issuer !== "unknown" ? [issuer] : [];
+  };
+  const [now] = readable(current);
+  const before = earlier.flatMap(readable);
+  if (!now || before.length === 0 || before.some((b) => issuerKey(b) === issuerKey(now))) return null;
+  return { now, before: before[0] };
+}
+
 // ---- Loading ----------------------------------------------------------------------
 
 /** Scans read for one view; more than this and the oldest are left out, and the answer says so. */

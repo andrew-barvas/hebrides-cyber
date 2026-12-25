@@ -8,7 +8,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   dns_changes: "Your domain's DNS or email settings change",
   new_services: "A scan sees a new service or new software on your site",
   lookalike_domains: "Someone registers a domain that looks like yours (switched off, we also stop looking)",
-  certificates: "A site's certificate is about to run out",
+  certificates: "A site's certificate is about to run out, or comes from a new issuer",
 };
 
 /** What's stored, without anything we don't recognise. */

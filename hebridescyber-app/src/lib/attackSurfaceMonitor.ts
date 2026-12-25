@@ -39,6 +39,8 @@
 //   - Before migration 049 every read fails with a missing-schema error and
 //     this quietly does nothing. It never throws: a scan is already complete
 //     by the time this runs.
+import { createHash } from "node:crypto";
+import type { CaaRecord } from "node:dns";
 import { sendTracked } from "./chatAlertHealth";
 import { Resolver } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -50,6 +52,7 @@ import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
 import { sendTeamsNotice } from "./msTeams";
 import { planIncludes } from "./planAccess";
 import type { ReconResult } from "./scanners/recon";
+import { COMMON_DKIM_SELECTORS, checkDnssec, looksLikeDkimRecord } from "./scanners/dns";
 import { isWithinDomain, ownerDomain } from "./scanners/registrableDomain";
 import { sendSlackNotice } from "./slack";
 
@@ -75,13 +78,29 @@ export type DnsResolver = {
   resolveNs(name: string): Promise<string[]>;
   resolveMx(name: string): Promise<Array<{ priority: number; exchange: string }>>;
   resolveTxt(name: string): Promise<string[][]>;
+  resolveCaa(name: string): Promise<CaaRecord[]>;
+  resolve4(name: string): Promise<string[]>;
+  resolve6(name: string): Promise<string[]>;
+  /** Whether the domain is DNSSEC-signed. Rejects when that couldn't be told. */
+  isSigned(name: string): Promise<boolean>;
 };
 
-export type DnsField = "ns" | "mx" | "spf" | "dmarc";
-export const DNS_FIELDS: readonly DnsField[] = ["ns", "mx", "spf", "dmarc"];
+export const DNS_FIELDS = ["ns", "mx", "spf", "dmarc", "dkim", "dnssec", "caa", "addresses"] as const;
+export type DnsField = (typeof DNS_FIELDS)[number];
 
 /** What a domain publishes. null = no such record. */
-export type DnsValues = { ns: string[] | null; mx: string[] | null; spf: string | null; dmarc: string | null };
+export type DnsValues = {
+  ns: string[] | null;
+  mx: string[] | null;
+  spf: string | null;
+  dmarc: string | null;
+  /** Only the usual selectors can be looked up, so null is "none found", not "none". */
+  dkim: string[] | null;
+  dnssec: "signed" | null;
+  caa: string[] | null;
+  /** In a snapshot, the addresses seen so far, newest first (see mergeAddresses). */
+  addresses: string[] | null;
+};
 /** One lookup round. undefined = the lookup failed, so the value is unknown. */
 export type DnsObservation = { [K in DnsField]: DnsValues[K] | undefined };
 /** A stored snapshot: values are only meaningful for the fields in `known`. */
@@ -108,25 +127,83 @@ function txtValue(records: string[][], prefix: RegExp): string | null {
   return matching.length > 0 ? [...new Set(matching)].sort().join(" | ") : null;
 }
 
+/** Each selector with a key, and a short fingerprint so a swapped key shows. */
+async function dkimKeys(domain: string, resolver: DnsResolver): Promise<string[] | null | undefined> {
+  const found = await Promise.all(
+    COMMON_DKIM_SELECTORS.map(async (selector) => {
+      const records = await lookup(() => resolver.resolveTxt(`${selector}._domainkey.${domain}`), []);
+      if (records === undefined) return undefined;
+      const record = records.map((chunks) => chunks.join("")).find(looksLikeDkimRecord);
+      if (record === undefined) return null;
+      const key = (/(?:^|;)\s*p\s*=([^;]*)/.exec(record)?.[1] ?? "").replace(/\s+/g, "");
+      return key ? `${selector} (key ${createHash("sha256").update(key).digest("hex").slice(0, 8)})` : `${selector} (revoked)`;
+    })
+  );
+  if (found.includes(undefined)) return undefined;
+  return sortedOrNull(found.filter((f): f is string => typeof f === "string"));
+}
+
+function caaText({ critical, ...rest }: CaaRecord): string {
+  return `${critical} ${Object.entries(rest).filter(([tag]) => tag !== "type").map(([tag, value]) => `${tag} ${value}`).join(" ")}`;
+}
+
 export async function observeDns(domain: string, resolver: DnsResolver): Promise<DnsObservation> {
-  const [ns, mx, txt, dmarcTxt] = await Promise.all([
+  const [ns, mx, txt, dmarcTxt, dkim, signed, caa, v4, v6] = await Promise.all([
     lookup(() => resolver.resolveNs(domain), []),
     lookup(() => resolver.resolveMx(domain), []),
     lookup(() => resolver.resolveTxt(domain), []),
     lookup(() => resolver.resolveTxt(`_dmarc.${domain}`), []),
+    dkimKeys(domain, resolver),
+    lookup(() => resolver.isSigned(domain), false),
+    lookup(() => resolver.resolveCaa(domain), []),
+    lookup(() => resolver.resolve4(domain), []),
+    lookup(() => resolver.resolve6(domain), []),
   ]);
   return {
     ns: ns === undefined ? undefined : sortedOrNull(ns.map(hostName)),
     mx: mx === undefined ? undefined : sortedOrNull(mx.map((r) => `${r.priority} ${hostName(r.exchange)}`)),
     spf: txt === undefined ? undefined : txtValue(txt, /^v=spf1(\s|$)/i),
     dmarc: dmarcTxt === undefined ? undefined : txtValue(dmarcTxt, /^v=DMARC1(\s|;|$)/i),
+    dkim,
+    dnssec: signed === undefined ? undefined : signed ? "signed" : null,
+    caa: caa === undefined ? undefined : sortedOrNull(caa.map(caaText)),
+    addresses: v4 === undefined || v6 === undefined ? undefined : sortedOrNull([...v4, ...v6].map((a) => a.toLowerCase())),
   };
 }
 
 export type DnsChange = { field: DnsField; before: string[] | string | null; after: string[] | string | null };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const EMPTY_VALUES: DnsValues = { ns: null, mx: null, spf: null, dmarc: null };
+const EMPTY_VALUES: DnsValues = { ns: null, mx: null, spf: null, dmarc: null, dkim: null, dnssec: null, caa: null, addresses: null };
+
+// Hosting networks answer with different addresses from one lookup to the next,
+// so addresses are compared by network, and with every one seen before, not
+// only the last answer.
+/** Addresses remembered per domain. */
+const MAX_ADDRESSES = 40;
+/** A domain already seen in this many networks moves about by design, so another is not news. */
+const ROAMING_NETWORKS = 3;
+
+/** The /16 of an IPv4 address, the /32 of an IPv6 one. */
+function networkOf(address: string): string {
+  if (!address.includes(":")) return address.split(".").slice(0, 2).join(".");
+  const [head] = address.split("::");
+  const groups = head ? head.split(":") : [];
+  return [groups[0] ?? "0", groups[1] ?? "0"].map((g) => parseInt(g, 16).toString(16)).join(":");
+}
+
+/** True when, for IPv4 or IPv6, none of the current addresses is in a network seen before. */
+function movedNetwork(seen: string[], current: string[]): boolean {
+  return [false, true].some((v6) => {
+    const networks = (list: string[]) => new Set(list.filter((a) => a.includes(":") === v6).map(networkOf));
+    const before = networks(seen);
+    const now = [...networks(current)];
+    return now.length > 0 && before.size < ROAMING_NETWORKS && !now.some((n) => before.has(n));
+  });
+}
+
+/** What to remember: the new ones first. Unchanged when there are none, so there is nothing to write. */
+const mergeAddresses = (seen: string[], current: string[]) => [...current.filter((a) => !seen.includes(a)), ...seen].slice(0, MAX_ADDRESSES);
 
 /**
  * Compares this lookup with the stored snapshot. A field that answered
@@ -149,6 +226,12 @@ export function diffDns(
       unanswered.push(field);
       continue;
     }
+    const seen = values.addresses;
+    if (field === "addresses" && known.has(field) && seen && observed.addresses) {
+      if (movedNetwork(seen, observed.addresses)) changes.push({ field, before: seen, after: observed.addresses });
+      values.addresses = mergeAddresses(seen, observed.addresses);
+      continue;
+    }
     if (known.has(field) && !same(values[field], value)) changes.push({ field, before: values[field], after: value } as DnsChange);
     (values as Record<DnsField, unknown>)[field] = value;
     known.add(field);
@@ -162,13 +245,24 @@ const FIELD_LABELS: Record<DnsField, string> = {
   mx: "Mail servers (MX)",
   spf: "SPF record",
   dmarc: "DMARC record",
+  dkim: "DKIM signing keys",
+  dnssec: "DNSSEC",
+  caa: "CAA records (who may issue certificates)",
+  addresses: "Website addresses (A and AAAA)",
 };
+/** Earlier addresses named in a message. */
+const SHOWN_ADDRESSES = 3;
 
 const show = (v: string[] | string | null) => (v === null ? "none" : Array.isArray(v) ? v.join(", ") : v);
 
 /** One plain sentence per change. */
 export function describeDnsChange(change: DnsChange): string {
   const label = FIELD_LABELS[change.field];
+  if (change.field === "dnssec") return change.after ? `${label} turned on` : `${label} turned off: answers for your domain can no longer be checked as genuine`;
+  if (change.field === "addresses" && Array.isArray(change.before) && change.after) {
+    const more = change.before.length - SHOWN_ADDRESSES;
+    return `${label} moved to a network we haven't seen before: ${show(change.after)} (before: ${show(change.before.slice(0, SHOWN_ADDRESSES))}${more > 0 ? ` and ${more} more` : ""})`;
+  }
   if (change.before === null) return `${label} added: ${show(change.after)}`;
   if (change.after === null) {
     return change.field === "ns"
@@ -250,7 +344,7 @@ const hostLine = (h: NewHostname) => `${h.name} (first certificate ${formatDate(
 const HOSTNAME_WHY =
   "Public certificate logs show a certificate issued for each of these names for the first time. A name you don't recognise can be a forgotten service, or someone else using your domain. Check each one is yours and still needed.";
 const DNS_WHY =
-  "If you didn't make these changes, check your domain registrar and DNS provider accounts now: changed name or mail servers can mean the domain was taken over or email is being redirected, and an SPF or DMARC change can stop your email being delivered or make it easier to fake.";
+  "If you didn't make these changes, check your domain registrar and DNS provider accounts now: changed name or mail servers can mean the domain was taken over or email is being redirected, an SPF, DKIM or DMARC change can stop your email being delivered or make it easier to fake, and a new address can mean visitors are being sent to someone else's server. If you or your provider did, there is nothing to do.";
 
 /** Plain lines for Slack/Teams (they escape them). */
 export function noticeLines(c: ChangeSet): string[] {
@@ -330,11 +424,24 @@ let defaultResolver: DnsResolver | null = null;
 function systemResolver(): DnsResolver {
   // Short timeouts: this runs after the scan, in line with the other
   // post-completion notifications.
-  defaultResolver ??= new Resolver({ timeout: 5_000, tries: 2 });
-  return defaultResolver;
+  if (defaultResolver) return defaultResolver;
+  const dns = new Resolver({ timeout: 5_000, tries: 2 });
+  return (defaultResolver = {
+    resolveNs: (name) => dns.resolveNs(name),
+    resolveMx: (name) => dns.resolveMx(name),
+    resolveTxt: (name) => dns.resolveTxt(name),
+    resolveCaa: (name) => dns.resolveCaa(name),
+    resolve4: (name) => dns.resolve4(name),
+    resolve6: (name) => dns.resolve6(name),
+    isSigned: async (name) => {
+      const answer = await checkDnssec(name);
+      if (answer.inconclusive) throw new Error(answer.note);
+      return answer.likelySigned;
+    },
+  });
 }
 
-type SnapshotRow = { ns: string[] | null; mx: string[] | null; spf: string | null; dmarc: string | null; known_fields: string[] | null; captured_at: string };
+type SnapshotRow = DnsValues & { known_fields: string[] | null; captured_at: string };
 
 /** When the owner's previous completed scan of exactly this host started, or null. */
 async function previousScanAt(supabase: SupabaseClient, ownerId: string, scanId: string, host: string): Promise<Date | null> {
@@ -530,7 +637,7 @@ export async function sendAttackSurfaceAlerts(
     if (domain) {
       const snap = await supabase
         .from("dns_snapshots")
-        .select("ns, mx, spf, dmarc, known_fields, captured_at")
+        .select(`${DNS_FIELDS.join(", ")}, known_fields, captured_at`)
         .eq("owner", ownerId)
         .eq("target_host", domain)
         .maybeSingle();
@@ -544,7 +651,7 @@ export async function sendAttackSurfaceAlerts(
       const row = snap.data as SnapshotRow | null;
       if (row) {
         const known = (row.known_fields ?? []).filter((f): f is DnsField => (DNS_FIELDS as readonly string[]).includes(f));
-        previous = { snapshot: { values: { ns: row.ns, mx: row.mx, spf: row.spf, dmarc: row.dmarc }, known }, capturedAt: row.captured_at };
+        previous = { snapshot: { values: Object.fromEntries(DNS_FIELDS.map((f) => [f, row[f] ?? null])) as DnsValues, known }, capturedAt: row.captured_at };
       }
       dns = diffDns(previous?.snapshot ?? null, await observeDns(domain, opts.resolver ?? systemResolver()));
       result.unanswered = dns.unanswered;

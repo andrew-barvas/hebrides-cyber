@@ -40,6 +40,10 @@ const RECON: ReconResult = {
 function resolver(mx: string): DnsResolver {
   return {
     resolveNs: async () => ["ns1.host.example"],
+    resolveCaa: async () => [{ critical: 0, issue: "letsencrypt.org" }],
+    resolve4: async () => ["203.0.113.4"],
+    resolve6: async () => [],
+    isSigned: async () => true,
     resolveMx: async () => [{ priority: 10, exchange: mx }],
     resolveTxt: async (name) => (name.startsWith("_dmarc.") ? [["v=DMARC1; p=reject"]] : [["v=spf1 -all"]]),
   };
@@ -98,6 +102,10 @@ describe.skipIf(!enabled)("attack-surface alerts against real PostgREST + Postgr
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     expect(await pending()).toEqual([]);
     expect((await snapshot()).mx).toEqual(["10 mx.attacker.example"]);
+    // The columns migration 132 added: a first answer is stored, not reported.
+    expect((await q("select dkim, dnssec, caa, addresses, known_fields from dns_snapshots where owner = $1", [OWNER])).rows[0]).toEqual({
+      dkim: null, dnssec: "signed", caa: ["0 issue letsencrypt.org"], addresses: ["203.0.113.4"], known_fields: ["ns", "mx", "spf", "dmarc", "dkim", "dnssec", "caa", "addresses"],
+    });
 
     expect((await run("mx.attacker.example")).reported).toBeNull();
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
