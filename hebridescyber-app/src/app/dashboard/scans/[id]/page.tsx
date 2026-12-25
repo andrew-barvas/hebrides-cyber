@@ -300,7 +300,7 @@ function ExportButton({
   scanId: string;
   token: string | null;
   kind?: keyof typeof EXPORTS;
-  format: "csv" | "json" | "md";
+  format: "csv" | "json" | "sarif" | "md";
   targetUrl: string;
 }) {
   const [busy, setBusy] = useState(false);
@@ -721,6 +721,8 @@ export default function ScanDetailPage() {
               <div className="no-print flex flex-wrap gap-2">
                 <ReplayButton scanId={result.scan_id} token={sessionToken} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} format="csv" targetUrl={targetUrl} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} format="json" targetUrl={targetUrl} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} format="sarif" targetUrl={targetUrl} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} kind="compliance" format="md" targetUrl={targetUrl} />
                 <ExportButton scanId={result.scan_id} token={sessionToken} kind="remediation-pack" format="md" targetUrl={targetUrl} />
                 <ExecutivePdfButton scanId={result.scan_id} token={sessionToken} targetUrl={targetUrl} />

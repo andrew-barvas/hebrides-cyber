@@ -80,6 +80,47 @@ describe("GET", () => {
   });
 });
 
+describe("lists of test areas", () => {
+  const lists = (...ids: string[]) => post("coverage_lists", { lists: ids });
+
+  it("adds the API and cloud areas, in our order, and records the change", async () => {
+    expect((await lists("cloud", "web", "api")).status).toBe(200);
+    expect(db.tables.engagements[0].coverage_lists).toEqual(["web", "api", "cloud"]);
+    const { json } = await send("GET", undefined, { engagementId: EID });
+    expect(json.lists).toEqual(["web", "api", "cloud"]);
+    expect(json.coverage).toHaveLength(11 + 10 + 8);
+    expect(h.audit.mock.calls[0][1]).toMatchObject({ action: "engagement_coverage.lists_changed", metadata: { lists: ["web", "api", "cloud"] } });
+  });
+
+  it("takes only areas on the engagement's own lists", async () => {
+    expect((await post("coverage", { areas: [{ area: "AOBJ", status: "done" }] })).status).toBe(400);
+    await lists("web", "api");
+    expect((await post("coverage", { areas: [{ area: "AOBJ", status: "done" }] })).status).toBe(200);
+  });
+
+  it("won't drop a list with progress in it, or every list", async () => {
+    await lists("web", "api");
+    await post("coverage", { areas: [{ area: "AOBJ", status: "done" }] });
+    const r = await lists("web");
+    expect(r.status).toBe(409);
+    expect(r.json.error).toContain("API list");
+    expect((await lists()).status).toBe(400);
+    expect((await lists("mobile")).status).toBe(400);
+    expect((await lists("api")).status).toBe(200);
+  });
+
+  it("is fixed once the report is published", async () => {
+    db.tables.engagement_reports = [{ id: "r1", engagement_id: EID, status: "published" }];
+    expect((await lists("api")).status).toBe(409);
+  });
+
+  it("answers a read that failed", async () => {
+    db.failing.engagement_coverage = { message: "down" };
+    expect((await lists("api")).status).toBe(500);
+    expect((await post("coverage", { areas: [{ area: "ATHN", status: "done" }] })).status).toBe(500);
+  });
+});
+
 describe("when changes are allowed", () => {
   it("records nothing before testing could have started, except ruling areas out", async () => {
     db.tables.engagements[0].state = "scoped";

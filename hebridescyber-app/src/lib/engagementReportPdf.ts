@@ -15,7 +15,7 @@ import { subscriptionGrants } from "./planAccess";
 import type { ReportStatus } from "./lookoutReports";
 import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
 import { scoreCvss31 } from "./cvss";
-import { COVERAGE_LABEL, areaName, type CoverageEntry } from "./engagementCoverage";
+import { COVERAGE_LABEL, areaName, byList, type CoverageEntry } from "./engagementCoverage";
 import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementDefence";
 import { loadActivity, loadCoverage, type ActivityEntry } from "./engagementProgress";
 import { loadRetests } from "./engagementRetests";
@@ -78,12 +78,17 @@ function paragraphs(text: string): string {
 function coverageSection(entries: readonly CoverageEntry[]): string {
   if (entries.length === 0) return "";
   const e = escapeHtml;
-  const rows = entries
-    .map((c) => `<tr><td><b>${e(c.name)}</b></td><td>${e(c.status === "not_started" ? "Not tested" : COVERAGE_LABEL[c.status])}</td><td>${e(c.status === "not_applicable" ? c.note : c.plain)}</td></tr>`)
+  const rows = (list: readonly CoverageEntry[]) =>
+    list.map((c) => `<tr><td><b>${e(c.name)}</b></td><td>${e(c.status === "not_started" ? "Not tested" : COVERAGE_LABEL[c.status])}</td><td>${e(c.status === "not_applicable" ? c.note : c.plain)}</td></tr>`)
     .join("");
-  return `<h2>What was tested</h2>
-  <p class="muted">By area of the OWASP Web Security Testing Guide.</p>
-  <table><thead><tr><th>Area</th><th>Status</th><th>What it covers</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const lists = byList(entries);
+  return `<h2>What was tested</h2>${lists
+    .map(
+      (l) => `${lists.length > 1 ? `<h3>${e(l.name)}</h3>` : ""}
+  <p class="muted">By area, following ${e(l.guide)}.</p>
+  <table><thead><tr><th>Area</th><th>Status</th><th>What it covers</th></tr></thead><tbody>${rows(l.entries)}</tbody></table>`,
+    )
+    .join("")}`;
 }
 
 /** "Did your defences notice?": the customer's own answers, and what to record and alert on next. */
