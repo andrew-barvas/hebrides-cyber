@@ -314,6 +314,26 @@ export function replaceTestingWindows(admin: SupabaseClient, engagement: Pick<En
   return replaceActiveRows<TestingWindow>(admin, "engagement_testing_windows", engagement, actorId, rows, "id, starts_at, ends_at");
 }
 
+/**
+ * Starts a repeat with the last test's systems and contacts. Every system's
+ * domain has to be proved again now, as for any engagement. `notAdded` null: the
+ * list couldn't be copied.
+ */
+export async function copyFromPrevious(admin: SupabaseClient, engagement: Pick<EngagementRow, "id" | "owner">, previousId: string, actorId: string): Promise<{ notAdded: string[] | null; contactsCopied: boolean }> {
+  const scope = await admin.from("engagement_scope_hosts").select("host, included, trust_group").eq("engagement_id", previousId).is("removed_at", null);
+  const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean; trust_group: string | null }>;
+  let notAdded: string[] | null = null;
+  if (!scope.error) {
+    const applied = await applyScopeChanges(admin, engagement, actorId, { add: hosts.map((h) => ({ host: h.host, included: h.included, ...(h.trust_group ? { trustGroup: h.trust_group } : {}) })), remove: [] });
+    if (applied.status === "ok") notAdded = applied.data.refused.map((r) => r.host);
+  }
+  const contacts = await loadContacts(admin, previousId);
+  if (contacts.status !== "ok") return { notAdded, contactsCopied: false };
+  if (contacts.data.length === 0) return { notAdded, contactsCopied: true };
+  const saved = await replaceContacts(admin, engagement, actorId, contacts.data.map((c) => ({ kind: c.kind, name: c.name, role: c.role ?? undefined, email: c.email ?? undefined, phone: c.phone ?? undefined })));
+  return { notAdded, contactsCopied: saved.status === "ok" };
+}
+
 export type WindowProblem = "window_not_set" | "outside_engagement_window" | "end_before_start";
 
 /** Every testing window must sit inside the engagement's overall window. Null when they all do. */
