@@ -15,7 +15,7 @@ async function main() {
     console.log("No Threat Watch drafts are due for review.");
     return;
   }
-  const sent = await sendEmail({ to: process.env.CONTACT_EMAIL || "hello@hebridescyber.co.uk", ...mail });
+  const sent = await sendEmail({ to: process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk", ...mail });
   if (!sent.ok) {
     console.error(`Drafts are due for review but the reminder could not be sent: ${sent.error}`);
     process.exit(1);
