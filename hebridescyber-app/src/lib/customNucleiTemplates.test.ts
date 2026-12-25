@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { MAX_REQUESTS_PER_TEMPLATE, MAX_TEMPLATE_BYTES, validateCustomTemplate } from "./customNucleiTemplates";
+import YAML from "yaml";
+import { MAX_REQUESTS_PER_TEMPLATE, MAX_TEMPLATE_BYTES, validateCustomTemplate, withDefaultAuthor } from "./customNucleiTemplates";
 
 const base = (http: string, extra = "") => `id: internal-admin-exposed
 info:
@@ -167,5 +168,130 @@ describe("validateCustomTemplate: the document itself", () => {
 
   it("never throws, whatever it is given", () => {
     for (const v of [null, undefined, 5, {}, [], "\u0000", "id: !!js/function 'x'"]) expect(() => validateCustomTemplate(v as never)).not.toThrow();
+  });
+});
+
+// nuclei loads none of these and says nothing, so the customer has to be told when saving.
+describe("validateCustomTemplate: what nuclei itself would refuse", () => {
+  const withInfo = (line: string) => base(GOOD_HTTP).replace("  severity: HIGH", `  severity: HIGH\n  ${line}`);
+  const withMatcher = (m: string) => base(`http:\n  - path: ["{{BaseURL}}/"]\n    matchers:\n      - ${m}\n`);
+  const withBlock = (line: string) => base(GOOD_HTTP.replace("    matchers:", `    ${line}\n    matchers:`));
+
+  it.each(["ab--cd", "abc-", "a---"])("the id %s", (id) => {
+    expect(problems(base(GOOD_HTTP).replace("internal-admin-exposed", id)).join(" ")).toContain("id must be");
+  });
+
+  it("but not an ordinary id", () => {
+    for (const id of ["abc", "a-b", "cve-2026-1234", "a".repeat(64)]) expect(problems(base(GOOD_HTTP).replace("internal-admin-exposed", id))).toEqual([]);
+  });
+
+  it.each(["author: { name: me }", "author: [[me]]", "author: [me, { name: you }]"])("%s", (line) => {
+    expect(problems(withInfo(line)).join(" ")).toContain("info.author must be");
+  });
+
+  it.each(["author: me", "author: me, you", "author: [me, you]", "author: 42", "author:", 'author: "  "', "author: []", "tags: a,b", "description: x", "classification: { cwe-id: CWE-22 }", "metadata: { a: 1 }"])("but not %s", (line) => {
+    expect(problems(withInfo(line))).toEqual([]);
+  });
+
+  it("an info field nuclei doesn't know", () => {
+    expect(problems(withInfo("autor: me")).join(" ")).toContain('info: "autor" is not a template field');
+  });
+
+  it("both http and requests", () => {
+    expect(problems(base(GOOD_HTTP) + GOOD_HTTP.replace("http:", "requests:")).join(" ")).toContain("not both");
+  });
+
+  it.each([
+    ["http", `http:\n  path: ["{{BaseURL}}/"]\n  matchers:\n    - { type: status, status: [200] }\n`],
+    ["path", `http:\n  - path: "{{BaseURL}}/"\n    matchers:\n      - { type: status, status: [200] }\n`],
+    ["matchers", `http:\n  - path: ["{{BaseURL}}/"]\n    matchers: { type: status, status: [200] }\n`],
+  ])("%s that isn't a list", (field, http) => {
+    expect(problems(base(http)).join(" ")).toContain(`${field} must be a list`);
+  });
+
+  it.each([
+    ["{ type: word, words: Admin }", "words must be a list"],
+    ["{ type: status, status: 200 }", "status must be a list"],
+    ['{ type: status, status: ["200"] }', "whole numbers"],
+    ["{ type: status, words: [x] }", '"words" does not belong in a status matcher'],
+    ["{ type: word, words: [x], wrods: [y] }", '"wrods" does not belong in a word matcher'],
+    ["{ type: regex, regex: [x], case-insensitive: true }", "(?i)"],
+    ["{ type: word, words: [x], condition: AND }", 'condition must be "and" or "or"'],
+    ['{ type: binary, binary: ["4g"] }', "hexadecimal"],
+    ['{ type: binary, binary: ["504"] }', "hexadecimal"],
+    ['{ type: regex, regex: ["(?=x)y"] }', "lookahead"],
+  ])("the matcher %s", (matcher, says) => {
+    expect(problems(withMatcher(matcher)).join(" ")).toContain(says);
+  });
+
+  it.each([
+    "{ type: word, part: header, words: [x, 5], condition: and, case-insensitive: true, negative: true, name: n, internal: false }",
+    '{ type: binary, binary: ["504B0304", 4850] }',
+    "{ type: status, status: [200, 302], words: null, case-insensitive: false }",
+    '{ type: regex, regex: ["(?i)admin [a-z]+"] }',
+    "{ type: size, size: [10] }",
+  ])("but not the matcher %s", (matcher) => {
+    expect(problems(withMatcher(matcher))).toEqual([]);
+  });
+
+  it.each([
+    ['{ type: regex, regex: ["a(?!b)"] }', "lookahead"],
+    ["{ type: regex, regex: [a], group: -1 }", "group"],
+    ["{ type: kval, kval: server }", "kval must be a list"],
+    ["{ type: regex, regex: [a], case-insensitive: true }", "case-insensitive"],
+    ["{ type: regex, regex: [a], gruop: 1 }", '"gruop" is not allowed in an extractor'],
+  ])("the extractor %s", (extractor, says) => {
+    expect(problems(withBlock(`extractors: [${extractor}]`)).join(" ")).toContain(says);
+  });
+
+  it("but not ordinary extractors", () => {
+    expect(problems(withBlock('extractors: [{ type: regex, regex: ["v([0-9.]+)"], group: 1, part: body, name: v, internal: true }, { type: kval, kval: [server], case-insensitive: true }, { type: json, json: [".a"] }, { type: xpath, xpath: ["/a"], attribute: href }]'))).toEqual([]);
+  });
+
+  const payloads = (attack: string, lists: string) => base(`http:\n  - path: ["{{BaseURL}}/{{a}}/{{b}}"]\n${attack}    payloads: ${lists}\n    matchers:\n      - { type: status, status: [200] }\n`);
+  it("an empty payload list, and several lists with no attack type that combines them", () => {
+    expect(problems(payloads("    attack: pitchfork\n", "{ a: [], b: [1] }")).join(" ")).toContain('payload "a" is empty');
+    expect(problems(payloads("", "{ a: [1], b: [1] }")).join(" ")).toContain("pitchfork or clusterbomb");
+    expect(problems(payloads("    attack: batteringram\n", "{ a: [1], b: [1] }")).join(" ")).toContain("pitchfork or clusterbomb");
+    expect(problems(payloads("    attack: pitchfork\n", "{ a: [1], b: [1] }"))).toEqual([]);
+  });
+
+  it("but not a second payload list the block never uses, which nuclei drops", () => {
+    expect(problems(base(`http:\n  - path: ["{{BaseURL}}/{{first}}"]\n    payloads: { first: [1], unused: [1] }\n    matchers:\n      - { type: status, status: [200] }\n`))).toEqual([]);
+  });
+});
+
+describe("withDefaultAuthor", () => {
+  const TEMPLATE = base(GOOD_HTTP);
+  const author = (yaml: string) => YAML.parse(yaml).info.author;
+  const withLine = (line: string) => TEMPLATE.replace("  severity: HIGH", `${line}\n  severity: HIGH`);
+
+  it("adds one line and leaves the rest as the customer wrote it", () => {
+    expect(withDefaultAuthor(TEMPLATE)).toBe(TEMPLATE.replace("  name:", "  author: customer\n  name:"));
+  });
+
+  it.each([
+    ["CRLF", TEMPLATE.replace(/\n/g, "\r\n")],
+    ["deeper indentation and a comment", TEMPLATE.replace("  name:", "    # ours\n    name:").replace("  severity:", "    severity:")],
+    ["info in braces", `id: abc\ninfo: { name: "N: 1", severity: low }\n${GOOD_HTTP}`],
+    ["the whole template in braces", JSON.stringify(YAML.parse(TEMPLATE))],
+  ])("adds one with %s, changing nothing else", (_what, yaml) => {
+    const out = withDefaultAuthor(yaml);
+    const { author: added, ...info } = YAML.parse(out).info;
+    expect(added).toBe("customer");
+    expect({ ...YAML.parse(out), info }).toEqual(YAML.parse(yaml));
+    expect(validateCustomTemplate(out).ok).toBe(true);
+  });
+
+  // nuclei counts each of these as no author.
+  it.each(["  author:", "  author: # me?", "  author: ~", '  author: ""', "  author: '  '", "  author: []", "  author: [~]", "  author:\n    -"])("fills in a blank one: %j", (line) => {
+    const out = withDefaultAuthor(withLine(line));
+    expect(author(out)).toBe("customer");
+    expect(validateCustomTemplate(out).ok).toBe(true);
+  });
+
+  // nuclei runs a list holding an empty name.
+  it.each(["  author: me", "  author: me, you", "  author: [me, you]", '  author: [""]', "  author: 42", "  author:\n    - me"])("leaves a real one alone: %j", (line) => {
+    expect(withDefaultAuthor(withLine(line))).toBe(withLine(line));
   });
 });

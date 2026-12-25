@@ -32,6 +32,7 @@ Plain HTTP requests to the site being scanned, matched on the response:
 id: internal-admin-exposed
 info:
   name: Internal admin console reachable
+  author: your-name
   severity: high
 http:
   - method: GET
@@ -44,7 +45,7 @@ http:
         words: ["Admin console"]
 ```
 
-Allowed: `id`, `info` (needs `name` and `severity`), `http` with `method`, `path`
+Allowed: `id`, `info` (needs `name` and `severity`; see below for `author`), `http` with `method`, `path`
 (must start with `{{BaseURL}}` or `{{RootURL}}`), `raw` (request line must be a
 path; any `Host` must be `{{Hostname}}`), `headers`, `body`, `matchers`
 (`word`, `regex`, `status`, `size`, `binary`; at least one), `extractors`
@@ -54,6 +55,31 @@ Helpers: `rand_int`, `rand_text_alpha`, `rand_text_alphanumeric`,
 `rand_text_numeric`, `randstr`, `to_lower`, `to_upper`, `base64`,
 `base64_decode`, `url_encode`, `url_decode`, `md5`, `sha1`, `sha256`, `concat`,
 `trim`, `len`. At most 5 `http` blocks and 60 requests per template per scan.
+
+`author` is optional here, although nuclei itself will not run a template
+without one. When it is missing or blank, the copy given to nuclei gets
+`author: customer`. The saved template is not changed.
+
+## What nuclei would refuse
+
+nuclei drops a template it cannot load without saying so, and the check would
+never run. So saving refuses what the version we run (v3.11.1) would certainly
+refuse, and says why:
+
+- an `id` that is not words joined by single hyphens (`a--b`, `abc-`);
+- a regular expression Go cannot compile: lookaheads, lookbehinds,
+  backreferences, possessive or atomic groups, `\Z`, or more than 1000 repeats
+  (`src/lib/goRegex.ts`);
+- a field nuclei does not know in `info`, a matcher or an extractor, or one that
+  belongs to another matcher type;
+- one value where a list belongs (`path: "{{BaseURL}}/"`), a quoted status code,
+  or binary that is not hexadecimal;
+- `case-insensitive` on a `regex` matcher (start the pattern with `(?i)`);
+- both `http` and `requests`, an empty payload list, or several payload lists
+  without `attack: pitchfork` or `clusterbomb`.
+
+This is not every reason nuclei can have: a `json` extractor's jq expression,
+for one, is not checked. Such a template is still recorded as not run.
 
 ## What it cannot do (and why)
 
