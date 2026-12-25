@@ -62,7 +62,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Set RESEND_API_KEY and CONTACT_EMAIL in environment variables.
   // sendEmail() never throws and resolves { ok: false } when RESEND_API_KEY
   // is unset, so this stays non-fatal exactly as the inline fetch was.
-  const toEmail = process.env.CONTACT_EMAIL ?? "hello@hebridescyber.co.uk";
+  const toEmail = process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk";
   // Budget surfaced in the subject line (when answered and not "unsure") so
   // a high-budget lead is visible from an inbox/notification preview
   // without opening the email at all.

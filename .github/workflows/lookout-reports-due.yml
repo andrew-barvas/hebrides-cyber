@@ -5,7 +5,7 @@ name: Lookout reports due
 # but can't be sent fails the run, so it's visible.
 #
 # Requires: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY.
-# Optional: CONTACT_EMAIL (hello@hebridescyber.co.uk when unset).
+# Optional: CONTACT_EMAIL (admin@hebridescyber.co.uk when unset).
 
 on:
   schedule:

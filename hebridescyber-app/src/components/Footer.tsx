@@ -25,7 +25,7 @@ const legalLinks = [
   { href: "/terms", label: "Terms of Service" },
 ];
 
-const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
+const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 
 const linkClass = "hover:text-neon transition-colors";
 

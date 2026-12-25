@@ -14,7 +14,7 @@ import { sendEmail } from "../lib/email";
 
 async function main() {
   const supabaseAdmin = createScriptSupabase();
-  const to = process.env.CONTACT_EMAIL || "hello@hebridescyber.co.uk";
+  const to = process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk";
 
   const outcome = await runDeletionReminder(supabaseAdmin, (subject, html) => sendEmail({ to, subject, html }));
   switch (outcome.status) {

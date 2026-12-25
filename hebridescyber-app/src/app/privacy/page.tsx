@@ -8,7 +8,7 @@ export const metadata: Metadata = {
 };
 
 const LAST_UPDATED = "December 2026";
-const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
+const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
 

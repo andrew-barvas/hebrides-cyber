@@ -8,7 +8,7 @@ version_schema: semver
 release: "1"
 section: admin
 priority: optional
-maintainer: HebridesCyber <hello@hebridescyber.co.uk>
+maintainer: HebridesCyber <admin@hebridescyber.co.uk>
 vendor: HebridesCyber
 homepage: https://www.hebridescyber.co.uk
 license: MIT
