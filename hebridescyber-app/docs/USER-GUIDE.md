@@ -100,6 +100,12 @@ additionally unlocks Gitleaks secret scanning, real dependency-manifest
 vulnerability scanning (npm/pip/Composer, checked against OSV.dev), and
 Dockerfile base-image freshness checks.
 
+**Active testing is switched off** (`src/lib/activeTesting.ts`). Every scan and
+recheck is passive, whatever profile is chosen: ZAP crawls without its active
+scan, nuclei and testssl.sh run without the templates and probes that send test
+input, and the injection testers, path and parameter guessing, WAF probing and
+CMS scanners don't run.
+
 **Authenticated scanning** (Agency plan) — connect a session cookie or
 Basic Auth credential for a monitored site, and the header/cookie/CSP/CORS
 checks re-run against the logged-in page. The one thing this catches that

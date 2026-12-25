@@ -4,6 +4,7 @@
 //        and unshared log entries included
 //   POST { engagementId, action, ... }:
 //     coverage         { areas: [{ area, status, note? }] }
+//     coverage_lists   { lists } web, api and cloud: which lists of areas apply
 //     import_findings  the window's scan findings, as drafts
 //     add_finding      { finding } entered by hand, as a draft
 //     edit_finding     { findingId, changes, status?, withdrawnReason? }
@@ -21,7 +22,8 @@ import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { scoreCvss31 } from "@/lib/cvss";
-import { COVERAGE_AREA_IDS, COVERAGE_STATUSES } from "@/lib/engagementCoverage";
+import { isMissingSchemaError } from "@/lib/dbErrors";
+import { COVERAGE_AREA_IDS, COVERAGE_LISTS, COVERAGE_LIST_IDS, COVERAGE_STATUSES, listOf, readLists } from "@/lib/engagementCoverage";
 import { summariseDefence } from "@/lib/engagementDefence";
 import { alertCustomer } from "@/lib/engagementAlerts";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
@@ -35,9 +37,11 @@ import {
   isIncludedHost,
   loadActivity,
   loadCoverage,
+  loadCoverageLists,
   loadLiveFindings,
   loadReportStatus,
   saveCoverage,
+  saveCoverageLists,
 } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
@@ -70,6 +74,7 @@ const findingChanges = newFinding.omit({ host: true }).partial();
 const engagementId = z.string().uuid();
 const bodySchema = z.discriminatedUnion("action", [
   z.object({ engagementId, action: z.literal("coverage"), areas: z.array(z.object({ area: z.enum(COVERAGE_AREA_IDS), status: z.enum(COVERAGE_STATUSES), note: z.string().trim().max(1000).default("") })).min(1).max(COVERAGE_AREA_IDS.length) }),
+  z.object({ engagementId, action: z.literal("coverage_lists"), lists: z.array(z.enum(COVERAGE_LIST_IDS)).min(1).max(COVERAGE_LIST_IDS.length) }),
   z.object({ engagementId, action: z.literal("import_findings") }),
   z.object({ engagementId, action: z.literal("add_finding"), finding: newFinding }),
   z.object({ engagementId, action: z.literal("edit_finding"), findingId: z.string().uuid(), changes: findingChanges.optional(), status: z.enum(["draft", "confirmed", "withdrawn"]).optional(), withdrawnReason: z.string().trim().max(500).optional() }),
@@ -108,7 +113,7 @@ function findingColumns(f: z.infer<typeof findingChanges>): Record<string, unkno
 }
 
 /** Coverage and findings are what the report says; the test log isn't. */
-const REPORT_ACTIONS: ReadonlySet<Body["action"]> = new Set(["coverage", "import_findings", "add_finding", "edit_finding"]);
+const REPORT_ACTIONS: ReadonlySet<Body["action"]> = new Set(["coverage", "coverage_lists", "import_findings", "add_finding", "edit_finding"]);
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -118,13 +123,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const id = req.query.engagementId;
     if (!isUuid(id)) return res.status(400).json({ error: "engagementId must be an engagement id" });
-    const [coverage, findings, activity] = await Promise.all([loadCoverage(db, id), loadLiveFindings(db, id, "analyst"), loadActivity(db, id, "analyst")]);
+    const [coverage, findings, activity, lists] = await Promise.all([loadCoverage(db, id), loadLiveFindings(db, id, "analyst"), loadActivity(db, id, "analyst"), loadCoverageLists(db, id)]);
     if (!coverage.ok) return res.status(500).json({ error: coverage.error.message });
     if (!findings.ok) return res.status(500).json({ error: findings.error.message });
     if (!activity.ok) return res.status(500).json({ error: activity.error.message });
+    if (!lists.ok) return res.status(500).json({ error: lists.error.message });
     await auditEvidenceRead(db, adminId, id, "progress");
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json({ coverage: coverage.data, findings: findings.data, activity: activity.data, defence: summariseDefence(activity.data.filter((a) => a.shared_at)) });
+    return res.status(200).json({ coverage: coverage.data, lists: lists.data, findings: findings.data, activity: activity.data, defence: summariseDefence(activity.data.filter((a) => a.shared_at)) });
   }
   if (req.method !== "POST") {
     res.setHeader("Allow", "GET, POST");
@@ -142,7 +148,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // Test areas stay open after closing: until each is accounted for the report
   // can't be published, and nothing moves an engagement back from closed.
-  if (body.action !== "coverage" && !canRecordProgress(engagement.state)) {
+  if (body.action !== "coverage" && body.action !== "coverage_lists" && !canRecordProgress(engagement.state)) {
     return res.status(409).json({ error: engagement.state === "closed" ? "This engagement is closed, so its record can't change." : "Nothing has been tested yet: this can be recorded once the testing window is open.", state: engagement.state });
   }
   if (REPORT_ACTIONS.has(body.action)) {
@@ -177,9 +183,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   switch (body.action) {
     case "coverage": {
+      const current = await loadCoverage(db, engagement.id);
+      if (!current.ok) return res.status(500).json({ error: current.error.message });
+      if (body.areas.some((a) => !current.data.some((c) => c.area === a.area))) return res.status(400).json({ error: "That area isn't on this engagement's lists. Reload and try again." });
       const saved = await saveCoverage(db, engagement.id, adminId, body.areas);
       if (!saved.ok) return res.status(500).json({ error: saved.error.message });
       await audit("engagement_coverage.updated", { areas: body.areas.map((a) => ({ area: a.area, status: a.status })) });
+      return res.status(200).json({ ok: true });
+    }
+    case "coverage_lists": {
+      const lists = readLists(body.lists);
+      const current = await loadCoverage(db, engagement.id);
+      if (!current.ok) return res.status(500).json({ error: current.error.message });
+      // Dropping a list would drop what has been recorded in it from the report.
+      const used = COVERAGE_LISTS.find((l) => !lists.includes(l.id) && current.data.some((c) => listOf(c.area) === l.id && c.status !== "not_started"));
+      if (used) return res.status(409).json({ error: `Progress is already recorded in the ${used.name} list. Set its areas back to "Not started" before removing it.` });
+      const saved = await saveCoverageLists(db, engagement.id, lists);
+      if (!saved.ok) return isMissingSchemaError(saved.error) ? res.status(503).json({ error: "Other lists aren't available yet (database migration 134 pending)." }) : res.status(500).json({ error: saved.error.message });
+      await audit("engagement_coverage.lists_changed", { lists });
       return res.status(200).json({ ok: true });
     }
     case "import_findings":

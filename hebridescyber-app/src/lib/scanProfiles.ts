@@ -9,6 +9,8 @@
 // name Kiterunner, Arjun, WPScan CLI, CMSmap, Gospider, Photon, WhatWaf and
 // Dalfox; all eight now exist and are wired.
 
+import { activeTestingEnabled } from "./activeTesting";
+
 export type ExtendedToolName =
   | "nuclei"
   | "zap"
@@ -177,12 +179,51 @@ export const EXPOSURE_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedToo
 ]);
 
 /**
+ * The tools that may run while active testing is switched off (activeTesting.ts).
+ * An allow-list, so a tool added later stays off until someone decides it only
+ * reads: ordinary page requests, connection and version checks, the customer's
+ * own repository, or an account they connected. nuclei, zap and deepTls are here
+ * because isNonIntrusiveProfile() puts them in their passive modes.
+ */
+export const PASSIVE_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedToolName>([
+  ...EXPOSURE_TOOLS,
+  "subdomains",
+  "secretScan",
+  "dependencyManifest",
+  "dockerBaseImage",
+  "trivyImage",
+  "trivyConfig",
+  "sast",
+  "workflowSecurity",
+  "scorecard",
+  "authCheck",
+  "photon",
+  "gospider",
+  "katana",
+  "jwtAnalysis",
+  "badsecrets",
+  "cloudPosture",
+  "prowler",
+]);
+
+/** The tool map with everything that isn't passive forced off, while active testing is switched off. */
+export function applyActiveTestingSwitch(config: Record<ExtendedToolName, boolean>): Record<ExtendedToolName, boolean> {
+  if (activeTestingEnabled()) return config;
+  return Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, config[n] && PASSIVE_TOOLS.has(n)])) as Record<ExtendedToolName, boolean>;
+}
+
+/**
  * Profiles that must never send a test payload: no injection testers, no
  * active scan, no proof-of-exploit re-check. `safe` runs no extended tools at
  * all; `exposure` runs only EXPOSURE_TOOLS, with nuclei and deepTls restricted
- * and ZAP passive-only.
+ * and ZAP passive-only. Every profile is one while active testing is off.
  */
 export function isNonIntrusiveProfile(profile: ScanProfile): boolean {
+  return !activeTestingEnabled() || isPassiveByDesign(profile);
+}
+
+/** Passive whatever the switch says. */
+function isPassiveByDesign(profile: ScanProfile): boolean {
   return profile === "safe" || profile === "exposure";
 }
 
@@ -258,6 +299,17 @@ export function resolveToolConfig(
   profile: ScanProfile,
   bundleOverrides?: Partial<Record<ExtendedToolName, boolean>>
 ): Record<ExtendedToolName, boolean> {
+  return applyActiveTestingSwitch(chosenTools(profile, bundleOverrides));
+}
+
+/** Would this site's scans look for it if active testing were on? `tool` null: the customer's own nuclei checks. */
+export function needsActiveTesting(tool: ExtendedToolName | null, profile: ScanProfile, bundleOverrides?: Partial<Record<ExtendedToolName, boolean>>): boolean {
+  if (activeTestingEnabled() || isPassiveByDesign(profile)) return false;
+  return chosenTools(profile, bundleOverrides)[tool ?? "nuclei"] && (tool === null || !PASSIVE_TOOLS.has(tool));
+}
+
+/** What the profile and bundle ask for, before the active-testing switch. */
+function chosenTools(profile: ScanProfile, bundleOverrides?: Partial<Record<ExtendedToolName, boolean>>): Record<ExtendedToolName, boolean> {
   const merged = { ...SCAN_PROFILES[profile], ...bundleOverrides };
   const result = {} as Record<ExtendedToolName, boolean>;
   for (const name of EXTENDED_TOOL_NAMES) {
@@ -287,7 +339,9 @@ export function enablesOffensiveTools(
   profile: ScanProfile,
   bundleOverrides?: Partial<Record<ExtendedToolName, boolean>>
 ): boolean {
-  const config = resolveToolConfig(profile, bundleOverrides);
+  // What was asked for, not what the switch lets through: the authorisation
+  // gate has to hold on its own.
+  const config = chosenTools(profile, bundleOverrides);
   for (const tool of OFFENSIVE_ONLY_TOOLS) {
     if (config[tool]) return true;
   }

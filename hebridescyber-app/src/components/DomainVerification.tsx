@@ -8,6 +8,7 @@
 // Domains already started are listed from `verifications` (owner-readable
 // under RLS), so instructions survive a page reload.
 
+import { activeTestingEnabled } from "@/lib/activeTesting";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
@@ -161,9 +162,11 @@ export default function DomainVerification() {
           add a DNS record, or upload a small file. Leave it in place: we re-check it every few months.
         </p>
         <p className="text-sm text-cybermuted">
-          On a paid plan, scheduled scans then start by themselves. They send test attack input to the site, which can
-          leave test entries in forms or set off security alerts. For lighter checks, choose the Safe or Exposure scan
-          profile under Monitored sites.
+          On a paid plan, scheduled scans then start by themselves.{" "}
+          {activeTestingEnabled()
+            ? "They send test attack input to the site, which can leave test entries in forms or set off security alerts."
+            : "They don't send attack input, but they make more requests than a dashboard scan and can set off security alerts."}{" "}
+          For lighter checks, choose the Safe or Exposure scan profile under Monitored sites.
         </p>
 
         {known.length > 0 && (

@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// These cover what runs with active testing on; activeTesting.test.ts covers it off.
+const activeTesting = vi.hoisted(() => ({ on: true }));
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => activeTesting.on }));
+
 const m = vi.hoisted(() => ({ run: vi.fn(), fingerprint: vi.fn() }));
 vi.mock("./scanExecution", () => ({ runExtendedTools: m.run }));
 vi.mock("./scanners/fingerprint", () => ({ checkFingerprint: m.fingerprint }));
 
+import { ACTIVE_TESTING_OFF_SINCE } from "./activeTesting";
 import { executeFindingRecheck } from "./findingRecheck";
 import { recheckTools, toolsForRecheck } from "./findingRetest";
 import { memoryDb } from "./threatWatch/testDb";
@@ -140,5 +145,30 @@ describe("a customer's own check (custom-nuclei:<template>)", () => {
     ["the scan kept no record of them", undefined, [], "not_checked"],
   ])("when %s", async (_when, record, findings, outcome) => {
     expect(await recheck(record, findings)).toEqual({ result: { ok: true, outcome }, resolved: outcome === "fixed" });
+  });
+});
+
+describe("executeFindingRecheck: active testing switched off", () => {
+  const recheck = async (last_seen_at: string) => {
+    activeTesting.on = false;
+    try {
+      m.run.mockResolvedValue({ extended: { nuclei: { status: "completed", activeTestingOff: true } }, findings: [], supersedesReconSubdomains: false });
+      const db = seed({ finding_lifecycle: [row(ID, { last_seen_at })] });
+      return { result: await executeFindingRecheck(db.client, job, "s1", plan), resolved: lifecycle(db).resolved_at };
+    } finally {
+      activeTesting.on = true;
+    }
+  };
+
+  it("doesn't call a finding fixed when only an active run may have seen it", async () => {
+    expect(await recheck("2026-12-01T00:00:00Z")).toEqual({ result: { ok: true, outcome: "not_checked" }, resolved: null });
+  });
+
+  it("does when a passive run saw it before and no longer does", async () => {
+    vi.useFakeTimers({ now: Date.parse(ACTIVE_TESTING_OFF_SINCE) + 86_400_000, toFake: ["Date"] });
+    const { result, resolved } = await recheck(new Date(Date.parse(ACTIVE_TESTING_OFF_SINCE) + 1000).toISOString());
+    expect(result).toEqual({ ok: true, outcome: "fixed" });
+    vi.useRealTimers();
+    expect(resolved).toBeTruthy();
   });
 });

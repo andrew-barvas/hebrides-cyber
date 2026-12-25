@@ -59,7 +59,8 @@ import { nucleiRemediation, sqlmapRemediation, commixRemediation, dalfoxRemediat
 import { getComplianceRefs } from "./scanners/compliance";
 import { applyAttackRefs } from "./scanners/attackMap";
 import { getFixDifficulty, estimateFixMinutes } from "./scanners/fixDifficulty";
-import { resolveToolConfig, isNonIntrusiveProfile, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
+import { activeTestingEnabled } from "./activeTesting";
+import { applyActiveTestingSwitch, resolveToolConfig, isNonIntrusiveProfile, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
 import { applyKillSwitch, disabledToolsForScan, loadKillSwitchRows } from "./toolKillSwitch";
 import { getCmsType } from "./scanners/fingerprint";
 import { syncAssetInventory } from "./assetInventory";
@@ -191,13 +192,13 @@ export async function runExtendedTools(
   githubRepo: string | null,
   authCredential: AuthCredential | null,
   detectedTechnologies: string[],
-  toolConfig: Record<ExtendedToolName, boolean>,
+  requestedTools: Record<ExtendedToolName, boolean>,
   supabaseAdmin: SupabaseClient,
   ownerId: string,
   /** Pages the base crawl already visited; katana checks only the others. */
   crawledUrls: string[] = [],
   /** The profile promises no test payloads (isNonIntrusiveProfile): nuclei and deepTls run restricted, ZAP passive-only. */
-  nonIntrusive = false,
+  profileIsNonIntrusive = false,
   /**
    * Document and image links the base crawl recorded (robots.txt honoured),
    * for the metadata check; null when the crawl failed, so "no documents"
@@ -207,6 +208,12 @@ export async function runExtendedTools(
   /** The customer's decisions on found hosts (hostReview.ts). Null: unreadable, so none is contacted. */
   review: HostReview | null = null
 ): Promise<{ extended: Record<string, unknown>; findings: Finding[]; supersedesReconSubdomains: boolean }> {
+  // Every scan and recheck comes through here, so the active-testing switch is
+  // applied here too, whatever the caller worked out from the profile.
+  const heldBack = !activeTestingEnabled();
+  const toolConfig = applyActiveTestingSwitch(requestedTools);
+  const nonIntrusive = profileIsNonIntrusive || heldBack;
+
   // Each entry below is gated on toolConfig.<name> — a disabled tool
   // resolves to exactly the same "not_configured"/"not_applicable" shape
   // its own module already returns when its binary/repo/credential is
@@ -990,6 +997,13 @@ export async function runExtendedTools(
   // that case so one report never lists both.
   const supersedesReconSubdomains =
     extended.subdomains.status === "completed" && "total" in extended.subdomains && extended.subdomains.total > 0;
+
+  // Recorded with the scan, so a finding an earlier active run made isn't called
+  // fixed by a passive one that couldn't have seen it (findingLifecycle.ts).
+  if (heldBack) {
+    for (const result of [extended.nuclei, extended.zap, extended.deepTls]) if (result.status === "completed") Object.assign(result, { activeTestingOff: true });
+    for (const f of findings) if (/^(?:nuclei|zap|deep-tls)\./.test(f.checkId ?? "")) f.metadata = { ...f.metadata, foundWithoutActiveTesting: true };
+  }
 
   return { extended, findings, supersedesReconSubdomains };
 }

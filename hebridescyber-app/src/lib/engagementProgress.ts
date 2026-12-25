@@ -7,7 +7,8 @@
 // columns and never includes a draft finding, a log entry not yet shared, or who
 // on our side did what.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fullCoverage, type CoverageEntry, type CoverageRow } from "./engagementCoverage";
+import { isMissingSchemaError } from "./dbErrors";
+import { fullCoverage, readLists, type CoverageEntry, type CoverageListId, type CoverageRow } from "./engagementCoverage";
 import { summariseDefence, type DefenceResponse, type DefenceSummary } from "./engagementDefence";
 import { MAX_REPORT_ITEMS, draftReportItems, loadEngagementFindings, loadEngagementScans, type DraftEngagementItem } from "./engagementReports";
 import type { EngagementRow } from "./engagements";
@@ -81,10 +82,23 @@ const FINDING_COLUMNS = "id, source, host, check_id, area, severity, cvss_vector
 const ACTIVITY_COLUMNS = "id, host, area, kind, description, source_ip, started_at, ended_at, shared_at, response, noticed_at, response_note, responded_at";
 const SEVERITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
+/** The lists of test areas this engagement is measured against. Before migration 134 that is the web list. */
+export async function loadCoverageLists(admin: SupabaseClient, engagementId: string): Promise<Loaded<CoverageListId[]>> {
+  const { data, error } = await admin.from("engagements").select("coverage_lists").eq("id", engagementId).maybeSingle();
+  if (error && !isMissingSchemaError(error)) return { ok: false, error };
+  return { ok: true, data: readLists((data as { coverage_lists?: unknown } | null)?.coverage_lists) };
+}
+
 export async function loadCoverage(admin: SupabaseClient, engagementId: string): Promise<Loaded<CoverageEntry[]>> {
-  const { data, error } = await admin.from("engagement_coverage").select("area, status, note").eq("engagement_id", engagementId);
+  const [lists, { data, error }] = await Promise.all([loadCoverageLists(admin, engagementId), admin.from("engagement_coverage").select("area, status, note").eq("engagement_id", engagementId)]);
+  if (!lists.ok) return lists;
   if (error) return { ok: false, error };
-  return { ok: true, data: fullCoverage((data ?? []) as CoverageRow[]) };
+  return { ok: true, data: fullCoverage((data ?? []) as CoverageRow[], lists.data) };
+}
+
+export async function saveCoverageLists(admin: SupabaseClient, engagementId: string, lists: readonly CoverageListId[]): Promise<Loaded<null>> {
+  const { error } = await admin.from("engagements").update({ coverage_lists: lists }).eq("id", engagementId);
+  return error ? { ok: false, error } : { ok: true, data: null };
 }
 
 export async function saveCoverage(admin: SupabaseClient, engagementId: string, actorId: string, rows: readonly CoverageRow[]): Promise<Loaded<null>> {

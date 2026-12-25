@@ -162,7 +162,7 @@ describe("/api/findings/triage", () => {
       expect(json(res).item).toMatchObject({ checkId: "headers.csp-absent", active: true, triagedByEmail: "owner@shop.example" });
       expect(logAuditEventMock).toHaveBeenCalledWith(
         expect.anything(),
-        expect.objectContaining({ action: "finding.triaged", resourceType: "finding", resourceId: "shop.example/headers.csp-absent" })
+        expect.objectContaining({ action: "finding.triaged", ownerId: "o1", resourceType: "finding", resourceId: "shop.example/headers.csp-absent" })
       );
     });
 
@@ -270,6 +270,7 @@ describe("/api/findings/triage", () => {
       expect(deletes()[0].filters).toEqual([["eq", "owner", "o1"], ["eq", "target_host", "shop.example"], ["in", "check_id", ["a.b"]]]);
       expect(logAuditEventMock.mock.calls[0][1]).toMatchObject({
         action: "finding.untriaged",
+        ownerId: "o1",
         resourceId: "shop.example/a.b",
         metadata: { items: [expect.objectContaining({ state: "snoozed", reason: "Later" })] },
       });

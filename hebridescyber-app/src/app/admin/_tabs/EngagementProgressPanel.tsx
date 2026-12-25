@@ -13,7 +13,7 @@ import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { scoreCvss31 } from "@/lib/cvss";
-import { COVERAGE_AREAS, COVERAGE_LABEL, COVERAGE_STATUSES, areaName, coverageProgress, type CoverageEntry, type CoverageStatus } from "@/lib/engagementCoverage";
+import { COVERAGE_LABEL, COVERAGE_LISTS, COVERAGE_STATUSES, areaName, byList, coverageProgress, type CoverageEntry, type CoverageListId, type CoverageStatus } from "@/lib/engagementCoverage";
 import { RESPONSE_LABEL, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, LiveFinding } from "@/lib/engagementProgress";
 import { fromLocalInput } from "@/lib/engagementAdmin";
@@ -25,7 +25,7 @@ import { apiFetch } from "../_shared";
 const SELECT = "h-10 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
-type Data = { coverage: CoverageEntry[]; findings: LiveFinding[]; activity: ActivityEntry[]; defence: DefenceSummary };
+type Data = { coverage: CoverageEntry[]; lists: CoverageListId[]; findings: LiveFinding[]; activity: ActivityEntry[]; defence: DefenceSummary };
 type Notice = { variant: "success" | "danger"; text: string } | null;
 /** Sends one action; true when it went through. */
 type Act = (action: string, body: Record<string, unknown>, done: string | ((r: Record<string, number>) => string)) => Promise<boolean>;
@@ -68,7 +68,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
   return (
     <>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
-      <CoverageForm key={JSON.stringify(data.coverage)} entries={data.coverage} disabled={busy} act={act} />
+      <CoverageForm key={JSON.stringify(data.coverage)} lists={data.lists} entries={data.coverage} disabled={busy} act={act} />
       <FindingsPanel findings={data.findings} hosts={hosts} disabled={busy || !recordable} act={act} />
       <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} />
     </>
@@ -85,15 +85,41 @@ function Panel({ title, hint, children }: { title: string; hint: string; childre
   );
 }
 
-function CoverageForm({ entries, disabled, act }: { entries: CoverageEntry[]; disabled: boolean; act: Act }) {
+/** Which lists of test areas the engagement is measured against. One always stays on. */
+function ListPicker({ lists, disabled, unsaved, act }: { lists: CoverageListId[]; disabled: boolean; unsaved: boolean; act: Act }) {
+  return (
+    <Panel title="What kind of test" hint={unsaved ? "Save the test areas below before changing the lists." : "Turn on a list for each kind of system in scope. A list with progress recorded can't be turned off."}>
+      <div className="flex flex-wrap gap-4 text-sm">
+        {COVERAGE_LISTS.map((l) => {
+          const on = lists.includes(l.id);
+          return (
+            <label key={l.id} className="flex items-center gap-2">
+              <input type="checkbox" className="accent-neon" checked={on} disabled={disabled || (on && lists.length === 1)} onChange={() => void act("coverage_lists", { lists: on ? lists.filter((x) => x !== l.id) : [...lists, l.id] }, `${l.name} list turned ${on ? "off" : "on"}.`)} />
+              {l.name}
+            </label>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+function CoverageForm({ lists, entries, disabled, act }: { lists: CoverageListId[]; entries: CoverageEntry[]; disabled: boolean; act: Act }) {
   const [rows, setRows] = useState(entries);
   const changed = rows.filter((r, i) => r.status !== entries[i].status || r.note !== entries[i].note);
   const { done, applicable } = coverageProgress(entries);
   const set = (area: string, change: Partial<CoverageEntry>) => setRows(rows.map((r) => (r.area === area ? { ...r, ...change } : r)));
+  const groups = byList(rows);
   return (
+    <>
+    {/* Changing the lists loads the areas again, which would drop unsaved changes to them. */}
+    <ListPicker lists={lists} disabled={disabled || changed.length > 0} unsaved={changed.length > 0} act={act} />
     <Panel title="Test areas" hint={`${done} of ${applicable} done. The customer sees each area and its status. The report can't be published until every area is done or marked as not applying, with a reason.`}>
+      {groups.map((g) => (
+      <div key={g.id} className="space-y-2">
+      {groups.length > 1 && <h4 className="text-sm font-medium">{g.name}</h4>}
       <ul className="space-y-2">
-        {rows.map((r) => (
+        {g.entries.map((r) => (
           <li key={r.area} className="flex flex-wrap items-center gap-2 text-sm">
             <span className="w-56">{r.name}</span>
             <select className={SELECT} value={r.status} disabled={disabled} aria-label={`${r.name} status`} onChange={(e) => set(r.area, { status: e.target.value as CoverageStatus })}>
@@ -107,10 +133,13 @@ function CoverageForm({ entries, disabled, act }: { entries: CoverageEntry[]; di
           </li>
         ))}
       </ul>
+      </div>
+      ))}
       <Button variant="secondary" disabled={disabled || changed.length === 0} onClick={() => void act("coverage", { areas: changed.map(({ area, status, note }) => ({ area, status, note })) }, "Test areas saved.")}>
         Save test areas
       </Button>
     </Panel>
+    </>
   );
 }
 
@@ -178,10 +207,14 @@ function AreaSelect({ id, value, onChange, disabled }: { id: string; value: stri
       <Label htmlFor={id}>Test area</Label>
       <select id={id} className={cn(SELECT, "block")} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         <option value="">None</option>
-        {COVERAGE_AREAS.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.name}
-          </option>
+        {COVERAGE_LISTS.map((l) => (
+          <optgroup key={l.id} label={l.name}>
+            {l.areas.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </optgroup>
         ))}
       </select>
     </div>

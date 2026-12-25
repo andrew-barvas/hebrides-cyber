@@ -308,6 +308,9 @@ Retired threats keep their page with a "No longer tracked" banner.
   publish), the sitemap, and the daily brief's "New from Hebrides Cyber"
   section (threats first published the day before). Retired threats are never
   announced.
+- **Threats-only feed:** `/threats/feed.xml` has one item for each published
+  advisory and each entry on the automatic list, at most 100. The `/threats`
+  page links to it.
 - **Gated** by `THREAT_WATCH_ENABLED` and the `threat_watch.public_pages`
   kill switch. An unreadable switch counts as off, and the pages return 404.
   Results are cached in process for 5 minutes.

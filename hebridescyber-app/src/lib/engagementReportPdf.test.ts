@@ -129,6 +129,16 @@ describe("what was tested, and whether defences noticed", () => {
     expect(renderEngagementReportHtml(input())).not.toContain("What was tested");
   });
 
+  it("puts each list under its own heading, naming its guide", () => {
+    const one = renderEngagementReportHtml(input({ coverage: fullCoverage([]) }));
+    expect(one).toContain("By area, following the OWASP Web Security Testing Guide.");
+    expect(one).not.toContain("<h3>Web application</h3>");
+    const two = renderEngagementReportHtml(input({ coverage: fullCoverage([], ["web", "cloud"]) }));
+    expect(two).toContain("<h3>Web application</h3>");
+    expect(two).toContain("<h3>Cloud account</h3>");
+    expect(two).toContain("following the main areas of the CIS Foundations Benchmarks.");
+  });
+
   it("gives the result and what to improve, once the customer has answered", () => {
     expect(renderEngagementReportHtml(input({ activity: [entry({})] }))).not.toContain("Did your defences notice?");
     const html = renderEngagementReportHtml(input({ activity: [entry({ response: "alerted", noticed_at: "2026-12-02T09:20:00Z" }), entry({ response: "not_noticed", description: "<b>x</b>" }), entry({})] }));

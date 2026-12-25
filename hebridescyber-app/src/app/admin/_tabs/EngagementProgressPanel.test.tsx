@@ -13,7 +13,7 @@ let findings: object[];
 
 beforeEach(() => {
   findings = [FINDING];
-  apiFetch.mockReset().mockImplementation(async (_url: string, _token: string, init?: RequestInit) => (init ? { added: 1, shared: 1 } : { coverage: fullCoverage([]), findings, activity: [ENTRY], defence: summariseDefence([]) }));
+  apiFetch.mockReset().mockImplementation(async (_url: string, _token: string, init?: RequestInit) => (init ? { added: 1, shared: 1 } : { coverage: fullCoverage([]), lists: ["web"], findings, activity: [ENTRY], defence: summariseDefence([]) }));
 });
 
 const show = (state: "in_window" | "scoped" = "in_window") => render(<EngagementProgressPanel engagementId="e1" state={state} hosts={["a.example"]} token="t" />);
@@ -28,6 +28,20 @@ describe("EngagementProgressPanel", () => {
     fireEvent.change(await screen.findByLabelText("Sign-in status"), { target: { value: "done" } });
     fireEvent.click(screen.getByRole("button", { name: "Save test areas" }));
     await waitFor(() => expect(sent()).toEqual({ engagementId: "e1", action: "coverage", areas: [{ area: "ATHN", status: "done", note: "" }] }));
+  });
+
+  it("turns a list of areas on, and always keeps one", async () => {
+    show();
+    expect(await screen.findByLabelText("Web application")).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("API"));
+    await waitFor(() => expect(sent()).toEqual({ engagementId: "e1", action: "coverage_lists", lists: ["web", "api"] }));
+  });
+
+  it("won't change the lists over unsaved areas", async () => {
+    show();
+    fireEvent.change(await screen.findByLabelText("Sign-in status"), { target: { value: "done" } });
+    expect(screen.getByLabelText("API")).toBeDisabled();
+    expect(screen.getByText(/Save the test areas below/)).toBeInTheDocument();
   });
 
   it("confirms a finding together with any unsaved edit", async () => {

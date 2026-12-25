@@ -18,6 +18,8 @@ import { hoursSince, readRun, RUN_JOBS, STALE_AFTER_HOURS } from "./watermark";
 
 /** How long an entry stays on the list. Its own page stays up. */
 export const LIST_DAYS = 60;
+/** Stands in for the product when no source names one. */
+export const UNNAMED_PRODUCT = "the software it names";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEV_COLUMNS = "cve_id, vendor, product, name, description, date_added, ransomware, vendor_links, cwes, epss";
 const FACT_COLUMNS = "cve_id, feed, title, advisory_url, product, score, vector, exploited, exploitability, affected, affected_total, fixes, disclosed_at, created_at, cwes, epss";
@@ -72,7 +74,7 @@ export function mergeVulns(kev: KevRow[], facts: FactRow[]): PublicVuln[] {
     // A vendor's own advisory before an NCSC alert about it.
     const fs = (factsByCve.get(cveId) ?? []).sort((a, b) => Number(a.feed === "ncsc") - Number(b.feed === "ncsc"));
     const f = fs[0];
-    const product = k?.product ?? fs.find((x) => x.product)?.product ?? "the software it names";
+    const product = k?.product ?? fs.find((x) => x.product)?.product ?? UNNAMED_PRODUCT;
     const scores = fs.map((x) => (x.score === null ? null : Number(x.score))).filter((s): s is number => s !== null);
     // Oracle's titles are only "CVE-... in <product>", which says nothing more.
     const title = k?.name ?? fs.map((x) => x.title).find((t) => t && !/^CVE-/i.test(t)) ?? null;
@@ -110,9 +112,16 @@ export const isCveSlug = (slug: string) => CVE_SLUG.test(slug);
 
 /** True only when the public pages are on and this list's own switch is readable and on. */
 export async function autoListEnabled(supabase: SupabaseClient, env: Record<string, string | undefined> = process.env): Promise<boolean> {
-  if (!threatWatchEnabled(env)) return false;
+  return (await publicSwitches(supabase, env))?.list ?? false;
+}
+
+/** Whether the pages and this list are on; null when the switches can't be read. */
+export async function publicSwitches(supabase: SupabaseClient, env: Record<string, string | undefined> = process.env): Promise<{ pages: boolean; list: boolean } | null> {
+  if (!threatWatchEnabled(env)) return { pages: false, list: false };
   const off = await readThreatSwitches(supabase);
-  return off !== null && !off.has(PUBLIC_PAGES_SWITCH) && !off.has("threat_watch.auto_list");
+  if (!off) return null;
+  const pages = !off.has(PUBLIC_PAGES_SWITCH);
+  return { pages, list: pages && !off.has("threat_watch.auto_list") };
 }
 
 type Read = { data: unknown; error: { message: string; code?: string } | null };

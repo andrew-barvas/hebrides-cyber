@@ -17,6 +17,7 @@ import { recheckOutcome, type RetestOutcome } from "./findingRetest";
 import { pickRepoForTarget, type RepoConnectionRow } from "./repoTargets";
 import { MAX_AUTO_RETRIES } from "./scanFailure";
 import { EXTENDED_TOOL_NAMES, isNonIntrusiveProfile, type ExtendedToolName, type ScanProfile } from "./scanProfiles";
+import { activeTestingEnabled } from "./activeTesting";
 import { runExtendedTools } from "./scanExecution";
 import { checkFingerprint } from "./scanners/fingerprint";
 import { disabledToolsForScan, loadKillSwitchRows } from "./toolKillSwitch";
@@ -29,6 +30,13 @@ const REPO_TOOLS: ReadonlySet<ExtendedToolName> = new Set<ExtendedToolName>(["se
 
 /** Thrown when another worker may do better. */
 class TryAnotherWorker extends Error {}
+
+/** When a scan last saw it. A passive run can only call it fixed if a passive run has seen it (activeTesting.ts). */
+async function lastSeenAt(sb: SupabaseClient, job: RecheckJob, checkId: string): Promise<string | null> {
+  const { data, error } = await sb.from("finding_lifecycle").select("last_seen_at").eq("owner", job.owner).eq("target_host", hostOf(job.target_url) ?? "").eq("check_id", checkId).maybeSingle();
+  if (error) throw new Error(`Could not read when the finding was last seen: ${error.message}`);
+  return (data as { last_seen_at?: string } | null)?.last_seen_at ?? null;
+}
 
 async function look(sb: SupabaseClient, job: RecheckJob, plan: FindingRecheckPlan): Promise<RetestOutcome> {
   const switches = await loadKillSwitchRows(sb);
@@ -56,7 +64,7 @@ async function look(sb: SupabaseClient, job: RecheckJob, plan: FindingRecheckPla
   const wanted = new Set(plan.tools);
   const config = Object.fromEntries(EXTENDED_TOOL_NAMES.map((t) => [t, wanted.has(t)])) as Record<ExtendedToolName, boolean>;
   const { extended, findings } = await runExtendedTools(job.target_url, repo, null, technologies, config, sb, job.owner, [], isNonIntrusiveProfile(plan.profile));
-  const outcome = recheckOutcome(plan.checkIds, { findings, extended });
+  const outcome = recheckOutcome(plan.checkIds, { findings, extended }, activeTestingEnabled() ? null : await lastSeenAt(sb, job, plan.checkIds[0]));
   // The quick-scan worker has none of these tools and can pick this job up first.
   const missing = plan.tools.some((t) => (extended[t] as { status?: string } | undefined)?.status === "not_configured");
   if (outcome === "not_checked" && missing && (job.retry_count ?? 0) < MAX_AUTO_RETRIES) throw new TryAnotherWorker("This worker doesn't have the tool that found it.");

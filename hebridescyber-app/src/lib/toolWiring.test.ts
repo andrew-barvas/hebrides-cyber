@@ -3,7 +3,10 @@
 // alias map). A missed one doesn't fail loudly — the tool just never runs, or
 // its findings never get marked fixed. This reads the source so the omission
 // fails CI instead. See the /new-scanner-check skill for the full checklist.
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// These cover what runs with active testing on; activeTesting.test.ts covers it off.
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => true }));
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { EXTENDED_TOOL_NAMES, OFFENSIVE_ONLY_TOOLS, resolveToolConfig, type ScanProfile } from "./scanProfiles";
