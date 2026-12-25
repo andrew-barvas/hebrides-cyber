@@ -35,7 +35,7 @@ describe("requestCancel", () => {
 
   it("says when there is nothing left to cancel", async () => {
     expect(await requestCancel(db({ status: "completed" }).client, "s", NOW)).toBe("finished");
-    expect(await requestCancel(db(null).client, "s", NOW)).toBe("finished");
+    expect(await requestCancel(db(null).client, "s", NOW)).toBe("unstarted");
   });
 
   it("finishes a cancel that failed half-way when asked again", async () => {
