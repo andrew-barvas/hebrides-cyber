@@ -235,7 +235,7 @@ export default function PrivacyPage() {
             <li><strong>Withdraw consent</strong> for analytics at any time without affecting prior processing</li>
           </ul>
           <p>
-            To exercise any of these rights, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+            You can download a copy of your data from your Account page. To exercise any of these rights, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
             We will respond within 30 days. You also have the right to lodge a complaint with the
             UK&apos;s supervisory authority, the{" "}
             <a href="https://ico.org.uk" target="_blank" rel="noreferrer">Information Commissioner&apos;s Office (ICO)</a>.

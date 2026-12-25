@@ -34,6 +34,7 @@ function makeBuilder(table: string) {
   const builder: Record<string, unknown> = {
     select: () => builder,
     eq: () => builder,
+    is: () => builder,
     upsert: (payload: unknown) => {
       if (table === "subscriptions") upsertedSubscriptions.push(payload);
       return builder;
@@ -318,6 +319,30 @@ describe("POST /api/stripe/webhook", () => {
     });
   });
 
+  describe("customer.subscription.updated and the grace period", () => {
+    const updated = async (status: string) => {
+      constructEventMock.mockReturnValue(stripeEvent("evt_g", "customer.subscription.updated", { id: "sub_1", status, current_period_end: 1_700_000_000, metadata: { plan: "pro" } }));
+      queues.audit_logs = [{ data: null }];
+      const { req, res } = mockReqRes();
+      await callHandler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+    };
+
+    it("doesn't switch the plan off when Stripe says it is past due", async () => {
+      await updated("past_due");
+      expect(updatedSubscriptions[0]).not.toHaveProperty("status");
+      expect(updatedSubscriptions[0]).not.toHaveProperty("grace_until");
+      expect(updatedSubscriptions[1]).toMatchObject({ grace_until: expect.any(String) });
+      expect(updatedSubscriptions[1]).not.toHaveProperty("status");
+    });
+
+    it("clears the date once a payment succeeds", async () => {
+      await updated("active");
+      expect(updatedSubscriptions).toHaveLength(1);
+      expect(updatedSubscriptions[0]).toMatchObject({ status: "active", grace_until: null });
+    });
+  });
+
   describe("invoice.payment_failed", () => {
     it("does nothing when the invoice has no subscription id", async () => {
       constructEventMock.mockReturnValue(stripeEvent("evt_6", "invoice.payment_failed", { subscription: null }));
@@ -330,7 +355,7 @@ describe("POST /api/stripe/webhook", () => {
       expect(insertedAuditLogs).toHaveLength(0);
     });
 
-    it("marks the subscription past_due", async () => {
+    it("records the failure", async () => {
       constructEventMock.mockReturnValue(stripeEvent("evt_7", "invoice.payment_failed", { subscription: "sub_1" }));
       queues.audit_logs = [{ data: null }];
       queues.subscriptions = [{ data: { owner: "owner-1" } }];
@@ -341,6 +366,63 @@ describe("POST /api/stripe/webhook", () => {
 
       expect(res._getStatusCode()).toBe(200);
       expect(insertedAuditLogs[0]).toMatchObject({ action: "stripe.payment_failed" });
+    });
+  });
+
+  describe("the email about a failed payment", () => {
+    const emailFetch = vi.fn();
+    const sent = () => emailFetch.mock.calls.map((c) => JSON.parse(String(c[1].body)) as { to: string | string[]; subject: string; html: string });
+    beforeEach(() => {
+      process.env.RESEND_API_KEY = "re_test";
+      emailFetch.mockReset().mockResolvedValue({ ok: true, json: async () => ({}), text: async () => "" });
+      vi.stubGlobal("fetch", emailFetch);
+    });
+    afterEach(() => {
+      delete process.env.RESEND_API_KEY;
+      vi.unstubAllGlobals();
+    });
+
+    const fail = async (started: unknown[] = [{ owner: "owner-1", plan: "pro" }]) => {
+      constructEventMock.mockReturnValue(stripeEvent("evt_pay", "invoice.payment_failed", { subscription: "sub_1" }));
+      queues.audit_logs = [{ data: null }];
+      queues.subscriptions = [{ data: started, error: null }, { data: { owner: "owner-1" } }, { data: { owner: "owner-1" } }];
+      queues.users = [{ data: { email: "owner@example.com" } }, { data: { email: "owner@example.com" } }];
+      const { req, res } = mockReqRes();
+      await callHandler(req, res);
+      return res._getStatusCode();
+    };
+
+    it("tells the customer, and keeps their plan on", async () => {
+      expect(await fail()).toBe(200);
+      expect(updatedSubscriptions).toEqual([{ grace_until: expect.any(String), updated_at: expect.any(String) }]);
+      expect(sent()).toHaveLength(1);
+      const [mail] = sent();
+      expect(JSON.stringify(mail.to)).toContain("owner@example.com");
+      expect(mail.subject).toBe("Your Hebrides Cyber payment didn't go through");
+      expect(mail.html).toContain("Pro plan");
+      expect(mail.html).toContain("/account");
+      expect(mail.html).toContain("Your scans and paid features carry on until");
+    });
+
+    it("stays quiet when the grace period has already started", async () => {
+      expect(await fail([])).toBe(200);
+      expect(sent()).toEqual([]);
+    });
+
+    it("sends nothing for a subscription we don't know", async () => {
+      constructEventMock.mockReturnValue(stripeEvent("evt_pay", "invoice.payment_failed", { subscription: "sub_x" }));
+      queues.audit_logs = [{ data: null }];
+      const { req, res } = mockReqRes();
+      await callHandler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+      expect(sent()).toEqual([]);
+    });
+
+    it("still answers Stripe when the email can't be sent", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      emailFetch.mockRejectedValue(new Error("down"));
+      expect(await fail()).toBe(200);
+      vi.restoreAllMocks();
     });
   });
 

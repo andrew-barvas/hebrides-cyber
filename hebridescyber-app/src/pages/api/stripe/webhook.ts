@@ -5,7 +5,8 @@ import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { PLAN_LABELS, isLookoutPlan, isSubscriptionPlan, type SubscriptionPlan } from "@/lib/planAccess";
 import { planForPriceId } from "@/lib/stripePrices";
-import { escapeHtml, sendEmail } from "@/lib/email";
+import { sendPaymentFailedEmail, startGrace } from "@/lib/paymentGrace";
+import { sendPlainEmail } from "@/lib/plainEmail";
 
 export const config = {
   api: { bodyParser: false },
@@ -87,16 +88,15 @@ async function lookupSubscriptionOwner(stripeSubscriptionId: string): Promise<{ 
 async function sendWelcomeEmail(email: string, plan: SubscriptionPlan): Promise<boolean> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
   const text = isLookoutPlan(plan) ? lookoutWelcome(PLAN_LABELS[plan], siteUrl) : scannerWelcome(PLAN_LABELS[plan], siteUrl);
-  const { ok, error } = await sendEmail({
-    to: email,
-    subject: `Welcome to Hebrides Cyber — ${PLAN_LABELS[plan]} Plan`,
-    html: text
-      .split("\n\n")
-      .map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>").replace(/https?:\/\/[^\s<]+/g, (url) => `<a href="${url}">${url}</a>`)}</p>`)
-      .join(""),
-  });
-  if (!ok) console.error("[stripe webhook] welcome email not sent:", error);
-  return ok;
+  return sendPlainEmail(email, `Welcome to Hebrides Cyber — ${PLAN_LABELS[plan]} Plan`, text);
+}
+
+/** Starts the grace period for a failed payment, with one email however many events report it. */
+async function paymentFailed(stripeSubscriptionId: string): Promise<void> {
+  const grace = await startGrace(supabaseAdmin, stripeSubscriptionId);
+  if (!grace) return;
+  const { email } = await lookupSubscriptionOwner(stripeSubscriptionId);
+  if (email) await sendPaymentFailedEmail(email, grace.plan, grace.until);
 }
 
 // Paying doesn't start a scan by itself: a site is scanned once it has been
@@ -214,6 +214,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             stripe_subscription_id: stripeSubscriptionId,
             plan,
             status: "active",
+            grace_until: null,
             // A real checkout always supersedes a prior admin plan override.
             source: "stripe",
             current_period_end: currentPeriodEnd,
@@ -269,8 +270,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // current_period_end — never default to "basic", which would silently
         // downgrade a Pro/Agency/Tier-A customer on renewal or proration.
         // Omitting plan/source means the existing values are preserved.
+        // A payment that failed doesn't change the status here: the plan stays
+        // on until the grace period ends (paymentGrace.ts).
         const updatePayload: Record<string, unknown> = {
-          status,
+          ...(status === "past_due" ? {} : { status, grace_until: null }),
           current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
           updated_at: new Date().toISOString(),
         };
@@ -282,6 +285,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         }
 
         mustSucceed("update the subscription", await supabaseAdmin.from("subscriptions").update(updatePayload).eq("stripe_subscription_id", sub.id));
+        if (status === "past_due") await paymentFailed(sub.id);
 
         {
           const { owner, email } = await lookupSubscriptionOwner(sub.id);
@@ -299,10 +303,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const subId = typeof invoice.subscription === "string" ? invoice.subscription : null;
         if (!subId) break;
 
-        mustSucceed(
-          "mark the subscription past due",
-          await supabaseAdmin.from("subscriptions").update({ status: "past_due", updated_at: new Date().toISOString() }).eq("stripe_subscription_id", subId)
-        );
+        await paymentFailed(subId);
 
         {
           const { owner, email } = await lookupSubscriptionOwner(subId);
@@ -315,7 +316,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const sub = event.data.object as Stripe.Subscription;
         mustSucceed(
           "mark the subscription cancelled",
-          await supabaseAdmin.from("subscriptions").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("stripe_subscription_id", sub.id)
+          await supabaseAdmin.from("subscriptions").update({ status: "cancelled", grace_until: null, updated_at: new Date().toISOString() }).eq("stripe_subscription_id", sub.id)
         );
 
         {

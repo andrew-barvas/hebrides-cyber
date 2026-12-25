@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyQuestion, draftFromEvidence, TOPICS } from "./topics";
+import { classifyQuestion, draftFromEvidence, evidenceSuggestion, TOPICS } from "./topics";
 import { EMPTY_FACTS, type EvidenceFacts, type SiteEvidence } from "./evidence";
 import { NEEDS_YOUR_ANSWER } from "./types";
 
@@ -15,6 +15,13 @@ const finding = (checkId: string, title = checkId, host = "acme.co.uk", knownExp
 const declared = (questionKey: string, answer: "yes" | "no" | "partial" | "na" = "yes") => ({ questionKey, answer, updatedAt: "2026-11-10T00:00:00Z" });
 const devices = (over: Partial<NonNullable<EvidenceFacts["devices"]>> = {}) => ({ total: 4, reporting: 4, passes: 4, atRisk: 0, fails: 0, unsupportedOs: 0, lastSeenAt: "2026-11-25T08:00:00Z", ...over });
 const doc = (kind: "cyber_essentials" | "insurance" | "policy" | "penetration_test" | "other", title: string) => ({ kind, title, uploadedAt: "2026-09-01T00:00:00Z", host: "acme.co.uk" });
+
+describe("evidenceSuggestion", () => {
+  it("mentions the device agent only when it can be installed", () => {
+    expect(evidenceSuggestion("patching", true)).toBe("Install the device agent or answer the Cyber Essentials self-assessment to have patching evidenced.");
+    expect(evidenceSuggestion("patching", false)).toBe("Answer the Cyber Essentials self-assessment to have patching evidenced.");
+  });
+});
 
 describe("classifyQuestion", () => {
   it.each([

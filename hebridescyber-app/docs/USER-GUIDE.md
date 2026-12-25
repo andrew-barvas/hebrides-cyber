@@ -267,6 +267,21 @@ monitoring, authenticated scanning, team collaboration) are not currently
 server-enforced. This section describes what the product is *designed* and
 *sold* to do; the matrix describes what the code actually checks.
 
+If a payment fails, we email the account once. Scans and paid features carry on
+for 7 days, and the dashboard shows the date. If the payment still hasn't gone
+through they pause, with one more email, and start again by themselves once it
+does.
+
+### 3.7a Your account and your data
+
+- **Terms.** Creating an account needs the Terms of Service ticked. Anyone who
+  hasn't accepted the current version, including people who sign up with
+  Google, is asked at the top of the dashboard until they do.
+- **Download your data.** Account, "Your data" gives a JSON file of the
+  account, sites, findings, settings and history, up to three times an hour.
+  Passwords, tokens and webhook addresses are left out. The file lists what
+  else isn't in it and why. A team member gets their own data, not the owner's.
+
 ### 3.8 Content
 
 An auto-generated daily security blog and a separate weekly newsletter,
@@ -285,7 +300,8 @@ management — gated behind `is_admin`, server-side.
 
 ### 4.1 New customer, free scan
 
-1. Visit the homepage, enter a domain, sign up (magic link or Google).
+1. Visit the homepage, enter a domain, accept the terms and sign up (magic
+   link or Google).
 2. Submit a scan → prove domain ownership (DNS TXT record or a file
    upload) — this is required before any scan actually runs, so the
    platform never scans a domain the caller doesn't control.

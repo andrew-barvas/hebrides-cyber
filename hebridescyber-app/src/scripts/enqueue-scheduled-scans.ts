@@ -19,6 +19,7 @@
 
 import { appendFileSync } from "node:fs";
 import { chunk, readAllRows } from "../lib/pagedRead";
+import { lapseExpiredGrace } from "../lib/paymentGrace";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { isScanDue, type Plan } from "../lib/scanCadence";
@@ -38,6 +39,16 @@ type TargetRow = {
 async function main() {
   const windowedOnly = process.argv.includes("--windowed");
   const supabaseAdmin = createScriptSupabase();
+
+  // First, so a plan whose grace period has run out gets no more scans. A
+  // failure is a warning on the run, not a failed step, which would stop
+  // everyone else's scans too. The next hourly run tries again.
+  try {
+    const lapsed = await lapseExpiredGrace(supabaseAdmin);
+    if (lapsed > 0) console.log(`Ended ${lapsed} payment grace period(s).`);
+  } catch (err) {
+    console.error(`::warning::${(err as Error).message}`);
+  }
 
   // Both lists are read in full or not at all: a list cut short at Supabase's
   // row cap would leave the rest of the sites unscanned with nothing to show it.

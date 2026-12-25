@@ -170,11 +170,21 @@ describe("AssetRegister", { timeout: 15_000 }, () => {
     on("/api/findings/accounts", { accounts: [] });
     on("/api/estate/map", { domains: [] });
     on("/api/asset-register?", listBody([]));
-    render(<AssetRegister token="t" />);
+    render(<AssetRegister token="t" agentAvailable />);
     await screen.findByText("Nothing here yet");
     expect(screen.getByRole("link", { name: "Assets page" })).toHaveAttribute("href", "/dashboard/assets");
     expect(screen.getByRole("link", { name: "office kit" })).toHaveAttribute("href", "/dashboard/cyber-essentials/kit");
     expect(screen.getByRole("link", { name: "device agent" })).toHaveAttribute("href", "/dashboard/cyber-essentials/devices");
+  });
+
+  it("leaves the device agent out while there's nothing to install", async () => {
+    on("/api/findings/accounts", { accounts: [] });
+    on("/api/estate/map", { domains: [] });
+    on("/api/asset-register?", listBody([]));
+    render(<AssetRegister token="t" agentAvailable={false} />);
+    await screen.findByText("Nothing here yet");
+    expect(screen.getByRole("link", { name: "office kit" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "device agent" })).not.toBeInTheDocument();
   });
 
   it("switches account and links detail pages to it", async () => {
