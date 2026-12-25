@@ -16,6 +16,9 @@ on:
       - "hebridescyber-app/src/lib/findingsView.ts"
       - "hebridescyber-app/src/lib/pulse.ts"
       - "hebridescyber-app/src/lib/threatWatch/**"
+      # Who may open what (secondAccount.db.test.ts), new routes included.
+      - "hebridescyber-app/src/pages/api/**"
+      - "hebridescyber-app/src/lib/*Access.ts"
       - ".github/workflows/db-tests.yml"
   push:
     branches: [master]
@@ -28,6 +31,9 @@ on:
       - "hebridescyber-app/src/lib/findingsView.ts"
       - "hebridescyber-app/src/lib/pulse.ts"
       - "hebridescyber-app/src/lib/threatWatch/**"
+      # Who may open what (secondAccount.db.test.ts), new routes included.
+      - "hebridescyber-app/src/pages/api/**"
+      - "hebridescyber-app/src/lib/*Access.ts"
       - ".github/workflows/db-tests.yml"
   workflow_dispatch: {}
 

@@ -48,7 +48,7 @@ export function certificateNotice(reminders: CertReminder[], siteUrl: string) {
 }
 
 export type ReminderResult = { sites: number; unanswered: number; sent: number; errors: string[] };
-export type ReminderDeps = { read?: (host: string) => Promise<CertificateRead | null>; safe?: (url: string) => Promise<unknown>; deliver?: typeof deliverNotice; now?: Date; siteUrl?: string };
+export type ReminderDeps = { read?: (host: string) => Promise<CertificateRead | null | "no-answer">; safe?: (url: string) => Promise<unknown>; deliver?: typeof deliverNotice; now?: Date; siteUrl?: string };
 
 /** For every account whose plan includes alerts. Its errors name no customer: the job's log is public. */
 export async function sendCertificateReminders(supabase: SupabaseClient, deps: ReminderDeps = {}): Promise<ReminderResult> {
@@ -84,7 +84,7 @@ export async function sendCertificateReminders(supabase: SupabaseClient, deps: R
     await Promise.all(
       hosts.slice(i, i + AT_ONCE).map(async (host) => {
         const cert = await safe(`https://${host}/`).then(() => read(host)).catch(() => null);
-        if (!cert?.validTo) return void out.unanswered++;
+        if (!cert || cert === "no-answer" || !cert.validTo) return void out.unanswered++;
         const stage = stageFor(cert, now);
         if (!stage) return;
         const reminder = { host, validTo: new Date(cert.validTo).toISOString(), stage, issuer: cert.issuer };

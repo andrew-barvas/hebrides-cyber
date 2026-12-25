@@ -1,0 +1,439 @@
+// @vitest-environment node
+// Every customer route that takes an id (in its path, its query or its body)
+// or another account's id, called by a second account that has the top plan and
+// knows the id. The server's database client bypasses the
+// database's own rules, so each route has to check ownership itself.
+//
+// Each case runs twice. The owner's call must get past the ownership check, or
+// the case proves nothing. The other account's must be refused, show nothing of the owner's, and change nothing.
+//
+// A new route that takes an id fails the first test until it has a case or a
+// reason not to.
+import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { NextApiHandler } from "next";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createMocks } from "node-mocks-http";
+import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
+import { POSTGREST_BIN, startPostgrest, type Postgrest } from "./postgrest";
+
+const { state } = vi.hoisted(() => {
+  delete process.env.CREDENTIALS_ENC_KEY; // stops the login recorder before it opens a browser
+  process.env.THREAT_WATCH_ENABLED = "true";
+  process.env.ASSET_REGISTER_ENABLED = "true";
+  process.env.EXPLOIT_REQUESTS_ENABLED = "true";
+  process.env.SCORE_BENCHMARK_ENABLED = "true";
+  return { state: { client: null as unknown } };
+});
+vi.mock("@/lib/supabaseAdmin", () => ({
+  getSupabaseAdmin: () => state.client,
+  supabaseAdmin: new Proxy({}, { get: (_t, p) => Reflect.get(state.client as object, p) }),
+}));
+vi.mock("@/lib/email", async (original) => ({ ...(await original<typeof import("@/lib/email")>()), sendEmail: async () => ({ ok: true }) }));
+// Bob has connected and proved a repository of his own, so only the scan is Ann's.
+vi.mock("@/lib/githubApp", async (original) => ({ ...(await original<object>()), resolveGithubAuth: async () => ({ token: "not-a-real-token" }) }));
+vi.mock("@/lib/repoProof", async (original) => ({ ...(await original<object>()), checkRepoProof: async () => "ok" }));
+
+// Nothing here may leave the machine: a case that gets as far as GitHub, a
+// tracker or a webhook fails there instead.
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input);
+  if (url.hostname !== "127.0.0.1") throw new Error("no network in this test");
+  return realFetch(input, init);
+};
+
+const PORT = 3991; // PostgREST; the /rest/v1 proxy is on PORT + 1
+const ANN = "aaaaaaaa-0000-4000-8000-0000000000b1";
+const BOB = "bbbbbbbb-0000-4000-8000-0000000000b1";
+const CARL = "cccccccc-0000-4000-8000-0000000000b1"; // on Ann's team
+const HOST = "ann-only.test"; // in Ann's rows, never in anything Bob is sent
+const SLUG = "shared-threat";
+
+const routes = (import.meta as unknown as { glob: (p: string) => Record<string, () => Promise<{ default: NextApiHandler }>> }).glob("../../src/pages/api/**/*.ts");
+const routeName = (file: string) => file.replace("../../src/pages/api/", "").replace(/\.ts$/, "");
+
+/** Open to anyone who has the link, or the same for everyone. */
+const PUBLIC: Record<string, string> = {
+  "badge/[scanId]": "A public badge: only a grade, and only if the owner turned it on.",
+  "plans/[token]": "The secret link is the permission.",
+  "plans/[token]/done": "The secret link is the permission.",
+  "reports/[token]": "The secret link is the permission.",
+  "profile-badge/[slug]": "Published by the owner.",
+  "profile/[slug]/documents/[id]": "Published by the owner; on-request files need an approved link.",
+  "profile/[slug]/documents/[id]/request": "Anyone may ask for a published profile's document.",
+  "v1/threats/[slug]/index": "The shared threat catalogue.",
+};
+
+/** Takes an id, but not one that belongs to an account here. */
+const NOT_OURS: Record<string, string> = {
+  "account/ticket-integration": "Linear's team id, sent with the caller's own Linear key.",
+  "engagements/index": "The owner's id is read only from an admin.",
+  "work/index": "Filters the caller's own list by person.",
+};
+/** How a route outside the path list takes an id, or lets a caller name another account. */
+const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(/;
+
+type Ids = Record<string, string>;
+type Case = { route: string; method: string; query: (i: Ids) => Record<string, string>; body?: (i: Ids) => unknown; /** No single record to refuse: the answer only has to leave Ann's data out. */ listing?: true; /** Answers the same whether or not there was anything to change, so only the database can tell. */ silent?: true; /** Other answers that also refuse. */ refusals?: number[]; /** What the owner's call stops at, past the ownership check. */ owner?: number; /** For our own staff: refused to every customer, the owner included. */ staff?: true };
+const by = (key: string) => (i: Ids) => ({ id: i[key] });
+const c = (route: string, method: string, key: string, body?: (i: Ids) => unknown): Case => ({ route, method, query: by(key), body });
+const send = (route: string, method: string, body: (i: Ids) => unknown, more: Partial<Case> = {}): Case => ({ route, method, query: () => ({}), body, ...more });
+const ask = (route: string, query: (i: Ids) => Record<string, string>, more: Partial<Case> = {}): Case => ({ route, method: "GET", query, ...more });
+/** The caller names Ann's account. */
+const account = (route: string, more: Record<string, string> = {}): Case => ask(route, () => ({ account: ANN, ...more }));
+const FINDING = { checkId: "tls.expired" };
+const TEMPLATE = { name: "New", subject: "Hello", senderName: "IT", senderLocalPart: "it", bodyHtml: "<p>{{link}}</p>", lessonClues: ["One"] };
+const DAY = 86_400_000;
+const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+
+// Reads first and deletes last, since the owner's calls run in this order.
+const CASES: Case[] = [
+  c("asset-register/[id]", "GET", "asset"),
+  c("asset-register/[id]", "PATCH", "asset", () => ({ notes: "changed" })),
+  c("awareness/assignments/[id]", "POST", "assignment", () => ({ action: "waive", reason: "On long-term leave" })),
+  c("awareness/campaigns/[id]", "GET", "campaign"),
+  c("awareness/templates/[id]", "GET", "template"),
+  c("awareness/templates/[id]", "PATCH", "template", () => TEMPLATE),
+  c("awareness/templates/[id]", "POST", "template", () => ({ action: "retire" })),
+  c("engagements/[id]/index", "GET", "engagement"),
+  c("engagements/[id]/progress", "GET", "engagement"),
+  c("engagements/[id]/handling", "GET", "engagement"),
+  c("engagements/[id]/letters", "GET", "engagement"),
+  c("engagements/[id]/messages", "GET", "engagement"),
+  c("engagements/[id]/report", "GET", "engagement"),
+  c("engagements/[id]/report-json", "GET", "engagement"),
+  c("engagements/[id]/report-pdf", "GET", "engagement"),
+  c("engagements/[id]/report-versions", "GET", "engagement"),
+  c("engagements/[id]/retests", "GET", "engagement"),
+  c("engagements/[id]/messages", "POST", "engagement", () => ({ action: "send", body: "Hello" })),
+  c("engagements/[id]/activity", "POST", "engagement", (i) => ({ activityId: i.activity, response: "alerted" })),
+  c("engagements/[id]/letters", "POST", "engagement", () => ({ action: "issue", showSystems: true, showFindings: true })),
+  c("engagements/[id]/report", "POST", "engagement", () => ({ action: "acknowledge" })),
+  c("engagements/[id]/retests", "POST", "engagement", (i) => ({ action: "request", itemIds: [i.reportItem], name: "Ann", role: "Owner", agree: true })),
+  c("engagements/[id]/handling", "POST", "booked", () => ({ action: "add", host: HOST, label: "Login", secret: "not-a-real-secret" })),
+  { ...c("engagements/[id]/scope", "POST", "booked", () => ({ add: [{ host: `new.${HOST}`, included: true }] })), staff: true },
+  { ...c("engagements/[id]/contacts", "PUT", "booked", () => ({ contacts: [{ kind: "technical", name: "Ann", email: "ann@example.test" }] })), staff: true },
+  { ...c("engagements/[id]/windows", "PUT", "booked", () => ({ windows: [{ startsAt: at(1), endsAt: at(1.2) }] })), staff: true },
+  c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
+  c("exploitability/assessments/[id]", "GET", "assessment"),
+  c("kit-watch/[id]", "PATCH", "kit", () => ({ label: "Office" })),
+  c("kit-watch/alerts/[id]", "PATCH", "kitAlert", () => ({ patchedOn: null, note: "Looked at" })),
+  c("kit-watch/[id]", "DELETE", "kit"),
+  c("lookout/reports/[id]", "GET", "lookout"),
+  c("lookout/reports/[id]", "POST", "lookout", () => ({ action: "acknowledge" })),
+  c("questionnaires/[id]/index", "GET", "questionnaire"),
+  c("questionnaires/[id]/export", "GET", "questionnaire"),
+  // Says how many answers it worded: none, for a questionnaire that isn't the caller's.
+  { ...c("questionnaires/[id]/word", "POST", "questionnaire"), listing: true },
+  c("questionnaires/[id]/index", "PATCH", "questionnaire", (i) => ({ action: "accept", answerIds: [i.answer] })),
+  c("questionnaires/[id]/index", "DELETE", "questionnaire"),
+  c("scans/[id]/benchmark", "GET", "scan"),
+  c("scans/[id]/ce-readiness", "GET", "scan"),
+  c("scans/[id]/screenshots/index", "GET", "scan"),
+  c("scans/[id]/shares", "GET", "scan"),
+  { route: "scans/[id]/retest-finding", method: "GET", query: (i) => ({ id: i.scan, ...FINDING }) },
+  c("scans/[id]/ai-fix", "POST", "scan", () => ({ checkId: "tls.expired" })),
+  c("scans/[id]/create-ticket", "POST", "scan", () => ({ checkId: "tls.expired" })),
+  c("scans/[id]/shares", "POST", "scan", () => ({ expires_in_days: 7 })),
+  c("scans/[id]/shares", "DELETE", "scan", (i) => ({ id: i.share })),
+  c("scans/[id]/retest-finding", "POST", "scan", () => ({ checkId: "tls.expired" })),
+  { ...c("scans/[id]/replay", "POST", "scan"), owner: 400 }, // the test site has no address
+  c("threats/exposures/[id]/index", "GET", "exposure"),
+  c("threats/exposures/[id]/index", "PATCH", "exposure", () => ({ status: "in_progress" })),
+  c("threats/exposures/[id]/checklist", "PUT", "exposure", () => ({ position: 0, done: true })),
+  c("threats/exposures/[id]/mitigations", "POST", "exposure", () => ({ description: "Blocked at the firewall" })),
+  c("threats/exposures/[id]/mitigations", "DELETE", "exposure", (i) => ({ id: i.mitigation })),
+  c("threats/exposures/[id]/recheck", "POST", "exposure"),
+  c("threats/exposures/[id]/risk", "POST", "exposure", () => ({ action: "request", reason: "Being replaced next month", until: at(20) })),
+  c("threats/exposures/[id]/ticket", "POST", "exposure", () => ({})),
+  c("threats/assets/[id]", "PATCH", "threatAsset", () => ({ criticality: "high" })),
+  c("threats/views/[id]", "PATCH", "view", () => ({ name: "Renamed" })),
+  c("threats/views/[id]", "DELETE", "view"),
+  c("threats/tags/[id]", "DELETE", "tag"),
+  c("trust-documents/requests/[id]", "POST", "docRequest", () => ({ decision: "decline" })),
+  c("trust-documents/[id]", "PATCH", "document", () => ({ title: "Renamed" })),
+  c("trust-documents/[id]", "DELETE", "document"),
+  c("fix-plans/[id]", "DELETE", "plan"),
+  c("v1/scans/[id]", "GET", "scan"),
+  c("v1/scans/[id]/compliance", "GET", "scan"),
+  c("v1/scans/[id]/exploitability", "GET", "scan"),
+  c("v1/scans/[id]/export", "GET", "scan"),
+  c("v1/scans/[id]/plan", "GET", "scan"),
+  c("v1/scans/[id]/remediation-pack", "GET", "scan"),
+  { ...c("v1/scans/[id]/sbom", "GET", "scan"), owner: 404 }, // the scan has no dependency list
+  { route: "scans/[id]/screenshots/[file]", method: "GET", query: (i) => ({ id: i.scan, file: "home.jpg" }), owner: 404 },
+  { route: "v1/threats/[slug]/exposures/[id]", method: "PATCH", query: (i) => ({ slug: SLUG, id: i.exposure }), body: () => ({ status: "in_progress" }) },
+  { route: "v1/targets/[host]/trend", method: "GET", query: () => ({ host: HOST }), listing: true },
+  { route: "v1/threats/[slug]/exposures/index", method: "GET", query: () => ({ slug: SLUG }), listing: true },
+  { route: "v1/threats/[slug]/vex", method: "GET", query: () => ({ slug: SLUG }), listing: true },
+  { route: "threats/[slug]/index", method: "GET", query: () => ({ slug: SLUG }), listing: true },
+  { route: "threats/[slug]/exposures", method: "GET", query: () => ({ slug: SLUG }), listing: true },
+  { route: "threats/[slug]/timeline", method: "GET", query: () => ({ slug: SLUG }), listing: true },
+];
+
+const ID_ELSEWHERE: Case[] = [
+  account("account/audit-export"),
+  account("asset-register/index"),
+  account("awareness/export"),
+  account("awareness/index"),
+  account("findings/assign"),
+  account("findings/board"),
+  account("findings/comments", { host: HOST, checkId: FINDING.checkId }),
+  account("findings/index"),
+  account("threats/coverage"),
+  account("threats/exposures/index"),
+  account("threats/exposures/options"),
+  account("threats/index"),
+  account("threats/report/index"),
+  account("threats/report/schedules"),
+  account("threats/trends"),
+  account("threats/views/index"),
+  { route: "awareness/templates/index", method: "POST", query: () => ({ account: ANN }), body: () => TEMPLATE },
+  { route: "threats/tags/index", method: "POST", query: () => ({ account: ANN }), body: () => ({ name: "added" }) },
+  ask("exploitability/assessments/index", (i) => ({ scanId: i.scan })),
+  ask("exploitability/chains/index", (i) => ({ engagementId: i.engagement })),
+  ask("findings/triage", (i) => ({ scanId: i.scan })),
+  ask("generate-report", (i) => ({ scan_id: i.scan })),
+  ask("lookout/report-versions", (i) => ({ id: i.lookout })),
+  ask("lookout/report-versions", (i) => ({ id: i.lookout, version: "1" })),
+  ask("lookout/report-pdf", (i) => ({ id: i.lookout, format: "html" })),
+  ask("team/invites/index", (i) => ({ team_id: i.team })),
+  ask("webhooks/deliveries", (i) => ({ webhook_id: i.webhook }), { listing: true }),
+  send("account/target-auth", "DELETE", (i) => ({ monitoredTargetId: i.target })),
+  send("account/record-login", "POST", (i) => ({ monitoredTargetId: i.target, loginUrl: "http://127.0.0.1/", username: "a", password: "not-a-real-secret", acknowledged: true }), { owner: 503 }),
+  send("account/offensive-authorization", "POST", (i) => ({ targetUrl: "https://both.test", acknowledge: true, expiresAt: at(3), engagementId: i.engagement }), { owner: 409 }),
+  send("asset-register/site", "PUT", (i) => ({ monitoredTargetId: i.target, criticality: "high", environment: null })),
+  send("engagement-requests", "POST", (i) => ({ action: "cancel", requestId: i.request }), { refusals: [409] }),
+  send("estate/review", "POST", (i) => ({ ids: [i.discovered], decision: "accepted" })),
+  send("exploitability/chains/index", "POST", (i) => ({ engagementId: i.engagement })),
+  send("findings/status", "PUT", () => ({ targetHost: HOST, ...FINDING, status: "in_progress", account: ANN })),
+  send("findings/triage", "PUT", (i) => ({ scanId: i.scan, ...FINDING, state: "accepted_risk", reason: "Being replaced" })),
+  send("findings/triage", "DELETE", (i) => ({ scanId: i.scan, ...FINDING })),
+  send("findings/assign", "PUT", () => ({ items: [{ targetHost: HOST, ...FINDING }], assigneeId: CARL }), { refusals: [400] }),
+  { route: "findings/comments", method: "DELETE", query: (i) => ({ id: i.comment, account: ANN }) },
+  { route: "findings/comments", method: "DELETE", query: (i) => ({ id: i.comment2 }) },
+  send("fix-plans/index", "POST", (i) => ({ scanId: i.scan, checkIds: [FINDING.checkId] })),
+  send("generate-fix-pr", "POST", (i) => ({ scanId: i.scan, githubRepo: "example/site" }), { owner: 502 }),
+  send("run-scan", "POST", (i) => ({ targetUrl: `https://${HOST}`, scanId: i.scan })),
+  send("threats/alert-routes", "PUT", () => ({ extra_recipients: [CARL] }), { refusals: [400] }),
+  send("threats/exposures/bulk", "POST", (i) => ({ action: "tag_add", ids: [i.exposure], tag: i.tag2 })),
+  send("threats/exposures/bulk", "POST", (i) => ({ action: "request_risk", ids: [i.exposure], reason: "Being replaced next month", until: at(20) }), { silent: true }),
+  send("work/test-finding", "PATCH", (i) => ({ id: i.reportItem, status: "in_progress" })),
+  send("work/ticket", "POST", (i) => ({ id: i.reportItem }), { owner: 409 }),
+  send("webhooks/deliveries", "POST", (i) => ({ id: i.delivery }), { refusals: [409] }),
+  send("webhooks", "PATCH", (i) => ({ id: i.webhook, events: ["scan.completed", "threat.exposure.opened"] })),
+  send("keys", "PATCH", (i) => ({ id: i.key, scopes: ["scans:read"] })),
+  send("keys", "PATCH", (i) => ({ id: i.key, allowed_cidrs: ["203.0.113.0/24"] })),
+  send("account/custom-checks", "PATCH", (i) => ({ id: i.check, enabled: false })),
+  send("account/scheduled-reports", "PATCH", (i) => ({ id: i.scanSchedule, enabled: false }), { silent: true }),
+  send("account/siem-integration", "PATCH", (i) => ({ id: i.siem, enabled: false }), { silent: true }),
+  send("threats/report/schedules", "PATCH", (i) => ({ id: i.threatSchedule, enabled: false })),
+  send("threats/portfolio/schedules", "PATCH", (i) => ({ id: i.portfolioSchedule, enabled: false })),
+  send("awareness/rules", "PATCH", (i) => ({ id: i.rule, trigger: "clicked", course_id: "spotting-phishing", required: false, due_days: 9, reminder_days: [3] })),
+  send("team/members", "PATCH", (i) => ({ team_id: i.team, user_id: CARL, role: "auditor" })),
+  send("team/members", "POST", (i) => ({ team_id: i.team, email: "new@example.test" })),
+  send("team/invites/index", "DELETE", (i) => ({ team_id: i.team, id: i.invite })),
+  send("team/members", "DELETE", (i) => ({ team_id: i.team, user_id: CARL })),
+  send("account/api-spec", "DELETE", (i) => ({ id: i.spec }), { silent: true }),
+  send("account/cloud-credentials", "DELETE", (i) => ({ id: i.cloud })),
+  send("account/custom-checks", "DELETE", (i) => ({ id: i.check }), { silent: true }),
+  send("account/scheduled-reports", "DELETE", (i) => ({ id: i.scanSchedule }), { silent: true }),
+  send("account/siem-integration", "DELETE", (i) => ({ id: i.siem }), { silent: true }),
+  send("agent/devices", "DELETE", (i) => ({ id: i.device })),
+  send("awareness/rules", "DELETE", (i) => ({ id: i.rule })),
+  send("threats/report/schedules", "DELETE", (i) => ({ id: i.threatSchedule })),
+  send("threats/portfolio/schedules", "DELETE", (i) => ({ id: i.portfolioSchedule })),
+  send("webhooks", "DELETE", (i) => ({ id: i.webhook }), { silent: true }),
+  send("keys", "DELETE", (i) => ({ id: i.key }), { silent: true }),
+];
+// Before CASES: those end by deleting the records these ones name.
+const ALL = [...ID_ELSEWHERE, ...CASES];
+
+it("has a case for every customer route with an id in its path", () => {
+  const known = new Set([...CASES.map((k) => k.route), ...Object.keys(PUBLIC)]);
+  const found = Object.keys(routes).map(routeName).filter((r) => r.includes("[") && !r.startsWith("admin/"));
+  expect(found.length).toBeGreaterThan(50);
+  expect(found.filter((r) => !known.has(r)), "Add a case, or a reason in PUBLIC").toEqual([]);
+  expect([...known].filter((r) => !found.includes(r)), "No such route any more").toEqual([]);
+});
+
+it("has a case for every other customer route that takes an id", () => {
+  const known = new Set([...ID_ELSEWHERE.map((k) => k.route), ...Object.keys(NOT_OURS)]);
+  const found = Object.keys(routes).filter((f) => !f.includes("[") && !f.includes("/api/admin/") && TAKES_AN_ID.test(readFileSync(path.resolve(__dirname, f), "utf8"))).map(routeName);
+  expect(found.length).toBeGreaterThan(40);
+  expect(found.filter((r) => !known.has(r)), "Add a case, or a reason in NOT_OURS").toEqual([]);
+  expect([...known].filter((r) => !found.includes(r)), "No longer takes an id").toEqual([]);
+});
+
+describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Postgres)", () => {
+  let db: TestDb;
+  let api: Postgrest;
+  const ids: Ids = {};
+
+  /** Inserts a row, filling any required column that isn't given. */
+  async function seed(table: string, row: Record<string, unknown>): Promise<string> {
+    const { rows: needed } = await db.pool.query(
+      "select column_name as name, udt_name as type from information_schema.columns where table_schema = 'public' and table_name = $1 and is_nullable = 'NO' and column_default is null and is_identity = 'NO'",
+      [table],
+    );
+    const blank: Record<string, unknown> = { text: "x", uuid: randomUUID(), int4: 1, int2: 1, bool: true, jsonb: "{}", timestamptz: at(0), date: at(0).slice(0, 10) };
+    const full: Record<string, unknown> = { ...Object.fromEntries(needed.map((n) => [n.name, blank[n.type]])), ...row };
+    const cols = Object.keys(full);
+    const { rows } = await db.pool.query(
+      `insert into public.${table} (${cols.join(", ")}) values (${cols.map((_, n) => `$${n + 1}`).join(", ")}) returning *`,
+      cols.map((k) => (full[k] !== null && typeof full[k] === "object" && !Array.isArray(full[k]) ? JSON.stringify(full[k]) : full[k])),
+    );
+    return rows[0].id;
+  }
+
+  /** Every row in the database except the logs a refused request may add to. */
+  async function snapshot(): Promise<Map<string, string>> {
+    const { rows } = await db.pool.query("select tablename as t from pg_tables where schemaname = 'public' and tablename not in ('audit_logs', 'email_events') order by 1");
+    const out = new Map<string, string>();
+    for (const { t } of rows) out.set(t, JSON.stringify((await db.pool.query(`select to_jsonb(x) as r from public.${t} x order by 1`)).rows));
+    return out;
+  }
+
+  async function call(k: Case, user: string) {
+    const { req, res } = createMocks({ method: k.method as "GET", query: k.query(ids), body: (k.body?.(ids) ?? {}) as Record<string, unknown>, headers: { authorization: `Bearer ${user}` } });
+    await (await routes[`../../src/pages/api/${k.route}.ts`]()).default(req as never, res as never);
+    const raw = res._isEndCalled() ? res._getData() : "";
+    return { status: res._getStatusCode(), text: Buffer.isBuffer(raw) ? raw.toString("latin1") : typeof raw === "string" ? raw : JSON.stringify(raw) };
+  }
+
+  beforeAll(async () => {
+    db = await createTestDb();
+    api = await startPostgrest(db, PORT);
+    const client = api.client as SupabaseClient;
+    client.auth.getUser = (async (token: string) =>
+      [ANN, BOB].includes(token) ? { data: { user: { id: token, email: "x@example.test", factors: [] } }, error: null } : { data: { user: null }, error: { message: "bad token" } }) as never;
+    state.client = client;
+    await vi.waitFor(async () => {
+      const { error } = await client.from("scans").select("id").limit(1);
+      if (error) throw new Error(error.message);
+    }, { timeout: 60_000, interval: 500 });
+
+    for (const [id, name] of [[ANN, "ann"], [BOB, "bob"], [CARL, "carl"]]) {
+      await db.pool.query("insert into auth.users (id, email) values ($1, $2)", [id, `${name}@example.test`]);
+      await seed("subscriptions", { owner: id, plan: "tier_a", status: "active" });
+      if (id === CARL) continue;
+      await seed("monitored_targets", { owner: id, target_url: "https://both.test" });
+      await seed("repo_connections", { owner: id, github_repo: "example/site" });
+      await seed("verifications", { owner: id, domain: "both.test", verified_at: at(-1), last_checked_at: at(-1), expires_at: at(60) });
+    }
+    const owner = ANN;
+    const finding = { check_id: "tls.expired", host: HOST, severity: "high", title: `Expired certificate on ${HOST}` };
+
+    ids.target = await seed("monitored_targets", { owner, target_url: `https://${HOST}` });
+    ids.scan = await seed("scans", { owner, target_url: `https://${HOST}`, status: "completed" });
+    await seed("scan_results", { scan_id: ids.scan, score: 71, results: { findings: [{ checkId: finding.check_id, id: finding.check_id, title: finding.title, severity: "high", detail: "d", remediation: "r" }] } });
+    ids.share = await seed("report_shares", { scan_id: ids.scan, token: "share-token" });
+    ids.assessment = await seed("exploitability_assessments", { owner, scan_id: ids.scan, host: HOST, check_id: finding.check_id, score: 50, band: "likely", confidence: "high", factors: "[]", conditions: "[]" });
+    ids.plan = await seed("fix_plans", { owner, target_host: HOST, token_hash: "a".repeat(64), expires_at: at(9) });
+
+    ids.asset = await seed("assets", { owner, kind: "web_host", asset_key: HOST, label: HOST });
+    ids.tag = await seed("account_tags", { owner, name: "ann-tag" });
+    ids.threatAsset = await seed("threat_assets", { owner, kind: "web_host", asset_key: HOST, label: HOST });
+    const threat_id = await seed("threats", { slug: SLUG, name: "Shared threat", status: "published", current_version: 1, published_at: at(-1) });
+    const snapshot = { schema: 1, version: 1, publishedAt: at(-1), changeNote: null, slug: SLUG, name: "Shared threat", severity: "high", summary: "s", affectedText: "a", fixText: "f", mitigationText: null, blogSlug: null, disclosedAt: null, cves: [], rules: [], safeChecks: [], guidance: { fix: [], afterPatch: [] }, sources: [] };
+    await seed("threat_versions", { threat_id, version: 1, snapshot });
+    await seed("threat_guidance", { threat_id, kind: "fix", text: "Update it" });
+    ids.exposure = await seed("threat_exposures", { owner, threat_id, asset_id: ids.threatAsset, verdict: "exposed", confidence: "high", reason: "version_in_range", status: "open" });
+    ids.mitigation = await seed("threat_exposure_mitigations", { owner, exposure_id: ids.exposure, description: "Old rule" });
+    ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
+
+    ids.kit = await seed("kit_items", { owner, other_name: "Router", label: HOST });
+    ids.kitAlert = await seed("emerging_threat_alerts", { owner, target_host: HOST, cve_id: "CVE-2026-1", confidence: "affected", product: "Router", kit_item_id: ids.kit });
+    ids.lookout = await seed("lookout_reports", { customer: ANN, status: "published", summary: HOST });
+    const copy = JSON.stringify({ period_start: "2026-11-01", period_end: "2026-11-30", summary: HOST, items: [], galleryScanId: null, lookalikes: [], breaches: [], trends: [] });
+    await seed("lookout_report_versions", { report_id: ids.lookout, customer: ANN, version: 1, content: copy, sha256: createHash("sha256").update(copy).digest("hex"), published_at: at(-1) });
+    ids.questionnaire = await seed("questionnaires", { owner, name: HOST, source_format: "csv", headers: "[\"Q\",\"A\"]", rows: "[[\"Q\",\"A\"],[\"Do you patch?\",\"\"]]", question_column: 0 });
+    ids.answer = await seed("questionnaire_answers", { owner, questionnaire_id: ids.questionnaire, row_index: 1, question: "Do you patch?", answer: "Yes", draft_answer: "Yes", status: "draft" });
+    await seed("security_profiles", { owner, target_host: HOST, slug: "annprofile123" });
+    ids.document = await seed("trust_documents", { owner, target_host: HOST, title: HOST, kind: "policy", object_key: "k", size_bytes: 1, sha256: "b".repeat(64) });
+    ids.docRequest = await seed("trust_document_requests", { document_id: ids.document, requester_email: "r@example.test" });
+
+    ids.template = await seed("phishing_templates", { owner, sender_local_part: "it", name: HOST, lesson_clues: ["One"] });
+    const authorization_id = await seed("phishing_authorizations", { owner, authorised_by_email: "a@example.test", domains: [HOST], window_end: at(5), expires_at: at(6) });
+    ids.campaign = await seed("phishing_campaigns", { owner, template_id: ids.template, authorization_id, name: HOST, status: "done", window_end: at(5) });
+    ids.assignment = await seed("training_assignments", { owner, recipient_email: `staff@${HOST}` });
+
+    const events = ["scan.completed"];
+    ids.tag2 = await seed("account_tags", { owner, name: "ann-second" });
+    ids.discovered = await seed("asset_inventory", { owner, target_url: `https://${HOST}`, hostname: `old.${HOST}`, kind: "subdomain", review_state: "candidate" });
+    ids.comment = await seed("finding_comments", { owner, target_host: HOST, check_id: FINDING.checkId, author: ANN, body: HOST });
+    ids.comment2 = await seed("finding_comments", { owner, target_host: HOST, check_id: FINDING.checkId, author: ANN, body: HOST });
+    ids.webhook = await seed("webhooks", { owner, url: `https://${HOST}/hook`, events });
+    ids.delivery = await seed("webhook_deliveries", { owner, webhook_id: ids.webhook, event_id: "evt_annsdelivery", event_type: "scan.completed", status: "dead", payload: { host: HOST } });
+    ids.key = await seed("api_keys", { owner, name: HOST });
+    ids.check = await seed("custom_nuclei_templates", { owner, template_id: "anns-check", severity: "low" });
+    ids.scanSchedule = await seed("scheduled_reports", { owner, kind: "scan", frequency: "weekly", recipients: ["ann@example.test"] });
+    ids.threatSchedule = await seed("scheduled_reports", { owner, kind: "threat_watch", frequency: "weekly", threat_view_id: ids.view, sections: "[\"summary\"]", recipients: ["ann@example.test"] });
+    ids.portfolioSchedule = await seed("scheduled_reports", { owner, kind: "threat_portfolio", frequency: "weekly", recipients: ["ann@example.test"] });
+    ids.siem = await seed("siem_integrations", { owner, type: "webhook", endpoint: `https://${HOST}/siem` });
+    ids.spec = await seed("api_specs", { owner, target_url: `https://${HOST}` });
+    ids.cloud = await seed("cloud_credentials", { owner, provider: "aws" });
+    ids.device = await seed("agent_devices", { owner, name: HOST, token_hash: "c".repeat(64) });
+    ids.rule = await seed("training_rules", { owner, trigger: "clicked", course_id: "spotting-phishing", due_days: 7 });
+    ids.team = await seed("teams", { owner_id: ANN, name: HOST });
+    await seed("team_members", { team_id: ids.team, user_id: CARL, role: "developer" });
+    ids.invite = await seed("team_invites", { team_id: ids.team, email: `invited@${HOST}`, token_hash: "d".repeat(64) });
+    ids.request = await seed("engagement_requests", { owner, organisation: HOST, systems: [HOST], goal: "A test", status: "open" });
+
+    ids.booked = await seed("engagements", { owner, reference: "HC-1", created_by: ANN, state: "booked" });
+    ids.engagement = await seed("engagements", { owner, reference: `HC-${HOST}`, created_by: ANN, state: "reported" });
+    const engagement_id = ids.engagement;
+    await seed("engagement_scope_hosts", { engagement_id, owner, host: HOST });
+    ids.activity = await seed("engagement_activity", { engagement_id, owner, host: HOST, kind: "manual", description: "Tried a login", shared_at: at(-1) });
+    const report_id = await seed("engagement_reports", { engagement_id, owner, status: "published", published_at: at(-1), summary: HOST });
+    ids.reportItem = await seed("engagement_report_items", { report_id, ...finding, outcome: "confirmed" });
+  });
+  afterAll(async () => {
+    api?.stop();
+    await db?.drop();
+  });
+
+  const bobs = new Map<Case, string>();
+  const name = (k: Case) => `${k.method} ${k.route}`;
+
+  describe("the other account", () => {
+    let before: Map<string, string>;
+    beforeAll(async () => {
+      before = await snapshot();
+    });
+
+    it.each(ALL.map((k) => [name(k), k] as const))("%s", async (_n, k) => {
+      const { status, text } = await call(k, BOB);
+      bobs.set(k, `${status} ${text}`);
+      // The trend route repeats the host it was asked about.
+      expect(text.replace(`"host":"${HOST}"`, "")).not.toContain(HOST);
+      if (k.listing) return expect([200, 404]).toContain(status);
+      // "changed nothing" below decides the silent ones.
+      if (k.silent) return expect([200, 204, 404]).toContain(status);
+      // A plan or a sign-in problem isn't the ownership check answering.
+      if (status === 403) return expect(text).toMatch(/Forbidden|do not own|Not your scan|Only the team owner|have permission/);
+      expect([404, ...(k.refusals ?? [])], `${status} ${text}`).toContain(status);
+    });
+
+    it("changed nothing", async () => {
+      const after = await snapshot();
+      expect([...after].filter(([t, rows]) => rows !== before.get(t)).map(([t]) => t)).toEqual([]);
+    });
+  });
+
+  // Proves the refusals above came from the ownership check.
+  describe("the owner gets past the check", () => {
+    it.each(ALL.filter((k) => !k.staff).map((k) => [name(k), k] as const))("%s", async (_n, k) => {
+      const before = k.silent && (await snapshot());
+      const { status, text } = await call(k, ANN);
+      if (!k.listing && !k.silent) expect(`${status} ${text}`).not.toBe(bobs.get(k));
+      if (k.owner) return expect(status, text).toBe(k.owner);
+      if (before) expect([...(await snapshot())].some(([t, rows]) => rows !== before.get(t)), "nothing changed").toBe(true);
+      expect([400, 401, 403, 404, 405, 429, 500], `${status} ${text.slice(0, 300)}`).not.toContain(status);
+    });
+  });
+});
