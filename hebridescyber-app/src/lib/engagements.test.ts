@@ -166,6 +166,13 @@ describe("applyScopeChanges", () => {
     expect(writes.map((w) => w.op)).toEqual(["update", "insert"]);
   });
 
+  it("changes nothing when the asset register can't be read", async () => {
+    const { admin, writes } = fakeAdmin({ assets: [{ error: { code: "XX000" } }] });
+    expect((await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: "a.test", included: true }], remove: [] })).status).toBe("error");
+    expect(writes).toEqual([]);
+    expect(actions()).toEqual([]);
+  });
+
   it("is a failure on a failed write, without claiming the change", async () => {
     const { admin } = fakeAdmin({ engagement_scope_hosts: [{ data: [] }, { error: { code: "XX000" } }] });
     expect((await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: "a.test", included: true }], remove: [] })).status).toBe("error");

@@ -159,4 +159,15 @@ describe("enqueue-scheduled-scans on accounts larger than one database answer", 
     expect(error).toHaveBeenCalled();
     expect(JSON.stringify(error.mock.calls)).not.toContain("site-1.test");
   });
+
+  it.each(["scan_jobs", "scans"])("queues no second scan of a site when its earlier %s can't be read", async (table) => {
+    const { queued, log, error } = await runCapped(
+      { subscriptions: [{ id: "sub1", owner: "o1", plan: "pro", status: "active" }], monitored_targets: [target(1, "o1")] },
+      (db) => db.fail({ table, op: "select", message: "statement timeout" })
+    );
+    expect(queued).toEqual([]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("t-00001"), "statement timeout");
+    expect(JSON.stringify(error.mock.calls)).not.toContain("site-1.test");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("1 unreadable"));
+  });
 });

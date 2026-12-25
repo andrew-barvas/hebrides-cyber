@@ -11,6 +11,7 @@
 // owner has already triaged (action/index.js does).
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { respondInternalError } from "@/lib/apiError";
 import { loadTriageIndexForTarget } from "@/lib/findingTriage";
 import { buildScanReport, findPreviousFindings, pendingScanReport } from "@/lib/scanReport";
 
@@ -22,16 +23,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const scanId = req.query.id as string;
 
-  const { data: scan } = await supabaseAdmin
+  const { data: scan, error: scanError } = await supabaseAdmin
     .from("scans")
     .select("id, owner, target_url, status, created_at")
     .eq("id", scanId)
     .maybeSingle();
 
+  if (scanError) return respondInternalError(res, "v1/scans/[id]", scanError);
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if (scan.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
 
-  const { data: result } = await supabaseAdmin
+  const { data: result, error: resultError } = await supabaseAdmin
     .from("scan_results")
     .select("results, summary, score, created_at")
     .eq("scan_id", scanId)
@@ -39,7 +41,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .limit(1)
     .maybeSingle();
 
-  if (!result) return res.status(200).json(pendingScanReport(scan));
+  if (resultError) return respondInternalError(res, "v1/scans/[id]", resultError);
+  if (!result) {
+    // A CI check passes on "completed" with no findings, so never say that of
+    // a scan whose results we don't have.
+    if (scan.status === "completed") {
+      return respondInternalError(res, "v1/scans/[id]", new Error(`completed scan ${scanId} has no results`), { publicMessage: "This scan's results couldn't be read. Try again." });
+    }
+    return res.status(200).json(pendingScanReport(scan));
+  }
 
   const [previous, triage] = await Promise.all([
     findPreviousFindings(supabaseAdmin, scan.owner, scan.id, scan.target_url, scan.created_at),

@@ -135,3 +135,16 @@ describe("freeScansUsed", () => {
     expect(FREE_TIER_EXHAUSTED_MESSAGE).toMatch(/contact us/i);
   });
 });
+
+describe("isFreeTierExhausted when the database can't be read", () => {
+  const down = { data: null, count: null, error: { message: "connection reset" } };
+  const used = { data: null, count: FREE_SCANS_ALLOWED, error: null };
+
+  it.each([
+    ["the account", { users: down, subscriptions: { data: null, error: null }, scans: used }],
+    ["the subscription", { users: { data: null, error: null }, subscriptions: down, scans: used }],
+    ["the scan count", { users: { data: null, error: null }, subscriptions: { data: null, error: null }, scans: down }],
+  ])("throws, rather than telling a paying customer to subscribe, when %s is unreadable", async (_what, tables) => {
+    await expect(isFreeTierExhausted(makeSupabaseMock(tables), "owner-1")).rejects.toThrow(/connection reset/);
+  });
+});

@@ -35,18 +35,22 @@ const setRoleSchema = z.object({
 });
 const removeSchema = z.object({ team_id: z.string().min(1), user_id: z.string().min(1) });
 
+// Both throw on a failed read, which the handler answers with a 500: it is
+// neither "no such team" nor "not on the team".
 async function getTeam(teamId: string): Promise<TeamRow | null> {
-  const { data } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
+  if (error) throw new Error(error.message);
   return data;
 }
 
 async function getMembership(teamId: string, userId: string): Promise<MemberRow | null> {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("team_members")
     .select("team_id, user_id, role")
     .eq("team_id", teamId)
     .eq("user_id", userId)
     .maybeSingle();
+  if (error) throw new Error(error.message);
   return data;
 }
 
@@ -57,9 +61,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(403).json({ error: "Team members can only be managed from a logged-in session, not with an API key." });
   }
 
-  if (req.method === "POST") return invite(req, res, caller.ownerId);
-  if (req.method === "PATCH") return setRole(req, res, caller.ownerId);
-  if (req.method === "DELETE") return remove(req, res, caller.ownerId);
+  try {
+    if (req.method === "POST") return await invite(req, res, caller.ownerId);
+    if (req.method === "PATCH") return await setRole(req, res, caller.ownerId);
+    if (req.method === "DELETE") return await remove(req, res, caller.ownerId);
+  } catch (err) {
+    return respondInternalError(res, "team/members", err as Error);
+  }
   return res.status(405).json({ error: "Method not allowed" });
 }
 
@@ -92,12 +100,14 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  const { data: invitee } = await supabaseAdmin
+  const { data: invitee, error: inviteeError } = await supabaseAdmin
     .from("users")
     .select("id, email")
     // ilike for case, escaped: "_" is a wildcard and common in addresses.
     .ilike("email", normalizedEmail.replace(/[\\%_]/g, (c) => `\\${c}`))
     .maybeSingle();
+
+  if (inviteeError) return respondInternalError(res, "team/members", inviteeError);
 
   if (!invitee) {
     // No account yet: a pending invite with a one-time link (migration 074).
@@ -133,7 +143,8 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
   const existing = await getMembership(teamId, invitee.id);
   if (existing) return res.status(400).json({ error: `${normalizedEmail} is already on this team.` });
 
-  const { data: existingCount } = await supabaseAdmin.from("team_members").select("user_id").eq("team_id", teamId);
+  const { data: existingCount, error: countError } = await supabaseAdmin.from("team_members").select("user_id").eq("team_id", teamId);
+  if (countError) return respondInternalError(res, "team/members", countError);
   if ((existingCount?.length ?? 0) >= 25) {
     return res.status(400).json({ error: "Team member limit reached (25)." });
   }
@@ -166,13 +177,15 @@ async function setRole(req: NextApiRequest, res: NextApiResponse, callerId: stri
     return res.status(403).json({ error: "Only the team owner can change a member's role" });
   }
 
-  const { error } = await supabaseAdmin
+  const { data: changed, error } = await supabaseAdmin
     .from("team_members")
     .update({ role })
     .eq("team_id", teamId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("user_id");
 
   if (error) return respondInternalError(res, "team/members", error);
+  if (!changed?.length) return res.status(404).json({ error: "That user is not on this team" });
 
   await logAuditEvent(supabaseAdmin, {
     actorId: callerId,
