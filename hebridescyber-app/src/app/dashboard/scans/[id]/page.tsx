@@ -30,6 +30,8 @@ import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
 import { checkBreakdown } from "@/lib/checkBreakdown";
 import { fetchExecutiveReport } from "@/lib/executiveReportClient";
 import { signedInCrawlStatus } from "@/lib/signedInCrawlStatus";
+import { checkGaps } from "@/lib/checkGaps";
+import { CheckGaps } from "@/components/CheckGaps";
 import { pickRepoForTarget, type RepoConnectionRow } from "@/lib/repoTargets";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { ScanThreatWatchSection } from "@/components/threatWatch/ScanThreatWatchSection";
@@ -831,6 +833,8 @@ export default function ScanDetailPage() {
             screenshot={result.results?.playwright?.screenshot}
             url={result.results?.playwright?.finalUrl}
           />
+
+          <CheckGaps gaps={checkGaps(result.results as Record<string, unknown> | null)} />
 
           {/* Signed-in crawl: said out loud when the saved login was rejected */}
           <SignedInCrawlSection status={signedInCrawlStatus(result.results)} />

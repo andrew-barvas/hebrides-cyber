@@ -70,6 +70,12 @@ describe("sendServiceChangeAlerts", () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  it("sends nothing when the owner switched this alert off", async () => {
+    replies.subscriptions = { data: { plan: "basic", status: "active", alerts_off: ["new_services"] }, error: null };
+    await run({ ports: ports(443, 3306) });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
   it("sends nothing without an active plan", async () => {
     replies.subscriptions = { data: { plan: "basic", status: "cancelled" }, error: null };
     await run({ ports: ports(443, 3306) });

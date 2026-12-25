@@ -41,8 +41,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!versions.ok) return respondInternalError(res, "lookout/reports/id", versions.error);
     const { customer: _customer, ...publicReport } = loaded.data.report;
     void _customer;
-    const { summary, items, galleryScanId, lookalikes, breaches, trends, threats, lastReport } = loaded.data.content;
-    return res.status(200).json({ report: { ...publicReport, summary }, items, galleryScanId, lookalikes, breaches, trends, threats, lastReport, keptVersion: loaded.data.keptVersion, versions: versions.data });
+    const { summary, items, galleryScanId, lookalikes, breaches, trends, threats, lastReport, checked } = loaded.data.content;
+    return res.status(200).json({ report: { ...publicReport, summary }, items, galleryScanId, lookalikes, breaches, trends, threats, lastReport, checked, keptVersion: loaded.data.keptVersion, versions: versions.data });
   }
 
   if (req.method === "POST") {
