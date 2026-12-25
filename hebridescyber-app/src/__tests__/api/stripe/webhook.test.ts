@@ -357,6 +357,48 @@ describe("POST /api/stripe/webhook", () => {
     });
   });
 
+  describe("how often the customer pays", () => {
+    const price = (interval: string, interval_count: number) => ({ items: { data: [{ price: { id: "price_x", recurring: { interval, interval_count } } }] } });
+    const run = async (type: string, object: Record<string, unknown>) => {
+      constructEventMock.mockReturnValue(stripeEvent("evt_period", type, object));
+      queues.audit_logs = [{ data: null }];
+      const { req, res } = mockReqRes();
+      await callHandler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+    };
+    const updated = (extra: Record<string, unknown>) => run("customer.subscription.updated", { id: "sub_1", status: "active", current_period_end: 1_700_000_000, metadata: { plan: "lookout_assured" }, ...extra });
+
+    it.each([
+      ["month", 1, "monthly"],
+      ["month", 3, "quarterly"],
+      ["year", 1, "annual"],
+      ["month", 12, "annual"],
+    ])("saves it at checkout from the price (%s x %d is %s)", async (interval, count, period) => {
+      subscriptionsRetrieveMock.mockResolvedValue({ current_period_end: 1_700_000_000, ...price(interval, count) });
+      await run("checkout.session.completed", { client_reference_id: "owner-1", metadata: { plan: "lookout_essentials" }, subscription: "sub_1", customer: "cus_1" });
+      expect(upsertedSubscriptions[0]).toMatchObject({ plan: "lookout_essentials", billing_period: period });
+    });
+
+    it("falls back to what was chosen at checkout when Stripe's answer has no price", async () => {
+      subscriptionsRetrieveMock.mockResolvedValue({ current_period_end: 1_700_000_000 });
+      await run("checkout.session.completed", { client_reference_id: "owner-1", metadata: { plan: "lookout_essentials", period: "quarterly" }, subscription: "sub_1", customer: "cus_1" });
+      expect(upsertedSubscriptions[0]).toMatchObject({ billing_period: "quarterly" });
+    });
+
+    it("follows a change made in the billing portal", async () => {
+      await updated(price("year", 1));
+      expect(updatedSubscriptions[0]).toMatchObject({ billing_period: "annual" });
+    });
+
+    it("clears it for a period we don't sell, and leaves it alone when the event has no price", async () => {
+      await updated(price("month", 6));
+      expect(updatedSubscriptions[0]).toMatchObject({ billing_period: null });
+      updatedSubscriptions.length = 0;
+      await updated({});
+      expect(updatedSubscriptions[0]).not.toHaveProperty("billing_period");
+    });
+  });
+
   describe("customer.subscription.updated and the grace period", () => {
     const updated = async (status: string) => {
       constructEventMock.mockReturnValue(stripeEvent("evt_g", "customer.subscription.updated", { id: "sub_1", status, current_period_end: 1_700_000_000, metadata: { plan: "pro" } }));

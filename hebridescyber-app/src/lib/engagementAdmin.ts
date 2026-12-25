@@ -1,11 +1,21 @@
 // What the admin Engagements tab says and sends (Exploit, P-07). Pure, so the
 // wording of every refusal and the date conversion are unit-tested. The routes
 // under /api/engagements* decide; this only explains their answers to the analyst.
+import { activeTestingEnabled } from "./activeTesting";
 import type { ScopeHostRefusal, WindowProblem } from "./engagements";
 import type { TransitionRefusal } from "./exploitability/scope/engagementState";
 
 /** The one forward move from each state, straight from the state machine. Stopping is separate. */
 export { NEXT_STATE } from "./exploitability/scope/engagementState";
+
+/**
+ * Said beside an engagement booked for active testing while that is switched off
+ * (activeTesting.ts), so nobody reports a system as tested because a scan ran.
+ */
+export function passiveRunWarning(profile: "safe" | "exposure" | "offensive"): string | null {
+  if (profile !== "offensive" || activeTestingEnabled()) return null;
+  return "Active testing is switched off for the whole platform, so our scans of this engagement only look: they send no test input. Mark a test area done only if someone tested it by hand.";
+}
 
 /** Why a state change was refused, as the analyst should read it: what to do next. */
 export const REFUSAL_TEXT: Readonly<Record<TransitionRefusal, string>> = {

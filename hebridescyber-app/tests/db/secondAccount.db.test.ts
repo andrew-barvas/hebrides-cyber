@@ -103,6 +103,7 @@ const CASES: Case[] = [
   c("engagements/[id]/progress", "GET", "engagement"),
   c("engagements/[id]/handling", "GET", "engagement"),
   c("engagements/[id]/letters", "GET", "engagement"),
+  c("engagements/[id]/fix-dates", "GET", "engagement"),
   c("engagements/[id]/messages", "GET", "engagement"),
   c("engagements/[id]/report", "GET", "engagement"),
   c("engagements/[id]/comparison", "GET", "engagement"),
@@ -142,6 +143,7 @@ const CASES: Case[] = [
   c("scans/[id]/shares", "POST", "scan", () => ({ expires_in_days: 7 })),
   c("scans/[id]/shares", "DELETE", "scan", (i) => ({ id: i.share })),
   c("scans/[id]/retest-finding", "POST", "scan", () => ({ checkId: "tls.expired" })),
+  { ...c("scans/[id]/cancel", "POST", "scan"), owner: 409 }, // the fixture scan has no job left to cancel
   { ...c("scans/[id]/replay", "POST", "scan"), owner: 400 }, // the test site has no address
   c("threats/exposures/[id]/index", "GET", "exposure"),
   c("threats/exposures/[id]/index", "PATCH", "exposure", () => ({ status: "in_progress" })),
@@ -155,6 +157,8 @@ const CASES: Case[] = [
   c("threats/views/[id]", "PATCH", "view", () => ({ name: "Renamed" })),
   c("threats/views/[id]", "DELETE", "view"),
   c("threat-searches/[id]", "DELETE", "search"),
+  c("findings/views/[id]", "PATCH", "findingView", () => ({ name: "Renamed" })),
+  c("findings/views/[id]", "DELETE", "findingView"),
   c("threats/tags/[id]", "DELETE", "tag"),
   c("trust-documents/requests/[id]", "POST", "docRequest", () => ({ decision: "decline" })),
   c("trust-documents/[id]", "PATCH", "document", () => ({ title: "Renamed" })),
@@ -349,6 +353,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.mitigation = await seed("threat_exposure_mitigations", { owner, exposure_id: ids.exposure, description: "Old rule" });
     ids.search = await seed("threat_searches", { owner, query: "?q=exchange" });
     ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
+    ids.findingView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's findings", scope: "findings", sort: "severity" });
 
     ids.kit = await seed("kit_items", { owner, other_name: "Router", label: HOST });
     ids.kitAlert = await seed("emerging_threat_alerts", { owner, target_host: HOST, cve_id: "CVE-2026-1", confidence: "affected", product: "Router", kit_item_id: ids.kit });

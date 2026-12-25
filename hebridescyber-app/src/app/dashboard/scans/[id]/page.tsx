@@ -24,6 +24,7 @@ import FixWizard from "@/components/FixWizard";
 import CeReadinessPanel from "@/components/CeReadinessPanel";
 import { RecheckNotice } from "@/components/RecheckNotice";
 import { ScanFailedNotice } from "@/components/ScanFailedNotice";
+import { CancelScan } from "@/components/CancelScan";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
 import { findPreviousFindingsClient, findScoreHistoryClient } from "@/lib/clientScanHistory";
 import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
@@ -664,6 +665,7 @@ export default function ScanDetailPage() {
             onComplete={() => setRefreshKey((k) => k + 1)}
           />
         )}
+        {params?.id && <CancelScan scanId={params.id} token={sessionToken} />}
       </div>
     );
   }

@@ -87,7 +87,8 @@ vi.mock("./exploitability", async (orig) => {
 });
 
 import { executeScan, confirmExploitable } from "./scanExecution";
-import { runAllChecks, scoreFromFindings, summariseResults } from "./scanners";
+import { enrichFindingsWithCvss, generateAiSummary, runAllChecks, scoreFromFindings, summariseResults } from "./scanners";
+import { HaltController, runWithHalt } from "./toolHalt";
 import * as findingTriage from "./findingTriage";
 import { canDetectFromResults } from "./findingLifecycle";
 import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
@@ -612,5 +613,27 @@ describe("executeScan: the Slack and Teams change alert", () => {
     expect(errors).toHaveBeenCalledWith("[scanExecution] slack change alert failed:", "410 gone");
     expect(errors).toHaveBeenCalledWith("[scanExecution] teams change alert failed:", "timeout");
     errors.mockRestore();
+  });
+});
+
+describe("a cancelled scan", () => {
+  it("does nothing more once the checks under way have finished", async () => {
+    const { client, scanUpdates, resultInserts } = fakeSupabase();
+    const controller = new HaltController();
+    vi.mocked(generateAiSummary).mockClear();
+    vi.mocked(enrichFindingsWithCvss).mockClear();
+    proofMock.mockClear();
+    nucleiMock.mockClear();
+    vi.mocked(runAllChecks).mockImplementationOnce(async () => {
+      controller.halt("the scan was cancelled");
+      return { fingerprint: { status: "error", note: "stub" } } as never;
+    });
+    await runWithHalt(controller, () => executeScan(client, "s1", "o1", "https://x.test", { profile: "full", confirmExploits: true })).catch(() => undefined);
+    expect(nucleiMock).not.toHaveBeenCalled();
+    expect(enrichFindingsWithCvss).not.toHaveBeenCalled();
+    expect(proofMock).not.toHaveBeenCalled();
+    expect(generateAiSummary).not.toHaveBeenCalled();
+    expect(resultInserts).toEqual([]);
+    expect(scanUpdates.some((u) => u.status === "completed")).toBe(false);
   });
 });

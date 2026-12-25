@@ -49,12 +49,21 @@ export default function ScansPage() {
         for (const p of profiles ?? []) emailByOwner.set(p.id, p.email);
       }
 
+      // A cancelled scan is stored as failed. If this can't be read it says "failed", and its page says why.
+      const failedIds = page.filter((r) => r.status === "failed").map((r) => r.id);
+      const cancelledIds = new Set<string>();
+      if (failedIds.length > 0) {
+        const { data: jobs } = await supabase.from("scan_jobs").select("scan_id").in("scan_id", failedIds).eq("failure_code", "cancelled");
+        for (const j of (jobs ?? []) as { scan_id: string }[]) cancelledIds.add(j.scan_id);
+      }
+
       return page.map((s) => ({
         id: s.id,
         target_url: s.target_url,
         status: s.status,
         created_at: s.created_at,
         score: s.scan_results?.[0]?.score ?? null,
+        cancelled: cancelledIds.has(s.id),
         sharedByEmail: s.owner !== userId ? emailByOwner.get(s.owner) ?? null : null,
       }));
     },

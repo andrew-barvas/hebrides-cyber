@@ -9,6 +9,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import { readSnapshot, type GuidanceStep, type ThreatSeverity, type ThreatSnapshot, type ThreatSource } from "./catalogue";
+import { readMovements } from "./likelihood";
+import type { Movement } from "./likelihoodText";
 import { CVE_COLUMNS, NOT_MIGRATED, type ThreatCveRow } from "./store";
 import { loadYourStatus, type YourStatus } from "./exposures";
 import { affectsYou, SOURCE_ASSET_KIND, type AssetKind } from "./reasons";
@@ -22,6 +24,8 @@ export type CveIntel = {
   kevRansomware: boolean | null;
   epss: number | null;
   epssPercentile: number | null;
+  /** How the score has moved lately (likelihood.ts); absent when it hasn't, or we can't tell. */
+  epssMoved?: Movement;
   /** yes/no only (§2.1): "unknown" until the intel has been refreshed once. */
   publicExploit: "yes" | "no" | "unknown";
   publicExploitSeenAt: string | null;
@@ -113,6 +117,11 @@ export async function cardsFor(supabase: SupabaseClient, rows: PublishedRow[], o
     // A published threat whose snapshot can't be read is left off rather than shown from the draft.
     const snapshot = readSnapshot(snapshotFor.get(`${row.id}:${row.current_version}`));
     if (snapshot) threats.push(toCard(row, snapshot, cvesFor.get(row.id) ?? []));
+  }
+  const moved = await readMovements(supabase, new Map(threats.flatMap((t) => t.cves.map((c) => [c.cveId, c.epss] as const))));
+  for (const c of threats.flatMap((t) => t.cves)) {
+    const m = moved.get(c.cveId);
+    if (m) c.epssMoved = m;
   }
   if (ownerId) {
     const status = await loadYourStatus(supabase, ownerId, rows.map((r) => r.id));

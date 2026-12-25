@@ -43,6 +43,8 @@ import { saveForSure } from "../lib/saveForSure";
 import { settleFailedJob } from "../lib/scanJobFailure";
 import { sweepScanFailures } from "../lib/scanFailureEmail";
 import type { FailureClass } from "../lib/scanFailure";
+import { CANCEL_POLL_MS, cancelRequested, watchForCancel } from "../lib/scanCancel";
+import { HaltController, runWithHalt } from "../lib/toolHalt";
 import { isWithinScanWindow } from "../lib/scanWindows";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
@@ -402,6 +404,13 @@ export async function runOne(
   }
   if (recheckIds && scanId) return runFindingRecheck(supabaseAdmin, job, scanId, recheckIds, new Date((options.now ?? Date.now)()), failJob);
 
+  const cancelled: FailureClass = { temporary: false, code: "cancelled" };
+  // Cancelled while it ran, then put back in the queue by a retry or the stale-job recovery.
+  if (await cancelRequested(supabaseAdmin, job.id)) {
+    await failJob("Cancelled by the customer.", false, cancelled);
+    return false;
+  }
+
   // A Threat Watch recheck runs only its allowlisted checks, whatever the
   // target's own profile says (safeChecks.ts, docs/THREAT-WATCH.md §5.4). Its
   // job always carries the exposure profile, so no other job needs the lookup.
@@ -590,7 +599,20 @@ export async function runOne(
   // window closed, expiry passed, plan lapsed), kills the scan's tool
   // processes and starts no more. executeScan then fails the scan rather than
   // storing partial results.
-  const outcome = offensiveRun ? await runOffensiveScan(supabaseAdmin, job, scanId, offensiveRun.engagementId, runScan) : await runScan();
+  // The customer cancelling it stops any scan the same way.
+  const controller = new HaltController();
+  const watch = watchForCancel(supabaseAdmin, job.id, controller, CANCEL_POLL_MS);
+  let outcome: Awaited<ReturnType<typeof runScan>>;
+  try {
+    outcome = await runWithHalt(controller, () => (offensiveRun ? runOffensiveScan(supabaseAdmin, job, scanId, offensiveRun.engagementId, runScan) : runScan()));
+  } finally {
+    watch.stop();
+    await controller.settled();
+  }
+  if (!outcome.ok && (controller.halted || (await cancelRequested(supabaseAdmin, job.id)))) {
+    await failJob(outcome.error, false, cancelled);
+    return false;
+  }
   if (!outcome.ok && offensiveRun && outcome.error.startsWith("Testing was stopped part-way")) {
     await failJob(outcome.error, false, { temporary: false, code: "stopped" });
     return false;

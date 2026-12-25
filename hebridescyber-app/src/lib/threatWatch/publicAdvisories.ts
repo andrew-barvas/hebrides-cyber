@@ -85,6 +85,7 @@ export function toPublicAdvisory(card: ThreatCard, status: "published" | "retire
       kevRansomware: c.kevRansomware,
       epss: c.epss,
       epssPercentile: c.epssPercentile,
+      ...(c.epssMoved ? { epssMoved: { from: c.epssMoved.from, since: c.epssMoved.since } } : {}),
       publicExploit: c.publicExploit,
       publicExploitSeenAt: c.publicExploitSeenAt,
       intelRefreshedAt: c.intelRefreshedAt,
