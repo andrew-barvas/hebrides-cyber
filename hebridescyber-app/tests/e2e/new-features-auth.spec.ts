@@ -39,6 +39,25 @@ test("the estate map lists every host with its web status, certificate and open 
   await expect(map.getByText("3389")).toBeVisible();
 });
 
+test("found hosts wait for the customer to accept or reject them", async ({ page }) => {
+  const host = (id: string, hostname: string, review_state: string, kind = "subdomain") => ({ id, hostname, kind, review_state, target_url: "https://www.example.com", cms_type: null, cloud_hints: [], last_seen_at: "2026-12-24T00:00:00Z" });
+  await mockSupabase(page, {
+    subscriptions: [SUBSCRIPTION],
+    asset_inventory: [host("a1", "www.example.com", "accepted", "domain"), host("a2", "mail.example.com", "accepted"), host("a3", "a-rather-long-staging-name.preview.example.com", "candidate"), host("a4", "dev.example.com", "candidate"), host("a5", "old.example.com", "rejected")],
+  });
+  const api = await mockApi(page, { "POST /api/estate/review": { json: { ok: true } } });
+  await page.goto("/dashboard/assets");
+  await expect(page.getByRole("heading", { name: "Are these yours?" })).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    const list = page.locator("section", { has: page.getByRole("heading", { name: "Are these yours?" }) }).last();
+    if (process.env.SHOT_DIR) await list.screenshot({ path: `${process.env.SHOT_DIR}/hosts-${width}.png` });
+  }
+  await page.getByRole("button", { name: "Reject dev.example.com" }).click();
+  await expect.poll(() => api.to("POST", "/api/estate/review").map((c) => c.body)).toEqual([{ ids: ["a4"], decision: "rejected" }]);
+});
+
 test("the weekly 'one thing to fix' email can be switched off", async ({ page }) => {
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {

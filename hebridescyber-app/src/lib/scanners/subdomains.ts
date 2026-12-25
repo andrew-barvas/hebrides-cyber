@@ -380,7 +380,7 @@ function buildFindings(domain: string, records: SubdomainRecord[]): Finding[] {
  * customer never submitted (and may not own), which is out of scope for an
  * authorised scan of a single target.
  */
-export async function runSubdomainDiscovery(targetUrl: string): Promise<SubdomainsResult> {
+export async function runSubdomainDiscovery(targetUrl: string, isRejected: (host: string) => boolean = () => false): Promise<SubdomainsResult> {
   let domain: string;
   try {
     domain = new URL(targetUrl).hostname.toLowerCase().replace(/^www\./, "");
@@ -403,6 +403,8 @@ export async function runSubdomainDiscovery(targetUrl: string): Promise<Subdomai
   if (hosts === "not_configured") {
     return { status: "not_configured", subdomains: [], findings: [] };
   }
+  // Hosts the customer said aren't theirs (hostReview.ts).
+  hosts = hosts.filter((h) => !isRejected(h));
 
   // Evidence pass over a bounded prefix of the (sorted, so deterministic)
   // host list. Hosts past the budget still appear in the inventory, just with

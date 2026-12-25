@@ -280,6 +280,7 @@ export function buildAttackSurfaceEmail(c: ChangeSet, siteUrl: string): { subjec
     body += list(listed.map(hostLine));
     if (more > 0) body += p(`…and ${more} more, listed on the Assets page.`);
     body += p(escapeHtml(HOSTNAME_WHY));
+    body += p("On the Assets page, accept the ones that are yours. We only check a hostname as a website once you have.");
   }
   if (c.dnsChanges.length > 0) {
     body += `<h3 style="margin:16px 0 8px;font-size:16px;">DNS changes</h3>`;

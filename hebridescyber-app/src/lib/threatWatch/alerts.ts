@@ -84,7 +84,7 @@ export type AlertDeps = {
   audit: (supabase: SupabaseClient, event: AuditEvent) => Promise<void>;
 };
 
-const realDeps: AlertDeps = {
+export const realDeps: AlertDeps = {
   sendEmail,
   sendSlack: sendSlackNotice,
   sendTeams: sendTeamsNotice,
@@ -151,7 +151,7 @@ function chunks<T>(items: T[], size = 200): T[][] {
   return out;
 }
 
-async function selectIn<T>(supabase: SupabaseClient, table: string, columns: string, col: string, ids: string[]): Promise<T[]> {
+export async function selectIn<T>(supabase: SupabaseClient, table: string, columns: string, col: string, ids: string[]): Promise<T[]> {
   const out: T[] = [];
   for (const part of chunks([...new Set(ids)])) {
     const { data, error } = await supabase.from(table).select(columns).in(col, part);
@@ -161,7 +161,7 @@ async function selectIn<T>(supabase: SupabaseClient, table: string, columns: str
   return out;
 }
 
-async function loadThreatMeta(supabase: SupabaseClient, ids: string[]): Promise<Map<string, ThreatMeta>> {
+export async function loadThreatMeta(supabase: SupabaseClient, ids: string[]): Promise<Map<string, ThreatMeta>> {
   const out = new Map<string, ThreatMeta>();
   if (ids.length === 0) return out;
   const threats = await selectIn<{ id: string; slug: string; name: string; severity: string }>(supabase, "threats", "id, slug, name, severity", "id", ids);
@@ -176,21 +176,21 @@ async function loadThreatMeta(supabase: SupabaseClient, ids: string[]): Promise<
   return out;
 }
 
-type OwnerSettings = { routing: RoutingTable; extraRecipients: string[]; firstHours: number; secondHours: number };
+export type OwnerSettings = { routing: RoutingTable; extraRecipients: string[]; firstHours: number; secondHours: number; changeAlerts: boolean };
 
-async function loadOwnerSettings(supabase: SupabaseClient, owners: string[]): Promise<Map<string, OwnerSettings>> {
-  const rows = await selectIn<{ owner: string; channels: unknown; extra_recipients: string[] | null; escalate_first_hours: number; escalate_second_hours: number }>(
-    supabase, "threat_alert_routes", "owner, channels, extra_recipients, escalate_first_hours, escalate_second_hours", "owner", owners
+export async function loadOwnerSettings(supabase: SupabaseClient, owners: string[]): Promise<Map<string, OwnerSettings>> {
+  const rows = await selectIn<{ owner: string; channels: unknown; extra_recipients: string[] | null; escalate_first_hours: number; escalate_second_hours: number; change_alerts?: boolean }>(
+    supabase, "threat_alert_routes", "*", "owner", owners
   );
   const out = new Map<string, OwnerSettings>();
   for (const r of rows) {
-    out.set(r.owner, { routing: resolveRouting(r.channels), extraRecipients: r.extra_recipients ?? [], firstHours: r.escalate_first_hours, secondHours: r.escalate_second_hours });
+    out.set(r.owner, { routing: resolveRouting(r.channels), extraRecipients: r.extra_recipients ?? [], firstHours: r.escalate_first_hours, secondHours: r.escalate_second_hours, changeAlerts: r.change_alerts !== false });
   }
   return out;
 }
 
-function settingsFor(settings: Map<string, OwnerSettings>, owner: string): OwnerSettings {
-  return settings.get(owner) ?? { routing: resolveRouting(null), extraRecipients: [], firstHours: DEFAULT_ESCALATE_FIRST_HOURS, secondHours: DEFAULT_ESCALATE_SECOND_HOURS };
+export function settingsFor(settings: Map<string, OwnerSettings>, owner: string): OwnerSettings {
+  return settings.get(owner) ?? { routing: resolveRouting(null), extraRecipients: [], firstHours: DEFAULT_ESCALATE_FIRST_HOURS, secondHours: DEFAULT_ESCALATE_SECOND_HOURS, changeAlerts: true };
 }
 
 export function accessFor(owner: OwnerContext): PlanChannels {
@@ -199,7 +199,7 @@ export function accessFor(owner: OwnerContext): PlanChannels {
 }
 
 /** The owner's email, plus team admins on urgent routes, plus the extra recipients who are still on the team. */
-async function recipientsFor(supabase: SupabaseClient, ownerId: string, withAdmins: boolean, extra: string[]): Promise<string[]> {
+export async function recipientsFor(supabase: SupabaseClient, ownerId: string, withAdmins: boolean, extra: string[]): Promise<string[]> {
   // A failed read throws: "couldn't look up who to tell" must never read as "nobody to tell".
   const ids = new Set<string>([ownerId]);
   if (withAdmins || extra.length > 0) {
@@ -474,7 +474,7 @@ export async function takeLease(supabase: SupabaseClient, now: Date): Promise<tr
   return ((data ?? []) as unknown[]).length > 0;
 }
 
-async function releaseLease(supabase: SupabaseClient): Promise<void> {
+export async function releaseLease(supabase: SupabaseClient): Promise<void> {
   await supabase.from("threat_watch_runs").update({ last_started_at: null }).eq("job", ALERT_JOB);
 }
 

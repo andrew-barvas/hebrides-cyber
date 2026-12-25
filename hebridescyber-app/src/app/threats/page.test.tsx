@@ -47,7 +47,7 @@ const advisory = (slug: string, over: Partial<PublicAdvisory> = {}): PublicAdvis
   ...over,
 });
 
-const vuln = (cveId: string, over: Record<string, unknown> = {}) => ({ cveId, vendor: "Mitel", product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", kind: "sql-injection", date: "2026-12-18", exploited: true, ransomware: false, score: null, sources: ["cisa"], description: "CISA words.", vendorLinks: ["https://www.mitel.com/advisory"], vendorFacts: [], ...over });
+const vuln = (cveId: string, over: Record<string, unknown> = {}) => ({ cveId, vendor: "Mitel", product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", kind: "sql-injection", date: "2026-12-18", exploited: true, ransomware: false, score: null, cwes: [], epss: null, sources: ["cisa"], description: "CISA words.", vendorLinks: ["https://www.mitel.com/advisory"], vendorFacts: [], ...over });
 
 beforeEach(() => {
   exploited.enabled = false;

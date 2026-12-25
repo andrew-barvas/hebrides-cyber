@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parse } from "yaml";
 import {
   SCANNER_TOOLS,
   applyUpdate,
@@ -201,6 +202,26 @@ describe("the real workflows", () => {
   it.each(SCANNER_TOOLS.map((t) => [t.id, t] as [string, ScannerTool]))("%s is pinned, to one version, somewhere", (_id, t) => {
     const pins = new Set(texts.flatMap((x) => readPins(t, x)));
     expect(pins.size).toBe(1);
+  });
+});
+
+describe("an update's own pull request", () => {
+  const root = resolve(process.cwd(), "..");
+  const read = (path: string) => readFileSync(join(root, path), "utf8");
+  // The workflow that runs each tool for real; tool-integration.yml unless named here.
+  const TESTED_BY: Record<string, string> = { opengrep: "sast-rules.yml", postgrest: "db-tests.yml" };
+  const pinFiles = ["hebridescyber-app/docker/scan-tools.sh", ...readdirSync(join(root, ".github/workflows")).map((f) => `.github/workflows/${f}`)];
+
+  it.each(SCANNER_TOOLS.map((t) => t.id))("starts the workflow that runs %s for real", (id) => {
+    const workflow = `.github/workflows/${TESTED_BY[id] ?? "tool-integration.yml"}`;
+    expect(readPins(tool(id), read(workflow)), `${workflow} doesn't install ${id}`).not.toEqual([]);
+    const paths: string[] = parse(read(workflow)).on.pull_request?.paths ?? [];
+    const changed = pinFiles.filter((f) => readPins(tool(id), read(f)).length > 0);
+    expect(changed.some((f) => paths.includes(f)), `a pull request changing ${changed.join(", ")} doesn't start ${workflow}`).toBe(true);
+  });
+
+  it("runs our own code scan with a new opengrep, not only the rule tests", () => {
+    expect(read(".github/workflows/sast-rules.yml")).toMatch(/RUN_TOOL_INTEGRATION: "1"[\s\S]*sast\.integration\.test\.ts/);
   });
 });
 

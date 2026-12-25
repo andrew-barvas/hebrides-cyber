@@ -14,6 +14,7 @@ type Settings = {
   extra_recipients: string[];
   escalate_first_hours: number;
   escalate_second_hours: number;
+  change_alerts: boolean;
   team: Array<{ user_id: string; email: string | null; role: string }>;
   plan: PlanChannels;
 };
@@ -40,6 +41,7 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
   const [extra, setExtra] = useState<string[]>([]);
   const [first, setFirst] = useState(24);
   const [second, setSecond] = useState(168);
+  const [changeAlerts, setChangeAlerts] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +52,7 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
     setExtra(s.extra_recipients);
     setFirst(s.escalate_first_hours);
     setSecond(s.escalate_second_hours);
+    setChangeAlerts(s.change_alerts);
   };
 
   const load = useCallback(async () => {
@@ -80,7 +83,7 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
       const res = await fetch("/api/threats/alert-routes", {
         method: "PUT",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ channels: draft, extra_recipients: extra, escalate_first_hours: first, escalate_second_hours: second }),
+        body: JSON.stringify({ channels: draft, extra_recipients: extra, escalate_first_hours: first, escalate_second_hours: second, change_alerts: changeAlerts }),
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not save alert routes");
@@ -173,6 +176,14 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
               </tbody>
             </table>
           </div>
+
+          <label className="flex min-h-11 items-start gap-2 text-xs text-cybertext max-md:text-sm">
+            <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-neon sm:size-4" checked={changeAlerts} onChange={(e) => setChangeAlerts(e.target.checked)} />
+            <span>
+              Tell me when something changes about a threat I&apos;m already exposed to
+              <span className="block text-cybermuted">When attacks on it become much more likely, or a vendor changes its fix advice. Sent by email, Slack or Teams, as set above.</span>
+            </span>
+          </label>
 
           {settings.team.length > 0 && settings.plan.chat && (
             <fieldset className="space-y-1">

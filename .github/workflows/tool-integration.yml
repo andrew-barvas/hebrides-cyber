@@ -3,11 +3,18 @@ name: Tool integration
 # Runs the real sqlmap, nuclei, gospider and kiterunner (and, informationally,
 # commix) against a deliberately vulnerable app on localhost, so the parsers in
 # src/worker/tools are checked against real output rather than assumptions
-# (E-72). Weekly, once per merge that touches the tool wrappers, and on demand.
-# It ran on every push to a matching pull request (~14 minutes each) until the
-# repo went private; to check a wrapper change before merging, dispatch it
-# on the PR's branch: gh workflow run tool-integration.yml --ref <branch>
+# (E-72). Weekly, on every pull request that moves a tool's version
+# (scanner-tool-updates.yml opens those), once per merge that touches the tool
+# wrappers, and on demand. A pull request that only changes a wrapper doesn't
+# start it; dispatch it on that branch:
+# gh workflow run tool-integration.yml --ref <branch>
 on:
+  pull_request:
+    paths:
+      # Every scan tool's version is pinned here, so each update starts its own test.
+      # scannerToolUpdates.test.ts fails if an update would no longer start one.
+      - "hebridescyber-app/docker/scan-tools.sh"
+      - ".github/workflows/tool-integration.yml"
   workflow_dispatch:
   schedule:
     - cron: "17 4 * * 1"
@@ -40,11 +47,16 @@ on:
       - "hebridescyber-app/src/lib/execTool.ts"
       - "hebridescyber-app/tests/fixtures/test-app/**"
       - ".github/workflows/tool-integration.yml"
-      # A pin bump (scanner-tool-updates.yml) lands here; the checks below are its gate.
+      - "hebridescyber-app/docker/scan-tools.sh"
       - ".github/workflows/scheduled-scans.yml"
 
 permissions:
   contents: read
+
+concurrency:
+  # A new push to a pull request replaces its running test; other runs never cancel each other.
+  group: tool-integration-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   integration:
@@ -230,11 +242,11 @@ jobs:
             -config api.key="$ZAP_KEY" \
             -config api.addrs.addr.name=.* \
             -config api.addrs.addr.regex=true
-          for i in $(seq 1 24); do
+          for i in $(seq 1 48); do
             if curl -sf "http://localhost:8090/JSON/core/view/version/?apikey=$ZAP_KEY" >/dev/null; then
               echo "ZAP is ready"; exit 0
             fi
-            echo "Waiting for ZAP ($i/24)..."; sleep 5
+            echo "Waiting for ZAP ($i/48)..."; sleep 5
           done
           echo "::error::ZAP did not become ready in time"; exit 1
 

@@ -542,7 +542,8 @@ async function readSitemaps(start: URL, sitemapUrls: string[]): Promise<URL[]> {
 
 const NEXT_MANIFEST_RE = /src\s*=\s*["']([^"']*\/_next\/static\/[A-Za-z0-9_-]{4,64}\/_buildManifest\.js)["']/;
 // A list of quoted strings: a route like "/blog/[slug]" contains "]" so the list can't end at the first one.
-const SORTED_PAGES_RE = /sortedPages\s*:\s*\[((?:\s*"(?:[^"\\]|\\.)*"\s*,?)*)\s*\]/;
+// Each space can match in one place only: otherwise a list that never closes takes exponential time.
+const SORTED_PAGES_RE = /sortedPages\s*:\s*\[(\s*(?:"(?:[^"\\]|\\.)*"\s*(?:,\s*)?)*)\]/;
 
 /** The build manifest URL named in a page's HTML, if it is a same-site Next.js page. */
 export function nextBuildManifestUrl(html: string, page: URL, start: URL): URL | null {

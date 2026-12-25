@@ -203,7 +203,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
   const [sites, findings, certificates, uptime, threats, tests, change, fixTime, assets] = await Promise.all([
     attempt("sites", async () => {
       const { monitored, newest } = await estate;
-      const found = await readAllRows<{ id: string; hostname: string }>(() => sb.from("asset_inventory").select("id, hostname").eq("owner", ownerId));
+      const found = await readAllRows<{ id: string; hostname: string }>(() => sb.from("asset_inventory").select("id, hostname").eq("owner", ownerId).neq("review_state", "rejected"));
       if (!found.ok) return fail(found.error);
       return countSites(monitored, new Set(newest.keys()), found.rows.map((r) => r.hostname));
     }),

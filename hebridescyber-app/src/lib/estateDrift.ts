@@ -181,7 +181,7 @@ export async function loadEstateDrift(supabaseAdmin: SupabaseClient, ownerId: st
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   const [history, assetsRes] = await Promise.all([
     loadFindingHistory(supabaseAdmin, ownerId, since, now),
-    readAllRows<DriftAssetRow & { id: string }>(() => supabaseAdmin.from("asset_inventory").select("id, hostname, first_seen_at").eq("owner", ownerId).gte("first_seen_at", since.toISOString())),
+    readAllRows<DriftAssetRow & { id: string }>(() => supabaseAdmin.from("asset_inventory").select("id, hostname, first_seen_at").eq("owner", ownerId).neq("review_state", "rejected").gte("first_seen_at", since.toISOString())),
   ]);
   if (!history.ok || !history.available) return history;
   // A missing asset table only means no new-host list; any other failure is real.
