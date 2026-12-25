@@ -23,7 +23,6 @@
   "lib/repoLinkReminder.ts": 1,
   "lib/scanAlerts.ts": 2,
   "lib/scanCompletionEmail.ts": 2,
-  "lib/scanExecution.ts": 3,
   "lib/scanFailureEmail.ts": 5,
   "lib/scanJobFailure.ts": 3,
   "lib/scanReport.ts": 1,
@@ -80,7 +79,6 @@
   "pages/api/verify-ownership.ts": 1,
   "pages/api/webhooks.ts": 1,
   "scripts/reverify-domains.ts": 1,
-  "scripts/run-queued-scan-jobs.ts": 1,
   "scripts/seed-users.ts": 1,
   "scripts/set-plan.ts": 2
 }

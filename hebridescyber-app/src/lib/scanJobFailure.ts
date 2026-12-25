@@ -10,6 +10,10 @@ import { isMissingSchemaError } from "./dbErrors";
 import { classifyScanFailure, decideRetry, type FailureClass, type ScanFailureCode } from "./scanFailure";
 import { isRecheck, notifyScanFailed } from "./scanFailureEmail";
 
+/** A scan that finished stays finished, whatever happens to a second job for it: "queued" would run it again. */
+const updateUnfinishedScan = (supabase: SupabaseClient, scanId: string, values: Record<string, unknown>) =>
+  supabase.from("scans").update(values).eq("id", scanId).neq("status", "completed").neq("status", "rechecked");
+
 export type SettledFailure = { retryAt: number | null; code: ScanFailureCode };
 
 export async function settleFailedJob(
@@ -45,7 +49,7 @@ export async function settleFailedJob(
       .eq("retry_count", retryCount)
       .select("id");
     if (requeued?.length) {
-      if (scanId) await supabase.from("scans").update({ status: "queued", error_detail: null }).eq("id", scanId);
+      if (scanId) await updateUnfinishedScan(supabase, scanId, { status: "queued", error_detail: null });
       return { retryAt, code: failure.code };
     }
   }
@@ -73,7 +77,7 @@ async function failForGood(
 
   const scan = { status: "failed", error_detail: final.last_error };
   if (scanLink.id) {
-    await supabase.from("scans").update(scan).eq("id", scanLink.id);
+    await updateUnfinishedScan(supabase, scanLink.id, scan);
   } else if (scanLink.known && !(await isRecheck(supabase, job.id))) {
     // A scheduled scan that never started has no scan yet: add one, or the
     // dashboard would show nothing at all.

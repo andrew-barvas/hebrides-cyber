@@ -379,7 +379,12 @@ export async function runOne(
   // scan_results rows. An admin retry is unaffected: it sets the scan back
   // to "queued" before re-enqueuing.
   if (scanId) {
-    const { data: existing } = await supabaseAdmin.from("scans").select("status").eq("id", scanId).maybeSingle();
+    const { data: existing, error: existingError } = await supabaseAdmin.from("scans").select("status").eq("id", scanId).maybeSingle();
+    if (existingError) {
+      // Trying again is safe: settleFailedJob never moves a finished scan back to "queued".
+      await failJob(`Could not read the scan's status: ${existingError.message}`, true, { temporary: true, code: "temporary" });
+      return false;
+    }
     if (existing?.status === "completed" || existing?.status === "rechecked") {
       await supabaseAdmin.from("scan_jobs").update({ status: "completed" }).eq("id", job.id);
       console.log(`${logPrefix({ id: job.id, scan_id: scanId })} skipped — already completed`);
