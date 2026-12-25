@@ -7,8 +7,9 @@
 // itself says there is no address, never because a lookup failed. It must have
 // been seen by us before, and still be gone a day after we first noticed.
 //
-// Sent once each time a host goes. The row is claimed before sending and
-// released if no channel took it, so the next sweep tries again.
+// Sent once each time a host goes. It is recorded as sent only after a channel
+// took it, so a run that stops half-way repeats an alert rather than losing it.
+// Two sweeps never overlap (the concurrency group in easm-discovery.yml).
 import { Resolver } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverNotice, loadOwner, type OwnerNotice } from "./attackSurfaceMonitor";
@@ -41,8 +42,8 @@ export async function inDns(host: string, resolver: AddressResolver = new Resolv
 
 export function missingHostsNotice(gone: Array<{ host: string; since: string }>, siteUrl: string): OwnerNotice {
   const title = gone.length === 1 ? `${gone[0].host} has disappeared` : `${gone.length} of your web addresses have disappeared`;
-  const intro = `The internet's address book (DNS) no longer has an entry for ${gone.length === 1 ? "this address" : "these addresses"}, so nobody can reach ${gone.length === 1 ? "it" : "them"} by name.`;
-  const why = "If you took it down on purpose, there is nothing to do. If you didn't, check your domain and DNS accounts: a record may have been deleted by mistake, or the domain or the service behind it may have lapsed.";
+  const intro = `${gone.length === 1 ? "This name no longer leads" : "These names no longer lead"} anywhere in the internet's address book (DNS), so nobody can reach ${gone.length === 1 ? "it" : "them"}.`;
+  const why = "If you took it down on purpose, there is one thing to check: if a DNS record still points to a service you have closed, remove it, or someone else may be able to claim the name. If you didn't, check your domain and DNS accounts: a record may have been deleted by mistake, or the domain or the service behind it may have lapsed.";
   const items = gone.slice(0, MAX_LISTED).map((g) => `${g.host}, gone since at least ${g.since.slice(0, 16).replace("T", " ")} UTC`);
   if (gone.length > MAX_LISTED) items.push(`and ${gone.length - MAX_LISTED} more`);
   const dashboardUrl = `${siteUrl}/dashboard/assets`;
@@ -106,12 +107,16 @@ export async function checkMissingHosts(supabase: SupabaseClient, ownerId: strin
   due.sort((a, b) => a.host.localeCompare(b.host));
   const rows = due.flatMap((d) => d.rows);
   const { owner, email, wants } = await loadOwner(supabase, ownerId);
-  // Recorded even when nobody is told, so switching the alert on doesn't send old news.
-  await stamp(rows, { missing_notified_at: now.toISOString() });
-  if (!wants("hosts_gone")) return { checked: mine.length, reported: 0, failed: false };
+  const told = { missing_notified_at: now.toISOString() };
+  if (!wants("hosts_gone")) {
+    // Recorded all the same, so switching the alert on doesn't send old news.
+    await stamp(rows, told);
+    return { checked: mine.length, reported: 0, failed: false };
+  }
 
   const siteUrl = opts.siteUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
   const sent = await deliverNotice(supabase, owner, email, missingHostsNotice(due, siteUrl)).catch(() => ({ delivered: false }));
-  if (!sent.delivered) await stamp(rows, { missing_notified_at: null });
-  return { checked: mine.length, reported: sent.delivered ? due.length : 0, failed: !sent.delivered };
+  if (!sent.delivered) return { checked: mine.length, reported: 0, failed: true };
+  await stamp(rows, told);
+  return { checked: mine.length, reported: due.length, failed: false };
 }

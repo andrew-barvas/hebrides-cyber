@@ -22,8 +22,8 @@ test("no page links to the advisories while they are off", async ({ page }) => {
   await expect(page.locator('a[href="/threats"]')).toHaveCount(0);
 });
 
-test("the threats feed is not found while the switch can't be read", async ({ request }) => {
-  expect((await request.get("/threats/feed.xml")).status()).toBe(404);
+test("the threats feed asks readers to come back while the switch can't be read", async ({ request }) => {
+  expect((await request.get("/threats/feed.xml")).status()).toBe(503);
 });
 
 test("the RSS feed still works, with no advisory in it", async ({ request }) => {

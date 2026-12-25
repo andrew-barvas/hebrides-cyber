@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
 import type { PublicVuln } from "@/lib/threatWatch/publicVulns";
 
-const state = vi.hoisted(() => ({ pages: true, auto: true, advisories: {} as unknown, vulns: {} as unknown }));
+const state = vi.hoisted(() => ({ on: { pages: true, list: true } as { pages: boolean; list: boolean } | null, advisories: {} as unknown, vulns: {} as unknown }));
 vi.mock("@/lib/supabaseAdmin", () => ({ supabaseAdmin: {} }));
-vi.mock("@/lib/threatWatch/publicAdvisories", () => ({ publicAdvisoriesEnabled: async () => state.pages, listPublicAdvisories: async () => state.advisories }));
-vi.mock("@/lib/threatWatch/publicVulns", async (original) => ({ ...(await original<typeof import("@/lib/threatWatch/publicVulns")>()), autoListEnabled: async () => state.auto, listVulns: async () => state.vulns }));
+vi.mock("@/lib/threatWatch/publicAdvisories", () => ({ listPublicAdvisories: async () => state.advisories }));
+vi.mock("@/lib/threatWatch/publicVulns", async (original) => ({ ...(await original<typeof import("@/lib/threatWatch/publicVulns")>()), publicSwitches: async () => state.on, listVulns: async () => state.vulns }));
 
 import { GET, threatItems } from "./route";
 
@@ -13,7 +13,7 @@ const advisory = (slug: string, over: Partial<PublicAdvisory> = {}) => ({ slug, 
 const vuln = (cveId: string, over: Partial<PublicVuln> = {}) => ({ cveId, vendor: "Acme", product: "Widget", name: "Widget flaw", date: "2026-12-22", exploited: false, ransomware: false, score: 9.8, ...over }) as unknown as PublicVuln;
 
 beforeEach(() => {
-  Object.assign(state, { pages: true, auto: true, advisories: { ok: true, value: [advisory("one")] }, vulns: { ok: true, value: { vulns: [vuln("CVE-2026-1111")] } } });
+  Object.assign(state, { on: { pages: true, list: true }, advisories: { ok: true, value: [advisory("one")] }, vulns: { ok: true, value: { vulns: [vuln("CVE-2026-1111")] } } });
 });
 
 describe("the threats feed", () => {
@@ -31,6 +31,12 @@ describe("the threats feed", () => {
     expect(item.description).toBe("Being exploited. Used in ransomware attacks. Affects Acme Widget.");
   });
 
+  it("names only the vendor when no product is known", () => {
+    const describe = (vendor: string | null) => threatItems([], [vuln("CVE-2026-1", { vendor, product: "the software it names", score: null })])[0].description;
+    expect(describe("Microsoft")).toBe("Affects Microsoft.");
+    expect(describe(null)).toBe("");
+  });
+
   it("shows a vulnerability with an advisory of ours once, and leaves out retired advisories", () => {
     const cves = [{ cveId: "CVE-2026-1111" }] as unknown as PublicAdvisory["cves"];
     expect(threatItems([advisory("one", { cves })], [vuln("CVE-2026-1111")]).map((i) => i.title)).toEqual(["Advisory: one"]);
@@ -38,13 +44,16 @@ describe("the threats feed", () => {
   });
 
   it("is not found while the pages are off, and has advisories only while the list is", async () => {
-    state.auto = false;
+    state.on = { pages: true, list: false };
     expect(await (await GET()).text()).not.toContain("CVE-2026-1111");
-    state.pages = false;
+    state.on = { pages: false, list: false };
     expect((await GET()).status).toBe(404);
   });
 
-  it("answers 503, never an empty feed, when either read fails", async () => {
+  it("answers 503, never an empty feed, when a read fails", async () => {
+    state.on = null;
+    expect((await GET()).status).toBe(503);
+    state.on = { pages: true, list: true };
     state.vulns = { ok: false, error: "down" };
     expect((await GET()).status).toBe(503);
     state.vulns = { ok: true, value: { vulns: [] } };

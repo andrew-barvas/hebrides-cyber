@@ -86,6 +86,11 @@ describe("loadFindingHistory", () => {
     expect(await texts()).toContain("Assigned to dev@shop.example");
   });
 
+  it("shows when a long reason was cut", async () => {
+    db.tables.audit_logs = [log("2026-11-02T00:00:00Z", "finding.triaged", { items: [item({ state: "snoozed", reason: "x".repeat(200) })] })];
+    expect((await load())[0].reason).toBe(`${"x".repeat(200)}…`);
+  });
+
   it("copes with a person whose details have been erased", async () => {
     db.tables.audit_logs = [log("2026-11-04T00:00:00Z", "finding.assigned", { assignee: "[erased]", items: [item()] }, { actor: null, actor_email: null })];
     expect((await load())[0]).toMatchObject({ text: "Assigned to a former team member", by: "A former team member" });

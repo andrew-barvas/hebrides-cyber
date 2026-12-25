@@ -16,6 +16,8 @@ type DbError = { code?: string; message: string };
 export type FindingHistory = { ok: true; entries: FindingHistoryEntry[] } | { ok: false; error: DbError };
 
 const LIMIT = 200;
+/** The audit log keeps this much of a reason (status.ts and triage.ts). */
+const REASON_KEPT = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FORMER = "A former team member";
 const FOUND = "First found by a scan";
@@ -34,9 +36,9 @@ export async function loadFindingHistory(supabase: SupabaseClient, ownerId: stri
     supabase.from("finding_lifecycle").select("first_seen_at, resolved_at").eq("owner", ownerId).eq("target_host", host).eq("check_id", checkId).maybeSingle(),
     logs().contains("metadata", { items: [about] }).order("created_at", { ascending: false }).limit(LIMIT),
     logs().contains("metadata", about).order("created_at", { ascending: false }).limit(LIMIT),
-    // Assignments used to name neither the account nor, in bulk, the finding.
-    // Only the account's owner can assign, so the actor is the account.
-    logs().in("action", ["finding.assigned", "finding.unassigned"]).eq("actor", ownerId).eq("resource_id", `${host}/${checkId}`).order("created_at", { ascending: false }).limit(LIMIT),
+    // Assignments used to name neither the account nor, in bulk, the finding,
+    // so old bulk ones and unassignments can't be matched (the page says so). Only the account's owner can assign, so the actor is the account.
+    logs().eq("action", "finding.assigned").eq("actor", ownerId).eq("resource_id", `${host}/${checkId}`).order("created_at", { ascending: false }).limit(LIMIT),
   ]);
   if (lifecycle.error && !isMissingSchemaError(lifecycle.error)) return { ok: false, error: lifecycle.error };
   for (const r of [listed, single, older]) if (r.error) return { ok: false, error: r.error };
@@ -53,7 +55,7 @@ export async function loadFindingHistory(supabase: SupabaseClient, ownerId: stri
   for (const row of rows) {
     const meta = row.metadata ?? {};
     const item = meta.items?.find((i) => i.owner === ownerId && i.host === host && i.check_id === checkId);
-    const add = (text: string, reason?: string) => entries.push({ at: row.created_at, text, by: row.actor_email ?? FORMER, ...(reason ? { reason } : {}) });
+    const add = (text: string, reason?: string) => entries.push({ at: row.created_at, text, by: row.actor_email ?? FORMER, ...(reason ? { reason: reason.length >= REASON_KEPT ? `${reason}…` : reason } : {}) });
     switch (row.action) {
       case "finding.triaged":
         add(`Marked ${label(item?.state)}`, item?.reason);

@@ -166,7 +166,7 @@ function BoardCardView({
       {commentsOpen && (
         <div id={`${id}-comments`}>
           <FindingComments token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} onCountChange={setComments} />
-          <FindingHistory token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} version={card.status} />
+          <FindingHistory token={token} account={account} host={card.host} checkId={card.checkId} title={card.title} version={`${card.status} ${card.assigneeEmail} ${comments}`} />
         </div>
       )}
     </article>

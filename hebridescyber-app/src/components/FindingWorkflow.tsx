@@ -474,7 +474,7 @@ export function FindingHistory({ token, account, host, checkId, title, version }
                 </li>
               ))}
             </ol>
-            <p className="text-xs text-cybermuted">Changes people made are kept for 12 months.</p>
+            <p className="text-xs text-cybermuted">Changes people made are kept for 12 months. Some assignments from before this history was added may be missing.</p>
           </>
         )}
       </div>
@@ -502,6 +502,7 @@ export function FindingWorkPanel({
   onMoved: (item: MovedItem) => void;
 }) {
   const [moving, setMoving] = useState(false);
+  const [comments, setComments] = useState(0);
   const moveButton = useRef<HTMLButtonElement>(null);
 
   return (
@@ -536,8 +537,8 @@ export function FindingWorkPanel({
           }}
         />
       )}
-      <FindingComments token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} />
-      <FindingHistory token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} version={finding.status} />
+      <FindingComments token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} onCountChange={setComments} />
+      <FindingHistory token={token} account={account} host={finding.host} checkId={finding.checkId} title={finding.title} version={`${finding.status} ${since} ${comments}`} />
     </div>
   );
 }

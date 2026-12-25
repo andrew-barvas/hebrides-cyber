@@ -37,6 +37,13 @@ describe("EngagementProgressPanel", () => {
     await waitFor(() => expect(sent()).toEqual({ engagementId: "e1", action: "coverage_lists", lists: ["web", "api"] }));
   });
 
+  it("won't change the lists over unsaved areas", async () => {
+    show();
+    fireEvent.change(await screen.findByLabelText("Sign-in status"), { target: { value: "done" } });
+    expect(screen.getByLabelText("API")).toBeDisabled();
+    expect(screen.getByText(/Save the test areas below/)).toBeInTheDocument();
+  });
+
   it("confirms a finding together with any unsaved edit", async () => {
     show();
     fireEvent.click(await screen.findByText(/Old software/));

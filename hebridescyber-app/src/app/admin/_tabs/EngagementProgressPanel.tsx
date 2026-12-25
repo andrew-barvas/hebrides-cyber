@@ -68,8 +68,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
   return (
     <>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
-      <ListPicker lists={data.lists} disabled={busy} act={act} />
-      <CoverageForm key={JSON.stringify(data.coverage)} entries={data.coverage} disabled={busy} act={act} />
+      <CoverageForm key={JSON.stringify(data.coverage)} lists={data.lists} entries={data.coverage} disabled={busy} act={act} />
       <FindingsPanel findings={data.findings} hosts={hosts} disabled={busy || !recordable} act={act} />
       <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} />
     </>
@@ -87,9 +86,9 @@ function Panel({ title, hint, children }: { title: string; hint: string; childre
 }
 
 /** Which lists of test areas the engagement is measured against. One always stays on. */
-function ListPicker({ lists, disabled, act }: { lists: CoverageListId[]; disabled: boolean; act: Act }) {
+function ListPicker({ lists, disabled, unsaved, act }: { lists: CoverageListId[]; disabled: boolean; unsaved: boolean; act: Act }) {
   return (
-    <Panel title="What kind of test" hint="Turn on a list for each kind of system in scope. A list with progress recorded can't be turned off.">
+    <Panel title="What kind of test" hint={unsaved ? "Save the test areas below before changing the lists." : "Turn on a list for each kind of system in scope. A list with progress recorded can't be turned off."}>
       <div className="flex flex-wrap gap-4 text-sm">
         {COVERAGE_LISTS.map((l) => {
           const on = lists.includes(l.id);
@@ -105,13 +104,16 @@ function ListPicker({ lists, disabled, act }: { lists: CoverageListId[]; disable
   );
 }
 
-function CoverageForm({ entries, disabled, act }: { entries: CoverageEntry[]; disabled: boolean; act: Act }) {
+function CoverageForm({ lists, entries, disabled, act }: { lists: CoverageListId[]; entries: CoverageEntry[]; disabled: boolean; act: Act }) {
   const [rows, setRows] = useState(entries);
   const changed = rows.filter((r, i) => r.status !== entries[i].status || r.note !== entries[i].note);
   const { done, applicable } = coverageProgress(entries);
   const set = (area: string, change: Partial<CoverageEntry>) => setRows(rows.map((r) => (r.area === area ? { ...r, ...change } : r)));
   const groups = byList(rows);
   return (
+    <>
+    {/* Changing the lists loads the areas again, which would drop unsaved changes to them. */}
+    <ListPicker lists={lists} disabled={disabled || changed.length > 0} unsaved={changed.length > 0} act={act} />
     <Panel title="Test areas" hint={`${done} of ${applicable} done. The customer sees each area and its status. The report can't be published until every area is done or marked as not applying, with a reason.`}>
       {groups.map((g) => (
       <div key={g.id} className="space-y-2">
@@ -137,6 +139,7 @@ function CoverageForm({ entries, disabled, act }: { entries: CoverageEntry[]; di
         Save test areas
       </Button>
     </Panel>
+    </>
   );
 }
 

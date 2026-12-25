@@ -83,6 +83,18 @@ describe("checkMissingHosts", () => {
     expect(stored("shop").missing_notified_at).toBeNull();
   });
 
+  it("doesn't lose an alert when the database fails around the send", async () => {
+    db.tables.asset_inventory = [row("shop", { missing_since: hoursAgo(30) })];
+    answers["shop.example"] = "no";
+    h.deliver.mockImplementationOnce(async () => {
+      db.failing.asset_inventory = { message: "down" };
+      return { delivered: false, errors: ["down"] };
+    });
+    expect(await run()).toMatchObject({ failed: true });
+    delete db.failing.asset_inventory;
+    expect(await run()).toMatchObject({ reported: 1 });
+  });
+
   it("keeps quiet for an account without the alert, and doesn't send it later", async () => {
     h.wants = false;
     db.tables.asset_inventory = [row("shop", { missing_since: hoursAgo(30) })];
