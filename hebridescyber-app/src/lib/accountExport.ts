@@ -265,7 +265,7 @@ export async function buildAccountExport(db: SupabaseClient, ownerId: string, no
       notes: [
         "Passwords, tokens, keys and webhook addresses are left out, so this file can't be used to sign in anywhere.",
         `scan_results has the latest finished scan of each site, for up to ${MAX_SCAN_RESULTS} sites. finding_lifecycle has every finding we have tracked, with its dates.`,
-        "Messages sent through our contact form aren't linked to an account. Ask us for those, or for anything under notIncluded: hello@hebridescyber.co.uk",
+        "Messages sent through our contact form aren't linked to an account. Ask us for those, or for anything under notIncluded: admin@hebridescyber.co.uk",
       ],
       notIncluded: Object.entries(EXCLUDED_TABLES).filter(([, why]) => why !== OURS).map(([table, why]) => ({ table, why })),
       data: Object.fromEntries(tables.map((t) => [t, (found.get(t) ?? []).map((row) => withoutSecrets(t, row))])),

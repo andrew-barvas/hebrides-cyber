@@ -30,7 +30,7 @@ describe("/trust", () => {
     for (const name of ["Supabase", "Microsoft Azure", "Stripe", "Resend", "Sentry", "Google Analytics"]) {
       expect(screen.getByText(name)).toBeTruthy();
     }
-    expect(screen.getByRole("link", { name: /hello@hebridescyber\.co\.uk/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /admin@hebridescyber\.co\.uk/ })).toBeTruthy();
   });
 
   it("says where scans come from", () => {

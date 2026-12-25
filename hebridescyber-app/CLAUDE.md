@@ -4,14 +4,9 @@ Guidance for Claude Code working in this repository. Everything here applies to
 *every* change. Module-level detail lives in `docs/` — see "Where to read what"
 at the bottom and read only the entry you need.
 
-> **Moved sections.** This file was cut from 110 KB to ~20 KB on 2026-10-20,
-> and the theme, UI, app shell, rate-limit and payment detail moved on
-> 2026-11-01. The module-level narrative that used to live here moved verbatim to
-> `docs/ARCHITECTURE-NOTES.md`. Code comments and docs elsewhere still say
-> things like *see CLAUDE.md's "Content generation" / "Scanner pipeline" /
-> "Database schema" / "Mobile & PWA" / "EASM discovery" section* — every one of
-> those is now a heading in `docs/ARCHITECTURE-NOTES.md`. Look there before
-> concluding a reference is stale.
+> **Moved sections.** Code comments citing a CLAUDE.md section that isn't here
+> ("Scanner pipeline", "Database schema", "Content generation"…) mean the heading of
+> that name in `docs/ARCHITECTURE-NOTES.md`.
 
 ## Commands
 
@@ -217,10 +212,8 @@ without needing to be asked.
 (`run-scan`, `verify-ownership`, `generate-report`, `generate-fix-pr`), Stripe
 webhooks/checkout/portal, admin endpoints and the contact form. Deployed to
 Azure Static Web Apps, which auto-deploys them as managed Functions behind the
-CDN — there is no separate standalone Azure Functions app. Azure refuses a
-site over 250 MB, so the deploy sends Next's standalone output, not the whole
-`node_modules`; `npm run size:check` guards it on every PR (ARCHITECTURE-NOTES,
-"Deployment"). The daily blog and
+CDN — there is no separate standalone Azure Functions app. `npm run size:check`
+guards Azure's 250 MB limit on every PR. The daily blog and
 weekly newsletter are **not** API routes. All of `src/pages/api/` can read
 `NEXT_PUBLIC_*` alongside server-only vars, and uses `SUPABASE_URL` +
 `SUPABASE_SERVICE_ROLE_KEY` directly for privileged operations — never the anon
@@ -248,10 +241,8 @@ then verify domain ownership and **enqueue** a `scan_jobs` row, answering
 HTTP request — a real scan once exceeded Azure SWA's Free-tier Functions
 execution ceiling. `executeScan()` (`src/lib/scanExecution.ts`) is the single
 implementation, called only by the queue workers
-(`src/scripts/run-queued-scan-jobs.ts`) running in GitHub Actions, and, once
-applied, an Azure Container Apps Job with a fixed source IP
-(`azure/terraform/scan-workers.tf`). Scan tool pins live in
-`docker/scan-tools.sh`, shared by both. It always
+(`src/scripts/run-queued-scan-jobs.ts`), in GitHub Actions or an Azure Container
+Apps Job; both take tool pins from `docker/scan-tools.sh`. It always
 runs the base passive suite; active tools run per the resolved profile, which
 in practice means scheduled jobs only. Full detail, including the queue and
 cadence: `docs/ARCHITECTURE-NOTES.md`.
@@ -275,29 +266,20 @@ payments". The rules that break things silently:
 
 ### Tier A offensive scanning
 
-Tier A unlocks the opt-in **`offensive` profile** — the only one enabling
-`OFFENSIVE_ONLY_TOOLS` (`contentDiscovery`, `credentialSpray`, `strix`,
-`cairn`). Being on Tier A is necessary but not sufficient:
-`run-queued-scan-jobs.ts` is the authoritative gate, deciding through
-`evaluateOffensiveGate` (`src/lib/offensiveGate.ts`) — an `offensive` job runs
-only when the owner is on Tier A **and** has a current
-`offensive_scan_authorizations` row for the target **and** the owner verified
-the domain themselves (`isDomainVerifiedByOwner`: no admin shortcut, here, in
-the authorisation route or in engagements) **and** the `offensive.all`
-kill-switch row isn't set (an unreadable kill-switch table counts as set, and
-also switches the offensive-only tools off in `executeScan`) **and**, when that row is linked to an engagement (Exploit, P-07), the
-target is inside the engagement's signed scope, window, testing windows and
-expiry (`checkScope`, "active"). `OFFENSIVE_REQUIRE_ENGAGEMENT=1` makes an
-engagement mandatory for every offensive run. Otherwise it is downgraded to
-`safe` and audited (`offensive_scan.refused`, plus `engagement_scope.refused`
-on the engagement). A run that starts is re-checked every 20 seconds and its
-tools killed on a refusal (`runOffensiveScan`, `toolHalt.ts`); every tool must
-go through `execTool` (rule 10), a check that sends test input through
-`haltableFetch`, or a stop can't reach it. Anything that contacts a host found
-during the run asks `hostAllowedInRun` first. This reverses the default "no destructive payloads"
-posture for Tier A only, per-scan and per-target. **Owner action before
-enabling the destructive tools: customer contracts/ToS must authorise real
-attack traffic.**
+Tier A unlocks the opt-in **`offensive` profile**, the only one enabling
+`OFFENSIVE_ONLY_TOOLS`. Tier A alone is never enough. Before touching any of
+this, read "Offensive gate (Tier A)" in `docs/ARCHITECTURE-NOTES.md`. The rules:
+
+- `run-queued-scan-jobs.ts` decides, through `evaluateOffensiveGate`. It needs
+  Tier A, a current authorisation for the target, the owner's **own** domain
+  proof (no admin shortcut), the kill switch off (unreadable counts as on) and,
+  if linked to an engagement, its signed scope, window and expiry.
+- A refusal downgrades the job to `safe` and is audited.
+- A stop only reaches a running tool that goes through `execTool` (rule 10), or
+  a check that sends test input through `haltableFetch`.
+- Anything contacting a host found during the run asks `hostAllowedInRun` first.
+- **Owner action before enabling the destructive tools: customer contracts/ToS
+  must authorise real attack traffic.**
 
 ## Testing strategy
 
@@ -327,6 +309,10 @@ attack traffic.**
   only its conclusion. Rule 5 still applies: one build at a time.
 - Model: Sonnet for single-module changes, docs, tests and OT items; Opus for
   cross-module design, auth/plan gating, offensive-profile and security review.
+- Effort: `medium` by default (levels aren't equivalent between model versions);
+  `high` for the Opus work above. Raise it when a result falls short, not in advance.
+- Keep this file for rules that apply to every change: put a feature's detail in
+  `docs/` and leave only what breaks silently here.
 - Review with `git diff master...HEAD`, not whole files. Check CI with
   `gh pr checks` and fetch only a failed job's log tail.
 - Before planning, check open PRs (`gh pr list`) so work isn't duplicated; one

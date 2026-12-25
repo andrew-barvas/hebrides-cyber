@@ -124,7 +124,7 @@ export async function saveGuardedBlogPost(
   if (!published) {
     const reasons = decision.holdReasons.map((r) => `<li>${escapeHtml(r)}</li>`).join("");
     const result = await send({
-      to: process.env.ALERT_EMAIL ?? "hello@hebridescyber.co.uk",
+      to: process.env.ALERT_EMAIL || "admin@hebridescyber.co.uk",
       subject: `Held for review: ${label} "${post.title}"`,
       html:
         `<p>The ${escapeHtml(label)} was saved as a draft, not published, because:</p><ul>${reasons}</ul>` +

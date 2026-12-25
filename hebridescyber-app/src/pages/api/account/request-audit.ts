@@ -74,7 +74,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(500).json({ error: "Failed to save your request — please try again." });
   }
 
-  const toEmail = process.env.CONTACT_EMAIL ?? "hello@hebridescyber.co.uk";
+  const toEmail = process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk";
   const result = await sendEmail({
     to: toEmail,
     subject: `Dashboard audit request: ${auditTier.name} from ${profile.email}`,

@@ -46,7 +46,7 @@ describe("Footer layout", () => {
 
   it("gives a contact address", () => {
     render(<Footer />);
-    expect(screen.getByRole("link", { name: "hello@hebridescyber.co.uk" })).toHaveAttribute("href", "mailto:hello@hebridescyber.co.uk");
+    expect(screen.getByRole("link", { name: "admin@hebridescyber.co.uk" })).toHaveAttribute("href", "mailto:admin@hebridescyber.co.uk");
   });
 });
 
