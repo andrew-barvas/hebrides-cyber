@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildEstateDrift, parseDriftWindow, type DriftLifecycleRow } from "./estateDrift";
+import { buildEstateDrift, driftEvents, parseDriftWindow, type DriftLifecycleRow } from "./estateDrift";
 import { buildTriageIndex, EMPTY_TRIAGE_INDEX } from "./findingTriage";
 
 const NOW = new Date("2026-11-14T12:00:00Z");
@@ -41,6 +41,17 @@ describe("buildEstateDrift", () => {
       { host: "b.example.com", opened: 1, fixed: 0 },
     ]);
     expect(drift.notableOpened.map((n) => n.checkId)).toEqual(["network.service-cve:22/tcp"]);
+  });
+
+  it("lists exactly the findings it counts", () => {
+    const at = (d: number) => new Date(Date.UTC(2026, 11, d)).toISOString();
+    const r = (check_id: string, severity: string, first: number, fixed: number | null) => ({ target_host: "a.test", check_id, severity, title: check_id, first_seen_at: at(first), resolved_at: fixed === null ? null : at(fixed) });
+    const both = r("both", "high", 11, 14);
+    const input = { lifecycle: [both, both, r("open", "low", 12, null), r("info", "info", 12, null), r("before", "high", 1, null), r("fixed", "medium", 1, 13)], triage: buildTriageIndex([], new Date(at(15))), since: new Date(at(10)), until: new Date(at(15)) };
+    const events = driftEvents(input);
+    expect(events.map((e) => `${e.kind} ${e.checkId}`)).toEqual(["fixed both", "fixed fixed", "found open", "found both"]);
+    const drift = buildEstateDrift({ ...input, assets: [] });
+    expect([drift.opened.total, drift.fixed.total]).toEqual([2, 2]);
   });
 
   it("de-duplicates a finding returned by both the open and resolved queries", () => {

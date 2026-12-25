@@ -1,5 +1,6 @@
 "use client";
 
+import { ENTITLEMENTS } from "@/lib/entitlements";
 import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
 import SentryTestCard from "./SentryTestCard";
@@ -29,7 +30,7 @@ export default function OverviewTab({ token }: { token: string }) {
         <StatCard
           label="Paying MRR"
           value={`£${metrics.revenue.payingMrrGbp.toLocaleString()}`}
-          sub={`${metrics.revenue.payingCount} paying · basic £20 · pro £35 · agency £75`}
+          sub={`${metrics.revenue.payingCount} paying · basic £${ENTITLEMENTS.basic.priceGbpPerMonth} · pro £${ENTITLEMENTS.pro.priceGbpPerMonth} · agency £${ENTITLEMENTS.agency.priceGbpPerMonth}`}
         />
       </div>
 

@@ -100,7 +100,7 @@ describe("loadSiteChanges", () => {
     return {
       from: (table: string) => {
         const q: Record<string, unknown> = {};
-        for (const m of ["select", "eq", "gte", "lt", "gt", "in", "order", "limit"]) q[m] = () => q;
+        for (const m of ["select", "eq", "neq", "gte", "lt", "gt", "in", "order", "limit"]) q[m] = () => q;
         q.then = (ok: (r: Reply) => unknown) => Promise.resolve(replies[table]?.shift() ?? { data: [], error: null }).then(ok);
         return q;
       },

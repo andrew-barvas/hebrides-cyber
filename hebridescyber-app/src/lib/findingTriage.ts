@@ -238,6 +238,6 @@ export async function loadTriageIndexForTarget(
   const host = hostOf(targetUrl);
   if (!host) return { host: null, index: EMPTY_TRIAGE_INDEX };
   const loaded = await loadTriageForHost(supabaseAdmin, ownerId, host);
-  if (loaded.error) console.error(`[findingTriage] load failed for ${host}:`, loaded.error);
+  if (loaded.error) console.error(`[findingTriage] load failed for account ${ownerId}:`, loaded.error);
   return { host, index: buildTriageIndex(loaded.rows, now) };
 }

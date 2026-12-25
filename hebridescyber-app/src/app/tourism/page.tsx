@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "Security for Tourism & Hospitality — Hebrides Cyber",
   description:
     "Automated security scanning for Highland and Islands guesthouses, hotels, and self-catering businesses — booking systems, guest email authentication, and seasonal-site checks explained in plain English.",
+  alternates: { canonical: "/tourism" },
 };
 
 // Concerns are framed around the real Security Score scan (see
@@ -96,7 +97,7 @@ export default function TourismPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -151,7 +152,7 @@ export default function TourismPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan

@@ -13,6 +13,7 @@ import { checkFingerprint, getCmsType, type FingerprintResult } from "./fingerpr
 import { checkOpenPorts, type PortsResult } from "./ports";
 import { checkPlaywrightPageLoad, type PlaywrightResult } from "./playwright";
 import { checkRecon, type ReconResult } from "./recon";
+import type { HostReview } from "../hostReview";
 import { checkWebApp, type WebAppResult } from "./webapp";
 import { checkSafeBrowsing, type SafeBrowsingResult } from "./safeBrowsing";
 import { checkWaybackDiscovery, type WaybackDiscoveryResult } from "./waybackDiscovery";
@@ -253,6 +254,13 @@ async function checkZap(targetUrl: string): Promise<ZapResult> {
 
 // ---- Orchestration ---------------------------------------------------------
 
+/** Leaves out the hosts the customer rejected. Decisions we couldn't read make the whole list unknown, as a failed lookup does. */
+export function reviewedRecon(recon: ReconResult, review: HostReview | null | undefined): ReconResult {
+  if (recon.status !== "checked" || review === undefined) return recon;
+  if (review === null) return { ...recon, subdomains: [], ctLookupFailed: true, incompleteChecks: [...new Set([...(recon.incompleteChecks ?? []), "recon.subdomains-found"])] };
+  return { ...recon, subdomains: recon.subdomains.filter((s) => !review.isRejected(s.name)) };
+}
+
 /**
  * Runs all scanner checks. TLS, headers, DNS, exposure, fingerprint, and
  * port probes run in parallel (independent, read-only). Playwright (heavy)
@@ -265,7 +273,9 @@ async function checkZap(targetUrl: string): Promise<ZapResult> {
 export async function runAllChecks(
   targetUrl: string,
   supabaseAdmin?: import("@supabase/supabase-js").SupabaseClient,
-  ownerId?: string
+  ownerId?: string,
+  /** The customer's decisions on found hosts. Null: they couldn't be read, so no found host is contacted. */
+  review?: HostReview | null
 ): Promise<ScanResults> {
   const settled1 = await Promise.allSettled([
     checkTls(targetUrl),
@@ -299,7 +309,7 @@ export async function runAllChecks(
   const cloudMisconfig = unwrap(settled1[5], { status: "error", publicBuckets: [], note: "check crashed" } as CloudMisconfigResult);
   const fingerprint = unwrap(settled1[6], { status: "error" } as FingerprintResult);
   const ports = unwrap(settled1[7], { status: "error" } as PortsResult);
-  const recon = unwrap(settled1[8], { status: "error" } as ReconResult);
+  const recon = reviewedRecon(unwrap(settled1[8], { status: "error" } as ReconResult), review);
   const safeBrowsing = unwrap(settled1[9], { status: "error" } as SafeBrowsingResult);
   const waybackDiscovery = unwrap(settled1[10], { status: "error" } as WaybackDiscoveryResult);
   const hibp = unwrap(settled1[11], { status: "error" } as HibpResult);

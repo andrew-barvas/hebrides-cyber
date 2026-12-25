@@ -1,3 +1,4 @@
+import { perPlan } from "./entitlements";
 import type { SubscriptionPlan } from "./planAccess";
 
 // Plan-tier scan cadence: how long to wait since a target's last *completed*
@@ -27,14 +28,7 @@ import type { SubscriptionPlan } from "./planAccess";
 //     promises daily automated checks on both.
 export type Plan = SubscriptionPlan;
 
-export const SCAN_INTERVAL_DAYS: Record<Plan, number> = {
-  basic: 7,
-  pro: 1,
-  agency: 1,
-  tier_a: 1,
-  lookout_essentials: 1,
-  lookout_assured: 1,
-};
+export const SCAN_INTERVAL_DAYS: Record<Plan, number> = perPlan("scanIntervalDays");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title: "CI/CD security scans: GitHub, GitLab, Jenkins, Azure DevOps, Bitbucket — Hebrides Cyber",
   description:
     "Scan your site from any CI pipeline and fail the build only on new findings. Templates for GitHub Actions, GitLab, Jenkins, Azure DevOps and Bitbucket.",
+  alternates: { canonical: "/docs/ci" },
 };
 
 const SETTINGS: { name: string; desc: string }[] = [

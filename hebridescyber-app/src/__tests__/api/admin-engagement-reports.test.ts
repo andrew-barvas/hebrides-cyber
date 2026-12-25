@@ -2,11 +2,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { requireAdminMock, auditMock, loadEngagementMock, findingsMock } = vi.hoisted(() => ({
+const { requireAdminMock, auditMock, loadEngagementMock, findingsMock, keepMock } = vi.hoisted(() => ({
   requireAdminMock: vi.fn(),
   auditMock: vi.fn(),
   loadEngagementMock: vi.fn(),
   findingsMock: vi.fn(),
+  keepMock: vi.fn(),
 }));
 
 const EID = "11111111-1111-4111-8111-111111111111";
@@ -59,6 +60,8 @@ vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
 vi.mock("@/lib/engagements", () => ({ loadEngagement: loadEngagementMock }));
 vi.mock("@/lib/engagementReports", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/engagementReports")>()), loadEngagementFindings: findingsMock }));
 
+vi.mock("@/lib/engagementReportVersions", () => ({ keepReportVersion: keepMock }));
+
 import { COVERAGE_AREAS } from "@/lib/engagementCoverage";
 import indexHandler from "@/pages/api/admin/engagement-reports/index";
 import itemHandler from "@/pages/api/admin/engagement-reports/[id]";
@@ -71,6 +74,7 @@ async function call(handler: Handler, method: RequestMethod, opts: { body?: unkn
 }
 
 beforeEach(() => {
+  keepMock.mockReset().mockResolvedValue({ ok: true, data: { version: 1, sha256: "a".repeat(64) } });
   coverage = COVERAGE_AREAS.map((a) => ({ area: a.id, status: "done", note: "" }));
   liveFindings = [];
 });
@@ -221,7 +225,28 @@ describe("/api/admin/engagement-reports/<id>", () => {
     const { status } = await patch({ status: "published" });
     expect(status).toBe(200);
     expect(reportUpdate()).toMatchObject({ status: "published", published_at: expect.any(String) });
-    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: { engagement_id: EID } }));
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: { engagement_id: EID, version: 1, sha256: "a".repeat(64) } }));
+  });
+
+  it("doesn't publish a report it couldn't keep a copy of", async () => {
+    keepMock.mockResolvedValue({ ok: false, error: { message: "disk full" } });
+    const { status, body } = await patch({ status: "published" });
+    expect(status).toBe(500);
+    expect(body.error).toMatch(/wasn't published.*disk full.*still a draft/);
+    expect(calls.filter((c) => c.table === "engagement_reports" && c.op === "update").at(-1)?.payload).toEqual({ status: "draft", published_at: null });
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps another copy when a published report is corrected, and none for a draft", async () => {
+    await patch({ summary: "Draft words" });
+    expect(keepMock).not.toHaveBeenCalled();
+    reportRow = { ...reportRow, status: "published", published_at: "2026-12-10T00:00:00Z" };
+    expect((await patch({ summary: "Corrected" })).status).toBe(200);
+    expect(keepMock).toHaveBeenCalledTimes(1);
+    keepMock.mockResolvedValue({ ok: false, error: { message: "disk full" } });
+    expect((await patch({ summary: "Again" })).body.error).toMatch(/changes were saved, but no copy/);
+    await patch({ status: "draft" });
+    expect(keepMock).toHaveBeenCalledTimes(2);
   });
 
   it("takes a published report back to draft", async () => {

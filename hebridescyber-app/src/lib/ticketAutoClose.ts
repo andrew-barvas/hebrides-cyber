@@ -26,6 +26,7 @@ import {
   ticketHostOf,
 } from "./ticketLinks";
 import type { ScanReport } from "./scanReport";
+import { forPublicLog } from "./publicLog";
 
 export type AutoCloseSummary = {
   closed: number;
@@ -83,7 +84,7 @@ export async function autoCloseFixedFindingTickets(
       const closed = await client.closeIssue(link.issue_key);
       if (!closed.ok) {
         summary.failed++;
-        console.error(`[ticketAutoClose] could not close ${link.issue_key} for ${link.check_id}: ${closed.error}`);
+        console.error(`[ticketAutoClose] could not close ${link.issue_key} for ${link.check_id.split(":")[0]}: ${forPublicLog(closed.error)}`);
         continue;
       }
 

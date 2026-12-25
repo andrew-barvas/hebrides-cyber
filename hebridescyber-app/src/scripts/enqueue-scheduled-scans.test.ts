@@ -50,6 +50,11 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
     expect(await run({ scan_jobs: [job], exposure_rechecks: [{ ...recheck, scan_id: null }] })).toHaveLength(1);
   });
 
+  it("still queues the site's scan while one finding is being rechecked", async () => {
+    const job = { id: "job-f", owner: "o1", target_url: URL_, status: "pending", scan_id: "scan-f", retest_check_ids: ["nuclei.finding:x"], created_at: "2026-12-16T02:00:00Z" };
+    expect((await run({ scan_jobs: [job] })).filter((j) => !j.retest_check_ids)).toHaveLength(1);
+  });
+
   it("skips a site whose own scan is recent", async () => {
     expect(await run({ scans: [FULL, RECENT] })).toHaveLength(0);
   });

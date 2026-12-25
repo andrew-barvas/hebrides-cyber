@@ -11,20 +11,29 @@
 //     bad one, so Pulse shows counts and says what each one is.
 //   - Read only. It starts no scan and contacts no customer system.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { assetRegisterEnabled, assetRegisterGate, visibleKinds } from "./assetRegister/access";
+import type { AssetKind } from "./assetRegister/keys";
+import { STALE_DAYS } from "./assetRegister/sync";
 import { isMissingSchemaError } from "./dbErrors";
+import { driftEvents, loadFindingHistory, type DriftEvent } from "./estateDrift";
 import { applyFilters, DEFAULT_FILTERS, loadFindingsView, type FindingRow } from "./findingsView";
 import { hostOf } from "./findingLifecycle";
 import { chunk, readAllRows } from "./pagedRead";
 import { planGate } from "./planAccess";
 import { THREAT_EXPOSURES_TIER, threatWatchEnabled } from "./threatWatch/config";
+import { TIME_TO_FIX_DAYS, timeToFix, type TimeToFix } from "./timeToFix";
 
 /** A monitored site with no completed scan for this long counts as not checked. The same window the asset register calls stale. */
 export const RECENT_CHECK_DAYS = 14;
 /** Certificates with this many days or fewer left count as expiring (estateMap.ts uses the same). */
 export const CERT_EXPIRING_DAYS = 30;
+/** "Since last week". */
+export const CHANGE_DAYS = 7;
+/** The most events sent with the change; the counts always cover them all. */
+export const MAX_CHANGE_EVENTS = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type PulseSection = "sites" | "findings" | "certificates" | "uptime" | "threats" | "tests";
+export type PulseSection = "sites" | "findings" | "certificates" | "uptime" | "threats" | "tests" | "change" | "timeToFix" | "assets";
 
 export type PulseSites = {
   /** Distinct hosts on the monitored list. */
@@ -50,6 +59,21 @@ export type PulseCertificates = { expired: number; expiringSoon: number; unknown
 export type PulseUptime = { down: number; monitored: number };
 export type PulseThreats = { exposed: number };
 export type PulseTests = { active: number };
+export type PulseChange = {
+  since: string;
+  /** First seen in the window. One that was fixed over a week before and came back counts again. */
+  found: number;
+  fixed: number;
+  /** The newest of the findings counted above. */
+  events: DriftEvent[];
+};
+export type PulseTimeToFix = TimeToFix & { days: number };
+export type PulseAssets = {
+  /** Everything in the asset register this account can see and hasn't retired. */
+  known: number;
+  /** seenRecently is null for kit: you list it, and nothing we run looks for it. */
+  byKind: Array<{ kind: AssetKind; known: number; seenRecently: number | null }>;
+};
 
 export type AttentionKey = "exploited" | "threats" | "certs_expired" | "sites_down" | "overdue" | "critical" | "certs_expiring" | "sites_not_checked" | "high";
 export type AttentionItem = { key: AttentionKey; count: number; text: string; href: string };
@@ -62,6 +86,9 @@ export type Pulse = {
   uptime: PulseUptime | null;
   threats: PulseThreats | null;
   tests: PulseTests | null;
+  change: PulseChange | null;
+  timeToFix: PulseTimeToFix | null;
+  assets: PulseAssets | null;
   /** Most urgent first; the order is fixed and documented. */
   attention: AttentionItem[];
   couldNotCheck: PulseSection[];
@@ -165,10 +192,18 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
   })();
   estate.catch(() => {}); // reported by each section that needs it
 
-  const [sites, findings, certificates, uptime, threats, tests] = await Promise.all([
+  // Shared by the week's change and time to fix.
+  const history = (async () => {
+    const loaded = await loadFindingHistory(sb, ownerId, new Date(now.getTime() - TIME_TO_FIX_DAYS * DAY_MS), now);
+    if (!loaded.ok) return fail({ message: loaded.error });
+    return loaded.available ? loaded : null;
+  })();
+  history.catch(() => {}); // reported by each section that needs it
+
+  const [sites, findings, certificates, uptime, threats, tests, change, fixTime, assets] = await Promise.all([
     attempt("sites", async () => {
       const { monitored, newest } = await estate;
-      const found = await readAllRows<{ id: string; hostname: string }>(() => sb.from("asset_inventory").select("id, hostname").eq("owner", ownerId));
+      const found = await readAllRows<{ id: string; hostname: string }>(() => sb.from("asset_inventory").select("id, hostname").eq("owner", ownerId).neq("review_state", "rejected"));
       if (!found.ok) return fail(found.error);
       return countSites(monitored, new Set(newest.keys()), found.rows.map((r) => r.hostname));
     }),
@@ -220,8 +255,36 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       if (typeof count !== "number") return fail({ message: "no row count returned" });
       return count > 0 ? { active: count } : null;
     }),
+    attempt("change", async () => {
+      const h = await history;
+      if (!h) return null;
+      const since = new Date(now.getTime() - CHANGE_DAYS * DAY_MS);
+      const events = driftEvents({ lifecycle: h.lifecycle, triage: h.triage, since, until: now });
+      const found = events.filter((e) => e.kind === "found").length;
+      return { since: since.toISOString(), found, fixed: events.length - found, events: events.slice(0, MAX_CHANGE_EVENTS) };
+    }),
+    attempt("timeToFix", async () => {
+      const h = await history;
+      if (!h) return null;
+      return { days: TIME_TO_FIX_DAYS, ...timeToFix(h.lifecycle, (r) => h.triage.get(r.target_host, r.check_id)?.state === "false_positive") };
+    }),
+    attempt("assets", async () => {
+      if (!assetRegisterEnabled()) return null;
+      const gate = await assetRegisterGate(sb, ownerId);
+      if (gate === "error") return fail({ message: "plan lookup failed" });
+      if (gate === "denied") return null;
+      const { kinds, complete } = await visibleKinds(sb, ownerId, "owner");
+      if (!complete) return fail({ message: "plan lookup failed" });
+      const read = await readAllRows<{ id: string; kind: AssetKind; status: string }>(() => sb.from("assets").select("id, kind, status").eq("owner", ownerId).in("kind", kinds).neq("status", "retired"));
+      if (!read.ok) return isMissingSchemaError(read.error) ? null : fail(read.error);
+      const byKind = kinds.flatMap((kind) => {
+        const own = read.rows.filter((a) => a.kind === kind);
+        return own.length === 0 ? [] : [{ kind, known: own.length, seenRecently: STALE_DAYS[kind] === null ? null : own.filter((a) => a.status === "active").length }];
+      });
+      return { known: read.rows.length, byKind };
+    }),
   ]);
 
-  const parts: PulseParts = { sites, findings, certificates, uptime, threats, tests, couldNotCheck };
+  const parts: PulseParts = { sites, findings, certificates, uptime, threats, tests, change, timeToFix: fixTime, assets, couldNotCheck };
   return { generatedAt: now.toISOString(), ...parts, attention: attentionList(parts) };
 }

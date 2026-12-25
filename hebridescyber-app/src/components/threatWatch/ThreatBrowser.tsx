@@ -17,6 +17,7 @@ import {
   filterToQuery,
   groupByDay,
   groupByProduct,
+  LIKELIHOOD_OPTIONS,
   NO_VULN_FILTER,
   SOURCE_LABELS,
   STATUS_OPTIONS,
@@ -25,6 +26,7 @@ import {
   type VulnFilter,
   type VulnSource,
 } from "@/lib/threatWatch/vulnFilter";
+import { weaknessLabel } from "@/lib/threatWatch/weaknesses";
 import { kindById } from "@/lib/threatWatch/vulnKinds";
 import { cn } from "@/lib/utils";
 
@@ -151,6 +153,7 @@ export default function ThreatBrowser({
     () => ({
       source: present(everything.flatMap((i) => i.sources), (v) => SOURCE_LABELS[v as VulnSource]),
       kind: present(everything.map((i) => i.kind), (v) => kindById(v).label),
+      cwe: present(everything.flatMap((i) => i.cwes), weaknessLabel).sort((a, b) => Number(a.value.slice(4)) - Number(b.value.slice(4))),
       vendor: present(everything.map((i) => i.vendor), (v) => v),
     }),
     [everything]
@@ -184,10 +187,17 @@ export default function ThreatBrowser({
           <Select label="Status" any="Any status" value={filter.status} options={STATUS_OPTIONS} onChange={(status) => set({ status })} />
           <Select label="Vendor" any="Any vendor" value={filter.vendor} options={options.vendor} onChange={(vendor) => set({ vendor })} />
           <Select label="Type of flaw" any="Any type" value={filter.kind} options={options.kind} onChange={(kind) => set({ kind })} />
+          {options.cwe.length > 0 && <Select label="Weakness" any="Any weakness" value={filter.cwe} options={options.cwe} onChange={(cwe) => set({ cwe })} />}
+          {everything.some((i) => i.epss !== null) && <Select label="Likely to be attacked" any="Any likelihood" value={filter.likelihood} options={LIKELIHOOD_OPTIONS} onChange={(likelihood) => set({ likelihood })} />}
           <Select label="Date" any="Any date" value={filter.days} options={DAYS_OPTIONS} onChange={(days) => set({ days })} />
           <Select label="Source" any="Any source" value={filter.source} options={options.source} onChange={(source) => set({ source })} />
           <Select label="Order" any="Newest first" value={filter.sort} options={[{ value: "name", label: "Product A to Z" }]} onChange={(sort) => set({ sort })} />
         </div>
+        {filter.likelihood && (
+          <p className={cn("mt-3 text-sm", MUTED)}>
+            By FIRST&apos;s EPSS score: the chance that attackers anywhere use the flaw in the next 30 days. It isn&apos;t your own chance of being attacked.
+          </p>
+        )}
         <div className="mt-3 flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <p role="status" className={MUTED}>
             {found.length} {found.length === 1 ? "result" : "results"}

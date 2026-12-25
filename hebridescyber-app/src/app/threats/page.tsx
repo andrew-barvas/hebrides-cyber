@@ -5,6 +5,7 @@
 // retired ones under "No longer tracked". One search and set of filters covers
 // all of it.
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { listPublicAdvisories, publicAdvisoriesEnabled, type PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
@@ -42,6 +43,8 @@ function advisoryItem(a: PublicAdvisory): AdvisoryItem {
     ransomware: a.cves.some((c) => c.kevRansomware),
     critical: a.severity === "critical",
     score: null,
+    cwes: [],
+    epss: null,
     sources: ["ours"],
     severity: a.severity,
     summary: firstSentence(a.summary),
@@ -77,6 +80,10 @@ export default async function ThreatAdvisoriesPage({ searchParams }: Props) {
           <a href="/feed.xml" className={LINK}>
             Follow new advisories by RSS
           </a>
+          {" · "}
+          <Link href="/threat-watch" className="text-atlantic underline-offset-2 hover:underline dark:text-neon">
+            See how Threat Watch checks your own sites
+          </Link>
         </p>
         {auto && !auto.ok && (
           <p role="note" className="mt-6 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">

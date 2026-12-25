@@ -12,7 +12,8 @@ service (rule OT-14); planned work is labelled as planned.
 | [Lookout](#lookout) | Managed exposure review: daily checks plus an engineer-written report | Page live, sold by hand; checkout built (#199), switched on once the Stripe prices exist |
 | [Exploit](#exploit) | Authorised, contracted penetration testing by engagement | **Not launched. Do not market.** |
 | [Phishing awareness](#planned-phishing-awareness) | Simulated phishing and staff training | Built behind `PHISHING_ENABLED` (off); not sending. Do not market |
-| Threat Watch and asset register | Which newly exploited flaws affect this customer's estate | Built. Threat Watch is on (`THREAT_WATCH_ENABLED`, since 2026-12-14); the asset register is behind `ASSET_REGISTER_ENABLED` (off). Do not market. See [`THREAT-WATCH.md`](THREAT-WATCH.md), [`ASSET-REGISTER.md`](ASSET-REGISTER.md) |
+| Threat Watch | Which newly exploited flaws affect this customer's estate | Live (`THREAT_WATCH_ENABLED`, since 2026-12-14) and included in every plan. Product page: `/threat-watch`. See [`THREAT-WATCH.md`](THREAT-WATCH.md) |
+| Asset register | One list of everything the customer owns | Built behind `ASSET_REGISTER_ENABLED` (off). Do not market. See [`ASSET-REGISTER.md`](ASSET-REGISTER.md) |
 
 Detail lives elsewhere and is linked rather than repeated: per-check detail in
 [`SCANNER-INVENTORY.md`](SCANNER-INVENTORY.md), gating in
@@ -179,9 +180,10 @@ share links, tickets. Full table:
 - **Who it is for.** Small businesses that want a person to read the results
   and tell them what matters, often because an insurer or customer asks.
 - **Price.** Essentials £149 a month (£399 a quarter or £1,490 a year):
-  quarterly report and review call. Assured £299 a month (£799 a quarter or
-  £2,990 a year): monthly report, two calls a quarter, help with Cyber
-  Essentials and insurance questionnaires. Extras quoted.
+  up to 3 monitored sites, quarterly report and review call. Assured £299 a
+  month (£799 a quarter or £2,990 a year): up to 10 sites, monthly
+  report, two calls a quarter, help with Cyber Essentials and insurance
+  questionnaires. Extras quoted.
 - **Status.** The `/lookout` page is live (also forwarded from
   `lookout.hebridescyber.co.uk`) with "Book a call", and the service is sold by
   hand. The report tooling is built and usable now. Checkout is built (#199,

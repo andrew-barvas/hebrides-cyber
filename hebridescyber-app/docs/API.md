@@ -120,7 +120,7 @@ Lists your scans, newest first.
 | `limit` | 20 | Max 100 |
 | `target_url` | — | Exact match filter |
 
-A scan with `status` `rechecked` only read versions to answer one threat: its
+A scan with `status` `rechecked` only looked at one threat or one finding: its
 `score` is `null` and it has no findings. Don't read it as a clean scan.
 
 ### `GET /api/v1/scans/{id}`
@@ -583,6 +583,31 @@ treat it as final. `criticalityAvailable: false` means criticality isn't set
 up on this database yet and every site counts as normal. With `format=csv`
 the first three columns are `priority_rank`, `priority_score` and
 `priority_reason`.
+
+### `GET /api/work`
+
+The [work list](WORK-LIST.md): open scan findings, assets Exposed to a threat and
+confirmed penetration-test findings, most urgent first, 50 a page. **Logged-in
+session only**, for the account's owner.
+
+| Query | Values |
+|---|---|
+| `view` | `todo` (default), or `waiting`: fixed, not checked yet |
+| `product` | `scan`, `threat`, `test` |
+| `assignee` | `me`, `unassigned`, or a person's id |
+| `page` | from 1 |
+
+Answers `{ items, counts, matching, page, pages, people, me, complete, couldNotCheck }`.
+`couldNotCheck` names any part that couldn't be read (`scan`, `threat`, `test`,
+`people`, `tickets`): that part is missing, not empty.
+
+- `PATCH /api/work/test-finding` `{ id, assignee?, dueOn?, status? }` changes a
+  penetration-test finding. `status` is `open`, `in_progress` or `fixed`; only a
+  retest can confirm a fix.
+- `POST /api/work/ticket` `{ id }` opens a ticket for one in your tracker, or
+  answers with the one it already has.
+
+Scan findings and threats are changed through their own routes, below.
 
 ### `GET /PUT /DELETE /api/findings/triage`
 
@@ -1067,7 +1092,7 @@ Enforced per account. On `429`, back off for the seconds given in
 
 ## `GET /api/pulse`
 
-The estate summary at the top of the Overview: always the caller's own account, every plan, 300 an hour. Answers `sites`, `findings`, `certificates`, `uptime`, `threats` and `tests` counts, `attention` (what needs a person, most urgent first: `{ key, count, text, href }`), `couldNotCheck` and `generatedAt`. A section is `null` when the account doesn't use it, or when it couldn't be read, in which case `couldNotCheck` names it. `findings.complete: false` means the counts are minimums. What each number counts: [`PULSE.md`](PULSE.md).
+The estate summary at the top of the Overview: always the caller's own account, every plan, 300 an hour. Answers `sites`, `findings`, `certificates`, `uptime`, `threats` and `tests` counts, `change` (`found` and `fixed` in the last 7 days, with the newest 20 as `events`), `timeToFix` (median days over 90 days, overall and by severity, each with its number of `cases`), `assets` (`known`, and `byKind`), `attention` (what needs a person, most urgent first: `{ key, count, text, href }`), `couldNotCheck` and `generatedAt`. A section is `null` when the account doesn't use it, or when it couldn't be read, in which case `couldNotCheck` names it. `findings.complete: false` means the counts are minimums. What each number counts: [`PULSE.md`](PULSE.md).
 
 ## `GET /api/estate/changes`
 

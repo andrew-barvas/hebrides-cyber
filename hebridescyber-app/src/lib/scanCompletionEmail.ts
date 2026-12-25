@@ -9,6 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail, escapeHtml } from "./email";
 import type { ScanReport } from "./scanReport";
 import { shouldNotify, type NotificationPrefs } from "./notificationRules";
+import { forPublicLog } from "./publicLog";
 
 export async function sendScanCompletionEmail(
   supabaseAdmin: SupabaseClient,
@@ -60,7 +61,7 @@ export async function sendScanCompletionEmail(
 
     const result = await sendEmail({ to: toEmail, subject, html });
     if (!result.ok) {
-      console.error(`[scanCompletionEmail] failed for scan ${report.scan_id}:`, result.error);
+      console.error(`[scanCompletionEmail] failed for scan ${report.scan_id}:`, forPublicLog(result.error));
     }
   } catch (err) {
     console.error(`[scanCompletionEmail] threw for scan ${report.scan_id}:`, (err as Error).message);

@@ -17,7 +17,8 @@ test("the advisory list and an advisory page are not found while the switch can'
 
 test("no page links to the advisories while they are off", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("banner").getByRole("link", { name: "Blog" }).first()).toBeAttached();
+  await page.getByRole("banner").getByRole("button", { name: "Resources" }).click();
+  await expect(page.getByRole("banner").getByRole("link", { name: /^Blog/ })).toBeVisible();
   await expect(page.locator('a[href="/threats"]')).toHaveCount(0);
 });
 

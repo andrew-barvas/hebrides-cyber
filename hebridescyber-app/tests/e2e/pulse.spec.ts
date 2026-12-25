@@ -15,6 +15,14 @@ const parts: PulseParts = {
   uptime: { down: 1, monitored: 6 },
   threats: null,
   tests: null,
+  change: {
+    since: "2026-12-17T09:00:00.000Z",
+    found: 2,
+    fixed: 5,
+    events: [{ kind: "found", host: "a-long-hostname.shop.example", checkId: "tls.old", severity: "high", title: "An old TLS version is still accepted", at: "2026-12-22T09:00:00.000Z" }],
+  },
+  timeToFix: { days: 90, cases: 12, medianDays: 6.4, bySeverity: { critical: { cases: 2, medianDays: 1.5 }, high: { cases: 4, medianDays: 5 }, medium: { cases: 6, medianDays: 12 }, low: { cases: 0, medianDays: null } } },
+  assets: { known: 9, byKind: [{ kind: "web_host", known: 9, seenRecently: 7 }] },
   couldNotCheck: ["threats"],
 };
 
@@ -33,6 +41,9 @@ for (const [name, size] of [["a computer", { width: 1280, height: 900 }], ["a ph
     expect(items.length).toBeGreaterThan(3);
     for (const item of items.slice(0, 3)) await expect(page.getByText(item.text).first()).toBeVisible();
     await expect(page.getByText(/couldn.t (be )?check/i).first()).toBeVisible();
+    await page.getByText("2 found, 5 fixed in the last 7 days").click();
+    await expect(page.getByText(/An old TLS version is still accepted/)).toBeVisible();
+    await expect(page.getByText("And 6 more.")).toBeVisible();
     // No sideways scrolling.
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     if (process.env.PULSE_SHOTS) await page.screenshot({ path: `${process.env.PULSE_SHOTS}/pulse-${size.width}.png` });

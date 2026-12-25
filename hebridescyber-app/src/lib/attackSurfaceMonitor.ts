@@ -41,6 +41,7 @@
 //     by the time this runs.
 import { Resolver } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { forPublicLog } from "./publicLog";
 import { isMissingSchemaError } from "./dbErrors";
 import { escapeHtml, sendEmail } from "./email";
 import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
@@ -279,6 +280,7 @@ export function buildAttackSurfaceEmail(c: ChangeSet, siteUrl: string): { subjec
     body += list(listed.map(hostLine));
     if (more > 0) body += p(`…and ${more} more, listed on the Assets page.`);
     body += p(escapeHtml(HOSTNAME_WHY));
+    body += p("On the Assets page, accept the ones that are yours. We only check a hostname as a website once you have.");
   }
   if (c.dnsChanges.length > 0) {
     body += `<h3 style="margin:16px 0 8px;font-size:16px;">DNS changes</h3>`;
@@ -482,7 +484,7 @@ export async function sendAttackSurfaceAlerts(
   const result: AttackSurfaceResult = { reported: null, silentlyRecorded: [], hostnamesDeferred: false, unanswered: [], delivered: false, migrationPending: false, errors: [] };
   const fail = (message: string) => {
     result.errors.push(message);
-    console.error(`[attackSurfaceMonitor] ${targetUrl}: ${message}`);
+    console.error(`[attackSurfaceMonitor] scan ${scanId}: ${forPublicLog(message)}`);
   };
 
   try {
@@ -514,7 +516,7 @@ export async function sendAttackSurfaceAlerts(
       pending.push(...rows.map((r) => ({ name: r.hostname, firstSeenAt: r.first_seen_at })));
       if (rows.length < PENDING_PAGE) break;
     }
-    if (pending.length >= MAX_PENDING_HOSTNAMES) console.warn(`[attackSurfaceMonitor] ${targetUrl}: over ${MAX_PENDING_HOSTNAMES} unreported hostnames; the rest wait for the next scan`);
+    if (pending.length >= MAX_PENDING_HOSTNAMES) console.warn(`[attackSurfaceMonitor] scan ${scanId}: over ${MAX_PENDING_HOSTNAMES} unreported hostnames; the rest wait for the next scan`);
 
     // The stored DNS snapshot, and this scan's lookup.
     let previous: { snapshot: DnsSnapshot; capturedAt: string } | null = null;
@@ -540,7 +542,7 @@ export async function sendAttackSurfaceAlerts(
       }
       dns = diffDns(previous?.snapshot ?? null, await observeDns(domain, opts.resolver ?? systemResolver()));
       result.unanswered = dns.unanswered;
-      if (dns.unanswered.length > 0) console.warn(`[attackSurfaceMonitor] ${domain}: no answer for ${dns.unanswered.join(", ")}; kept as before`);
+      if (dns.unanswered.length > 0) console.warn(`[attackSurfaceMonitor] scan ${scanId}: no answer for ${dns.unanswered.join(", ")}; kept as before`);
     }
 
     const { owner, email, alerting } = await loadOwner(supabase, ownerId);
@@ -659,13 +661,6 @@ export type SweepAlertResult = {
 const NO_SCAN = "00000000-0000-0000-0000-000000000000";
 /** Domains reach a PostgREST filter string, so anything but plain DNS characters is refused. */
 const FILTER_SAFE_DOMAIN = /^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/;
-
-/** Actions logs are public, and a provider's error can quote the address or site it was sent. */
-const forPublicLog = (message: string) =>
-  message
-    .replace(/https?:\/\/[^\s"'<>]+/gi, "[url]")
-    .replace(/[^\s"'<>(),:;]+@[^\s"'<>(),:;]+/g, "[email]")
-    .replace(/\b(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]+\b/gi, "[host]");
 
 export async function sendSweepHostnameAlerts(
   supabase: SupabaseClient,

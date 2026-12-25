@@ -5,16 +5,20 @@ name: SAST rule pack tests
 # must not) with the same pinned Opengrep release the scheduled scans use.
 # Also validates the rule files, so a broken rule can't reach production,
 # where it would turn every SAST run into status "error".
+# Then runs our own code scan (sast.ts) with that release, so an opengrep update
+# that changes a flag or the JSON we read fails on its own pull request.
 
 on:
   pull_request:
     paths:
       - "hebridescyber-app/sast-rules/**"
+      - "hebridescyber-app/src/worker/tools/sast*.ts"
       - ".github/workflows/sast-rules.yml"
   push:
     branches: [master]
     paths:
       - "hebridescyber-app/sast-rules/**"
+      - "hebridescyber-app/src/worker/tools/sast*.ts"
       - ".github/workflows/sast-rules.yml"
   workflow_dispatch: {}
 
@@ -49,3 +53,17 @@ jobs:
       - name: Run annotated rule tests
         working-directory: hebridescyber-app
         run: opengrep test sast-rules/
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+
+      - name: Run our code scan with this opengrep
+        working-directory: hebridescyber-app
+        env:
+          RUN_TOOL_INTEGRATION: "1"
+        run: |
+          npm ci --no-audit --no-fund
+          npx vitest run src/worker/tools/sast.integration.test.ts

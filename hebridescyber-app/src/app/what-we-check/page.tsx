@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "What We Check — Hebrides Cyber",
   description:
     "Every automated check Hebrides Cyber's Security Score scan runs, in full technical detail — TLS, headers, DNS, exposed files, cloud misconfig, CMS deep scans, and more.",
+  alternates: { canonical: "/what-we-check" },
 };
 
 // Content mirrors the check categories in src/lib/scanners/index.ts's
@@ -334,7 +335,7 @@ export default function WhatWeCheckPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -646,7 +647,7 @@ export default function WhatWeCheckPage() {
             Free automated scan, usually ready within minutes of proving you own the site. No commitment.
           </p>
           <Link
-            href="/dashboard"
+            href="/signup"
             className="inline-block rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
           >
             Run a free scan

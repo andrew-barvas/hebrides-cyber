@@ -69,12 +69,29 @@ describe("AppSidebar", () => {
   });
 });
 
+describe("AppSidebar groups", () => {
+  const listed = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("link").map((a) => a.textContent);
+
+  it("puts each page under its product", () => {
+    render(<AppSidebar threatWatch summary={{ plan: "lookout_assured", billingPlan: "lookout_assured", planStatus: "active" }} />);
+    expect(listed("Scanner")).toEqual(["Scans", "Trends", "Findings", "Assets", "SLAs"]);
+    expect(listed("Threat Watch")).toEqual(["Threats"]);
+    expect(listed("Lookout")).toEqual(["Reports"]);
+    expect(listed("Settings")).toEqual(["Integrations", "Account"]);
+  });
+
+  it("shows Lookout reports only on a Lookout plan", () => {
+    render(<AppSidebar threatWatch summary={{ plan: "agency", billingPlan: "agency", planStatus: "active" }} />);
+    expect(screen.queryByRole("link", { name: "Reports" })).not.toBeInTheDocument();
+  });
+});
+
 describe("AppMobileNav", () => {
   it("renders every section with the current one marked", () => {
     state.pathname = "/dashboard/integrations";
     render(<AppMobileNav />);
     const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(["Overview", "Scans", "Trends", "Findings", "Assets", "SLAs", "Cyber Essentials", "Questionnaires", "Integrations", "Account"]);
+    expect(links.map((l) => l.textContent)).toEqual(["Overview", "Work list", "Scans", "Trends", "Findings", "Assets", "SLAs", "Cyber Essentials", "Questionnaires", "Integrations", "Account"]);
     expect(screen.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
   });
 
@@ -97,11 +114,11 @@ describe("AppMobileNav", () => {
 });
 
 describe("navItems (Threat Watch)", () => {
-  it("adds Threats after Findings only while the flag is on", () => {
+  it("adds Threats after the Scanner pages only while the flag is on", () => {
     expect(navItems().some((i) => i.href === "/dashboard/threats")).toBe(false);
-    const labels = navItems(true).map((i) => i.label);
-    expect(labels.slice(labels.indexOf("Findings"), labels.indexOf("Findings") + 2)).toEqual(["Findings", "Threats"]);
-    expect(activeNavHref("/dashboard/threats/nemesiis", navItems(true))).toBe("/dashboard/threats");
+    const labels = navItems({ threatWatch: true }).map((i) => i.label);
+    expect(labels.slice(labels.indexOf("SLAs"), labels.indexOf("SLAs") + 3)).toEqual(["SLAs", "Threats", "Cyber Essentials"]);
+    expect(activeNavHref("/dashboard/threats/nemesiis", navItems({ threatWatch: true }))).toBe("/dashboard/threats");
   });
 
   it("shows the Threats link in the sidebar when enabled", () => {

@@ -138,7 +138,7 @@ describe("runKitWatchCheck", () => {
     const summary = await runKitWatchCheck(client, deps(), { dryRun: true, log });
     expect(summary.kevMatches).toBe(1);
     expect(calls.filter((c) => c.op !== "select")).toEqual([]);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("Office firewall: checked, 1 KEV match(es), unsupported"));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("item 11111111-1111-4111-8111-111111111111: checked, 1 KEV match(es), unsupported"));
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 

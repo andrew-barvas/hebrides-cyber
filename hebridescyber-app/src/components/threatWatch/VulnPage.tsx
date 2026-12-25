@@ -8,6 +8,7 @@ import { FEED_LABELS } from "@/lib/threatWatch/advisoryFacts";
 import { advisoryDate } from "@/lib/threatWatch/advisoryText";
 import type { PublicVuln } from "@/lib/threatWatch/publicVulns";
 import { SOURCE_LABELS } from "@/lib/threatWatch/vulnFilter";
+import { weaknessLabel } from "@/lib/threatWatch/weaknesses";
 import { affectedOf, fixOf, summaryOf } from "@/lib/threatWatch/vulnText";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +51,12 @@ export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
                 <p>CISA describes it like this:</p>
                 <blockquote className="border-l-2 border-slate-300 pl-4 dark:border-cyberborder">{v.description}</blockquote>
               </>
+            )}
+            {v.cwes.length > 0 && <p>Type of weakness: {v.cwes.map(weaknessLabel).join(", ")}.</p>}
+            {v.epss !== null && (
+              <p>
+                Chance that attackers anywhere use it in the next 30 days: {v.epss < 0.01 ? "under 1%" : `${Math.round(v.epss * 100)}%`} (FIRST&apos;s EPSS score). It isn&apos;t your own chance of being attacked.
+              </p>
             )}
           </div>
         </section>

@@ -271,7 +271,17 @@ async function addMissingRules(supabase: SupabaseClient, threatId: string, c: Ke
   summary.rulesAdded.push(c.kev.cveId);
 }
 
-type CveIntelRow = { id: string; cve_id: string; public_exploit_seen_at: string | null };
+type CveIntelRow = { id: string; cve_id: string; public_exploit_seen_at: string | null; threat_id?: string; epss_alert_base?: number | string | null; threats?: { status: string } | null };
+
+/** A rise worth an alert: this much, or across the halfway mark. */
+export const EPSS_JUMP = 0.2;
+export const EPSS_HIGH = 0.5;
+
+/** Pure: has the score risen enough since the last alert? Falls never lower the bar, so a score that wobbles alerts once. */
+export function epssJumped(base: number, score: number): boolean {
+  // Rounded: 0.3 - 0.1 is a hair under 0.2 in floating point.
+  return Math.round((score - base) * 1e5) / 1e5 >= EPSS_JUMP || (base < EPSS_HIGH && score >= EPSS_HIGH);
+}
 
 /** Pure: the new intel for one CVE row. A null source changes none of its fields. */
 export function intelUpdate(
@@ -298,13 +308,13 @@ export function intelUpdate(
 }
 
 export async function refreshIntel(supabase: SupabaseClient, sources: IntelSources, now: Date, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
-  const { data, error } = await supabase.from("threat_cves").select("id, cve_id, public_exploit_seen_at, threats!inner(status)").in("threats.status", ["draft", "published"]).limit(2000);
+  const { data, error } = await supabase.from("threat_cves").select("id, threat_id, cve_id, public_exploit_seen_at, epss_alert_base, threats!inner(status)").in("threats.status", ["draft", "published"]).limit(2000);
   if (error) {
     if (isMissingSchemaError(error)) summary.migrationPending = true;
     else summary.errors.push(`intel refresh: ${error.message}`);
     return;
   }
-  const rows = (data ?? []) as CveIntelRow[];
+  const rows = (data ?? []) as unknown as CveIntelRow[];
   if (rows.length === 0) return;
   const cveIds = [...new Set(rows.map((r) => r.cve_id))];
   const [epss, exploitDb, poc] = await Promise.all([sources.loadEpss(cveIds), sources.loadExploitDb(), sources.loadPocIndex()]);
@@ -315,7 +325,28 @@ export async function refreshIntel(supabase: SupabaseClient, sources: IntelSourc
   for (const row of rows) {
     const update = intelUpdate(row, { kev: sources.kev, epss, exploitDb, poc }, now);
     if (Object.keys(update).length === 0) continue;
+    const score = epss?.get(row.cve_id)?.epss;
+    let jump: { from_score: number; to_score: number } | null = null;
+    if (score !== undefined) {
+      const base = row.epss_alert_base === null || row.epss_alert_base === undefined ? null : Number(row.epss_alert_base);
+      // Nobody is alerted about a draft, so its starting point just follows the score.
+      if (base === null || row.threats?.status !== "published") update.epss_alert_base = score;
+      else if (epssJumped(base, score)) {
+        jump = { from_score: base, to_score: score };
+        update.epss_alert_base = score;
+      }
+    }
     if (!dryRun) {
+      if (jump) {
+        // Recorded first: if this fails the starting point stays put and the next run tries again.
+        const { error: changeError } = await supabase
+          .from("threat_changes")
+          .upsert({ threat_id: row.threat_id, cve_id: row.cve_id, kind: "likelihood", ...jump, change_key: String(jump.to_score), created_at: now.toISOString() }, { onConflict: "threat_id,cve_id,kind,change_key", ignoreDuplicates: true });
+        if (changeError) {
+          summary.errors.push(`likelihood ${row.cve_id}: ${changeError.message}`);
+          continue;
+        }
+      }
       const { error: upError } = await supabase.from("threat_cves").update(update).eq("id", row.id);
       if (upError) {
         summary.errors.push(`intel ${row.cve_id}: ${upError.message}`);

@@ -14,7 +14,7 @@ function client(tables: Record<string, R>) {
     from: (t: string) => {
       const r = tables[t] ?? { data: [], error: null };
       const q: Record<string, unknown> = {
-        select: () => q, eq: () => q, order: () => q, limit: () => q,
+        select: () => q, eq: () => q, neq: () => q, order: () => q, limit: () => q,
         maybeSingle: async () => r,
         then: (res: (v: unknown) => void) => res(r),
       };

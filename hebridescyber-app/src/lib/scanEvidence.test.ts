@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadScanEvidence } from "./scanEvidence";
+import { loadScanEvidence, scansWithEvidence } from "./scanEvidence";
 import { loadLatestHostScans } from "./emergingThreatAlerts";
 import { memoryDb } from "./threatWatch/testDb";
 
@@ -37,5 +37,21 @@ describe("a recheck newer than the site's scan", () => {
     const db = memoryDb({ scans: [scan("s1", "completed", 1), scan("s2", "rechecked", 2)], scan_results: [{ id: "r1", scan_id: "s1", results: fp("1.20.0") }], version_reads: [{ scan_id: "s2", owner: "o1", evidence: fp("1.28.0") }] });
     const [host] = await loadLatestHostScans(db.client, "o1", NOW);
     expect(host).toMatchObject({ scanId: "s2", inventory: [{ tech: "nginx", version: "1.28.0" }] });
+  });
+});
+
+describe("a finding's recheck, which reads no versions", () => {
+  const seed = () => memoryDb({ scans: [scan("s1", "completed", 1), scan("s2", "rechecked", 2)], scan_results: [{ id: "r1", scan_id: "s1", results: fp("1.20.0") }], version_reads: [] });
+
+  it("doesn't hide what the site's last scan saw", async () => {
+    const [host] = await loadLatestHostScans(seed().client, "o1", NOW);
+    expect(host).toMatchObject({ scanId: "s1", inventory: [{ tech: "nginx", version: "1.20.0" }] });
+  });
+
+  it("is told apart by what was stored, and an unreadable answer is an error", async () => {
+    const db = seed();
+    db.fail({ table: "version_reads", op: "select", message: "timeout", once: true });
+    await expect(scansWithEvidence(db.client, [scan("s2", "rechecked", 2)])).rejects.toThrow("timeout");
+    expect(await scansWithEvidence(db.client, [scan("s2", "rechecked", 2)])).toEqual([]);
   });
 });

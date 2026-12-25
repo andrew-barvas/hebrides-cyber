@@ -1,0 +1,51 @@
+// What each plan includes, in one place. The scan schedule (scanCadence.ts),
+// the revenue figures (revenueMetrics.ts) and the pricing page read this
+// table, so an offer can't say one thing and the product do another.
+// Which features a plan unlocks is planAccess.ts's job, not this file's.
+//
+// The site limit has one copy: the database function monitored_targets_cap(),
+// which row security uses. tests/db/entitlements.db.test.ts fails when the two
+// disagree, so changing a limit takes this file and a migration together.
+// Prices describe the offer; what a customer is charged is set in Stripe.
+import type { SubscriptionPlan } from "./planAccess";
+
+export type Entitlement = {
+  /** Sites the account may monitor. */
+  monitoredSites: number;
+  /** Days between scheduled scans of one site. */
+  scanIntervalDays: number;
+  /** Published monthly price, or null when there isn't a single one. */
+  priceGbpPerMonth: number | null;
+};
+
+export const ENTITLEMENTS: Readonly<Record<SubscriptionPlan, Entitlement>> = {
+  basic: { monitoredSites: 1, scanIntervalDays: 7, priceGbpPerMonth: 20 },
+  pro: { monitoredSites: 3, scanIntervalDays: 1, priceGbpPerMonth: 35 },
+  agency: { monitoredSites: 15, scanIntervalDays: 1, priceGbpPerMonth: 75 },
+  // Includes Agency, so it has Agency's limits. The price is agreed each time.
+  tier_a: { monitoredSites: 15, scanIntervalDays: 1, priceGbpPerMonth: null },
+  // Site limits approved in OT-42, to be reviewed after the first pilot.
+  // Lookout bills by month, quarter or year, so there's no one monthly price.
+  lookout_essentials: { monitoredSites: 3, scanIntervalDays: 1, priceGbpPerMonth: null },
+  lookout_assured: { monitoredSites: 10, scanIntervalDays: 1, priceGbpPerMonth: null },
+};
+
+/** One figure for every plan, keyed by plan. */
+export function perPlan<K extends keyof Entitlement>(key: K): Record<SubscriptionPlan, Entitlement[K]> {
+  return Object.fromEntries(Object.entries(ENTITLEMENTS).map(([plan, e]) => [plan, e[key]])) as Record<SubscriptionPlan, Entitlement[K]>;
+}
+
+export function sitesLabel(plan: SubscriptionPlan): string {
+  const n = ENTITLEMENTS[plan].monitoredSites;
+  return n === 1 ? "1 monitored site" : `Up to ${n} monitored sites`;
+}
+
+export function cadenceLabel(plan: SubscriptionPlan): string {
+  const days = ENTITLEMENTS[plan].scanIntervalDays;
+  return days === 1 ? "Daily automated scans" : days === 7 ? "Weekly automated scans" : `Automated scans every ${days} days`;
+}
+
+export function priceLabel(plan: SubscriptionPlan): string {
+  const price = ENTITLEMENTS[plan].priceGbpPerMonth;
+  return price === null ? "Contact us" : `£${price}/mo`;
+}

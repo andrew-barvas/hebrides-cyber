@@ -13,6 +13,7 @@
 // ever fully retires MessageCard rendering, this is the one thing to revisit.
 import { THREAT_ALERT_ITEM_CAP, threatItemSummary, type SlackAlertPayload, type ThreatAlertItem } from "./slack";
 import { isValidTeamsWebhookUrl } from "./webhookUrlValidation";
+import { forPublicLog } from "./publicLog";
 
 function severityColor(score: number): string {
   if (score < 40) return "D93F0B"; // red
@@ -90,7 +91,7 @@ export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayl
   });
 
   if (!res.ok) {
-    console.error(`[ms-teams] alert failed: ${res.status} ${await res.text()}`);
+    console.error(`[ms-teams] alert failed: ${res.status} ${forPublicLog(await res.text())}`);
   }
 }
 

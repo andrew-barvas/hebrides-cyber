@@ -22,17 +22,27 @@ export type ListItem = {
   ransomware: boolean;
   critical: boolean;
   score: number | null;
+  /** Weakness types the sources state, e.g. "CWE-79". */
+  cwes: string[];
+  /** FIRST's EPSS score, 0 to 1. */
+  epss: number | null;
   sources: VulnSource[];
 };
 
-export type VulnFilter = { q: string; source: string; status: string; kind: string; vendor: string; days: string; sort: string };
-export const NO_VULN_FILTER: VulnFilter = { q: "", source: "", status: "", kind: "", vendor: "", days: "", sort: "" };
+export type VulnFilter = { q: string; source: string; status: string; kind: string; cwe: string; likelihood: string; vendor: string; days: string; sort: string };
+export const NO_VULN_FILTER: VulnFilter = { q: "", source: "", status: "", kind: "", cwe: "", likelihood: "", vendor: "", days: "", sort: "" };
 const KEYS = Object.keys(NO_VULN_FILTER) as Array<keyof VulnFilter>;
 
 export const STATUS_OPTIONS = [
   { value: "exploited", label: "Being exploited" },
   { value: "ransomware", label: "Used in ransomware" },
   { value: "critical", label: "Rated critical" },
+];
+/** At least this chance, by EPSS, that attackers somewhere use the flaw in the next 30 days. */
+export const LIKELIHOOD_OPTIONS = [
+  { value: "50", label: "50% or more" },
+  { value: "10", label: "10% or more" },
+  { value: "1", label: "1% or more" },
 ];
 export const DAYS_OPTIONS = [
   { value: "1", label: "Since yesterday" },
@@ -45,6 +55,7 @@ export function filterFromParams(get: (key: string) => string | null | undefined
   const f = { ...NO_VULN_FILTER };
   for (const k of KEYS) f[k] = (get(k) ?? "").slice(0, 100);
   if (!DAYS_OPTIONS.some((o) => o.value === f.days)) f.days = "";
+  if (!LIKELIHOOD_OPTIONS.some((o) => o.value === f.likelihood)) f.likelihood = "";
   return f;
 }
 
@@ -67,7 +78,7 @@ const ALIASES: Record<string, string> = { ms: "microsoft", msft: "microsoft", ip
 /** Every word a row can be found by. "Next.js" is also "nextjs", and "Big-IP" also "bigip". */
 function itemWords(i: ListItem): string[] {
   const kind = kindById(i.kind);
-  const text = [i.name, i.product, i.vendor ?? "", kind.label, kind.also, ...i.cves, ...i.sources.map((s) => SOURCE_LABELS[s])].join(" ");
+  const text = [i.name, i.product, i.vendor ?? "", kind.label, kind.also, ...i.cves, ...i.cwes, ...i.sources.map((s) => SOURCE_LABELS[s])].join(" ");
   const joined = text.split(/\s+/).map((w) => plain(w).replace(/[^a-z0-9]/g, ""));
   return [...new Set([...wordsOf(text), ...joined])].filter(Boolean);
 }
@@ -121,6 +132,8 @@ function passes(i: ListItem, f: VulnFilter, today: string): boolean {
   if (f.status === "ransomware" && !i.ransomware) return false;
   if (f.status === "critical" && !i.critical) return false;
   if (f.kind && i.kind !== f.kind) return false;
+  if (f.cwe && !i.cwes.includes(f.cwe)) return false;
+  if (f.likelihood && (i.epss === null || i.epss * 100 < Number(f.likelihood))) return false;
   if (f.vendor && i.vendor !== f.vendor) return false;
   if (f.days && i.date < new Date(Date.parse(today) - Number(f.days) * 86_400_000).toISOString().slice(0, 10)) return false;
   return true;

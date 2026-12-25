@@ -19,6 +19,8 @@ function makeBuilder(table: string) {
     select: () => builder,
     eq: () => builder,
     is: () => builder,
+    in: () => builder,
+    not: () => builder,
     order: () => builder,
     limit: () => builder,
     update: () => builder,
@@ -143,8 +145,10 @@ describe("POST /api/scans/[id]/retest-finding", () => {
 
   describe("a deep check's finding", () => {
     const SITE = { scan_profile: "full", scan_bundle_id: null, scan_window_start: null, scan_window_end: null, scan_window_tz: null };
+    // Its tool needs the whole crawl first, so only the site's full scan can answer it.
+    const DEEP = "metadataLeak.author:https://example.com/a.pdf";
     function seedDeep(over: QueueMap = {}) {
-      seedFinding("nuclei.cve-1");
+      seedFinding(DEEP);
       Object.assign(queues, {
         subscriptions: [{ data: { plan: "basic", status: "active" }, error: null }],
         users: [{ data: { is_admin: false }, error: null }],
@@ -154,7 +158,7 @@ describe("POST /api/scans/[id]/retest-finding", () => {
       });
     }
     async function retest() {
-      const { req, res } = mockReqRes({ checkId: "nuclei.cve-1" });
+      const { req, res } = mockReqRes({ checkId: DEEP });
       await handler(req, res);
       return res;
     }
@@ -198,6 +202,66 @@ describe("POST /api/scans/[id]/retest-finding", () => {
     });
   });
 
+  describe("a finding one tool can answer", () => {
+    const SITE = { scan_profile: "full", scan_bundle_id: null, scan_window_start: null, scan_window_end: null, scan_window_tz: null };
+    async function retest(over: QueueMap = {}, finding: Record<string, unknown> = { checkId: "nuclei.finding:x" }) {
+      queues.scans = [{ data: { id: SCAN_ID, owner: OWNER_ID, target_url: TARGET_URL } }, { data: { id: "new-1" }, error: null }];
+      queues.scan_results = [{ data: { results: { findings: [{ severity: "high", title: "t", detail: "d", ...finding }] } } }];
+      Object.assign(queues, {
+        subscriptions: [{ data: { plan: "basic", status: "active" }, error: null }],
+        users: [{ data: { is_admin: false }, error: null }],
+        monitored_targets: [{ data: SITE, error: null }],
+        scan_jobs: [{ data: [], error: null }, { data: null, error: null }],
+        ...over,
+      });
+      const { req, res } = mockReqRes({ checkId: finding.checkId });
+      await handler(req, res);
+      return res;
+    }
+
+    it("queues just that check, with a scan to follow, on the workers that have the tools", async () => {
+      const res = await retest();
+      expect(res._getStatusCode()).toBe(202);
+      expect(res._getJSONData()).toMatchObject({ scanId: "new-1", mode: "tool" });
+      expect(inserted.find((i) => i.table === "scan_jobs")?.payload).toEqual({ owner: OWNER_ID, target_url: TARGET_URL, scan_id: "new-1", status: "pending", retest_check_ids: ["nuclei.finding:x"] });
+      expect(triggerPortToolsWorkflowMock).toHaveBeenCalledTimes(1);
+      expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
+    });
+
+    it("looks for everything that reported the same problem", async () => {
+      await retest({}, { checkId: "deep-tls.old", corroboratedBy: [{ tool: "nuclei", checkId: "nuclei.finding:tls", title: "t", severity: "low" }] });
+      expect(inserted.find((i) => i.table === "scan_jobs")?.payload).toMatchObject({ retest_check_ids: ["deep-tls.old", "nuclei.finding:tls"] });
+    });
+
+    it("follows a recheck of the same finding that is already waiting", async () => {
+      const res = await retest({ scan_jobs: [{ data: [{ scan_id: "other", retest_check_ids: ["zap.1"] }, { scan_id: "already", retest_check_ids: ["nuclei.finding:x"] }], error: null }] });
+      expect(res._getJSONData()).toMatchObject({ scanId: "already", mode: "tool" });
+      expect(inserted).toEqual([]);
+    });
+
+    it.each([
+      ["without an active plan", { subscriptions: [{ data: { plan: "pro", status: "cancelled" }, error: null }] }, 403],
+      ["on a site that isn't monitored", { monitored_targets: [{ data: null, error: null }] }, 400],
+      ["on the offensive profile", { monitored_targets: [{ data: { ...SITE, scan_profile: "offensive" }, error: null }] }, 400],
+      ["when the queue can't be read", { scan_jobs: [{ data: null, error: { message: "down" } }] }, 500],
+    ])("queues nothing %s", async (_when, over, status) => {
+      expect((await retest(over))._getStatusCode()).toBe(status);
+      expect(inserted).toEqual([]);
+    });
+
+    it("allows ten a day", async () => {
+      checkRateLimitMock.mockImplementation(async (_id: string, key: string) => ({ allowed: key !== "retest-finding-tool", retryAfterSeconds: 60 }));
+      expect((await retest())._getStatusCode()).toBe(429);
+      expect(checkRateLimitMock).toHaveBeenCalledWith(OWNER_ID, "retest-finding-tool", { max: 10, windowSeconds: 86400 });
+      expect(inserted).toEqual([]);
+    });
+
+    it("uses the full scan until the new column exists", async () => {
+      const res = await retest({ scan_jobs: [{ data: null, error: { code: "42703", message: 'column scan_jobs.retest_check_ids does not exist' } }, { data: [], error: null }, { data: null, error: null }] });
+      expect(res._getJSONData()).toMatchObject({ scanId: null, mode: "full" });
+    });
+  });
+
   describe("GET, the outcome", () => {
     async function outcome(checkId: string | undefined, scan: unknown, result?: unknown) {
       queues.scans = [{ data: scan, error: null }];
@@ -218,6 +282,12 @@ describe("POST /api/scans/[id]/retest-finding", () => {
     ])("for a scan that is %s", async (_name, scan, result, want) => {
       const res = await outcome("tls.expiring", scan, result);
       expect(res._getJSONData()).toEqual({ outcome: want });
+    });
+
+    it("gives a single check's own answer, and never guesses one", async () => {
+      queues.scan_jobs = [{ data: { retest_outcome: "fixed" }, error: null }, { data: null, error: null }];
+      expect((await outcome("nuclei.finding:x", mine("rechecked")))._getJSONData()).toEqual({ outcome: "fixed" });
+      expect((await outcome("nuclei.finding:x", mine("rechecked")))._getJSONData()).toEqual({ outcome: "not_checked" });
     });
 
     it("needs a checkId, and refuses another account's scan", async () => {

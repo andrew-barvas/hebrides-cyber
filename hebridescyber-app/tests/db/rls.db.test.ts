@@ -368,8 +368,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         async (eng) => {
           const report = await db.pool.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng, A]);
           await db.pool.query("insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
+          await db.pool.query("insert into engagement_report_versions (report_id, engagement_id, owner, version, content, sha256, published_at) values ($1, $2, $3, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, eng, A]);
         },
-        () => expectServiceRoleOnly(["engagement_reports", "engagement_report_items"]),
+        () => expectServiceRoleOnly(["engagement_reports", "engagement_report_items", "engagement_report_versions"]),
       );
       const ins = "insert into engagement_reports (engagement_id, owner) values (gen_random_uuid(), gen_random_uuid())";
       expect(await asActor(db, asA, (c) => attempt(c, ins))).toMatchObject({ ok: false, code: "42501" });
@@ -414,6 +415,26 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       );
       // seededEngagement deleted the engagement, retests and all: erasure still works.
       expect(await count(service, "select 1 from engagement_retests")).toBe(0);
+    });
+  });
+
+  describe("engagement_finding_work", () => {
+    it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
+      const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";
+      await seededEngagement(
+        "ref-work",
+        async (eng) => {
+          await db.pool.query(WORK, [eng, A, "manual:1", "fixed"]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_finding_work"]);
+          expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:1", "open"]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:2", "confirmed_fixed"]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, asA, (c) => attempt(c, WORK, [eng, A, "manual:3", "open"]))).toMatchObject({ ok: false, code: "42501" });
+        },
+      );
+      // seededEngagement deleted the engagement: this went with it.
+      expect(await count(service, "select 1 from engagement_finding_work")).toBe(0);
     });
   });
 
@@ -1037,6 +1058,17 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       for (const actor of [asA, anon]) expect((await asActor(db, actor, (c) => attempt(c, ins))).ok).toBe(false);
       const upd = await asActor(db, asA, (c) => attempt(c, "update threat_advisory_facts set score = 1"));
       expect(upd.ok ? upd.rowCount : 0).toBe(0);
+    });
+
+    it("keeps changes and who was told about them (123) service-role-only", async () => {
+      const { rows } = await db.pool.query("insert into threat_changes (threat_id, cve_id, kind, change_key) values ($1, 'CVE-2099-1', 'likelihood', '0.4') returning id", [PUB]);
+      await db.pool.query("insert into threat_change_alerts (change_id, owner) values ($1, $2)", [rows[0].id, A]);
+      for (const table of ["threat_changes", "threat_change_alerts"]) {
+        expect(await count(service, `select 1 from ${table}`)).toBe(1);
+        for (const actor of [asA, asB, asM, anon]) expect(await count(actor, `select 1 from ${table}`)).toBe(0);
+      }
+      const again = "insert into threat_changes (threat_id, cve_id, kind, change_key) values ($1, 'CVE-2099-1', 'likelihood', '0.4')";
+      await expect(db.pool.query(again, [PUB])).rejects.toThrow();
     });
 
     it("keeps the exploited list (110) service-role-only, one row per CVE", async () => {

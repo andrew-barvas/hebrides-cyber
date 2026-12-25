@@ -13,6 +13,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
+import { sitesLabel } from "@/lib/entitlements";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
@@ -36,6 +37,7 @@ export const LOOKOUT_PLANS: readonly {
     name: "Essentials",
     prices: { monthly: "£149 / month", quarterly: "£399 / quarter", annual: "£1,490 / year" },
     features: [
+      sitesLabel("lookout_essentials"),
       "Daily automated checks of your verified domains",
       "Engineer-written report every quarter",
       "One 30-minute review call each quarter",
@@ -47,6 +49,7 @@ export const LOOKOUT_PLANS: readonly {
     name: "Assured",
     prices: { monthly: "£299 / month", quarterly: "£799 / quarter", annual: "£2,990 / year" },
     features: [
+      sitesLabel("lookout_assured"),
       "Daily automated checks of your verified domains",
       "Engineer-written report every month",
       "Two review calls each quarter",
