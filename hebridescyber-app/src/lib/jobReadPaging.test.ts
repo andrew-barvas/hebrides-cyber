@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { sendEmailMock } = vi.hoisted(() => ({ sendEmailMock: vi.fn() }));
 vi.mock("./email", async (orig) => ({ ...(await orig<typeof import("./email")>()), sendEmail: sendEmailMock }));
 const { crtSh, tracker } = vi.hoisted(() => ({ crtSh: vi.fn(), tracker: { closed: [] as string[] } }));
-vi.mock("./scanners/recon", async (orig) => ({ ...(await orig<typeof import("./scanners/recon")>()), fetchCrtSh: crtSh }));
+vi.mock("./crtSh", async (orig) => ({ ...(await orig<typeof import("./crtSh")>()), readCertificates: crtSh }));
 vi.mock("./ticketLinks", async (orig) => ({
   ...(await orig<typeof import("./ticketLinks")>()),
   findTicketIntegration: vi.fn(async () => ({ provider: "jira", auto_close_enabled: true })),
@@ -194,7 +194,7 @@ describe("runEasmDiscovery", () => {
   const known = () => capped({ asset_inventory: rows((i) => ({ owner: "o", hostname: `h${pad(i)}.example.test` })) });
   beforeEach(() => {
     crtSh.mockReset();
-    crtSh.mockResolvedValue({ ok: true, json: async () => [] });
+    crtSh.mockResolvedValue({ ok: true, certificates: [] });
   });
   it("knows the 1,001st hostname already", async () => {
     expect((await runEasmDiscovery(known().client, "o", "example.test")).assetsDiscovered).toBe(CAP + 1);
