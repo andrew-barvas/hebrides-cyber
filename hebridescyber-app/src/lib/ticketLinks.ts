@@ -53,7 +53,8 @@ export type TicketIntegrationRow = {
 };
 
 /**
- * The newest tracker integration for an owner, or null. Service-role only —
+ * The newest tracker integration for an owner, or null. Throws on a failed
+ * read, which is not "none connected". Service-role only —
  * the row includes credentials.
  *
  * Selects `*` rather than naming columns on purpose: columns get added by
@@ -64,7 +65,7 @@ export type TicketIntegrationRow = {
  * (PagerDuty/Opsgenie, 028) live in the same table.
  */
 export async function findTicketIntegration(supabaseAdmin: SupabaseClient, owner: string): Promise<TicketIntegrationRow | null> {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("ticket_integrations")
     .select("*")
     .eq("owner", owner)
@@ -72,6 +73,7 @@ export async function findTicketIntegration(supabaseAdmin: SupabaseClient, owner
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (error) throw new Error(`Could not read the ticket tracker connection: ${error.message}`);
   return (data as TicketIntegrationRow | null) ?? null;
 }
 
@@ -280,6 +282,7 @@ export function decideTicketAction(link: TicketLink | null, issueState: IssueSta
 
 // ---- Ledger reads/writes -----------------------------------------------------
 
+/** The ticket already opened for a finding, or null. Throws on a failed read: taken as "none", it would open a second ticket. */
 export async function findTicketLink(
   supabaseAdmin: SupabaseClient,
   owner: string,
@@ -287,7 +290,7 @@ export async function findTicketLink(
   targetHost: string,
   checkId: string
 ): Promise<TicketLink | null> {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("ticket_links")
     .select(TICKET_LINK_COLUMNS)
     .eq("owner", owner)
@@ -295,6 +298,7 @@ export async function findTicketLink(
     .eq("target_host", targetHost)
     .eq("check_id", checkId)
     .maybeSingle();
+  if (error) throw new Error(`Could not read the finding's ticket: ${error.message}`);
   return (data as TicketLink | null) ?? null;
 }
 
@@ -317,14 +321,14 @@ export async function findOpenTicketLinks(
  * so the regression path (create a second issue for a check_id whose earlier
  * ticket was closed) overwrites the old row rather than colliding with it —
  * first_seen_at resets because this genuinely is a new occurrence, and
- * closed_at clears for the same reason.
+ * closed_at clears for the same reason. False when it couldn't be saved.
  */
 export async function recordTicketLink(
   supabaseAdmin: SupabaseClient,
   entry: { owner: string; provider: TicketProvider; targetHost: string; checkId: string; issueKey: string; issueUrl: string }
-): Promise<void> {
+): Promise<boolean> {
   const now = new Date().toISOString();
-  await supabaseAdmin.from("ticket_links").upsert(
+  const { error } = await supabaseAdmin.from("ticket_links").upsert(
     {
       owner: entry.owner,
       provider: entry.provider,
@@ -338,6 +342,8 @@ export async function recordTicketLink(
     },
     { onConflict: "owner,provider,target_host,check_id" }
   );
+  if (error) console.error("[ticketLinks] could not record a new ticket:", error.message);
+  return !error;
 }
 
 /** Bumps last_seen_at on an existing open link — drives the "open for N days" age in reporting. */

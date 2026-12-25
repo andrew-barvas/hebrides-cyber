@@ -104,12 +104,17 @@ never scans the network and sends to one HTTPS origin, refusing redirects.
 `hebrides-agent inventory` shows exactly what it would send.
 
 Its token (`hcd_…`) can only post an inventory for its own device. It is
-stored as a SHA-256 hash, shown once, and revoked from the dashboard. Because
+stored as a SHA-256 hash, shown once, and revoked from the dashboard. Each
+report replaces it, and it expires after 30 days without one. A replaced token used
+again is refused, and the owner is emailed, because only a copy still has it (a
+restored backup, a cloned machine or a theft). An agent too old to renew keeps
+its token while it reports, and the devices page says so. Because
 the token lives on the device, the server treats every field as untrusted:
-per-IP and per-token rate limits before the database is touched, a 2 MB body
+per-IP and per-token rate limits before the database is touched, one per device
+after it, a 2 MB body
 limit, and a schema that bounds every list and string and rejects control
 characters. The worst a stolen token can do is write misleading inventory for
-that one device until it is revoked. Releases come from `agent-release.yml` on a
+that one device until it is revoked or the device next renews. Releases come from `agent-release.yml` on a
 tag: Linux packages with a keyless cosign signature and a GitHub build
 attestation, and Windows and macOS only once the owner has signing credentials
 (`agent/SIGNING.md`). Unsigned builds are for testing only and are never attached

@@ -13,7 +13,9 @@ export type CrtShPatience = {
   waitsMs: readonly number[];
 };
 
-/** For a scan, which a person may be waiting for. */
+/** For a scan's own lookup, which runs beside its slower checks: at most 85 seconds. */
+export const SCAN: CrtShPatience = { timeoutMs: 20_000, waitsMs: [5_000, 20_000] };
+/** For a lookup something is waiting on. */
 export const QUICK: CrtShPatience = { timeoutMs: 12_000, waitsMs: [1_500] };
 /** For the background sweep: long enough to outlast a burst of errors. */
 export const SWEEP: CrtShPatience = { timeoutMs: 30_000, waitsMs: [5_000, 20_000, 45_000] };

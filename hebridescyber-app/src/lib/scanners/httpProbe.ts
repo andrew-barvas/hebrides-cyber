@@ -21,6 +21,8 @@ export type Baseline = {
   // True when the catch-all probe returned HTTP 200 for a random path — the
   // server never 404s, so status alone carries no information.
   servesCatchAll: boolean;
+  /** The made-up path got no answer, so whether the server answers 200 to everything is unknown. */
+  unread?: boolean;
 };
 
 /**
@@ -84,6 +86,14 @@ export function looksLikeSameDocument(a: string, b: string): boolean {
  * shell, then so will the real probe paths, and the only way to tell a real
  * finding from the shell is to compare the bodies.
  */
+/**
+ * The server (or a firewall in front of it) didn't answer for this path: rate
+ * limited, or briefly down. Like a dropped connection, it proves nothing.
+ */
+export function isNoAnswer(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
 export async function fetchBaseline(origin: string): Promise<Baseline> {
   const randomSlug = `/hc-probe-${crypto.randomUUID()}`;
 
@@ -104,6 +114,7 @@ export async function fetchBaseline(origin: string): Promise<Baseline> {
 
   let notFoundBody: string | null = null;
   let servesCatchAll = false;
+  let unread = notFoundRes.status === "rejected" || isNoAnswer(notFoundRes.value.status);
   if (notFoundRes.status === "fulfilled") {
     servesCatchAll = notFoundRes.value.status === 200;
     if (servesCatchAll) {
@@ -111,10 +122,11 @@ export async function fetchBaseline(origin: string): Promise<Baseline> {
         .text()
         .then((t) => normaliseBody(t, randomSlug))
         .catch(() => null);
+      if (notFoundBody === null) unread = true;
     }
   }
 
-  return { etag, contentLength, notFoundBody, servesCatchAll };
+  return { etag, contentLength, notFoundBody, servesCatchAll, ...(unread ? { unread } : {}) };
 }
 
 /**

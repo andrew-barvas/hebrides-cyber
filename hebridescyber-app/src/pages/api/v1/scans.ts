@@ -85,7 +85,13 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     return res.status(429).json({ error: "Rate limit exceeded", retry_after_seconds: limit.retryAfterSeconds });
   }
 
-  if (await isFreeTierExhausted(supabaseAdmin, ownerId)) {
+  let freeScansUsedUp: boolean;
+  try {
+    freeScansUsedUp = await isFreeTierExhausted(supabaseAdmin, ownerId);
+  } catch (err) {
+    return respondInternalError(res, "v1/scans", err as Error, { publicMessage: "Could not check your plan. Try again." });
+  }
+  if (freeScansUsedUp) {
     return res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
   }
 

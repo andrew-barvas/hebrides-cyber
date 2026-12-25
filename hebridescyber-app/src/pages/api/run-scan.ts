@@ -132,7 +132,13 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
       return res.status(429).json({ error: "Rate limit exceeded — try again later", retryAfterSeconds: limit.retryAfterSeconds });
     }
 
-    if (await isFreeTierExhausted(supabaseAdmin, caller.ownerId)) {
+    let freeScansUsedUp: boolean;
+    try {
+      freeScansUsedUp = await isFreeTierExhausted(supabaseAdmin, caller.ownerId);
+    } catch (err) {
+      return respondInternalError(res, "run-scan", err as Error, { publicMessage: "Could not check your plan. Try again." });
+    }
+    if (freeScansUsedUp) {
       return res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
     }
 

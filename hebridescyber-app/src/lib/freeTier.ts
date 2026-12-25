@@ -26,21 +26,27 @@ export function freeScansUsed(started: number, failed: number): number {
  * a new customer whose first scan failed on our side was otherwise told to pay
  * without ever seeing a result. It did cost a run, though, so an account gets
  * FREE_SCAN_ATTEMPTS starts in all, for a site that fails every time.
+ *
+ * Throws when the plan or the scan count can't be read: a guess either way tells
+ * a paying customer to subscribe, or gives scans away.
  */
 export async function isFreeTierExhausted(supabaseAdmin: SupabaseClient, ownerId: string): Promise<boolean> {
-  const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", ownerId).maybeSingle();
+  const { data: user, error: userError } = await supabaseAdmin.from("users").select("is_admin").eq("id", ownerId).maybeSingle();
+  if (userError) throw new Error(`Could not read the account: ${userError.message}`);
   if (user?.is_admin) return false;
 
-  const { data: sub } = await supabaseAdmin
+  const { data: sub, error: subError } = await supabaseAdmin
     .from("subscriptions")
     .select("status")
     .eq("owner", ownerId)
     .maybeSingle();
 
+  if (subError) throw new Error(`Could not read the subscription: ${subError.message}`);
   if (sub?.status === "active") return false;
 
   const started = () => supabaseAdmin.from("scans").select("id", { count: "exact", head: true }).eq("owner", ownerId).neq("status", "pending");
   const [all, failed] = await Promise.all([started(), started().eq("status", "failed")]);
+  if (all.error) throw new Error(`Could not count scans: ${all.error.message}`);
   // An unreadable count of failures counts as none, so the answer is never looser than before.
   return freeScansUsed(all.count ?? 0, failed.count ?? 0) >= FREE_SCANS_ALLOWED;
 }

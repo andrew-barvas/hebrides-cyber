@@ -7,6 +7,7 @@ import { resolveTxt, resolveCaa, resolve6, resolveMx } from "node:dns/promises";
 import type { CaaRecord } from "node:dns";
 import { validateNoSsrf } from "../ownership";
 import { registrableDomain } from "./registrableDomain";
+import { noSuchRecord } from "./dnsAnswer";
 
 export type DnsResult =
   | {
@@ -22,6 +23,8 @@ export type DnsResult =
       mxCount: number;
       /** MX host names (lowercase); absent on scans stored before 2026-11-14. */
       mxHosts?: string[];
+      /** checkIds whose lookup got no answer: neither reported nor counted as fixed (findingLifecycle.ts). */
+      incompleteChecks?: string[];
     }
   | { status: "error"; note: string };
 
@@ -168,7 +171,8 @@ async function liveSpfLookup(name: string): Promise<string | null> {
  * synchronous and the DNS recursion is injectable.
  */
 function analyseSpf(records: string[][]): SpfAnalysis {
-  const flat = records.flat();
+  // One record can arrive in 255-character pieces.
+  const flat = records.map((chunks) => chunks.join(""));
   const spfRecords = flat.filter((r) => r.startsWith("v=spf1"));
 
   if (spfRecords.length === 0) {
@@ -261,6 +265,8 @@ type DkimAnalysis = {
   record: string | null;
   selectorsTried: number;
   issues: string[];
+  /** Nothing found, but a lookup got no answer. */
+  unread?: boolean;
 };
 
 // A DKIM key record is a TXT value containing a p= public key tag. The v=DKIM1
@@ -281,6 +287,8 @@ function rsaKeyTooShort(record: string): boolean {
   return derBytes > 0 && derBytes < 200;
 }
 
+class NotDkim extends Error {}
+
 async function checkDkim(domain: string): Promise<DkimAnalysis> {
   const probes = await Promise.allSettled(
     COMMON_DKIM_SELECTORS.map(async (selector) => {
@@ -290,7 +298,7 @@ async function checkDkim(domain: string): Promise<DkimAnalysis> {
       // be split, so skipping this would break nearly every real lookup.
       const joined = records.map((chunks) => chunks.join(""));
       const hit = joined.find(looksLikeDkimRecord);
-      if (!hit) throw new Error("no dkim record");
+      if (!hit) throw new NotDkim();
       return { selector, record: hit };
     })
   );
@@ -303,6 +311,7 @@ async function checkDkim(domain: string): Promise<DkimAnalysis> {
       record: null,
       selectorsTried: COMMON_DKIM_SELECTORS.length,
       issues: [],
+      ...(probes.some((p) => p.status === "rejected" && !(p.reason instanceof NotDkim) && !noSuchRecord(p.reason)) ? { unread: true } : {}),
     };
   }
 
@@ -345,7 +354,7 @@ function isEnforcingPolicy(policy: string | null): boolean {
 }
 
 function analyseDmarc(records: string[][]): DmarcAnalysis {
-  const flat = records.flat();
+  const flat = records.map((chunks) => chunks.join(""));
   const dmarcRecord = flat.find((r) => r.startsWith("v=DMARC1"));
 
   if (!dmarcRecord) {
@@ -360,9 +369,9 @@ function analyseDmarc(records: string[][]): DmarcAnalysis {
     };
   }
 
-  const pMatch = dmarcRecord.match(/p=(\w+)/i);
+  const pMatch = dmarcRecord.match(/(?:^|;)\s*p\s*=\s*(\w+)/i);
   const policy = pMatch?.[1]?.toLowerCase() ?? null;
-  const pctMatch = dmarcRecord.match(/pct=(\d+)/i);
+  const pctMatch = dmarcRecord.match(/(?:^|;)\s*pct\s*=\s*(\d+)/i);
   const pct = pctMatch ? parseInt(pctMatch[1], 10) : 100;
   const issues: string[] = [];
 
@@ -475,13 +484,19 @@ type MtaStsAnalysis = {
   policyFetched: boolean;
   mode: string | null; // "enforce" | "testing" | "none" | null (unfetched/unparseable)
   issues: string[];
+  /** The TXT lookup got no answer. */
+  unread?: boolean;
 };
 
 const HTTP_TIMEOUT_MS = 8_000;
 
+/** No such record is an empty answer; no answer at all is null. */
+const noneOrNull = (err: unknown): string[][] | null => (noSuchRecord(err) ? [] : null);
+
 async function checkMtaSts(domain: string): Promise<MtaStsAnalysis> {
-  const txt = await resolveTxt(`_mta-sts.${domain}`).catch(() => [] as string[][]);
-  const flat = txt.flat();
+  const txt = await resolveTxt(`_mta-sts.${domain}`).catch(noneOrNull);
+  if (!txt) return { dnsRecordPresent: false, policyFetched: false, mode: null, issues: [], unread: true };
+  const flat = txt.map((chunks) => chunks.join(""));
   const dnsRecordPresent = flat.some((r) => r.startsWith("v=STSv1"));
 
   if (!dnsRecordPresent) {
@@ -554,11 +569,14 @@ type TlsRptAnalysis = {
   present: boolean;
   record: string | null;
   issues: string[];
+  /** The TXT lookup got no answer. */
+  unread?: boolean;
 };
 
 async function checkTlsRpt(domain: string): Promise<TlsRptAnalysis> {
-  const txt = await resolveTxt(`_smtp._tls.${domain}`).catch(() => [] as string[][]);
-  const flat = txt.flat();
+  const txt = await resolveTxt(`_smtp._tls.${domain}`).catch(noneOrNull);
+  if (!txt) return { present: false, record: null, issues: [], unread: true };
+  const flat = txt.map((chunks) => chunks.join(""));
   const record = flat.find((r) => r.startsWith("v=TLSRPTv1")) ?? null;
 
   if (!record) return { present: false, record: null, issues: [] };
@@ -579,9 +597,14 @@ async function checkTlsRpt(domain: string): Promise<TlsRptAnalysis> {
  * a registered domain (e.g. co.uk) is never the customer's to set.
  */
 async function resolveCaaForHost(hostname: string, domain: string): Promise<CaaRecord[]> {
-  const own = await resolveCaa(hostname).catch(() => [] as CaaRecord[]);
-  if (own.length > 0 || hostname === domain) return own;
-  return resolveCaa(domain);
+  let unread: unknown = null;
+  const own = await resolveCaa(hostname).catch((err: unknown) => {
+    if (!noSuchRecord(err)) unread = err;
+    return [] as CaaRecord[];
+  });
+  const records = own.length > 0 || hostname === domain ? own : await resolveCaa(domain);
+  if (records.length === 0 && unread) throw unread;
+  return records;
 }
 
 export type CheckDnsOptions = {
@@ -613,6 +636,11 @@ export async function checkDns(targetUrl: string, options: CheckDnsOptions = {})
       checkDkim(domain),
     ]);
 
+    const noAnswer = (r: PromiseSettledResult<unknown>) => r.status === "rejected" && !noSuchRecord(r.reason);
+    if ([txtRecords, dmarcRecords, caaRecords, mxRecords].every(noAnswer)) {
+      return { status: "error", note: "The domain's DNS didn't answer, so its records weren't checked." };
+    }
+
     const spf = await analyseSpfWithLookups(
       txtRecords.status === "fulfilled" ? txtRecords.value : [],
       options.spfLookup ?? liveSpfLookup,
@@ -641,7 +669,18 @@ export async function checkDns(targetUrl: string, options: CheckDnsOptions = {})
             { present: false, record: null, issues: [] } as TlsRptAnalysis,
           ];
 
-    return { status: "checked", spf, dkim, dmarc, caa, dnssec: dnssecResult, mtaSts, tlsRpt, ipv6, mxCount, mxHosts };
+    const mailTransport = noAnswer(mxRecords);
+    const incompleteChecks = [
+      ...(noAnswer(txtRecords) ? ["dns.spf-missing", "dns.spf-issues"] : []),
+      ...(noAnswer(dmarcRecords) ? ["dns.dmarc-missing", "dns.dmarc-none", "dns.dmarc-partial-enforcement", "dns.dmarc-no-reporting"] : []),
+      ...(noAnswer(caaRecords) ? ["dns.caa-missing"] : []),
+      ...(dkim.unread ? ["dns.dkim-not-detected", "dns.dkim-issues"] : []),
+      ...("inconclusive" in dnssecResult && dnssecResult.inconclusive ? ["dns.dnssec-missing"] : []),
+      ...(mailTransport || mtaSts.unread ? ["dns.mta-sts-missing", "dns.mta-sts-issues"] : []),
+      ...(mailTransport || tlsRpt.unread ? ["dns.tls-rpt-missing", "dns.tls-rpt-issues"] : []),
+    ];
+
+    return { status: "checked", ...(incompleteChecks.length ? { incompleteChecks } : {}), spf, dkim, dmarc, caa, dnssec: dnssecResult, mtaSts, tlsRpt, ipv6, mxCount, mxHosts };
   } catch (err) {
     return { status: "error", note: `DNS check failed: ${(err as Error).message}` };
   }

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const LAST_UPDATED = "October 2026";
-const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
+const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 
 const CONTROLS = [
   "Row Level Security isolates each customer's data in the database, with automated tests that run against a real Postgres in CI.",
