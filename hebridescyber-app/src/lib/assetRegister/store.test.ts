@@ -255,6 +255,20 @@ describe("hooks", () => {
   });
 });
 
+describe("reconcileOwner and found hosts", () => {
+  it("never adds a host the customer rejected, and keeps when a host was first seen", async () => {
+    const db = createFakeDb({
+      asset_inventory: [
+        { id: "i1", owner: O, hostname: "mine.example", first_seen_at: "2026-01-05T00:00:00.000Z", last_seen_at: daysAgo(1), review_state: "accepted" },
+        { id: "i2", owner: O, hostname: "not-mine.example", first_seen_at: daysAgo(3), last_seen_at: daysAgo(1), review_state: "rejected" },
+      ],
+    });
+    expect((await reconcileOwner(db.client, O, new Date(daysAgo(0)))).ok).toBe(true);
+    expect(db.tables.assets.map((a) => a.asset_key)).toEqual(["mine.example"]);
+    expect(db.tables.assets[0].first_seen_at).toBe("2026-01-05T00:00:00.000Z");
+  });
+});
+
 describe("loadExistingAssets", () => {
   it("pages through every asset and its links", async () => {
     const db = seeded();

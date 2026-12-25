@@ -13,7 +13,7 @@ import type { RegisterRole } from "../assetRegister/access";
 import { canTagAssets, findTag, setAssetTag } from "../assetRegister/tags";
 import { logAuditEvent } from "../audit";
 import { triggerOnDemandWorkflow, triggerPortToolsWorkflow } from "../onDemandScanTrigger";
-import { registerAssets, type ThreatAsset } from "./assetContext";
+import { registerAssets, type ThreatAsset } from "./registerAssets";
 import { updateExposure } from "./exposureUpdate";
 import { requestRecheck, type RecheckDeps } from "./recheck";
 import { RISK_REASON_MAX, RISK_REASON_MIN, requestNotAffected, requestRiskAcceptance } from "./riskAcceptance";

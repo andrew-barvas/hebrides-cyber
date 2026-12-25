@@ -99,7 +99,7 @@ variable "scan_worker_secrets" {
 }
 
 variable "scan_worker_settings" {
-  description = "Non-secret worker settings: AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT, GITHUB_APP_ID, AI_TRIAGE, INTERACTSH_SERVER, DISABLE_OAST, THREAT_WATCH_ENABLED."
+  description = "Non-secret worker settings: AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT, GITHUB_APP_ID, AI_TRIAGE, INTERACTSH_SERVER, DISABLE_OAST, THREAT_WATCH_ENABLED, ONE_ASSET_LIST."
   type        = map(string)
   default     = {}
 }

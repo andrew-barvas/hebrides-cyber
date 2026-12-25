@@ -8,6 +8,11 @@
 // scans), the latest scans' httpx records (live hosts) and TLS results, and
 // the open findings. Absent data is shown as unknown, never as "fine".
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { inEstate } from "./assetRegister/compare";
+import { readsRegister } from "./assetRegister/readSwitch";
+import type { AssetStatus, StatusReason } from "./assetRegister/sync";
+import { loadHostReview } from "./hostReview";
+import { readAllRows } from "./pagedRead";
 import { loadFindingsView, type FindingRow } from "./findingsView";
 import { registrableDomain } from "./scanners/registrableDomain";
 import type { HttpProbeRecord } from "./scanners/hostProbe";
@@ -119,9 +124,29 @@ export function buildEstateMap(inventory: readonly InventoryRow[], scans: readon
   };
 }
 
+type HostList = { data: InventoryRow[]; error: null } | { data: null; error: { message: string } };
+
+/**
+ * The account's hosts from the asset register (docs/ASSET-REGISTER.md 6.6).
+ * A host the customer said isn't theirs stays out even if the register missed
+ * the decision, so an unreadable decision is a failure, not a longer list.
+ */
+async function hostsFromRegister(supabaseAdmin: SupabaseClient, ownerId: string): Promise<HostList> {
+  type Row = { id: string; asset_key: string; status: AssetStatus; status_reason: StatusReason | null; first_seen_at: string | null; last_seen_at: string | null };
+  const [read, review] = await Promise.all([
+    readAllRows<Row>(() => supabaseAdmin.from("assets").select("id, asset_key, status, status_reason, first_seen_at, last_seen_at").eq("owner", ownerId).eq("kind", "web_host")),
+    loadHostReview(supabaseAdmin, ownerId),
+  ]);
+  if (!read.ok) return { data: null, error: read.error };
+  if (!review) return { data: null, error: { message: "Could not read which hosts are yours" } };
+  const rows = read.rows.filter((r) => inEstate({ kind: "web_host", status: r.status, statusReason: r.status_reason }) && !review.isRejected(r.asset_key));
+  return { data: rows.map((r) => ({ hostname: r.asset_key, kind: "subdomain", first_seen_at: r.first_seen_at, last_seen_at: r.last_seen_at })), error: null };
+}
+
 export async function loadEstateMap(supabaseAdmin: SupabaseClient, ownerId: string): Promise<{ ok: true; map: EstateMap } | { ok: false; error: string }> {
+  const fromRegister = readsRegister("estate_map");
   const [inventory, scans, view] = await Promise.all([
-    supabaseAdmin.from("asset_inventory").select("hostname, kind, first_seen_at, last_seen_at").eq("owner", ownerId).neq("review_state", "rejected"),
+    fromRegister ? hostsFromRegister(supabaseAdmin, ownerId) : supabaseAdmin.from("asset_inventory").select("hostname, kind, first_seen_at, last_seen_at").eq("owner", ownerId).neq("review_state", "rejected"),
     supabaseAdmin
       .from("scans")
       .select("id, target_url, created_at, scan_results(httpx:results->extended->httpx->results, tls:results->tls)")
@@ -138,5 +163,11 @@ export async function loadEstateMap(supabaseAdmin: SupabaseClient, ownerId: stri
     const r = (Array.isArray(s.scan_results) ? s.scan_results[0] : s.scan_results) as { httpx?: unknown; tls?: unknown } | null;
     return { id: s.id, target_url: s.target_url, created_at: s.created_at, httpx: Array.isArray(r?.httpx) ? (r?.httpx as HttpProbeRecord[]) : null, tls: (r?.tls as TlsLike) ?? null };
   });
-  return { ok: true, map: buildEstateMap((inventory.data ?? []) as InventoryRow[], snapshots, view.data.rows) };
+  let hosts = (inventory.data ?? []) as InventoryRow[];
+  if (fromRegister) {
+    // The register doesn't say which hosts are scanned in their own right. The scans do.
+    const scanned = new Set(snapshots.map((s) => hostOf(s.target_url)));
+    hosts = hosts.map((h) => (scanned.has(h.hostname) ? { ...h, kind: "domain" } : h));
+  }
+  return { ok: true, map: buildEstateMap(hosts, snapshots, view.data.rows) };
 }

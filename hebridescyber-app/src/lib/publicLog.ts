@@ -10,6 +10,8 @@ const IPV6 = /(?<![\w:.])(?:[0-9a-f]{1,4}:){2,7}(?:[0-9a-f]{1,4})(?![\w:.])|(?<!
 const HOST = /(?<![\p{L}\p{N}_-])(?:[\p{L}\p{N}_-]+\.)+\p{L}[\p{L}\p{N}-]+(?![\p{L}\p{N}_-])/gu;
 /** Our own file names look like hostnames, and a stack trace is no use without them. */
 const FILE_NAME = /\.(?:ts|tsx|js|mjs|cjs|json|yml|yaml|sql)$/i;
+/** A public service our messages name, and nobody's site. */
+const CRT_SH = /^crt\.sh$/i;
 
 /** The text with every URL, email address, IP address and hostname taken out. */
 export function forPublicLog(text: string | null | undefined): string {
@@ -18,7 +20,7 @@ export function forPublicLog(text: string | null | undefined): string {
     .replace(EMAIL, "[email]")
     .replace(IPV4, "[ip]")
     .replace(IPV6, "[ip]")
-    .replace(HOST, (name) => (FILE_NAME.test(name) ? name : "[host]"));
+    .replace(HOST, (name) => (FILE_NAME.test(name) || CRT_SH.test(name) ? name : "[host]"));
 }
 
 /** From here on, everything this process prints through console goes through forPublicLog. For a script's entry point. */

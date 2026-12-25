@@ -123,7 +123,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §4.2, §4.3, §10. Written only by
 
 | Table | What | Access |
 |---|---|---|
-| `threat_assets` | Anything the engine can assess for an account: `kind` (`web_host`/`service`/`device`/`kit_item`), `asset_key` (unique per owner and kind), `label`, the compact `facts` last evaluated and `facts_hash`, `last_seen_at` | The account and its team read (`caller_can_view_owner()`, `SECURITY DEFINER`). No client writes |
+| `threat_assets` | Anything the engine can assess for an account: `kind` (`web_host`/`service`/`device`/`kit_item`), `asset_key` (unique per owner and kind), `label`, the compact `facts` last evaluated and `facts_hash`, `last_seen_at`, and `register_asset_id`, the `assets` row it is about (a service's is its website's) | The account and its team read (`caller_can_view_owner()`, `SECURITY DEFINER`). No client writes |
 | `threat_exposures` | One row per owner, threat and asset: `verdict` (set only by the engine), `confidence`, `reason`, `evidence`, `evidence_hash`, `catalogue_version`, `status` (null until first affected), `check_error` (the last failed check while the verdict was kept), timers for phase 5 | The account and its team read. No client writes |
 | `threat_exposure_events` | Append-only history: verdict and status changes, failed and recovered checks. An UPDATE raises | The account and its team read |
 | `threat_owner_summaries` | Per owner and threat: exposed, possibly, not_seen, error, fixed, check_failed counts for the board | The account and its team read |
@@ -187,6 +187,7 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | `asset_sources` | Provenance: which source saw the asset (`monitored_target`, `scan_inventory`, `easm`, `scan_finding`, `agent_device`, `kit_item`) and its id there, `discovered_via`, `first_linked_at`, `last_seen_at`, `removed_at` + `removed_reason` (both or neither) | Readable when the asset is (`caller_can_view_asset()`, `SECURITY DEFINER`). Writes service role only |
 | `asset_events` | History: `first_seen`, `source_linked`, `source_removed`, `status_changed`, `context_changed`, `reappeared` (and phase 2/3 kinds), with `from_value`/`to_value` (≤ 200 chars), `actor` (null for the sync) and `detail` | Same as `asset_sources` |
 | `asset_sync_runs` | Per (owner, source): `last_ok_at`, `last_error_at`, `error_count`, so the reconcile job alerts on the third failure in a row | Service role only (RLS on, no policies) |
+| `asset_list_checks` | The nightly comparison of the register with Threat Watch's list and the estate map's (migration 124): one row per (owner, day, list) with `ok`, counts, and the unexplained differences in `detail`. Kept 120 days | Service role only (RLS on, no policies) |
 
 All cascade from `auth.users`, so account erasure removes them. `cleanup-retention.ts` deletes `asset_events` older than 13 months. Criticality and environment edited on the register are mirrored onto every `monitored_targets` row for the host.
 
