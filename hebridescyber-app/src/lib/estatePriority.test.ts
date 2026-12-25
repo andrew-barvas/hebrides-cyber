@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+
+// These cover what runs with active testing on; activeTesting.test.ts covers it off.
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => true }));
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FindingRow, HostDetail } from "./findingsView";
 import {

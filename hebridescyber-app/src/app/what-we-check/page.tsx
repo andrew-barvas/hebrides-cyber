@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { activeTestingEnabled } from "@/lib/activeTesting";
 
 export const metadata: Metadata = {
   title: "What We Check — Hebrides Cyber",
@@ -231,10 +232,12 @@ const categories: CheckCategory[] = [
   {
     id: "zap",
     icon: "⚡",
-    name: "Active Application Scanning (OWASP ZAP)",
+    name: activeTestingEnabled() ? "Active Application Scanning (OWASP ZAP)" : "Application Crawl (OWASP ZAP)",
     badge: "Scheduled scans",
-    desc: "Crawls the site, then sends test attack input to its pages and forms to find weaknesses passive checks can't see. Part of the default scheduled scan, so it only runs on domains you've proved you control. To leave it out, choose the Safe or Exposure scan type for that site.",
-    checks: ["Spidering and active vulnerability scanning via a connected ZAP daemon"],
+    desc: activeTestingEnabled()
+      ? "Crawls the site, then sends test attack input to its pages and forms to find weaknesses passive checks can't see. Part of the default scheduled scan, so it only runs on domains you've proved you control. To leave it out, choose the Safe or Exposure scan type for that site."
+      : "Crawls the site and checks what its pages return for weaknesses, without sending attack input. Part of the default scheduled scan, so it only runs on domains you've proved you control.",
+    checks: [activeTestingEnabled() ? "Spidering and active vulnerability scanning via a connected ZAP daemon" : "Crawl and passive checks with OWASP ZAP"],
   },
   {
     id: "sast",
@@ -356,10 +359,10 @@ export default function WhatWeCheckPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// scan categories</p>
           <p className="text-sm text-cybertext/50">
             A scan you start from the dashboard is read-only: at most it sends a few harmless test
-            requests, never an attack payload. Scheduled scans go further: by default they include
-            active testing, which sends test attack input to your site, so they only run on a domain
-            you&apos;ve proved you control. You can choose a scan type without active testing for any
-            site.
+            requests, never an attack payload.{" "}
+            {activeTestingEnabled()
+              ? "Scheduled scans go further: by default they include active testing, which sends test attack input to your site, so they only run on a domain you've proved you control. You can choose a scan type without active testing for any site."
+              : "Scheduled scans go further, with open port, software version and TLS checks and a wider crawl, so they only run on a domain you've proved you control. They don't send attack input either, so they can't find every flaw that only shows up when it is attacked, such as many SQL injection flaws."}
           </p>
         </div>
 
@@ -600,10 +603,20 @@ export default function WhatWeCheckPage() {
               <li className="flex gap-3">
                 <span className="shrink-0 text-amber-400">▸</span>
                 <span>
-                  <strong className="text-cybertext">Real active scanning, most of the time</strong> —
-                  nmap/nuclei/a real ZAP active scan only run on the scheduled monitoring path,
-                  where domain ownership has already been verified. An on-demand dashboard scan is
-                  passive/read-only checks only.
+                  {activeTestingEnabled() ? (
+                    <>
+                      <strong className="text-cybertext">Real active scanning, most of the time</strong> —
+                      nmap/nuclei/a real ZAP active scan only run on the scheduled monitoring path,
+                      where domain ownership has already been verified. An on-demand dashboard scan is
+                      passive/read-only checks only.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-cybertext">Flaws that only show up under attack</strong> —
+                      we don&apos;t send attack input to your forms and pages, so we can miss injection
+                      and access-control flaws that need it.
+                    </>
+                  )}
                 </span>
               </li>
               <li className="flex gap-3">

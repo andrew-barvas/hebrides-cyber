@@ -111,10 +111,11 @@ describe("DomainVerification", () => {
     expect(await screen.findByText(text)).toBeTruthy();
   });
 
-  it("says before any proof that scheduled scans test the site actively", () => {
+  it("says before any proof what scheduled scans will do, and doesn't claim attack input they no longer send", () => {
     stubApi({ body: START });
     const { container } = render(<DomainVerification />);
-    expect(container.textContent).toMatch(/send test attack input to the site/);
+    expect(container.textContent).toMatch(/scheduled scans then start by themselves. They don't send attack input/);
+    expect(container.textContent).not.toMatch(/send test attack input/);
   });
 
   it("promises no automatic scan without a plan", async () => {

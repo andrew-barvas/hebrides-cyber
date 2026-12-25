@@ -9,7 +9,7 @@
 import { canDetectFromResults, extendedToolOf } from "./findingLifecycle";
 import { findingCheckIds } from "./findingConsolidation";
 import { customTemplateOf } from "./extendedToolCheckIds";
-import { enablesOffensiveTools, isNonIntrusiveProfile, resolveToolConfig, type ExtendedToolName, type ScanProfile } from "./scanProfiles";
+import { enablesOffensiveTools, isNonIntrusiveProfile, needsActiveTesting, resolveToolConfig, type ExtendedToolName, type ScanProfile } from "./scanProfiles";
 import { isWithinScanWindow, type ScanWindow } from "./scanWindows";
 import type { Finding } from "./scanners";
 
@@ -34,7 +34,9 @@ export function fullRetestRefusal(checkId: string, target: RetestTarget | null, 
   if (enablesOffensiveTools(profile, overrides)) return "This site is set to authorised testing, so its findings are rechecked as part of that work.";
   const tool = extendedToolOf(checkId);
   // A non-intrusive profile keeps nuclei but never runs the customer's own checks (scanExecution.ts).
-  const ownCheckOff = customTemplateOf(checkId) !== null && isNonIntrusiveProfile(profile);
+  const own = customTemplateOf(checkId) !== null;
+  if ((own || tool) && needsActiveTesting(own ? null : tool, profile, overrides)) return "This finding needs active testing, which is switched off at the moment, so it can't be rechecked yet.";
+  const ownCheckOff = own && isNonIntrusiveProfile(profile);
   if (!tool || ownCheckOff || !resolveToolConfig(profile, overrides)[tool]) return "This site's scan profile no longer runs the check that found this. Change the profile under Assets to recheck it.";
   const window: ScanWindow = { startTime: target.scan_window_start, endTime: target.scan_window_end, timezone: target.scan_window_tz ?? "UTC" };
   if (!isWithinScanWindow(window, now)) {
@@ -109,10 +111,14 @@ export function toolsForRecheck(checkIds: readonly string[], profile: ScanProfil
   return (recheckTools(checkIds) ?? []).filter((t) => allowed[t]);
 }
 
-/** What a recheck's own results say. Fixed only when every tool that reported it finished and none saw it. */
-export function recheckOutcome(checkIds: readonly string[], results: { findings?: Finding[]; extended: Record<string, unknown> }): RetestOutcome {
+/**
+ * What a recheck's own results say. Fixed only when every tool that reported it
+ * finished and none saw it. `lastSeenAt`: when a scan last saw it, which decides
+ * whether a passive run could have (ACTIVE_TESTING_OFF_SINCE).
+ */
+export function recheckOutcome(checkIds: readonly string[], results: { findings?: Finding[]; extended: Record<string, unknown> }, lastSeenAt?: string | null): RetestOutcome {
   const seen = new Set((results.findings ?? []).flatMap(findingCheckIds));
   if (checkIds.some((id) => seen.has(id))) return "still_present";
   const canDetect = canDetectFromResults(results);
-  return checkIds.length > 0 && checkIds.every((checkId) => canDetect({ checkId })) ? "fixed" : "not_checked";
+  return checkIds.length > 0 && checkIds.every((checkId) => canDetect({ checkId, lastSeenAt })) ? "fixed" : "not_checked";
 }

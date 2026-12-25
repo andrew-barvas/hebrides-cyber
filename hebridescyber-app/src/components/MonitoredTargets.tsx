@@ -1,5 +1,6 @@
 "use client";
 
+import { activeTestingEnabled } from "@/lib/activeTesting";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { getSession } from "@/lib/auth";
@@ -505,10 +506,11 @@ function AuthenticatedScanConfig({
   );
 }
 
+const ACTIVE = activeTestingEnabled();
 const PROFILE_OPTIONS: Array<{ value: string; label: string; hint: string }> = [
-  { value: "full", label: "Full", hint: "All extended tools" },
-  { value: "api", label: "API", hint: "Injection + active scanning + authenticated headers" },
-  { value: "cms", label: "CMS", hint: "WPScan/CMSmap + active scan + XSS" },
+  { value: "full", label: "Full", hint: ACTIVE ? "All extended tools" : "Every check that sends no attack input" },
+  { value: "api", label: "API", hint: ACTIVE ? "Injection + active scanning + authenticated headers" : "Known flaws, exposed tokens and authenticated headers; no attack input" },
+  { value: "cms", label: "CMS", hint: ACTIVE ? "WPScan/CMSmap + active scan + XSS" : "Known flaws and authenticated headers; no attack input" },
   { value: "osint", label: "OSINT", hint: "Subfinder, testssl.sh, Trivy, dependency/secret scanning" },
   { value: "exposure", label: "Exposure", hint: "Open ports, services and known misconfigurations; no test payloads" },
   { value: "safe", label: "Safe", hint: "Base passive checks only, no active tools" },

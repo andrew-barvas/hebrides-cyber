@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+// These cover what runs with active testing on; activeTesting.test.ts covers it off.
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => true }));
 import { EXTENDED_TOOL_PREFIXES } from "./extendedToolCheckIds";
 import { extendedToolOf } from "./findingLifecycle";
 import { fullRetestRefusal, recheckOutcome, recheckTools, retestOutcome, toolsForRecheck, type RetestTarget } from "./findingRetest";

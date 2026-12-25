@@ -3,6 +3,10 @@
 // `extended`. Every tool module is mocked; `replies` holds what each returns.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+// These cover what runs with active testing on; activeTesting.test.ts covers it off.
+const activeTesting = vi.hoisted(() => ({ on: true }));
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => activeTesting.on }));
+
 const { replies, calls, customChecksMock, metadataMock } = vi.hoisted(() => ({
   replies: {} as Record<string, unknown>,
   calls: {} as Record<string, unknown[][]>,
@@ -392,5 +396,26 @@ describe("runExtendedTools: failures and gating", () => {
     expect(calls.subdomains).toHaveLength(1);
     expect(calls.httpx.at(-1)).toEqual([TARGET, []]);
     expect(extended).toMatchObject({ subdomains: { status: "error" }, httpx: { incompleteChecks: ["http-probe.live", "http-probe.live-additional"] } });
+  });
+});
+
+describe("runExtendedTools: active testing switched off", () => {
+  it("runs nothing that sends test input, whatever it is asked for, and marks what it found", async () => {
+    activeTesting.on = false;
+    try {
+      completedReplies();
+      const { extended, findings } = await runExtendedTools(TARGET, null, null, ["WordPress"], allTools(), DB, "owner-1");
+      for (const name of ["sqlmap", "commix", "dalfox", "whatwaf", "wpscan", "cmsmap", "zapAjaxSpider", "kiterunner", "arjun", "sessionCheck", "strix", "cairn", "apiSpecInjection", "contentDiscovery", "credentialSpray"]) expect(calls[name], name).toBeUndefined();
+      expect(customChecksMock).not.toHaveBeenCalled();
+      expect(calls.nuclei[0]).toEqual([TARGET, ["WordPress"], { nonIntrusive: true }]);
+      expect(calls.zap[0]).toEqual([TARGET, { passiveOnly: true }]);
+      expect(JSON.stringify(calls.deepTls[0])).toContain('"nonIntrusive":true');
+      expect(extended.zap).toMatchObject({ status: "completed", activeTestingOff: true });
+      const fromZap = findings.filter((x) => x.checkId?.startsWith("zap.") || x.checkId?.startsWith("nuclei."));
+      expect(fromZap.length).toBeGreaterThan(0);
+      expect(fromZap.every((x) => x.metadata?.foundWithoutActiveTesting === true)).toBe(true);
+    } finally {
+      activeTesting.on = true;
+    }
   });
 });
