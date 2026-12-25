@@ -58,6 +58,11 @@ export default function OverviewTab({ token }: { token: string }) {
             <p className="text-xs text-cybertext/50">Cancelled (30d)</p>
           </div>
         </div>
+        {metrics.revenue.unknownPeriodCount > 0 && (
+          <p className="mt-3 text-xs text-warning">
+            {metrics.revenue.unknownPeriodCount} Lookout not in MRR: how often they pay isn&apos;t recorded. Check Stripe.
+          </p>
+        )}
         {(metrics.revenue.compedCount > 0 || metrics.revenue.bespokeCount > 0 || metrics.revenue.pastDueCount > 0) && (
           <p className="mt-3 border-t border-cyberborder/50 pt-3 text-xs text-cybermuted">
             {metrics.revenue.pastDueCount > 0 && <span className="text-amber-400">{metrics.revenue.pastDueCount} past-due (at risk)</span>}

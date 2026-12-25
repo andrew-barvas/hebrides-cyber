@@ -22,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const [{ count: totalCustomers }, { data: subscriptions }, { data: recentSignups }] = await Promise.all([
     supabaseAdmin.from("users").select("*", { count: "exact", head: true }),
-    supabaseAdmin.from("subscriptions").select("plan, status, source, grace_until"),
+    supabaseAdmin.from("subscriptions").select("plan, status, source, grace_until, billing_period"),
     supabaseAdmin
       .from("users")
       .select("id, email, company_name, created_at")
@@ -102,6 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       payingCount: mrr.payingCount,
       compedCount: mrr.compedCount,
       bespokeCount: mrr.bespokeCount,
+      unknownPeriodCount: mrr.unknownPeriodCount,
       byPlan: mrr.byPlan,
       pastDueCount,
       newSubs30d: newCount,
