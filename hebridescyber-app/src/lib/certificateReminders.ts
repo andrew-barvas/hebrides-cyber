@@ -1,5 +1,5 @@
 // Emails an owner before a monitored site's certificate runs out, at 30, 14, 7
-// and 1 days (migration 126 records what was sent). The certificate is read
+// and 1 days (migration 129 records what was sent). The certificate is read
 // again each day, so nobody is reminded about one they have renewed. A site
 // that doesn't answer is left for tomorrow: no answer isn't evidence.
 import type { SupabaseClient } from "@supabase/supabase-js";

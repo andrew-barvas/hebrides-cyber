@@ -1,4 +1,4 @@
--- Migration 127: a switch for each alert about a customer's own sites.
+-- Migration 130: a switch for each alert about a customer's own sites.
 --
 --   subscriptions.alerts_off
 --       the alerts the account has switched off, by name (src/lib/alertKinds.ts).

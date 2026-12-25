@@ -13,7 +13,7 @@ const patchSchema = z.object({
   notify_severity_min: z.enum(["info", "low", "medium", "high", "critical"]).nullable().optional(),
   // Migration 079: the weekly "one thing to fix" email.
   notify_weekly_fix: z.boolean().optional(),
-  // Migration 127: the alerts about the customer's own sites that are switched off.
+  // Migration 130: the alerts about the customer's own sites that are switched off.
   alerts_off: z.array(z.enum(ALERT_KINDS)).max(ALERT_KINDS.length).optional(),
 });
 
@@ -30,7 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     type Prefs = { notify_email?: boolean; notify_score_threshold?: number | null; notify_severity_min?: string | null; notify_weekly_fix?: boolean; alerts_off?: string[] };
     const read = (columns: string) => supabaseAdmin.from("subscriptions").select(columns).eq("owner", auth.ownerId).maybeSingle<Prefs>();
     let { data, error } = await read(`${COLUMNS}, alerts_off`);
-    // Without migration 127 there are no switches to show; the rest still loads.
+    // Without migration 130 there are no switches to show; the rest still loads.
     const switches = !isMissingSchemaError(error);
     if (!switches) ({ data, error } = await read(COLUMNS));
 

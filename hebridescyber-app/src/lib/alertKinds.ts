@@ -1,5 +1,5 @@
 // The alerts about a customer's own sites that they can switch off one by one
-// (subscriptions.alerts_off, migration 127). Everything is on until switched off.
+// (subscriptions.alerts_off, migration 130). Everything is on until switched off.
 export const ALERT_KINDS = ["new_hostnames", "dns_changes", "new_services", "lookalike_domains", "certificates"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 

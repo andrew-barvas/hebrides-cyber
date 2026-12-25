@@ -90,7 +90,7 @@ flowchart LR
   status, certificate expiry, exposed services and open issues (#265);
   "What changed" over 7, 30 or 90 days; new-subdomain and DNS-change alerts;
   certificate reminders at 30, 14, 7 and 1 days; a switch for each of these
-  alerts in account settings (`alertKinds.ts`, migration 127);
+  alerts in account settings (`alertKinds.ts`, migration 130);
   lookalike-domain alerts; emerging-threat alerts when a newly exploited CVE
   matches something a site runs.
 - **Evidence.** **Security evidence pack** PDF for insurers, supplier

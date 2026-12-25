@@ -363,7 +363,7 @@ export async function loadOwner(supabase: SupabaseClient, ownerId: string): Prom
   const COLUMNS = "plan, status, slack_webhook_url, ms_teams_webhook_url";
   const subscription = (columns: string) => supabase.from("subscriptions").select(columns).eq("owner", ownerId).maybeSingle();
   const [sub, user] = await Promise.all([
-    // Before migration 127 there are no switches, so every alert is on.
+    // Before migration 130 there are no switches, so every alert is on.
     subscription(`${COLUMNS}, alerts_off`).then((r) => (isMissingSchemaError(r.error) ? subscription(COLUMNS) : r)),
     supabase.from("users").select("email, is_admin").eq("id", ownerId).maybeSingle(),
   ]);

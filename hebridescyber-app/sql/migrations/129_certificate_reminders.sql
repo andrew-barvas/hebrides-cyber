@@ -1,4 +1,4 @@
--- Migration 126: certificate reminders already sent.
+-- Migration 129: certificate reminders already sent.
 --
 --   certificate_reminders
 --       one row per site, certificate end date and stage (30, 14, 7 or 1 days

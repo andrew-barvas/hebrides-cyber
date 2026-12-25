@@ -53,7 +53,7 @@ describe("GET/PATCH /api/account/notification-prefs — E-50/E-51", () => {
     expect(bad.res._getStatusCode()).toBe(400);
   });
 
-  it("GET keeps the other preferences, and offers no switches, before migration 127", async () => {
+  it("GET keeps the other preferences, and offers no switches, before migration 130", async () => {
     queues.subscriptions = [{ data: null, error: { code: "42703", message: 'column "alerts_off" does not exist' } }, { data: { notify_email: false }, error: null }];
     const { req, res } = mockReqRes("GET");
     await handler(req, res);
