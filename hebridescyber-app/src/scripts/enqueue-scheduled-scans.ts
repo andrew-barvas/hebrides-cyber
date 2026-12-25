@@ -89,6 +89,13 @@ async function main() {
   let skippedTooRecent = 0;
   let skippedOutsideWindow = 0;
   let skippedFailedTonight = 0;
+  // Its earlier jobs or scans couldn't be read, so it may already have been
+  // scanned. The next run looks again.
+  let skippedUnreadable = 0;
+  const unreadable = (targetId: string, what: string, error: { message: string }) => {
+    skippedUnreadable++;
+    console.error(`Failed to read earlier ${what} of monitored target ${targetId}:`, error.message);
+  };
 
   for (const target of targets) {
     const window: ScanWindow = {
@@ -109,7 +116,7 @@ async function main() {
     }
 
     const rechecks = await rechecksOf(target.owner);
-    const { data: existing } = await supabaseAdmin
+    const { data: existing, error: existingError } = await supabaseAdmin
       .from("scan_jobs")
       .select("id")
       .eq("owner", target.owner)
@@ -117,6 +124,10 @@ async function main() {
       .in("status", ["pending", "running"])
       .limit(50);
 
+    if (existingError) {
+      unreadable(target.id, "jobs", existingError);
+      continue;
+    }
     if ((existing ?? []).some((j) => !rechecks.jobIds.has(j.id))) {
       skippedAlreadyQueued++;
       continue;
@@ -148,7 +159,7 @@ async function main() {
     // (owner, target_url) pair.
     const plan = ownerPlans.get(target.owner);
     if (plan) {
-      const { data: lastScans } = await supabaseAdmin
+      const { data: lastScans, error: lastScansError } = await supabaseAdmin
         .from("scans")
         .select("id, created_at")
         .eq("owner", target.owner)
@@ -156,6 +167,10 @@ async function main() {
         .eq("status", "completed")
         .order("created_at", { ascending: false })
         .limit(50);
+      if (lastScansError) {
+        unreadable(target.id, "scans", lastScansError);
+        continue;
+      }
       const lastScan = (lastScans ?? []).find((s) => !rechecks.scanIds.has(s.id));
 
       if (!isScanDue(plan, lastScan?.created_at ?? null, new Date(), windowSlackMs(window))) {
@@ -180,7 +195,7 @@ async function main() {
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `enqueued=${enqueued}\n`);
   console.log(
     `Enqueued ${enqueued} scan job(s). Skipped ${skippedUnverified} unverified, ` +
-      `${skippedAlreadyQueued} already-queued, ${skippedTooRecent} not-yet-due, ${skippedOutsideWindow} outside-window, ${skippedFailedTonight} already-failed-this-window.`
+      `${skippedAlreadyQueued} already-queued, ${skippedTooRecent} not-yet-due, ${skippedOutsideWindow} outside-window, ${skippedFailedTonight} already-failed-this-window, ${skippedUnreadable} unreadable.`
   );
 }
 

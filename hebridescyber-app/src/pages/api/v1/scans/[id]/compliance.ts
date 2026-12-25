@@ -6,6 +6,7 @@
 // is "no issues found", never "pass".
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { respondInternalError } from "@/lib/apiError";
 import type { Finding } from "@/lib/scanners";
 import {
   formatComplianceReportCsv,
@@ -31,11 +32,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const format = requested as Format;
 
   const scanId = req.query.id as string;
-  const { data: scan } = await supabaseAdmin.from("scans").select("id, owner, target_url").eq("id", scanId).maybeSingle();
+  const { data: scan, error: scanError } = await supabaseAdmin.from("scans").select("id, owner, target_url").eq("id", scanId).maybeSingle();
+  if (scanError) return respondInternalError(res, "v1/scans/[id]/compliance", scanError);
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if (scan.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
 
-  const { data: result } = await supabaseAdmin.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: result, error: resultError } = await supabaseAdmin.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (resultError) return respondInternalError(res, "v1/scans/[id]/compliance", resultError);
   if (!result) return res.status(404).json({ error: "No results for this scan yet" });
 
   const findings = withComplianceRefs(((result.results as { findings?: Finding[] })?.findings ?? []) as Finding[]);
