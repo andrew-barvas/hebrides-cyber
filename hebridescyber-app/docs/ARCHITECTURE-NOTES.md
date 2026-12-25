@@ -603,7 +603,9 @@ Nav items and active-state matching live in `AppNav.tsx` (`NAV_ITEMS`,
 `src/lib/rateLimit.ts` uses Upstash Redis (`UPSTASH_REDIS_REST_URL` +
 `UPSTASH_REDIS_REST_TOKEN`) for shared state across Function instances. Falls
 back to an in-memory `Map` in dev — not safe across instances; don't rely on it
-in production. `getClientIp` takes the entry `TRUSTED_PROXY_HOPS` (default 2)
+in production. Any answer from Upstash that isn't a count is a store failure: the
+request is let through (refused with `failClosed`, as `/check` does), and
+`/api/health` turns degraded (`checks.redis`). `getClientIp` takes the entry `TRUSTED_PROXY_HOPS` (default 2)
 from the right of `X-Forwarded-For` and strips the port; `GET /api/client-ip`
 returns what it resolves — probe it with a forged header after any hosting
 change. See rule 18.
