@@ -230,7 +230,7 @@ export type EolItem = {
 
 export type EndOfLifeResult =
   /** `evaluated`: technologies a verdict was reached for, supported or not. */
-  | { status: "checked"; items: EolItem[]; evaluated: string[] }
+  | { status: "checked"; items: EolItem[]; evaluated: string[]; /** checkIds this run couldn't judge (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "not_applicable"; note: string }
   | { status: "error"; note: string };
 
@@ -244,6 +244,13 @@ export function collectEolCandidates(fingerprint: FingerprintResult, webapp: Web
   return collectTechInventory(fingerprint, webapp)
     .filter((o): o is TechObservation & { version: string } => Boolean(o.version) && Boolean(TECH_EOL_PRODUCTS[o.tech]) && !o.reportedVulnerable)
     .map((o) => (o.source === "fingerprint" ? { tech: o.tech, version: o.version, packagedBy: o.packagedBy } : { tech: o.tech, version: o.version }));
+}
+
+/** The finding ids of every product no verdict was reached for: all undecided when the site's software couldn't be read. */
+export function undecidedEolIds(evaluated: string[]): string[] {
+  return Object.entries(TECH_EOL_PRODUCTS)
+    .filter(([tech]) => !evaluated.includes(tech))
+    .flatMap(([, { product }]) => [`eol.unsupported:${product}`, `eol.approaching:${product}`]);
 }
 
 export async function checkEndOfLife(

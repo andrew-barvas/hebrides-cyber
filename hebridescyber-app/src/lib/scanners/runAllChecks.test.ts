@@ -44,6 +44,7 @@ vi.mock("./softwareCveDb", stub(["checkSoftwareCveDb"]));
 vi.mock("./takeover", stub(["checkTakeover"]));
 vi.mock("./subdomainCerts", stub(["checkSubdomainCerts"]));
 
+import { canDetectFromResults } from "../findingLifecycle";
 import { runAllChecks, summariseResults } from "./index";
 
 const SITE = "https://example.com";
@@ -114,6 +115,22 @@ describe("runAllChecks", () => {
     Object.assign(c.results, { checkFingerprint: fingerprint, checkWebApp: webapp });
     await runAllChecks(SITE);
     expect(webapp).toHaveBeenCalledWith(SITE, expect.objectContaining({ isWordPress: false, unread }));
+  });
+
+  const PHP = ["eol.unsupported:php", "eol.approaching:php", "softwareCveDb.nvdCpe:php-php:7.4", "softwareCveDb.wordpressCore:1"];
+  const JQUERY = ["eol.unsupported:jquery", "eol.approaching:jquery"];
+  it.each([
+    ["didn't answer", () => ({ status: "error", note: "down" }), PHP],
+    ["sent an error page", () => software({ httpStatus: 503 }), PHP],
+    ["was read", () => software(), []],
+  ])("software lookups that found only jQuery, when the site %s, leave open just what they couldn't see", async (_when, fingerprint, open) => {
+    Object.assign(c.results, {
+      checkFingerprint: fingerprint,
+      checkEndOfLife: () => ({ status: "checked", items: [], evaluated: ["jQuery"] }),
+      checkSoftwareCveDb: () => ({ status: "checked", findings: [] }),
+    });
+    const canDetect = canDetectFromResults((await runAllChecks(SITE)) as unknown as Record<string, unknown>);
+    expect([...PHP, ...JQUERY].filter((checkId) => !canDetect({ checkId }))).toEqual(open);
   });
 
   it("doesn't take unread pages for a site with no WordPress plugins", async () => {

@@ -19,12 +19,12 @@ import { checkSafeBrowsing, type SafeBrowsingResult } from "./safeBrowsing";
 import { checkWaybackDiscovery, type WaybackDiscoveryResult } from "./waybackDiscovery";
 import { checkHibp, hibpBreachSeverity, type HibpResult } from "./hibp";
 import { checkWpVulnDb, wpVulnSeverity, type WpVulnDbResult } from "./wpvdb";
-import { checkSoftwareCveDb, softwareCveCandidates, type SoftwareCveDbResult } from "./softwareCveDb";
+import { checkSoftwareCveDb, softwareCveCandidates, SOFTWARE_CVE_IDS, type SoftwareCveDbResult } from "./softwareCveDb";
 import { checkBusinessLogic, type BusinessLogicResult } from "./businessLogic";
 import { checkApiSpecPassive, type ApiSpecResult } from "./apiSpec";
 import { checkTakeover, type TakeoverResult } from "./takeover";
 import { checkDomainRegistration, type DomainRegistrationResult } from "./domainRegistration";
-import { checkEndOfLife, eolSeverity, type EndOfLifeResult } from "./endOfLife";
+import { checkEndOfLife, eolSeverity, undecidedEolIds, type EndOfLifeResult } from "./endOfLife";
 import { checkSubdomainCerts, type SubdomainCertsResult } from "./subdomainCerts";
 import { pastCertHosts } from "../subdomainCertHistory";
 import { checkCrawl, type CrawlResult } from "./crawler";
@@ -392,14 +392,19 @@ export async function runAllChecks(
   // input resolves" pattern as wpVulnDb.
   //
   // "Not applicable" means the software was read and had nothing to look up.
-  // When it couldn't be read, it's an error.
+  // When it couldn't be read, it's an error. If the page's scripts (or an error
+  // page) still gave something to look up, only that much was judged.
   const notRead = { status: "error" as const, note: "The site's software couldn't be read this scan." };
   const endOfLifeRead = await endOfLifePending;
-  const endOfLife: EndOfLifeResult = endOfLifeRead.status === "not_applicable" && softwareUnread ? notRead : endOfLifeRead;
+  let endOfLife: EndOfLifeResult = endOfLifeRead;
+  if (softwareUnread && endOfLifeRead.status === "not_applicable") endOfLife = notRead;
+  else if (softwareUnread && endOfLifeRead.status === "checked") endOfLife = { ...endOfLifeRead, incompleteChecks: undecidedEolIds(endOfLifeRead.evaluated) };
   const softwareCveRead = await checkSoftwareCveDb(
     softwareCveCandidates(fingerprint.status === "checked" ? fingerprint.riskySoftware : [], endOfLife)
   );
-  const softwareCveDb: SoftwareCveDbResult = softwareCveRead.status === "not_applicable" && softwareUnread ? notRead : softwareCveRead;
+  let softwareCveDb: SoftwareCveDbResult = softwareCveRead;
+  if (softwareUnread && softwareCveRead.status === "not_applicable") softwareCveDb = notRead;
+  else if (softwareUnread && softwareCveRead.status === "checked") softwareCveDb = { ...softwareCveRead, incompleteChecks: SOFTWARE_CVE_IDS };
 
   const recon = reviewedRecon(await reconPending, review);
 

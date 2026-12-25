@@ -211,8 +211,11 @@ export async function checkNvdCpeVulnerabilities(
 // "partial": some lookups answered and their findings are kept, but at least
 // one couldn't look, so findingLifecycle.ts must not resolve anything from
 // this check this scan (it treats partial/error/not_configured as not run).
+/** Every finding this module makes, without its key. */
+export const SOFTWARE_CVE_IDS = ["softwareCveDb.wordpressCore", "softwareCveDb.nvdCpe"];
+
 export type SoftwareCveDbResult =
-  | { status: "checked"; findings: Finding[] }
+  | { status: "checked"; findings: Finding[]; /** checkIds this run couldn't judge (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "partial"; findings: Finding[]; note: string }
   | { status: "not_applicable"; note: string }
   | { status: "not_configured"; note: string }
