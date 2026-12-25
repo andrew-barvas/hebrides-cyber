@@ -51,6 +51,7 @@
 //     a sweep here costs real external requests with no one to tell.
 //   - Before migration 053 this quietly does nothing. It never throws: a
 //     scan is already complete by the time this runs.
+import { sendTracked } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { parse } from "tldts";
 import { isMissingSchemaError } from "./dbErrors";
@@ -333,7 +334,7 @@ export type LookalikeMonitorOptions = {
   checkCandidate?: (domain: string) => Promise<CandidateCheckResult>;
 };
 
-async function deliver(owner: OwnerContext, email: string | null, domain: string, findings: LookalikeFinding[], siteUrl: string): Promise<{ delivered: boolean; errors: string[] }> {
+async function deliver(supabase: SupabaseClient, owner: OwnerContext, email: string | null, domain: string, findings: LookalikeFinding[], siteUrl: string): Promise<{ delivered: boolean; errors: string[] }> {
   const errors: string[] = [];
   let delivered = false;
 
@@ -352,7 +353,7 @@ async function deliver(owner: OwnerContext, email: string | null, domain: string
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {
-      await sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl);
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Slack failed: ${(err as Error).message}`);
@@ -360,7 +361,7 @@ async function deliver(owner: OwnerContext, email: string | null, domain: string
   }
   if (channels.teams) {
     try {
-      await sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl);
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Teams failed: ${(err as Error).message}`);
@@ -443,7 +444,7 @@ export async function sendLookalikeDomainAlerts(supabase: SupabaseClient, ownerI
 
     result.found = found.map((f) => ({ domain: f.candidate_domain, technique: f.technique, firstSeen: f.first_seen_at }));
 
-    const sent = await deliver(owner, email, domain, result.found, siteUrl);
+    const sent = await deliver(supabase, owner, email, domain, result.found, siteUrl);
     sent.errors.forEach(fail);
     if (sent.delivered) {
       result.delivered = true;

@@ -147,6 +147,26 @@ describe("temporary failures", () => {
   });
 });
 
+describe("a second job for a scan that already finished", () => {
+  it.each(["completed", "rechecked"])("never runs it again when the scan's status can't be read at first (%s)", async (status) => {
+    const d = setup({ scan_id: "scan-1" }, { scans: [{ id: "scan-1", owner: "o1", target_url: `https://${HOST}/`, status }] });
+    d.fail({ table: "scans", op: "select", message: "canceling statement due to statement timeout", once: true });
+    await work(d);
+    expect(runs).toEqual([]);
+    expect(d.rows("scans")[0].status).toBe(status);
+    expect(job(d)).toMatchObject({ status: "completed", retry_count: 1 });
+  });
+
+  it("isn't marked failed when its status can never be read", async () => {
+    const d = setup({ scan_id: "scan-1" }, { scans: [{ id: "scan-1", owner: "o1", target_url: `https://${HOST}/`, status: "completed" }] });
+    d.fail({ table: "scans", op: "select", message: "fetch failed" });
+    await work(d);
+    expect(runs).toEqual([]);
+    expect(d.rows("scans")[0].status).toBe("completed");
+    expect(job(d)).toMatchObject({ status: "failed", failure_code: "temporary" });
+  });
+});
+
 describe("a site's scan window", () => {
   const site = (start: string, end: string) => ({ monitored_targets: [{ owner: "o1", target_url: `https://${HOST}/`, scan_profile: "full", scan_bundle_id: null, scan_window_start: start, scan_window_end: end, scan_window_tz: "UTC" }] });
 

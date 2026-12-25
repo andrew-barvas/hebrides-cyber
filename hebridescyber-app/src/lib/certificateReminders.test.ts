@@ -51,7 +51,7 @@ describe("sendCertificateReminders", () => {
   it("reminds a paying account once per stage, and again after the next stage", async () => {
     expect(await run()).toEqual({ sites: 3, unanswered: 1, sent: 1, errors: [] });
     expect(read.mock.calls.flat().sort()).toEqual(["a.test", "b.test", "down.test"]);
-    expect(deliver.mock.calls[0][2].lines).toEqual([expect.stringContaining("a.test: runs out on")]);
+    expect(deliver.mock.calls[0][3].lines).toEqual([expect.stringContaining("a.test: runs out on")]);
     expect((await run()).sent).toBe(0);
     left["a.test"] = 6;
     db.tables.certificate_reminders[0].valid_to = inDays(6);

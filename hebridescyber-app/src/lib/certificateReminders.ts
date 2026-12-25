@@ -1,5 +1,5 @@
 // Emails an owner before a monitored site's certificate runs out, at 30, 14, 7
-// and 1 days (migration 129 records what was sent). The certificate is read
+// and 1 days (migration 131 records what was sent). The certificate is read
 // again each day, so nobody is reminded about one they have renewed. A site
 // that doesn't answer is left for tomorrow: no answer isn't evidence.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -106,7 +106,7 @@ export async function sendCertificateReminders(supabase: SupabaseClient, deps: R
       const won = new Set(claimed.map((c) => c.host));
       let delivered = false;
       try {
-        const sent = await deliver(account, email, certificateNotice(reminders.filter((r) => won.has(r.host)).sort((a, b) => a.stage - b.stage), siteUrl));
+        const sent = await deliver(supabase, account, email, certificateNotice(reminders.filter((r) => won.has(r.host)).sort((a, b) => a.stage - b.stage), siteUrl));
         delivered = sent.delivered;
         out.errors.push(...sent.errors.map(forPublicLog));
       } finally {
