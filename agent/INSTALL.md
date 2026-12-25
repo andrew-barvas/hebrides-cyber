@@ -70,6 +70,13 @@ sudo hebrides-agent report
 
 `hebrides-agent inventory` prints exactly what would be sent, and sends nothing.
 
+The token from the dashboard is only for connecting. Each report replaces it
+with a new one, saved in `/etc/hebrides-agent`, and a device that sends nothing
+for 30 days has to be connected again. So don't copy that folder to another
+machine: add each device in the dashboard and give it its own token. If you
+restore a device from a backup, revoke it, add it again and run `enrol` with
+the new token.
+
 ## Upgrading and removing
 
 Upgrade by checking and installing the newer package the same way. The token is

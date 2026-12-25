@@ -54,6 +54,19 @@ describe("DeviceAgentDevices", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/agent/devices", { headers: { Authorization: "Bearer tok" } });
   });
 
+  it("says what to do about a token that expired, was reused or isn't renewing", async () => {
+    serve([
+      { ...failing, id: "d3", name: "Van laptop", status: "token_expired", token_notice: "expired" },
+      { ...failing, id: "d4", name: "Till", token_notice: "reused" },
+      { ...failing, id: "d5", name: "Server", token_notice: "not_renewing" },
+    ]);
+    render(<DeviceAgentDevices token="tok" />);
+    expect(await screen.findByText("Token expired")).toBeInTheDocument();
+    expect(screen.getByText(/sent no report for 30 days/)).toBeInTheDocument();
+    expect(screen.getByText(/already replaced, and we refused it/)).toBeInTheDocument();
+    expect(screen.getByText(/isn't renewing its token/)).toBeInTheDocument();
+  });
+
   it("lists devices with their 14-day status, and details on demand", async () => {
     serve([failing, revoked]);
     render(<DeviceAgentDevices token="tok" />);

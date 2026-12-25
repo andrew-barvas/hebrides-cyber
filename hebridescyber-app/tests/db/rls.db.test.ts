@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -122,6 +122,7 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
   asset_sync_runs: { sql: "insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", param: A },
   asset_list_checks: { sql: "insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", param: A },
+  agent_retired_tokens: { sql: "insert into agent_retired_tokens (token_hash, device_id) values (repeat('c', 64), $1)", param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 
