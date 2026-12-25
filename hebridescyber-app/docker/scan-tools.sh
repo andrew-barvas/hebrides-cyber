@@ -65,8 +65,8 @@ GITLEAKS_VERSION=8.30.1
 GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 TRIVY_VERSION=0.77.0
 TRIVY_SHA256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
-OPENGREP_VERSION=1.31.0
-OPENGREP_SHA256=dbbe3c2058dbe600c449a8ba22ea79a1643a6660658400090d0323a8d0d31147
+OPENGREP_VERSION=2.1.0
+OPENGREP_SHA256=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
 GOSPIDER_VERSION=1.1.6
 GOSPIDER_SHA256=41bdd76aff8d063655dc473f035ca7659f8549fbf264be5185f50d288666f93d
 KITERUNNER_VERSION=1.0.2
@@ -241,7 +241,7 @@ install_trivy() {
 install_opengrep() {
   # sast.ts with our own rule pack in sast-rules/. LGPL-2.1, run as a separate
   # binary. SHA-256 as published by GitHub's release API.
-  fetch "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_manylinux_x86" \
+  fetch "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_linux_x86" \
     "$OPENGREP_SHA256" /tmp/opengrep
   $SUDO install -m 0755 /tmp/opengrep /usr/local/bin/opengrep
   rm -f /tmp/opengrep
