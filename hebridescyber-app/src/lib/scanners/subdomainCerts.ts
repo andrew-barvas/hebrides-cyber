@@ -7,9 +7,11 @@
 // since a host still being issued certificates is most likely in use.
 //
 // Evidence: a finding needs a completed handshake and a certificate read
-// from it (tls.ts's readCertificate, which also reads expired ones). A host
-// that doesn't answer on 443 is no evidence either way — CT logs list plenty
-// of hostnames that no longer exist.
+// from it (tls.ts's readCertificate, which also reads expired ones). CT logs
+// list plenty of hostnames that no longer exist: one with no DNS record, or
+// with 443 closed, serves no certificate. One that times out proves nothing,
+// so any certificate it was seen serving in an earlier scan stays open. Without
+// that history it could be serving any of them, so they all do.
 //
 // Certificates are grouped: a wildcard served on ten hosts is one renewal,
 // so one finding, keyed by the certificate's name (stable across renewals).
@@ -33,6 +35,9 @@ export type SubdomainCertIssue = {
   daysUntilExpiry: number;
   issuer: string;
 };
+
+/** A certificate reported by an earlier scan, and the hosts serving it then. */
+export type PastCert = { certName: string; hosts: string[] };
 
 export type SubdomainCertsResult =
   | { status: "checked"; hostsChecked: number; hostsAnswering: number; issues: SubdomainCertIssue[]; incompleteChecks?: string[] }
@@ -86,7 +91,9 @@ export function groupCertIssues(certs: CertificateRead[], skipFingerprint?: stri
 export async function checkSubdomainCerts(
   targetUrl: string,
   subdomains: SubdomainEntry[],
-  mainCertFingerprint?: string | null
+  mainCertFingerprint?: string | null,
+  /** Certificates earlier scans reported; null when that couldn't be read. Asked only if a host doesn't answer. */
+  pastCerts?: () => Promise<PastCert[] | null>
 ): Promise<SubdomainCertsResult> {
   let targetHost: string;
   try {
@@ -100,21 +107,32 @@ export async function checkSubdomainCerts(
   const known = pickHosts(targetHost, subdomains, Infinity);
   const hosts = known.filter((h) => hostAllowedInRun(h)).slice(0, MAX_SUBDOMAIN_CERT_HOSTS);
   const outOfScope = known.some((h) => !hostAllowedInRun(h));
-  const incomplete = outOfScope ? { incompleteChecks: ["subdomain-certs.expired", "subdomain-certs.expiring"] } : {};
+  const ALL = ["subdomain-certs.expired", "subdomain-certs.expiring"];
   if (hosts.length === 0) {
     const note = outOfScope ? "The other hostnames on this domain are outside this engagement's scope." : "No other hostnames on this domain were found in Certificate Transparency logs.";
-    return { status: "not_applicable", note, ...incomplete };
+    return { status: "not_applicable", note, ...(outOfScope ? { incompleteChecks: ALL } : {}) };
   }
 
   const certs: CertificateRead[] = [];
+  const silent = new Set<string>();
   for (let i = 0; i < hosts.length; i += CONCURRENCY) {
-    const batch = await Promise.all(hosts.slice(i, i + CONCURRENCY).map((h) => readCertificate(h).catch(() => null)));
-    for (const cert of batch) if (cert) certs.push(cert);
+    const batch = await Promise.all(hosts.slice(i, i + CONCURRENCY).map((h) => readCertificate(h).catch(() => "no-answer" as const)));
+    batch.forEach((cert, j) => {
+      if (cert === "no-answer") silent.add(hosts[i + j]);
+      else if (cert) certs.push(cert);
+    });
   }
 
   // Nothing answered at all: no evidence about any of them, including the
   // ones flagged last time — so not "checked".
   if (certs.length === 0) return { status: "error", note: `None of the ${hosts.length} subdomains checked answered on port 443.` };
 
-  return { status: "checked", hostsChecked: hosts.length, hostsAnswering: certs.length, issues: groupCertIssues(certs, mainCertFingerprint), ...incomplete };
+  let incompleteChecks = outOfScope ? ALL : [];
+  if (!outOfScope && silent.size > 0) {
+    const past = (await pastCerts?.()) ?? null;
+    const names = past?.filter((c) => c.hosts.some((h) => silent.has(h))).map((c) => c.certName);
+    incompleteChecks = names ? [...new Set(names)].flatMap((name) => ALL.map((id) => `${id}:${name}`)) : ALL;
+  }
+
+  return { status: "checked", hostsChecked: hosts.length, hostsAnswering: certs.length, issues: groupCertIssues(certs, mainCertFingerprint), ...(incompleteChecks.length ? { incompleteChecks } : {}) };
 }
