@@ -70,6 +70,7 @@ const PUBLIC: Record<string, string> = {
 
 /** Takes an id, but not one that belongs to an account here. */
 const NOT_OURS: Record<string, string> = {
+  "account/two-factor": "Looks only in the caller's own list of authenticators.",
   "account/ticket-integration": "Linear's team id, sent with the caller's own Linear key.",
   "engagements/index": "The owner's id is read only from an admin.",
   "work/index": "Filters the caller's own list by person.",
@@ -180,6 +181,7 @@ const CASES: Case[] = [
 ];
 
 const ID_ELSEWHERE: Case[] = [
+  account("account/activity"),
   account("account/audit-export"),
   account("asset-register/index"),
   account("awareness/export"),

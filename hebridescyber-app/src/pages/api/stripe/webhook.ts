@@ -56,6 +56,8 @@ async function markProcessed(
     resource_type: "stripe_event",
     resource_id: eventId,
     actor: extra?.actor ?? null,
+    // Whoever pays is the account, so its own activity log shows the event.
+    ...(extra?.actor ? { owner: extra.actor } : {}),
     // admin/audit.ts's search UI filters on actor_email — populate it here
     // too (from the caller's already-fetched profile, where available)
     // rather than leaving Stripe-originated entries unsearchable by that

@@ -51,7 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const moved = await moveRequest(supabaseAdmin, body.requestId, "open", { status: "cancelled", answered_at: new Date().toISOString() }, owner);
     if (!moved.ok) return respondInternalError(res, ROUTE, moved.error, { publicMessage: "Could not cancel it" });
     if (!moved.data) return res.status(409).json({ error: "That request has already been answered or cancelled." });
-    await logAuditEvent(supabaseAdmin, { actorId: owner, action: "engagement_request.cancelled", resourceType: "engagement_request", resourceId: body.requestId, metadata: {} });
+    await logAuditEvent(supabaseAdmin, { actorId: owner, ownerId: owner, action: "engagement_request.cancelled", resourceType: "engagement_request", resourceId: body.requestId, metadata: {} });
     return res.status(200).json({ ok: true });
   }
 
@@ -71,7 +71,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (error?.code === "23505") return res.status(409).json({ error: "You already have a request waiting for our answer." });
   if (error || !data) return respondInternalError(res, ROUTE, error, { publicMessage: "Could not send your request" });
   const { id } = data as { id: string };
-  await logAuditEvent(supabaseAdmin, { actorId: owner, action: "engagement_request.sent", resourceType: "engagement_request", resourceId: id, metadata: { systems: systems.length } });
+  await logAuditEvent(supabaseAdmin, { actorId: owner, ownerId: owner, action: "engagement_request.sent", resourceType: "engagement_request", resourceId: id, metadata: { systems: systems.length } });
   await notifyTeam("request", "A customer has asked for a test");
   return res.status(201).json({ id });
 }

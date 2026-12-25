@@ -33,6 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!saved.ok) return res.status(saved.status).json({ error: saved.error });
   await logAuditEvent(supabaseAdmin, {
     actorId: adminId,
+    ownerId: owner,
     action: "phishing_template.created",
     resourceType: "phishing_template",
     resourceId: saved.value.id,

@@ -42,14 +42,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!body) return;
   const now = new Date().toISOString();
   const answered = { answered_at: now, answered_by: adminId };
-  const audit = (action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: adminId, action, resourceType: "engagement_request", resourceId: body.requestId, metadata });
+  const audit = (ownerId: string, action: string, metadata: Record<string, unknown>) => logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId, action, resourceType: "engagement_request", resourceId: body.requestId, metadata });
 
   if (body.action === "decline") {
     if (holdsSecret(body.reason)) return res.status(400).json({ error: HOLDS_SECRET });
     const moved = await moveRequest(supabaseAdmin, body.requestId, "open", { ...answered, status: "declined", answer: body.reason });
     if (!moved.ok) return res.status(500).json({ error: moved.error.message });
     if (!moved.data) return res.status(409).json({ error: GONE });
-    await audit("engagement_request.declined", {});
+    await audit(moved.data.owner, "engagement_request.declined", {});
     await notifyOwner(supabaseAdmin, moved.data.owner, "Your testing request", "We've answered your request for a test. Our answer is on your testing page.", "/dashboard/engagements");
     return res.status(200).json({ ok: true });
   }
@@ -69,8 +69,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { id } = data as { id: string };
   const linked = await moveRequest(supabaseAdmin, body.requestId, "booked", { engagement_id: id });
   if (!linked.ok) console.error("[engagement-requests] could not link the engagement:", linked.error.message);
-  await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement.created", resourceType: "engagement", resourceId: id, metadata: { reference: body.reference, owner, request_id: body.requestId } });
-  await audit("engagement_request.booked", { engagement_id: id });
+  await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: owner, action: "engagement.created", resourceType: "engagement", resourceId: id, metadata: { reference: body.reference, owner, request_id: body.requestId } });
+  await audit(owner, "engagement_request.booked", { engagement_id: id });
   // The engagement exists from here, so a problem adding systems is reported, not failed.
   const scope = await applyScopeChanges(supabaseAdmin, { id, owner }, adminId, { add: systems.map((host) => ({ host, included: true })), remove: [] });
   const added = scope.status === "ok" ? scope.data.added.map((a) => a.host) : [];

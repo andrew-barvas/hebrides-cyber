@@ -132,13 +132,14 @@ describe("changing and removing members", () => {
   });
 
   it("changes a member's role and records it", async () => {
-    queues.team_members = [{ data: [{ user_id: INVITEE_ID }], error: null }];
+    queues.team_members = [member("auditor"), { data: [{ user_id: INVITEE_ID }], error: null }];
+    queues.users = [{ data: { email: "m@example.test" }, error: null }];
     expect(await call("PATCH", { user_id: INVITEE_ID, role: "admin" })).toEqual({ status: 200, body: { ok: true } });
-    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team_member.role_changed" }));
+    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team_member.role_changed", ownerId: OWNER_ID, metadata: { target_user_id: INVITEE_ID, email: "m@example.test", from: "auditor", new_role: "admin" } }));
   });
 
   it("doesn't claim to change, or record, the role of someone who isn't on the team", async () => {
-    queues.team_members = [{ data: [], error: null }];
+    queues.team_members = [{ data: null, error: null }, { data: [], error: null }];
     expect((await call("PATCH", { user_id: INVITEE_ID, role: "admin" })).status).toBe(404);
     expect(logAuditEventMock).not.toHaveBeenCalled();
   });

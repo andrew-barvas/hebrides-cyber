@@ -50,6 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAuditEvent(supabaseAdmin, {
     actorId: caller.ownerId,
+    ownerId: caller.ownerId,
     actorEmail: email,
     action: "account.deletion_requested",
     resourceType: "user",

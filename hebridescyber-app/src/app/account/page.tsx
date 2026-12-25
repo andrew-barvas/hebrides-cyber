@@ -109,6 +109,14 @@ export default function AccountPage() {
 
       <RequestAudit token={accessToken} />
 
+      <Card>
+        <CardTitle className="mb-4">activity log</CardTitle>
+        <CardDescription>Who changed what on your account: the team, keys, sites, findings and reports. Entries are kept for 12 months.</CardDescription>
+        <Link href="/account/activity" className="mt-4 inline-flex min-h-6 items-center text-sm font-medium text-neon hover:underline max-md:min-h-11">
+          Open the activity log
+        </Link>
+      </Card>
+
       <AccountExport token={accessToken} />
 
       <AccountDeletion token={accessToken} />

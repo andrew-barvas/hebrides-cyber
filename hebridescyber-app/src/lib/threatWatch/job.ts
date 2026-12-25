@@ -221,6 +221,7 @@ export async function seedKevDrafts(supabase: SupabaseClient, candidates: KevCan
     summary.drafted.push(c.kev.cveId);
     await logAuditEvent(supabase, {
       actorId: null,
+      ownerId: null,
       action: "threat.drafted",
       resourceType: "threat",
       resourceId: id,
@@ -244,6 +245,7 @@ async function addKevSource(supabase: SupabaseClient, threatId: string, c: KevCa
     }
     await logAuditEvent(supabase, {
       actorId: null,
+      ownerId: null,
       action: "threat.updated",
       resourceType: "threat",
       resourceId: threatId,

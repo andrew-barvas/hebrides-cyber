@@ -52,6 +52,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const result = await replaceTestingWindows(supabaseAdmin, loaded.data, adminId, body.windows);
   if (result.status !== "ok") return sendEngagementFailure(res, ROUTE, result);
 
-  await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement.windows_updated", resourceType: "engagement", resourceId: id, metadata: { count: result.data.length } });
+  await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: loaded.data.owner, action: "engagement.windows_updated", resourceType: "engagement", resourceId: id, metadata: { count: result.data.length } });
   return res.status(200).json({ windows: result.data });
 }

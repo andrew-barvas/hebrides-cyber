@@ -53,6 +53,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const saved = await saveTestWork(supabaseAdmin, { owner: me, engagementId: finding.engagementId, host: finding.host, checkId: finding.check_id, by: me, change: { issue_key: outcome.issueKey, issue_url: outcome.url } });
   if (!saved.ok) return respondInternalError(res, ROUTE, saved.error, { publicMessage: `The ticket was created, but we couldn't link it here: ${outcome.url}` });
-  await logAuditEvent(supabaseAdmin, { actorId: me, action: "engagement_finding.ticket_created", resourceType: "engagement", resourceId: finding.engagementId, metadata: { finding: body.id, issue_key: outcome.issueKey, provider: client.provider } });
+  await logAuditEvent(supabaseAdmin, { actorId: me, ownerId: me, action: "engagement_finding.ticket_created", resourceType: "engagement", resourceId: finding.engagementId, metadata: { finding: body.id, issue_key: outcome.issueKey, provider: client.provider } });
   return res.status(201).json({ created: true, issueKey: outcome.issueKey, issueUrl: outcome.url });
 }

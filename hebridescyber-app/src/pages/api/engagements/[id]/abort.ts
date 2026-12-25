@@ -55,11 +55,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (result.outcome === "closed") return res.status(409).json({ error: "This engagement is already closed.", state: "closed" });
 
   for (const host of result.revokedHosts) {
-    await logAuditEvent(supabaseAdmin, { actorId, action: "offensive_scan.revoked", resourceType: "monitored_target", resourceId: host, metadata: { owner: loaded.data.owner, engagement_id: id } });
+    await logAuditEvent(supabaseAdmin, { actorId, ownerId: loaded.data.owner, action: "offensive_scan.revoked", resourceType: "monitored_target", resourceId: host, metadata: { owner: loaded.data.owner, engagement_id: id } });
   }
   if (result.outcome === "aborted") {
     await logAuditEvent(supabaseAdmin, {
       actorId,
+      ownerId: loaded.data.owner,
       action: "engagement.aborted",
       resourceType: "engagement",
       resourceId: id,

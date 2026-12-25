@@ -49,6 +49,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .upsert({ team_id: invite.team_id, user_id: caller.ownerId, role: invite.role }, { onConflict: "team_id,user_id", ignoreDuplicates: true });
   if (joinError) return respondInternalError(res, "team/invites/accept", joinError);
   await supabaseAdmin.from("team_invites").update({ accepted_at: new Date().toISOString() }).eq("id", invite.id);
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "team.invite_accepted", resourceType: "team", resourceId: invite.team_id, metadata: { role: invite.role } });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: (team as { owner_id: string }).owner_id, action: "team.invite_accepted", resourceType: "team", resourceId: invite.team_id, metadata: { role: invite.role } });
   return res.status(200).json({ joined: true, teamName: (team as { name: string }).name, role: invite.role });
 }
