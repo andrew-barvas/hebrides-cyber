@@ -9,6 +9,7 @@
 // the scan's stored score; the next scan sets the real one.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { respondInternalError } from "@/lib/apiError";
 import type { Finding } from "@/lib/scanners";
 import { applyTriage, loadTriageIndexForTarget } from "@/lib/findingTriage";
 import { RATING_TARGETS, nextRatingTarget, planCandidates, planToTarget, projectWithFixes, ratingLabel } from "@/lib/scorePlanner";
@@ -36,11 +37,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (fixedIds.length > MAX_FIXED_IDS) return res.status(400).json({ error: `fixed takes at most ${MAX_FIXED_IDS} checkIds` });
 
   const scanId = req.query.id as string;
-  const { data: scan } = await supabaseAdmin.from("scans").select("id, owner, target_url").eq("id", scanId).maybeSingle();
+  const { data: scan, error: scanError } = await supabaseAdmin.from("scans").select("id, owner, target_url").eq("id", scanId).maybeSingle();
+  if (scanError) return respondInternalError(res, "v1/scans/[id]/plan", scanError);
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if (scan.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
 
-  const { data: result } = await supabaseAdmin.from("scan_results").select("score, results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: result, error: resultError } = await supabaseAdmin.from("scan_results").select("score, results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (resultError) return respondInternalError(res, "v1/scans/[id]/plan", resultError);
   if (!result) return res.status(404).json({ error: "No results for this scan yet" });
   if (typeof result.score !== "number") return res.status(409).json({ error: "This scan has no score to plan from" });
 
