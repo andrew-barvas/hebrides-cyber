@@ -7,6 +7,7 @@ import { PLAN_LABELS, isLookoutPlan, isSubscriptionPlan, type SubscriptionPlan }
 import { planForPriceId } from "@/lib/stripePrices";
 import { sendPaymentFailedEmail, startGrace } from "@/lib/paymentGrace";
 import { sendPlainEmail } from "@/lib/plainEmail";
+import { startMonitoring, type MonitoringResult } from "@/lib/startMonitoring";
 
 export const config = {
   api: { bodyParser: false },
@@ -85,9 +86,9 @@ async function lookupSubscriptionOwner(stripeSubscriptionId: string): Promise<{ 
 }
 
 /** Whether it was sent. False when email isn't configured, so it isn't recorded as sent. */
-async function sendWelcomeEmail(email: string, plan: SubscriptionPlan): Promise<boolean> {
+async function sendWelcomeEmail(email: string, plan: SubscriptionPlan, monitoring: MonitoringResult): Promise<boolean> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
-  const text = isLookoutPlan(plan) ? lookoutWelcome(PLAN_LABELS[plan], siteUrl) : scannerWelcome(PLAN_LABELS[plan], siteUrl);
+  const text = isLookoutPlan(plan) ? lookoutWelcome(PLAN_LABELS[plan], siteUrl) : scannerWelcome(PLAN_LABELS[plan], siteUrl, monitoring);
   return sendPlainEmail(email, `Welcome to Hebrides Cyber — ${PLAN_LABELS[plan]} Plan`, text);
 }
 
@@ -99,14 +100,20 @@ async function paymentFailed(stripeSubscriptionId: string): Promise<void> {
   if (email) await sendPaymentFailedEmail(email, grace.plan, grace.until);
 }
 
-// Paying doesn't start a scan by itself: a site is scanned once it has been
-// added and shown to be theirs, so the email says to do that.
-function scannerWelcome(planLabel: string, siteUrl: string): string {
+// What happens next depends on whether they had proved a site before paying:
+// if so its scans are already set up, and if not that is the one step left.
+function scannerWelcome(planLabel: string, siteUrl: string, { status, added }: MonitoringResult): string {
+  const next =
+    added.length > 0
+      ? `Your scans are set up. We'll scan ${added.join(", ")} automatically, starting within a day.${status === "at_limit" ? " Your plan's monitored sites are now all in use, so not every site you've proved is included." : ""} Scheduled scans send test attack input, as our terms explain. To stop scanning a site or choose lighter checks: ${siteUrl}/dashboard/assets`
+      : status === "monitored" || status === "at_limit"
+        ? `Your monitored sites are here: ${siteUrl}/dashboard/assets`
+        : `To start your scans, prove a site is yours. We'll then scan it automatically: ${siteUrl}/dashboard/assets`;
   return `Hi,
 
 Thanks for subscribing to the Hebrides Cyber ${planLabel} plan.
 
-To start your scans, add your site and prove it's yours: ${siteUrl}/dashboard/assets
+${next}
 
 Your scan history is here: ${siteUrl}/dashboard/scans
 
@@ -232,6 +239,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             .eq("id", owner);
         }
 
+        // Sites proved before paying start being scanned now (SC-13). Throws on
+        // failure, so Stripe sends the event again; everything here can repeat.
+        const monitoring = await startMonitoring(supabaseAdmin, owner, { via: "checkout" });
+
         // Send welcome email (once per user — flag prevents duplicates on retry).
         const { data: profile } = await supabaseAdmin
           .from("users")
@@ -240,7 +251,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           .maybeSingle();
 
         if (profile && !profile.onboarding_email_sent) {
-          if (await sendWelcomeEmail(profile.email, plan)) {
+          if (await sendWelcomeEmail(profile.email, plan, monitoring)) {
             await supabaseAdmin.from("users").update({ onboarding_email_sent: true }).eq("id", owner);
           }
         }

@@ -319,12 +319,14 @@ management — gated behind `is_admin`, server-side.
 ### 4.2 Paying customer, ongoing monitoring
 
 1. Subscribe (Basic/Pro/Agency) via Stripe Checkout.
-2. Add the site under monitored targets. **As currently shipped, this step
-   is Agency-only** — see §3.6/§3.7's gap note. A Basic or Pro subscriber
-   has no equivalent today; running scans by clicking "Run scan" on-demand
-   is the only option, which is manual, not on the plan's advertised
-   cadence.
-3. For an Agency-monitored target: scheduled scans run automatically; a change since the last scan
+2. Prove a site is yours (Assets → Verify domain ownership), before or after
+   paying. Once it is both proved and paid for it joins your monitored sites by
+   itself, up to your plan's limit, and its first scheduled scan starts within a
+   day. A site you remove stays removed unless its proof lapses and you prove it
+   again. Lookout is different: its sites are agreed on the onboarding call,
+   then added under Monitored sites.
+3. Scheduled scans run automatically. The Overview says so if a monitored site
+   has no current proof, because it isn't being scanned. A change since the last scan
    triggers a critical-alert email and, if configured, a Slack/Teams post.
 4. Re-scan after fixing something → the report shows it under "Fixed,"
    not just a fresh, unrelated finding list.

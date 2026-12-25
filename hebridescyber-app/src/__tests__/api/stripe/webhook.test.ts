@@ -3,7 +3,8 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type Stripe from "stripe";
 
-const { constructEventMock, subscriptionsRetrieveMock } = vi.hoisted(() => ({
+const { constructEventMock, subscriptionsRetrieveMock, startMonitoringMock } = vi.hoisted(() => ({
+  startMonitoringMock: vi.fn(),
   constructEventMock: vi.fn(),
   subscriptionsRetrieveMock: vi.fn(),
 }));
@@ -59,6 +60,9 @@ vi.mock("@/lib/supabaseAdmin", () => ({
   supabaseAdmin: { from: (table: string) => makeBuilder(table) },
 }));
 
+// Its own rules are tested in src/lib/startMonitoring.test.ts.
+vi.mock("@/lib/startMonitoring", () => ({ startMonitoring: startMonitoringMock }));
+
 import handler from "@/pages/api/stripe/webhook";
 
 function mockReqRes() {
@@ -96,6 +100,7 @@ describe("POST /api/stripe/webhook", () => {
     delete process.env.STRIPE_PRICE_PRO;
     constructEventMock.mockReset();
     subscriptionsRetrieveMock.mockReset();
+    startMonitoringMock.mockReset().mockResolvedValue({ status: "not_proved", added: [], limit: 3 });
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
     delete process.env.RESEND_API_KEY;
   });
@@ -230,7 +235,9 @@ describe("POST /api/stripe/webhook", () => {
       expect(subscriptionsRetrieveMock).toHaveBeenCalledWith("sub_123");
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(String(fetchMock.mock.calls[0][1].body)).toContain("Pro Plan");
-      // Paying doesn't start a scan: a site has to be added and verified first.
+      // No site proved yet, so the email asks for that and promises no scan.
+      expect(startMonitoringMock).toHaveBeenCalledWith(expect.anything(), "owner-1", { via: "checkout" });
+      expect(String(fetchMock.mock.calls[0][1].body)).toContain("prove a site is yours");
       expect(String(fetchMock.mock.calls[0][1].body)).not.toContain("within the next 24 hours");
       expect(updatedUsers).toContainEqual({ onboarding_email_sent: true });
       expect(insertedAuditLogs).toHaveLength(1);
@@ -267,6 +274,37 @@ describe("POST /api/stripe/webhook", () => {
       expect(insertedAuditLogs[0]).toMatchObject({ metadata: { plan, period: "quarterly" } });
 
       vi.unstubAllGlobals();
+    });
+
+    it("tells a customer who proved a site before paying that its scans are set up", async () => {
+      constructEventMock.mockReturnValue(stripeEvent("evt_m", "checkout.session.completed", { client_reference_id: "owner-1", metadata: { plan: "basic" } }));
+      startMonitoringMock.mockResolvedValue({ status: "monitored", added: ["shop.test"], limit: 1 });
+      queues.audit_logs = [{ data: null }];
+      queues.users = [{ data: { email: "owner@example.com", onboarding_email_sent: false } }];
+      process.env.RESEND_API_KEY = "re_test";
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}), text: async () => "" });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const { req, res } = mockReqRes();
+      await callHandler(req, res);
+
+      expect(res._getStatusCode()).toBe(200);
+      const body = String(fetchMock.mock.calls[0][1].body);
+      expect(body).toContain("scan shop.test automatically, starting within a day");
+      expect(body).toContain("Scheduled scans send test attack input");
+      vi.unstubAllGlobals();
+    });
+
+    it("answers 500 when monitoring couldn't be started, so Stripe sends the event again", async () => {
+      constructEventMock.mockReturnValue(stripeEvent("evt_f", "checkout.session.completed", { client_reference_id: "owner-1", metadata: { plan: "basic" } }));
+      startMonitoringMock.mockRejectedValue(new Error("database unavailable"));
+      queues.audit_logs = [{ data: null }];
+
+      const { req, res } = mockReqRes();
+      await callHandler(req, res);
+
+      expect(res._getStatusCode()).toBe(500);
+      expect(insertedAuditLogs).toEqual([]);
     });
 
     it("does not send a duplicate welcome email when onboarding_email_sent is already true", async () => {
@@ -491,6 +529,8 @@ describe("POST /api/stripe/webhook", () => {
     await callHandler(req, res);
 
     expect(updatedSubscriptions[0]).toMatchObject({ plan: "pro", source: "stripe" });
+    // A renewal or plan change must not bring back a site the customer removed.
+    expect(startMonitoringMock).not.toHaveBeenCalled();
   });
 
   it("doesn't record a welcome email as sent when it wasn't", async () => {

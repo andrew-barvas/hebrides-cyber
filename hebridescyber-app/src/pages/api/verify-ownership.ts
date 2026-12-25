@@ -20,6 +20,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
+import { startMonitoring, type MonitoringResult } from "@/lib/startMonitoring";
 import { freshExpiry, isVerificationCurrent } from "@/lib/verificationExpiry";
 
 const START_RATE_LIMIT = { max: 20, windowSeconds: 60 * 60 };
@@ -100,9 +101,23 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       metadata: { method: result.method },
     });
 
+    // Proved and paid for means scanned, with nothing more to click (SC-13).
+    // The proof stands whatever happens here, so a failure is only reported.
+    let monitoring: Pick<MonitoringResult, "status" | "limit"> | { status: "failed" } | undefined;
+    if (result.verified) {
+      try {
+        const { status, limit: siteLimit } = await startMonitoring(supabaseAdmin, caller.ownerId, { via: "proof", domain });
+        monitoring = { status, limit: siteLimit };
+      } catch (err) {
+        console.error("[verify-ownership] could not start monitoring:", (err as Error).message);
+        monitoring = { status: "failed" };
+      }
+    }
+
     return res.status(200).json({
       verified: result.verified,
       method: result.method,
+      ...(monitoring ? { monitoring } : {}),
       ...(result.verified ? {} : { hints: verificationHints(domain, existing.token, result) }),
     });
   }
