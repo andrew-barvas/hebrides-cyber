@@ -26,6 +26,7 @@ import { checkTakeover, type TakeoverResult } from "./takeover";
 import { checkDomainRegistration, type DomainRegistrationResult } from "./domainRegistration";
 import { checkEndOfLife, eolSeverity, type EndOfLifeResult } from "./endOfLife";
 import { checkSubdomainCerts, type SubdomainCertsResult } from "./subdomainCerts";
+import { pastCertHosts } from "../subdomainCertHistory";
 import { checkCrawl, type CrawlResult } from "./crawler";
 import { checkBackendExposure, type BackendExposureResult } from "./backendExposure";
 import { checkJsSecrets, buildJsSecretsFindings, type JsSecretsResult } from "./jsSecrets";
@@ -420,7 +421,8 @@ export async function runAllChecks(
         checkSubdomainCerts(
           targetUrl,
           ctSubdomains,
-          tls.status === "checked" && "certFingerprint" in tls ? tls.certFingerprint : null
+          tls.status === "checked" && "certFingerprint" in tls ? tls.certFingerprint : null,
+          supabaseAdmin && ownerId ? () => pastCertHosts(supabaseAdmin, ownerId, targetUrl) : undefined
         ).catch((err: Error): SubdomainCertsResult => ({ status: "error", note: err.message })),
       ]);
 

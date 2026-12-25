@@ -85,6 +85,15 @@ describe("runAllChecks", () => {
     expect(c.calls).not.toContain("checkTakeover");
   });
 
+  it("lets the certificate check look up earlier scans only when there is a database", async () => {
+    const certs = vi.fn<(...args: unknown[]) => unknown>(() => ({ status: "error", note: "stub" }));
+    Object.assign(c.results, { checkRecon: () => ({ status: "checked", ip: null, shodan: null, subdomains: [] }), checkSubdomainCerts: certs });
+    await runAllChecks(SITE);
+    await runAllChecks(SITE, { from: () => { throw new Error("down"); } } as never, "owner");
+    expect(certs.mock.calls.map((args) => typeof args[3])).toEqual(["undefined", "function"]);
+    expect(await (certs.mock.calls[1][3] as () => Promise<unknown>)()).toBeNull();
+  });
+
   const NOTHING = () => ({ status: "not_applicable", note: "nothing to look up" });
   it.each([
     ["the site didn't answer", () => ({ status: "error", note: "down" }), "error"],

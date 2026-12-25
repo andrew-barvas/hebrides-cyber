@@ -48,14 +48,16 @@ function probePort(host: string, port: number): Promise<Probe> {
 }
 
 export async function checkOpenPorts(targetUrl: string): Promise<PortsResult> {
-  const host = new URL(targetUrl).hostname;
+  const { hostname: host, port: sitePort } = new URL(targetUrl);
 
   try {
     const first = await Promise.all(PORT_TARGETS.map((t) => probePort(host, t.port)));
 
     // Silence means "firewalled" only from a host we can reach: one that
     // opened or refused another port. Otherwise the network may be dead.
-    if (!first.some((r) => r === "open" || r === "refused")) {
+    // The site's own port counts too, when it isn't one of those listed.
+    const answered = (r: Probe) => r === "open" || r === "refused";
+    if (!first.some(answered) && !(sitePort && answered(await probePort(host, Number(sitePort))))) {
       return { status: "error", note: "No port answered, open or closed, so open ports weren't checked." };
     }
     // Asked again, so that one lost packet doesn't pass for a firewall.

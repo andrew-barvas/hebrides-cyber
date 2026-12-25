@@ -271,15 +271,47 @@ describe("a connection that got no answer", () => {
     expect(await portsSee()).toBe(true);
   });
 
-  const certs = async (hosts: Record<string, Outcome>) => {
+  it("checkOpenPorts: a site on an unlisted port proves the host is up, so firewalled ports can close", async () => {
+    wire.otherPorts = "silent";
+    wire.ports = { 9443: ["open"] };
+    const result = await checkOpenPorts("https://example.com:9443/");
+    expect(couldSee("ports", result, REDIS)).toBe(true);
+    expect(result).toMatchObject({ status: "checked", openPorts: [] });
+  });
+
+  type Past = { certName: string; hosts: string[] }[] | null;
+  const certs = async (hosts: Record<string, Outcome>, past?: Past) => {
     wire.hosts = hosts;
-    return checkSubdomainCerts(SITE, Object.keys(hosts).map((name) => ({ name, issuer: "", notBefore: "" })));
+    const entries = Object.keys(hosts).map((name) => ({ name, issuer: "", notBefore: "" }));
+    return checkSubdomainCerts(SITE, entries, null, past === undefined ? undefined : async () => past);
   };
   const CERTS = ["subdomain-certs.expired:*.example.com", "subdomain-certs.expiring:shop.example.com"];
 
   it.each(["silent", "ECONNRESET", "EAI_AGAIN"])("checkSubdomainCerts: one host ending in %s leaves certificate findings alone", async (outcome) => {
     const result = await certs({ "ok.example.com": "open", "shop.example.com": outcome });
     expect(result.status).toBe("checked");
+    expect(CERTS.filter((id) => couldSee("subdomainCerts", result, id))).toEqual([]);
+  });
+
+  const SILENT_SHOP = { "ok.example.com": "open", "shop.example.com": "silent" };
+
+  it("checkSubdomainCerts: a silent host holds open only the certificates it was seen serving", async () => {
+    const result = await certs(SILENT_SHOP, [
+      { certName: "*.example.com", hosts: ["ok.example.com", "shop.example.com"] },
+      { certName: "ok.example.com", hosts: ["ok.example.com"] },
+    ]);
+    const see = (id: string) => couldSee("subdomainCerts", result, id);
+    expect([see("subdomain-certs.expired:*.example.com"), see("subdomain-certs.expiring:*.example.com")]).toEqual([false, false]);
+    expect([see("subdomain-certs.expired:ok.example.com"), see("subdomain-certs.expiring:ok.example.com")]).toEqual([true, true]);
+  });
+
+  it("checkSubdomainCerts: a host that never served a reported certificate holds nothing open", async () => {
+    const result = await certs(SILENT_SHOP, []);
+    expect(CERTS.filter((id) => !couldSee("subdomainCerts", result, id))).toEqual([]);
+  });
+
+  it("checkSubdomainCerts: leaves them all alone when the history can't be read", async () => {
+    const result = await certs(SILENT_SHOP, null);
     expect(CERTS.filter((id) => couldSee("subdomainCerts", result, id))).toEqual([]);
   });
 
