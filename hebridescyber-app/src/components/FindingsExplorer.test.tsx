@@ -56,7 +56,7 @@ describe("saved views", () => {
   });
   const withViews = (views: unknown[] | null) =>
     fetchMock.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
-      if (url.startsWith("/api/findings/views")) return init?.method === "POST" ? json(201, { view: saved({ ...JSON.parse(init.body!), id: "v2" }) }) : views ? json(200, { views }) : json(500, { error: "no" });
+      if (url.startsWith("/api/findings/views")) return init?.method === "PATCH" ? json(200, { view: saved(JSON.parse(init.body!)) }) : init?.method === "POST" ? json(201, { view: saved({ ...JSON.parse(init.body!), id: "v2" }) }) : views ? json(200, { views }) : json(500, { error: "no" });
       return json(200, listBody());
     });
   const listCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/findings?"));
@@ -91,6 +91,19 @@ describe("saved views", () => {
     await screen.findByText("Saved High.");
     const post = fetchMock.mock.calls.find((c) => c[1]?.method === "POST")!;
     expect(JSON.parse(post[1].body)).toEqual({ name: "High", shared: false, filters: { ...EMPTY_FINDING_FILTERS, severity: "high" }, list: "grouped" });
+  });
+
+  it("after saving a change, going back to the old filters is a change again", async () => {
+    withViews([saved()]);
+    render(<FindingsExplorer token="t" />);
+    await screen.findByRole("option", { name: "Shop criticals" });
+    fireEvent.change(screen.getByLabelText("View"), { target: { value: "saved:v1" } });
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "high" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull());
+    fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "critical" } });
+    expect(await screen.findByRole("button", { name: "Save changes" })).toBeTruthy();
   });
 
   it("says so when they can't be read, and the list still works", async () => {

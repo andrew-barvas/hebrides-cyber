@@ -820,7 +820,7 @@ and the on-call integration, if there is one. If it is still `open` at 7 days,
 the job escalates again, and the item appears at the top of the weekly fix
 email. Escalation timings are per-account settings with these defaults.
 
-### 8.4a Likelihood history (migration 139)
+### 8.4a Likelihood history (migration 140)
 
 `likelihood.ts` keeps how each CVE's EPSS score has moved. Both six-hourly
 refreshes record the days it changed by a whole point or more, at most 60 a CVE

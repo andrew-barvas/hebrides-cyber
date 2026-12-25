@@ -1,4 +1,4 @@
--- Migration 137: a customer can cancel a scan (src/lib/scanCancel.ts).
+-- Migration 138: a customer can cancel a scan (src/lib/scanCancel.ts).
 --
 -- scan_jobs.cancel_requested_at is set while the job is running. The worker
 -- looks at it every few seconds, stops the scan and fails the job with

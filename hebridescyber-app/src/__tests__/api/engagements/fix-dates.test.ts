@@ -109,6 +109,41 @@ describe("agreeing a fix date", () => {
 });
 
 describe("what is refused", () => {
+  it("agreeing to a date that has gone by", async () => {
+    await propose(ADMIN, day(5));
+    const id = newest();
+    db.rows("engagement_fix_dates")[0].due_on = day(-1);
+    expect(await agree(OWNER, id)).toMatchObject({ status: 409, json: { error: expect.stringMatching(/passed/) } });
+    expect(db.rows("engagement_finding_work")).toEqual([]);
+  });
+
+  it("agreeing to an offer that was replaced a moment earlier", async () => {
+    await propose(ADMIN, day(5));
+    const id = newest();
+    const real = db.client;
+    h.db.current = new Proxy(real, {
+      get: (t, k) => k !== "from" ? Reflect.get(t, k) : (table: string) => {
+        const q = t.from(table) as unknown as Record<string, unknown>;
+        if (table !== "engagement_fix_dates" || db.rows(table).length > 1) return q;
+        const update = q.update as (v: object) => unknown;
+        q.update = (v: object) => {
+          db.rows(table).push({ ...db.rows(table)[0], id: "d1000000-0000-4000-8000-000000000009", due_on: day(9), created_at: new Date().toISOString(), agreed_at: null });
+          return update.call(q, v);
+        };
+        return q;
+      },
+    });
+    expect((await agree(OWNER, id)).status).toBe(409);
+    expect(await first()).toMatchObject({ agreed: null, open: { dueOn: day(9) } });
+    expect(db.rows("engagement_finding_work")).toEqual([]);
+  });
+
+  it("new dates once the evidence date has come: the reason would be deleted that night", async () => {
+    Object.assign(db.rows("engagements")[0], { state: "closed", closed_at: "2024-01-01T00:00:00Z", expires_at: "2024-01-02T00:00:00Z" });
+    expect((await propose(OWNER, day(5), { note: "Why" })).status).toBe(409);
+    expect(db.rows("engagement_fix_dates")).toEqual([]);
+  });
+
   it("drafts, past dates, far-off dates, secrets and findings from elsewhere", async () => {
     for (const over of [{ findingIds: [DRAFT] }, { findingIds: [STRANGER] }]) expect((await propose(OWNER, day(5), over)).status).toBe(409);
     for (const d of [day(-1), day(900), "2026-02-31", "soon"]) expect((await propose(OWNER, d)).status, d).toBe(400);
@@ -139,6 +174,13 @@ describe("what is refused", () => {
     expect(r.status).toBe(500);
     expect(r.raw).not.toContain("secret detail");
   });
+});
+
+it("the evidence still goes before this table exists", async () => {
+  db.rows("engagement_findings")[0].evidence = "screen";
+  db.fail({ table: "engagement_fix_dates", op: "*", message: "no table", code: "42P01" });
+  expect(await deleteEvidence(db.client, EID)).toMatchObject({ ok: true });
+  expect(db.rows("engagement_findings")[0].evidence).toBe("");
 });
 
 it("reasons go with the evidence, dates stay", async () => {

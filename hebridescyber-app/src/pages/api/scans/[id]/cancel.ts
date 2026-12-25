@@ -6,6 +6,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
+import { isMissingSchemaError } from "@/lib/dbErrors";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { requestCancel } from "@/lib/scanCancel";
 import { callerCanActFor } from "@/lib/teamAccess";
@@ -32,9 +33,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     state = await requestCancel(supabaseAdmin, scanId, new Date());
   } catch (err) {
+    if (isMissingSchemaError(err as { code?: string })) return res.status(503).json({ error: "Cancelling a scan isn't available yet." });
     return respondInternalError(res, ROUTE, err as Error, { publicMessage: "Could not cancel this scan. Try again." });
   }
   if (state === "finished") return res.status(409).json({ error: "This scan has already finished." });
+  if (state === "unstarted") return res.status(409).json({ error: "This scan hasn't started, so there is nothing to cancel." });
   if (state === "recheck") return res.status(409).json({ error: "This is a quick recheck of one thing, so it can't be cancelled. It finishes on its own." });
 
   await logAuditEvent(supabaseAdmin, { ownerId: scan.owner, actorId: caller.ownerId, action: "scan.cancelled", resourceType: "scan", resourceId: scanId, metadata: { state } });

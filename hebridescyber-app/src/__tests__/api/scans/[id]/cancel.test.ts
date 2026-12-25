@@ -55,6 +55,17 @@ describe("POST /api/scans/[id]/cancel", () => {
     expect((await call())._getStatusCode()).toBe(200);
   });
 
+  it("says when it never started, and when cancelling isn't available yet", async () => {
+    db.rows("scan_jobs").length = 0;
+    db.rows("scans")[0].status = "pending";
+    const res = await call();
+    expect(res._getStatusCode()).toBe(409);
+    expect(res._getJSONData().error).toMatch(/hasn't started/);
+    db.rows("scan_jobs").push({ id: "j", owner: "o", scan_id: "s", status: "pending", retest_check_ids: null });
+    db.fail({ table: "scan_jobs", op: "update", message: "no column", code: "PGRST204" });
+    expect((await call())._getStatusCode()).toBe(503);
+  });
+
   it("says when it is too late, or is a recheck", async () => {
     db.rows("scan_jobs")[0].status = "completed";
     expect((await call())._getStatusCode()).toBe(409);

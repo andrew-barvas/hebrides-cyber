@@ -1,5 +1,5 @@
 // When each penetration-test finding will be fixed, agreed between the customer
-// and the testing team, and every date that was offered on the way (migration 138).
+// and the testing team, and every date that was offered on the way (migration 139).
 //
 //   - Either side offers a date; only the other side can agree to it.
 //   - An agreed date stands until another is agreed. Moving one needs a reason.
@@ -10,7 +10,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Loaded } from "./engagementProgress";
 import type { FindingSeverity } from "./findingsView";
-import { readAllRows } from "./pagedRead";
+import { chunk, readAllRows } from "./pagedRead";
 import { loadTestFindings, saveTestWork } from "./workList";
 
 export const FIX_DATE_MAX_DAYS = 730;
@@ -111,15 +111,29 @@ export async function agreeFixDates(admin: SupabaseClient, e: Engagement, a: { o
   const wanted = new Set(a.offerIds);
   const chosen = loaded.data.findings.filter((f) => f.open && f.open.fromTeam !== a.byTeam && wanted.has(f.open.id));
   if (chosen.length !== wanted.size) return refused("That date has been changed or already answered. Reload to see where it is.");
-  const { data, error } = await admin
-    .from("engagement_fix_dates")
-    .update({ agreed_at: now.toISOString(), agreed_by: a.by })
-    .eq("engagement_id", e.id)
-    .in("id", [...wanted])
-    .is("agreed_at", null)
-    .select("id");
-  if (error) return { ok: false, error };
-  const done = new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id));
+  if (chosen.some((f) => f.open!.dueOn < now.toISOString().slice(0, 10))) return refused("That date has passed. Please suggest a new one.");
+  const done = new Set<string>();
+  for (const part of chunk([...wanted])) {
+    const { data, error } = await admin
+      .from("engagement_fix_dates")
+      .update({ agreed_at: now.toISOString(), agreed_by: a.by })
+      .eq("engagement_id", e.id)
+      .in("id", part)
+      .is("agreed_at", null)
+      .select("id");
+    if (error) return { ok: false, error };
+    for (const r of (data ?? []) as Array<{ id: string }>) done.add(r.id);
+  }
+  // Someone may have suggested another date while this was being saved. Nobody
+  // is held to one that was replaced, so the answer is taken back.
+  const after = await load(admin, e, now);
+  if (!after.ok) return after;
+  const replaced = after.data.findings.flatMap((f) => (f.history[0] && !done.has(f.history[0].id) ? f.history.filter((o) => done.has(o.id)).map((o) => o.id) : []));
+  for (const part of chunk(replaced)) {
+    const { error } = await admin.from("engagement_fix_dates").update({ agreed_at: null, agreed_by: null }).eq("engagement_id", e.id).in("id", part);
+    if (error) return { ok: false, error };
+    for (const id of part) done.delete(id);
+  }
   if (done.size === 0) return refused("That date has been changed or already answered. Reload to see where it is.");
   let workListSaved = true;
   for (const f of chosen.filter((c) => done.has(c.open!.id))) {

@@ -7,7 +7,7 @@
 // run nor the cap of two rests on this process's memory.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
-import { classifyScanFailure, decideRetry, type FailureClass, type ScanFailureCode } from "./scanFailure";
+import { CANCELLED_DETAIL, classifyScanFailure, decideRetry, type FailureClass, type ScanFailureCode } from "./scanFailure";
 import { isRecheck, notifyScanFailed } from "./scanFailureEmail";
 
 /** A scan that finished stays finished, whatever happens to a second job for it: "queued" would run it again. */
@@ -49,7 +49,12 @@ export async function settleFailedJob(
       .eq("retry_count", retryCount)
       .select("id");
     if (requeued?.length) {
-      if (scanId) await updateUnfinishedScan(supabase, scanId, { status: "queued", error_detail: null });
+      if (scanId) {
+        await updateUnfinishedScan(supabase, scanId, { status: "queued", error_detail: null });
+        // Cancelled between those two writes: the cancel ended the job, so the scan stays ended too.
+        const { data: after } = await supabase.from("scan_jobs").select("failure_code").eq("id", job.id).maybeSingle();
+        if (after?.failure_code === "cancelled") await updateUnfinishedScan(supabase, scanId, { status: "failed", error_detail: CANCELLED_DETAIL });
+      }
       return { retryAt, code: failure.code };
     }
   }

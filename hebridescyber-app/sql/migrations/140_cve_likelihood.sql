@@ -1,4 +1,4 @@
--- Migration 139: how a flaw's likelihood of being attacked has moved
+-- Migration 140: how a flaw's likelihood of being attacked has moved
 -- (src/lib/threatWatch/likelihood.ts).
 --
 -- One row a CVE. `points` is [["2026-12-25", 0.34], ...], the days FIRST's EPSS

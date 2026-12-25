@@ -6,22 +6,33 @@
 // scan before any result is stored. A cancelled scan therefore never marks a
 // finding fixed.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { CANCELLED_DETAIL } from "./scanFailure";
 import { isRecheck } from "./scanFailureEmail";
 import type { HaltController } from "./toolHalt";
 
 export const CANCEL_POLL_MS = 10_000;
 
-/** cancelled: it never started. stopping: the worker has been asked. finished: too late. recheck: not a scan. */
-export type CancelState = "cancelled" | "stopping" | "finished" | "recheck";
+/** cancelled: it never started. stopping: the worker has been asked. finished: too late. unstarted: nothing was ever queued. recheck: not a scan. */
+export type CancelState = "cancelled" | "stopping" | "finished" | "unstarted" | "recheck";
 
-const DETAIL = "Cancelled by the customer.";
-
-/** Throws when the database can't answer. */
+/** Throws, with the database's own code, when it can't answer. */
 export async function requestCancel(supabase: SupabaseClient, scanId: string, now: Date): Promise<CancelState> {
-  const { data: jobs, error } = await supabase.from("scan_jobs").select("id").eq("scan_id", scanId).in("status", ["pending", "running"]).limit(10);
-  if (error) throw new Error(error.message);
-  if (!jobs?.length) return "finished";
-  for (const j of jobs as Array<{ id: string }>) if (await isRecheck(supabase, j.id)) return "recheck";
+  const { data: scan, error: readError } = await supabase.from("scans").select("status").eq("id", scanId).maybeSingle();
+  if (readError) throw failure(readError);
+  // Results are stored before the job ends, while its emails go out.
+  if (scan?.status === "completed" || scan?.status === "rechecked") return "finished";
+
+  const { data, error } = await supabase.from("scan_jobs").select("id, status, failure_code").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(10);
+  if (error) throw failure(error);
+  const jobs = (data ?? []) as Array<{ id: string; status: string; failure_code: string | null }>;
+  const live = jobs.filter((j) => j.status === "pending" || j.status === "running");
+  if (live.length === 0) {
+    if (jobs.length === 0) return "unstarted";
+    // An earlier cancel ended the job and then couldn't end the scan.
+    if (jobs[0].failure_code !== "cancelled" || scan?.status === "failed") return "finished";
+    return endScan(supabase, scanId);
+  }
+  for (const j of live) if (await isRecheck(supabase, j.id, true)) return "recheck";
 
   // Asked first, so a job that is claimed or put back in the queue between
   // these two writes is still caught: the worker looks before it starts one.
@@ -31,21 +42,26 @@ export async function requestCancel(supabase: SupabaseClient, scanId: string, no
     .eq("scan_id", scanId)
     .in("status", ["pending", "running"])
     .select("id");
-  if (askError) throw new Error(askError.message);
+  if (askError) throw failure(askError);
   if (!asked?.length) return "finished";
 
   const { data: ended, error: endError } = await supabase
     .from("scan_jobs")
     // Marked as notified: they know, so nobody emails them that it failed.
-    .update({ status: "failed", failure_code: "cancelled", last_error: DETAIL, failure_notified_at: now.toISOString() })
+    .update({ status: "failed", failure_code: "cancelled", last_error: CANCELLED_DETAIL, failure_notified_at: now.toISOString() })
     .eq("scan_id", scanId)
     .eq("status", "pending")
     .select("id");
-  if (endError) throw new Error(endError.message);
+  if (endError) throw failure(endError);
   if ((ended?.length ?? 0) < asked.length) return "stopping";
+  return endScan(supabase, scanId);
+}
 
-  const { error: scanError } = await supabase.from("scans").update({ status: "failed", error_detail: DETAIL }).eq("id", scanId).neq("status", "completed").neq("status", "rechecked");
-  if (scanError) throw new Error(scanError.message);
+const failure = (e: { message: string; code?: string }) => Object.assign(new Error(e.message), { code: e.code });
+
+async function endScan(supabase: SupabaseClient, scanId: string): Promise<CancelState> {
+  const { error } = await supabase.from("scans").update({ status: "failed", error_detail: CANCELLED_DETAIL }).eq("id", scanId).neq("status", "completed").neq("status", "rechecked");
+  if (error) throw failure(error);
   return "cancelled";
 }
 

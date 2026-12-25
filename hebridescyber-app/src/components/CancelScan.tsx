@@ -23,7 +23,7 @@ export function CancelScan({ scanId, token }: { scanId: string; token: string | 
   }
 
   if (step === "asked") {
-    return <p role="status" className="text-sm text-cybermuted">Stopping the scan. This can take a minute or two, and nothing will be saved.</p>;
+    return <p role="status" className="text-sm text-cybermuted">Stopping the scan. Checks already under way finish first, which can take a few minutes. Nothing will be saved.</p>;
   }
   return (
     <div className="space-y-2">

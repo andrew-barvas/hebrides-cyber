@@ -83,3 +83,6 @@ const FALLBACK = "This scan didn't finish. Please run it again, and contact us i
 export function customerFailureText(code: string | null | undefined): string {
   return TEXT.get(code ?? "") ?? FALLBACK;
 }
+
+/** What a scan its customer cancelled says about itself. */
+export const CANCELLED_DETAIL = "Cancelled by the customer.";

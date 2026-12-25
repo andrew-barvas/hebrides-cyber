@@ -75,12 +75,15 @@ export async function sweepScanFailures(supabase: SupabaseClient, siteUrl: strin
   return sent;
 }
 
-export async function isRecheck(supabase: SupabaseClient, jobId: string): Promise<boolean> {
+/** An unreadable answer is no. `strict` throws instead, for a caller that would lose an answer by guessing. */
+export async function isRecheck(supabase: SupabaseClient, jobId: string, strict = false): Promise<boolean> {
   const [kev, threat, finding] = await Promise.all([
     supabase.from("exposure_rechecks").select("id").eq("scan_job_id", jobId).limit(1),
     supabase.from("threat_rechecks").select("id").eq("scan_job_id", jobId).limit(1),
     supabase.from("scan_jobs").select("id").eq("id", jobId).not("retest_check_ids", "is", null).limit(1),
   ]);
+  const failed = kev.error ?? threat.error ?? finding.error;
+  if (strict && failed) throw new Error(failed.message);
   return Boolean(kev.data?.length || threat.data?.length || finding.data?.length);
 }
 

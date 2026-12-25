@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "./audit";
 import { decryptSecret, encryptSecret } from "./credentialEncryption";
+import { isMissingSchemaError } from "./dbErrors";
 import type { Loaded } from "./engagementProgress";
 import type { EngagementRow } from "./engagements";
 
@@ -105,7 +106,6 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
     admin.from("engagement_report_versions").update({ content: null, content_deleted_at: now.toISOString() }).eq("engagement_id", engagementId).not("content", "is", null).select("id"),
     admin.from("engagement_findings").update({ evidence: "", evidence_deleted_at: now.toISOString() }).eq("engagement_id", engagementId).neq("evidence", "").select("id"),
     admin.from("engagement_activity").update({ source_ip: null }).eq("engagement_id", engagementId).not("source_ip", "is", null).select("id"),
-    admin.from("engagement_fix_dates").update({ note: "" }).eq("engagement_id", engagementId).neq("note", "").select("id"),
     admin.from("engagement_messages").delete().eq("engagement_id", engagementId).select("id"),
     admin.from("engagement_findings").update({ withdrawn_reason: null }).eq("engagement_id", engagementId).not("withdrawn_reason", "is", null).select("id"),
     admin.from("engagement_activity").update({ response_note: "" }).eq("engagement_id", engagementId).neq("response_note", "").select("id"),
@@ -124,6 +124,10 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
       : []),
   ];
   let count = 0;
+  const reasons = await admin.from("engagement_fix_dates").update({ note: "" }).eq("engagement_id", engagementId).neq("note", "").select("id");
+  // Before migration 139 there are none, and the rest must still go.
+  if (reasons.error && !isMissingSchemaError(reasons.error)) return { ok: false, error: reasons.error };
+  count += (reasons.data ?? []).length;
   for (const step of steps) {
     const { data, error } = await step;
     if (error) return { ok: false, error };

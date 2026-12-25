@@ -1,4 +1,4 @@
--- Migration 138: when a penetration-test finding will be fixed, as agreed
+-- Migration 139: when a penetration-test finding will be fixed, as agreed
 -- between the customer and us (src/lib/engagementFixDates.ts).
 --
 -- One row a proposal, from either side. The other side agrees to it by filling

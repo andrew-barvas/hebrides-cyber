@@ -1,5 +1,5 @@
 // How a flaw's likelihood of being attacked (FIRST's EPSS score) has moved
-// (migration 139). One row a CVE, holding the days its score changed by a whole
+// (migration 140). One row a CVE, holding the days its score changed by a whole
 // percentage point or more, newest last and never more than MAX_POINTS, so the
 // table can't grow with time.
 //

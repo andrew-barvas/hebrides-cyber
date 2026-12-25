@@ -3,6 +3,7 @@ import { requestCancel, watchForCancel } from "./scanCancel";
 import { HaltController, runWithHalt } from "./toolHalt";
 import { memoryDb } from "./threatWatch/testDb";
 import { runOffensiveScan } from "./offensiveWatchdog";
+import { settleFailedJob } from "./scanJobFailure";
 import { customerFailureText } from "./scanFailure";
 
 const NOW = new Date("2026-12-25T10:00:00Z");
@@ -35,6 +36,50 @@ describe("requestCancel", () => {
   it("says when there is nothing left to cancel", async () => {
     expect(await requestCancel(db({ status: "completed" }).client, "s", NOW)).toBe("finished");
     expect(await requestCancel(db(null).client, "s", NOW)).toBe("finished");
+  });
+
+  it("finishes a cancel that failed half-way when asked again", async () => {
+    const d = db({});
+    d.fail({ table: "scans", op: "update", message: "down", once: true });
+    await expect(requestCancel(d.client, "s", NOW)).rejects.toThrow(/down/);
+    expect(d.rows("scans")[0].status).toBe("queued");
+    expect(await requestCancel(d.client, "s", NOW)).toBe("cancelled");
+    expect(d.rows("scans")[0].status).toBe("failed");
+  });
+
+  it("is too late once the results are stored, though the worker is still tidying up", async () => {
+    const d = db({ status: "running" }, { scans: [{ id: "s", owner: "o", status: "completed" }] });
+    expect(await requestCancel(d.client, "s", NOW)).toBe("finished");
+    expect(d.rows("scan_jobs")[0].cancel_requested_at ?? null).toBeNull();
+  });
+
+  it("cancels nothing when it can't tell whether this is a recheck", async () => {
+    for (const table of ["threat_rechecks", "exposure_rechecks"]) {
+      const d = db({});
+      d.fail({ table, op: "*", message: "down" });
+      await expect(requestCancel(d.client, "s", NOW), table).rejects.toThrow(/down/);
+      expect(d.rows("scan_jobs")[0].status).toBe("pending");
+    }
+  });
+
+  it("a retry being queued at the same moment doesn't bring the scan back", async () => {
+    const d = db({ status: "running", retry_count: 0, no_auto_retry: false }, { users: [], notification_preferences: [] });
+    let cancelled = false;
+    const client = new Proxy(d.client, {
+      get: (t, k) => k !== "from" ? Reflect.get(t, k) : (table: string) => {
+        const job = d.rows("scan_jobs")[0];
+        // The cancel lands whole between the job going back in the queue and the scan's own update.
+        if (table === "scans" && job.status === "pending" && !cancelled) {
+          cancelled = true;
+          Object.assign(job, { status: "failed", failure_code: "cancelled" });
+          Object.assign(d.rows("scans")[0], { status: "failed" });
+        }
+        return t.from(table);
+      },
+    });
+    await settleFailedJob(client, { id: "j", owner: "o", target_url: "https://x.test" }, "network", { failure: { code: "worker_error", temporary: true } as never, offensive: async () => false, siteUrl: "https://x.test", now: () => NOW.getTime() });
+    expect(cancelled).toBe(true);
+    expect(d.rows("scans")[0].status).toBe("failed");
   });
 
   it("leaves a recheck alone: stopping one would lose an answer someone is waiting for", async () => {

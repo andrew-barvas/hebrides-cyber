@@ -127,7 +127,7 @@ export function SavedViews<Spec extends object, View extends SavedViewBase & Spe
           </select>
         </div>
         {view?.canEdit && changed && (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void update(view, specOf(spec), `Saved the changes to ${view.name}.`)}>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void update(view, specOf(spec), `Saved the changes to ${view.name}.`).then((v) => v && onOpen(current, spec))}>
             Save changes
           </Button>
         )}

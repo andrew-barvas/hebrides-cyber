@@ -1,5 +1,5 @@
 // /api/engagements/<id>/fix-dates — agreeing when each finding will be fixed
-// (src/lib/engagementFixDates.ts, migration 138).
+// (src/lib/engagementFixDates.ts, migration 139).
 //   GET  → { findings }: each confirmed finding, its agreed date, the offer still
 //          waiting for an answer, and every date before
 //   POST { action: "propose", findingIds, dueOn, note? } a reason is needed to
@@ -15,13 +15,14 @@ import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { resolveEngagementAccess } from "@/lib/engagementAccess";
+import { evidenceDeleteDate } from "@/lib/engagementHandling";
 import { FIX_DATE_MAX_DAYS, FIX_DATE_NOTE_CHARS, agreeFixDates, loadFixDates, offerFixDate } from "@/lib/engagementFixDates";
 import { notifyCustomer, notifyTeam } from "@/lib/engagementNotify";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements/[id]/fix-dates";
-const ids = z.array(z.uuid()).min(1).max(200).transform((v) => [...new Set(v)]);
+const ids = z.array(z.uuid()).min(1).max(500).transform((v) => [...new Set(v)]);
 const dayFromNow = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 const bodySchema = z.discriminatedUnion("action", [
   z.object({
@@ -59,6 +60,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (body.action === "propose") {
     if (holdsSecret(body.note)) return res.status(400).json({ error: HOLDS_SECRET });
+    // A reason goes with the evidence, so none is taken once that date has come:
+    // it would be deleted the same night, and move the date the report gives.
+    const kept = await supabaseAdmin.from("engagements").select("evidence_retention_days").eq("id", engagement.id).maybeSingle();
+    if (kept.error || !kept.data) return fail(kept.error ?? { message: "no engagement row" }, "Could not save the date");
+    const deleteOn = evidenceDeleteDate(engagement, (kept.data as { evidence_retention_days: number }).evidence_retention_days, new Date());
+    if (deleteOn !== null && Date.parse(deleteOn) <= Date.now()) return res.status(409).json({ error: "Dates for this engagement can't be changed here any more. Please email us instead." });
     const r = await offerFixDate(supabaseAdmin, engagement, { findingIds: body.findingIds, dueOn: body.dueOn, note: body.note, fromTeam: !isOwner, by: callerId });
     if (!r.ok) return fail(r.error, "Could not save the date");
     if ("refused" in r.data) return res.status(409).json({ error: r.data.refused });

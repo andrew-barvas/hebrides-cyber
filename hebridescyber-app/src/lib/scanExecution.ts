@@ -1116,6 +1116,8 @@ export async function executeScan(
     const siteSettings = profile === "safe" ? null : await loadSiteSettings(supabaseAdmin, scanId, ownerId, targetUrl);
     const review = await loadHostReview(supabaseAdmin, ownerId);
     const results = await runAllChecks(targetUrl, supabaseAdmin, ownerId, review);
+    // A cancelled scan goes no further than the checks already under way.
+    assertNotHalted();
     baseResults = results;
     ({ findings } = summariseResults(results));
 
@@ -1154,6 +1156,7 @@ export async function executeScan(
           : null;
       const toolOutcome = await runExtendedTools(targetUrl, githubRepo, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls, review);
       extended = toolOutcome.extended;
+      assertNotHalted();
       if ((extended.zap as { status?: string } | undefined)?.status === "completed") toolOutcome.findings.push(...redirectOnlyFindings(targetUrl, crawl));
       if (toolOutcome.supersedesReconSubdomains) {
         findings = findings.filter((f) => f.checkId !== "recon.subdomains-found");
@@ -1276,6 +1279,7 @@ export async function executeScan(
       }
     }
 
+    assertNotHalted();
     await updateScanProgress(supabaseAdmin, scanId, {
       phase: "enrichment",
       checks_completed: BASE_CHECK_NAMES.concat(profile !== "safe" ? ["extended-tools"] : []),
@@ -1306,6 +1310,7 @@ export async function executeScan(
     // Proof of exploit: a handful of harmless re-checks mark which findings
     // reproduce. Never changes severity or the score; it only adds evidence.
     // Off for non-intrusive profiles: re-checking reflected XSS sends a payload.
+    assertNotHalted();
     if (options.confirmExploits ?? !isNonIntrusiveProfile(profile)) {
       findings = await confirmExploitable(targetUrl, findings);
       // Runs after the deterministic proofs so it only sees what they couldn't prove.
@@ -1326,6 +1331,7 @@ export async function executeScan(
     // — the risk exists. Never fails the scan: no triage means a normal score.
     const scoredFindings = triageLoad.host ? excludeFalsePositives(findings, triageLoad.host, triage) : findings;
 
+    assertNotHalted();
     summary = options.skipAi ? summariseResults(results).summary : await generateAiSummary(results, scoredFindings);
     score = scoreFromFindings(scoredFindings);
 

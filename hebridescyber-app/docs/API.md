@@ -750,9 +750,10 @@ plan; signed-in session only.
 Stops one of your scans. The owner, a team admin or a developer.
 
 - `200 { state: "cancelled" }` when it hadn't started, `202 { state:
-  "stopping" }` when it was running: it stops within about half a minute, and
-  nothing it found is kept.
-- `409` when it has already finished, or is a recheck of one finding.
+  "stopping" }` when it was running. No new tool starts after about half a
+  minute; built-in checks already under way finish first, which can take a few
+  minutes. Its results aren't stored, unless it was storing them as you asked.
+- `409` when it has finished, never started, or is a recheck of one finding.
 
 ### `GET /api/findings/board`
 
