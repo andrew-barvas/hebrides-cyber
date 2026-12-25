@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ALERT_KINDS, ALERT_KIND_LABELS, type AlertKind } from "@/lib/alertKinds";
 import { supabase } from "@/lib/supabaseClient";
 
 type Severity = "info" | "low" | "medium" | "high" | "critical";
@@ -14,6 +15,8 @@ export default function NotificationPrefsSection() {
   const [weeklyFix, setWeeklyFix] = useState(true);
   const [scoreThreshold, setScoreThreshold] = useState<number | null>(null);
   const [severityMin, setSeverityMin] = useState<Severity | null>(null);
+  // Null until read: switches we couldn't load aren't shown or saved over.
+  const [alertsOff, setAlertsOff] = useState<AlertKind[] | null>(null);
 
   const load = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
@@ -28,6 +31,7 @@ export default function NotificationPrefsSection() {
         setWeeklyFix(data.notify_weekly_fix ?? true);
         setScoreThreshold(data.notify_score_threshold ?? null);
         setSeverityMin(data.notify_severity_min ?? null);
+        setAlertsOff(data.alerts_off ?? null);
       }
     } catch { /* best effort */ }
     setLoading(false);
@@ -52,6 +56,7 @@ export default function NotificationPrefsSection() {
           notify_weekly_fix: weeklyFix,
           notify_score_threshold: scoreThreshold,
           notify_severity_min: severityMin,
+          ...(alertsOff && { alerts_off: alertsOff }),
         }),
       });
       if (res.ok) {
@@ -153,6 +158,25 @@ export default function NotificationPrefsSection() {
               </p>
             </div>
           </div>
+        )}
+
+        {alertsOff && (
+          <fieldset className="space-y-2 border-t border-cyberborder pt-4">
+            <legend className="sr-only">Alerts about your sites</legend>
+            <p className="text-sm text-cybertext/80">Alerts about your sites: tell me when</p>
+            {ALERT_KINDS.map((kind) => (
+              <label key={kind} className="flex items-center gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={!alertsOff.includes(kind)}
+                  onChange={(e) => setAlertsOff(e.target.checked ? alertsOff.filter((k) => k !== kind) : [...alertsOff, kind])}
+                  className="h-4 w-4 shrink-0 rounded-sm border-cyberborder bg-cyberbg text-neon focus:ring-neon"
+                />
+                <span className="text-sm text-cybertext/80">{ALERT_KIND_LABELS[kind]}</span>
+              </label>
+            ))}
+            <p className="text-xs text-cybermuted">Sent by email, and to Slack or Teams if you&apos;ve connected them. Alerts are part of paid plans.</p>
+          </fieldset>
         )}
 
         <button

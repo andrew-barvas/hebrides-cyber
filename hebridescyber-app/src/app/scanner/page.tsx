@@ -32,7 +32,7 @@ const CHECKS = [
 
 const STEPS = [
   { title: "Create an account", body: "Sign in with a link sent to your email. No card is needed for your first scan." },
-  { title: "Prove you own the site", body: "Add a DNS record or upload a small file. We never run a full scan on a site its owner hasn't verified." },
+  { title: "Prove you own the site", body: "Add a DNS record or upload a small file. We never scan a site this way until its owner has verified it." },
   { title: "Run the scan", body: "Results usually arrive in 3 to 5 minutes. Larger sites take longer." },
   { title: "Work through the list", body: "Start at the top, follow the steps, and let the next scan confirm what is fixed." },
 ];
@@ -45,7 +45,7 @@ const PLANS = [
 
 const FAQ = [
   { q: "Will a scan slow down or break my site?", a: "Scans you start yourself only read what is already public. Scheduled scans on a paid plan can also run active checks, which send more requests; you choose how thorough they are for each site." },
-  { q: "What is the difference between this and the free website check?", a: "The free check looks at encryption, security headers and email settings on any site, in seconds. A full scan needs you to prove you own the site, then looks much further, including exposed files, outdated software and open network ports." },
+  { q: "What is the difference between this and the free website check?", a: "The free check looks at encryption, security headers and email settings on any site, in seconds. The free scan needs an account and proof that you own the site, then looks much further, including exposed files, outdated software and open network ports. Scheduled scans on a paid plan can also run active checks, which go deeper." },
   { q: "Does a good score mean my site is secure?", a: "No. It means we didn't find the problems we look for. A scanner can't judge how your business works or spot every flaw, so treat it as regular maintenance rather than a guarantee." },
   { q: "Is this a penetration test?", a: "No. A penetration test is a person trying to break in, under contract. Scanner is automated and runs all year round." },
 ];
@@ -140,7 +140,7 @@ export default function ScannerPage() {
         </section>
 
         <section id="plans" aria-labelledby="plans-heading" className="scroll-mt-16 pb-16">
-          <SectionHeading id="plans-heading" overline="pricing" title="Start free, then pay monthly" intro="One full scan is free. A plan keeps scanning and alerts you when something changes." />
+          <SectionHeading id="plans-heading" overline="pricing" title="Start free, then pay monthly" intro="Your first scan is free. A plan keeps scanning and alerts you when something changes." />
           <div className="grid gap-4 sm:grid-cols-3">
             {PLANS.map((p) => (
               <div key={p.name} className="rounded-xl border border-cyberborder bg-cyberpanel p-6">
@@ -174,7 +174,7 @@ export default function ScannerPage() {
             <h2 id="cta-heading" className="text-2xl font-bold">
               Find out how your site does
             </h2>
-            <p className="mx-auto mt-3 max-w-xl text-cybertext/80">Run a full scan free, or try the quick check first. It needs no account.</p>
+            <p className="mx-auto mt-3 max-w-xl text-cybertext/80">Run your first scan free, or try the quick check first. It needs no account.</p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <CtaLink href="/signup">Create a free account</CtaLink>
               <CtaLink href="/check" variant="secondary">

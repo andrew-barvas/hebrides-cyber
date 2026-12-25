@@ -109,6 +109,28 @@ export default function PrivacyPage() {
             response code, any error and the timing.
           </p>
 
+          <h3>2i. Microsoft 365 connection</h3>
+          <p>
+            Connecting Microsoft 365 is optional. An administrator in your organisation gives our application
+            read-only access on Microsoft&apos;s own consent page, then signs in so we can confirm they are an
+            administrator. We store your organisation&apos;s Microsoft tenant ID and when it was connected.
+            We never see their password, and we do not store the access tokens Microsoft gives us.
+          </p>
+          <p>
+            During a scan we read security settings from Microsoft: sign-in, password and guest access
+            policies, who holds the Global Administrator role, your domains, and whether sign-in logs are
+            available. For each active user account we also read the user name and the inbox rules, to find
+            rules that forward email outside your organisation. We do not read emails, files, calendars or
+            chats.
+          </p>
+          <p>
+            The results are saved with the scan. They can include the user names of Global Administrators and
+            of people whose mailboxes forward email outside your organisation, and the addresses it is
+            forwarded to. You can disconnect at any time on the Integrations page, and we then stop reading
+            your settings. To withdraw the permission itself, an administrator deletes the Hebrides Cyber
+            application in the Microsoft Entra admin center.
+          </p>
+
           <h2>3. Why we process your data (legal basis)</h2>
           <div className="overflow-x-auto">
           <table>
@@ -118,6 +140,7 @@ export default function PrivacyPage() {
             <tbody>
               <tr><td>Account &amp; authentication</td><td>Providing the service</td><td>Contract</td></tr>
               <tr><td>Scan data</td><td>Delivering scan results and reports</td><td>Contract</td></tr>
+              <tr><td>Microsoft 365 settings and user names</td><td>Checking your organisation&apos;s accounts for security weaknesses</td><td>Contract; legitimate interests for your staff&apos;s accounts</td></tr>
               <tr><td>Contact enquiries</td><td>Responding to your enquiry</td><td>Legitimate interests</td></tr>
               <tr><td>Billing</td><td>Processing subscription payments</td><td>Contract</td></tr>
               <tr><td>Analytics</td><td>Improving the site</td><td>Consent</td></tr>
@@ -192,6 +215,7 @@ export default function PrivacyPage() {
           <ul>
             <li><strong>Account data:</strong> for as long as your account is active, then deleted within 30 days of account closure.</li>
             <li><strong>Scan results:</strong> retained for 12 months then purged automatically.</li>
+            <li><strong>Microsoft 365 connection:</strong> the tenant ID, until you disconnect or your account is erased. Results are kept as part of the scan.</li>
             <li><strong>Contact enquiries:</strong> retained for 12 months, then deleted.</li>
             <li><strong>PDF reports</strong> stored in Azure Blob Storage: deleted after 90 days.</li>
             <li><strong>Server logs:</strong> up to 30 days.</li>
@@ -211,7 +235,7 @@ export default function PrivacyPage() {
             <li><strong>Withdraw consent</strong> for analytics at any time without affecting prior processing</li>
           </ul>
           <p>
-            To exercise any of these rights, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+            You can download a copy of your data from your Account page. To exercise any of these rights, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
             We will respond within 30 days. You also have the right to lodge a complaint with the
             UK&apos;s supervisory authority, the{" "}
             <a href="https://ico.org.uk" target="_blank" rel="noreferrer">Information Commissioner&apos;s Office (ICO)</a>.

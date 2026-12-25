@@ -39,8 +39,10 @@
 //   - Before migration 049 every read fails with a missing-schema error and
 //     this quietly does nothing. It never throws: a scan is already complete
 //     by the time this runs.
+import { sendTracked } from "./chatAlertHealth";
 import { Resolver } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readAlertsOff, type AlertKind } from "./alertKinds";
 import { forPublicLog } from "./publicLog";
 import { isMissingSchemaError } from "./dbErrors";
 import { escapeHtml, sendEmail } from "./email";
@@ -358,14 +360,17 @@ async function previousScanAt(supabase: SupabaseClient, ownerId: string, scanId:
   return null;
 }
 
-export async function loadOwner(supabase: SupabaseClient, ownerId: string): Promise<{ owner: OwnerContext; email: string | null; alerting: boolean }> {
+export async function loadOwner(supabase: SupabaseClient, ownerId: string): Promise<{ owner: OwnerContext; email: string | null; alerting: boolean; wants: (kind: AlertKind) => boolean }> {
+  const COLUMNS = "plan, status, slack_webhook_url, ms_teams_webhook_url";
+  const subscription = (columns: string) => supabase.from("subscriptions").select(columns).eq("owner", ownerId).maybeSingle();
   const [sub, user] = await Promise.all([
-    supabase.from("subscriptions").select("plan, status, slack_webhook_url, ms_teams_webhook_url").eq("owner", ownerId).maybeSingle(),
+    // Before migration 130 there are no switches, so every alert is on.
+    subscription(`${COLUMNS}, alerts_off`).then((r) => (isMissingSchemaError(r.error) ? subscription(COLUMNS) : r)),
     supabase.from("users").select("email, is_admin").eq("id", ownerId).maybeSingle(),
   ]);
   if (sub.error) throw new Error(`could not load the subscription: ${sub.error.message}`);
   if (user.error) throw new Error(`could not load the user: ${user.error.message}`);
-  const s = sub.data as { plan: string | null; status: string | null; slack_webhook_url: string | null; ms_teams_webhook_url: string | null } | null;
+  const s = sub.data as { plan: string | null; status: string | null; slack_webhook_url: string | null; ms_teams_webhook_url: string | null; alerts_off?: string[] | null } | null;
   const u = user.data as { email: string | null; is_admin: boolean | null } | null;
   const owner: OwnerContext = {
     ownerId,
@@ -376,17 +381,18 @@ export async function loadOwner(supabase: SupabaseClient, ownerId: string): Prom
     teamsWebhookUrl: s?.ms_teams_webhook_url ?? null,
   };
   const alerting = owner.isAdmin || (owner.status === "active" && planIncludes(owner.plan, "basic"));
-  return { owner, email: u?.email ?? null, alerting };
+  const off = readAlertsOff(s?.alerts_off);
+  return { owner, email: u?.email ?? null, alerting, wants: (kind) => alerting && !off.includes(kind) };
 }
 
 export type OwnerNotice = { subject: string; html: string; title: string; lines: string[]; dashboardUrl: string };
 
-function deliver(owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string) {
-  return deliverNotice(owner, email, { ...buildAttackSurfaceEmail(changes, siteUrl), title: noticeTitle(changes), lines: noticeLines(changes), dashboardUrl: `${siteUrl}/dashboard/assets` });
+function deliver(supabase: SupabaseClient, owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string) {
+  return deliverNotice(supabase, owner, email, { ...buildAttackSurfaceEmail(changes, siteUrl), title: noticeTitle(changes), lines: noticeLines(changes), dashboardUrl: `${siteUrl}/dashboard/assets` });
 }
 
 /** Sends one notice by email, and to Slack and Teams where the owner's plan and settings allow. */
-export async function deliverNotice(owner: OwnerContext, email: string | null, notice: OwnerNotice): Promise<{ delivered: boolean; errors: string[] }> {
+export async function deliverNotice(supabase: SupabaseClient, owner: OwnerContext, email: string | null, notice: OwnerNotice): Promise<{ delivered: boolean; errors: string[] }> {
   const { subject, html, title, lines, dashboardUrl } = notice;
   const errors: string[] = [];
   let delivered = false;
@@ -402,7 +408,7 @@ export async function deliverNotice(owner: OwnerContext, email: string | null, n
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {
-      await sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl);
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Slack failed: ${(err as Error).message}`);
@@ -410,7 +416,7 @@ export async function deliverNotice(owner: OwnerContext, email: string | null, n
   }
   if (channels.teams) {
     try {
-      await sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl);
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Teams failed: ${(err as Error).message}`);
@@ -545,15 +551,16 @@ export async function sendAttackSurfaceAlerts(
       if (dns.unanswered.length > 0) console.warn(`[attackSurfaceMonitor] scan ${scanId}: no answer for ${dns.unanswered.join(", ")}; kept as before`);
     }
 
-    const { owner, email, alerting } = await loadOwner(supabase, ownerId);
+    const { owner, email, wants } = await loadOwner(supabase, ownerId);
+    const tellHosts = wants("new_hostnames");
 
     let hosts: { report: NewHostname[]; known: string[] } = { report: [], known: pending.map((p) => p.name) };
     const ctRead = recon?.status === "checked" && !recon.ctLookupFailed;
-    if (alerting && pending.length > 0 && !ctRead) {
+    if (tellHosts && pending.length > 0 && !ctRead) {
       // No certificate evidence either way: leave them for a scan that has it.
       hosts = { report: [], known: [] };
       result.hostnamesDeferred = true;
-    } else if (alerting && pending.length > 0) {
+    } else if (tellHosts && pending.length > 0) {
       const prior = await previousScanAt(supabase, ownerId, scanId, host);
       const windowStart = new Date(nowDate.getTime() - NEW_HOSTNAME_WINDOW_DAYS * DAY_MS);
       const since = prior && prior < windowStart ? prior : windowStart;
@@ -565,7 +572,7 @@ export async function sendAttackSurfaceAlerts(
     if (stampError) fail(`could not mark hostnames as known: ${stampError}`);
     else result.silentlyRecorded = hosts.known;
 
-    const dnsChanges = alerting ? (dns?.changes ?? []) : [];
+    const dnsChanges = wants("dns_changes") ? (dns?.changes ?? []) : [];
     const writeSnapshot = async () => {
       if (!domain || !dns?.next || (previous && same(previous.snapshot, dns.next))) return;
       const { error } = await supabase
@@ -596,7 +603,7 @@ export async function sendAttackSurfaceAlerts(
     if (claimedHosts.length === 0 && claimedDns.length === 0) return result; // another scan got there first
 
     const changes: ChangeSet = { site: domain ?? host, newHostnames: claimedHosts, dnsChanges: claimedDns };
-    const sent = await deliver(owner, email, changes, siteUrl);
+    const sent = await deliver(supabase, owner, email, changes, siteUrl);
     sent.errors.forEach(fail);
     if (sent.delivered) {
       result.delivered = true;
@@ -707,10 +714,10 @@ export async function sendSweepHostnameAlerts(
     }
     if (pending.length === 0) return result;
 
-    const { owner, email, alerting } = await loadOwner(supabase, ownerId);
+    const { owner, email, wants } = await loadOwner(supabase, ownerId);
 
-    // No alerting plan: record them as known so an upgrade doesn't replay old hostnames.
-    if (!alerting) {
+    // No alerting plan, or this alert is off: record them as known so an upgrade or switching it on doesn't replay old hostnames.
+    if (!wants("new_hostnames")) {
       const names = pending.map((p) => p.name);
       const stampError = await stampKnown(supabase, ownerId, names, now);
       if (stampError) fail(`could not mark hostnames as known: ${stampError}`);
@@ -739,7 +746,7 @@ export async function sendSweepHostnameAlerts(
     if (claim.claimed.length === 0) return result; // a scan got there first
 
     const changes: ChangeSet = { site: domain, newHostnames: claim.claimed, dnsChanges: [], source: "sweep" };
-    const sent = await deliver(owner, email, changes, siteUrl);
+    const sent = await deliver(supabase, owner, email, changes, siteUrl);
     sent.errors.forEach(fail);
     if (sent.delivered) {
       result.delivered = true;

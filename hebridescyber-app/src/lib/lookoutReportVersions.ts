@@ -6,6 +6,8 @@
 // they are still looked up from the scans up to the period's end.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Loaded } from "./engagementProgress";
+import { loadReportChecked } from "./lookoutChecked";
+import type { ReportChecked } from "./lookoutCheckedText";
 import { loadLastReport } from "./lookoutLastReport";
 import type { LastReport } from "./lookoutLastReportText";
 import { loadReportBreaches, type ReportBreaches } from "./lookoutBreaches";
@@ -33,6 +35,8 @@ export type LookoutReportContent = {
   awareness: AwarenessEvidence | null;
   threats: FixReport;
   lastReport: LastReport;
+  /** Missing from copies kept before it was recorded. */
+  checked?: ReportChecked;
 };
 export type LookoutReportRow = { id: string; customer: string; period_start: string; period_end: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
 /** `keptVersion` is null when `content` was built from today's data. */
@@ -51,7 +55,7 @@ async function buildContent(admin: SupabaseClient, row: LookoutReportRow): Promi
   const { customer, period_start, period_end } = row;
   const until = `${period_end}T23:59:59Z`;
   let awarenessRead = true;
-  const [items, scan, lookalikes, breaches, trends, awareness, threats, lastReport] = await Promise.all([
+  const [items, scan, lookalikes, breaches, trends, awareness, threats, lastReport, checked] = await Promise.all([
     admin.from("lookout_report_items").select(ITEM_COLUMNS).eq("report_id", row.id).eq("included", true).order("priority", { ascending: true }),
     admin.from("scans").select("id").eq("owner", customer).eq("status", "completed").lte("created_at", until).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     loadReportLookalikes(admin, customer, period_start, period_end),
@@ -63,6 +67,7 @@ async function buildContent(admin: SupabaseClient, row: LookoutReportRow): Promi
     }),
     loadFixReport(admin, customer, { period: { start: period_start, end: period_end } }),
     loadLastReport(admin, row),
+    loadReportChecked(admin, customer, period_start, period_end),
   ]);
   if (items.error) return { ok: false, error: items.error };
   if (scan.error) return { ok: false, error: scan.error };
@@ -73,12 +78,13 @@ async function buildContent(admin: SupabaseClient, row: LookoutReportRow): Promi
     !awarenessRead && "staff training",
     threats && !threats.ok && "Threat Watch",
     lastReport && !lastReport.ok && "the previous report's findings",
+    !checked.ok && "what was checked",
   ].filter((s): s is string => Boolean(s));
   return {
     ok: true,
     data: {
       unread,
-      content: { period_start, period_end, summary: row.summary, items: (items.data ?? []) as LookoutReportItem[], galleryScanId: (scan.data as { id: string } | null)?.id ?? null, lookalikes, breaches, trends, awareness, threats, lastReport },
+      content: { period_start, period_end, summary: row.summary, items: (items.data ?? []) as LookoutReportItem[], galleryScanId: (scan.data as { id: string } | null)?.id ?? null, lookalikes, breaches, trends, awareness, threats, lastReport, checked },
     },
   };
 }

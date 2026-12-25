@@ -339,9 +339,11 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       try {
         await db.pool.query("insert into lookout_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
         await db.pool.query("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, A]);
-        await expectServiceRoleOnly(["lookout_reports", "lookout_report_items", "lookout_report_versions"]);
+        await db.pool.query("insert into certificate_reminders (owner, host, valid_to, stage) values ($1, 'a.example', now(), 7)", [A]);
+        await expectServiceRoleOnly(["lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders"]);
       } finally {
         await db.pool.query("delete from lookout_reports where id = $1", [report.rows[0].id]);
+        await db.pool.query("delete from certificate_reminders where owner = $1", [A]);
       }
       const ins = "insert into lookout_reports (customer, period_start, period_end) values (gen_random_uuid(), current_date, current_date)";
       expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
@@ -779,8 +781,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect((await attempt(c, "update users set full_name = 'x' where id = $1", [A])).rowCount).toBe(0);
         expect((await attempt(c, "insert into users (id, email) values (gen_random_uuid(), 'new@x.test')")).ok).toBe(false);
         // Invitations and training access find people by email, so it isn't theirs to change.
-        for (const column of ["email", "stripe_customer_id"]) {
-          const r = await attempt(c, `update users set ${column} = 'someone.else@x.test' where id = $1`, [B]);
+        for (const column of ["email", "stripe_customer_id", "terms_version", "terms_accepted_at"]) {
+          const value = column === "terms_accepted_at" ? "2026-01-01" : "someone.else@x.test";
+          const r = await attempt(c, `update users set ${column} = '${value}' where id = $1`, [B]);
           expect(r.ok, column).toBe(false);
           expect(r.code, column).toBe("42501");
         }
@@ -1176,6 +1179,20 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect(upd.ok ? upd.rowCount : 0).toBe(0);
         expect((await attempt(c, "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-52')", [A])).ok).toBe(false);
       });
+    });
+  });
+
+  describe("chat_alert_failures (129)", () => {
+    it("is service-role-only, with one row per account and channel", async () => {
+      const add = "insert into chat_alert_failures (owner, channel) values ($1, $2)";
+      await db.pool.query(add, [A, "slack"]);
+      try {
+        await expectServiceRoleOnly(["chat_alert_failures"]);
+        await expect(db.pool.query(add, [A, "slack"])).rejects.toThrow();
+        await expect(db.pool.query(add, [A, "email"])).rejects.toThrow();
+      } finally {
+        await db.pool.query("delete from chat_alert_failures where owner = $1", [A]);
+      }
     });
   });
 

@@ -29,6 +29,7 @@ import { NO_CHANNEL, TOO_LATE } from "./alertHistoryText";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent, type AuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { AGENT_AVAILABLE } from "../deviceAgent/agentRelease";
 import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
 import { escapeHtml, sendEmail, type SendEmailInput, type SendEmailResult } from "../email";
 import { sendTeamsNotice } from "../msTeams";
@@ -238,10 +239,10 @@ export function alertLines(views: ExposureView[]): string[] {
   return lines;
 }
 
-export function alertEmail(route: AlertRoute, threat: ThreatMeta, views: ExposureView[], siteUrl: string): { subject: string; html: string } {
+export function alertEmail(route: AlertRoute, threat: ThreatMeta, views: ExposureView[], siteUrl: string, agentAvailable = AGENT_AVAILABLE): { subject: string; html: string } {
   const subject = alertTitle(route, threat, views.length);
   const intro = route === "possibly"
-    ? "We can see software affected by this threat, but not whether it has the fix. Check the version on each of these, or install the device agent so we can tell you."
+    ? `We can see software affected by this threat, but not whether it has the fix. Check the version on each of these${agentAvailable ? ", or install the device agent so we can tell you" : ""}.`
     : "We saw a version this threat's fix doesn't cover. Apply the vendor's fix, then we'll confirm it on the next check.";
   const why = threat.kev ? "<p>This flaw is on CISA's list of vulnerabilities that are being exploited now.</p>" : "";
   const items = alertLines(views).map((l) => `<li>${escapeHtml(l)}</li>`).join("");

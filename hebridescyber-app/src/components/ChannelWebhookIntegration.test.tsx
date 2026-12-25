@@ -29,8 +29,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+// The page also asks for failed alerts when a link is saved.
+const posted = () => fetchMock.mock.calls.find(([, init]) => init.method === "POST")!;
+
 function sentBody() {
-  return JSON.parse(fetchMock.mock.calls[0][1].body);
+  return JSON.parse(posted()[1].body);
 }
 
 describe("ChannelWebhookIntegration", () => {
@@ -99,7 +102,7 @@ describe("ChannelWebhookIntegration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send test" }));
 
     await screen.findByText(/Check that it appears in the channel/);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/account/notification-test");
+    expect(posted()[0]).toBe("/api/account/notification-test");
     expect(sentBody()).toEqual({ provider: "teams" });
   });
 
@@ -121,5 +124,24 @@ describe("ChannelWebhookIntegration", () => {
     render(<ChannelWebhookIntegration provider="teams" />);
     expect(screen.getByText(/Teams alerts aren't reaching you/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send test" })).toBeNull();
+  });
+
+  it("warns when the last alert to this channel failed, until a test gets through", async () => {
+    sessionState.slackWebhookUrl = "https://hooks.slack.com/services/T/B/x";
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ failures: [{ channel: "slack", last_failed_at: "2026-12-25T10:00:00Z" }] }) });
+    render(<ChannelWebhookIntegration provider="slack" />);
+    await screen.findByText(/An alert on 25 Dec 2026/);
+    fireEvent.click(screen.getByRole("button", { name: "Send test" }));
+    await screen.findByText(/Test sent/);
+    expect(screen.queryByText(/An alert on/)).toBeNull();
+  });
+
+  it("doesn't blame this channel for the other one's failure", async () => {
+    sessionState.slackWebhookUrl = "https://hooks.slack.com/services/T/B/x";
+    const json = vi.fn(async () => ({ failures: [{ channel: "teams", last_failed_at: "2026-12-25T10:00:00Z" }] }));
+    fetchMock.mockResolvedValue({ ok: true, json });
+    render(<ChannelWebhookIntegration provider="slack" />);
+    await waitFor(() => expect(json).toHaveBeenCalled());
+    expect(screen.queryByText(/An alert on/)).toBeNull();
   });
 });

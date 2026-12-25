@@ -20,6 +20,7 @@
 //     matched against the same new KEV additions, as one more inventory per
 //     owner. Its rows carry kit_item_id and target_host "kit:<item id>".
 //     Before 088 the kit_items read fails and the run carries on without kit.
+import { sendTracked } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { EVIDENCE_STATUSES, loadScanEvidence, scansWithEvidence } from "./scanEvidence";
@@ -533,7 +534,7 @@ export async function deliver(
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {
-      await sendSlackThreatAlert(owner.slackWebhookUrl!, chatItems, siteUrl);
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackThreatAlert(owner.slackWebhookUrl!, chatItems, siteUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Slack alert for owner ${owner.ownerId} failed: ${(err as Error).message}`);
@@ -541,7 +542,7 @@ export async function deliver(
   }
   if (channels.teams) {
     try {
-      await sendTeamsThreatAlert(owner.teamsWebhookUrl!, chatItems, siteUrl);
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsThreatAlert(owner.teamsWebhookUrl!, chatItems, siteUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Teams alert for owner ${owner.ownerId} failed: ${(err as Error).message}`);

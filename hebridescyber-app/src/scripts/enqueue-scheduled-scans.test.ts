@@ -60,6 +60,22 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
   });
 });
 
+describe("enqueue-scheduled-scans and a failed payment", () => {
+  const sub = (grace_until: string) => [
+    { id: "sub1", owner: "o1", plan: "pro", status: "active", grace_until },
+    { id: "sub2", owner: "o2", plan: "pro", status: "active", grace_until: null },
+  ];
+
+  it("scans until the grace period ends", async () => {
+    expect(await run({ subscriptions: sub("2026-12-16T04:00:00Z") })).toHaveLength(1);
+  });
+
+  it("stops once it has, and marks the plan past due", async () => {
+    expect(await run({ subscriptions: sub("2026-12-16T02:00:00Z") })).toHaveLength(0);
+    expect((state.db as MemoryDb).rows("subscriptions").map((s) => s.status)).toEqual(["past_due", "active"]);
+  });
+});
+
 describe("enqueue-scheduled-scans and scan windows", () => {
   const site = (id: string, url: string, start: string | null, end: string | null) => ({ id, owner: "o1", target_url: url, scan_window_start: start, scan_window_end: end, scan_window_tz: "UTC" });
   const OPEN = site("t-open", "https://open.test/", "22:00:00", "06:00:00");

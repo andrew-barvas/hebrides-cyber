@@ -119,7 +119,8 @@ without needing to be asked.
     `hasProAccess`/`hasAgencyAccess`/`hasTierAAccess`). The webhook marks a
     lapsed subscription `past_due`/`cancelled` but leaves `plan` unchanged, so
     never gate on `plan` alone — only `status === "active"` grants a tier
-    (admins exempt). Tiers nest upward: Tier A ⊃ Agency ⊃ Pro, per
+    (admins exempt). A failed payment stays `active` until `grace_until`
+    (`paymentGrace.ts`), so a gate needs no case for it. Tiers nest upward: Tier A ⊃ Agency ⊃ Pro, per
     `PLANS_FOR_TIER`.
 18. **Client IP is always `getClientIp(req)`, never a header directly.** Azure
     Static Web Apps *appends* to a client-supplied `X-Forwarded-For`, so the
@@ -152,7 +153,8 @@ without needing to be asked.
 
 24. **A migration must apply cleanly and re-apply idempotently.** Known
     exceptions are listed in `migrations.db.test.ts` and may only shrink. A new
-    client-readable table needs an entry in `rls.db.test.ts`.
+    client-readable table needs an entry in `rls.db.test.ts`, and any table
+    holding an account's data needs one in `accountExport.ts`.
 25. **A policy must never sub-select its own table inline** — Postgres fails it
     with 42P17 "infinite recursion". Put the read in a `SECURITY DEFINER`
     function, as `047` does.
@@ -181,6 +183,12 @@ without needing to be asked.
 30. **E2E tests must never use real Supabase credentials.**
     `playwright.config.ts` hardcodes `example-project` as the project ref;
     it must stay that.
+
+33. **A new claim on a public page is checked before it ships.**
+    `publicClaims.test.ts` fails on phrases such as "penetration testing",
+    "trusted by", "guarantee", "certified", "24/7" and "full scan" unless the
+    exact wording is in `ALLOWED_WORDING` (`src/lib/publicClaims.ts`). Reword
+    first; allow it only when it is true today.
 
 ### API routes and scripts
 

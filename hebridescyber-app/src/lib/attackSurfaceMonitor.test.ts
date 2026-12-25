@@ -386,6 +386,22 @@ const pending = () => db.asset_inventory.filter((r) => r.notified_at === null).m
 const snapshot = () => db.dns_snapshots.find((r) => r.owner === OWNER && r.target_host === "example.com");
 
 describe("sendAttackSurfaceAlerts", () => {
+  it("sends nothing about a kind of alert the owner switched off, and doesn't save it up for later", async () => {
+    db.subscriptions[0].alerts_off = ["new_hostnames", "dns_changes"];
+    const result = await run({ ...ZONE, ns: ["ns1.other.example"] });
+    expect(result.reported).toBeNull();
+    expect(result.errors).toEqual([]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(pending()).toEqual([]);
+    db.subscriptions[0].alerts_off = [];
+    expect((await run({ ...ZONE, ns: ["ns1.other.example"] })).reported).toBeNull();
+  });
+
+  it("still reports the other kinds", async () => {
+    db.subscriptions[0].alerts_off = ["dns_changes"];
+    expect((await run()).reported?.newHostnames).toHaveLength(2);
+  });
+
   it("reports hostnames with evidence they are new, once, and records the rest as known", async () => {
     const result = await run();
     expect(result).toMatchObject({ delivered: true, migrationPending: false, errors: [], unanswered: [] });
