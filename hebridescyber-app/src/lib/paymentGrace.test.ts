@@ -73,6 +73,23 @@ describe("lapseExpiredGrace", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(db.rows("subscriptions").find((r) => r.owner === "bob")!.status).toBe("active");
   });
+
+  it("says who wasn't told when an address can't be read, and still tells everyone else", async () => {
+    const db = seed();
+    await startGrace(db.client, "sub_1", NOW);
+    await startGrace(db.client, "sub_2", NOW);
+    let reads = 0;
+    const client = {
+      from(table: string) {
+        if (table !== "users" || ++reads > 1) return db.client.from(table);
+        return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "connection lost" } }) }) }) };
+      },
+    } as unknown as Db["client"];
+
+    await expect(lapseExpiredGrace(client, after(8))).rejects.toThrow("no email to ann: connection lost");
+    expect(db.rows("subscriptions").map((r) => r.status)).toEqual(["past_due", "past_due"]);
+    expect(send.mock.calls.map(([mail]) => mail.to)).toEqual(["bob@example.test"]);
+  });
 });
 
 describe("the emails", () => {

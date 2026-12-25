@@ -47,11 +47,15 @@ export async function lapseExpiredGrace(db: SupabaseClient, now: Date = new Date
     .select("owner, plan");
   if (error) throw new Error(`could not end grace periods: ${error.message}`);
   const lapsed = (data ?? []) as Row[];
+  const untold: string[] = [];
   for (const row of lapsed) {
-    const { data: user } = await db.from("users").select("email").eq("id", row.owner).maybeSingle();
+    const { data: user, error: userError } = await db.from("users").select("email").eq("id", row.owner).maybeSingle();
+    if (userError) untold.push(`no email to ${row.owner}: ${userError.message}`);
     const email = (user as { email?: string | null } | null)?.email;
     if (email) await sendLapsedEmail(email, row.plan);
   }
+  // Their plan has ended, so the next run won't find them again: say so now.
+  if (untold.length > 0) throw new Error(`grace periods ended, but ${untold.join("; ")}`);
   return lapsed.length;
 }
 
