@@ -5,9 +5,12 @@
 // src/lib/assetInventory.ts's syncAssetInventory(). Grouped by target_url
 // so each scanned domain shows its own CMS/cloud hints with its discovered
 // subdomains nested underneath — same self-contained "fetch via the anon
-// client, RLS-scoped" pattern as FleetOverview.tsx.
+// client, RLS-scoped" pattern as FleetOverview.tsx. Hosts we found wait for the
+// customer to accept or reject them (migration 122, /api/estate/review).
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import type { ReviewState } from "@/lib/hostReview";
 import { supabase } from "@/lib/supabaseClient";
 
 type AssetRow = {
@@ -18,6 +21,7 @@ type AssetRow = {
   cms_type: string | null;
   cloud_hints: string[];
   last_seen_at: string;
+  review_state: ReviewState;
 };
 
 type TargetGroup = {
@@ -40,33 +44,109 @@ function groupByTarget(rows: AssetRow[]): TargetGroup[] {
   return [...map.values()];
 }
 
-export default function AssetInventory() {
-  const [groups, setGroups] = useState<TargetGroup[]>([]);
+export default function AssetInventory({ token }: { token: string }) {
+  const [rows, setRows] = useState<AssetRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    const { data, error: readError } = await supabase
+      .from("asset_inventory")
+      .select("id, target_url, hostname, kind, cms_type, cloud_hints, last_seen_at, review_state")
+      .order("target_url", { ascending: true })
+      .order("kind", { ascending: true }); // "domain" < "subdomain" — parent row first within each group
+    setLoadFailed(Boolean(readError));
+    if (data) setRows(data as AssetRow[]);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    (async () => {
-      const { data } = await supabase
-        .from("asset_inventory")
-        .select("id, target_url, hostname, kind, cms_type, cloud_hints, last_seen_at")
-        .order("target_url", { ascending: true })
-        .order("kind", { ascending: true }); // "domain" < "subdomain" — parent row first within each group
+    void load();
+  }, [load]);
 
-      setGroups(groupByTarget((data ?? []) as AssetRow[]));
-      setLoading(false);
-    })();
-  }, []);
+  async function decide(hosts: AssetRow[], decision: "accepted" | "rejected") {
+    setBusy(true);
+    setError(null);
+    try {
+      // The route takes 100 at a time.
+      for (let i = 0; i < hosts.length; i += 100) {
+        const res = await fetch("/api/estate/review", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: hosts.slice(i, i + 100).map((h) => h.id), decision }),
+        });
+        if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error);
+      }
+    } catch (err) {
+      setError((err as Error).message || "That didn't save. Try again in a minute.");
+    }
+    await load();
+    setBusy(false);
+  }
 
   if (loading) {
     return <p className="font-mono text-sm text-cybermuted">// loading…</p>;
   }
 
-  if (groups.length === 0) {
+  if (loadFailed && rows.length === 0) {
+    return <p className="text-sm text-danger">Your assets couldn&apos;t be loaded. Refresh to try again.</p>;
+  }
+
+  if (rows.length === 0) {
     return <p className="text-sm text-cybertext/50">No assets discovered yet — run a scan to populate your inventory.</p>;
   }
 
+  // Any account's hosts can be in the list (a team member sees the owner's), so a bulk decision is per site.
+  const waiting = groupByTarget(rows.filter((r) => r.review_state === "candidate"));
+  const rejected = rows.filter((r) => r.review_state === "rejected");
+  const groups = groupByTarget(rows.filter((r) => r.review_state === "accepted"));
+
   return (
     <div className="space-y-4">
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+      {waiting.length > 0 && (
+        <section aria-labelledby="found-heading" className="rounded-xl border border-warning/40 bg-cyberpanel p-4">
+          <h3 id="found-heading" className="text-sm font-semibold text-cybertext">
+            Are these yours?
+          </h3>
+          <p className="mt-1 text-sm text-cybermuted">
+            We found these under your domains. Until you accept one, we only check its public records, its certificate and whether it points at a cloud service that has been deleted. Once you do, your scans check it as a website too.
+          </p>
+          {waiting.map((group) => (
+            <div key={group.targetUrl} className="mt-3 border-t border-cyberborder pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="break-all text-xs text-cybermuted">Found from {group.targetUrl}</span>
+                {group.subdomains.length > 1 && (
+                  <Button size="sm" variant="secondary" disabled={busy} onClick={() => void decide(group.subdomains, "accepted")}>
+                    Accept all {group.subdomains.length}
+                  </Button>
+                )}
+              </div>
+              <ul className="mt-2 divide-y divide-cyberborder">
+                {group.subdomains.map((h) => (
+                  <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span className="break-all font-mono text-sm text-cybertext">{h.hostname}</span>
+                    <span className="flex gap-2">
+                      <Button size="sm" disabled={busy} aria-label={`Accept ${h.hostname}`} onClick={() => void decide([h], "accepted")}>
+                        Accept
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={busy} aria-label={`Reject ${h.hostname}`} onClick={() => void decide([h], "rejected")}>
+                        Reject
+                      </Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
       {groups.map((group) => (
         <div key={group.targetUrl} className="rounded-xl border border-cyberborder bg-cyberpanel p-4">
           <div className="flex flex-wrap items-center gap-2">
@@ -96,6 +176,22 @@ export default function AssetInventory() {
           )}
         </div>
       ))}
+      {rejected.length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer py-1 text-cybermuted">Rejected ({rejected.length})</summary>
+          <p className="mt-1 text-xs text-cybermuted">We don&apos;t check these or tell you about them.</p>
+          <ul className="mt-2 space-y-1">
+            {rejected.map((h) => (
+              <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
+                <span className="break-all font-mono text-xs text-cybertext/60">{h.hostname}</span>
+                <Button size="sm" variant="ghost" disabled={busy} aria-label={`Accept ${h.hostname} after all`} onClick={() => void decide([h], "accepted")}>
+                  Accept after all
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   );
 }

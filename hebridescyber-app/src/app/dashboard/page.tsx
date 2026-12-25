@@ -14,6 +14,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { deriveOnboardingFlags } from "@/lib/onboardingFlags";
 import PortfolioReportButton from "@/components/PortfolioReportButton";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import PaymentNotice from "@/components/PaymentNotice";
 import PlanUpsell from "@/components/PlanUpsell";
 import { planIncludes } from "@/lib/planAccess";
 import OnboardingChecklist from "@/components/OnboardingChecklist";
@@ -157,7 +158,7 @@ function CheckoutBanner() {
 }
 
 export default function DashboardPage() {
-  const { plan, planStatus, slackWebhookUrl, teamsWebhookUrl, userId } = useAppSession();
+  const { plan, planStatus, graceUntil, slackWebhookUrl, teamsWebhookUrl, userId } = useAppSession();
   const billing = useBillingPortal();
   const sessionToken = useSessionToken();
 
@@ -239,15 +240,7 @@ export default function DashboardPage() {
         }
       />
 
-      {planStatus === "past_due" && (
-        <Alert variant="danger" title="Your last payment failed">
-          <p>Paid features are paused until your billing details are updated.</p>
-          <Button variant="secondary" size="sm" className="mt-2" onClick={billing.open} disabled={billing.loading}>
-            {billing.loading ? "Opening…" : "Update billing"}
-          </Button>
-          {billing.error && <p className="mt-2 text-danger">{billing.error}</p>}
-        </Alert>
-      )}
+      <PaymentNotice planStatus={planStatus} graceUntil={graceUntil} billing={billing} />
 
       <MonitoringNotice ownerId={userId} plan={plan} />
 

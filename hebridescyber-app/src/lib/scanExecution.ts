@@ -8,6 +8,7 @@
 // Callers are responsible for everything BEFORE this: creating the `scans`
 // row, verifying ownership, and the SSRF check (validateNoSsrf). This
 // function assumes all of that already happened.
+import { sendTracked } from "./chatAlertHealth";
 import { pickRepoForTarget, type RepoConnectionRow } from "./repoTargets";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runAllChecks, summariseResults, scoreFromFindings, generateAiSummary, enrichFindingsWithCvss, enrichFindingsWithThreatIntel, type Finding } from "./scanners";
@@ -17,7 +18,7 @@ import { sendSlackAlert } from "./slack";
 import { sendTeamsAlert } from "./msTeams";
 import { planIncludes } from "./planAccess";
 import { runNuclei } from "../worker/tools/nuclei";
-import { runCustomChecksForOwner } from "./customChecks";
+import { runCustomChecksForOwner, type CustomChecksOutcome } from "./customChecks";
 import { runZap } from "../worker/tools/zap";
 import { runSqlmap } from "../worker/tools/sqlmap";
 import { runCommix } from "../worker/tools/commix";
@@ -68,6 +69,7 @@ import { sendAttackSurfaceAlerts, monitoredDomain } from "./attackSurfaceMonitor
 import { sendServiceChangeAlerts } from "./serviceChangeAlerts";
 import type { ScanEvidence } from "./siteChanges";
 import { runEasmDiscovery } from "./easmDiscovery";
+import { loadHostReview, type HostReview } from "./hostReview";
 import { sendLookalikeDomainAlerts } from "./lookalikeDomainMonitor";
 import type { ReconResult } from "./scanners/recon";
 import { sendCriticalAlertEmail } from "./scanAlerts";
@@ -201,7 +203,9 @@ export async function runExtendedTools(
    * for the metadata check; null when the crawl failed, so "no documents"
    * is never inferred from a crawl that read nothing.
    */
-  crawlDocumentUrls: string[] | null = null
+  crawlDocumentUrls: string[] | null = null,
+  /** The customer's decisions on found hosts (hostReview.ts). Null: unreadable, so none is contacted. */
+  review: HostReview | null = null
 ): Promise<{ extended: Record<string, unknown>; findings: Finding[]; supersedesReconSubdomains: boolean }> {
   // Each entry below is gated on toolConfig.<name> — a disabled tool
   // resolves to exactly the same "not_configured"/"not_applicable" shape
@@ -275,7 +279,9 @@ export async function runExtendedTools(
       ? cveIndexObjectStore(supabaseAdmin).then((store) => runNetworkExposure(targetUrl, { cveIndex: createCveIndex(objectCveIndexStore(store)) }))
       : Promise.resolve({ status: "not_configured" as const, host: targetUrl, ports: [] as never[] }),
     toolConfig.subdomains
-      ? runSubdomainDiscovery(targetUrl)
+      ? review
+        ? runSubdomainDiscovery(targetUrl, review.isRejected)
+        : Promise.resolve({ status: "error" as const, subdomains: [] as [], findings: [] as [], note: "Your decisions on found hosts couldn't be read, so none were checked." })
       : Promise.resolve({ status: "not_configured" as const, subdomains: [] as never[], findings: [] as Finding[] }),
     toolConfig.deepTls
       ? runDeepTls(targetUrl, {
@@ -427,15 +433,16 @@ export async function runExtendedTools(
   // httpx runs AFTER the batch, not inside it: it probes the hostnames the
   // subdomain step discovered, so it needs that result first. Hosts that
   // resolved (or weren't resolution-checked) are worth a live-HTTP probe; one
-  // that definitively did not resolve is skipped. The target itself is always
-  // probed (runHttpProbe prepends it).
+  // that definitively did not resolve is skipped, and so is one the customer
+  // hasn't accepted yet: until then it only gets passive checks. The target
+  // itself is always probed (runHttpProbe prepends it).
   const subdomainsValue = subdomainsResult.status === "fulfilled" ? subdomainsResult.value : null;
   const probeHosts =
     subdomainsValue && subdomainsValue.status === "completed"
-      ? subdomainsValue.subdomains.filter((s) => s.resolves !== false).map((s) => s.host)
+      ? subdomainsValue.subdomains.filter((s) => s.resolves !== false && review?.isAccepted(s.host)).map((s) => s.host)
       : [];
   const httpxResult = toolConfig.httpx
-    ? await runHttpProbe(targetUrl, probeHosts)
+    ? { ...(await runHttpProbe(targetUrl, probeHosts)), ...(review ? {} : { incompleteChecks: ["http-probe.live", "http-probe.live-additional"] }) }
     : { status: "not_configured" as const, results: [] as HttpProbeRecord[] };
 
   // Content discovery (ffuf) — offensive-only; the profile gate + the worker's
@@ -509,7 +516,11 @@ export async function runExtendedTools(
   // The account's own nuclei checks (Agency and Tier A), run only where nuclei
   // is, and never under a non-intrusive profile: a customer template may send
   // POST bodies and payload lists, which the exposure profile promises not to.
-  if (toolConfig.nuclei && !nonIntrusive) findings.push(...(await runCustomChecksForOwner(supabaseAdmin, ownerId, targetUrl)));
+  // What ran is kept with the scan: findingLifecycle.ts needs it to call one fixed.
+  const customChecks: CustomChecksOutcome =
+    toolConfig.nuclei && !nonIntrusive ? await runCustomChecksForOwner(supabaseAdmin, ownerId, targetUrl) : { findings: [], record: { status: "not_configured" } };
+  findings.push(...customChecks.findings);
+  (extended as Record<string, unknown>).customNuclei = customChecks.record;
 
   // ZAP's own alert.solution is real, evidenced, per-finding remediation
   // from its own knowledge base — runZap() (src/worker/tools/zap.ts) attaches
@@ -983,6 +994,54 @@ export async function runExtendedTools(
   return { extended, findings, supersedesReconSubdomains };
 }
 
+/**
+ * The repository and sign-in the extended tools use for this site. Throws when
+ * either can't be read: without them the repo checks would look unconfigured
+ * and the site would be scanned signed out, as if the customer had set up neither.
+ */
+async function loadSiteSettings(
+  supabaseAdmin: SupabaseClient,
+  scanId: string,
+  ownerId: string,
+  targetUrl: string
+): Promise<{ githubRepo: string | null; authCredential: AuthCredential | null }> {
+  // Only the repository linked to THIS site (migration 077, repoTargets.ts).
+  // Using the newest connection whatever the site put one repo's findings on
+  // every site the owner monitors.
+  const { data: repoRows, error: repoError } = await supabaseAdmin
+    .from("repo_connections")
+    .select("github_repo, target_host, connected_at")
+    .eq("owner", ownerId);
+  if (repoError) throw new Error(`Could not read the site's linked repository: ${repoError.message}`);
+  const githubRepo = pickRepoForTarget((repoRows ?? []) as RepoConnectionRow[], targetUrl);
+
+  // target_auth_credentials is keyed by monitored_target_id, not (owner,
+  // target_url). A non-"safe" profile only comes from the scheduled path
+  // (resolveScanConfig() in run-queued-scan-jobs.ts), which starts from a
+  // monitored_targets row, so this join is real, not speculative.
+  const { data: monitoredTarget, error: targetError } = await supabaseAdmin
+    .from("monitored_targets")
+    .select("id")
+    .eq("owner", ownerId)
+    .eq("target_url", targetUrl)
+    .maybeSingle();
+  if (targetError) throw new Error(`Could not read the site's settings: ${targetError.message}`);
+  if (!monitoredTarget) return { githubRepo, authCredential: null };
+
+  const { data: credRow, error: credError } = await supabaseAdmin
+    .from("target_auth_credentials")
+    .select("auth_type, cookie_value, basic_username, basic_password")
+    .eq("monitored_target_id", monitoredTarget.id)
+    .maybeSingle();
+  if (credError) throw new Error(`Could not read the site's sign-in details: ${credError.message}`);
+  // Cookie and password are stored encrypted (legacy plaintext passes
+  // through). One that can't be decrypted — key missing or rotated — skips the
+  // authenticated checks for this scan; ciphertext is never used as the credential.
+  const resolved = resolveAuthCredential(credRow);
+  if (!resolved.decrypted) console.error(`[scanExecution] Could not decrypt the authenticated-scan credential for scan ${scanId}; skipping authenticated checks.`);
+  return { githubRepo, authCredential: resolved.credential };
+}
+
 export async function executeScan(
   supabaseAdmin: SupabaseClient,
   scanId: string,
@@ -1038,7 +1097,11 @@ export async function executeScan(
   });
 
   try {
-    const results = await runAllChecks(targetUrl, supabaseAdmin, ownerId);
+    // Read before anything contacts the site, so a failed read costs no scan
+    // traffic. "safe" (every on-demand scan) uses none of it, so skips the reads.
+    const siteSettings = profile === "safe" ? null : await loadSiteSettings(supabaseAdmin, scanId, ownerId, targetUrl);
+    const review = await loadHostReview(supabaseAdmin, ownerId);
+    const results = await runAllChecks(targetUrl, supabaseAdmin, ownerId, review);
     baseResults = results;
     ({ findings } = summariseResults(results));
 
@@ -1050,51 +1113,8 @@ export async function executeScan(
       elapsed_ms: Date.now() - scanStartTime,
     });
 
-    // "safe" early-exits before any of the repo_connections/monitored_targets/
-    // target_auth_credentials lookups below — preserving today's behaviour of
-    // skipping those Supabase round-trips entirely for the common case (every
-    // on-demand scan), rather than doing them unconditionally and letting
-    // per-tool gating alone decide nothing runs.
-    if (profile !== "safe") {
-      // Only the repository linked to THIS site (migration 077,
-      // repoTargets.ts). Using the newest connection whatever the site put
-      // one repo's findings on every site the owner monitors.
-      const { data: repoRows } = await supabaseAdmin
-        .from("repo_connections")
-        .select("github_repo, target_host, connected_at")
-        .eq("owner", ownerId);
-      const linkedRepo = pickRepoForTarget((repoRows ?? []) as RepoConnectionRow[], targetUrl);
-      const repoConnection = linkedRepo ? { github_repo: linkedRepo } : null;
-
-      // target_auth_credentials is keyed by monitored_target_id, not
-      // (owner, target_url) directly — a non-"safe" profile only ever
-      // reaches here via the scheduled path (run-scan.ts/v1/scans.ts/
-      // retest-finding.ts never set scan_profile and always pre-set scan_id,
-      // so resolveScanConfig() resolves them to "safe" — see
-      // run-queued-scan-jobs.ts), which always originates from a
-      // monitored_targets row, so this join is real, not speculative.
-      const { data: monitoredTarget } = await supabaseAdmin
-        .from("monitored_targets")
-        .select("id")
-        .eq("owner", ownerId)
-        .eq("target_url", targetUrl)
-        .maybeSingle();
-
-      let authCredential: AuthCredential | null = null;
-      if (monitoredTarget) {
-        const { data: credRow } = await supabaseAdmin
-          .from("target_auth_credentials")
-          .select("auth_type, cookie_value, basic_username, basic_password")
-          .eq("monitored_target_id", monitoredTarget.id)
-          .maybeSingle();
-        // Cookie and password are stored encrypted (legacy plaintext passes
-        // through). One that can't be decrypted — key missing or rotated —
-        // skips the authenticated checks for this scan; ciphertext is never
-        // used as the credential.
-        const resolved = resolveAuthCredential(credRow);
-        authCredential = resolved.credential;
-        if (!resolved.decrypted) console.error(`[scanExecution] Could not decrypt the authenticated-scan credential for scan ${scanId}; skipping authenticated checks.`);
-      }
+    if (siteSettings) {
+      const { githubRepo, authCredential } = siteSettings;
 
       // Feeds nuclei's technology-scoped -tags filter (Sprint 5) — see
       // src/worker/tools/nuclei.ts's header for why this replaced firing
@@ -1118,7 +1138,7 @@ export async function executeScan(
         crawl && crawl.status !== "error" && (crawl.status === "checked" || (crawl.documentUrls?.length ?? 0) > 0)
           ? (crawl.documentUrls ?? [])
           : null;
-      const toolOutcome = await runExtendedTools(targetUrl, repoConnection?.github_repo ?? null, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls);
+      const toolOutcome = await runExtendedTools(targetUrl, githubRepo, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls, review);
       extended = toolOutcome.extended;
       if ((extended.zap as { status?: string } | undefined)?.status === "completed") toolOutcome.findings.push(...redirectOnlyFindings(targetUrl, crawl));
       if (toolOutcome.supersedesReconSubdomains) {
@@ -1526,11 +1546,15 @@ async function sendChangeAlertIfDue(
 ): Promise<void> {
   if (!report.new_finding_count) return; // null (no previous scan) or 0 — nothing changed
 
-  const [{ data: sub }, { data: user }] = await Promise.all([
+  const [{ data: sub, error: subError }, { data: user, error: userError }] = await Promise.all([
     supabaseAdmin.from("subscriptions").select("plan, status, slack_webhook_url, ms_teams_webhook_url").eq("owner", ownerId).maybeSingle(),
     supabaseAdmin.from("users").select("is_admin").eq("id", ownerId).maybeSingle(),
   ]);
 
+  if (subError || userError) {
+    console.error(`[scanExecution] change alert not sent for scan ${report.scan_id}: the plan could not be read (${(subError ?? userError)?.message})`);
+    return;
+  }
   if (!sub) return; // nothing to send to, admin or not
   const isAdmin = Boolean(user?.is_admin);
   if (!isAdmin) {
@@ -1555,12 +1579,12 @@ async function sendChangeAlertIfDue(
   };
 
   if (sub.slack_webhook_url) {
-    await sendSlackAlert(sub.slack_webhook_url, alertPayload).catch((err) =>
+    await sendTracked(supabaseAdmin, ownerId, "slack", () => sendSlackAlert(sub.slack_webhook_url, alertPayload)).catch((err) =>
       console.error("[scanExecution] slack change alert failed:", (err as Error).message)
     );
   }
   if (sub.ms_teams_webhook_url) {
-    await sendTeamsAlert(sub.ms_teams_webhook_url, alertPayload).catch((err) =>
+    await sendTracked(supabaseAdmin, ownerId, "teams", () => sendTeamsAlert(sub.ms_teams_webhook_url, alertPayload)).catch((err) =>
       console.error("[scanExecution] teams change alert failed:", (err as Error).message)
     );
   }

@@ -23,6 +23,7 @@ import type { Plan } from "@/components/PlanUpsell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import TermsPrompt from "@/components/TermsPrompt";
 import { AppMobileNav, AppSidebar } from "./AppNav";
 
 export type AppSession = {
@@ -37,6 +38,8 @@ export type AppSession = {
    *  past_due account still sees which plan it's paying for. */
   billingPlan: Plan;
   planStatus: string | null;
+  /** Set while a failed payment is in its grace period: when the plan pauses. */
+  graceUntil: string | null;
   slackWebhookUrl: string;
   teamsWebhookUrl: string;
   refreshSubscription: () => Promise<void>;
@@ -51,7 +54,7 @@ export function useAppSession(): AppSession {
 }
 
 type Identity = { userId: string; email: string | null; accessToken: string };
-type Subscription = { billingPlan: Plan; planStatus: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
+type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
 
 export function effectivePlan(billingPlan: Plan, planStatus: string | null): Plan {
   return planStatus === "active" ? billingPlan : "none";
@@ -67,11 +70,12 @@ export default function AppShell({ children, threatWatch = false }: { children: 
   const refreshSubscription = useCallback(async () => {
     const { data } = await supabase
       .from("subscriptions")
-      .select("plan, status, slack_webhook_url, ms_teams_webhook_url")
+      .select("plan, status, grace_until, slack_webhook_url, ms_teams_webhook_url")
       .maybeSingle();
     setSub({
       billingPlan: ((data?.plan as Plan | undefined) ?? "none"),
       planStatus: (data?.status as string | undefined) ?? null,
+      graceUntil: data?.status === "active" ? ((data?.grace_until as string | null) ?? null) : null,
       slackWebhookUrl: (data?.slack_webhook_url as string | null) ?? "",
       teamsWebhookUrl: (data?.ms_teams_webhook_url as string | null) ?? "",
     });
@@ -150,6 +154,7 @@ export default function AppShell({ children, threatWatch = false }: { children: 
               }
             />
           )}
+          {status === "ready" && value && <TermsPrompt token={value.accessToken} />}
           {status === "ready" && value && <AppSessionContext.Provider value={value}>{children}</AppSessionContext.Provider>}
         </div>
       </div>

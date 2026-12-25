@@ -25,6 +25,7 @@ describe("forPublicLog", () => {
     "at runOne (src/scripts/run-queued-scan-jobs.ts:327:11)",
     "scheduled-scans.yml dispatch failed (502)",
     "tool nuclei 3.4.10 timed out",
+    "crt.sh could not be read (HTTP 502)",
   ])("leaves %j readable", (raw) => {
     expect(forPublicLog(raw)).toBe(raw);
   });

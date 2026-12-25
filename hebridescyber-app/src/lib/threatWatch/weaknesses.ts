@@ -1,0 +1,37 @@
+// Short names for the weakness types (MITRE's CWE list) seen most in the feeds
+// behind /threats. Anything else shows its number alone.
+const NAMES: Record<string, string> = {
+  "CWE-20": "Input not checked",
+  "CWE-22": "Path traversal",
+  "CWE-77": "Command injection",
+  "CWE-78": "Operating system command injection",
+  "CWE-79": "Cross-site scripting",
+  "CWE-89": "SQL injection",
+  "CWE-94": "Code injection",
+  "CWE-119": "Memory bounds",
+  "CWE-120": "Buffer overflow",
+  "CWE-121": "Stack buffer overflow",
+  "CWE-122": "Heap buffer overflow",
+  "CWE-125": "Out-of-bounds read",
+  "CWE-190": "Integer overflow",
+  "CWE-200": "Information exposure",
+  "CWE-269": "Poor privilege management",
+  "CWE-284": "Poor access control",
+  "CWE-287": "Weak sign-in checks",
+  "CWE-288": "Sign-in bypass",
+  "CWE-306": "Missing sign-in check",
+  "CWE-352": "Cross-site request forgery",
+  "CWE-362": "Race condition",
+  "CWE-416": "Use after free",
+  "CWE-434": "Unsafe file upload",
+  "CWE-476": "Null pointer",
+  "CWE-502": "Unsafe deserialisation",
+  "CWE-787": "Out-of-bounds write",
+  "CWE-798": "Built-in password",
+  "CWE-843": "Type confusion",
+  "CWE-862": "Missing permission check",
+  "CWE-863": "Wrong permission check",
+  "CWE-918": "Server-side request forgery",
+};
+
+export const weaknessLabel = (cwe: string): string => (NAMES[cwe] ? `${NAMES[cwe]} (${cwe})` : cwe);

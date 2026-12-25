@@ -19,6 +19,17 @@ describe("Privacy policy: software package lookups", () => {
   });
 });
 
+// What a connected tenant is read for: m365Posture.ts and m365-callback.ts.
+describe("Privacy policy: Microsoft 365 connection", () => {
+  it("says what is read about staff, what is kept, what isn't read and how to stop", () => {
+    render(<PrivacyPage />);
+    const parts: string[] = [];
+    for (let el = screen.getByRole("heading", { name: /Microsoft 365 connection/ }).nextElementSibling; el && !/^H[23]$/.test(el.tagName); el = el.nextElementSibling) parts.push(el.textContent ?? "");
+    const text = parts.join(" ");
+    for (const said of ["user name", "inbox rules", "Global Administrator", "tenant ID", "do not read emails, files, calendars or chats", "disconnect at any time"]) expect(text).toContain(said);
+  });
+});
+
 // Where a scanned site is looked up: recon.ts, safeBrowsing.ts, waybackDiscovery.ts,
 // domainRegistration.ts, subdomains.ts, and nuclei's callback server (worker/tools/nuclei.ts).
 describe("Privacy policy: website lookups", () => {

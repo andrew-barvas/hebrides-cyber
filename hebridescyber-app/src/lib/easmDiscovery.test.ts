@@ -56,14 +56,9 @@ beforeEach(() => {
 });
 
 describe("runEasmDiscovery", () => {
-  it("discovers new subdomains via crt.sh, probes them, and saves them to asset_inventory", async () => {
-    vi.stubGlobal(
-      "fetch",
-      fetchMockFor({
-        crtShEntries: [{ name_value: "api.example.com\n*.dev.example.com" }],
-        httpOkHosts: ["api.example.com"],
-      })
-    );
+  it("discovers new subdomains via crt.sh and saves them without contacting them, to asset_inventory", async () => {
+    const fetchMock = fetchMockFor({ crtShEntries: [{ name_value: "api.example.com\n*.dev.example.com" }] });
+    vi.stubGlobal("fetch", fetchMock);
     const { client, upserts } = fakeSupabase([]);
 
     const result = await runEasmDiscovery(client, "owner-1", "example.com");
@@ -74,7 +69,8 @@ describe("runEasmDiscovery", () => {
     expect(hostnames).toEqual(expect.arrayContaining(["api.example.com", "dev.example.com"]));
     expect(upserts.every((u) => u.owner === "owner-1")).toBe(true);
     const apiAsset = result.assets.find((a) => a.hostname === "api.example.com");
-    expect(apiAsset).toMatchObject({ source: "crt.sh", httpStatus: 200 });
+    expect(apiAsset).toMatchObject({ source: "crt.sh" });
+    expect(fetchMock.mock.calls.filter(([url]) => !url.startsWith("https://crt.sh/"))).toEqual([]);
   });
 
   it("does not re-probe or re-save a hostname already in asset_inventory", async () => {
@@ -184,6 +180,7 @@ describe("runEasmDiscovery", () => {
 
       const logged = JSON.stringify(vi.mocked(console.warn).mock.calls);
       expect(logged).toContain("account owner-1");
+      expect(logged).toContain("not a certificate list");
       expect(logged).not.toContain("example.com");
     });
 

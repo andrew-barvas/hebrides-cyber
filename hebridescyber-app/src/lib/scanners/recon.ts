@@ -1,5 +1,6 @@
 // Passive reconnaissance: Shodan InternetDB (free, no key) + crt.sh subdomain
 // enumeration via Certificate Transparency logs. No credentials required.
+import { readCertificates, SCAN } from "../crtSh";
 import { ownerDomain } from "./registrableDomain";
 
 export type ReconResult =
@@ -91,34 +92,14 @@ async function queryShodan(ip: string): Promise<ShodanData | null | "failed"> {
 
 // ── crt.sh subdomain enumeration ─────────────────────────────────────────────
 
-/** crt.sh often answers 502/503 for a moment; one quick retry fixes most. */
-const CRTSH_RETRY_DELAY_MS = 1_500;
-
-/** Exported so the standalone EASM sweep (easmDiscovery.ts) shares this retry rather than copying it. */
-export async function fetchCrtSh(url: string): Promise<Response> {
-  const attempt = () => fetch(url, { signal: AbortSignal.timeout(12_000), headers: { Accept: "application/json" } });
-  const res = await attempt();
-  if (res.status < 500) return res;
-  await new Promise((r) => setTimeout(r, CRTSH_RETRY_DELAY_MS));
-  return attempt();
-}
-
 async function queryCrtSh(domain: string): Promise<SubdomainEntry[] | null> {
   try {
-    // "%" is crt.sh's wildcard and must be percent-encoded itself.
-    const url = `https://crt.sh/?q=${encodeURIComponent(`%.${domain}`)}&output=json`;
-    const res = await fetchCrtSh(url);
-    if (!res.ok) return null;
-
-    const body = (await res.json()) as Array<{
-      name_value: string;
-      issuer_name?: string;
-      not_before?: string;
-    }>;
+    const read = await readCertificates(domain, SCAN);
+    if (!read.ok) return null;
 
     const byName = new Map<string, SubdomainEntry>();
 
-    for (const cert of body) {
+    for (const cert of read.certificates) {
       const notBefore = cert.not_before ?? "";
       // name_value may contain multiple newline-separated names (SANs)
       const names = cert.name_value.split(/\n/).map((n) => n.trim().toLowerCase());

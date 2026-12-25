@@ -26,6 +26,9 @@ export function parseAgentRelease(raw: { version: string | null; platforms: stri
 
 export const AGENT_RELEASE = parseAgentRelease(manifest);
 
+/** Whether to suggest installing the agent. Until there's a release, that advice is a dead end. */
+export const AGENT_AVAILABLE = AGENT_RELEASE !== null;
+
 const REPO = "andrew-barvas/hebrides-cyber";
 const WORKFLOW = `${REPO}/.github/workflows/agent-release.yml`;
 

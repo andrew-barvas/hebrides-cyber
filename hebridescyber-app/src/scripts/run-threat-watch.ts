@@ -19,6 +19,7 @@
 // is a warning: its assets show Couldn't check, never Not seen.
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { runThreatAlerts } from "../lib/threatWatch/alerts";
+import { runChangeAlerts } from "../lib/threatWatch/changeAlerts";
 import { runWebhookDeliveries } from "../lib/threatWatch/deliveries";
 import { runThreatWatch } from "../lib/threatWatch/runner";
 import { runFixTrackerSweep } from "../lib/threatWatch/sweep";
@@ -75,6 +76,11 @@ async function main() {
   for (const e of alerts.errors) console.error(`  - alerts: ${forPublicLog(e)}`);
   let deliveryErrors = 0;
   if (!dryRun) {
+    // A likelihood that jumped, or fix advice that changed, for threats already on someone's board.
+    const changed = await runChangeAlerts(supabase);
+    console.log(changed.skipped ? `Threat change alerts: skipped (${changed.skipped}).` : `Threat change alerts: ${changed.changes} recent change(s), ${changed.messagesSent} message(s) sent, ${changed.gaveUp} given up.`);
+    for (const e of changed.errors) console.error(`  - change alerts: ${forPublicLog(e)}`);
+    sweepErrors += changed.errors.length;
     const deliveries = await runWebhookDeliveries(supabase, { worker: `threat-watch-${process.env.GITHUB_RUN_ID ?? "local"}` });
     if (!deliveries.skipped) console.log(`Webhook deliveries: ${deliveries.claimed} claimed, ${deliveries.succeeded} delivered, ${deliveries.retrying} to retry, ${deliveries.dead} given up.`);
     for (const e of deliveries.errors) console.error(`  - webhooks: ${forPublicLog(e)}`);

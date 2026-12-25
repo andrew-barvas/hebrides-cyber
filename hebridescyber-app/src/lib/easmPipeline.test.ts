@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { runEasmPipeline } from "./easmPipeline";
+import { QUICK, SWEEP } from "./crtSh";
 import { pagedAnswer } from "./threatWatch/testDb";
 
 // A tiny Supabase stub: subscriptions + monitored_targets reads, plus whatever
@@ -57,8 +58,22 @@ describe("runEasmPipeline", () => {
     // Scopes to the registrable owner-domain (so a sweep covers the whole zone),
     // never runs brute-force from a standalone sweep, and stores rows under the
     // monitored site's own URL so a scan of that site's alert can find them.
-    expect(discover).toHaveBeenCalledWith(db, "o1", "example.com", { bruteForce: false, targetUrl: "https://a.example.com" });
-    expect(discover).toHaveBeenCalledWith(db, "o1", "example.net", { bruteForce: false, targetUrl: "https://shop.example.net" });
+    expect(discover).toHaveBeenCalledWith(db, "o1", "example.com", { bruteForce: false, targetUrl: "https://a.example.com", crtSh: SWEEP });
+    expect(discover).toHaveBeenCalledWith(db, "o1", "example.net", { bruteForce: false, targetUrl: "https://shop.example.net", crtSh: SWEEP });
+  });
+
+  it("stops waiting on crt.sh so long once a run has spent its time on it, but still sweeps every site", async () => {
+    const db = stubDb(["a", "b", "c", "d"].map((n) => ({ owner: "o1", target_url: `https://${n}.example.com` })));
+    let clock = 0;
+    const discover = vi.fn(async () => {
+      clock += 4 * 60_000; // crt.sh is down: each site uses up its patience
+      return sweepResult({ ctRead: false });
+    });
+
+    const res = await runEasmPipeline(db, { discover, alert: quietAlert(), now: () => clock });
+
+    expect(discover.mock.calls.map((c) => (c as unknown as [unknown, unknown, unknown, { crtSh: unknown }])[3].crtSh)).toEqual([SWEEP, SWEEP, SWEEP, QUICK]);
+    expect(res).toMatchObject({ targetsSwept: 4, ctFailed: 4 });
   });
 
   it("counts a failing sweep as an error and keeps going", async () => {

@@ -17,7 +17,7 @@ const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, 
     attackSurfaceMock: vi.fn(),
     lookalikeMock: vi.fn(),
     whatwafMock: vi.fn(),
-    customChecksMock: vi.fn(async () => []),
+    customChecksMock: vi.fn(async () => ({ findings: [], record: { status: "not_configured" } })),
     nucleiMock: vi.fn(async () => ({ status: "completed", findings: [] })),
     record: (name: string, value: unknown = undefined) => vi.fn(async () => (calls.push(name), value)),
   };
@@ -69,6 +69,8 @@ vi.mock("./scanReport", async (orig) => {
   return { ...actual, buildScanReport: reportMock };
 });
 vi.mock("./slack", () => ({ sendSlackAlert: slackMock }));
+const { trackedMock } = vi.hoisted(() => ({ trackedMock: vi.fn((_db: unknown, _owner: string, _channel: string, send: () => Promise<void>) => send()) }));
+vi.mock("./chatAlertHealth", () => ({ sendTracked: trackedMock }));
 vi.mock("./msTeams", () => ({ sendTeamsAlert: teamsMock }));
 vi.mock("./exploitability", async (orig) => {
   const actual = await orig<typeof import("./exploitability")>();
@@ -86,12 +88,14 @@ import { runAllChecks, scoreFromFindings, summariseResults } from "./scanners";
 import * as findingTriage from "./findingTriage";
 import { canDetectFromResults } from "./findingLifecycle";
 import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
+import { classifyScanFailure } from "./scanFailure";
 
 /**
  * Accepts any query chain and answers { data: null, error: null }; records writes to scans and scan_results.
- * `rows` gives a table's maybeSingle answer; reading `failTable` throws.
+ * `rows` gives a table's maybeSingle answer; reading `failTable` throws; `errors` is what Supabase
+ * really does with a failed read: it answers with the error.
  */
-function fakeSupabase(opts: { rows?: Record<string, unknown>; failTable?: string } = {}) {
+function fakeSupabase(opts: { rows?: Record<string, unknown>; failTable?: string; errors?: Record<string, string> } = {}) {
   const scanUpdates: Array<Record<string, unknown>> = [];
   const resultInserts: Array<{ results: Record<string, unknown> }> = [];
   const assessmentInserts: Array<Record<string, unknown>> = [];
@@ -99,6 +103,7 @@ function fakeSupabase(opts: { rows?: Record<string, unknown>; failTable?: string
     from: (table: string) => {
       if (table === opts.failTable) throw new Error(`relation "${table}" does not exist`);
       const b: Record<string, unknown> = {};
+      const error = opts.errors?.[table] ? { message: opts.errors[table] } : null;
       for (const m of ["select", "eq", "neq", "lt", "gte", "in", "is", "order", "limit", "delete", "upsert", "ilike"]) b[m] = () => b;
       b.update = (values: Record<string, unknown>) => {
         if (table === "scans") scanUpdates.push(values);
@@ -109,9 +114,9 @@ function fakeSupabase(opts: { rows?: Record<string, unknown>; failTable?: string
         if (table === "exploitability_assessments") assessmentInserts.push(...(values as unknown as Array<Record<string, unknown>>));
         return b;
       };
-      b.maybeSingle = () => Promise.resolve({ data: opts.rows?.[table] ?? null, error: null });
+      b.maybeSingle = () => Promise.resolve({ data: error ? null : (opts.rows?.[table] ?? null), error });
       b.single = b.maybeSingle;
-      b.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(resolve, reject);
+      b.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve({ data: null, error }).then(resolve, reject);
       return b;
     },
   };
@@ -473,6 +478,29 @@ describe("executeScan: authenticated-scan credential and the tool kill switch", 
   });
 });
 
+describe("executeScan: a site's settings that can't be read", () => {
+  const noTools = Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, false]));
+  const rows = { monitored_targets: { id: "t-1" } };
+  const scan = (profile: "full" | "safe", table: string) => {
+    const db = fakeSupabase({ rows, errors: { [table]: "fetch failed" } });
+    return { ...db, result: executeScan(db.client, "scan-settings", "owner-1", "https://shop.example", { profile, toolOverrides: noTools, confirmExploits: false }) };
+  };
+
+  it.each(["repo_connections", "monitored_targets", "target_auth_credentials"])("stops before touching the site, as a failure worth retrying (%s)", async (table) => {
+    vi.mocked(runAllChecks).mockClear();
+    const { result, resultInserts } = scan("full", table);
+    const outcome = await result;
+    expect(outcome.ok).toBe(false);
+    expect(classifyScanFailure((outcome as { error: string }).error)).toEqual({ temporary: true, code: "temporary" });
+    expect(runAllChecks).not.toHaveBeenCalled();
+    expect(resultInserts).toEqual([]);
+  });
+
+  it("doesn't matter to a safe scan, which uses none of them", async () => {
+    expect((await scan("safe", "repo_connections").result).ok).toBe(true);
+  });
+});
+
 describe("confirmExploitable", () => {
   const findings = [{ checkId: "headers.cors", severity: "medium" as const, title: "CORS", detail: "", remediation: "" }];
 
@@ -502,6 +530,7 @@ describe("executeScan: the Slack and Teams change alert", () => {
   }
 
   beforeEach(() => {
+    trackedMock.mockClear();
     slackMock.mockClear();
     teamsMock.mockClear();
   });
@@ -511,6 +540,7 @@ describe("executeScan: the Slack and Teams change alert", () => {
     const payload = expect.objectContaining({ scanId: "scan-alert", newFindingsCount: 2, fixedFindingsCount: 0 });
     expect(slackMock).toHaveBeenCalledWith(sub.slack_webhook_url, payload);
     expect(teamsMock).toHaveBeenCalledWith(sub.ms_teams_webhook_url, payload);
+    expect(trackedMock.mock.calls.map(([, owner, channel]) => [owner, channel])).toEqual([["owner-1", "slack"], ["owner-1", "teams"]]);
   });
 
   it("isn't sent when nothing is new, without a plan, on a lapsed or Basic plan, or with no webhook", async () => {
@@ -522,6 +552,17 @@ describe("executeScan: the Slack and Teams change alert", () => {
     await scanWith({ newFindings: 2, sub: { ...sub, slack_webhook_url: null, ms_teams_webhook_url: null } });
     expect(slackMock).not.toHaveBeenCalled();
     expect(teamsMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["subscriptions", "users"])("says so when it can't be sent because the plan couldn't be read (%s)", async (table) => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    reportMock.mockImplementationOnce((scanRow: { id: string; target_url: string }) => ({ scan_id: scanRow.id, target_url: scanRow.target_url, score: 88, new_finding_count: 2, fixed_finding_count: null }));
+    const { client } = fakeSupabase({ rows: { subscriptions: { ...sub, status: "cancelled" } }, errors: { [table]: "fetch failed" } });
+    const result = await executeScan(client, "scan-alert", "owner-1", "https://shop.example", { profile: "safe", toolOverrides: noTools, confirmExploits: false });
+    expect(result.ok).toBe(true);
+    expect(slackMock).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("change alert not sent"));
+    errors.mockRestore();
   });
 
   it("reaches an admin without a paid plan, and a failed webhook doesn't fail the scan", async () => {

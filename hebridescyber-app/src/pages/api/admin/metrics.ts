@@ -22,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const [{ count: totalCustomers }, { data: subscriptions }, { data: recentSignups }] = await Promise.all([
     supabaseAdmin.from("users").select("*", { count: "exact", head: true }),
-    supabaseAdmin.from("subscriptions").select("plan, status, source"),
+    supabaseAdmin.from("subscriptions").select("plan, status, source, grace_until"),
     supabaseAdmin
       .from("users")
       .select("id, email, company_name, created_at")
@@ -47,7 +47,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const allSubs = subscriptions ?? [];
   const activeSubscriptions = allSubs.filter((s) => s.status === "active");
-  const pastDueCount = allSubs.filter((s) => s.status === "past_due").length;
+  // Includes a failed payment still in its grace period, whose row is active.
+  const pastDueCount = allSubs.filter((s) => s.status === "past_due" || (s.status === "active" && s.grace_until)).length;
   const planBreakdown: Record<string, number> = {};
   for (const s of activeSubscriptions) {
     planBreakdown[s.plan] = (planBreakdown[s.plan] ?? 0) + 1;

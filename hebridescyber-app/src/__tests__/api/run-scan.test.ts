@@ -130,6 +130,14 @@ describe("POST /api/run-scan", () => {
       expect(res._getJSONData()).toEqual({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
     });
 
+    it("returns 500, not 'subscribe', when the plan can't be read", async () => {
+      isFreeTierExhaustedMock.mockRejectedValue(new Error("connection reset"));
+      const { req, res } = mockReqRes({ targetUrl: "https://example.com" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+      expect(res._getData()).not.toContain("connection reset");
+    });
+
     it("returns 400 when the target fails SSRF validation", async () => {
       validateNoSsrfMock.mockRejectedValue(new Error("resolves to a private IP"));
       const { req, res } = mockReqRes({ targetUrl: "http://169.254.169.254/" });

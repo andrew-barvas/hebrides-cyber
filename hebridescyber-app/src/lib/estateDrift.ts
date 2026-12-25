@@ -36,6 +36,7 @@ export type DriftLifecycleRow = {
   severity: string;
   title: string;
   first_seen_at: string;
+  last_seen_at?: string;
   resolved_at: string | null;
 };
 export type DriftAssetRow = { hostname: string; first_seen_at: string };
@@ -155,7 +156,7 @@ export function driftEvents(input: { lifecycle: readonly DriftLifecycleRow[]; tr
   return [...events.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
-const LIFECYCLE_SELECT = "id, target_host, check_id, severity, title, first_seen_at, resolved_at";
+const LIFECYCLE_SELECT = "id, target_host, check_id, severity, title, first_seen_at, last_seen_at, resolved_at";
 
 export type FindingHistory = { ok: true; available: false } | { ok: true; available: true; lifecycle: DriftLifecycleRow[]; triage: TriageIndex } | { ok: false; error: string };
 
@@ -181,7 +182,7 @@ export async function loadEstateDrift(supabaseAdmin: SupabaseClient, ownerId: st
   const since = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
   const [history, assetsRes] = await Promise.all([
     loadFindingHistory(supabaseAdmin, ownerId, since, now),
-    readAllRows<DriftAssetRow & { id: string }>(() => supabaseAdmin.from("asset_inventory").select("id, hostname, first_seen_at").eq("owner", ownerId).gte("first_seen_at", since.toISOString())),
+    readAllRows<DriftAssetRow & { id: string }>(() => supabaseAdmin.from("asset_inventory").select("id, hostname, first_seen_at").eq("owner", ownerId).neq("review_state", "rejected").gte("first_seen_at", since.toISOString())),
   ]);
   if (!history.ok || !history.available) return history;
   // A missing asset table only means no new-host list; any other failure is real.

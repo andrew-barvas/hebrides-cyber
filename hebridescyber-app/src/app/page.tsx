@@ -10,7 +10,7 @@ const STEPS = [
   {
     n: "01",
     title: "Prove the site is yours",
-    body: "Add your web address and confirm you own it, with a DNS record or a small file. We never run a full scan on a site nobody has claimed.",
+    body: "Add your web address and confirm you own it, with a DNS record or a small file. We never scan a site this way until its owner has confirmed it.",
   },
   {
     n: "02",
@@ -69,7 +69,7 @@ const FAQ = [
   },
   {
     q: "What happens after the free check?",
-    a: "Nothing, unless you want more. With a free account you can prove you own the site and run one full scan. After that, plans start at £20 a month.",
+    a: "Nothing, unless you want more. With a free account you can prove you own the site and run one free scan. It checks encryption, security headers, email settings, exposed files, outdated software and open ports. After that, plans start at £20 a month.",
   },
   {
     q: "Do I need to be technical?",

@@ -12,8 +12,8 @@ name: Scanner tool updates
 #     GitHub's or PyPI's published digest;
 #   - docker/scan-tools.sh, which the scan workers install from, moves too;
 #   - an upstream licence change holds the update for a person to review.
-# Each PR runs tool-integration.yml, whose real-binary tests and hard install
-# checks are the gate. A broken bump (changed output, renamed flag) is fixed on
+# Each PR starts tool-integration.yml, whose real-binary tests and hard install
+# checks are the gate (sast-rules.yml for opengrep, db-tests.yml for postgrest). A broken bump (changed output, renamed flag) is fixed on
 # its branch by the weekly Claude maintenance routine or a session. Nothing is
 # merged automatically.
 #

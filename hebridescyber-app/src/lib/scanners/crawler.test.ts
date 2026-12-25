@@ -580,6 +580,13 @@ describe("Next.js route discovery", () => {
     expect(parseNextPages("sortedPages:[]")).toEqual([]);
     const many = `sortedPages:[${Array.from({ length: 250 }, (_, i) => `"/p${i}"`).join(",")}]`;
     expect(parseNextPages(many)).toHaveLength(200);
+    expect(parseNextPages('sortedPages : [ "/a" , "/blog/[slug]" ,\n "/b" ]')).toEqual(["/a", "/b"]);
+  });
+
+  it("gives up at once on a list that never closes", () => {
+    const started = performance.now();
+    expect(parseNextPages(`sortedPages:[${'"" '.repeat(5000)}x`)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it("crawls pages that nothing links to, using the manifest", async () => {

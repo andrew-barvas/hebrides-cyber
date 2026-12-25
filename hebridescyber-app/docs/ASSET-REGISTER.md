@@ -611,6 +611,54 @@ Whichever of register phase 4 and Threat Watch phase 7a comes first builds
 (migration 101): the table allows all three scopes, and only
 `threat_exposures` is used so far.
 
+### 6.6 Moving Threat Watch and the estate map onto the register
+
+**Status (2026-12-25): built, switched off.** Each move is made in steps that
+can be undone.
+
+- **Tie.** `threat_assets.register_asset_id` (migration 124) points each
+  Threat Watch row at its register asset. A service has no register entry, so
+  it points at its website's. The engine keeps the links right on every run,
+  whether or not anything is switched on.
+- **Compare.** `npm run assets:compare` runs nightly after the reconcile and
+  records, per account and list, how many assets were compared and how many
+  differ (`asset_list_checks`). `src/lib/assetRegister/compare.ts` gives every
+  difference a reason. Some are expected and count as explained: a site never
+  scanned, a device that has never reported, a retired asset, a plan without
+  devices, anything under a day old. The rest are unexplained. The log is
+  public, so it prints counts and account ids only. A list that couldn't be read
+  is a failed check, and that day doesn't count as clean.
+- **Switch.** `ONE_ASSET_LIST` names the readers on the register:
+  `threat_watch` (a repository variable) and `estate_map` (a site setting).
+  Removing a name switches that reader back, because the older lists are still
+  written. After switching back, an asset nothing has seen lately keeps its
+  register name until it is seen again.
+- **Retire.** Not built. The older lists can stop being written only after 30
+  days with no unexplained difference, and dropping anything is a separate
+  release. Both need the owner's approval on the day.
+
+What changes when a reader is switched on:
+
+- **Threat Watch** takes each asset's name from the register, so a name set
+  there shows on the board and in alerts and tickets ("Shop
+  (www.example.com)"). It adds an asset the register lacks, and an unreadable
+  register fails the run, which is retried. What was found on an asset is kept in
+  `threat_assets` and doesn't depend on the switch, so verdicts don't either
+  (`registerList.test.ts` compares both lists, with every benchmark case).
+- **The estate map** lists the register's websites, less retired ones, those
+  with no source left, and any host the customer said isn't theirs. It adds
+  monitored sites that haven't been scanned yet.
+
+The review of found hosts (migration 122) still lives on `asset_inventory`. The
+register has no ownership states yet, so "confirmed" below means a current
+ownership proof in `verifications`.
+
+**Exploit scope.** The admin's scope form offers the customer's register
+websites whose ownership proof is current. Adding one goes through the same
+check as a typed host. The scope keeps its own copy of the hostname;
+`engagement_scope_hosts.asset_id` is a reference only, so no edit to the
+register can change what was signed.
+
 ## 7. Keeping it current
 
 ### 7.1 Event hooks (fast path)

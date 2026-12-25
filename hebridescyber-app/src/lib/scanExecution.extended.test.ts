@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const { replies, calls, customChecksMock, metadataMock } = vi.hoisted(() => ({
   replies: {} as Record<string, unknown>,
   calls: {} as Record<string, unknown[][]>,
-  customChecksMock: vi.fn(async () => [] as unknown[]),
+  customChecksMock: vi.fn(async () => ({ findings: [] as unknown[], record: { status: "not_configured" } as Record<string, unknown> })),
   metadataMock: vi.fn(),
 }));
 
@@ -183,7 +183,7 @@ function completedReplies() {
 beforeEach(() => {
   for (const k of Object.keys(replies)) delete replies[k];
   for (const k of Object.keys(calls)) delete calls[k];
-  customChecksMock.mockReset().mockResolvedValue([f("custom.owner-check")]);
+  customChecksMock.mockReset().mockResolvedValue({ findings: [f("custom.owner-check")], record: { status: "completed", templatesRun: ["owner-check"], templatesSkipped: [] } });
   metadataMock.mockReset().mockResolvedValue({
     status: "completed",
     findings: ["email", "internal-ip", "path", "author", "software", "gps"].map((type) => ({ type, value: "v", url: `${TARGET}/brochure.pdf` })),
@@ -192,11 +192,14 @@ beforeEach(() => {
 
 const ids = (findings: Finding[]) => findings.map((x) => x.checkId);
 
+/** The customer has accepted every host we found. */
+const ACCEPTED = { isRejected: () => false, isAccepted: () => true };
+
 describe("runExtendedTools: every tool completed", () => {
   it("turns each tool's result into findings with stable check ids", async () => {
     completedReplies();
     const { findings, extended, supersedesReconSubdomains } = await runExtendedTools(
-      TARGET, "acme/site", null, ["WordPress"], allTools(), DB, "owner-1", [], false, [`${TARGET}/menu.docx`],
+      TARGET, "acme/site", null, ["WordPress"], allTools(), DB, "owner-1", [], false, [`${TARGET}/menu.docx`], ACCEPTED,
     );
     const got = ids(findings);
 
@@ -299,12 +302,13 @@ describe("runExtendedTools: failures and gating", () => {
     replies.httpx = { status: "completed", results: [] };
     replies.contentDiscovery = { status: "completed", hits: [] };
     replies.credentialSpray = { status: "completed", found: [] };
-    const { extended, findings } = await runExtendedTools(TARGET, "acme/site", null, ["WordPress"], allTools(), DB, "owner-1", [], false, null);
+    const { extended, findings } = await runExtendedTools(TARGET, "acme/site", null, ["WordPress"], allTools(), DB, "owner-1", [], false, null, ACCEPTED);
     const ext = extended as Record<string, { status: string; note?: string }>;
     for (const name of ["nuclei", "zap", "sqlmap", "subdomains", "secretScan", "whatwaf", "cmsmap", "katana", "apiSpecInjection"]) {
       expect(ext[name]).toMatchObject({ status: "error", note: expect.stringContaining(`${name} crashed`) });
     }
-    // Only the account's own checks produced anything.
+    // Only the account's own checks produced anything, and the scan says so.
+    expect(ext.customNuclei).toEqual({ status: "completed", templatesRun: ["owner-check"], templatesSkipped: [] });
     expect(ids(findings)).toEqual(["custom.owner-check"]);
     // No crawl and no discovered documents: the metadata check can't claim "none found".
     expect(ext.metadataLeak.status).toBe("error");
@@ -319,6 +323,7 @@ describe("runExtendedTools: failures and gating", () => {
     expect(ext.dependencyManifest).toMatchObject({ status: "not_applicable", note: "No repository linked to this site." });
     expect(ext.cmsmap).toMatchObject({ status: "not_applicable", note: "No CMS detected." });
     expect(ext.metadataLeak.status).toBe("not_configured");
+    expect(ext.customNuclei).toEqual({ status: "not_configured" });
     expect(supersedesReconSubdomains).toBe(false);
     expect(customChecksMock).not.toHaveBeenCalled();
   });
@@ -334,7 +339,8 @@ describe("runExtendedTools: failures and gating", () => {
     replies.nuclei = { status: "completed", findings: [] };
     replies.zap = { status: "completed", alerts: [], findings: [] };
     const tools = { ...allTools(false), nuclei: true, zap: true };
-    await runExtendedTools(TARGET, null, null, ["Next.js"], tools, DB, "owner-1", [], true);
+    const { extended } = await runExtendedTools(TARGET, null, null, ["Next.js"], tools, DB, "owner-1", [], true);
+    expect(extended.customNuclei).toEqual({ status: "not_configured" });
     expect(calls.nuclei[0]).toEqual([TARGET, ["Next.js"], { nonIntrusive: true }]);
     expect(calls.zap[0]).toEqual([TARGET, { passiveOnly: true }]);
     expect(customChecksMock).not.toHaveBeenCalled();
@@ -361,7 +367,7 @@ describe("runExtendedTools: failures and gating", () => {
   it("does not let subfinder supersede the recon summary when it found nothing", async () => {
     replies.subdomains = { status: "completed", total: 0, subdomains: [], findings: [] };
     replies.httpx = { status: "completed", results: [] };
-    const { supersedesReconSubdomains } = await runExtendedTools(TARGET, null, null, [], { ...allTools(false), subdomains: true, httpx: true }, DB, "owner-1");
+    const { supersedesReconSubdomains } = await runExtendedTools(TARGET, null, null, [], { ...allTools(false), subdomains: true, httpx: true }, DB, "owner-1", [], false, null, ACCEPTED);
     expect(supersedesReconSubdomains).toBe(false);
     expect(calls.httpx[0]).toEqual([TARGET, []]);
   });
@@ -370,5 +376,21 @@ describe("runExtendedTools: failures and gating", () => {
     replies.networkExposure = { status: "not_applicable", host: TARGET, ports: [], findings: [f("zone-transfer.open")] };
     const { findings } = await runExtendedTools(TARGET, null, null, [], { ...allTools(false), networkExposure: true }, DB, "owner-1");
     expect(ids(findings)).toEqual(["zone-transfer.open"]);
+  });
+
+  it("probes only hosts the customer accepted, and never contacts any while their decisions can't be read", async () => {
+    replies.subdomains = { status: "completed", domain: "example.com", total: 2, findings: [], subdomains: [{ host: "mine.example.com", resolves: true }, { host: "new.example.com", resolves: true }] };
+    replies.httpx = { status: "completed", results: [] };
+    const tools = { ...allTools(false), subdomains: true, httpx: true };
+    const review = { isRejected: (h: string) => h === "not-mine.example.com", isAccepted: (h: string) => h === "mine.example.com" };
+    await runExtendedTools(TARGET, null, null, [], tools, DB, "owner-1", [], false, null, review);
+    expect(calls.httpx.at(-1)).toEqual([TARGET, ["mine.example.com"]]);
+    // A rejected host is dropped before anything looks it up.
+    expect((calls.subdomains.at(-1) as unknown[])[1]).toBe(review.isRejected);
+
+    const { extended } = await runExtendedTools(TARGET, null, null, [], tools, DB, "owner-1", [], false, null, null);
+    expect(calls.subdomains).toHaveLength(1);
+    expect(calls.httpx.at(-1)).toEqual([TARGET, []]);
+    expect(extended).toMatchObject({ subdomains: { status: "error" }, httpx: { incompleteChecks: ["http-probe.live", "http-probe.live-additional"] } });
   });
 });

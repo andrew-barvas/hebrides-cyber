@@ -350,7 +350,7 @@ export default function ServicesPage() {
           <p className="mb-6 font-mono text-xs text-neon/60 text-center" aria-hidden="true">// how it works</p>
           <div className="grid gap-6 sm:grid-cols-3 text-center">
             {[
-              { step: "01", title: "Run a free scan", body: "Create an account, prove you own the site and run a full scan. Results are usually ready within minutes, no commitment." },
+              { step: "01", title: "Run a free scan", body: "Create an account, prove you own the site and run one free scan. Results are usually ready within minutes, no commitment." },
               { step: "02", title: "Review the findings", body: "We explain every finding in plain English — no jargon, no scare tactics. You decide what to fix first." },
               { step: "03", title: "We fix it or you do", body: "Ongoing monitoring keeps the score up. Or we can open PRs and fix findings directly in your codebase." },
             ].map(({ step, title, body }) => (

@@ -27,6 +27,7 @@ import EngagementRequestsPanel from "./EngagementRequestsPanel";
 import EngagementRetestPanel from "./EngagementRetestPanel";
 import EngagementTotalsBar from "./EngagementTotalsBar";
 import RecheckPlanPanel from "./RecheckPlanPanel";
+import ScopePicker from "./ScopePicker";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
 type Customer = { id: string; email: string | null };
@@ -361,7 +362,7 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
         }
       />
 
-      <ScopeSection view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
+      <ScopeSection view={view} editable={editable} busy={busy} send={send} id={id} token={token} onDirty={markDirty} />
 
       <DetailsSection key={`d-${e.window_start}-${e.window_end}-${e.expires_at}-${e.customer_name}`} view={view} editable={editable} busy={busy} patch={patch} onDirty={markDirty} />
 
@@ -483,7 +484,7 @@ function StateControls({
   );
 }
 
-function ScopeSection({ view, editable, busy, send, id, onDirty }: { view: EngagementView; editable: boolean; busy: boolean; send: Send; id: string; onDirty: OnDirty }) {
+function ScopeSection({ view, editable, busy, send, id, token, onDirty }: { view: EngagementView; editable: boolean; busy: boolean; send: Send; id: string; token: string; onDirty: OnDirty }) {
   const [hosts, setHosts] = useState("");
   const [included, setIncluded] = useState(true);
   const isDirty = editable && parseHosts(hosts).length > 0;
@@ -498,10 +499,11 @@ function ScopeSection({ view, editable, busy, send, id, onDirty }: { view: Engag
     return parts.join(" ") || "No change.";
   };
 
+  const addHosts = (list: string[], inScope: boolean) =>
+    send(`/api/engagements/${id}/scope`, { method: "POST", body: JSON.stringify({ add: list.map((host) => ({ host, included: inScope })) }) }, scopeDone);
+
   async function add() {
-    const list = parseHosts(hosts);
-    const ok = await send(`/api/engagements/${id}/scope`, { method: "POST", body: JSON.stringify({ add: list.map((host) => ({ host, included })) }) }, scopeDone);
-    if (ok) setHosts("");
+    if (await addHosts(parseHosts(hosts), included)) setHosts("");
   }
 
   return (
@@ -524,6 +526,7 @@ function ScopeSection({ view, editable, busy, send, id, onDirty }: { view: Engag
           ))}
         </ul>
       )}
+      {editable && <ScopePicker engagementId={id} token={token} listed={view.scope.map((h) => h.host)} busy={busy} onAdd={(list) => addHosts(list, true)} />}
       {editable && (
         <div className="flex flex-wrap items-end gap-3">
           <div className="w-full max-w-md space-y-1">

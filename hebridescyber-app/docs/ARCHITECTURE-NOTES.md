@@ -23,6 +23,7 @@ had been right, and the module that settled it.
 - [Remediation, tickets, finding lifecycle, alerts, admin panel](#real-remediation-prs-vs-ai-tailored-fixes-vs-static-remediation-text-vs-the-remediation-pack)
 - [Portfolio, findings view, assignment and team view, estate map, evidence pack](#portfolio-report-agency)
 - [Lookout reports, weekly fix email, CVE index storage, DB size guard](#lookout-reports-managed-exposure-review)
+- [Offensive gate (Tier A), authorization expiry](#offensive-gate-tier-a)
 - [GitHub access, repository-to-site linking, content generation](#github-access-for-customer-repos)
 - [Sign-up, erasure, secrets at rest, audit log](#sign-up-password-reset-and-auto-provisioned-profiles)
 - [Mobile & PWA, database schema](#mobile--pwa)
@@ -186,6 +187,8 @@ Five distinct, non-overlapping "help me fix this" features — don't conflate th
 - **Retests:** the owner picks findings through `POST /api/engagements/<id>/retests`. How many come with the engagement, and for how many days, is set per engagement (`retests_included`, `retest_days`; 2 within 60 days unless changed). Asking is also permission to test the named systems again for 30 days. The server writes that wording and stores it with the person's name and role, and the owner can cancel while it waits. Every named system's domain must still be proved when asking, and the admin panel warns when a proof runs out while a request waits. Stopping the engagement cancels an open request (`abort_engagement`). Only one request can be open at a time, which the database enforces. A declined or cancelled one doesn't count. The analyst records a result and a note for every finding through `/api/admin/engagement-retests`, and only for a time inside the permission. `record_engagement_retest` saves them and copies them to the report's items in one transaction, even once the report is acknowledged, and only the latest retest can be corrected. A retest starts no scan and lifts no guard: anything automated still needs its own offensive authorisation.
 - **Testing letter:** one page for an insurer or a client saying that a test took place, when, on what and how it ended, with a code to check at `/verify/<code>`. The dates are when testing really began and finished (`testing_started_at`, `testing_finished_at`), inside the agreed window. The facts are a snapshot (`engagement_letters.details`), and the PDF and the check page print the same statements (`letterStatements`). It says it isn't a certificate and doesn't say the systems are secure, and it says so when the customer leaves out system names or results. A letter can be withdrawn but not changed. Issuing needs `EXPLOIT_LETTERS_ENABLED=true`, off until a solicitor has approved the wording; checking a letter never needs it.
 - A published report can't be edited or go back to draft once a retest has been asked for or while a letter issued from it stands (`reportReliedOn`). Any other edit after publishing is audited as `engagement_report.edited`.
+- **Kept copies** (121, `engagementReportVersions.ts`): publishing stores the report's exact JSON and its SHA-256 in `engagement_report_versions`; an edit while published stores the next version. If the copy can't be stored on publish, the report goes back to draft. A trigger refuses any change to a stored version except erasing its content on the engagement's evidence date; the fingerprint stays. The customer lists and downloads them through `/api/engagements/<id>/report-versions`, which checks the hash before sending.
+- **Evidence fingerprints** (121): a trigger on `engagement_findings` keeps the SHA-256 of the evidence as it is now, as it was when the customer first saw it, and when it changed after that, so an edit made straight in the database shows too. `EvidenceFingerprint.tsx` shows them on both sides.
 - **Emails** (`engagementNotify.ts`) say what happened and link to sign in. They never carry a finding, a system's name or a credential, and a failed one never fails the action.
 
 **Handling an engagement's sensitive parts** (`113_engagement_handling.sql`, `src/lib/engagementHandling.ts`, `secretText.ts`).
@@ -233,7 +236,9 @@ Evidence tiers: `affected` = detected version inside a range; `possibly_affected
 
 **Change history and first-seen services** (`src/lib/siteChanges.ts`, `src/lib/serviceChangeAlerts.ts`). Both read stored scan results, so there is no table. The history compares each scan with the last good result of the same check; a failed check is a gap. The alert compares a scan with the five that started before it, sends only what none of them saw, and never says something is gone. Without a claim row, an alert no channel accepted isn't retried, and two overlapping scans of one site could each send it.
 
-**EASM discovery** (`src/lib/easmDiscovery.ts`'s `runEasmDiscovery`, wired into `executeScan` right after `syncAssetInventory`) finds subdomains beyond what the scan's own recon/Subfinder saw, via crt.sh (passive, every scan) and, only once a scan's content-discovery (ffuf) has already cleared the Tier A offensive-profile gate, DNS brute-force of a fixed common-prefix list (`options.bruteForce`) — the same gate `contentDiscovery.ts` uses, so the base suite's no-brute-force rule is never broken. New hosts (capped at 30 probed/saved per run; the rest get picked up on a later scan once the current batch is no longer "new") get one HTTP(S) HEAD probe each, then an `asset_inventory` upsert with no `notified_at` set (pending), which `sendAttackSurfaceAlerts` above reports on the next scan and `sendSweepHostnameAlerts` reports sooner. Two things here were once wrong and are worth knowing. **Rows carry the monitored site's URL** (`options.targetUrl`): a scan's alert reads pending rows by exact `target_url`, and rows used to be stored as `https://<domain>`, so for a site monitored as `https://www.<domain>` every hostname EASM found stayed pending forever, reported by nothing. Rows stored that way before the fix are picked up by the sweep, which reads by domain. **A crt.sh failure is `ctRead: false`, not an empty result** (the repo-wide evidence rule); the lookup shares `scanners/recon.ts`'s `fetchCrtSh` retry, records each name's earliest certificate date, and past the 200-host cap keeps the most recently certified, so a new hostname is never the one cut.
+**Found hosts wait for a decision** (122, `src/lib/hostReview.ts`, `/api/estate/review`). `asset_inventory.review_state` is `candidate`, `accepted` or `rejected`. A scan checks a found host as a website (httpx) only once the owner or a team admin accepts it on `/dashboard/assets`; until then it gets only the certificate-record, DNS and certificate checks, and `takeover.ts`, which loads one page when its CNAME points at a provider that may have let it go. A rejected host is dropped from the scan, the lists and the alerts, and retired in the asset register. Rows from before 121 are all accepted, and a host scanned as a site is accepted by a trigger. If the decisions can't be read, no found host is contacted and those checks count as incomplete, so nothing is marked fixed.
+
+**EASM discovery** (`src/lib/easmDiscovery.ts`'s `runEasmDiscovery`, wired into `executeScan` right after `syncAssetInventory`) finds subdomains beyond what the scan's own recon/Subfinder saw, via crt.sh (passive, every scan) and, only once a scan's content-discovery (ffuf) has already cleared the Tier A offensive-profile gate, DNS brute-force of a fixed common-prefix list (`options.bruteForce`) — the same gate `contentDiscovery.ts` uses, so the base suite's no-brute-force rule is never broken. New hosts (capped at 30 saved per run; the rest get picked up on a later scan once the current batch is no longer "new") aren't contacted here: they get an `asset_inventory` upsert as `candidate` (see "Found hosts wait for a decision") with no `notified_at` set (pending), which `sendAttackSurfaceAlerts` above reports on the next scan and `sendSweepHostnameAlerts` reports sooner. Two things here were once wrong and are worth knowing. **Rows carry the monitored site's URL** (`options.targetUrl`): a scan's alert reads pending rows by exact `target_url`, and rows used to be stored as `https://<domain>`, so for a site monitored as `https://www.<domain>` every hostname EASM found stayed pending forever, reported by nothing. Rows stored that way before the fix are picked up by the sweep, which reads by domain. **A crt.sh failure is `ctRead: false`, not an empty result** (the repo-wide evidence rule); the lookup shares `scanners/recon.ts`'s `fetchCrtSh` retry, records each name's earliest certificate date, and past the 200-host cap keeps the most recently certified, so a new hostname is never the one cut.
 
 ## Lookalike-domain / phishing monitoring
 
@@ -308,6 +313,9 @@ Tables `lookout_reports` and `lookout_report_items` (migration 075, #242) are se
 
 - **Drafting (admin).** `POST /api/admin/lookout/reports { customer, period_days }` creates a draft prefilled from the customer's estate ranking and the period's drift (`lookoutReports.ts`). Since #256 `customer` is the customer's sign-up email or user id (`lookoutCustomer.ts`): emails match exactly and case-insensitively against `public.users` with LIKE wildcards escaped; an unknown email is a 404, input that is neither is a 400, and more than one match asks for the user id. `GET ?customer=` filters the same way and each row carries `customer_email`. `PATCH /api/admin/lookout/reports/<id>` edits the summary and items and publishes; a published report can go back to draft until the customer acknowledges it, after which it is frozen.
 - **Reading (customer).** `GET /api/lookout/reports` lists published reports; `GET /api/lookout/reports/<id>` returns one with its included items in priority order, plus `galleryScanId`, `lookalikes` and `breaches`; drafts and other customers' reports are 404. `POST … { action: "acknowledge" }` records "I've read this" once, and is not acceptance of risk. Pages: `/dashboard/lookout` and `/dashboard/lookout/<id>`.
+- **Kept copies** (125, `lookoutReportVersions.ts`): publishing stores everything the page and PDF show, and its SHA-256, in `lookout_report_versions`; a published report is read from that copy, so later scans never change what was sent. A correction adds a version. If any section can't be read, nothing is published. Reports published before 124 still read live data. The customer downloads copies from `GET /api/lookout/report-versions`.
+- **Last time's findings** (`lookoutLastReport.ts`): each included finding of the previous published report is Fixed (only when a later scan could have seen it and didn't), Still there, decided, or Not checked since.
+- **Second person** (`reportSignOff.ts`, Exploit reports too): with `REPORT_SECOND_REVIEWER=true`, whoever last changed a report can't publish it, and whoever does must have the current version open. Off by default. The audit log records `second_person` either way.
 - **When one is due.** `lookoutReportDue.ts` counts from the end of the last published period, or the start of the subscription: a month on Assured, a quarter on Essentials. Shown at the top of the admin tab (`GET /api/admin/lookout/reports-due`) and emailed to us on Mondays (`lookout-reports-due.yml`).
 - **Setup list (customer).** `LookoutSetup.tsx` on `/dashboard/lookout`, on a Lookout plan only: domain proved, first check finished, office kit listed. Each ticks itself from stored rows (`lookoutSetup.ts`); a failed read says so.
 - **PDF (#252).** `src/lib/lookoutReportPdf.ts`'s pure `renderLookoutReportHtml` lays out the period, summary and items, with a DRAFT marker or the acknowledgement date; text is escaped and gallery images are accepted only as JPEG data URIs, so the PDF render fetches nothing. `loadEstateGallery` takes up to 12 host screenshots (Azure Blob, #241) from the customer's latest scan by the period's end that has any, and is empty without `AZURE_STORAGE_CONNECTION_STRING`. `GET /api/lookout/report-pdf?id=` (customer, published only, rate-limited, `?format=html`) and `GET /api/admin/lookout/report-pdf?id=` (admin, drafts included).
@@ -322,7 +330,35 @@ Tables `lookout_reports` and `lookout_report_items` (migration 075, #242) are se
 
 The local CPE → CVE index behind service CVE matching is gzipped objects, not Postgres: `src/lib/cveIndexObjects.ts` writes 1,024 match objects (sharded by a hash of `vendor:product`) and 256 record objects (by a hash of the CVE id), about 63 MB. Each record lists its products, so an update or rejection removes a CVE's old criteria everywhere, as `replace_cve_batch` used to. The writer buffers: one flush per incremental run, and a full rebuild writes each object once. `src/lib/objectStore.ts` chooses the backend: the private Supabase Storage bucket `cve-index` by default, or Azure Blob with `CVE_INDEX_STORE=azure` (never switched implicitly, because a new backend starts empty). Migration 081 dropped `cve_cpe_matches`, `cve_records`, `cve_index_state` and `replace_cve_batch`, taking the database from 629 MB to about 17 MB against the Free plan's 500 MB. Lookups still answer `error` when the index is missing, half-built or more than 7 days stale.
 
-`db-size-guard.yml` (daily 06:15 UTC) runs `src/scripts/db-size-guard.ts` with `src/lib/dbSize.ts` (`FREE_PLAN_LIMIT_MB = 500`, `WARN_AT = 0.7`, `FAIL_AT = 0.85`): it writes the size and largest tables to the job summary, emails `ALERT_EMAIL` (default hello@hebridescyber.co.uk) from 70% and fails the run from 85%.
+`db-size-guard.yml` (daily 06:15 UTC) runs `src/scripts/db-size-guard.ts` with `src/lib/dbSize.ts` (`FREE_PLAN_LIMIT_MB = 500`, `WARN_AT = 0.7`, `FAIL_AT = 0.85`): it writes the size and largest tables to the job summary, emails `ALERT_EMAIL` (default admin@hebridescyber.co.uk) from 70% and fails the run from 85%.
+
+## Offensive gate (Tier A)
+
+Moved verbatim from CLAUDE.md on 2026-12-25; "rule 10" is CLAUDE.md's.
+
+Tier A unlocks the opt-in **`offensive` profile** — the only one enabling
+`OFFENSIVE_ONLY_TOOLS` (`contentDiscovery`, `credentialSpray`, `strix`,
+`cairn`). Being on Tier A is necessary but not sufficient:
+`run-queued-scan-jobs.ts` is the authoritative gate, deciding through
+`evaluateOffensiveGate` (`src/lib/offensiveGate.ts`) — an `offensive` job runs
+only when the owner is on Tier A **and** has a current
+`offensive_scan_authorizations` row for the target **and** the owner verified
+the domain themselves (`isDomainVerifiedByOwner`: no admin shortcut, here, in
+the authorisation route or in engagements) **and** the `offensive.all`
+kill-switch row isn't set (an unreadable kill-switch table counts as set, and
+also switches the offensive-only tools off in `executeScan`) **and**, when that row is linked to an engagement (Exploit, P-07), the
+target is inside the engagement's signed scope, window, testing windows and
+expiry (`checkScope`, "active"). `OFFENSIVE_REQUIRE_ENGAGEMENT=1` makes an
+engagement mandatory for every offensive run. Otherwise it is downgraded to
+`safe` and audited (`offensive_scan.refused`, plus `engagement_scope.refused`
+on the engagement). A run that starts is re-checked every 20 seconds and its
+tools killed on a refusal (`runOffensiveScan`, `toolHalt.ts`); every tool must
+go through `execTool` (rule 10), a check that sends test input through
+`haltableFetch`, or a stop can't reach it. Anything that contacts a host found
+during the run asks `hostAllowedInRun` first. This reverses the default "no destructive payloads"
+posture for Tier A only, per-scan and per-target. **Owner action before
+enabling the destructive tools: customer contracts/ToS must authorise real
+attack traffic.**
 
 ## Offensive-scan authorizations expire (#280, audit M5)
 
@@ -405,6 +441,12 @@ All three new routes are disallowed in `robots.ts` alongside `/login` — auth-f
 
 **Seed users (#280).** `seed-users.ts` has no fallback password: `SEED_USER_PASSWORD` (12+ characters) is required and is no longer printed.
 
+**Terms acceptance (`src/lib/terms.ts`, migration 128).** `TERMS_VERSION` is the date shown on `/terms`. The tick box on `/signup` sends it as sign-up metadata; `/auth/callback` writes `users.terms_version` and `terms_accepted_at` with the service role and audits `account.terms_accepted`. Metadata only counts when it equals the version in force. Anyone it misses (older accounts, Google, a failed write) is asked by `TermsPrompt` in `AppShell`, through `/api/account/terms`. Changing `TERMS_VERSION` asks everyone again, so change it only when the terms change in a way people must agree to. The browser can't write either column (migration 115's column grants).
+
+## Data export (`GET /api/account/export`)
+
+`src/lib/accountExport.ts` lists every table holding an account's data as exported or, with a reason, left out. `tests/db/accountExport.db.test.ts` reads the real schema and fails on a table in neither list, so **a new table with an `owner`, or a foreign key leading back to a user, needs an entry**. Columns named like a secret are dropped unless they are in `SAFE_COLUMNS`; `omit` covers secrets with innocent names, such as webhook addresses. `scan_results` holds only the latest finished scan of each site (25 at most), to keep the file a size the server can answer with. Session only, no account parameter, three an hour, audited as `account.data_exported`. A failed read fails the export: it never sends part of an account as the whole.
+
 ## Account erasure (30-day promise)
 
 /privacy promises erasure within 30 days of a request. `POST /api/account/request-deletion` (session only, never an API key) records it in `deletion_requests` (`048_deletion_requests.sql`: one pending row per owner, `due_at` = +30 days, **no foreign key** so the record of fulfilment survives the erasure, owner-read, service-role-write) via `src/lib/accountErasure.ts`'s `recordDeletionRequest`, audits it and emails the operator; a repeat request returns the same deadline and sends nothing. Erasure stays a deliberate operator step: `npm run account:erase -- <email or user id> [--confirm] [--keep-stripe-subscription]` (dry run by default) runs `planErasure`/`eraseAccount`, which cancels a still-billing Stripe subscription first (if that fails nothing else happens), deletes report PDFs and security-profile documents, clears the person from the audit log, deletes the auth user (ON DELETE CASCADE does the rest), clears the audit log once more for anything written meanwhile (Stripe's cancellation webhook records the address) and marks the request completed. Everything up to deleting the user can be repeated, so after a failure fix the cause and run the same command again. The dry run also calls the database function below, so it stops before anything is changed if `099_account_erasure.sql` isn't applied.
@@ -456,6 +498,7 @@ Key tables (all in `sql/migrations/`):
 - `scans` + `scan_results` — scan records and findings/score; RLS-protected by owner
 - `scan_jobs` — the on-demand + scheduled queue (`008_scan_jobs.sql`); `claim_scan_job()` RPC does the `SKIP LOCKED` claim
 - `repo_connections` — GitHub repos per user (unique on owner + repo, `009_repo_connections.sql`); `target_host` (077) is the site the repository belongs to, and only the repository linked to the scanned site is used by the repo-backed checks (`repoTargets.ts`); an unlinked one is never scanned. `link_reminder_sent_at` (080) records the one reminder email — see "Which repository a scan uses"
+- `chat_alert_failures` — Slack and Teams channels whose last alert wasn't accepted (`129_chat_alert_failures.sql`, `src/lib/chatAlertHealth.ts`). Every customer chat alert goes through `sendTracked()`: the first failure emails the owner once, and the next accepted message or a newly saved link deletes the row. Service-role only
 - `finding_assignments` — one assignee per (owner, target host, checkId) (`078_finding_assignments.sql`); service-role only, no client policy — see "Cross-site findings view"
 - `lookout_reports` + `lookout_report_items` — Lookout analyst reports and their per-finding items (`075_lookout_reports.sql`); service-role only, read through the API — see "Lookout reports"
 - `workspace_connections` — the Google Workspace refresh token per owner for the posture checks (`076_workspace_connections.sql`, unique on owner; the token is sealed and listed in `STRING_SECRET_TARGETS`); service-role only, built dark until OT-58
@@ -599,7 +642,9 @@ Nav items and active-state matching live in `AppNav.tsx` (`NAV_ITEMS`,
 `src/lib/rateLimit.ts` uses Upstash Redis (`UPSTASH_REDIS_REST_URL` +
 `UPSTASH_REDIS_REST_TOKEN`) for shared state across Function instances. Falls
 back to an in-memory `Map` in dev — not safe across instances; don't rely on it
-in production. `getClientIp` takes the entry `TRUSTED_PROXY_HOPS` (default 2)
+in production. Any answer from Upstash that isn't a count is a store failure: the
+request is let through (refused with `failClosed`, as `/check` does), and
+`/api/health` turns degraded (`checks.redis`). `getClientIp` takes the entry `TRUSTED_PROXY_HOPS` (default 2)
 from the right of `X-Forwarded-For` and strips the port; `GET /api/client-ip`
 returns what it resolves — probe it with a forged header after any hosting
 change. See rule 18.
@@ -607,8 +652,13 @@ change. See rule 18.
 #### Payments
 
 Stripe webhooks at `src/pages/api/stripe/webhook.ts` update `subscriptions` on
-`checkout.session.completed`, `invoice.payment_failed` and
-`customer.subscription.deleted`. Requires `STRIPE_WEBHOOK_SECRET` and the
+`checkout.session.completed`, `customer.subscription.updated`,
+`invoice.payment_failed` and
+`customer.subscription.deleted`. **A failed payment keeps the plan on for 7
+days** (`src/lib/paymentGrace.ts`, migration 126): the row stays `active` with
+`grace_until` set, so no plan check changes, and one email goes out. The hourly
+enqueue run (`lapseExpiredGrace`) then marks it `past_due` and sends one more. A
+payment that succeeds clears the date. Requires `STRIPE_WEBHOOK_SECRET` and the
 `STRIPE_PRICE_*` vars. Until the price IDs are set, checkout answers 503
 `checkout_unavailable` (customer wording plus a contact link on /pricing; the
 missing variable is logged server-side, never sent to the browser). `plan` is

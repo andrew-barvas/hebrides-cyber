@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { decideTicketAction, ticketHostOf, buildProviderClient, type TicketLink } from "./ticketLinks";
+import { decideTicketAction, ticketHostOf, buildProviderClient, findTicketIntegration, findTicketLink, recordTicketLink, type TicketLink } from "./ticketLinks";
+import { fakeSupabase } from "./phishing/testFixtures";
 import { sealSecrets } from "./credentialEncryption";
 
 function link(overrides: Partial<TicketLink> = {}): TicketLink {
@@ -159,5 +160,27 @@ describe("buildProviderClient — secrets stored encrypted", () => {
     expect(buildProviderClient(sealed)).toBeNull();
     process.env.CREDENTIALS_ENC_KEY = Buffer.alloc(32, 9).toString("base64");
     expect(buildProviderClient(sealed)).toBeNull();
+  });
+});
+
+// Read as "no ticket yet", a failed lookup opened a second ticket for the same finding.
+describe("when the database can't be read or written", () => {
+  const down = () => fakeSupabase(() => ({ error: { message: "connection reset" } })).client;
+  it("fails instead of finding no ticket, or no tracker", async () => {
+    await expect(findTicketLink(down(), "o1", "jira", "a.example", "headers.missing-csp")).rejects.toThrow(/connection reset/);
+    await expect(findTicketIntegration(down(), "o1")).rejects.toThrow(/connection reset/);
+  });
+  it("says when a new ticket wasn't recorded", async () => {
+    const entry = { owner: "o1", provider: "jira" as const, targetHost: "a.example", checkId: "headers.missing-csp", issueKey: "SEC-1", issueUrl: "https://t.example/SEC-1" };
+    expect(await recordTicketLink(down(), entry)).toBe(false);
+    const fine = fakeSupabase();
+    expect(await recordTicketLink(fine.client, entry)).toBe(true);
+    expect(fine.calls[0]).toMatchObject({ table: "ticket_links", op: "upsert", values: { issue_key: "SEC-1", closed_at: null } });
+  });
+  it("finds a ticket and a tracker, or neither", async () => {
+    const rows = fakeSupabase((c) => ({ data: { id: c.table } })).client;
+    expect(await findTicketLink(rows, "o1", "jira", "a.example", "x")).toEqual({ id: "ticket_links" });
+    expect(await findTicketIntegration(rows, "o1")).toEqual({ id: "ticket_integrations" });
+    expect(await findTicketLink(fakeSupabase().client, "o1", "jira", "a.example", "x")).toBeNull();
   });
 });

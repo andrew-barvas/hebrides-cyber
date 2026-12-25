@@ -11,7 +11,8 @@ import { lookalikeTechniqueLabel } from "./lookalikeDomainMonitor";
 export const REPORT_LOOKALIKES_MAX = 20;
 
 export type ReportLookalike = { domain: string; targetDomain: string; how: string; spottedAt: string; certificateSeenAt: string };
-export type ReportLookalikes = { available: boolean; newInPeriod: ReportLookalike[]; totalKnown: number };
+/** `failed`: the read broke, so an empty list says nothing. `notLooked`: no sweep ran in the period, because the customer switched the alert off, say. */
+export type ReportLookalikes = { available: boolean; newInPeriod: ReportLookalike[]; totalKnown: number; failed?: true; notLooked?: true };
 
 type Row = { candidate_domain: string; target_domain: string; technique: string; first_seen_at: string; notified_at: string | null };
 
@@ -38,12 +39,21 @@ export async function loadReportLookalikes(supabaseAdmin: SupabaseClient, custom
       .select("candidate_domain, target_domain, technique, first_seen_at, notified_at")
       .eq("owner", customer);
     if (error) {
-      if (!isMissingSchemaError(error)) console.error("[lookout-lookalikes] read failed:", error.message);
-      return { available: false, newInPeriod: [], totalKnown: 0 };
+      if (isMissingSchemaError(error)) return { available: false, newInPeriod: [], totalKnown: 0 };
+      console.error("[lookout-lookalikes] read failed:", error.message);
+      return { available: false, failed: true, newInPeriod: [], totalKnown: 0 };
     }
-    return { available: true, ...lookalikesForPeriod((data ?? []) as Row[], periodStart, periodEnd) };
+    const section = lookalikesForPeriod((data ?? []) as Row[], periodStart, periodEnd);
+    if (section.newInPeriod.length > 0) return { available: true, ...section };
+    // Only each domain's last sweep is kept, so one since the period began is the test.
+    const sweeps = await supabaseAdmin.from("lookalike_domain_sweeps").select("swept_at").eq("owner", customer).gte("swept_at", `${periodStart}T00:00:00Z`).limit(1);
+    if (sweeps.error) {
+      console.error("[lookout-lookalikes] sweep read failed:", sweeps.error.message);
+      return { available: false, failed: true, newInPeriod: [], totalKnown: 0 };
+    }
+    return { available: true, ...section, ...((sweeps.data ?? []).length === 0 && { notLooked: true as const }) };
   } catch {
-    return { available: false, newInPeriod: [], totalKnown: 0 };
+    return { available: false, failed: true, newInPeriod: [], totalKnown: 0 };
   }
 }
 

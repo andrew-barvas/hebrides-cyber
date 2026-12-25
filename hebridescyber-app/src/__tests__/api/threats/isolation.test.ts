@@ -67,13 +67,14 @@ const CASES: Case[] = [
   { route: "report/schedules", method: "DELETE", body: { id: SCHEDULE }, foreign: 404 },
   { route: "tags/[id]", method: "DELETE", query: { id: TAG }, foreign: 404 },
   { route: "tags/index", method: "POST", body: { name: "Mine" } },
+  { route: "alert-history", method: "GET" },
   { route: "trends", method: "GET" },
   { route: "views/[id]", method: "PATCH", query: { id: VIEW }, body: { name: "Taken" }, foreign: 404 },
   { route: "views/[id]", method: "DELETE", query: { id: VIEW }, foreign: 404 },
   { route: "views/index", method: "GET" },
 ];
 /** Always the caller's own account, whatever ?account= says. */
-const OWN_ACCOUNT_ONLY = new Set(["alert-routes", "ce-evidence", "portfolio/index", "portfolio/metrics", "portfolio/schedules"]);
+const OWN_ACCOUNT_ONLY = new Set(["alert-history", "alert-routes", "ce-evidence", "portfolio/index", "portfolio/metrics", "portfolio/schedules"]);
 
 const modules = import.meta.glob<{ default: (req: NextApiRequest, res: NextApiResponse) => unknown }>("../../../pages/api/threats/**/*.ts");
 let db: MemoryDb;
@@ -106,6 +107,8 @@ beforeEach(() => {
     threat_exposures: [{ id: EXPOSURE, owner: ALICE, threat_id: THREAT, asset_id: ASSET, verdict: "exposed", confidence: "high", reason: "version_in_range", evidence: { source: SECRET }, status: "open", assignee: null, patched_at: null, first_seen_at: now, last_checked_at: now, last_changed_at: now }],
     threat_exposure_events: [{ id: 1, exposure_id: EXPOSURE, owner: ALICE, at: now, kind: "opened", to_value: SECRET }],
     threat_owner_summaries: [{ owner: ALICE, threat_id: THREAT, exposed: 7777, possibly: 0, not_seen: 0, error: 0, fixed: 0, check_failed: 0, updated_at: now }],
+    audit_logs: [{ owner: ALICE, action: "threat_alert.sent", created_at: now, metadata: { threat: SECRET, route: "exposed", exposure_ids: [EXPOSURE], channels: ["email"] } }],
+    threat_alerts: [{ owner: ALICE, threat_id: THREAT, asset_id: ASSET, exposure_id: EXPOSURE, verdict_rank: 2, route: "exposed", created_at: now }],
     account_tags: [{ id: TAG, owner: ALICE, name: SECRET }],
     saved_views: [{ id: VIEW, owner: ALICE, created_by: ALICE, scope: "threat_exposures", name: SECRET, shared: true, is_default: false, filters: {}, sort: "priority", group_by: null, columns: ["threat"], updated_at: now }],
     scheduled_reports: [
@@ -148,6 +151,11 @@ describe("another customer's Threat Watch data", () => {
     expect(r.body).not.toContain(SECRET);
     expect(r.body).not.toContain("7777");
     expect(alices()).toBe(before);
+  });
+
+  it("leaves another account's alerts out of the alert history", async () => {
+    const mine = await asMallory({ route: "alert-history", method: "GET" });
+    expect(JSON.parse(mine.body).entries).toEqual([]);
   });
 
   it.each(CASES.filter((c) => !OWN_ACCOUNT_ONLY.has(c.route)).map((c) => [name(c), c] as const))("%s: asking for their account is a 404", async (_n, c) => {

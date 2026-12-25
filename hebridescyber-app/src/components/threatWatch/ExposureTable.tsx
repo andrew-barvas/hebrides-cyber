@@ -13,6 +13,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
 import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "@/lib/threatWatch/reasons";
 import { cn } from "@/lib/utils";
@@ -134,7 +135,7 @@ export const checksPhrase = (checks: AssetKind[]) => {
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 };
 
-export function AmIAffected({ token, slug, status, checks, account }: { token: string; slug: string; status: YourStatus | null | undefined; checks: AssetKind[]; account?: string }) {
+export function AmIAffected({ token, slug, status, checks, account, agentAvailable = AGENT_AVAILABLE }: { token: string; slug: string; status: YourStatus | null | undefined; checks: AssetKind[]; account?: string; agentAvailable?: boolean }) {
   const [page, setPage] = useState<PageState>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [now] = useState(() => Date.now());
@@ -203,7 +204,7 @@ export function AmIAffected({ token, slug, status, checks, account }: { token: s
         </Alert>
       )}
       {page.state === "ready" && page.rows.length === 0 && checks.length > 0 && (
-        <p className="text-sm text-cybermuted">We have nothing to check yet. Add a site, list your office kit, or install the device agent.</p>
+        <p className="text-sm text-cybermuted">We have nothing to check yet. {agentAvailable ? "Add a site, list your office kit, or install the device agent." : "Add a site or list your office kit."}</p>
       )}
       {page.state === "ready" && page.rows.length > 0 && (
         <>

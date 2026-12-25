@@ -74,7 +74,8 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
 
     const q: Record<string, unknown> = {
       select: (cols?: string) => {
-        columns = !cols || cols === "*" ? null : cols.split(",").map((c) => c.trim());
+        // A joined table, `other(a, b)`, is seeded whole under its name.
+        columns = !cols || cols === "*" ? null : cols.replace(/\([^()]*\)/g, "").split(",").map((c) => c.trim());
         // "findings:results->findings" reads as the row's own `findings`.
         columns = columns?.map((c) => c.split(":")[0]) ?? null;
         return q;
@@ -83,6 +84,16 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
       is: (c: string, v: null) => (filters.push((r) => (r[c] ?? null) === v), q),
+      // Only "col.is.null" and "col.lt.value" terms.
+      or: (terms: string) => {
+        const tests = terms.split(",").map((t) => {
+          const [, c, how, v] = /^(\w+)\.(is|lt)\.(.+)$/.exec(t) ?? [];
+          if (!c || (how === "is" && v !== "null")) throw new Error(`fakeDb: or(${t}) isn't supported`);
+          return (r: Row) => (how === "is" ? (r[c] ?? null) === null : r[c] != null && String(r[c]) < v);
+        });
+        filters.push((r) => tests.some((f) => f(r)));
+        return q;
+      },
       not: (c: string, how: string, v: unknown) => {
         if (how === "in") {
           const ids = String(v).slice(1, -1).split(",");

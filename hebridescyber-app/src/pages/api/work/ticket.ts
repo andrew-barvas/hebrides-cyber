@@ -35,7 +35,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (finding.work?.issue_url) return res.status(200).json({ created: false, issueKey: finding.work.issue_key, issueUrl: finding.work.issue_url });
   if (finding.retest === "fixed") return res.status(409).json({ error: "A retest has confirmed this is fixed, so it needs no ticket." });
 
-  const integration = await findTicketIntegration(supabaseAdmin, me);
+  let integration: Awaited<ReturnType<typeof findTicketIntegration>>;
+  try {
+    integration = await findTicketIntegration(supabaseAdmin, me);
+  } catch (err) {
+    return respondInternalError(res, ROUTE, err as Error, { publicMessage: "Could not read your ticket tracker connection. Try again." });
+  }
   const client = integration && buildProviderClient(integration);
   if (!client) return res.status(409).json({ error: "Connect a ticket tracker under Integrations first." });
 

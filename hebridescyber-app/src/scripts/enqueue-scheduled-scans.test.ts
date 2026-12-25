@@ -60,6 +60,22 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
   });
 });
 
+describe("enqueue-scheduled-scans and a failed payment", () => {
+  const sub = (grace_until: string) => [
+    { id: "sub1", owner: "o1", plan: "pro", status: "active", grace_until },
+    { id: "sub2", owner: "o2", plan: "pro", status: "active", grace_until: null },
+  ];
+
+  it("scans until the grace period ends", async () => {
+    expect(await run({ subscriptions: sub("2026-12-16T04:00:00Z") })).toHaveLength(1);
+  });
+
+  it("stops once it has, and marks the plan past due", async () => {
+    expect(await run({ subscriptions: sub("2026-12-16T02:00:00Z") })).toHaveLength(0);
+    expect((state.db as MemoryDb).rows("subscriptions").map((s) => s.status)).toEqual(["past_due", "active"]);
+  });
+});
+
 describe("enqueue-scheduled-scans and scan windows", () => {
   const site = (id: string, url: string, start: string | null, end: string | null) => ({ id, owner: "o1", target_url: url, scan_window_start: start, scan_window_end: end, scan_window_tz: "UTC" });
   const OPEN = site("t-open", "https://open.test/", "22:00:00", "06:00:00");
@@ -158,5 +174,16 @@ describe("enqueue-scheduled-scans on accounts larger than one database answer", 
     );
     expect(error).toHaveBeenCalled();
     expect(JSON.stringify(error.mock.calls)).not.toContain("site-1.test");
+  });
+
+  it.each(["scan_jobs", "scans"])("queues no second scan of a site when its earlier %s can't be read", async (table) => {
+    const { queued, log, error } = await runCapped(
+      { subscriptions: [{ id: "sub1", owner: "o1", plan: "pro", status: "active" }], monitored_targets: [target(1, "o1")] },
+      (db) => db.fail({ table, op: "select", message: "statement timeout" })
+    );
+    expect(queued).toEqual([]);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("t-00001"), "statement timeout");
+    expect(JSON.stringify(error.mock.calls)).not.toContain("site-1.test");
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("1 unreadable"));
   });
 });

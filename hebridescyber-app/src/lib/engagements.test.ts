@@ -122,10 +122,10 @@ describe("applyScopeChanges", () => {
   const actions = () => audit.mock.calls.map((c) => (c[1] as { action: string }).action);
 
   it("normalises the host, stores who added it, and audits", async () => {
-    const { admin, writes } = fakeAdmin({});
+    const { admin, writes } = fakeAdmin({ assets: [{ data: { id: "asset-1" } }] });
     const result = await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: " A.Example.COM ", included: true, trustGroup: "shop" }], remove: [] });
     expect(result).toEqual({ status: "ok", data: { added: [{ host: "a.example.com", included: true }], removed: [], refused: [] } });
-    expect(writes.find((w) => w.op === "insert")?.row).toEqual({ engagement_id: "eng-1", owner: "owner-1", host: "a.example.com", included: true, trust_group: "shop", added_by: "admin-1" });
+    expect(writes.find((w) => w.op === "insert")?.row).toEqual({ engagement_id: "eng-1", owner: "owner-1", host: "a.example.com", included: true, trust_group: "shop", added_by: "admin-1", asset_id: "asset-1" });
     expect(actions()).toEqual(["engagement_scope.host_added"]);
   });
 
@@ -164,6 +164,13 @@ describe("applyScopeChanges", () => {
     const { admin, writes } = fakeAdmin({});
     await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: "a.test", included: false }], remove: [] });
     expect(writes.map((w) => w.op)).toEqual(["update", "insert"]);
+  });
+
+  it("changes nothing when the asset register can't be read", async () => {
+    const { admin, writes } = fakeAdmin({ assets: [{ error: { code: "XX000" } }] });
+    expect((await applyScopeChanges(admin, ENGAGEMENT, "admin-1", { add: [{ host: "a.test", included: true }], remove: [] })).status).toBe("error");
+    expect(writes).toEqual([]);
+    expect(actions()).toEqual([]);
   });
 
   it("is a failure on a failed write, without claiming the change", async () => {

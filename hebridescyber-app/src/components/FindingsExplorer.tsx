@@ -15,6 +15,7 @@ import { Download, ShieldCheck } from "lucide-react";
 import { ExploitabilityChip, ExploitabilityPanel } from "@/components/ExploitabilityDetails";
 import { FindingWorkPanel, SeverityBadge, StatusBadge } from "@/components/FindingWorkflow";
 import { Alert } from "@/components/ui/alert";
+import { ReviewDateField, canHaveReviewDate } from "@/components/ReviewDateField";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -361,7 +362,7 @@ function BulkBar({
   count: number;
   disabled: boolean;
   status: BulkStatus;
-  onApply: (choice: BulkChoice, reason: string, snoozeDays: number) => void;
+  onApply: (choice: BulkChoice, reason: string, endsInDays: number | null) => void;
   onClear: () => void;
   /** Empty when assigning isn't available on this server. */
   assignees: Assignee[];
@@ -372,6 +373,7 @@ function BulkBar({
   const [choice, setChoice] = useState<BulkChoice | null>(null);
   const [reason, setReason] = useState("");
   const [days, setDays] = useState<number>(SNOOZE_PRESET_DAYS[1]);
+  const [reviewDays, setReviewDays] = useState<number | null>(null);
   const length = reasonLength(reason.trim());
   const reasonOk = length >= TRIAGE_REASON_MIN && length <= TRIAGE_REASON_MAX;
   const saving = status.kind === "saving";
@@ -430,7 +432,7 @@ function BulkBar({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (reasonOk) onApply(choice, reason.trim(), days);
+            if (reasonOk) onApply(choice, reason.trim(), choice === "snoozed" ? days : canHaveReviewDate(choice) ? reviewDays : null);
           }}
         >
           <p className="text-xs text-cybermuted">
@@ -439,6 +441,7 @@ function BulkBar({
             {choice === "not_applicable" && "Real, but they don't apply here. The findings leave your open list and SLAs, but still count towards the score."}
             {choice === "snoozed" && "Hidden until the date, then back in your open list with their original SLA deadline."}
           </p>
+          {canHaveReviewDate(choice) && <ReviewDateField value={reviewDays} onChange={setReviewDays} />}
           {choice === "snoozed" && (
             <div className="max-w-xs space-y-1.5">
               <Label htmlFor={`${id}-days`}>Snooze for</Label>
@@ -588,10 +591,10 @@ export default function FindingsExplorer({
     });
   }, []);
 
-  async function applyBulk(choice: BulkChoice, reason: string, snoozeDays: number) {
+  async function applyBulk(choice: BulkChoice, reason: string, endsInDays: number | null) {
     if (!token) return;
     const rows = [...selected].map((k) => byKey.get(k)).filter((r): r is FindingRow => Boolean(r));
-    const expiresAt = choice === "snoozed" ? new Date(Date.now() + snoozeDays * DAY_MS).toISOString() : null;
+    const expiresAt = endsInDays === null ? null : new Date(Date.now() + endsInDays * DAY_MS).toISOString();
     setBulk({ kind: "saving" });
     try {
       for (let i = 0; i < rows.length; i += TRIAGE_BULK_MAX) {

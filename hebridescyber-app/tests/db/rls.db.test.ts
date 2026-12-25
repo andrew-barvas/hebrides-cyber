@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "version_reads"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -121,6 +121,8 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   contact_enquiries: { sql: "insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', $1::text)", param: "m" },
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
   asset_sync_runs: { sql: "insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", param: A },
+  asset_list_checks: { sql: "insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", param: A },
+  agent_retired_tokens: { sql: "insert into agent_retired_tokens (token_hash, device_id) values (repeat('c', 64), $1)", param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 
@@ -198,6 +200,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await q("insert into asset_tags (asset_id, tag_id, owner) values ($1, $2, $3)", [asset.rows[0].id, tag.rows[0].id, o]);
       }
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'monitored_target', now())", [o]);
+      await q("insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'threat_watch', true)", [o]);
+      const agent = await q("insert into agent_devices (owner, name, token_hash, token_prefix) values ($1, 'PC', encode(sha256($2::bytea), 'hex'), 'hcd_x') returning id", [o, `now-${o}`]);
+      await q("insert into agent_retired_tokens (token_hash, device_id) values (encode(sha256($1::bytea), 'hex'), $2)", [`old-${o}`, agent.rows[0].id]);
       const job = await q("insert into scan_jobs (owner, target_url, scan_profile) values ($1, $2, 'exposure') returning id", [o, `https://${h}`]);
       const recheck = await q("insert into exposure_rechecks (owner, target_url, target_host, reason, scan_job_id) values ($1, $2, $3, 'kev', $4) returning id", [o, `https://${h}`, h, job.rows[0].id]);
       await q("insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product, recheck_id, recheck_status, match_tech, match_ranges) values ($1, $2, 'CVE-2099-9', 'affected', 'OpenSSH', $3, 'queued', 'svc:22/tcp', '[{\"source\":\"nvd\",\"endExcluding\":\"9.8\"}]')", [o, h, recheck.rows[0].id]);
@@ -329,12 +334,16 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
 
   describe("lookout_reports and lookout_report_items", () => {
     it("are service-role-only: admins write and customers read through the API", async () => {
-      await asActor(db, service, async (c) => {
-        await c.query("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date)", [A]);
-      });
-      for (const table of ["lookout_reports", "lookout_report_items"]) {
-        expect(await count(asA, `select 1 from ${table}`)).toBe(0);
-        expect(await count(anon, `select 1 from ${table}`)).toBe(0);
+      // Written for good (asActor rolls back), so there is something not to see.
+      const report = await db.pool.query("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date) returning id", [A]);
+      try {
+        await db.pool.query("insert into lookout_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
+        await db.pool.query("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, A]);
+        await db.pool.query("insert into certificate_reminders (owner, host, valid_to, stage) values ($1, 'a.example', now(), 7)", [A]);
+        await expectServiceRoleOnly(["lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders"]);
+      } finally {
+        await db.pool.query("delete from lookout_reports where id = $1", [report.rows[0].id]);
+        await db.pool.query("delete from certificate_reminders where owner = $1", [A]);
       }
       const ins = "insert into lookout_reports (customer, period_start, period_end) values (gen_random_uuid(), current_date, current_date)";
       expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
@@ -368,8 +377,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         async (eng) => {
           const report = await db.pool.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng, A]);
           await db.pool.query("insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
+          await db.pool.query("insert into engagement_report_versions (report_id, engagement_id, owner, version, content, sha256, published_at) values ($1, $2, $3, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, eng, A]);
         },
-        () => expectServiceRoleOnly(["engagement_reports", "engagement_report_items"]),
+        () => expectServiceRoleOnly(["engagement_reports", "engagement_report_items", "engagement_report_versions"]),
       );
       const ins = "insert into engagement_reports (engagement_id, owner) values (gen_random_uuid(), gen_random_uuid())";
       expect(await asActor(db, asA, (c) => attempt(c, ins))).toMatchObject({ ok: false, code: "42501" });
@@ -771,8 +781,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect((await attempt(c, "update users set full_name = 'x' where id = $1", [A])).rowCount).toBe(0);
         expect((await attempt(c, "insert into users (id, email) values (gen_random_uuid(), 'new@x.test')")).ok).toBe(false);
         // Invitations and training access find people by email, so it isn't theirs to change.
-        for (const column of ["email", "stripe_customer_id"]) {
-          const r = await attempt(c, `update users set ${column} = 'someone.else@x.test' where id = $1`, [B]);
+        for (const column of ["email", "stripe_customer_id", "terms_version", "terms_accepted_at"]) {
+          const value = column === "terms_accepted_at" ? "2026-01-01" : "someone.else@x.test";
+          const r = await attempt(c, `update users set ${column} = '${value}' where id = $1`, [B]);
           expect(r.ok, column).toBe(false);
           expect(r.code, column).toBe("42501");
         }
@@ -889,8 +900,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into asset_sources (asset_id, owner, source, source_id) values ($1, $2, 'easm', 'gone.test')", [asset.rows[0].id, owner]);
       await q("insert into asset_events (asset_id, owner, kind) values ($1, $2, 'first_seen')", [asset.rows[0].id, owner]);
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", [owner]);
+      await q("insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", [owner]);
       await q("delete from auth.users where id = $1", [owner]);
-      for (const table of [...TABLES, "asset_sync_runs"]) {
+      for (const table of [...TABLES, "asset_sync_runs", "asset_list_checks"]) {
         const { rows } = await q(`select count(*)::int n from ${table} where owner = $1`, [owner]);
         expect(rows[0].n, table).toBe(0);
       }
@@ -1059,6 +1071,17 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       expect(upd.ok ? upd.rowCount : 0).toBe(0);
     });
 
+    it("keeps changes and who was told about them (123) service-role-only", async () => {
+      const { rows } = await db.pool.query("insert into threat_changes (threat_id, cve_id, kind, change_key) values ($1, 'CVE-2099-1', 'likelihood', '0.4') returning id", [PUB]);
+      await db.pool.query("insert into threat_change_alerts (change_id, owner) values ($1, $2)", [rows[0].id, A]);
+      for (const table of ["threat_changes", "threat_change_alerts"]) {
+        expect(await count(service, `select 1 from ${table}`)).toBe(1);
+        for (const actor of [asA, asB, asM, anon]) expect(await count(actor, `select 1 from ${table}`)).toBe(0);
+      }
+      const again = "insert into threat_changes (threat_id, cve_id, kind, change_key) values ($1, 'CVE-2099-1', 'likelihood', '0.4')";
+      await expect(db.pool.query(again, [PUB])).rejects.toThrow();
+    });
+
     it("keeps the exploited list (110) service-role-only, one row per CVE", async () => {
       const ins = (cve: string) => `insert into exploited_vulnerabilities (cve_id, product, date_added) values ('${cve}', 'Mitel MiCollab', '2026-12-18')`;
       expect(await count(service, "select 1 from exploited_vulnerabilities")).toBe(1);
@@ -1156,6 +1179,20 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect(upd.ok ? upd.rowCount : 0).toBe(0);
         expect((await attempt(c, "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-52')", [A])).ok).toBe(false);
       });
+    });
+  });
+
+  describe("chat_alert_failures (129)", () => {
+    it("is service-role-only, with one row per account and channel", async () => {
+      const add = "insert into chat_alert_failures (owner, channel) values ($1, $2)";
+      await db.pool.query(add, [A, "slack"]);
+      try {
+        await expectServiceRoleOnly(["chat_alert_failures"]);
+        await expect(db.pool.query(add, [A, "slack"])).rejects.toThrow();
+        await expect(db.pool.query(add, [A, "email"])).rejects.toThrow();
+      } finally {
+        await db.pool.query("delete from chat_alert_failures where owner = $1", [A]);
+      }
     });
   });
 

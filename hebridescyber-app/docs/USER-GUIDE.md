@@ -194,6 +194,8 @@ neither), critical-finding email alerts (every active plan, including
 Basic), outbound webhooks on scan completion (HMAC-signed, for anyone
 building their own integration), and the monthly digest email.
 
+**Setting up Microsoft Teams.** In Teams, open the Workflows app and choose the template "Send webhook alerts to a channel" (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL, and paste it under Dashboard → Integrations → Microsoft Teams. Save, then press "Send test" and check that the message appears in the channel. Links made with the older Incoming Webhook connector no longer work, because Microsoft retired it in May 2026; the Integrations page tells you if yours is one. Slack has the same "Send test" button. If Slack or Teams stops accepting your alerts, we email you once and show a warning on the Integrations page until it works again.
+
 **Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
 
 **Uptime monitoring (Pro and above).** Connect your own UptimeRobot account under Dashboard → Integrations → Uptime monitoring (the free UptimeRobot plan checks every 5 minutes). Hebrides creates monitors for your verified sites in your account, shows whether each is up or down (on the Integrations card and next to each site under Assets → monitored sites), and sends one message (email, plus Slack/Teams if set) when a site goes down and one when it recovers. Your monitors and UptimeRobot's terms stay with your account; disconnecting here does not delete them.
@@ -265,6 +267,21 @@ monitoring, authenticated scanning, team collaboration) are not currently
 server-enforced. This section describes what the product is *designed* and
 *sold* to do; the matrix describes what the code actually checks.
 
+If a payment fails, we email the account once. Scans and paid features carry on
+for 7 days, and the dashboard shows the date. If the payment still hasn't gone
+through they pause, with one more email, and start again by themselves once it
+does.
+
+### 3.7a Your account and your data
+
+- **Terms.** Creating an account needs the Terms of Service ticked. Anyone who
+  hasn't accepted the current version, including people who sign up with
+  Google, is asked at the top of the dashboard until they do.
+- **Download your data.** Account, "Your data" gives a JSON file of the
+  account, sites, findings, settings and history, up to three times an hour.
+  Passwords, tokens and webhook addresses are left out. The file lists what
+  else isn't in it and why. A team member gets their own data, not the owner's.
+
 ### 3.8 Content
 
 An auto-generated daily security blog and a separate weekly newsletter,
@@ -283,7 +300,8 @@ management — gated behind `is_admin`, server-side.
 
 ### 4.1 New customer, free scan
 
-1. Visit the homepage, enter a domain, sign up (magic link or Google).
+1. Visit the homepage, enter a domain, accept the terms and sign up (magic
+   link or Google).
 2. Submit a scan → prove domain ownership (DNS TXT record or a file
    upload) — this is required before any scan actually runs, so the
    platform never scans a domain the caller doesn't control.

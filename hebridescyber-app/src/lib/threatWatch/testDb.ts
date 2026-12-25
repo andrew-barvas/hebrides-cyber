@@ -54,6 +54,9 @@ function andOf(expr: string): Filter {
 
 /** One selected column: a name, or alias:column->key->key into its JSON. */
 function pick(r: Row, column: string): [string, unknown] {
+  // A joined row is seeded whole, under its table's name.
+  const joined = /^([a-z_]+)!inner\(/.exec(column);
+  if (joined) return [joined[1], r[joined[1]] ?? null];
   const m = /^([a-z_]+):([a-z_]+)((?:->[A-Za-z_]+)+)$/.exec(column);
   if (!m) return [column, r[column] ?? null];
   let value: unknown = r[m[2]];
@@ -69,6 +72,8 @@ const UNIQUE: Record<string, string[][]> = {
   threat_eval_jobs: [["job_key"]],
   threat_watch_runs: [["job"]],
   threat_alerts: [["owner", "threat_id", "asset_id", "verdict_rank"]],
+  threat_changes: [["threat_id", "cve_id", "kind", "change_key"]],
+  threat_change_alerts: [["change_id", "owner"]],
   webhook_deliveries: [["webhook_id", "event_id"]],
   threat_checklist_progress: [["exposure_id", "item_position"]],
   threat_rechecks: [["scan_job_id"]],

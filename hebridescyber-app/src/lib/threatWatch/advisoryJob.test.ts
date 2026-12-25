@@ -125,7 +125,7 @@ describe("runAdvisoryIntake over the recorded feeds", () => {
   it("stores each advisory's details, for drafts already in the catalogue too", async () => {
     const sb = db((c) => (c.table === "threat_cves" && c.op === "select" ? { data: [{ threat_id: "d1", cve_id: "CVE-2026-105519", threats: { origin: "advisory_auto", status: "draft" } }] } : undefined));
     const out = await runAdvisoryIntake(sb.client, { fetchText: feeds(), now: NOW });
-    const rows = sb.calls.find((c) => c.table === "threat_advisory_facts")!.values as Array<{ cve_id: string; feed: string; signal: string }>;
+    const rows = sb.calls.find((c) => c.table === "threat_advisory_facts" && c.op === "upsert")!.values as Array<{ cve_id: string; feed: string; signal: string }>;
     expect(out.drafted).not.toContain("CVE-2026-105519");
     expect(rows.find((r) => r.cve_id === "CVE-2026-105519")).toMatchObject({ feed: "msrc", signal: "exploited", score: 8.1, exploited: true, retrieved_at: NOW.toISOString() });
     expect(rows.filter((r) => r.cve_id === "CVE-2026-142748").map((r) => r.feed)).toEqual(["msrc", "ncsc"]);
@@ -136,7 +136,7 @@ describe("runAdvisoryIntake over the recorded feeds", () => {
     const pending = await runAdvisoryIntake(db((c) => (c.table === "threat_advisory_facts" ? { error: { code: "42P01", message: 'relation "threat_advisory_facts" does not exist' } } : undefined)).client, { fetchText: feeds(), now: NOW });
     expect([pending.drafted.length, pending.factsPending, pending.errors]).toEqual([7, true, []]);
     const failed = await runAdvisoryIntake(db((c) => (c.table === "threat_advisory_facts" ? { error: { message: "down" } } : undefined)).client, { fetchText: feeds(), now: NOW });
-    expect(failed.errors).toEqual(["could not store the advisory details: down"]);
+    expect(failed.errors).toEqual(["could not compare the fix advice: down"]);
   });
 
   it("writes nothing on a dry run", async () => {

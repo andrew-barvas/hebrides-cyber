@@ -29,6 +29,7 @@ import { createHash } from "node:crypto";
 import type { Finding } from "./index";
 import { extractScriptTags } from "./webapp";
 import * as FIX from "./remediationText";
+import { isNoAnswer } from "./httpProbe";
 
 export type JsSecretProvider =
   | "aws-access-key"
@@ -75,7 +76,7 @@ export type JsSourcemapHit = {
 };
 
 export type JsSecretsResult =
-  | { status: "checked"; secrets: JsSecretHit[]; endpoints: JsEndpointHit[]; sourcemaps: JsSourcemapHit[] }
+  | { status: "checked"; secrets: JsSecretHit[]; endpoints: JsEndpointHit[]; sourcemaps: JsSourcemapHit[]; /** checkIds whose request got no answer (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "not_applicable" }
   | { status: "error"; note: string };
 
@@ -325,16 +326,19 @@ export async function checkJsSecrets(targetUrl: string): Promise<JsSecretsResult
 
   if (scriptUrls.length === 0 && page.text.trim().length === 0) return { status: "not_applicable" };
 
+  let scriptsUnread = false;
+  const mapsUnread: string[] = [];
   const fetchedScripts: Array<{ url: string; text: string }> = [];
   for (const url of scriptUrls.slice(0, MAX_SCRIPTS)) {
     try {
       const s = await fetchText(url, SCRIPT_TIMEOUT_MS, MAX_SCRIPT_CHARS);
+      if (isNoAnswer(s.status)) scriptsUnread = true;
       if (s.ok) {
         sources.push({ label: url, text: s.text });
         fetchedScripts.push({ url, text: s.text });
       }
     } catch {
-      // a script we couldn't read just contributes nothing
+      scriptsUnread = true;
     }
   }
 
@@ -355,8 +359,10 @@ export async function checkJsSecrets(targetUrl: string): Promise<JsSecretsResult
       try {
         map = await fetchText(candidate, SCRIPT_TIMEOUT_MS, MAX_SCRIPT_CHARS);
       } catch {
+        mapsUnread.push(candidate);
         continue; // couldn't fetch — no evidence either way
       }
+      if (isNoAnswer(map.status)) mapsUnread.push(candidate);
       if (!map.ok) continue; // a 404 map is nothing — evidence discipline
       const parsed = parseSourcemap(map.text);
       if (!parsed) continue; // 200 but not actually a source map
@@ -372,7 +378,14 @@ export async function checkJsSecrets(targetUrl: string): Promise<JsSecretsResult
   const { secrets, endpoints } = discoverJsSecrets(sources);
   // We read the page, scripts and any sourcemaps and report what we evidenced
   // (possibly nothing) — a genuine, evidenced result for this check.
-  return { status: "checked", secrets, endpoints, sourcemaps };
+  // What a script or map we couldn't read might have held stays open.
+  const incompleteChecks = [
+    ...(scriptsUnread ? ["js-secrets.exposed-key", "js-secrets.exposed-endpoint", "js-secrets.exposed-sourcemap"] : []),
+    ...mapsUnread.map((url) => `js-secrets.exposed-sourcemap:${new URL(url).pathname}`),
+    // A map can inline source holding a key or an address.
+    ...(mapsUnread.length && !scriptsUnread ? ["js-secrets.exposed-key", "js-secrets.exposed-endpoint"] : []),
+  ];
+  return { status: "checked", secrets, endpoints, sourcemaps, ...(incompleteChecks.length ? { incompleteChecks } : {}) };
 }
 
 const SECRET_LABELS: Record<JsSecretProvider, { label: string; severity: Finding["severity"] }> = Object.fromEntries(

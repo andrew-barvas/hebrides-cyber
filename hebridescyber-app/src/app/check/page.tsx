@@ -21,7 +21,7 @@ export default async function CheckPage({ searchParams }: { searchParams: Promis
       </p>
       <InstantCheck initialUrl={initialUrl} />
       <p className="mt-8 text-sm text-cybermuted">
-        Own the site? <Link href="/scanner" className="text-neon">See what a full scan adds</Link>, or{" "}
+        Own the site? <Link href="/scanner" className="text-neon">See what a scan of your own site adds</Link>, or{" "}
         <Link href="/what-we-check" className="text-neon">read the full list of checks</Link>.
       </p>
     </div>

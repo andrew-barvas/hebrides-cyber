@@ -5,6 +5,7 @@
 // and where to read it, never a finding, a system's name or a credential.
 //
 // Nothing here throws or fails the action it is about: the page has it either way.
+import { sendTracked, type ChatChannel } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
 import { engagementUrl, notifyCustomer } from "./engagementNotify";
@@ -45,9 +46,9 @@ async function sendToChat(admin: SupabaseClient, engagement: Target, title: stri
   const on = channelsFor(owner);
   const url = engagementUrl(engagement.id);
   const sent: string[] = [];
-  const attempt = async (name: string, go: () => Promise<void>) => {
+  const attempt = async (name: ChatChannel, go: () => Promise<void>) => {
     try {
-      await go();
+      await sendTracked(admin, engagement.owner, name, go);
       sent.push(name);
     } catch (e) {
       console.error(`[engagement-alerts] ${name} failed:`, (e as Error).message);

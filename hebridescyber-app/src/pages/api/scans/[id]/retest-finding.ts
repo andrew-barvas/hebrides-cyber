@@ -29,6 +29,7 @@ import { isMissingSchemaError } from "@/lib/dbErrors";
 import { loadRetestSite } from "@/lib/retestSite";
 import { planGate } from "@/lib/planAccess";
 import { callerCanActFor } from "@/lib/teamAccess";
+import { ownCheckRefusal } from "@/lib/ownCheckRefusal";
 import type { Finding, ScanResults } from "@/lib/scanners";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
@@ -195,6 +196,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const stored = result.results as ScanResults & { findings?: Finding[] };
   const finding = (stored.findings ?? []).find((f) => f.checkId === checkId);
   if (!finding) return res.status(404).json({ error: `No finding with checkId "${checkId}" on this scan` });
+  const ownCheck = await ownCheckRefusal(supabaseAdmin, actingOwnerId, checkId);
+  if (ownCheck.error) return respondInternalError(res, ROUTE, ownCheck.error);
+  if (ownCheck.refusal) return res.status(400).json({ error: ownCheck.refusal, code: "not_retestable" });
 
   if (isExtendedToolFinding(checkId)) return queueDeepRetest(res, actingOwnerId, scan.target_url, { ...finding, checkId });
 

@@ -35,6 +35,8 @@ export const JOBS = [
   { file: "scheduled-reports.yml", maxHours: FREQUENT, what: "Customers' scheduled reports" },
   { file: "weekly-fix-email.yml", maxHours: WEEKLY, what: "The weekly fix email" },
   { file: "lookout-reports-due.yml", maxHours: WEEKLY, what: "Reminders to us about Lookout reports to write" },
+  { file: "due-reminders.yml", maxHours: DAILY, what: "Customers' certificate and overdue-finding reminders" },
+  { file: "threat-drafts-due.yml", maxHours: DAILY, what: "Reminders to us about Threat Watch drafts to review" },
   { file: "monthly-digest.yml", maxHours: MONTHLY, what: "The monthly score email" },
   { file: "uptime.yml", maxHours: FREQUENT, what: "The check that the site is up" },
   { file: "uptime-sync.yml", maxHours: FREQUENT, what: "Customers' uptime alerts" },
