@@ -21,8 +21,7 @@ const KNOWN_NON_IDEMPOTENT: Record<string, string> = {
 };
 
 // Numbers that are intentionally absent from the sequence.
-// 124 is reserved by the asset list branch: take it out of here when 124 lands.
-const KNOWN_GAPS = new Set([23, 124]);
+const KNOWN_GAPS = new Set([23]);
 
 describe.skipIf(!DB_TESTS_ENABLED)("migrations (real Postgres)", () => {
   let db: TestDb;
