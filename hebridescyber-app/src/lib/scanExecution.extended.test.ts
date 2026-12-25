@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const { replies, calls, customChecksMock, metadataMock } = vi.hoisted(() => ({
   replies: {} as Record<string, unknown>,
   calls: {} as Record<string, unknown[][]>,
-  customChecksMock: vi.fn(async () => [] as unknown[]),
+  customChecksMock: vi.fn(async () => ({ findings: [] as unknown[], record: { status: "not_configured" } as Record<string, unknown> })),
   metadataMock: vi.fn(),
 }));
 
@@ -183,7 +183,7 @@ function completedReplies() {
 beforeEach(() => {
   for (const k of Object.keys(replies)) delete replies[k];
   for (const k of Object.keys(calls)) delete calls[k];
-  customChecksMock.mockReset().mockResolvedValue([f("custom.owner-check")]);
+  customChecksMock.mockReset().mockResolvedValue({ findings: [f("custom.owner-check")], record: { status: "completed", templatesRun: ["owner-check"], templatesSkipped: [] } });
   metadataMock.mockReset().mockResolvedValue({
     status: "completed",
     findings: ["email", "internal-ip", "path", "author", "software", "gps"].map((type) => ({ type, value: "v", url: `${TARGET}/brochure.pdf` })),
@@ -307,7 +307,8 @@ describe("runExtendedTools: failures and gating", () => {
     for (const name of ["nuclei", "zap", "sqlmap", "subdomains", "secretScan", "whatwaf", "cmsmap", "katana", "apiSpecInjection"]) {
       expect(ext[name]).toMatchObject({ status: "error", note: expect.stringContaining(`${name} crashed`) });
     }
-    // Only the account's own checks produced anything.
+    // Only the account's own checks produced anything, and the scan says so.
+    expect(ext.customNuclei).toEqual({ status: "completed", templatesRun: ["owner-check"], templatesSkipped: [] });
     expect(ids(findings)).toEqual(["custom.owner-check"]);
     // No crawl and no discovered documents: the metadata check can't claim "none found".
     expect(ext.metadataLeak.status).toBe("error");
@@ -322,6 +323,7 @@ describe("runExtendedTools: failures and gating", () => {
     expect(ext.dependencyManifest).toMatchObject({ status: "not_applicable", note: "No repository linked to this site." });
     expect(ext.cmsmap).toMatchObject({ status: "not_applicable", note: "No CMS detected." });
     expect(ext.metadataLeak.status).toBe("not_configured");
+    expect(ext.customNuclei).toEqual({ status: "not_configured" });
     expect(supersedesReconSubdomains).toBe(false);
     expect(customChecksMock).not.toHaveBeenCalled();
   });
@@ -337,7 +339,8 @@ describe("runExtendedTools: failures and gating", () => {
     replies.nuclei = { status: "completed", findings: [] };
     replies.zap = { status: "completed", alerts: [], findings: [] };
     const tools = { ...allTools(false), nuclei: true, zap: true };
-    await runExtendedTools(TARGET, null, null, ["Next.js"], tools, DB, "owner-1", [], true);
+    const { extended } = await runExtendedTools(TARGET, null, null, ["Next.js"], tools, DB, "owner-1", [], true);
+    expect(extended.customNuclei).toEqual({ status: "not_configured" });
     expect(calls.nuclei[0]).toEqual([TARGET, ["Next.js"], { nonIntrusive: true }]);
     expect(calls.zap[0]).toEqual([TARGET, { passiveOnly: true }]);
     expect(customChecksMock).not.toHaveBeenCalled();

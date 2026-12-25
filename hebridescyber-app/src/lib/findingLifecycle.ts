@@ -19,7 +19,7 @@ import { isMissingSchemaError } from "./dbErrors";
 import { readAllRows } from "./pagedRead";
 import type { Finding } from "./scanners";
 import { findingCheckIds } from "./findingConsolidation";
-import { isExtendedToolFinding } from "./extendedToolCheckIds";
+import { customTemplateOf, isExtendedToolFinding } from "./extendedToolCheckIds";
 import { EXTENDED_TOOL_NAMES, type ExtendedToolName } from "./scanProfiles";
 
 /** A finding resolved this recently that shows up again is the same
@@ -52,6 +52,10 @@ export type ScanCoverage = {
    *  Matches the id itself or any `id:key` beneath it. Optional: coverage
    *  built by hand (tests, older callers) has none. */
   incompleteBaseChecks?: Set<string>;
+  /** Templates of the customer's own that ran, in custom checks that finished
+   *  (customChecks.ts). Only these can vouch for a custom-nuclei:* finding: a
+   *  deleted, disabled or refused template looked at nothing. Absent means none. */
+  customTemplatesRun?: Set<string>;
 };
 
 export function normaliseToolKey(name: string): string {
@@ -78,8 +82,15 @@ export function scanCoverage(
 ): ScanCoverage {
   const completedTools = new Set<string>();
   const incompleteChecks = new Set<string>();
+  const customTemplatesRun = new Set<string>();
   for (const [key, value] of Object.entries(extended ?? {})) {
     const status = (value as { status?: unknown } | null)?.status;
+    // Kept apart from completedTools: the customer's templates say nothing about any other finding.
+    if (key === "customNuclei") {
+      const ran = (value as { templatesRun?: unknown } | null)?.templatesRun;
+      if (status === "completed" && Array.isArray(ran)) for (const id of ran) if (typeof id === "string") customTemplatesRun.add(id);
+      continue;
+    }
     // "checked" is cloud posture's word for it.
     // The signed-in crawl rides on authCheck: if it didn't finish (credential
     // rejected, budget hit), its silence about crawl.auth.* findings isn't a fix.
@@ -97,7 +108,7 @@ export function scanCoverage(
     const incomplete = (value as { incompleteChecks?: unknown }).incompleteChecks;
     if (Array.isArray(incomplete)) for (const id of incomplete) if (typeof id === "string") incompleteBaseChecks.add(id);
   }
-  return { extendedRan: completedTools.size > 0, completedTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks };
+  return { extendedRan: completedTools.size > 0, completedTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun };
 }
 
 /** Whether `checkId` is, or extends with ":…", one of the ids a check reported it could not evaluate. */
@@ -124,8 +135,10 @@ function baseCheckKey(checkId: string): string {
  */
 export function findingSource(checkId: string, fromExtended: boolean, extendedToolKeys: string[]): string {
   if (!fromExtended) return "base";
-  // crawl.auth.* is produced by the authCheck tool, not the anonymous crawl.
-  const prefix = normaliseToolKey(checkId.startsWith("crawl.auth.") ? "auth-check" : checkId.split(".")[0]);
+  // crawl.auth.* is produced by the authCheck tool, not the anonymous crawl,
+  // and the customer's own checks run wherever nuclei does.
+  const namespace = customTemplateOf(checkId) !== null ? "nuclei" : checkId.startsWith("crawl.auth.") ? "auth-check" : checkId.split(".")[0];
+  const prefix = normaliseToolKey(namespace);
   const key = TOOL_ALIASES[prefix] ?? prefix;
   return extendedToolKeys.some((k) => normaliseToolKey(k) === key) ? key : "extended";
 }
@@ -139,6 +152,9 @@ export function extendedToolOf(checkId: string): ExtendedToolName | null {
 
 /** Could a scan with this coverage have detected `checkId`, a finding from `source`? */
 export function isCovered(source: string, coverage: ScanCoverage, checkId?: string): boolean {
+  // Whatever the source says: rows from before this was tracked say "extended".
+  const customTemplate = customTemplateOf(checkId);
+  if (customTemplate !== null) return coverage.customTemplatesRun?.has(customTemplate) ?? false;
   if (isIncomplete(checkId, coverage.incompleteChecks)) return false;
   // A check that moved out of the base suite: rows from before still say "base".
   if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId);

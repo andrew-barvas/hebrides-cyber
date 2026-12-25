@@ -5,6 +5,12 @@ that runs nuclei (the extended scans). Findings appear as
 `[Custom check] <name>` with check id `custom-nuclei:<template id>`, and take
 part in New/Fixed, triage, SARIF and CI gating like any other finding.
 
+A finding counts as fixed only when a later scan ran that same template to the
+end, with every request answered, and it matched nothing. A quick scan, a run
+that failed, a template nuclei would not load, or one you have switched off or
+deleted checks nothing, so the finding stays open. Each scan
+records which templates ran in `extended.customNuclei`.
+
 ## API
 
 Session-only (not API keys). All four need an Agency or Tier A plan.
