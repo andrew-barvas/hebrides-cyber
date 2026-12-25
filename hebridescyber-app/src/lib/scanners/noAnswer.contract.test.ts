@@ -233,6 +233,60 @@ describe("a web request that got no answer", () => {
     expect(couldSee("webapp", await checkWebApp(SITE, NO_CMS), "webapp.vulnerable-js-lib:jQuery")).toBe(false);
   });
 
+  describe("checkWebApp: a page script that doesn't load", () => {
+    const TAG = "https://tag.example/t.js";
+    const JQUERY = "https://cdn.example/jquery-3.7.1.min.js";
+    const library = (name: string) => ({ extractors: { filename: [`${name}-(§§version§§)(?:\\.min)?\\.js`], filecontent: [`${name} v(§§version§§)`] } });
+    const lib = (name: string) => `webapp.vulnerable-js-lib:${name}`;
+    const fail = (code: string) => () => Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(code), { code }) }));
+    const TIMEOUT = fail("UND_ERR_CONNECT_TIMEOUT");
+
+    /** Scans a page with these scripts, and says which of `ids` it left open. */
+    async function leftOpen(scripts: Record<string, () => Promise<Response>>, ids: string[]) {
+      setRetireRepositoryForTests({ jquery: library("jquery"), bootstrap: library("bootstrap"), "moment.js": library("moment") });
+      const html = Object.keys(scripts).map((src) => `<script src="${src}"></script>`).join("");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL) => {
+          const url = String(input);
+          return url === SITE ? new Response(html) : (scripts[url]?.() ?? new Response("", { status: 404 }));
+        })
+      );
+      const result = await checkWebApp(SITE, NO_CMS);
+      return ids.filter((id) => !couldSee("webapp", result, id));
+    }
+    const ok = (body = "x") => async () => new Response(body);
+    const ALL = [lib("jQuery"), lib("Bootstrap"), lib("Moment.js"), ...EOL("jquery"), ...EOL("bootstrap")];
+
+    it("holds nothing open when its hostname no longer exists: nobody can load it", async () => {
+      expect(await leftOpen({ [JQUERY]: ok(), [TAG]: fail("ENOTFOUND") }, ALL)).toEqual([]);
+    });
+
+    it("holds everything open when the site's DNS lookup merely failed", async () => {
+      expect(await leftOpen({ [TAG]: fail("EAI_AGAIN") }, ALL)).toEqual(ALL);
+    });
+
+    it.each([
+      ["times out", TIMEOUT],
+      ["answers 429", async () => new Response("", { status: 429 })],
+      ["answers 503", async () => new Response("", { status: 503 })],
+    ])("holds open the libraries not read anywhere, but not one read from another script, when it %s", async (_how, outcome) => {
+      expect(await leftOpen({ [JQUERY]: ok(), [TAG]: outcome }, ALL)).toEqual([lib("Bootstrap"), lib("Moment.js"), ...EOL("bootstrap")]);
+    });
+
+    it("counts a version read from a script's body too", async () => {
+      expect(await leftOpen({ "https://cdn.example/bundle.js": ok("/*! jquery v3.7.1 */"), [TAG]: TIMEOUT }, [lib("jQuery")])).toEqual([]);
+    });
+
+    it("holds a library open when its own address names it without a version: it may be an old second copy", async () => {
+      expect(await leftOpen({ [JQUERY]: ok(), "https://old.example/jquery.min.js": TIMEOUT }, ALL)).toEqual(ALL);
+    });
+
+    it("needn't load to be read when its address gives the version", async () => {
+      expect(await leftOpen({ [JQUERY]: TIMEOUT }, [lib("jQuery"), ...EOL("jquery")])).toEqual([]);
+    });
+  });
+
   it("checkWebApp: CMS findings stay open when the CMS couldn't be read, and close when it has gone", async () => {
     serve(null);
     const unknown = await checkWebApp(SITE, { ...NO_CMS, unread: true });

@@ -4,6 +4,7 @@
 // All checks are passive/safe read-only probes — no exploit code.
 import { npmPackageNameFor, lookupNpmCveIds, extractCveIdsFromText } from "./osv";
 import { compareRetireVersions, displayName, loadRetireRepository, matchRetire, type RetireRepository } from "./retireJs";
+import { noSuchRecord } from "./dnsAnswer";
 import { type Baseline, normaliseBody, fetchBaseline, matchesBaselineHeaders, isCatchAllBody, isNoAnswer } from "./httpProbe";
 
 export type WebAppResult =
@@ -51,6 +52,8 @@ const FED = {
   joomla: eolIds("joomla"),
   wordpress: ["wpvdb.plugin-vulnerability", "wpvdb.theme-vulnerability"],
 };
+/** Libraries read from scripts that endOfLife.ts also judges. Angular's version comes from the page. */
+const SCRIPT_EOL: Record<string, string> = { jQuery: "jquery", Bootstrap: "bootstrap" };
 const LIBRARY_IDS = ["webapp.vulnerable-js-lib", ...FED.libraries];
 const WP_PAGE_IDS = ["webapp.wp-plugin-detected", "webapp.wp-plugins-unversioned", ...FED.wordpress];
 const DRUPAL_VERSION_IDS = ["webapp.drupal-version-disclosed", ...FED.drupal];
@@ -768,23 +771,52 @@ const MAX_SCRIPT_BODIES = 10;
 const MAX_SCRIPT_BYTES = 1_000_000;
 const SEVERITY_RANK = { low: 1, medium: 2, high: 3, critical: 4 } as const;
 
-async function fetchScriptBodies(urls: string[], unread: Unread): Promise<string[]> {
+/** The script bodies that could be read, and the URLs of those that gave no answer. */
+async function fetchScriptBodies(urls: string[]): Promise<{ bodies: string[]; silent: string[] }> {
+  const silent: string[] = [];
   const bodies = await Promise.all(
     urls.slice(0, MAX_SCRIPT_BODIES).map(async (url) => {
-      const res = await ask(url, { signal: AbortSignal.timeout(6_000) }, unread, LIBRARY_IDS);
-      if (!res?.ok) return "";
-      const text = await bodyOf(res, unread, LIBRARY_IDS);
-      return text.length > MAX_SCRIPT_BYTES ? text.slice(0, MAX_SCRIPT_BYTES) : text;
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(6_000) });
+        if (isNoAnswer(res.status)) silent.push(url);
+        if (!res.ok) return "";
+        const text = await res.text();
+        return text.length > MAX_SCRIPT_BYTES ? text.slice(0, MAX_SCRIPT_BYTES) : text;
+      } catch (err) {
+        // A hostname that doesn't exist is an answer: nobody can load the
+        // script, so nothing in it runs on the page.
+        if (!noSuchRecord((err as { cause?: unknown } | null)?.cause)) silent.push(url);
+        return "";
+      }
     })
   );
-  return bodies.filter(Boolean);
+  return { bodies: bodies.filter(Boolean), silent };
+}
+
+/**
+ * The findings that scripts with no answer leave undecided: any library not
+ * read elsewhere on the page could be in one of them. A library that was read
+ * is settled, though a silent script could hold a second, older copy:
+ * otherwise one tag that never loads would keep it open for good, and
+ * matchRetire reports one version per library even when every script loads. The
+ * exception is a silent script whose own address names the library but not its
+ * version.
+ */
+function undecidedLibraries(repo: RetireRepository, silent: string[], read: string[]): string[] {
+  if (silent.length === 0) return [];
+  const mayHoldCopy = (component: string) =>
+    silent.some((url) => url.toLowerCase().includes(component.toLowerCase().replace(/\.?js$/, "")) && !matchRetire(repo, [url]).some((m) => m.component === component));
+  const settled = new Set(read.filter((component) => !mayHoldCopy(component)).map(displayName));
+
+  const names = new Set([...Object.keys(repo).map(displayName), ...LIB_PATTERNS.map((p) => p.name)]);
+  return [...names].filter((name) => !settled.has(name)).flatMap((name) => [`webapp.vulnerable-js-lib:${name}`, ...(SCRIPT_EOL[name] ? eolIds(SCRIPT_EOL[name]) : [])]);
 }
 
 /**
  * retire.js path: every library its extractors recognise in the page's
  * script URLs and bodies, with published vulnerable ranges. Exported for
- * tests with an injected repository. A script that gets no answer may hold any
- * library, so it leaves them all `unread`.
+ * tests with an injected repository. What scripts with no answer leave
+ * undecided goes in `unread`.
  */
 export async function jsLibrariesFromRetire(repo: RetireRepository, html: string, pageUrl: string, unread: Unread = new Set()): Promise<JsLibraryFinding[]> {
   const urls: string[] = [];
@@ -796,8 +828,9 @@ export async function jsLibrariesFromRetire(repo: RetireRepository, html: string
       /* unparseable src: skip */
     }
   }
-  const bodies = await fetchScriptBodies(urls, unread);
+  const { bodies, silent } = await fetchScriptBodies(urls);
   const matches = matchRetire(repo, urls, bodies);
+  mark(unread, undecidedLibraries(repo, silent, matches.map((m) => m.component)));
 
   return Promise.all(
     matches.map(async (m) => {
