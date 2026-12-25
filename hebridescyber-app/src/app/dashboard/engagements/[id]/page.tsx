@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
+import EngagementComparisonSection from "./EngagementComparisonSection";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementHandlingSection from "./EngagementHandlingSection";
 import EngagementReportSection from "./EngagementReportSection";
@@ -169,6 +170,7 @@ export default function EngagementStatusPage() {
       </div>
 
       {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
+      {accessToken && reportPublished && <EngagementComparisonSection engagementId={engagement.id} accessToken={accessToken} />}
       {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
       {accessToken && reportPublished && <EngagementFollowUpSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}
       {accessToken && (
