@@ -66,6 +66,16 @@ describe("loadSiteAlertHistory", () => {
     expect(got.ok && got.entries.map((e) => [e.at, e.sent])).toEqual([["2026-12-11T00:00:00Z", false]]);
   });
 
+  it("keeps apart failures that were different alerts", async () => {
+    const at = (action: string, day: string, over = {}) => row({ action, created_at: `2026-12-${day}T00:00:00Z`, metadata: { kind: "dns_changes", title: "T", channels: [], failed: ["email"], ...over } });
+    const days = async (...rows: ReturnType<typeof row>[]) => {
+      const got = await loadSiteAlertHistory(client(fakeDb({ audit_logs: rows })), "me", NOW);
+      return got.ok && got.entries.map((e) => e.at.slice(8, 10));
+    };
+    expect(await days(at("site_alert.failed", "03"), at("site_alert.sent", "05"), at("site_alert.failed", "09"))).toEqual(["09", "05", "03"]); // one got through in between
+    expect(await days(at("site_alert.failed", "03", { retried: false }), at("site_alert.failed", "09", { retried: false }))).toEqual(["09", "03"]); // never tried again
+  });
+
   it("survives an entry it doesn't recognise, and never calls a failed read an empty history", async () => {
     const db = fakeDb({ audit_logs: [row({ metadata: null })] });
     expect(await loadSiteAlertHistory(client(db), "me", NOW)).toMatchObject({ ok: true, entries: [{ kind: null, title: "An alert about your sites", channels: [], failed: [] }] });

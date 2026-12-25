@@ -119,6 +119,34 @@ describe("sendServiceChangeAlerts", () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  const at = (...ips: string[]) => ({ ips });
+  const seenAt = (...scans: string[][]) => {
+    replies.scans = { data: scans.map((_, n) => ({ id: `s${n}`, target_url: "https://shop.test", created_at: "2026-12-20T00:00:00Z" })), error: null };
+    replies.scan_results = { data: scans.map((ips, n) => ({ scan_id: `s${n}`, ...at(...ips) })), error: null };
+  };
+
+  it("emails when a site that stayed put answers from another network", async () => {
+    seenAt(["203.0.113.4"], ["203.0.44.9", "198.51.100.1"]);
+    expect(await run(at("192.0.2.1"))).toMatchObject({ delivered: true, address: { now: ["192.0.2.1"], before: ["203.0.113.4"] } });
+    expect(sendEmailMock.mock.calls[0][0].subject).toBe("shop.test now answers from a different network");
+  });
+
+  it("says nothing about an address when it can't tell a move from normal behaviour", async () => {
+    seenAt(["203.0.113.4"], ["203.0.113.4"]);
+    await run(at("203.0.9.9")); // same network
+    await run(at("192.0.2.1", "203.0.113.4")); // one more address
+    await run({}); // not read
+    seenAt(["203.0.113.4"]); // too little history
+    await run(at("192.0.2.1"));
+    seenAt(["203.0.113.4"], ["198.51.100.1"]); // moves about by design
+    await run(at("192.0.2.1"));
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    seenAt(["203.0.113.4"], ["203.0.113.4"]);
+    replies.subscriptions = { data: { plan: "basic", status: "active", alerts_off: ["dns_changes"] }, error: null };
+    await run(at("192.0.2.1"));
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
   it("sends the issuer and the service alerts apart, each under its own switch", async () => {
     replies.scan_results = { data: [{ scan_id: "s0", ports: ports(443), tls: cert("Let's Encrypt") }], error: null };
     await run({ ports: ports(443, 3306), tls: cert("Odd CA") });

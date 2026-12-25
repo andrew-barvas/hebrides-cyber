@@ -1,7 +1,8 @@
 // Tells the owner when a scan sees a service or a piece of software that none
 // of the site's recent scans saw: a database port opened by mistake, a CMS
 // nobody expected. Also when the site's certificate comes from an issuer none of
-// them saw, under its own switch. Sent after each completed scan (scanExecution.ts), through
+// them saw, and when the site itself has moved to another network, each under
+// its own switch. Sent after each completed scan (scanExecution.ts), through
 // the same channels and to the same plans as attackSurfaceMonitor.ts.
 //
 // Once per change without a table to record it: this scan is compared with the
@@ -17,7 +18,7 @@ import type { AlertKind } from "./alertKinds";
 import { deliverNotice, loadOwner, type OwnerNotice } from "./attackSurfaceMonitor";
 import { escapeHtml } from "./email";
 import { hostOf } from "./findingLifecycle";
-import { firstSeenServices, loadEvidence, newCertificateIssuer, type FirstSeen, type ScanEvidence } from "./siteChanges";
+import { firstSeenServices, loadEvidence, movedAddress, newCertificateIssuer, type FirstSeen, type ScanEvidence } from "./siteChanges";
 import { forPublicLog } from "./publicLog";
 
 /** Earlier scans of the site to compare with. */
@@ -44,11 +45,19 @@ function notice(kind: AlertKind, title: string, intro: string, items: string[], 
       <p style="margin:16px 0 0;font-size:13px;"><a href="${dashboardUrl}">See the change history</a></p>
     </div>
   `;
-  return { kind, title, subject: title, html, lines: [...items, why], dashboardUrl };
+  return { kind, retried: false, title, subject: title, html, lines: [...items, why], dashboardUrl };
 }
 
 export function certificateIssuerNotice(site: string, issuer: { now: string; before: string }, siteUrl: string): OwnerNotice {
   return notice("certificates", `The certificate on ${site} comes from a new issuer`, "Your latest scan saw a certificate from an issuer none of your recent scans had seen.", [`Now issued by ${issuer.now}`, `Before, by ${issuer.before}`], ISSUER_WHY, siteUrl);
+}
+
+const ADDRESS_WHY =
+  "If you or your hosting provider moved the site, there is nothing to do; some providers move sites between networks themselves. If nobody did, check your domain and DNS accounts now: a changed address can send your visitors to someone else's server.";
+
+export function movedAddressNotice(site: string, address: { now: string[]; before: string[] }, siteUrl: string): OwnerNotice {
+  const list = (ips: string[]) => `${ips.slice(0, 4).join(", ")}${ips.length > 4 ? ` and ${ips.length - 4} more` : ""}`;
+  return notice("dns_changes", `${site} now answers from a different network`, "Your latest scan found the site at an address in a network none of your recent scans had seen.", [`Now at ${list(address.now)}`, `Before, at ${list(address.before)}`], ADDRESS_WHY, siteUrl);
 }
 
 export function serviceChangeNotice(site: string, seen: FirstSeen, siteUrl: string): OwnerNotice {
@@ -59,7 +68,7 @@ export function serviceChangeNotice(site: string, seen: FirstSeen, siteUrl: stri
   return notice("new_services", title, "Your latest scan saw these for the first time in recent scans.", listed, WHY, siteUrl);
 }
 
-export type ServiceChangeResult = { seen: FirstSeen | null; issuer: { now: string; before: string } | null; delivered: boolean; errors: string[] };
+export type ServiceChangeResult = { seen: FirstSeen | null; issuer: { now: string; before: string } | null; address: { now: string[]; before: string[] } | null; delivered: boolean; errors: string[] };
 
 export async function sendServiceChangeAlerts(
   supabase: SupabaseClient,
@@ -69,7 +78,7 @@ export async function sendServiceChangeAlerts(
   current: ScanEvidence,
   opts: { siteUrl?: string } = {}
 ): Promise<ServiceChangeResult> {
-  const result: ServiceChangeResult = { seen: null, issuer: null, delivered: false, errors: [] };
+  const result: ServiceChangeResult = { seen: null, issuer: null, address: null, delivered: false, errors: [] };
   try {
     const host = hostOf(targetUrl);
     if (!host) return result;
@@ -103,7 +112,8 @@ export async function sendServiceChangeAlerts(
     const seen = firstSeenServices(current, earlier);
     const issuer = newCertificateIssuer(current, earlier);
     const anySeen = seen.ports.length > 0 || seen.software.length > 0;
-    if (!anySeen && !issuer) return result;
+    const address = movedAddress(current, earlier);
+    if (!anySeen && !issuer && !address) return result;
     const { owner, email, wants } = await loadOwner(supabase, ownerId);
     const siteUrl = opts.siteUrl ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
     const notices: OwnerNotice[] = [];
@@ -114,6 +124,10 @@ export async function sendServiceChangeAlerts(
     if (issuer && wants("certificates")) {
       result.issuer = issuer;
       notices.push(certificateIssuerNotice(host, issuer, siteUrl));
+    }
+    if (address && wants("dns_changes")) {
+      result.address = address;
+      notices.push(movedAddressNotice(host, address, siteUrl));
     }
     for (const n of notices) {
       const sent = await deliverNotice(supabase, owner, email, n);

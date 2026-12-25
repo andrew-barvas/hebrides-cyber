@@ -87,7 +87,7 @@ open findings into `EstateHost`: `host`, `kind`, first and last seen, `web`
 severity and `scanId`. **Services** (open ports) exist only as open findings
 with check ids `network-exposure.open-port:<port>` and
 `network-exposure.service-cve`. `dns_snapshots` (049, 132) holds NS, MX, SPF,
-DMARC, DKIM, DNSSEC, CAA and addresses per domain: context for a domain, not an asset.
+DMARC, DKIM, DNSSEC and CAA per domain: context for a domain, not an asset.
 
 **`agent_devices`** (086): one device enrolled in the patch-audit agent.
 

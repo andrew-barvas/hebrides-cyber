@@ -13,8 +13,6 @@ vi.mock("node:dns/promises", () => {
     resolveMx = this.resolveNs;
     resolveTxt = this.resolveNs;
     resolveCaa = this.resolveNs;
-    resolve4 = this.resolveNs;
-    resolve6 = this.resolveNs;
   }
   return { Resolver, default: { Resolver } };
 });
@@ -54,7 +52,7 @@ const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOStr
 const dnsError = (code: string) => Object.assign(new Error(`query failed: ${code}`), { code });
 
 type Answer<T> = T | Error;
-type Zone = { ns?: Answer<string[]>; mx?: Answer<Array<{ priority: number; exchange: string }>>; txt?: Answer<string[][]>; dmarc?: Answer<string[][]>; dkim?: Record<string, Answer<string[][]>>; caa?: Answer<CaaRecord[]>; a?: Answer<string[]>; aaaa?: Answer<string[]>; signed?: Answer<boolean> };
+type Zone = { ns?: Answer<string[]>; mx?: Answer<Array<{ priority: number; exchange: string }>>; txt?: Answer<string[][]>; dmarc?: Answer<string[][]>; dkim?: Record<string, Answer<string[][]>>; caa?: Answer<CaaRecord[]>; signed?: Answer<boolean> };
 
 function resolverFor(zone: Zone): DnsResolver & { calls: string[] } {
   const calls: string[] = [];
@@ -70,8 +68,6 @@ function resolverFor(zone: Zone): DnsResolver & { calls: string[] } {
       return name.startsWith("_dmarc.") ? answer(zone.dmarc, []) : answer(zone.txt, []);
     },
     resolveCaa: (name) => (calls.push(`CAA ${name}`), answer(zone.caa, [])),
-    resolve4: (name) => (calls.push(`A ${name}`), answer(zone.a, [])),
-    resolve6: (name) => (calls.push(`AAAA ${name}`), answer(zone.aaaa, [])),
     isSigned: (name) => (calls.push(`DS ${name}`), answer(zone.signed, false)),
   };
 }
@@ -90,11 +86,10 @@ const ZONE_VALUES: DnsValues = {
   dkim: null,
   dnssec: null,
   caa: null,
-  addresses: null,
 };
-const NONE: DnsObservation = { ns: null, mx: null, spf: null, dmarc: null, dkim: null, dnssec: null, caa: null, addresses: null };
-const UNREAD: DnsObservation = { ns: undefined, mx: undefined, spf: undefined, dmarc: undefined, dkim: undefined, dnssec: undefined, caa: undefined, addresses: undefined };
-const ALL_KNOWN: DnsSnapshot["known"] = ["ns", "mx", "spf", "dmarc", "dkim", "dnssec", "caa", "addresses"];
+const NONE: DnsObservation = { ns: null, mx: null, spf: null, dmarc: null, dkim: null, dnssec: null, caa: null };
+const UNREAD: DnsObservation = { ns: undefined, mx: undefined, spf: undefined, dmarc: undefined, dkim: undefined, dnssec: undefined, caa: undefined };
+const ALL_KNOWN: DnsSnapshot["known"] = ["ns", "mx", "spf", "dmarc", "dkim", "dnssec", "caa"];
 
 describe("monitoredDomain", () => {
   it("uses the full Public Suffix List, private suffixes included", () => {
@@ -111,7 +106,7 @@ describe("observeDns", () => {
   it("normalises what the domain publishes", async () => {
     const r = resolverFor(ZONE);
     expect(await observeDns("example.com", r)).toEqual(ZONE_VALUES);
-    expect(r.calls.filter((c) => !c.includes("_domainkey")).sort()).toEqual(["A example.com", "AAAA example.com", "CAA example.com", "DS example.com", "MX example.com", "NS example.com", "TXT _dmarc.example.com", "TXT example.com"]);
+    expect(r.calls.filter((c) => !c.includes("_domainkey")).sort()).toEqual(["CAA example.com", "DS example.com", "MX example.com", "NS example.com", "TXT _dmarc.example.com", "TXT example.com"]);
   });
 
   it("treats no data and no such domain as 'no record'", async () => {
@@ -138,54 +133,30 @@ describe("observeDns", () => {
   });
 });
 
-describe("DKIM, DNSSEC, CAA and addresses", () => {
+describe("DKIM, DNSSEC and CAA", () => {
   const key = (p: string) => [["v=DKIM1; k=rsa; ", `p=${p}`]];
 
   it("reads each, naming a DKIM key by its selector and a short fingerprint", async () => {
     const seen = await observeDns("example.com", resolverFor({
       dkim: { selector1: key("AAAA"), google: key("BBBB"), k1: [["just text"]], s1: key("") },
       caa: [{ critical: 0, issue: "letsencrypt.org" }, { critical: 128, iodef: "mailto:x@example.com" }],
-      a: ["203.0.113.9", "203.0.113.4"],
-      aaaa: ["2001:DB8::1"],
       signed: true,
     }));
     expect(seen.dkim).toEqual([expect.stringMatching(/^google \(key [0-9a-f]{8}\)$/), "s1 (revoked)", expect.stringMatching(/^selector1 \(key [0-9a-f]{8}\)$/)]);
     expect(seen.caa).toEqual(["0 issue letsencrypt.org", "128 iodef mailto:x@example.com"]);
-    expect(seen.addresses).toEqual(["2001:db8::1", "203.0.113.4", "203.0.113.9"]);
     expect(seen.dnssec).toBe("signed");
   });
 
+  it("gives one selector's keys the same fingerprint whatever order they arrive in", async () => {
+    const [a, b] = [["v=DKIM1; p=AAAA"], ["v=DKIM1; p=BBBB"]];
+    const read = async (records: string[][]) => (await observeDns("example.com", resolverFor({ dkim: { google: records } }))).dkim;
+    expect(await read([a, b])).toEqual(await read([b, a]));
+    expect(await read([a, b])).not.toEqual(await read([a]));
+  });
+
   it("is unknown when any of its lookups got no answer", async () => {
-    const seen = await observeDns("example.com", resolverFor({ dkim: { google: key("BBBB"), s2: dnsError("ETIMEOUT") }, caa: dnsError("ESERVFAIL"), a: ["203.0.113.4"], aaaa: dnsError("ETIMEOUT"), signed: new Error("no answer") }));
-    expect(seen).toMatchObject({ dkim: undefined, caa: undefined, addresses: undefined, dnssec: undefined });
-  });
-
-  const move = (before: string[] | null, after: string[] | null) => diffDns({ values: { ...ZONE_VALUES, addresses: before }, known: ALL_KNOWN }, { ...ZONE_VALUES, addresses: after });
-
-  it("reports an address only when it is in a network the domain hasn't used", () => {
-    expect(move(["203.0.113.4"], ["198.51.100.7"]).changes).toEqual([{ field: "addresses", before: ["203.0.113.4"], after: ["198.51.100.7"] }]);
-    expect(move(["203.0.113.4"], ["203.0.44.7"]).changes).toEqual([]);
-    expect(move(["203.0.113.4", "198.51.100.7"], ["198.51.9.9"]).changes).toEqual([]);
-    expect(move(["203.0.113.4"], ["203.0.113.4", "198.51.100.7"]).changes).toEqual([]); // one more behind the same name
-    expect(move(["2001:db8::1"], ["2001:db8:ffff::2"]).changes).toEqual([]);
-    expect(move(["203.0.113.4"], ["203.0.113.4", "2001:db8::1"]).changes).toHaveLength(1); // IPv6 for the first time
-  });
-
-  it("remembers earlier addresses, so one that comes and goes is reported once", () => {
-    const moved = move(["203.0.113.4"], ["198.51.100.7"]);
-    expect(moved.next?.values.addresses).toEqual(["198.51.100.7", "203.0.113.4"]);
-    const back = diffDns(moved.next, { ...ZONE_VALUES, addresses: ["203.0.113.4"] });
-    expect(back.changes).toEqual([]);
-    expect(back.next).toEqual(moved.next); // nothing new to store
-  });
-
-  it("stops reporting a domain whose addresses keep moving between networks", () => {
-    expect(move(["203.0.113.4", "198.51.100.7", "192.0.2.1"], ["100.64.0.1"]).changes).toEqual([]);
-  });
-
-  it("reports the last address going and the first one arriving", () => {
-    expect(move(["203.0.113.4"], null).changes).toEqual([{ field: "addresses", before: ["203.0.113.4"], after: null }]);
-    expect(move(null, ["203.0.113.4"]).changes).toEqual([{ field: "addresses", before: null, after: ["203.0.113.4"] }]);
+    const seen = await observeDns("example.com", resolverFor({ dkim: { google: key("BBBB"), s2: dnsError("ETIMEOUT") }, caa: dnsError("ESERVFAIL"), signed: new Error("no answer") }));
+    expect(seen).toMatchObject({ dkim: undefined, caa: undefined, dnssec: undefined });
   });
 
   it("says each in plain words", () => {
@@ -193,9 +164,7 @@ describe("DKIM, DNSSEC, CAA and addresses", () => {
     expect(describeDnsChange({ field: "dnssec", before: null, after: "signed" })).toBe("DNSSEC turned on");
     expect(describeDnsChange({ field: "caa", before: ["0 issue a.example"], after: null })).toBe("CAA records (who may issue certificates) removed (was 0 issue a.example)");
     expect(describeDnsChange({ field: "dkim", before: null, after: ["google (key 01020304)"] })).toBe("DKIM signing keys added: google (key 01020304)");
-    expect(describeDnsChange({ field: "addresses", before: ["203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4"], after: ["198.51.100.7"] })).toBe(
-      "Website addresses (A and AAAA) moved to a network we haven't seen before: 198.51.100.7 (before: 203.0.113.1, 203.0.113.2, 203.0.113.3 and 1 more)"
-    );
+    expect(describeDnsChange({ field: "dkim", before: ["google (key 01020304)"], after: null })).toBe("DKIM signing keys no longer found under the usual names (was google (key 01020304))");
   });
 });
 
@@ -607,6 +576,44 @@ describe("sendAttackSurfaceAlerts", () => {
     const result = await run({ ns: dnsError("ENOTFOUND"), mx: dnsError("ENOTFOUND"), txt: dnsError("ENOTFOUND"), dmarc: dnsError("ENOTFOUND") });
     expect(result.reported?.dnsChanges.map((c) => c.field)).toEqual(["ns", "mx", "spf", "dmarc"]);
     expect(sendEmailMock.mock.calls[0][0].html).toContain("the domain may have expired or been deleted");
+  });
+
+  it("doesn't overwrite what another scan stored since this one read it", async () => {
+    // This run has only a baseline to add; another scan claims an MX change while it looks things up.
+    Object.assign(snapshot()!, { known_fields: ALL_KNOWN.filter((f) => f !== "caa") });
+    const resolver = resolverFor(ZONE);
+    const isSigned = resolver.isSigned;
+    resolver.isSigned = async (name) => {
+      Object.assign(snapshot()!, { mx: ["10 new.example"], captured_at: "2026-10-06T11:59:59+00:00" });
+      return isSigned(name);
+    };
+    await sendAttackSurfaceAlerts(makeClient(), OWNER, SCAN, TARGET, RECON, { resolver, now: NOW });
+    expect(snapshot()).toMatchObject({ mx: ["10 new.example"], captured_at: "2026-10-06T11:59:59+00:00" });
+  });
+
+  it("goes on with the first four records until migration 132 is applied", async () => {
+    const real = makeClient();
+    const missing = { data: null, error: { code: "42703", message: "column dns_snapshots.dkim does not exist" } };
+    const before132 = { from: (table: string) => {
+      const q = (real as unknown as { from: (t: string) => Record<string, (...a: unknown[]) => unknown> }).from(table);
+      if (table !== "dns_snapshots") return q;
+      const select = q.select.bind(q);
+      const update = q.update.bind(q);
+      q.select = (columns: unknown) => {
+        if (!String(columns).includes("dkim")) return select(columns);
+        const refused: Record<string, unknown> = { maybeSingle: async () => missing };
+        refused.eq = () => refused;
+        return refused;
+      };
+      q.update = (values: unknown) => {
+        expect(Object.keys(values as object)).not.toContain("dkim");
+        return update(values);
+      };
+      return q;
+    } } as never;
+    const result = await sendAttackSurfaceAlerts(before132, OWNER, SCAN, TARGET, RECON, { resolver: resolverFor({ ...ZONE, mx: [{ priority: 5, exchange: "new.example" }], signed: true }), now: NOW });
+    expect(result).toMatchObject({ migrationPending: false, delivered: true });
+    expect(result.reported?.dnsChanges.map((c) => c.field)).toEqual(["mx"]);
   });
 
   it("builds the baseline field by field, so one unreadable record doesn't switch monitoring off", async () => {
