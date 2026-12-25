@@ -108,7 +108,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
     await db.pool.query("insert into subscriptions (owner, plan, status) values ($1, 'tier_a', 'active')", [CUSTOMER]);
     for (const host of [HOST, SECOND_HOST]) {
       await db.pool.query("insert into monitored_targets (owner, target_url) values ($1, $2)", [CUSTOMER, `https://${host}`]);
-      await db.pool.query("insert into verifications (owner, domain, verified_at, last_checked_at, expires_at) values ($1, $2, $3, $3, $4)", [CUSTOMER, host, at(-1), at(60)]);
+      await db.pool.query("insert into verifications (owner, domain, token, method, verified_at, last_checked_at, expires_at) values ($1, $2, 'tok', 'dns', $3, $3, $4)", [CUSTOMER, host, at(-1), at(60)]);
     }
   });
   afterAll(async () => {
