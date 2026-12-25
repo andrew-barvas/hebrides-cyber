@@ -136,6 +136,17 @@ jobs:
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
           DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: npm run threats:exploited -- $DRY_RUN
+      - name: Email people who saved a search of the list
+        if: ${{ !cancelled() && vars.THREAT_WATCH_ENABLED == 'true' }}
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          NEXT_PUBLIC_SITE_URL: https://www.hebridescyber.co.uk
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: npm run threats:searches -- $DRY_RUN
       # E-79: rechecks need the port and service tools, which only
       # scheduled-scans.yml's worker installs (the Azure scan-worker job, once
       # applied, also starts on its own from the pending rows). Queue only, so

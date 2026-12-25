@@ -4,6 +4,7 @@
 // server renders it filtered, so it works before (or without) scripts; after
 // that the browser filters, and keeps the filters in the address to share.
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,9 @@ import {
 import { weaknessLabel } from "@/lib/threatWatch/weaknesses";
 import { kindById } from "@/lib/threatWatch/vulnKinds";
 import { cn } from "@/lib/utils";
+
+/** Loaded after the page: a visitor who only reads never waits for the sign-in code. */
+const SavedSearches = dynamic(() => import("./SavedSearches"), { ssr: false });
 
 /** One of our advisories, with what its row shows. */
 export type AdvisoryItem = ListItem & { severity: ThreatSeverity; summary: string; retired: boolean };
@@ -210,6 +214,7 @@ export default function ThreatBrowser({
           )}
         </div>
       </form>
+      <SavedSearches filter={filter} />
 
       {nothing && <p className={cn("mt-8", MUTED)}>Nothing matches. Try fewer filters, or a shorter search.</p>}
 
