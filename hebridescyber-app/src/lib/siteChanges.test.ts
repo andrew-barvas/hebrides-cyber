@@ -36,6 +36,12 @@ describe("buildSiteChanges", () => {
     ]));
   });
 
+  it("records a site that stayed put moving to another network, once", () => {
+    const at = (...ips: string[]) => scan({ ips });
+    expect(texts([at("203.0.113.4"), at("203.0.113.4"), scan({}), at("192.0.2.1"), at("192.0.2.1")])).toEqual(["The site moved to a different network: 192.0.2.1 (before: 203.0.113.4)"]);
+    expect(texts([at("203.0.113.4"), at("198.51.100.1"), at("192.0.2.1")])).toEqual([]);
+  });
+
   it("treats a check that failed as a gap, not a change, and compares with the last good one", () => {
     const { changes, gaps } = buildSiteChanges([
       scan({ ports: ports(443, 22), fingerprint: tech(["nginx", null]), tls: cert("a") }),

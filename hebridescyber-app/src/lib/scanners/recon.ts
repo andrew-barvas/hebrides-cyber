@@ -7,6 +7,8 @@ export type ReconResult =
   | {
       status: "checked";
       ip: string | null;
+      /** Every IPv4 address the name answered with, sorted. Absent when it had none, the lookup failed, or the scan is older. */
+      ips?: string[];
       shodan: ShodanData | null;
       subdomains: SubdomainEntry[];
       /** crt.sh couldn't be read, so `subdomains` being empty means "unknown",
@@ -41,7 +43,7 @@ export type SubdomainEntry = {
 
 // ── IP resolution ─────────────────────────────────────────────────────────────
 
-async function resolveIp(hostname: string): Promise<string | null> {
+async function resolveIps(hostname: string): Promise<string[]> {
   try {
     // Use Cloudflare's DNS-over-HTTPS (JSON API) — available from Node.js
     const res = await fetch(
@@ -51,12 +53,11 @@ async function resolveIp(hostname: string): Promise<string | null> {
         signal: AbortSignal.timeout(6_000),
       }
     );
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const body = (await res.json()) as { Answer?: { type: number; data: string }[] };
-    const a = body.Answer?.find((r) => r.type === 1);
-    return a?.data ?? null;
+    return (body.Answer ?? []).filter((r) => r.type === 1).map((r) => r.data);
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -145,11 +146,12 @@ export async function checkRecon(targetUrl: string): Promise<ReconResult> {
     // every github.io site.
     const domain = ownerDomain(hostname) ?? hostname.replace(/^www\./, "");
 
-    const [ip, subdomains] = await Promise.all([
-      resolveIp(hostname),
+    const [ips, subdomains] = await Promise.all([
+      resolveIps(hostname),
       queryCrtSh(domain),
     ]);
 
+    const ip = ips[0] ?? null;
     const lookup = ip ? await queryShodan(ip) : null;
     const shodan = lookup === "failed" ? null : lookup;
 
@@ -160,6 +162,7 @@ export async function checkRecon(targetUrl: string): Promise<ReconResult> {
     return {
       status: "checked",
       ip,
+      ...(ips.length > 0 ? { ips: [...ips].sort() } : {}),
       shodan,
       subdomains: subdomains ?? [],
       ...(subdomains ? {} : { ctLookupFailed: true }),

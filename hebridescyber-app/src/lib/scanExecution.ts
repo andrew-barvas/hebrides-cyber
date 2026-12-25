@@ -1504,12 +1504,12 @@ export async function executeScan(
       severity: score !== undefined && score < 50 ? "high" : "info",
       metadata: { targetUrl, score, findingsCount: findings.length },
     });
-    // New hostnames and NS/MX/SPF/DMARC changes since the previous scan; reads
+    // New hostnames and DNS changes since the previous scan; reads
     // what syncAssetInventory recorded in Phase 1. Never throws, and last, so
     // its DNS lookups can't hold up the alerts above.
     await sendAttackSurfaceAlerts(supabaseAdmin, ownerId, scanId, targetUrl, baseResults?.recon as ReconResult | undefined);
-    // A port or software none of the site's recent scans saw. Never throws.
-    await sendServiceChangeAlerts(supabaseAdmin, ownerId, scanId, targetUrl, { ...(baseResults as ScanEvidence | undefined), networkExposure: extended?.networkExposure as ScanEvidence["networkExposure"] });
+    // A port, software, certificate issuer or network none of the site's recent scans saw. Never throws.
+    await sendServiceChangeAlerts(supabaseAdmin, ownerId, scanId, targetUrl, { ...(baseResults as ScanEvidence | undefined), ips: (baseResults?.recon as { ips?: string[] } | undefined)?.ips, networkExposure: extended?.networkExposure as ScanEvidence["networkExposure"] });
     // Lookalike-domain / phishing monitoring: mostly a no-op (it only runs a
     // full candidate sweep once every SWEEP_INTERVAL_DAYS per domain), so it
     // costs nothing on the scans in between. Never throws.

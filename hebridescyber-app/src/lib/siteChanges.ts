@@ -35,12 +35,14 @@ export type ScanEvidence = {
   tls?: TlsResult | null;
   dns?: DnsResult | null;
   networkExposure?: DeepPorts | null;
+  /** The site's IPv4 addresses (recon.ts). */
+  ips?: string[] | null;
 };
 export type SiteEvidence = ScanEvidence & { site: string; at: string };
 
 /** The part of a scan's stored results this file reads. */
 export const EVIDENCE_SELECT =
-  "scan_id, ports:results->ports, fingerprint:results->fingerprint, tls:results->tls, dns:results->dns, networkExposure:results->extended->networkExposure";
+  "scan_id, ports:results->ports, fingerprint:results->fingerprint, tls:results->tls, dns:results->dns, ips:results->recon->ips, networkExposure:results->extended->networkExposure";
 
 // ---- One scan's evidence; null means "couldn't tell" --------------------------
 
@@ -82,7 +84,7 @@ function certificateText(c: Certificate): string {
 
 /** Changes and gaps from scans in the order they ran, newest first. The first scan of each site only sets what the next is compared with. */
 export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]; gaps: SiteGap[] } {
-  const last = new Map<string, { everyday?: Ports; deep?: Ports; software?: Software; certificate?: Certificate; dns?: DnsRecords }>();
+  const last = new Map<string, { everyday?: Ports; deep?: Ports; software?: Software; certificate?: Certificate; dns?: DnsRecords; found?: ScanEvidence[] }>();
   const changes: SiteChange[] = [];
   const gaps: SiteGap[] = [];
 
@@ -130,6 +132,10 @@ export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]
       }
     }
 
+    const found = before.found ?? [];
+    const moved = movedAddress(scan, found);
+    if (moved) add("dns", `The site moved to a different network: ${moved.now.join(", ")} (before: ${moved.before.join(", ")})`);
+
     const missing: ChangeKind[] = [];
     if (before.everyday && !now.everyday) missing.push("port");
     if (before.software && !now.software) missing.push("software");
@@ -145,6 +151,7 @@ export function buildSiteChanges(scans: SiteEvidence[]): { changes: SiteChange[]
       software: now.software ?? before.software,
       certificate: now.certificate ?? before.certificate,
       dns: dns ?? before.dns,
+      found: scan.ips?.length ? [{ ips: scan.ips }, ...found].slice(0, ADDRESS_SCANS) : found,
     });
   }
   return { changes: newestFirst(changes), gaps: newestFirst(gaps) };
@@ -174,6 +181,41 @@ export function firstSeenServices(current: ScanEvidence, earlier: ScanEvidence[]
     ports: [...fresh].map(([port, service]) => ({ port, service })).sort((a, b) => a.port - b.port),
     software: newSoftware.map(([name, t]) => (t.version ? `${name} ${t.version}` : name)),
   };
+}
+
+/** One issuer is written several ways ("DigiCert Inc", "DigiCert, Inc."). */
+const issuerKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, " ").replace(/( (llc|inc|ltd|limited|corporation|corp|co))+ ?$/, "").trim();
+
+/** The certificate's issuer, when none of the earlier scans' certificates came from it. Several, because a site behind a hosting network can alternate. */
+export function newCertificateIssuer(current: ScanEvidence, earlier: ScanEvidence[]): { now: string; before: string } | null {
+  const readable = (e: ScanEvidence) => {
+    const issuer = certificate(e)?.issuer;
+    return issuer && issuer !== "unknown" ? [issuer] : [];
+  };
+  const [now] = readable(current);
+  const before = earlier.flatMap(readable);
+  if (!now || before.length === 0 || before.some((b) => issuerKey(b) === issuerKey(now))) return null;
+  return { now, before: before[0] };
+}
+
+/** Scans of a site, newest first, that its address is compared with. */
+const ADDRESS_SCANS = 5;
+const networkOf = (ip: string) => ip.split(".").slice(0, 2).join(".");
+
+/**
+ * The site's addresses, when it has moved to a network (IPv4 /16) no earlier
+ * scan saw. Only for a site that stayed put: every earlier scan must have found
+ * it in one same network. Many hosting networks move sites about by design, and
+ * for those a new address says nothing.
+ */
+export function movedAddress(current: ScanEvidence, earlier: ScanEvidence[]): { now: string[]; before: string[] } | null {
+  const now = current.ips ?? [];
+  const seen = earlier.map((e) => e.ips ?? []).filter((list) => list.length > 0);
+  if (now.length === 0 || seen.length < 2) return null;
+  const networks = seen.map((list) => new Set(list.map(networkOf)));
+  const stayedPut = [...networks[0]].some((n) => networks.every((s) => s.has(n)));
+  if (!stayedPut || now.some((ip) => networks.some((s) => s.has(networkOf(ip))))) return null;
+  return { now, before: seen[0] };
 }
 
 // ---- Loading ----------------------------------------------------------------------

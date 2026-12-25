@@ -89,6 +89,85 @@ describe("sendServiceChangeAlerts", () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  const cert = (issuer: string) => ({ status: "checked", certificateExpiresAt: "2027-01-01T00:00:00Z", certFingerprint: issuer, issuer });
+  const before = (...issuers: string[]) => {
+    replies.scans = { data: issuers.map((_, n) => ({ id: `s${n}`, target_url: "https://shop.test", created_at: "2026-12-20T00:00:00Z" })), error: null };
+    replies.scan_results = { data: issuers.map((i, n) => ({ scan_id: `s${n}`, tls: cert(i) })), error: null };
+  };
+
+  it("emails when the certificate comes from an issuer no recent scan saw", async () => {
+    before("Let's Encrypt", "Google Trust Services");
+    expect(await run({ tls: cert("Odd CA <x>") })).toMatchObject({ delivered: true, issuer: { now: "Odd CA <x>", before: "Let's Encrypt" }, errors: [] });
+    const mail = sendEmailMock.mock.calls[0][0];
+    expect(mail.subject).toBe("The certificate on shop.test comes from a new issuer");
+    expect(mail.html).toContain("Odd CA &lt;x&gt;");
+    expect(mail.html).toContain("Let's Encrypt");
+  });
+
+  it("isn't fooled by an issuer that alternates, or the same one spelled differently", async () => {
+    before("Let's Encrypt", "Google Trust Services LLC", "DigiCert Inc");
+    for (const same of ["Let's Encrypt", "Google Trust Services", "DigiCert, Inc."]) await run({ tls: cert(same) });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("says nothing about an issuer it can't compare or read", async () => {
+    replies.scan_results = { data: [{ scan_id: "s0", tls: { status: "error" } }], error: null };
+    await run({ tls: cert("Odd CA") });
+    before("Let's Encrypt");
+    await run({ tls: { status: "error" } });
+    await run({ tls: cert("unknown") });
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  const at = (...ips: string[]) => ({ ips });
+  const seenAt = (...scans: string[][]) => {
+    replies.scans = { data: scans.map((_, n) => ({ id: `s${n}`, target_url: "https://shop.test", created_at: "2026-12-20T00:00:00Z" })), error: null };
+    replies.scan_results = { data: scans.map((ips, n) => ({ scan_id: `s${n}`, ...at(...ips) })), error: null };
+  };
+
+  it("emails when a site that stayed put answers from another network", async () => {
+    seenAt(["203.0.113.4"], ["203.0.44.9", "198.51.100.1"]);
+    expect(await run(at("192.0.2.1"))).toMatchObject({ delivered: true, address: { now: ["192.0.2.1"], before: ["203.0.113.4"] } });
+    expect(sendEmailMock.mock.calls[0][0].subject).toBe("shop.test now answers from a different network");
+  });
+
+  it("isn't put off by an older deep scan it only reads for its ports", async () => {
+    const deep = { networkExposure: { status: "completed", ports: [{ port: 443, service: "https" }] } };
+    seenAt(...Array.from({ length: 5 }, () => ["203.0.113.4"]), ["198.51.100.1"]);
+    const results = replies.scan_results.data as Array<Record<string, unknown>>;
+    results.forEach((r, n) => (r.tls = cert(n === 5 ? "Odd CA" : "Let's Encrypt")));
+    Object.assign(results[5], deep);
+    const seen = await run({ ...at("192.0.2.1"), ...deep, tls: cert("Odd CA") });
+    expect(seen.address?.now).toEqual(["192.0.2.1"]);
+    expect(seen.issuer?.now).toBe("Odd CA");
+  });
+
+  it("says nothing about an address when it can't tell a move from normal behaviour", async () => {
+    seenAt(["203.0.113.4"], ["203.0.113.4"]);
+    await run(at("203.0.9.9")); // same network
+    await run(at("192.0.2.1", "203.0.113.4")); // one more address
+    await run({}); // not read
+    seenAt(["203.0.113.4"]); // too little history
+    await run(at("192.0.2.1"));
+    seenAt(["203.0.113.4"], ["198.51.100.1"]); // moves about by design
+    await run(at("192.0.2.1"));
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    seenAt(["203.0.113.4"], ["203.0.113.4"]);
+    replies.subscriptions = { data: { plan: "basic", status: "active", alerts_off: ["dns_changes"] }, error: null };
+    await run(at("192.0.2.1"));
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the issuer and the service alerts apart, each under its own switch", async () => {
+    replies.scan_results = { data: [{ scan_id: "s0", ports: ports(443), tls: cert("Let's Encrypt") }], error: null };
+    await run({ ports: ports(443, 3306), tls: cert("Odd CA") });
+    expect(sendEmailMock).toHaveBeenCalledTimes(2);
+    sendEmailMock.mockClear();
+    replies.subscriptions = { data: { plan: "basic", status: "active", alerts_off: ["certificates"] }, error: null };
+    await run({ ports: ports(443, 3306), tls: cert("Odd CA") });
+    expect(sendEmailMock.mock.calls.map((c) => c[0].subject)).toEqual(["New service or software seen on shop.test"]);
+  });
+
   it("reports a failed delivery", async () => {
     sendEmailMock.mockResolvedValue({ ok: false, error: "smtp" });
     expect(await run({ ports: ports(443, 3306) })).toMatchObject({ delivered: false, errors: ["email failed: smtp"] });

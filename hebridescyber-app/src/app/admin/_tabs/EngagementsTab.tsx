@@ -15,7 +15,7 @@ import { Input, Label } from "@/components/ui/input";
 import { MessageThread } from "@/components/engagements/MessageThread";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
-import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeRefusal, editedDates, fromLocalInput, parseHosts, toLocalInput } from "@/lib/engagementAdmin";
+import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, toLocalInput } from "@/lib/engagementAdmin";
 import { CONTACT_LABEL, STATE_LABEL, canStop, formatWhen } from "@/lib/engagementStatus";
 import type { EngagementTotals } from "@/lib/engagementTotals";
 import { cn } from "@/lib/utils";
@@ -32,7 +32,7 @@ import ScopePicker from "./ScopePicker";
 type Row = AdminEngagementSummary & { owner_email: string | null };
 type Customer = { id: string; email: string | null };
 type ListAnswer = { customer: Customer | null; engagements: Row[]; truncated?: boolean; totals?: EngagementTotals | null };
-type Notice = { variant: "success" | "danger" | "info" | "warning"; text: string } | null;
+type Notice = { variant: "success" | "danger" | "info" | "warning"; text: string; list?: string[] } | null;
 
 const PROFILES: Array<[string, string]> = [
   ["exposure", "Exposure (default)"],
@@ -167,7 +167,18 @@ export default function EngagementsTab({ token }: { token: string }) {
         )}
       </Card>
 
-      {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
+      {notice && (
+        <Alert variant={notice.variant}>
+          {notice.text}
+          {notice.list && (
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {notice.list.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </Alert>
+      )}
 
       {rows.length === 0 ? (
         <EmptyState as="h3" title={customer ? `No engagements for ${customer.email ?? customer.id} yet` : "No engagements yet"} description="Find a customer above to book the first one." />
@@ -295,14 +306,15 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
    * what was typed. The change and the reload are reported apart: a change that went
    * through is never shown as failed because the reload after it didn't.
    */
-  async function send(path: string, init: RequestInit, done: string | ((r: unknown) => string), describe?: (e: ApiError) => string) {
+  async function send(path: string, init: RequestInit, done: string | ((r: unknown) => string), describe?: (e: ApiError) => string | { text: string; list: string[] }) {
     setBusy(true);
     setNotice(null);
     let r: unknown;
     try {
       r = await apiFetch<unknown>(path, token, init);
     } catch (e) {
-      setNotice({ variant: "danger", text: e instanceof ApiError && describe ? describe(e) : errorText(e) });
+      const said = e instanceof ApiError && describe ? describe(e) : errorText(e);
+      setNotice({ variant: "danger", ...(typeof said === "string" ? { text: said } : said) });
       setBusy(false);
       return false;
     }
@@ -326,7 +338,10 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
   const e = view.engagement;
   const editable = e.state === "booked" || e.state === "scoped";
   const next = NEXT_STATE[e.state];
-  const patch = (body: unknown, done: string) => send(`/api/engagements/${id}`, { method: "PATCH", body: JSON.stringify(body) }, done, (err) => describeRefusal(err.body, err.message));
+  const patch = (body: unknown, done: string) => send(`/api/engagements/${id}`, { method: "PATCH", body: JSON.stringify(body) }, done, (err) => {
+      const list = describeBlockers(err.body);
+      return list.length > 1 ? { text: `${list.length} things are in the way:`, list } : describeRefusal(err.body, err.message);
+    });
 
   return (
     <Card className="space-y-6">
@@ -345,7 +360,18 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
         </div>
       </CardHeader>
 
-      {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
+      {notice && (
+        <Alert variant={notice.variant}>
+          {notice.text}
+          {notice.list && (
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {notice.list.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </Alert>
+      )}
       {!editable && e.state !== "aborted" && e.state !== "closed" && <Alert variant="info">Scope, contacts, windows and signed documents are fixed once an engagement is authorised, so what was checked stays on record.</Alert>}
 
       <StateControls
@@ -396,7 +422,7 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
   );
 }
 
-type Send = (path: string, init: RequestInit, done: string | ((r: unknown) => string), describe?: (e: ApiError) => string) => Promise<boolean>;
+type Send = (path: string, init: RequestInit, done: string | ((r: unknown) => string), describe?: (e: ApiError) => string | { text: string; list: string[] }) => Promise<boolean>;
 type Patch = (body: unknown, done: string) => Promise<boolean>;
 type OnDirty = (section: string, isDirty: boolean) => void;
 
