@@ -8,6 +8,7 @@
 // disagree, so changing a limit takes this file and a migration together.
 // Prices describe the offer; what a customer is charged is set in Stripe.
 import type { SubscriptionPlan } from "./planAccess";
+import type { BillingPeriod } from "./stripePrices";
 
 export type Entitlement = {
   /** Sites the account may monitor. */
@@ -28,6 +29,12 @@ export const ENTITLEMENTS: Readonly<Record<SubscriptionPlan, Entitlement>> = {
   // Lookout bills by month, quarter or year, so there's no one monthly price.
   lookout_essentials: { monitoredSites: 3, scanIntervalDays: 1, priceGbpPerMonth: null },
   lookout_assured: { monitoredSites: 10, scanIntervalDays: 1, priceGbpPerMonth: null },
+};
+
+/** What Lookout costs for each way of paying, in pounds. */
+export const LOOKOUT_PRICES_GBP: Readonly<Record<"lookout_essentials" | "lookout_assured", Record<BillingPeriod, number>>> = {
+  lookout_essentials: { monthly: 149, quarterly: 399, annual: 1490 },
+  lookout_assured: { monthly: 299, quarterly: 799, annual: 2990 },
 };
 
 /** One figure for every plan, keyed by plan. */
