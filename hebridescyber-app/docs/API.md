@@ -1621,3 +1621,11 @@ The alerts sent about the account's own sites in the last 90 days, newest first,
 ### `GET /PATCH /api/account/notification-prefs`
 
 Reads or updates email preferences on your subscription: `notify_email`, `notify_score_threshold` (0–100 or `null`), `notify_severity_min` (`info`…`critical` or `null`) and `notify_weekly_fix` (the weekly "one thing to fix" email, default `true`). `PATCH` takes any subset.
+
+### `GET /POST /api/threat-searches`, `DELETE /api/threat-searches/{id}`
+
+Searches of the public threat list (`/threats`) that you want emails about. Logged-in session only, any plan. `POST { "query": "?q=exchange&status=exploited" }` saves the search part of a `/threats` address, without its date range and order. A search that narrows nothing is refused, and so is an eleventh. At most one email a day covers all of them.
+
+### `GET /api/engagements/{id}/comparison`
+
+What changed since the penetration test this one repeats: `{ "comparison": { "previous": { "id", "reference" }, "still": [], "new": [], "gone": [] } }`, or `null` when it repeats none or either report isn't published. Each entry has `host`, `title`, `severity` and `note`. A finding in `gone` is only `fixed` if a retest showed that; otherwise the note says it wasn't found, wasn't tested or wasn't in scope. The engagement's owner and admins, logged-in session only.
