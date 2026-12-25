@@ -10,7 +10,7 @@ import { execTool } from "../../lib/execTool";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { validateCustomTemplate } from "../../lib/customNucleiTemplates";
+import { validateCustomTemplate, withDefaultAuthor } from "../../lib/customNucleiTemplates";
 import { parseNucleiOutput } from "./nuclei";
 
 const TIMEOUT_MS = 90_000;
@@ -77,15 +77,16 @@ async function templatesAnswered(traceFile: string): Promise<Set<string>> {
 
 export async function runCustomNuclei(targetUrl: string, templates: CustomTemplateRow[]): Promise<CustomNucleiResult> {
   const skipped: string[] = [];
-  const valid = templates.filter((t) => {
-    const check = validateCustomTemplate(t.yaml);
+  const valid: CustomTemplateRow[] = [];
+  for (const t of templates) {
+    // nuclei refuses a template with no author. Validated again with one, so
+    // that what was checked is exactly what nuclei is given.
+    const yaml = validateCustomTemplate(t.yaml).ok ? withDefaultAuthor(t.yaml) : t.yaml;
+    const check = validateCustomTemplate(yaml);
     // The id inside the YAML is what nuclei reports, so it must be the row's.
-    if (!check.ok || check.id !== t.template_id) {
-      skipped.push(t.template_id);
-      return false;
-    }
-    return true;
-  });
+    if (check.ok && check.id === t.template_id) valid.push({ template_id: t.template_id, yaml });
+    else skipped.push(t.template_id);
+  }
   if (valid.length === 0) return { status: "completed", findings: [], ran: [], skipped };
 
   let dir: string | null = null;

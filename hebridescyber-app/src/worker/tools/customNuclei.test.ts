@@ -149,6 +149,21 @@ describe("runCustomNuclei", () => {
     expect((await runCustomNuclei("https://example.com", saved("good-one"))).status).toBe("error");
   });
 
+  it("gives nuclei an author where the saved template has none, and changes nothing else", async () => {
+    const written: Record<string, string> = {};
+    exec.mockImplementation(async (_bin: string, args: string[]) => {
+      const dir = args[args.indexOf("-t") + 1];
+      for (const f of readdirSync(dir)) written[f] = readFileSync(path.join(dir, f), "utf8");
+      return { stdout: "", stderr: "" };
+    });
+    const signed = yaml("has-author").replace("  severity:", "  author: jo\n  severity:");
+    const rows = [...saved("no-author"), { template_id: "has-author", yaml: signed }];
+    await runCustomNuclei("https://example.com", rows);
+    expect(written["no-author.yaml"]).toBe(yaml("no-author").replace("  name:", "  author: customer\n  name:"));
+    expect(written["has-author.yaml"]).toBe(signed);
+    expect(rows[0].yaml).toBe(yaml("no-author"));
+  });
+
   it("writes the templates readable by the worker only", async () => {
     let mode = 0;
     exec.mockImplementation(async (_bin: string, args: string[]) => {
