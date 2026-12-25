@@ -1135,13 +1135,18 @@ pending updates (up to 1,000), Windows hotfixes, and the `software_checked` /
 (`inventorySchema.ts`: lengths, enums, `YYYY-MM-DD` dates, no control
 characters); unknown keys are dropped.
 
-- `200 { device_id, patch_status, summary }`: `patch_status` is `passes`,
+- `200 { device_id, patch_status, summary, new_token? }`: `patch_status` is `passes`,
   `at_risk`, `fails` or `unknown` for the Cyber Essentials 14-day rule.
-- `401` missing, malformed, unknown or revoked token (all the same answer).
+- `new_token` comes only when the request had `Agent-Token-Renewal: 1`. It
+  replaces the token that was sent, which keeps working until the new one is first
+  used, and for an hour after that. Without the header the token doesn't change.
+- `401` missing, malformed, unknown, revoked, replaced or expired token (all the
+  same answer). A token expires after 30 days without an accepted report.
 - `403` the account's plan doesn't include device reporting.
 - `400` a field failed validation (`"software.0.name: must be 200 characters or fewer"`);
   `413` body over 2 MB; `415` not `application/json`.
-- `429` with `Retry-After`: 600 requests an hour per IP, 12 an hour per token.
+- `429` with `Retry-After`: 600 requests an hour per IP, 12 an hour per token
+  and 24 per device.
 - `503` before migration 086, or when the plan couldn't be read.
 
 ### `GET /POST /DELETE /api/agent/devices`
@@ -1151,7 +1156,8 @@ Session only (`403` with an API key).
 - `GET` returns `{ devices: [...], enabled }`. Each device has its name, token
   prefix, hostname, OS, last report, `status` (`passes`, `at_risk`, `fails`,
   `unknown`, `stale` after 7 days without a report, `never_reported`,
-  `revoked`), the stored `evaluation` (overdue and due-soon items with the date
+  `token_expired`, `revoked`), a `token_notice` (`expired`, `reused`,
+  `not_renewing` or `null`), the stored `evaluation` (overdue and due-soon items with the date
   each 14-day window runs from, and what evidence is missing) and the latest
   CVE and end-of-life `match` (first 25 CVEs, the count, coverage). Never the
   token hash. Before migration 086: `{ devices: [], enabled: false }`.

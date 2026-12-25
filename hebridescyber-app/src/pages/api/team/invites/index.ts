@@ -13,15 +13,26 @@ import { logAuditEvent } from "@/lib/audit";
 
 const cancelSchema = z.object({ team_id: z.string().min(1), id: z.string().min(1) });
 
+/** Throws when the team or membership can't be read. */
 async function canManage(teamId: string, callerId: string): Promise<"ok" | "not_found" | "forbidden"> {
-  const { data: team } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
+  const { data: team, error } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
+  if (error) throw new Error(error.message);
   if (!team) return "not_found";
   if ((team as { owner_id: string }).owner_id === callerId) return "ok";
-  const { data: m } = await supabaseAdmin.from("team_members").select("role").eq("team_id", teamId).eq("user_id", callerId).maybeSingle();
+  const { data: m, error: memberError } = await supabaseAdmin.from("team_members").select("role").eq("team_id", teamId).eq("user_id", callerId).maybeSingle();
+  if (memberError) throw new Error(memberError.message);
   return (m as { role?: string } | null)?.role === "admin" ? "ok" : "forbidden";
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  try {
+    return await handle(req, res);
+  } catch (err) {
+    return respondInternalError(res, "team/invites", err as Error);
+  }
+}
+
+async function handle(req: NextApiRequest, res: NextApiResponse) {
   const caller = await authenticateApiRequest(req);
   if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
   if (caller.via !== "session") return res.status(403).json({ error: "Team invitations can only be managed from a logged-in session." });

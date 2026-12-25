@@ -109,6 +109,7 @@ const OURS = "Published by us. It holds nothing about your account.";
 
 /** Shown in the file, so what's missing is never a surprise. */
 export const EXCLUDED_TABLES: Record<string, string> = {
+  agent_retired_tokens: SECRET,
   cloud_credentials: SECRET,
   target_auth_credentials: SECRET,
   dmarc_ingest_tokens: SECRET,

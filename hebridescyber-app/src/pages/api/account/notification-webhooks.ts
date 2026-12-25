@@ -25,7 +25,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
-import { isValidSlackWebhookUrl, isValidTeamsWebhookUrl } from "@/lib/webhookUrlValidation";
+import { isRetiredTeamsWebhookUrl, isValidSlackWebhookUrl, isValidTeamsWebhookUrl, RETIRED_TEAMS_URL_MESSAGE } from "@/lib/webhookUrlValidation";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 
@@ -58,8 +58,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (slackWebhookUrl && !isValidSlackWebhookUrl(slackWebhookUrl)) {
     return res.status(400).json({ error: "slackWebhookUrl must be a hooks.slack.com https:// URL" });
   }
+  if (msTeamsWebhookUrl && isRetiredTeamsWebhookUrl(msTeamsWebhookUrl)) {
+    return res.status(400).json({ error: RETIRED_TEAMS_URL_MESSAGE });
+  }
   if (msTeamsWebhookUrl && !isValidTeamsWebhookUrl(msTeamsWebhookUrl)) {
-    return res.status(400).json({ error: "msTeamsWebhookUrl must be a Microsoft Teams webhook https:// URL" });
+    return res.status(400).json({ error: "That isn't a Teams webhook link. Copy the webhook URL from the workflow's details page in Teams." });
   }
 
   const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", caller.ownerId).maybeSingle();

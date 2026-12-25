@@ -91,8 +91,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // author remembering not to request secret columns and broke whenever a
   // column it named hadn't been migrated yet.
   if (req.method === "GET") {
-    const integration = await findTicketIntegration(supabaseAdmin, caller.ownerId);
-    return res.status(200).json({ integration: integration ? summariseTicketIntegration(integration) : null });
+    try {
+      const integration = await findTicketIntegration(supabaseAdmin, caller.ownerId);
+      return res.status(200).json({ integration: integration ? summariseTicketIntegration(integration) : null });
+    } catch (err) {
+      return respondInternalError(res, "account/ticket-integration", err as Error, { publicMessage: "Could not read your ticket tracker connection. Try again." });
+    }
   }
 
   // PATCH toggles behaviour on an already-connected integration, separate

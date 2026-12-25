@@ -37,7 +37,7 @@ describe("deriveOnboardingFlags", () => {
       { activePlan: "basic" as const },
       { webhookCount: 1 },
       { slackWebhookUrl: "https://hooks.slack.com/services/x" },
-      { teamsWebhookUrl: "https://example.webhook.office.com/x" },
+      { teamsWebhookUrl: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x" },
       { onCallCount: 1 },
     ]) {
       expect(deriveOnboardingFlags({ ...nothing, ...extra }).hasAlertChannel).toBe(true);

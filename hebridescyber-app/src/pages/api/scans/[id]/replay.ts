@@ -78,7 +78,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const actingOwnerId = scan.owner;
 
   // A replay is a whole new scan, so it counts against the same allowance.
-  if (await isFreeTierExhausted(supabaseAdmin, actingOwnerId)) {
+  let freeScansUsedUp: boolean;
+  try {
+    freeScansUsedUp = await isFreeTierExhausted(supabaseAdmin, actingOwnerId);
+  } catch (err) {
+    return respondInternalError(res, "scans/[id]/replay", err as Error, { publicMessage: "Could not check your plan. Try again." });
+  }
+  if (freeScansUsedUp) {
     return res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
   }
 
