@@ -29,6 +29,8 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
       .select(COLUMNS);
     const job = ((data ?? []) as FailedJob[])[0];
     if (!job) return false;
+    // They stopped it themselves.
+    if (job.failure_code === "cancelled") return false;
 
     // Rechecks report their own outcome (kevRecheck, threatWatch/recheck, the finding itself).
     if (await isRecheck(supabase, job.id)) return false;

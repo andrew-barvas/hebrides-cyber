@@ -95,7 +95,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // owner is emailed about a job once.
       const { data: resetJobs, error: resetError } = await supabaseAdmin
         .from("scan_jobs")
-        .update({ status: "pending", claimed_at: null, claimed_by: null, last_error: null, run_after: null, retry_count: 0, no_auto_retry: false, failure_code: null })
+        .update({ status: "pending", claimed_at: null, claimed_by: null, last_error: null, run_after: null, retry_count: 0, no_auto_retry: false, failure_code: null, cancel_requested_at: null })
         .eq("scan_id", scanId)
         .select("id");
       if (resetError) return res.status(500).json({ error: resetError.message });

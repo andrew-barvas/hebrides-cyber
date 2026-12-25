@@ -141,6 +141,7 @@ const CASES: Case[] = [
   c("scans/[id]/shares", "POST", "scan", () => ({ expires_in_days: 7 })),
   c("scans/[id]/shares", "DELETE", "scan", (i) => ({ id: i.share })),
   c("scans/[id]/retest-finding", "POST", "scan", () => ({ checkId: "tls.expired" })),
+  { ...c("scans/[id]/cancel", "POST", "scan"), owner: 409 }, // the fixture scan has no job left to cancel
   { ...c("scans/[id]/replay", "POST", "scan"), owner: 400 }, // the test site has no address
   c("threats/exposures/[id]/index", "GET", "exposure"),
   c("threats/exposures/[id]/index", "PATCH", "exposure", () => ({ status: "in_progress" })),
