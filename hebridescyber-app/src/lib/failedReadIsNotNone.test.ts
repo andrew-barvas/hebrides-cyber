@@ -137,7 +137,7 @@ describe("what the owner already decided", () => {
     const db = seed();
     db.fail({ table: "sla_policies", op: "select", message: "timeout" });
     db.tables.subscriptions[0].plan = "agency";
-    expect(await loadFindingsView(db.client, "o1", new Date(AT))).toMatchObject({ ok: true, view: { deadlinesUnread: true } });
+    expect(await loadFindingsView(db.client, "o1", new Date(AT))).toMatchObject({ ok: true, data: { deadlinesUnread: true } });
   });
 });
 
