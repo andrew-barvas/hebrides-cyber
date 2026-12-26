@@ -1,10 +1,11 @@
 // GET /api/account/activity?area=&from=&to=&cursor=&account=
-//   → { events, next_cursor }
+//   → { events, next_cursor, check }
 // The activity page's list, 50 events at a time (activityLog.ts). Who may read
 // it is the same as for the download, /api/account/audit-export. Looking isn't
 // itself recorded; downloading is.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { loadActivity, mayReadActivity, readCursor } from "@/lib/activityLog";
+import { lastAuditCheck } from "@/lib/auditSeal";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { isActivityArea } from "@/lib/auditCatalogue";
@@ -48,8 +49,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } catch (err) {
     return respondInternalError(res, ROUTE, err as Error);
   }
-  const result = await loadActivity(supabaseAdmin, account, { window, limit: PAGE, area, after });
+  // The check is of the whole log, so it is read once, with the first page.
+  const [result, check] = await Promise.all([loadActivity(supabaseAdmin, account, { window, limit: PAGE, area, after }), after ? undefined : lastAuditCheck(supabaseAdmin)]);
   if (!result.ok) return respondInternalError(res, ROUTE, { message: result.error });
   res.setHeader("Cache-Control", "private, no-store");
-  return res.status(200).json({ events: result.rows, next_cursor: result.next });
+  return res.status(200).json({ events: result.rows, next_cursor: result.next, check });
 }

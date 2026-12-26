@@ -29,7 +29,7 @@ const card: ThreatCard = {
 const row = (n: number, label: string, verdict: ExposureView["verdict"], verdictLabel: string): ExposureView => ({
   id: ID.slice(0, -1) + n, asset: { kind: "web_host", kindLabel: "Website", label }, verdict, verdictLabel, confidence: "low", confidenceLabel: "Low",
   confidenceText: "Only the product name was visible in the website's response.", reason: "version_unknown",
-  reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.", caveat: null,
+  reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.", nextStep: null, caveat: null,
   evidence: { source: "web_scan", observed: { product: "Microsoft-IIS", version: "10.0.20348.4405-rollup-2026-11-preview-build" }, ruleId: "web-iis-dotnet-framework-cumulative-2026-12", catalogueVersion: 1, observedAt: opened },
   status: "open", statusLabel: "Open", firstSeenAt: opened, lastCheckedAt: "2026-12-14T06:00:00Z", lastChangedAt: opened, checkError: null,
 });
