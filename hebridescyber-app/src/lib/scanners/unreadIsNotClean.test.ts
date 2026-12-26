@@ -256,8 +256,8 @@ describe("tokens and sessions", () => {
 describe("the connected repository", () => {
   const repo = (files: Record<string, string | number>) =>
     web((url, init) => {
-      if (url.includes("api.osv.dev")) return Response.json({ results: (JSON.parse(String(init?.body ?? '{"queries":[]}')) as { queries: unknown[] }).queries.map(() => ({})) });
-      if (!url.includes("api.github.com")) return new Response("", { status: 404 });
+      if (new URL(url).hostname === "api.osv.dev") return Response.json({ results: (JSON.parse(String(init?.body ?? '{"queries":[]}')) as { queries: unknown[] }).queries.map(() => ({})) });
+      if (new URL(url).hostname !== "api.github.com") return new Response("", { status: 404 });
       const name = decodeURIComponent(url.split("/contents/")[1] ?? "");
       if (name === "") return Response.json(Object.keys(files).map((f) => ({ type: "file", name: f })));
       const file = files[name];
@@ -335,7 +335,7 @@ describe("base checks", () => {
   it("recon: a failed address lookup leaves the Shodan finding open", async () => {
     const id = ["recon.shodan-cves"];
     const see = async (dns: () => Response) => {
-      web((url) => (url.includes("cloudflare-dns.com") ? dns() : url.includes("crt.sh") ? Response.json([]) : new Response("", { status: 404 })));
+      web((url) => (new URL(url).hostname === "cloudflare-dns.com" ? dns() : new URL(url).hostname === "crt.sh" ? Response.json([]) : new Response("", { status: 404 })));
       return closes({ recon: await checkRecon(SITE) }, id);
     };
     expect(await see(() => new Response("", { status: 500 }))).toEqual([]);
