@@ -24,6 +24,7 @@ export function makeAdminSupabaseMock() {
       select: () => builder,
       eq: () => builder,
       neq: () => builder,
+      is: () => builder,
       gt: () => builder,
       gte: () => builder,
       lte: () => builder,

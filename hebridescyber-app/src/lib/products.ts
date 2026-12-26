@@ -7,6 +7,7 @@
 // switch as its page (`indexable` in productSites.ts), so the owner's launch
 // decision (OT-13, OT-51) turns it on everywhere at once. Threat Watch follows
 // THREAT_WATCH_ENABLED, which only the server can read, so callers pass it in.
+import { ENTITLEMENTS, LOOKOUT_PRICES_GBP } from "./entitlements";
 import { PRODUCT_SITES } from "./productSites";
 
 export type ProductId = "scanner" | "lookout" | "threat-watch" | "exploit";
@@ -17,6 +18,8 @@ export type Product = {
   href: string;
   /** One line, for menus. */
   tagline: string;
+  /** What it costs, for menus. Left out when it is quoted each time. */
+  price?: string;
 };
 
 const ALL_PRODUCTS: readonly Product[] = [
@@ -24,25 +27,28 @@ const ALL_PRODUCTS: readonly Product[] = [
     id: "scanner",
     name: "Scanner",
     href: "/scanner",
-    tagline: "Find weaknesses in your websites and see how to fix them",
+    tagline: "Find the weak spots in your website, and how to fix them.",
+    price: `From £${ENTITLEMENTS.basic.priceGbpPerMonth} a month`,
   },
   {
     id: "threat-watch",
     name: "Threat Watch",
     href: "/threat-watch",
-    tagline: "See whether newly exploited flaws affect your business",
+    tagline: "New threat in the news? See if your sites look exposed.",
+    price: "Included with every paid plan",
   },
   {
     id: "lookout",
     name: "Lookout",
     href: "/lookout",
-    tagline: "An engineer reviews what you have exposed and reports back",
+    tagline: "No security team? Our engineer tells you what to fix first.",
+    price: `From £${LOOKOUT_PRICES_GBP.lookout_essentials.monthly} a month`,
   },
   {
     id: "exploit",
     name: "Exploit",
     href: "/exploit",
-    tagline: "Authorised penetration testing, within a signed scope",
+    tagline: "Authorised penetration testing, within a signed scope.",
   },
 ];
 

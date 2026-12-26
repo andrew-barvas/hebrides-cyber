@@ -13,6 +13,7 @@ function makeQueryBuilder(result: unknown) {
     // None of these accounts' scans failed; withScans() below covers those that did.
     eq: (column?: string, value?: string) => (column === "status" && value === "failed" ? makeQueryBuilder({ count: 0 }) : builder),
     neq: () => builder,
+    is: () => builder,
     maybeSingle: () => Promise.resolve(result),
     then: (resolve: (value: unknown) => void) => Promise.resolve(result).then(resolve),
   };
@@ -21,7 +22,8 @@ function makeQueryBuilder(result: unknown) {
 
 function makeSupabaseMock(tables: Record<string, unknown>): SupabaseClient {
   return {
-    from: (table: string) => makeQueryBuilder(tables[table]),
+    // No scan was deleted; freeTier.deletedScans.test.ts covers those.
+    from: (table: string) => makeQueryBuilder(tables[table] ?? { count: 0 }),
   } as unknown as SupabaseClient;
 }
 

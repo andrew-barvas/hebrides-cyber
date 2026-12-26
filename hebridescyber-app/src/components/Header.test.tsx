@@ -164,7 +164,7 @@ describe("Header, free check button", () => {
 
   it("is hidden once signed in", async () => {
     await renderSignedIn("/blog");
-    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Check my site free" })).not.toBeInTheDocument();
   });
 
   it("never shows on the app shell, even before the session check answers", () => {
@@ -196,6 +196,34 @@ describe("Header menus", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     expect(hrefs(document.getElementById(button.getAttribute("aria-controls")!)!)).toEqual(["/scanner", "/threat-watch", "/lookout", "/check"]);
     expect(document.querySelector('a[href*="/exploit"]')).toBeNull();
+  });
+
+  it("shows each product with an icon, its price and one line about it", () => {
+    render(<Header threatWatch />);
+    fireEvent.click(screen.getByRole("button", { name: "Products" }));
+    for (const [name, price] of [["Scanner", "From £20 a month"], ["Threat Watch", "Included with every paid plan"], ["Lookout", "From £149 a month"]]) {
+      const link = screen.getByRole("link", { name: new RegExp(`^${name}`) });
+      expect(within(link).getByText(price)).toBeVisible();
+      expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+
+  it("ends the Products menu with the free check, which closes the menu when followed", () => {
+    render(<Header threatWatch />);
+    const button = screen.getByRole("button", { name: "Products" });
+    fireEvent.click(button);
+    const check = screen.getByRole("link", { name: /No account needed.*Check my site free/ });
+    expect(check).toHaveAttribute("href", "/check");
+    fireEvent.click(check);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows the prices in the phone menu too", () => {
+    render(<Header threatWatch />);
+    fireEvent.click(screen.getByLabelText("Open navigation menu"));
+    const drawer = document.getElementById("mobile-nav")!;
+    expect(within(within(drawer).getByRole("link", { name: /^Scanner/ })).getByText("From £20 a month")).toBeInTheDocument();
+    expect(within(drawer).getByRole("link", { name: "Free website check" })).toHaveAttribute("href", "/check");
   });
 
   it("closes on Escape and puts focus back on the button", () => {
