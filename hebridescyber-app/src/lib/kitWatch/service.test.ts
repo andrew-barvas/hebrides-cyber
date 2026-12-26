@@ -94,6 +94,13 @@ describe("groupDevices", () => {
     ]);
     expect(groupDevices([{ os_name: "macOS", os_version: "15.1", patch_status: "passes", last_match: null }], null)[0].kevCves).toBeNull();
   });
+
+  it("flags a known-exploited CVE anywhere in a release notice, once per group", () => {
+    // AlmaLinux and Rocky Linux publish only notices, each covering many CVEs.
+    const cves = [{ id: "ALSA-2024:1", cveIds: ["CVE-2099-1", "CVE-2024-21762"] }, { id: "ALSA-2024:2", cveIds: ["CVE-2024-21762"] }, { id: "ALSA-2024:3" }];
+    const groups = groupDevices([{ os_name: "AlmaLinux", os_version: "9.4", patch_status: "at_risk", last_match: { cves } }], KEV);
+    expect(groups[0].kevCves).toEqual(["CVE-2024-21762"]);
+  });
 });
 
 describe("loadKitView", () => {
