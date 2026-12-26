@@ -158,9 +158,11 @@ export default function PrivacyPage() {
             <li><strong>Supabase</strong> — database and authentication (hosted in EU region)</li>
             <li><strong>Stripe</strong> — payment processing</li>
             <li><strong>Microsoft Azure</strong> — hosting, compute, and blob storage</li>
+            <li><strong>GitHub</strong> — runs our background jobs, such as scans, alerts, reports and deleting old data, which use your data while they run</li>
+            <li><strong>Upstash</strong> — limits how often requests can be made, using short-lived counts kept against an IP address, account ID, website or device ID for up to 24 hours</li>
             <li><strong>Google Analytics</strong> — usage analytics (only with your consent)</li>
             <li><strong>Sentry</strong> — error monitoring (technical error reports from the site and our scan jobs)</li>
-            <li><strong>Resend</strong> — transactional email (contact form notifications)</li>
+            <li><strong>Resend</strong> — transactional email (alerts, reports, account messages and contact form notifications)</li>
           </ul>
           <p>All processors are bound by data processing agreements and process data only on our instructions.</p>
 
