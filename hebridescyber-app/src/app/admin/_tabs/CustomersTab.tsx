@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Customer, CustomerDetail, statusBadge, reltime, apiFetch, UsageRow, AdminInput, AdminSelect } from "../_shared";
+import { planEndDate } from "@/lib/planEnd";
 import { SUBSCRIPTION_PLANS } from "@/lib/planAccess";
 
 export default function CustomersTab({ token }: { token: string }) {
@@ -130,6 +131,7 @@ function CustomerDetailPanel({
   const [plan, setPlan] = useState<string>("basic");
   const [status, setStatus] = useState<string>("active");
   const [reason, setReason] = useState("");
+  const [endsOn, setEndsOn] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -139,6 +141,7 @@ function CustomerDetailPanel({
       setDetail(data);
       setPlan(data.subscription?.plan ?? "basic");
       setStatus(data.subscription?.status ?? "active");
+      setEndsOn(data.subscription?.status === "active" ? (data.subscription.plan_ends_on ?? "") : "");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -153,7 +156,7 @@ function CustomerDetailPanel({
     try {
       await apiFetch("/api/admin/subscription", token, {
         method: "PATCH",
-        body: JSON.stringify({ ownerId, plan, status, reason: reason.trim() }),
+        body: JSON.stringify({ ownerId, plan, status, reason: reason.trim(), endsOn: status === "active" && endsOn ? endsOn : null }),
       });
       setReason("");
       await load();
@@ -198,6 +201,9 @@ function CustomerDetailPanel({
         {subscription?.grant_reason && (
           <p className="mt-1 text-xs text-cybermuted">Reason on file: {subscription.grant_reason}</p>
         )}
+        {subscription?.plan_ends_on && (
+          <p className="mt-1 text-xs text-cybermuted">Last day: {planEndDate(subscription.plan_ends_on)}</p>
+        )}
         {subscription?.stripe_customer_id && (
           <p className="mt-1 font-mono text-xs text-cybermuted">Stripe: {subscription.stripe_customer_id}</p>
         )}
@@ -205,7 +211,8 @@ function CustomerDetailPanel({
         <div className="mt-4 space-y-3 border-t border-cyberborder/50 pt-4">
           <p className="text-xs text-cybertext/50">
             Override this customer&apos;s plan without Stripe (comps, pilots, support goodwill). A real Stripe
-            checkout later always takes precedence over a manual grant.
+            checkout later always takes precedence over a manual grant. With a last day set, the plan ends by
+            itself after it and the customer gets one email. Nobody is charged.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <AdminSelect value={plan} onChange={(e) => setPlan(e.target.value)}>
@@ -214,6 +221,12 @@ function CustomerDetailPanel({
             <AdminSelect value={status} onChange={(e) => setStatus(e.target.value)}>
               {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
             </AdminSelect>
+            {status === "active" && (
+              <label className="flex items-center gap-2 text-xs text-cybermuted">
+                Last day (optional)
+                <AdminInput type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
+              </label>
+            )}
             <AdminInput
               placeholder="Reason (required, kept in the audit log)"
               className="min-w-64 flex-1"

@@ -21,6 +21,7 @@ import { appendFileSync } from "node:fs";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { readAllRows } from "../lib/pagedRead";
 import { lapseExpiredGrace } from "../lib/paymentGrace";
+import { endFinishedPlans } from "../lib/planEnd";
 import { filterConsole, forPublicLog } from "../lib/publicLog";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
@@ -50,6 +51,14 @@ async function main() {
   try {
     const lapsed = await lapseExpiredGrace(supabaseAdmin);
     if (lapsed > 0) console.log(`Ended ${lapsed} payment grace period(s).`);
+  } catch (err) {
+    console.error(`::warning::${(err as Error).message}`);
+  }
+
+  // The same for a plan we gave someone with a last day, such as a beta place.
+  try {
+    const ended = await endFinishedPlans(supabaseAdmin);
+    if (ended > 0) console.log(`Ended ${ended} given plan(s) past their last day.`);
   } catch (err) {
     console.error(`::warning::${(err as Error).message}`);
   }

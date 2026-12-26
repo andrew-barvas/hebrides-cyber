@@ -40,6 +40,8 @@ export type AppSession = {
   planStatus: string | null;
   /** Set while a failed payment is in its grace period: when the plan pauses. */
   graceUntil: string | null;
+  /** The last day of a plan we gave them, YYYY-MM-DD (planEnd.ts). */
+  planEndsOn: string | null;
   slackWebhookUrl: string;
   teamsWebhookUrl: string;
   refreshSubscription: () => Promise<void>;
@@ -54,7 +56,7 @@ export function useAppSession(): AppSession {
 }
 
 type Identity = { userId: string; email: string | null; accessToken: string };
-type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
+type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; planEndsOn: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
 
 export function effectivePlan(billingPlan: Plan, planStatus: string | null): Plan {
   return planStatus === "active" ? billingPlan : "none";
@@ -70,12 +72,13 @@ export default function AppShell({ children, threatWatch = false }: { children: 
   const refreshSubscription = useCallback(async () => {
     const { data } = await supabase
       .from("subscriptions")
-      .select("plan, status, grace_until, slack_webhook_url, ms_teams_webhook_url")
+      .select("plan, status, source, grace_until, plan_ends_on, slack_webhook_url, ms_teams_webhook_url")
       .maybeSingle();
     setSub({
       billingPlan: ((data?.plan as Plan | undefined) ?? "none"),
       planStatus: (data?.status as string | undefined) ?? null,
       graceUntil: data?.status === "active" ? ((data?.grace_until as string | null) ?? null) : null,
+      planEndsOn: data?.status === "active" && data?.source === "admin" ? ((data?.plan_ends_on as string | null) ?? null) : null,
       slackWebhookUrl: (data?.slack_webhook_url as string | null) ?? "",
       teamsWebhookUrl: (data?.ms_teams_webhook_url as string | null) ?? "",
     });

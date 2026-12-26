@@ -235,8 +235,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             plan,
             status: "active",
             grace_until: null,
-            // A real checkout always supersedes a prior admin plan override.
+            // A real checkout always supersedes a prior admin plan override, and its end date.
             source: "stripe",
+            plan_ends_on: null,
             current_period_end: currentPeriodEnd,
             billing_period: billingPeriod,
             updated_at: new Date().toISOString(),

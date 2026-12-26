@@ -19,6 +19,7 @@ import BrandingSection from "@/components/BrandingSection";
 import AccountDeletion from "@/components/AccountDeletion";
 import AccountExport from "@/components/AccountExport";
 import { graceDate } from "@/components/PaymentNotice";
+import PlanEndNote from "@/components/PlanEndNote";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -27,7 +28,7 @@ import { PageHeader } from "@/components/ui/page-header";
 const PLAN_NAMES: Record<string, string> = { none: "No plan", ...PLAN_LABELS };
 
 export default function AccountPage() {
-  const { email, userId, accessToken, plan, billingPlan, planStatus, graceUntil } = useAppSession();
+  const { email, userId, accessToken, plan, billingPlan, planStatus, graceUntil, planEndsOn } = useAppSession();
   const billing = useBillingPortal();
   const [branding, setBranding] = useState<{ logoUrl: string | null; name: string | null } | null>(null);
 
@@ -76,6 +77,7 @@ export default function AccountPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-lg font-bold text-neon">{PLAN_NAMES[billingPlan] ?? billingPlan}</p>
+            <PlanEndNote endsOn={planEndsOn} />
             {graceUntil && <p className="mt-1 text-xs text-warning">Your last payment failed. Update your card before {graceDate(graceUntil)} to keep your plan running.</p>}
             {planStatus === "past_due" && <p className="mt-1 text-xs text-warning">Your last payment failed, so your plan is paused. Update your card to start it again.</p>}
             {billingPlan === "none" && (

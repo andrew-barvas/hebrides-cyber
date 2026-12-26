@@ -10,13 +10,16 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
 import { SUBSCRIPTION_PLANS } from "@/lib/planAccess";
+import { isPlanEndDate } from "@/lib/planEnd";
 
 const patchSchema = z.object({
   ownerId: z.string().uuid(),
   plan: z.enum(SUBSCRIPTION_PLANS),
   status: z.enum(["inactive", "active", "past_due", "cancelled"]),
   reason: z.string().trim().min(1, "reason is required").max(500),
-});
+  // The plan's last day (planEnd.ts). Left out or null: it doesn't end.
+  endsOn: z.string().refine((d) => isPlanEndDate(d), "endsOn must be a real date (YYYY-MM-DD), today or later").nullish(),
+}).refine((b) => !b.endsOn || b.status === "active", { message: "Only an active plan can have an end date", path: ["endsOn"] });
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -26,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const parsed = parseBody(patchSchema, req.body, res);
   if (!parsed) return;
-  const { ownerId, plan, status, reason } = parsed;
+  const { ownerId, plan, status, reason, endsOn } = parsed;
 
   const { data: owner, error: ownerError } = await supabaseAdmin
     .from("users")
@@ -45,6 +48,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       granted_by: adminId,
       grant_reason: reason,
       grace_until: null,
+      plan_ends_on: endsOn ?? null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "owner" }
@@ -57,7 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     action: "admin.subscription_overridden",
     resourceType: "subscription",
     resourceId: ownerId,
-    metadata: { plan, status, reason },
+    metadata: { plan, status, reason, ...(endsOn ? { ends_on: endsOn } : {}) },
   });
 
   return res.status(200).json({ ok: true });

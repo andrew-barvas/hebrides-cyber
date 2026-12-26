@@ -266,7 +266,7 @@ describe("POST /api/stripe/webhook", () => {
       await callHandler(req, res);
 
       expect(res._getStatusCode()).toBe(200);
-      expect(upsertedSubscriptions[0]).toMatchObject({ plan, status: "active", source: "stripe" });
+      expect(upsertedSubscriptions[0]).toMatchObject({ plan, status: "active", source: "stripe", plan_ends_on: null });
       const body = String(fetchMock.mock.calls[0][1].body);
       expect(body).toContain(plan === "lookout_essentials" ? "Lookout Essentials Plan" : "Lookout Assured Plan");
       expect(body).toContain("not a penetration test");
