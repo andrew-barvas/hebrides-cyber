@@ -193,7 +193,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
             and not t.tgisinternal and (t.tgtype & 16) <> 0
           order by 1`,
       );
-      expect(rows.map((r) => r.tbl), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["engagement_findings", "engagement_report_versions", "lookout_report_versions", "threat_exposure_events", "threat_versions"]);
+      expect(rows.map((r) => r.tbl), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["audit_logs", "engagement_findings", "engagement_report_versions", "lookout_report_versions", "threat_exposure_events", "threat_versions"]);
     });
 
     it("has no column that a foreign key sets null but that can't be null", async () => {

@@ -86,9 +86,9 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
 
   // A download, not a new tab: the render can take long enough that a browser
   // no longer counts window.open as the click's and blocks it as a pop-up.
-  async function preview(reportId: string) {
+  async function preview(reportId: string, board = false) {
     setNotice(null);
-    const res = await fetch(`/api/admin/engagement-report-pdf?id=${reportId}`, { headers: { Authorization: `Bearer ${token}` } });
+    const res = await fetch(`/api/admin/engagement-report-pdf?id=${reportId}${board ? "&version=board" : ""}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!res.ok) return setNotice({ variant: "danger", text: "The PDF preview failed. Try again." });
     const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "engagement-report.pdf";
     const url = URL.createObjectURL(await res.blob());
@@ -146,6 +146,9 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={busy} onClick={() => void preview(report.id)}>
           Preview PDF
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={() => void preview(report.id, true)}>
+          Preview board summary
         </Button>
         {report.status === "draft" && (
           <Button disabled={busy || unsaved || blocked !== null} onClick={() => run(`/api/admin/engagement-reports/${report.id}`, { method: "PATCH", body: JSON.stringify({ status: "published", seen_updated_at: report.updated_at }) }, "Published to the customer.")}>

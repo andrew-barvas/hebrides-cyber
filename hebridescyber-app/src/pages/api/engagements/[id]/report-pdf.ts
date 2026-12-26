@@ -1,4 +1,4 @@
-// GET /api/engagements/<id>/report-pdf — the engagement's published report as a
+// GET /api/engagements/<id>/report-pdf[?version=board] — the engagement's published report as a
 // PDF, for its owner (or an admin), from a logged-in session. The same access
 // rules as /report (engagementReportAccess.ts) and the same renderer as the
 // admin preview (engagementReportPdf.ts via htmlPdf.ts, no browser), with the
@@ -7,7 +7,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
-import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, renderEngagementReportHtml } from "@/lib/engagementReportPdf";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor } from "@/lib/engagementReportPdf";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
 
 const ROUTE = "engagements/[id]/report-pdf";
@@ -17,6 +17,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "GET");
     return res.status(405).json({ error: "Method not allowed" });
   }
+  const version = readReportVersionFor(req.query.version);
+  if (!version) return res.status(400).json({ error: "version must be full or board" });
   const access = await resolveCustomerReport(req, res, ROUTE, await authenticateApiRequest(req));
   if (!access) return;
 
@@ -24,10 +26,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const loaded = await loadEngagementReportForPdf(supabaseAdmin, access.report.id);
     if (!loaded) return res.status(404).json({ error: "Report not found" });
     const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
-    const pdf = await renderHtmlPdf(renderEngagementReportHtml({ ...loaded, branding }));
+    const pdf = await renderHtmlPdf(renderReportFor(version, { ...loaded, branding }));
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${engagementPdfFileName(loaded.engagement.reference)}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${engagementPdfFileName(loaded.engagement.reference, version)}"`);
     return res.status(200).send(pdf);
   } catch (err) {
     return respondInternalError(res, ROUTE, err as Error, { publicMessage: "Could not produce the PDF. Try again in a minute." });

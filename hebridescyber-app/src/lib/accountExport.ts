@@ -34,7 +34,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   sso_providers: { parent: { table: "organizations", column: "org_id" }, omit: ["certificate"] },
   deletion_requests: {},
   // What this person did. The rest of the entry can describe someone else.
-  audit_logs: { owner: "actor", omit: ["target", "metadata", "resource_id"] },
+  audit_logs: { owner: "actor", omit: ["target", "metadata", "resource_id", "entry_salt", "entry_hash", "redacted_at", "redacted_hash"] },
 
   // Sites and scans
   monitored_targets: {},

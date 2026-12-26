@@ -17,6 +17,7 @@ const view = (id: string, over: Partial<ExposureView> = {}): ExposureView => ({
   confidenceText: "Only the product name was visible in the website's response.",
   reason: "version_unknown",
   reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.",
+  nextStep: null,
   caveat: null,
   evidence: { source: "web_scan", observed: { product: "IIS", version: null }, ruleId: "web-iis", catalogueVersion: 1, observedAt: "2026-12-13T00:00:00Z" },
   status: "open",

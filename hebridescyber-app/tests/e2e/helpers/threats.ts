@@ -53,6 +53,7 @@ export function exposure(n: number, label: string, reason: Reason, context: Reas
     confidenceText: "The website named the product and its version.",
     reason,
     reasonText: reasonText(reason, { product: "IIS", ...context }),
+    nextStep: null,
     caveat: null,
     evidence: { source: "web_scan", observed: { product: "IIS" }, ruleId: "web-iis", catalogueVersion: 1, observedAt: OPENED },
     status: affected ? "open" : null,

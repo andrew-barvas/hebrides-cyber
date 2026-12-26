@@ -69,8 +69,8 @@ import pdfHandler from "@/pages/api/engagements/[id]/report-pdf";
 import jsonHandler from "@/pages/api/engagements/[id]/report-json";
 
 type Handler = (req: NextApiRequest, res: NextApiResponse) => Promise<unknown>;
-async function call(handler: Handler, method: RequestMethod, body?: unknown) {
-  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, query: { id: EID }, body: body as Record<string, unknown> });
+async function call(handler: Handler, method: RequestMethod, body?: unknown, query: Record<string, string> = {}) {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, query: { id: EID, ...query }, body: body as Record<string, unknown> });
   await handler(req, res);
   return res;
 }
@@ -240,6 +240,16 @@ describe("GET /api/engagements/<id>/report-pdf", () => {
     expect(res.getHeader("Content-Type")).toBe("application/pdf");
     expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="security-testing-report-eng-1.pdf"');
     expect(m.loadPdf).toHaveBeenCalledWith(expect.anything(), RID);
+  });
+
+  it("prints the board summary from the same report, and refuses a version it doesn't have", async () => {
+    const res = await call(pdfHandler, "GET", undefined, { version: "board" });
+    expect(res._getStatusCode()).toBe(200);
+    expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="security-testing-board-summary-eng-1.pdf"');
+    expect(m.pdf.mock.calls.at(-1)![0]).toContain("board summary");
+    expect((await call(pdfHandler, "GET", undefined, { version: "secret" }))._getStatusCode()).toBe(400);
+    m.auth.mockResolvedValue({ ownerId: OTHER, via: "session" });
+    expect((await call(pdfHandler, "GET", undefined, { version: "board" }))._getStatusCode()).toBe(404);
   });
 
   it("answers a fixed message when printing fails", async () => {
