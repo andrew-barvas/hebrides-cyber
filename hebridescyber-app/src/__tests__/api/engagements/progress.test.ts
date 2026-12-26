@@ -77,6 +77,35 @@ describe("GET progress", () => {
   });
 });
 
+describe("GET activity", () => {
+  const download = async () => {
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query: { id: EID } });
+    await activity(req, res);
+    return res;
+  };
+
+  it("downloads only what has been shared", async () => {
+    Object.assign(db.tables.engagements[0], { reference: "HC-2026-7" });
+    Object.assign(db.tables.engagement_activity[0], { host: "shared.example", kind: "manual", description: "seen" });
+    Object.assign(db.tables.engagement_activity[1], { host: "hidden.example", kind: "manual", description: "unseen" });
+    const res = await download();
+    expect(res._getStatusCode()).toBe(200);
+    expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="test-timeline-HC-2026-7.csv"');
+    expect(res._getData()).toContain("shared.example");
+    expect(res._getData()).not.toContain("hidden.example");
+  });
+
+  it("is refused to anyone else, and a failed read isn't an empty file", async () => {
+    h.auth.mockResolvedValue({ ownerId: "someone-else", via: "session" });
+    expect((await download())._getStatusCode()).toBe(404);
+    h.auth.mockResolvedValue({ ownerId: "o1", via: "session" });
+    db.failing.engagement_activity = { message: "secret column" };
+    const res = await download();
+    expect(res._getStatusCode()).toBe(500);
+    expect(res._getData()).not.toContain("secret column");
+  });
+});
+
 describe("POST activity", () => {
   it("stores the answer with when it was noticed", async () => {
     expect((await answer({ noticedAt: "2026-12-02T09:30:00.000Z", note: "Firewall alert" })).status).toBe(200);

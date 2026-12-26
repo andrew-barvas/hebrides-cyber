@@ -7,7 +7,7 @@ const NOW = new Date("2026-12-26T08:00:00Z");
 const pulse = (over: Partial<Pulse> = {}): Pulse => ({
   generatedAt: NOW.toISOString(),
   sites: { monitored: 3, checkedRecently: 2, notChecked: 1, foundNotMonitored: 4 },
-  findings: { open: 12, critical: 1, high: 2, knownExploited: 0, overdue: 3, inProgress: 1, complete: true },
+  findings: { open: 12, critical: 1, high: 2, knownExploited: 0, overdue: 3, inProgress: 1, accepted: 0, complete: true },
   certificates: { expired: 0, expiringSoon: 1, unknown: 0 },
   uptime: null,
   threats: { exposed: 2 },

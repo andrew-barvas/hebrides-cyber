@@ -1,5 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
+import { countCancelReasons } from "@/lib/cancelReasons";
+import { readAllRows } from "@/lib/pagedRead";
 import { computeMrr, churnRatePct } from "@/lib/revenueMetrics";
 
 // scans.status's check constraint (sql/migrations/001_init.sql) — used to
@@ -70,6 +72,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq("action", "stripe.subscription.deleted")
     .gte("created_at", thirtyDaysAgo);
 
+  const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const cancelled = await readAllRows<{ id: string; metadata: Record<string, unknown> | null }>(() =>
+    supabaseAdmin.from("audit_logs").select("id, metadata").eq("action", "stripe.subscription.deleted").gte("created_at", ninetyDaysAgo)
+  );
+  if (!cancelled.ok) console.error("[admin/metrics] cancellation reasons could not be read:", cancelled.error.message);
+
   // Only include statuses that actually occur, matching the previous
   // behaviour of building this object incrementally from real rows.
   const scansByStatus = Object.fromEntries(scanStatusCounts.filter(([, count]) => count > 0));
@@ -107,6 +115,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       pastDueCount,
       newSubs30d: newCount,
       cancellations30d: cancelCount,
+      // null when they couldn't be read, never an empty list.
+      cancelReasons90d: cancelled.ok ? countCancelReasons(cancelled.rows.map((r) => r.metadata)) : null,
       churnRatePct: churnRatePct(cancelCount, activeAtWindowStart),
     },
     recentSignups: recentSignups ?? [],

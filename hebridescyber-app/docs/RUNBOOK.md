@@ -392,6 +392,10 @@ records each file in the `schema_migrations` ledger with a checksum.
   sets the status and leaves `plan` unchanged, and every gate honours
   `status === "active"` only. If features persist, a gate is comparing `plan`
   alone: that is a code bug (`planAccess.ts` is the one place to gate).
+- **Why a customer left:** Admin → Overview counts the reasons for the last 90
+  days, from Stripe's own list (`src/lib/cancelReasons.ts`). Stripe asks only if
+  "Collect a cancellation reason" is on in the customer portal settings. What they
+  typed is kept in Stripe only.
 - **Lapsed Tier A and the others:** Tier A includes Agency and Pro; check a
   customer with Admin → Customers before reasoning about their access.
 - **Manual override** (comps, pilots, goodwill): Admin → Customers plan override.

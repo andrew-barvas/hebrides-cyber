@@ -10,21 +10,12 @@ import Link from "next/link";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { AttentionKey, Pulse, PulseChange, PulseSection } from "@/lib/pulse";
+import { Button } from "@/components/ui/button";
+import { downloadFile } from "@/lib/downloadFile";
+import type { AttentionKey, Pulse, PulseChange } from "@/lib/pulse";
 import type { PulseTrend } from "@/lib/pulseHistory";
+import { SECTION_WORDS, dayWords, trendWords } from "@/lib/pulseText";
 import { cn } from "@/lib/utils";
-
-const SECTION_WORDS: Record<PulseSection, string> = {
-  sites: "your sites",
-  findings: "open findings",
-  certificates: "certificates",
-  uptime: "uptime",
-  threats: "tracked threats",
-  tests: "penetration tests",
-  change: "this week's changes",
-  timeToFix: "time to fix",
-  assets: "your asset list",
-};
 
 const URGENT: ReadonlySet<AttentionKey> = new Set(["exploited", "threats", "certs_expired", "sites_down", "overdue", "critical"]);
 
@@ -38,8 +29,6 @@ function Figure({ label, value, hint, more }: { label: string; value: string; hi
     </div>
   );
 }
-
-const dayWords = (days: number) => (days < 1 ? "Under a day" : Math.round(days) === 1 ? "1 day" : `${Math.round(days)} days`);
 
 function WeekChange({ change }: { change: PulseChange }) {
   const total = change.found + change.fixed;
@@ -62,19 +51,13 @@ function WeekChange({ change }: { change: PulseChange }) {
   );
 }
 
-/** Open findings then and now. Says fewer or more, never better or worse: a new site brings findings with it. */
-function trendWords(open: number, t: PulseTrend): string {
-  const on = new Date(t.since).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
-  if (open === t.open) return `The same number of open findings as on ${on} (${t.open}).`;
-  return `${Math.abs(open - t.open)} ${open < t.open ? "fewer" : "more"} open findings than on ${on}: ${t.open} then, ${open} now.`;
-}
-
 const joined = (parts: Array<string | false | null>) => parts.filter(Boolean).join(", ");
 
 type PanelData = Pulse & { trend?: PulseTrend | null };
 
 export default function PulsePanel({ token }: { token: string | null }) {
   const [pulse, setPulse] = useState<PanelData | "error" | null>(null);
+  const [pdf, setPdf] = useState<"idle" | "busy" | "failed">("idle");
 
   useEffect(() => {
     if (!token) return;
@@ -113,7 +96,24 @@ export default function PulsePanel({ token }: { token: string | null }) {
           <CardTitle as="h2">pulse</CardTitle>
           <CardDescription className="mt-1">All your monitored sites together, from the latest scan of each.</CardDescription>
         </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!token || pdf === "busy"}
+          onClick={() => {
+            if (!token) return;
+            setPdf("busy");
+            void downloadFile("/api/pulse/summary-pdf", token, "security-summary.pdf").then((ok) => setPdf(ok ? "idle" : "failed"));
+          }}
+        >
+          One-page summary (PDF)
+        </Button>
       </CardHeader>
+      {pdf === "failed" && (
+        <p role="alert" className="mb-3 text-sm text-danger">
+          The summary couldn&apos;t be downloaded. Try again in a minute.
+        </p>
+      )}
 
       {attention.length > 0 ? (
         <ul aria-label="Needs attention" className="divide-y divide-cyberborder">

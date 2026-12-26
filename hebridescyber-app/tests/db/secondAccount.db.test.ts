@@ -101,6 +101,7 @@ const CASES: Case[] = [
   c("awareness/templates/[id]", "PATCH", "template", () => TEMPLATE),
   c("awareness/templates/[id]", "POST", "template", () => ({ action: "retire" })),
   c("engagements/[id]/index", "GET", "engagement"),
+  c("engagements/[id]/activity", "GET", "engagement"),
   c("engagements/[id]/progress", "GET", "engagement"),
   c("engagements/[id]/handling", "GET", "engagement"),
   c("engagements/[id]/letters", "GET", "engagement"),

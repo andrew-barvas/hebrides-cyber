@@ -41,6 +41,15 @@ once there is one at least 7 days old. Rules:
 - It says "fewer" or "more", not "better" or "worse": adding a site adds findings.
 - It starts on the day it goes live. Earlier days can't be recreated.
 
+## On one page
+
+"One-page summary (PDF)" on the panel gives `GET /api/pulse/summary-pdf`
+(`src/lib/pulseSummaryPdf.ts`), for a director who doesn't sign in. The same
+figures as the panel, with what changed over 30 days instead of 7, the first three
+things needing attention, and how many findings someone accepted rather than fixed.
+What couldn't be read is named at the top. The monthly digest email says where to
+find it. It isn't emailed to anyone, and nothing is stored.
+
 ## The order of "needs attention"
 
 Fixed, so the same facts always give the same list:

@@ -242,6 +242,9 @@ function buildDigestHtml(summaries: TargetSummary[], siteUrl: string): string {
           Open dashboard
         </a>
       </p>
+      <p style="margin:0 0 24px;color:#4b5563;font-size:14px;line-height:1.5;">
+        Need something for a director who doesn't sign in? Choose "One-page summary (PDF)" at the top of your dashboard.
+      </p>
       <p style="margin:0;color:#9ca3af;font-size:12px;">
         You're receiving this because monthly Security Score emails are
         included with your Hebrides Cyber plan.

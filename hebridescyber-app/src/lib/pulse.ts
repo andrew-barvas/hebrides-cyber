@@ -52,6 +52,8 @@ export type PulseFindings = {
   /** Past the fix deadline; null when the plan has no deadlines. */
   overdue: number | null;
   inProgress: number;
+  /** Accepted rather than fixed, by someone on the account. Not counted as open. */
+  accepted: number;
   /** False when some open findings couldn't be read, so every count is "at least". */
   complete: boolean;
 };
@@ -114,6 +116,7 @@ export function countFindings(rows: FindingRow[], opts: { slaEnabled: boolean; c
     knownExploited: count((r) => r.knownExploited),
     overdue: opts.slaEnabled ? count((r) => r.slaState === "breached") : null,
     inProgress: count((r) => r.status === "in_progress"),
+    accepted: rows.filter((r) => r.triage?.state === "accepted_risk").length,
     complete: opts.complete,
   };
 }
@@ -159,7 +162,7 @@ const fail = (error: { message: string }): never => {
   throw new Error(error.message);
 };
 
-export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<Pulse> {
+export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date = new Date(), changeDays: number = CHANGE_DAYS): Promise<Pulse> {
   const couldNotCheck: PulseSection[] = [];
   const attempt = async <T>(section: PulseSection, load: Loader<T>): Promise<T | null> => {
     try {
@@ -258,7 +261,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
     attempt("change", async () => {
       const h = await history;
       if (!h) return null;
-      const since = new Date(now.getTime() - CHANGE_DAYS * DAY_MS);
+      const since = new Date(now.getTime() - changeDays * DAY_MS);
       const events = driftEvents({ lifecycle: h.lifecycle, triage: h.triage, since, until: now });
       const found = events.filter((e) => e.kind === "found").length;
       return { since: since.toISOString(), found, fixed: events.length - found, events: events.slice(0, MAX_CHANGE_EVENTS) };

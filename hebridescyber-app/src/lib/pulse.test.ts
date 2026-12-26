@@ -67,7 +67,7 @@ describe("counting", () => {
 
   it("leaves accepted findings out, and gives no overdue count without deadlines", () => {
     const rows = [triaged, finding({ severity: "critical", slaState: "breached" }), finding({ severity: "high", knownExploited: true, status: "in_progress" })];
-    expect(countFindings(rows, { slaEnabled: true, complete: true })).toEqual({ open: 2, critical: 1, high: 1, knownExploited: 1, overdue: 1, inProgress: 1, complete: true });
+    expect(countFindings(rows, { slaEnabled: true, complete: true })).toEqual({ open: 2, critical: 1, high: 1, knownExploited: 1, overdue: 1, inProgress: 1, accepted: 1, complete: true });
     expect(countFindings(rows, { slaEnabled: false, complete: false })).toMatchObject({ overdue: null, complete: false });
   });
 
@@ -81,7 +81,7 @@ describe("counting", () => {
 describe("attentionList", () => {
   const all: PulseParts = {
     sites: { monitored: 3, checkedRecently: 2, notChecked: 1, foundNotMonitored: 0 },
-    findings: { open: 9, critical: 2, high: 3, knownExploited: 1, overdue: 1, inProgress: 0, complete: true },
+    findings: { open: 9, critical: 2, high: 3, knownExploited: 1, overdue: 1, inProgress: 0, accepted: 0, complete: true },
     certificates: { expired: 1, expiringSoon: 1, unknown: 0 },
     uptime: { down: 1, monitored: 2 },
     threats: { exposed: 1 },
