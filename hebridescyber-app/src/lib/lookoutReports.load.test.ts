@@ -39,8 +39,12 @@ describe("loadDraftInputs", () => {
     expect((Date.parse(end) - Date.parse(start)) / 86_400_000).toBe(30);
   });
 
-  it("still drafts when the findings view or drift can't be read", async () => {
-    m.view.mockResolvedValue({ ok: false, error: "x" });
+  it("makes no draft when the findings can't be read: an empty one says nothing needs fixing", async () => {
+    m.view.mockResolvedValue({ ok: false, error: "timeout" });
+    await expect(loadDraftInputs(db, "c1", 7)).rejects.toThrow(/findings: timeout/);
+  });
+
+  it("still drafts when the drift can't be read", async () => {
     m.drift.mockResolvedValue({ ok: false });
     m.lookalikes.mockResolvedValue({ available: true, newInPeriod: [], totalKnown: 0 });
     expect(await loadDraftInputs(db, "c1", 7)).toEqual({ items: [], summary: "", threats: null });

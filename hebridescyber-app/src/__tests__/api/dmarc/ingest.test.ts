@@ -41,6 +41,12 @@ describe("POST /api/dmarc/ingest", () => {
     expect((await call({ method: "GET" })).statusCode).toBe(405);
   });
 
+  it("asks the sender to try again when the token couldn't be read: a 401 would lose the report", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    resolveToken.mockRejectedValue(new Error("timeout"));
+    expect((await call({ query: { token: "t" } })).statusCode).toBe(500);
+  });
+
   it("rate-limits before looking at the token", async () => {
     rateLimit.mockResolvedValue({ allowed: false });
     const res = await call({ query: { token: "t" } });

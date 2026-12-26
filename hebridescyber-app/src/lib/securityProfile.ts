@@ -87,18 +87,22 @@ export async function loadProfileBySlug(supabaseAdmin: SupabaseClient, slug: str
   return data as ProfileRow;
 }
 
-/** The latest completed scan of the profile's host by its owner, or null. */
+/** The latest completed scan of the profile's host by its owner, or null. Throws when it can't be read. */
 export async function loadLatestScanForProfile(supabaseAdmin: SupabaseClient, row: ProfileRow): Promise<Parameters<typeof buildPublicProfile>[0]["scan"]> {
-  const { data: scans } = await supabaseAdmin
+  const { data: scans, error: scansError } = await supabaseAdmin
     .from("scans")
     .select("id, target_url, created_at")
     .eq("owner", row.owner)
     .eq("status", "completed")
+    // The host first: an account with many sites fills any limit with the others.
+    .ilike("target_url", `%${row.target_host}%`)
     .order("created_at", { ascending: false })
     .limit(50);
+  if (scansError) throw new Error(`could not read the scans of a public profile: ${scansError.message}`);
   const scan = (scans ?? []).find((s: { target_url: string }) => hostOf(s.target_url) === row.target_host) as { id: string; created_at: string } | undefined;
   if (!scan) return null;
-  const { data: result } = await supabaseAdmin.from("scan_results").select("results, score, created_at").eq("scan_id", scan.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: result, error: resultError } = await supabaseAdmin.from("scan_results").select("results, score, created_at").eq("scan_id", scan.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (resultError) throw new Error(`could not read the results of a public profile: ${resultError.message}`);
   if (!result) return null;
   const results = (result.results ?? {}) as { findings?: Finding[]; checked_at?: string; tls?: { status?: string }; dns?: { status?: string; incompleteChecks?: string[] }; headers?: { status?: string } };
   return {

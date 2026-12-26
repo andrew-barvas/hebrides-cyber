@@ -60,6 +60,23 @@ describe("planExposure", () => {
     expect(fixed.events).toEqual(["verdict_changed", "verified"]);
   });
 
+  it("doesn't call it fixed because a different product in the same threat is on a safe version", () => {
+    const NODE = rule({ id: "web-node", source: "web_tech", product: "Node.js", vulnerable_if: { version_in: [{ endExcluding: "18.0.0" }] } });
+    const look = (web: Parameters<typeof webHost>[0]) => evaluateThreat({ version: 1, rules: [APACHE, NODE] }, [webHost(web)])[0];
+    const node = { tech: "Node.js", version: "20.1.0" };
+    const first = apply(null, look([{ tech: "Apache", version: "2.4.58" }, node]), T0).row;
+    expect(apply(first, look([node]), T1).row.status).toBe("no_longer_seen");
+    expect(apply(first, look([{ tech: "Apache", version: "2.4.62" }, node]), T1).row.status).toBe("verified_fixed");
+  });
+
+  it("doesn't call it fixed when one of the affected ranges can't be compared", () => {
+    const odd = rule({ id: "web-odd", source: "web_tech", product: "Apache", vulnerable_if: { version_in: [{ endExcluding: "2.4.60" }, { startIncluding: "2.5.0", endExcluding: "2.5.9zz!" }] } });
+    const look = (version: string) => evaluateThreat({ version: 1, rules: [odd] }, [webHost([{ tech: "Apache", version }])])[0];
+    const first = apply(null, look("2.4.58"), T0).row;
+    expect(first.status).toBe("open");
+    expect(apply(first, look("2.5.3"), T1).row.status).toBe("no_longer_seen");
+  });
+
   it("a failed source never closes or downgrades an Exposed record", () => {
     const first = apply(null, assess("2.4.58"), T0).row;
     const broken = apply(first, failed(), T1);

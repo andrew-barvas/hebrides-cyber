@@ -14,6 +14,8 @@ import { DOWNLOAD_TTL_DAYS, MAX_DOWNLOADS, downloadUrl, newDownloadToken } from 
 
 const bodySchema = z.object({ decision: z.enum(["approve", "decline"]) });
 
+const ALREADY_DECIDED = "This request has already been decided.";
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -40,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const d = doc as { id: string; owner: string; title: string; target_host: string } | null;
   // Someone else's request answers 404, like a missing one.
   if (!d || d.owner !== caller.ownerId) return res.status(404).json({ error: "Request not found" });
-  if (r.status !== "pending") return res.status(409).json({ error: "This request has already been decided." });
+  if (r.status !== "pending") return res.status(409).json({ error: ALREADY_DECIDED });
 
   const now = new Date();
   const e = escapeHtml;
@@ -49,12 +51,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (body.decision === "approve") {
     const { token, hash } = newDownloadToken();
     const expiresAt = new Date(now.getTime() + DOWNLOAD_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
-    const { error: updateError } = await supabaseAdmin
+    const { data: approved, error: updateError } = await supabaseAdmin
       .from("trust_document_requests")
       .update({ status: "approved", token_hash: hash, decided_at: now.toISOString(), decided_by: caller.ownerId, expires_at: expiresAt })
       .eq("id", id)
-      .eq("status", "pending");
+      .eq("status", "pending")
+      .select("id");
     if (updateError) return respondInternalError(res, "trust-documents/requests/id", updateError);
+    // Decided by another click meanwhile: this token was never saved, so its link wouldn't work.
+    if (!approved?.length) return res.status(409).json({ error: ALREADY_DECIDED });
     const sent = await sendEmail({
       to: r.requester_email,
       subject: `Your requested document from ${d.target_host}`.slice(0, 150),
@@ -68,8 +73,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({ status: "approved", expiresAt, emailed: sent.ok });
   }
 
-  const { error: declineError } = await supabaseAdmin.from("trust_document_requests").update({ status: "declined", decided_at: now.toISOString(), decided_by: caller.ownerId }).eq("id", id).eq("status", "pending");
+  const { data: declined, error: declineError } = await supabaseAdmin.from("trust_document_requests").update({ status: "declined", decided_at: now.toISOString(), decided_by: caller.ownerId }).eq("id", id).eq("status", "pending").select("id");
   if (declineError) return respondInternalError(res, "trust-documents/requests/id", declineError);
+  if (!declined?.length) return res.status(409).json({ error: ALREADY_DECIDED });
   const sent = await sendEmail({
     to: r.requester_email,
     subject: `Your document request to ${d.target_host}`.slice(0, 150),

@@ -180,8 +180,9 @@ export async function checkTakeover(targetUrl: string, subdomains: string[]): Pr
   // An engagement run contacts only hosts in its signed scope. The rest weren't
   // looked at, so findings about them must stay open (findingLifecycle.ts).
   const known = candidateHosts(targetHost, subdomains, Infinity);
-  const hosts = known.filter((h) => hostAllowedInRun(h)).slice(0, MAX_HOSTS);
-  const incompleteChecks = known.some((h) => !hostAllowedInRun(h)) ? ["takeover.dangling-cname"] : [];
+  const allowed = known.filter((h) => hostAllowedInRun(h));
+  const hosts = allowed.slice(0, MAX_HOSTS);
+  const incompleteChecks = known.some((h) => !hostAllowedInRun(h)) ? ["takeover.dangling-cname"] : allowed.slice(MAX_HOSTS).map((h) => `takeover.dangling-cname:${h}`);
   if (hosts.length === 0) return { status: "not_applicable", note: "No registrable domain to check (e.g. a bare IP address)." };
 
   const dangling: DanglingRecord[] = [];

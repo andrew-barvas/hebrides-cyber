@@ -17,7 +17,7 @@ import { logAuditEvent } from "../audit";
 import { escapeHtml } from "../email";
 import { loadAssignees } from "../findingAssignments";
 import { renderHtmlPdf } from "../htmlPdf";
-import { deliverReportEmail, markReportSent, type PlanCheck, type ReportFrequency, type SendReportEmail } from "../scheduledReports";
+import { deliverReportEmail, dueAtNewFrequency, markReportSent, type PlanCheck, type ReportFrequency, type SendReportEmail } from "../scheduledReports";
 import { threatWatchEnabled } from "./config";
 import { loadPortfolio } from "./portfolio";
 import { countText, overdueText, portfolioCsv, roleText, tallyText, tallyThreat, type Portfolio } from "./portfolioView";
@@ -149,7 +149,11 @@ export async function updatePortfolioSchedule(supabase: SupabaseClient, ownerId:
   }
   const patch: Record<string, unknown> = { updated_at: now.toISOString() };
   if (input.format) patch.format = input.format;
-  if (input.frequency) patch.frequency = input.frequency;
+  if (input.frequency) {
+    const due = await dueAtNewFrequency(supabase, { id, ownerId, kind: "threat_portfolio" }, input.frequency);
+    if (!due.ok) return dbFailure(due.error);
+    Object.assign(patch, due.patch);
+  }
   if (input.recipients) patch.recipients = input.recipients;
   if (input.enabled !== undefined) patch.enabled = input.enabled;
   const { data, error } = await supabase.from("scheduled_reports").update(patch).eq("id", id).eq("owner", ownerId).eq("kind", "threat_portfolio").select(COLUMNS).maybeSingle();
@@ -211,7 +215,7 @@ export async function runDuePortfolioReport(supabase: SupabaseClient, report: Po
   ].join("\n");
   const delivery = await deliverReportEmail(to, { subject: "Internal: Threat Watch across all your clients", html, attachments: [{ filename: file.filename, content: file.content }] }, deps.send);
   if (delivery.delivered.length === 0) return { kind: "undelivered", failed: delivery.failed };
-  await markReportSent(supabase, report.id, report.frequency, now);
+  await markReportSent(supabase, report.id, report.frequency, now, report.next_due);
   await logAuditEvent(supabase, {
     actorId: null,
     ownerId: report.owner,

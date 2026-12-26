@@ -167,12 +167,14 @@ export async function planErasure(db: SupabaseClient, account: Account): Promise
   const subscription = sub.data
     ? { plan: (sub.data.plan as string | null) ?? null, status: (sub.data.status as string | null) ?? null, stripeSubscriptionId: (sub.data.stripe_subscription_id as string | null) ?? null }
     : null;
-  const billing = subscription?.stripeSubscriptionId && subscription.status !== "cancelled" ? subscription.stripeSubscriptionId : null;
   return {
     account,
     scanIds: scans.rows.map((s) => s.id),
     subscription,
-    stripeToCancel: billing,
+    // Whatever our own status says: an admin can set "cancelled" without
+    // touching Stripe, and the ID goes with the account, so nobody could stop
+    // the charges afterwards. cancelSubscriptionOnce skips one that has ended.
+    stripeToCancel: subscription?.stripeSubscriptionId ?? null,
     pendingRequest: request.data ? { requestedAt: request.data.requested_at, dueAt: request.data.due_at } : null,
     auditEntries: await clearAuditIdentity(db, account, false),
   };
@@ -192,7 +194,7 @@ type StripeSubscriptions = {
  */
 export async function cancelSubscriptionOnce(stripe: StripeSubscriptions, subscriptionId: string): Promise<void> {
   const { status } = await stripe.subscriptions.retrieve(subscriptionId);
-  if (status !== "canceled") await stripe.subscriptions.cancel(subscriptionId);
+  if (status !== "canceled" && status !== "incomplete_expired") await stripe.subscriptions.cancel(subscriptionId);
 }
 
 export type ErasureDeps = {

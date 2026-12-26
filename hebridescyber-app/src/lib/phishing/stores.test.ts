@@ -371,7 +371,7 @@ describe("campaignStore", () => {
             { id: "r1", email: "ann@acme.example", first_name: "Ann", last_name: "Lee", department: "Sales", delivery_status: "sent", sent_at: NOW.toISOString() },
           ],
         };
-      if (c.table === "phishing_events") return { data: [{ recipient_id: "r1", type: "reported" }, { recipient_id: "r1", type: "clicked" }] };
+      if (c.table === "phishing_events") return { data: [{ id: "ev1", recipient_id: "r1", type: "reported" }, { id: "ev2", recipient_id: "r1", type: "clicked" }] };
       if (c.table === "phishing_campaigns") return { data: [{ id: "prev", name: "November", summary: prevSummary }] };
       return {};
     });

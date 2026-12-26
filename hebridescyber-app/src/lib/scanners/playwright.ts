@@ -53,6 +53,8 @@ export type PlaywrightResult =
        * or an image over SCREENSHOT_MAX_BYTES leaves it out.
        */
       screenshot?: string;
+      /** checkIds this load couldn't settle (findingLifecycle.ts). */
+      incompleteChecks?: string[];
     }
   | { status: "error"; loadedOk: false; note: string };
 
@@ -162,9 +164,13 @@ export async function checkPlaywrightPageLoad(targetUrl: string): Promise<Playwr
       }
     }).catch((err): DomXssVerdict => ({ status: "error", note: `DOM XSS probe failed: ${(err as Error).message}` }));
 
+    const loadedOk = Boolean(response?.ok());
+    // A firewall's or error page isn't the customer's page, and a probe that
+    // failed tested nothing: neither says an earlier finding is gone.
+    const incompleteChecks = [...(loadedOk && domXss.status !== "error" ? [] : ["playwright.dom-xss"]), ...(loadedOk ? [] : ["playwright.mixed-content", "playwright.console-errors"])];
     return {
       status: "checked",
-      loadedOk: Boolean(response?.ok()),
+      loadedOk,
       httpStatus: response?.status() ?? null,
       title,
       consoleErrors: consoleErrors.slice(0, 10),
@@ -175,6 +181,7 @@ export async function checkPlaywrightPageLoad(targetUrl: string): Promise<Playwr
       scripts: { requested: [...scriptUrls], elements: elements.slice(0, MAX_RUNTIME_SCRIPTS) },
       cookies,
       ...(screenshot ? { screenshot } : {}),
+      ...(incompleteChecks.length ? { incompleteChecks } : {}),
     };
   } catch (err) {
     return { status: "error", loadedOk: false, note: `Headless page load failed: ${(err as Error).message}` };

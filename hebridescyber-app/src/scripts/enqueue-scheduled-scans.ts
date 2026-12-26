@@ -113,6 +113,7 @@ async function main() {
   };
 
   let enqueued = 0;
+  let notQueued = 0;
   let skippedUnverified = 0;
   let skippedAlreadyQueued = 0;
   let skippedTooRecent = 0;
@@ -135,6 +136,12 @@ async function main() {
     if (windowedOnly && windowMinutes(window) === null) continue;
 
     if (!(await isDomainVerified(supabaseAdmin, target.owner, target.target_url))) {
+      // isDomainVerified() answers false for a failed read too, which mustn't be counted as unverified.
+      const { error } = await supabaseAdmin.from("verifications").select("id").eq("owner", target.owner).limit(1);
+      if (error) {
+        unreadable(target.id, "domain verification", error);
+        continue;
+      }
       skippedUnverified++;
       continue;
     }
@@ -218,6 +225,7 @@ async function main() {
     if (insertError) {
       // The id, not the address: Actions logs are public.
       console.error(`Failed to enqueue monitored target ${target.id}:`, insertError.message);
+      notQueued++;
       continue;
     }
     enqueued++;
@@ -229,6 +237,8 @@ async function main() {
     `Enqueued ${enqueued} scan job(s). Skipped ${skippedUnverified} unverified, ` +
       `${skippedAlreadyQueued} already-queued, ${skippedTooRecent} not-yet-due, ${skippedOutsideWindow} outside-window, ${skippedFailedTonight} already-failed-this-window, ${skippedUnreadable} unreadable.`
   );
+  // A warning, not a failed step, which would stop the scans that were queued.
+  if (notQueued + skippedUnreadable > 0) console.error(`::warning::${notQueued + skippedUnreadable} site(s) could not be checked or queued. The next run tries again.`);
 }
 
 main().catch((err) => {

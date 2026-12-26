@@ -122,6 +122,13 @@ describe("POST /api/account/notification-webhooks", () => {
     expect(res._getStatusCode()).toBe(409);
   });
 
+  it.each(["users", "subscriptions"])("doesn't tell a paying customer they have no subscription when %s can't be read", async (table) => {
+    queues[table] = [{ data: null, error: { message: "timeout" } }];
+    const { req, res } = mockReqRes("POST", { slackWebhookUrl: "https://hooks.slack.com/services/x" });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+  });
+
   it("bootstraps a subscriptions row for an admin with none, defaulting to agency/active", async () => {
     queues.users = [{ data: { is_admin: true }, error: null }];
     queues.subscriptions = [{ data: null, error: null }];

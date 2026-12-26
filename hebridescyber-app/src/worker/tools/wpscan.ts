@@ -23,11 +23,15 @@ export type WpScanFinding = {
 };
 
 export type WpScanCliResult =
-  | { status: "completed"; findings: WpScanFinding[] }
+  | { status: "completed"; findings: WpScanFinding[]; /** checkIds this run couldn't settle (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "not_configured"; findings: [] }
   | { status: "error"; findings: []; note: string };
 
 type WpScanJson = {
+  /** Set when WPScan stopped before checking anything: site down, blocked, or not WordPress. */
+  scan_aborted?: string;
+  /** Set when the vulnerability lookup failed (quota used up, bad token). */
+  vuln_api?: { error?: string };
   interesting_findings?: Array<{
     type?: string;
     url?: string;
@@ -115,6 +119,11 @@ function parseFindings(raw: WpScanJson): WpScanFinding[] {
   return findings;
 }
 
+function readReport(parsed: WpScanJson): WpScanCliResult {
+  if (parsed.scan_aborted) return { status: "error", findings: [], note: `wpscan stopped early: ${parsed.scan_aborted}` };
+  return { status: "completed", findings: parseFindings(parsed), ...(parsed.vuln_api?.error ? { incompleteChecks: ["wpscan.theme-vulnerability"] } : {}) };
+}
+
 export async function runWpScanCli(targetUrl: string): Promise<WpScanCliResult> {
   const apiToken = process.env.WPSCAN_API_TOKEN;
 
@@ -140,10 +149,10 @@ export async function runWpScanCli(targetUrl: string): Promise<WpScanCliResult> 
     try {
       parsed = JSON.parse(stdout);
     } catch {
-      return { status: "completed", findings: [] };
+      return { status: "error", findings: [], note: "wpscan's report couldn't be read" };
     }
 
-    return { status: "completed", findings: parseFindings(parsed) };
+    return readReport(parsed);
   } catch (err) {
     const error = err as NodeJS.ErrnoException;
     if (error.code === "ENOENT") {
@@ -154,7 +163,7 @@ export async function runWpScanCli(targetUrl: string): Promise<WpScanCliResult> 
     if (exitError.stdout) {
       try {
         const parsed: WpScanJson = JSON.parse(exitError.stdout);
-        return { status: "completed", findings: parseFindings(parsed) };
+        return readReport(parsed);
       } catch {
         // fall through to error
       }

@@ -173,9 +173,9 @@ describe("planErasure", () => {
     await expect(planErasure(fakeDb({ subscriptions: [{}], scans: [{}], deletion_requests: [{}], rpc: [{ error: { code: "57014", message: "audit down" } }] }).db, ACCOUNT)).rejects.toThrow("audit down");
   });
 
-  it("has nothing to cancel for a cancelled or Stripe-less subscription, and tolerates no ledger", async () => {
+  it("checks a subscription we have as cancelled with Stripe, has nothing to cancel without one, and tolerates no ledger", async () => {
     const cancelled = fakeDb({ subscriptions: [{ data: { plan: "pro", status: "cancelled", stripe_subscription_id: "sub_1" } }], scans: [{ data: [] }], deletion_requests: [{ error: { code: "PGRST205", message: "missing" } }] });
-    expect(await planErasure(cancelled.db, ACCOUNT)).toMatchObject({ stripeToCancel: null, pendingRequest: null });
+    expect(await planErasure(cancelled.db, ACCOUNT)).toMatchObject({ stripeToCancel: "sub_1", pendingRequest: null });
     const none = fakeDb({ subscriptions: [{}], scans: [{}], deletion_requests: [{}] });
     expect(await planErasure(none.db, ACCOUNT)).toMatchObject({ subscription: null, stripeToCancel: null, scanIds: [] });
   });
@@ -284,9 +284,12 @@ describe("cancelSubscriptionOnce", () => {
   });
 
   it("does nothing when an earlier run already cancelled it", async () => {
-    const s = stripe("canceled");
-    await cancelSubscriptionOnce(s, "sub_1");
-    expect(s.subscriptions.cancel).not.toHaveBeenCalled();
+    // Stripe refuses to cancel one that expired unpaid, too.
+    for (const over of ["canceled", "incomplete_expired"]) {
+      const s = stripe(over);
+      await cancelSubscriptionOnce(s, "sub_1");
+      expect(s.subscriptions.cancel).not.toHaveBeenCalled();
+    }
   });
 
   it("fails, rather than assume it is cancelled, when Stripe doesn't know the subscription", async () => {

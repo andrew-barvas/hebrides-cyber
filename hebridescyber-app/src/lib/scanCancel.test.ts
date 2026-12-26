@@ -47,6 +47,14 @@ describe("requestCancel", () => {
     expect(d.rows("scans")[0].status).toBe("failed");
   });
 
+  it("ends a scan left running after its job failed, which nothing else will", async () => {
+    const d = db({ status: "failed", failure_code: "tool_error" }, { scans: [{ id: "s", owner: "o", status: "running" }] });
+    expect(await requestCancel(d.client, "s", NOW)).toBe("cancelled");
+    expect(d.rows("scans")[0].status).toBe("failed");
+    // Already ended: nothing to do.
+    expect(await requestCancel(d.client, "s", NOW)).toBe("finished");
+  });
+
   it("is too late once the results are stored, though the worker is still tidying up", async () => {
     const d = db({ status: "running" }, { scans: [{ id: "s", owner: "o", status: "completed" }] });
     expect(await requestCancel(d.client, "s", NOW)).toBe("finished");

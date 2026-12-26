@@ -692,7 +692,12 @@ export function buildFindings(
 // ---- Runner -----------------------------------------------------------------
 
 export function incompleteChecksFor(entries: TestsslEntry[], exitedCleanly: boolean): { incompleteChecks?: string[] } {
-  return pqKeyExchangeEvaluated(entries, exitedCleanly) ? {} : { incompleteChecks: [PQ_KEX_CHECK_ID] };
+  const incomplete = [
+    ...(pqKeyExchangeEvaluated(entries, exitedCleanly) ? [] : [PQ_KEX_CHECK_ID]),
+    // Cut short: nothing says which sections it never reached, so its silence about any of them isn't a fix.
+    ...(exitedCleanly ? [] : ["deep-tls.finding", "deep-tls.weak-cipher-suites"]),
+  ];
+  return incomplete.length ? { incompleteChecks: incomplete } : {};
 }
 
 /**

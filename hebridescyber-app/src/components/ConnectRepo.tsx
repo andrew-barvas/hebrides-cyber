@@ -18,6 +18,7 @@ export default function ConnectRepo() {
   const [linkSite, setLinkSite] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Reads go straight through the client's own session — repo_connections'
   // RLS SELECT policy (owner = auth.uid()) already covers this, so there's
@@ -29,7 +30,13 @@ export default function ConnectRepo() {
       .select("id, github_repo, connected_at, target_host")
       .order("connected_at", { ascending: false });
     if (!fetchError) setConnections(data ?? []);
-    const { data: targets } = await supabase.from("monitored_targets").select("target_url");
+    const { data: targets, error: targetsError } = await supabase.from("monitored_targets").select("target_url");
+    if (fetchError || targetsError) {
+      setLoadFailed(true);
+      setLoading(false);
+      return;
+    }
+    setLoadFailed(false);
     const hosts = [...new Set((targets ?? []).map((t) => repoTargetHost((t as { target_url: string }).target_url)).filter((h): h is string => Boolean(h)))].sort();
     setSites(hosts);
     setSiteInput((current) => current || hosts[0] || "");
@@ -119,7 +126,7 @@ export default function ConnectRepo() {
           Pick the site the repository belongs to. Its checks only run on scans of that site.
         </p>
 
-        {!loading && sites.length === 0 && (
+        {!loading && !loadFailed && sites.length === 0 && (
           <p className="text-xs text-cybermuted">Add the site under Assets first, then connect its repository here.</p>
         )}
 
@@ -160,6 +167,10 @@ export default function ConnectRepo() {
 
         {loading ? (
           <p className="font-mono text-xs text-cybermuted">// loading…</p>
+        ) : loadFailed ? (
+          <p className="text-sm text-danger" role="alert">
+            We couldn&rsquo;t load your repositories and sites. Reload the page to try again.
+          </p>
         ) : connections.length === 0 ? (
           <p className="text-xs text-cybermuted">No repository connected yet.</p>
         ) : (
