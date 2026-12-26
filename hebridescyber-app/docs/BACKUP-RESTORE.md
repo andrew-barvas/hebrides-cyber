@@ -1,73 +1,96 @@
-# Supabase Backup & Restore Runbook
+# Database backup and restore
 
-> E-13 (docs/ENHANCEMENTS.md): documented RPO/RTO, PITR configuration,
-> and a tested restore procedure.
+How to take a copy of the database, prove it restores, and recover from it. The
+wider disaster-recovery steps are in `RUNBOOK.md` section 8.
 
-## Current backup posture
+## What protects the data
 
-Supabase provides **daily automatic backups** on the Free/Pro plan and
-**Point-in-Time Recovery (PITR)** on Pro/Enterprise (when enabled). This
-project runs on the Free plan by default — which means daily backups only,
-no continuous WAL archival.
+| Supabase plan | Automatic backups | What we rely on |
+|---|---|---|
+| Free | **None.** Supabase [tells free projects to export their own data](https://supabase.com/docs/guides/platform/backups) | The commands below, run by hand |
+| Pro (from $25 a month) | Daily, kept 7 days. Point-in-time recovery costs extra | Supabase's, plus a copy of our own now and then |
 
-**RPO (Recovery Point Objective)**: up to 24 hours of data loss on the Free
-plan (last daily backup). With PITR enabled on Pro: seconds.
+Deleting a Supabase project deletes its backups too, so a copy kept elsewhere is
+worth having on any plan. An earlier version of this page said the free plan had
+daily backups. It doesn't (checked 2026-12-26).
 
-**RTO (Recovery Time Objective)**: minutes once the restore is initiated.
+**What we can lose:** everything since the last copy. On the free plan that is
+decided by how often someone runs `backup:create`.
 
-## Checking current backup status
+## Before you start
 
-1. Open the Supabase Dashboard → **Database → Backups**.
-2. Verify "Daily backups" shows recent completion timestamps.
-3. If on Pro: verify PITR is enabled under **Database → Backups → PITR**.
+- Docker Desktop, running.
+- A passphrase of at least 16 characters, kept in the password manager. **Without
+  it a backup can't be opened, by anyone.**
+- The database address: Supabase, Connect, **Session pooler** or **Direct
+  connection** (port 5432). The transaction pooler (port 6543) doesn't work.
 
-## Upgrading to PITR (recommended for production)
+In PowerShell, from `hebridescyber-app`, this asks for both without saving them in
+your command history:
 
-1. Upgrade the Supabase project to **Pro** ($25/mo per project).
-2. Enable PITR: Dashboard → Database → Backups → Enable PITR.
-3. Verify WAL archiving is active (the page will show retention window).
+```powershell
+$env:DATABASE_URL = Read-Host "Database address"
+$env:BACKUP_PASSPHRASE = Read-Host "Backup passphrase"
+```
 
-## Restore from a daily backup
+Close the window afterwards and both are gone.
 
-1. Dashboard → Database → Backups.
-2. Click **Restore** next to the desired backup timestamp.
-3. Confirm — this replaces the current database state entirely.
-4. Wait for the restore to complete (progress shown in Dashboard).
-5. Verify: run the migration schema check from CI manually:
+## Take a backup
+
+```powershell
+npm run backup:create -- D:\backups
+```
+
+It only reads, so the site carries on as normal. It saves one encrypted file ending
+`.hcbackup`, holding every table and the sign-in records. Keep it somewhere other
+than this computer. It is still customer data: delete copies you no longer need,
+so an erased customer doesn't live on in an old one.
+
+**Not in it:** report PDFs (made again from scan results), Supabase's own settings
+(`RUNBOOK.md` 8.10), anything in Supabase Vault, and `CREDENTIALS_ENC_KEY`, without
+which stored tokens can't be read.
+
+## Prove it restores
+
+```powershell
+npm run backup:check -- D:\backups\hebrides-cyber-2026-12-26-09-19.hcbackup
+```
+
+It restores the file into a throwaway database on this computer, compares the
+number of rows in every table, then deletes the copy. Do it after every backup.
+Write the result in the table below.
+
+| Date | Backup of | Result | Time |
+|---|---|---|---|
+| 2026-12-26 | Practice data (500 made-up accounts, all 139 tables) | Every table matched | 16 seconds |
+
+The live database hasn't been through this yet (OT-12).
+
+## Recover into a new project
+
+Never restore over the live project. This refuses any database that has accounts.
+
+1. Create a new Supabase project.
+2. Apply the migrations to it:
    ```bash
-   cd hebridescyber-app
-   # Check key columns exist
-   curl -s "$SUPABASE_URL/rest/v1/subscriptions?select=notify_email&limit=0" \
-     -H "apikey: $SUPABASE_ANON_KEY" -o /dev/null -w "%{http_code}"
-   # Should return 200
+   DATABASE_URL='<new project>' npx tsx src/scripts/apply-migrations.ts apply
    ```
-6. Smoke test: log into the dashboard and verify scans/subscriptions load.
-
-## Restore from PITR (Pro plan only)
-
-1. Dashboard → Database → Backups → PITR.
-2. Select the target recovery timestamp.
-3. Click **Restore** and confirm.
-4. Same verification steps as above.
-
-## Testing the restore procedure
-
-Run this against a **scratch Supabase project** (free tier), not
-production, to prove the procedure works without risk.
-
-1. Create a free Supabase project for testing.
-2. Apply all migrations with the project's runner (which records them in the
-   `schema_migrations` ledger, as production does):
+3. Put the data in:
    ```bash
-   cd hebridescyber-app
-   DATABASE_URL="$TEST_DATABASE_URL" npx tsx src/scripts/apply-migrations.ts apply
+   TARGET_DATABASE_URL='<new project>' npm run backup:restore -- <file>
    ```
-3. Seed some test data (a user, a subscription, a scan).
-4. Take note of the data state.
-5. Wait for a daily backup to complete (or trigger one if on Pro).
-6. Mutate or delete the test data.
-7. Restore from the backup.
-8. Verify the data matches the pre-mutation state.
+   It says whether every table matches.
+4. Check a sign-in, then follow `RUNBOOK.md` 8.4 for what happened since the backup.
+   Point the site at the new project last.
+
+Tested against plain Postgres with our full schema (`tests/db/backup.db.test.ts`),
+not yet against a real Supabase project.
+
+## On the Pro plan
+
+Database, Backups lists the daily copies. **Restore** there replaces the whole live
+database, so take your own copy first. Point-in-time recovery is under the same
+page once it's turned on.
 
 ## Migrations are forward-only
 
