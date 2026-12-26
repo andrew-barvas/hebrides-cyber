@@ -333,6 +333,10 @@ export default function WhatWeCheckPage() {
             with the scanner code. See also{" "}
             <Link href="/how-scoring-works" className="text-neon underline hover:no-underline">
               how scoring works
+            </Link>{" "}
+            and{" "}
+            <Link href="/scan-traffic" className="text-neon underline hover:no-underline">
+              what our scans send
             </Link>
             .
           </p>

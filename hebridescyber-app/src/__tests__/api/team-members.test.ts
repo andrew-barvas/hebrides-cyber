@@ -65,6 +65,25 @@ describe("POST /api/team/members (invite) — E-02 plan gate", () => {
     expect(JSON.parse(res._getData()).error).toMatch(/Agency/);
   });
 
+  it("lets only the owner invite an admin", async () => {
+    const as = async (caller: string) => {
+      queues = {
+        teams: [{ data: { id: TEAM_ID, owner_id: OWNER_ID }, error: null }],
+        subscriptions: [{ data: { plan: "agency", status: "active" }, error: null }],
+        users: [{ data: { is_admin: false }, error: null }, { data: null, error: null }],
+        team_members: caller === OWNER_ID ? [{ data: [], error: null }] : [{ data: { role: "admin" }, error: null }, { data: [], error: null }],
+        team_invites: [{ data: null, error: null }, { data: { id: "inv-1", expires_at: "2026-11-28T00:00:00Z" }, error: null }],
+      };
+      authenticateApiRequestMock.mockResolvedValue({ ownerId: caller, via: "session" });
+      const { req, res } = mockReqRes("POST", { team_id: TEAM_ID, email: "new@example.com", role: "admin" });
+      await handler(req, res);
+      return res._getStatusCode();
+    };
+    expect(await as("admin-1")).toBe(403);
+    expect(inserts).toEqual([]);
+    expect(await as(OWNER_ID)).toBe(201);
+  });
+
   it("rejects an invite when the owner's Agency subscription is cancelled (plan unchanged, status not active)", async () => {
     queues.teams = [{ data: { id: TEAM_ID, owner_id: OWNER_ID }, error: null }];
     queues.subscriptions = [{ data: { plan: "agency", status: "cancelled" }, error: null }];

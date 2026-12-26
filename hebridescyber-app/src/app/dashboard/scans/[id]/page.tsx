@@ -528,7 +528,8 @@ export default function ScanDetailPage() {
       setResult(data as unknown as ScanResult | null);
       if (!data && !fetchError) {
         // A recheck keeps no report (versionRecheck.ts), so say so rather than wait for one.
-        const { data: scan } = await supabase.from("scans").select("status, target_url, owner").eq("id", params.id).maybeSingle();
+        const { data: scan, error: scanError } = await supabase.from("scans").select("status, target_url, owner").eq("id", params.id).maybeSingle();
+        if (scanError) throw new Error(scanError.message);
         setScanOwner((scan?.owner as string | undefined) ?? null);
         setRecheckOf(scan?.status === "rechecked" ? (scan.target_url as string) : null);
         if (scan?.status === "failed") {

@@ -108,10 +108,17 @@ export function kitAlertItems(item: KitItem, ev: KitEvaluation, now: Date): Aler
   }));
 }
 
+/** A notice covers the version it was sent about: moving to another that has also ended is news. */
+export function eolNoticeDue(item: Pick<KitItemRow, "eol" | "eol_notified_at">, eol: KitEolState | null | undefined): boolean {
+  if (eol?.state !== "unsupported") return false;
+  return !item.eol_notified_at || (item.eol !== null && (item.eol.state !== "unsupported" || item.eol.cycle !== eol.cycle));
+}
+
 /** Writes an evaluation's outcome onto the item, and clears alerts a completed check no longer finds. */
-export async function saveKitEvaluation(supabase: SupabaseClient, item: KitItem, ev: KitEvaluation, now: Date): Promise<string | null> {
+export async function saveKitEvaluation(supabase: SupabaseClient, item: KitItemRow, ev: KitEvaluation, now: Date): Promise<string | null> {
   const update: Record<string, unknown> = { check_status: ev.status, check_note: ev.note, checked_at: now.toISOString() };
   if (ev.eol !== undefined) update.eol = ev.eol;
+  if (item.eol_notified_at && ev.eol && (ev.eol.state !== "unsupported" || eolNoticeDue(item, ev.eol))) update.eol_notified_at = null;
   const { error } = await supabase.from("kit_items").update(update).eq("id", item.id).eq("owner", item.owner);
   if (error) return `item ${item.id}: could not save its check: ${error.message}`;
 
@@ -120,16 +127,24 @@ export async function saveKitEvaluation(supabase: SupabaseClient, item: KitItem,
   // be in the nightly index yet, and must not read as fixed meanwhile.
   if (ev.status !== "checked") return null;
   const stillMatched = new Set(ev.matches.map((m) => m.cveId));
-  const { data: open, error: openError } = await supabase
+  const { data: known, error: openError } = await supabase
     .from("emerging_threat_alerts")
-    .select("id, cve_id, detected_version")
+    .select("id, cve_id, detected_version, patched_on, cleared_at")
     .eq("owner", item.owner)
-    .eq("kit_item_id", item.id)
-    .is("cleared_at", null);
+    .eq("kit_item_id", item.id);
   if (openError) return `item ${item.id}: could not read its alerts: ${openError.message}`;
-  const ids = ((open ?? []) as Array<{ id: string; cve_id: string; detected_version: string | null }>)
-    .filter((r) => !stillMatched.has(r.cve_id) && r.detected_version !== item.version)
-    .map((r) => r.id);
+  const alerts = (known ?? []) as Array<{ id: string; cve_id: string; detected_version: string | null; patched_on: string | null; cleared_at: string | null }>;
+
+  // "Updated on" is the customer's word, and it stands until they give a new
+  // version that we can see still has the flaw.
+  const affected = new Set(ev.matches.filter((m) => m.tier === "affected").map((m) => m.cveId));
+  const disproved = item.version ? alerts.filter((r) => r.patched_on && affected.has(r.cve_id) && r.detected_version !== item.version).map((r) => r.id) : [];
+  if (disproved.length > 0) {
+    const { error: reopenError } = await supabase.from("emerging_threat_alerts").update({ patched_on: null, resolution_note: null, resolved_at: null, resolved_by: null }).in("id", disproved);
+    if (reopenError) return `item ${item.id}: could not reopen alerts: ${reopenError.message}`;
+  }
+
+  const ids = alerts.filter((r) => !r.cleared_at && !stillMatched.has(r.cve_id) && r.detected_version !== item.version).map((r) => r.id);
   if (ids.length === 0) return null;
   const { error: clearError } = await supabase.from("emerging_threat_alerts").update({ cleared_at: now.toISOString() }).in("id", ids);
   return clearError ? `item ${item.id}: could not clear resolved alerts: ${clearError.message}` : null;
@@ -291,7 +306,7 @@ export async function runKitWatchCheck(supabase: SupabaseClient, deps: KitDeps, 
       summary.kevMatches += ev.matches.length;
       alerts.push(...kitAlertItems(item, ev, now));
       const eol = ev.eol === undefined ? item.eol : ev.eol;
-      if (eol?.state === "unsupported" && !item.eol_notified_at) eolNotices.push({ item, eol });
+      if (eol && eolNoticeDue(item, eol)) eolNotices.push({ item, eol });
       if (opts.dryRun) {
         log(`  ${owner.ownerId} item ${item.id}: ${ev.status}, ${ev.matches.length} KEV match(es)${eol ? `, ${eol.state}` : ""}`);
         continue;

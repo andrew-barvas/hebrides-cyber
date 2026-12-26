@@ -66,6 +66,20 @@ company or the owner's email, on the page and in the file name. Uptime, penetrat
 owner's alone, so they are left out, the panel says so, and it never says "nothing
 urgent in what we checked". A line links only to pages that can open that account.
 
+## One tag at a time
+
+`?tag=<tag id>` counts only what carries that tag, and `?tag=none` what carries
+none, so an agency can look at one client (`src/lib/pulseTags.ts`). It needs a
+plan with the asset register, which is where tags are kept. The choices come
+back as `tags`. A tag that isn't the account's own is a `404`.
+
+- A site is matched by hostname. One that isn't on the register yet has no tag.
+- One tag and `none` cover different things. Two tags can overlap.
+- Penetration tests can't be split by tag, so they are left out, and so is the
+  comparison with a month ago, which is of everything. The panel says it is
+  showing a part and never "nothing urgent in what we checked".
+- The pages it links to, and the PDF, are still of everything.
+
 ## The order of "needs attention"
 
 Fixed, so the same facts always give the same list:

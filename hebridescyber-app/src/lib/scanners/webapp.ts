@@ -324,21 +324,42 @@ async function checkErrorDisclosure(origin: string, unread: Unread): Promise<Err
 
 // ── WordPress deep scan ───────────────────────────────────────────────────────
 
-async function probePath(url: string, unread: Unread, id: string): Promise<boolean> {
+/** Is there a real file here? Not a site's catch-all page, and not a redirect to somewhere else. */
+async function probePath(url: string, unread: Unread, id: string, baseline: Baseline): Promise<boolean> {
   const res = await ask(url, { signal: AbortSignal.timeout(6_000) }, unread, [id]);
-  return res?.status === 200;
+  if (res?.status !== 200) return false;
+  const path = new URL(url).pathname;
+  // Sending every unknown address to the home page also ends in a 200. A move to www or https keeps the path.
+  if (res.redirected && res.url && new URL(res.url).pathname !== path) return false;
+  if (baseline.unread) {
+    // We don't know what this site answers for a file it hasn't got.
+    unread.add(id);
+    return false;
+  }
+  if (!baseline.servesCatchAll) return true;
+  return !isCatchAllBody(baseline, normaliseBody(await bodyOf(res, unread, [id]), path));
+}
+
+/** WordPress answers a plain GET of xmlrpc.php with 405 and this sentence (200 before 5.x). */
+const XMLRPC_BODY = "XML-RPC server accepts POST requests only";
+
+async function probeXmlRpc(origin: string, unread: Unread): Promise<boolean> {
+  const ids = ["webapp.wp-xmlrpc"];
+  const res = await ask(`${origin}/xmlrpc.php`, { signal: AbortSignal.timeout(6_000) }, unread, ids);
+  if (res?.status !== 200 && res?.status !== 405) return false;
+  return (await bodyOf(res, unread, ids)).includes(XMLRPC_BODY);
 }
 
 async function checkWordPress(origin: string, unread: Unread): Promise<WordPressData> {
-  // Baseline is shared by the plugin readme.txt probes below — see the
+  // Baseline is shared by the path probes and the plugin readme.txt probes below — see the
   // "WordPress plugin version detection" section for why it's needed.
-  const [xmlRpc, usersRes, debugLog, readme, wpCron, baseline] = await Promise.all([
-    probePath(`${origin}/xmlrpc.php`, unread, "webapp.wp-xmlrpc"),
+  const baseline = await fetchBaseline(origin);
+  const [xmlRpc, usersRes, debugLog, readme, wpCron] = await Promise.all([
+    probeXmlRpc(origin, unread),
     ask(`${origin}/wp-json/wp/v2/users`, { signal: AbortSignal.timeout(6_000) }, unread, ["webapp.wp-user-enum"]),
-    probePath(`${origin}/wp-content/debug.log`, unread, "webapp.wp-debug-log"),
-    probePath(`${origin}/readme.html`, unread, "webapp.wp-readme"),
-    probePath(`${origin}/wp-cron.php`, unread, "webapp.wp-cron"),
-    fetchBaseline(origin),
+    probePath(`${origin}/wp-content/debug.log`, unread, "webapp.wp-debug-log", baseline),
+    probePath(`${origin}/readme.html`, unread, "webapp.wp-readme", baseline),
+    probePath(`${origin}/wp-cron.php`, unread, "webapp.wp-cron", baseline),
   ]);
 
   let enumeratedUsers: string[] = [];
@@ -544,10 +565,11 @@ async function readJoomlaVersion(origin: string, unread: Unread = new Set()): Pr
 }
 
 async function checkJoomla(origin: string, unread: Unread): Promise<JoomlaData> {
+  const baseline = await fetchBaseline(origin);
   const [version, htaccessTxt, webConfigTxt] = await Promise.all([
     readJoomlaVersion(origin, unread),
-    probePath(`${origin}/htaccess.txt`, unread, "webapp.joomla-install-files"),
-    probePath(`${origin}/web.config.txt`, unread, "webapp.joomla-install-files"),
+    probePath(`${origin}/htaccess.txt`, unread, "webapp.joomla-install-files", baseline),
+    probePath(`${origin}/web.config.txt`, unread, "webapp.joomla-install-files", baseline),
   ]);
 
   return { version, installFilesPresent: htaccessTxt || webConfigTxt };
@@ -570,9 +592,10 @@ async function readDrupalVersion(origin: string, unread: Unread = new Set()): Pr
 }
 
 async function checkDrupal(origin: string, unread: Unread): Promise<DrupalData> {
+  const baseline = await fetchBaseline(origin);
   const [version, updatePhp, jsonApiRes, uid1Res] = await Promise.all([
     readDrupalVersion(origin, unread),
-    probePath(`${origin}/update.php`, unread, "webapp.drupal-update-php"),
+    probePath(`${origin}/update.php`, unread, "webapp.drupal-update-php", baseline),
     ask(`${origin}/jsonapi`, { signal: AbortSignal.timeout(6_000) }, unread, ["webapp.drupal-jsonapi-exposed"]),
     ask(`${origin}/user/1`, { redirect: "manual", signal: AbortSignal.timeout(6_000) }, unread, ["webapp.drupal-uid1-enumerable"]),
   ]);

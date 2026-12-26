@@ -435,6 +435,8 @@ export type CollectedPackages = {
   /** Dependencies found, including manifest entries whose range couldn't be reduced to a version. */
   declared: number;
   notes: string[];
+  /** Files that were read but not understood. */
+  unparsed: string[];
 };
 
 function fromLockfile(p: LockfilePackage, file: string): ScannedPackage {
@@ -461,6 +463,7 @@ export function collectDependencyPackages(contents: Record<string, string>): Col
   const packages: ScannedPackage[] = [];
   const files: DependencyInventoryFile[] = [];
   const notes: string[] = [];
+  const unparsed: string[] = [];
   let declared = 0;
 
   for (const ecosystem of ECOSYSTEM_ORDER) {
@@ -478,6 +481,7 @@ export function collectDependencyPackages(contents: Record<string, string>): Col
         break;
       } catch (err) {
         notes.push(`${lock.file} could not be parsed (${(err as Error).message}).`);
+        unparsed.push(lock.file);
       }
     }
     if (usedLockfile) continue;
@@ -494,9 +498,10 @@ export function collectDependencyPackages(contents: Record<string, string>): Col
       if (skipped > 0) notes.push(`${skipped} of ${m.declared} dependencies declared in ${manifest} had a version range that couldn't be reduced to a concrete version and were not queried.`);
     } catch {
       notes.push(`${manifest} could not be parsed.`);
+      unparsed.push(manifest);
     }
   }
-  return { packages, files, declared, notes };
+  return { packages, files, declared, notes, unparsed };
 }
 
 /** Merges duplicates (same ecosystem/name/version from one file) and orders direct packages first, so a cap drops the deepest transitive ones. */
@@ -770,7 +775,7 @@ export async function buildDependencyFindings(
   pkg: PackageJsonShape
 ): Promise<{ findings: Finding[]; dependenciesDeclared: number; dependenciesChecked: number; note?: string }> {
   const m = npmManifestPackages(pkg);
-  const collected: CollectedPackages = { packages: m.packages, files: [{ file: "package.json", ecosystem: "npm", kind: "manifest", graph: false }], declared: m.declared, notes: [] };
+  const collected: CollectedPackages = { packages: m.packages, files: [{ file: "package.json", ecosystem: "npm", kind: "manifest", graph: false }], declared: m.declared, notes: [], unparsed: [] };
   const evaluated = await evaluateDependencyPackages(collected);
   if (evaluated.error) throw new Error(evaluated.error);
   const notes = [...collected.notes, ...evaluated.notes];
@@ -896,7 +901,22 @@ export async function scanDependencyManifest(options: DependencyManifestOptions)
     const publicNames = new Set(evaluated.inventory.packages.filter((p) => p.license?.length).map((p) => `${p.ecosystem}:${p.name}`));
     const unclaimedCandidates = findUnclaimedCandidates({ contents, files: collected.files, packages: collected.packages, publicNames, unreadable });
     const unclaimed = await assessUnclaimedCandidates(unclaimedCandidates.candidates);
-    const incompleteChecks = [...unclaimedCandidates.incompleteChecks, ...unclaimed.incompleteChecks];
+    // A dependency file that couldn't be read or parsed hides that ecosystem's
+    // packages, or all but the direct ones when the manifest stood in for it.
+    // An unread manifest matters only when no lockfile was used in its place.
+    const unread = new Set([...unreadable, ...collected.unparsed]);
+    const unreadEcosystems = ECOSYSTEM_ORDER.filter(
+      (e) =>
+        LOCKFILES.some((l) => l.ecosystem === e && unread.has(l.file)) ||
+        (unread.has(MANIFEST_FALLBACK[e] ?? "") && !collected.files.some((f) => f.ecosystem === e && f.kind === "lockfile"))
+    );
+    const incompleteChecks = [
+      ...unclaimedCandidates.incompleteChecks,
+      ...unclaimed.incompleteChecks,
+      ...unreadEcosystems.map((e) => `dependency-manifest.${ECOSYSTEM_SLUG[e]}`),
+      // These ids don't say which ecosystem they came from.
+      ...(unreadEcosystems.length ? ["dependency-manifest.additional-vulnerable", "dependency-manifest.typosquat-risk", "dependency-license.copyleft", "dependency-license.unknown"] : []),
+    ];
     notes.push(...unclaimedCandidates.notes, ...unclaimed.notes);
 
     const scanned = collected.files.map((f) => f.file);

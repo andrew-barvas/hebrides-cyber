@@ -208,6 +208,14 @@ describe("POST /api/run-scan", () => {
       authenticateApiRequestMock.mockResolvedValue({ ownerId: "owner-1", via: "session" });
     });
 
+    it("answers 500, not 'not found', when the scan can't be read", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      queues.scans = [{ data: null, error: { message: "down" } }];
+      const { req, res } = mockReqRes({ scanId: "s1" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+    });
+
     it("returns 404 when the scan does not exist", async () => {
       queues.scans = [{ data: null, error: null }];
       const { req, res } = mockReqRes({ scanId: "missing" });

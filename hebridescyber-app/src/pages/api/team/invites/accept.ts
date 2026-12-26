@@ -38,17 +38,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (isInviteToken(body.token)) {
     const { data, error } = await supabaseAdmin
       .from("team_invites")
-      .select("id, team_id, email, role, expires_at, accepted_at")
+      .select("id, team_id, email, role, expires_at, accepted_at, invited_by")
       .eq("token_hash", hashInviteToken(body.token))
       .maybeSingle();
     if (error) return respondInternalError(res, "team/invites/accept", error);
     invite = (data as InviteRow | null) ?? null;
   }
-  const { data: me } = await supabaseAdmin.from("users").select("email").eq("id", caller.ownerId).maybeSingle();
+  const { data: me, error: meError } = await supabaseAdmin.from("users").select("email").eq("id", caller.ownerId).maybeSingle();
+  if (meError) return respondInternalError(res, "team/invites/accept", meError);
   const problem = acceptProblem(invite, (me as { email?: string } | null)?.email, new Date());
   if (problem || !invite) return res.status(invite ? 403 : 404).json({ error: problem });
 
-  const { data: team } = await supabaseAdmin.from("teams").select("id, name, owner_id, two_step_required_from").eq("id", invite.team_id).maybeSingle();
+  const { data: team, error: teamError } = await supabaseAdmin.from("teams").select("id, name, owner_id, two_step_required_from").eq("id", invite.team_id).maybeSingle();
+  if (teamError) return respondInternalError(res, "team/invites/accept", teamError);
   if (!team) return res.status(404).json({ error: "That team no longer exists." });
   const { name: teamName, owner_id: ownerId } = team as { name: string; owner_id: string };
 
@@ -60,6 +62,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(200).json({ declined: true, teamName });
   }
 
+  // Only the owner makes an admin (members.ts). This covers invites sent before that was checked.
+  if (invite.role === "admin" && invite.invited_by !== ownerId) return res.status(403).json({ error: "Only the team owner can invite an admin. Ask them for a new invitation." });
+
   const gate = await planGate(supabaseAdmin, ownerId, "agency");
   if (gate === "error") return res.status(500).json({ error: "Could not check the team's plan. Try again." });
   if (gate === "denied") return res.status(403).json({ error: "This team can't take new members at the moment. Ask the person who invited you." });
@@ -68,11 +73,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (countError) return respondInternalError(res, "team/invites/accept", countError);
   if ((members?.length ?? 0) >= MAX_TEAM_MEMBERS) return res.status(409).json({ error: "This team is full. Ask the person who invited you to make room, then try again." });
 
+  // Used up before joining, and only by whoever gets there first: marked
+  // afterwards, a failed write left a link that still worked once the person
+  // had been removed from the team.
+  const { data: claimed, error: claimError } = await supabaseAdmin
+    .from("team_invites")
+    .update({ accepted_at: new Date().toISOString() })
+    .eq("id", invite.id)
+    .is("accepted_at", null)
+    .select("id")
+    .maybeSingle();
+  if (claimError) return respondInternalError(res, "team/invites/accept", claimError);
+  if (!claimed) return res.status(403).json({ error: "This invitation has already been used." });
+
   const { error: joinError } = await supabaseAdmin
     .from("team_members")
     .upsert({ team_id: invite.team_id, user_id: caller.ownerId, role: invite.role }, { onConflict: "team_id,user_id", ignoreDuplicates: true });
-  if (joinError) return respondInternalError(res, "team/invites/accept", joinError);
-  await supabaseAdmin.from("team_invites").update({ accepted_at: new Date().toISOString() }).eq("id", invite.id);
+  if (joinError) {
+    // Give the link back so they can try again. If that fails too, they need a new one.
+    await supabaseAdmin.from("team_invites").update({ accepted_at: null }).eq("id", invite.id);
+    return respondInternalError(res, "team/invites/accept", joinError);
+  }
   await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId, action: "team.invite_accepted", resourceType: "team", resourceId: invite.team_id, metadata: { role: invite.role } });
   return res.status(200).json({ joined: true, teamName, role: invite.role, ...(await twoStep(team as TwoStepTeam, caller.ownerId)) });
 }

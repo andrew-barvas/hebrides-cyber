@@ -29,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     supabaseAdmin.from("users").select("id, email, company_name, is_admin, created_at").eq("id", ownerId).maybeSingle(),
     supabaseAdmin
       .from("subscriptions")
-      .select("plan, status, source, granted_by, grant_reason, stripe_customer_id, updated_at")
+      .select("plan, status, source, granted_by, grant_reason, plan_ends_on, stripe_customer_id, updated_at")
       .eq("owner", ownerId)
       .maybeSingle(),
     supabaseAdmin

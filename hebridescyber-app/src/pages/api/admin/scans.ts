@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { requestCancel } from "@/lib/scanCancel";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { parseBody } from "@/lib/validate";
@@ -74,20 +75,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // from the deleted BullMQ worker — nothing writes it, so keying on it
     // meant cancel/retry never reached the job at all.)
     if (action === "cancel") {
-      await supabaseAdmin.from("scans").update({ status: "failed" }).eq("id", scanId);
-      await supabaseAdmin
-        .from("scan_jobs")
-        .update({ status: "failed", last_error: "Cancelled by admin" })
-        .eq("scan_id", scanId)
-        .in("status", ["pending", "running"]);
+      // The same way a customer's cancel works: marking the rows failed left the
+      // worker running its tools, and it then saved the scan as completed.
+      let state;
+      try {
+        state = await requestCancel(supabaseAdmin, scanId, new Date());
+      } catch (err) {
+        return res.status(500).json({ error: (err as Error).message });
+      }
+      if (state === "finished") return res.status(409).json({ error: "This scan has already finished." });
+      if (state === "recheck") return res.status(409).json({ error: "This is a quick recheck of one thing. It finishes on its own." });
+      if (state === "unstarted") {
+        // Never queued, so there is no worker to ask.
+        const { error } = await supabaseAdmin.from("scans").update({ status: "failed" }).eq("id", scanId).neq("status", "completed").neq("status", "rechecked");
+        if (error) return res.status(500).json({ error: error.message });
+      }
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
         ownerId: null,
         action: "admin.scan_cancelled",
         resourceType: "scan",
         resourceId: scanId,
+        metadata: { state },
       });
-      return res.status(200).json({ ok: true });
+      return res.status(200).json({ ok: true, state });
     }
     if (action === "retry") {
       await supabaseAdmin.from("scans").update({ status: "queued" }).eq("id", scanId);

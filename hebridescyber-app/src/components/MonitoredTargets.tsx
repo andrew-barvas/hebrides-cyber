@@ -11,6 +11,7 @@ import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
+import { AddManySites } from "./AddManySites";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
 import { ScanFrequencyConfig } from "./ScanFrequencyConfig";
@@ -74,6 +75,7 @@ export default function MonitoredTargets() {
   const [importance, setImportance] = useState<Record<string, Importance> | null>(null);
   const [newUrl, setNewUrl] = useState("");
   const [loading, setLoading] = useState(true);
+  const [listUnread, setListUnread] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // null while loading — the cap is read from monitored_targets_cap()
   // (sql/migrations/018_monitored_targets_plan_cap.sql) rather than
@@ -102,6 +104,7 @@ export default function MonitoredTargets() {
       .select("id, owner, target_url, created_at, scan_profile, scan_window_start, scan_window_end, scan_window_tz")
       .order("created_at", { ascending: false });
     if (fetchError) setError(fetchError.message);
+    setListUnread(Boolean(fetchError));
     const list = (data ?? []) as Target[];
     // Not knowing who this is (a failed lookup) mustn't turn their own sites into someone else's.
     const shared = user ? list.filter((t) => t.owner && t.owner !== user.id) : [];
@@ -251,6 +254,7 @@ export default function MonitoredTargets() {
           Add site
         </button>
       </form>
+      {!loading && !listUnread && <AddManySites existing={targets.filter((t) => !theirs.has(t.id)).map((t) => t.target_url)} room={cap === null ? null : cap - (targets.length - theirs.size)} onAdded={(url) => void notifyRegister(url)} onDone={load} />}
 
       {error && <p className="mb-2 text-sm text-red-400">{error}</p>}
 
@@ -592,11 +596,17 @@ function ScanProfileConfig({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function setProfile(profile: string) {
     setBusy(true);
-    await supabase.from("monitored_targets").update({ scan_profile: profile }).eq("id", monitoredTargetId);
+    setFailed(false);
+    const { error } = await supabase.from("monitored_targets").update({ scan_profile: profile }).eq("id", monitoredTargetId);
     setBusy(false);
+    if (error) {
+      setFailed(true);
+      return;
+    }
     setOpen(false);
     await onChange();
   }
@@ -617,6 +627,11 @@ function ScanProfileConfig({
       <p className="text-[11px] text-cybertext/50">
         Choose which extended tools run on this target&apos;s scheduled scans.
       </p>
+      {failed && (
+        <p role="alert" className="text-xs text-danger">
+          That didn&apos;t save, so scans still use the {label} profile. Please try again.
+        </p>
+      )}
       <div className="flex flex-wrap gap-1.5">
         {PROFILE_OPTIONS.map((p) => (
           <button

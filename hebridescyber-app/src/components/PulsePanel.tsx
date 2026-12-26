@@ -6,16 +6,18 @@
 // Someone on another account's team can switch to it. Hidden until there is a
 // site to show. A failed load, and any part that
 // couldn't be read, is said in words: a blank or a zero would read as "fine".
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/input";
 import { downloadFile } from "@/lib/downloadFile";
 import { AccountSelect, useTeamAccounts } from "@/components/threatWatch/AccountPicker";
 import type { AttentionItem, AttentionKey, Pulse, PulseChange } from "@/lib/pulse";
 import type { PulseTrend } from "@/lib/pulseHistory";
+import type { Tag } from "@/lib/assetRegister/tags";
 import { SECTION_WORDS, SHARED_NOTE, coverageLines, dayWords, trendWords } from "@/lib/pulseText";
 import { cn } from "@/lib/utils";
 
@@ -74,7 +76,8 @@ function AttentionRow({ item, href }: { item: AttentionItem; href: string | null
 
 const joined = (parts: Array<string | false | null>) => parts.filter(Boolean).join(", ");
 
-type PanelData = Pulse & { trend?: PulseTrend | null };
+type PanelData = Pulse & { trend?: PulseTrend | null; tags?: Tag[] };
+const UNTAGGED = "none"; // pulseTags.ts, which only the server can load
 
 /** Only these pages can open another account; the rest would show your own. */
 const forAccount = (href: string, account: string): string | null => {
@@ -83,33 +86,41 @@ const forAccount = (href: string, account: string): string | null => {
 };
 
 export default function PulsePanel({ token }: { token: string | null }) {
-  const [answer, setAnswer] = useState<{ account: string; pulse: PanelData | "error" } | null>(null);
+  const [answer, setAnswer] = useState<{ account: string; tag: string; pulse: PanelData | "error" } | null>(null);
+  const [chosenTag, setChosenTag] = useState<{ account: string; id: string } | null>(null);
+  const [choices, setChoices] = useState<{ account: string; tags: Tag[] } | null>(null);
+  const tagId = useId();
   const [picked, setPicked] = useState<string | null>(null);
   const [ownEmpty, setOwnEmpty] = useState(false);
   const teams = useTeamAccounts(token);
   // Someone with no sites of their own opens on a team's account, not an empty page.
   const account = picked ?? (ownEmpty ? (teams[0]?.ownerId ?? "") : "");
+  // Another account has its own tags, so changing account drops the choice.
+  const tag = chosenTag?.account === account ? chosenTag.id : "";
+  const tags = choices?.account === account ? choices.tags : [];
   const [pdf, setPdf] = useState<{ account: string; state: "busy" | "failed" } | null>(null);
 
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    fetch(`/api/pulse${account ? `?account=${encodeURIComponent(account)}` : ""}`, { headers: { Authorization: `Bearer ${token}` } })
+    const query = new URLSearchParams({ ...(account && { account }), ...(tag && { tag }) }).toString();
+    fetch(`/api/pulse${query && `?${query}`}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(async (res) => (res.ok ? ((await res.json()) as PanelData) : ("error" as const)))
       .catch(() => "error" as const)
       .then((next) => {
         if (cancelled) return;
-        setAnswer({ account, pulse: next });
-        if (!account && next !== "error" && next.sites?.monitored === 0) setOwnEmpty(true);
+        setAnswer({ account, tag, pulse: next });
+        if (next !== "error") setChoices({ account, tags: next.tags ?? [] });
+        if (!account && !tag && next !== "error" && next.sites?.monitored === 0) setOwnEmpty(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [token, account]);
+  }, [token, account, tag]);
 
-  const pulse = answer?.account === account ? answer.pulse : null;
-  const shown = pulse && pulse !== "error" && pulse.sites?.monitored !== 0 ? pulse : null;
-  if (!answer || (!shown && pulse !== "error" && teams.length === 0)) return null;
+  const pulse = answer?.account === account && answer.tag === tag ? answer.pulse : null;
+  const shown = pulse && pulse !== "error" && (tag || pulse.sites?.monitored !== 0) ? pulse : null;
+  if (!answer || (!shown && pulse !== "error" && teams.length === 0 && tags.length === 0)) return null;
   const pdfState = pdf?.account === account ? pdf.state : null;
 
   // The header stays put while the body changes: replacing the chooser would
@@ -119,11 +130,30 @@ export default function PulsePanel({ token }: { token: string | null }) {
       <CardHeader>
         <div className="min-w-0">
           <CardTitle as="h2">pulse</CardTitle>
-          <CardDescription className="mt-1">{account ? "All of this account's monitored sites together, from the latest scan of each." : "All your monitored sites together, from the latest scan of each."}</CardDescription>
+          <CardDescription className="mt-1">{tag === UNTAGGED ? "Only what has no tag, from the latest scan of each site." : tag ? "Only what carries the chosen tag, from the latest scan of each site." : account ? "All of this account's monitored sites together, from the latest scan of each." : "All your monitored sites together, from the latest scan of each."}</CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <AccountSelect teams={teams} account={account} onPick={setPicked} />
-          {shown && (
+          {tags.length > 0 && (
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+              <Label htmlFor={tagId}>Tag</Label>
+              <select
+                id={tagId}
+                value={tag}
+                onChange={(e) => setChosenTag({ account, id: e.target.value })}
+                className="h-8 min-w-0 max-w-full rounded-md max-md:h-11 border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
+              >
+                <option value="">Everything</option>
+                {tags.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+                <option value={UNTAGGED}>No tag</option>
+              </select>
+            </div>
+          )}
+          {shown && !tag && (
             <Button
               size="sm"
               variant="secondary"
@@ -168,7 +198,7 @@ function PulseBody({ pulse, account }: { pulse: PanelData; account: string }) {
   const notSeen = (assets?.byKind ?? []).reduce((n, k) => n + (k.seenRecently === null ? 0 : k.known - k.seenRecently), 0);
   const unknownCerts = certificates?.unknown ?? 0;
   // Only say "nothing urgent" when everything we looked at was read, in full.
-  const allRead = !pulse.shared && couldNotCheck.length === 0 && findings?.complete === true && unknownCerts === 0 && (uptime?.notKnown ?? 0) === 0;
+  const allRead = !pulse.shared && !pulse.filtered && couldNotCheck.length === 0 && findings?.complete === true && unknownCerts === 0 && (uptime?.notKnown ?? 0) === 0;
 
   return (
     <>
@@ -191,6 +221,7 @@ function PulseBody({ pulse, account }: { pulse: PanelData; account: string }) {
           We couldn&apos;t check {couldNotCheck.map((s) => SECTION_WORDS[s]).join(", ")} just now. Refresh to try again.
         </p>
       )}
+      {pulse.filtered && <p className="mt-3 text-sm text-cybermuted">The pages these link to show everything. Penetration tests can&apos;t be split by tag, so they&apos;re left out.</p>}
       {pulse.shared && <p className="mt-3 text-sm text-cybermuted">{SHARED_NOTE}</p>}
       {findings && !findings.complete && <p className="mt-3 text-sm text-warning">Some open findings couldn&apos;t be read, so the finding counts are minimums.</p>}
 

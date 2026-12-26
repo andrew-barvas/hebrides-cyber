@@ -102,6 +102,12 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
     expect((state.db as MemoryDb).rows("scan_jobs")).toEqual([]);
   });
 
+  // A scan starts minutes to hours after the run that queued it. The next
+  // night's run once found it "not a day old yet" and skipped every other night.
+  it.each(["2026-12-15T03:04:00Z", "2026-12-15T05:30:00Z"])("queues a daily site every night: last night's scan started at %s", async (started) => {
+    expect(await run({ scans: [scan("last-night", started)] })).toHaveLength(1);
+  });
+
   it("skips a site whose own scan is recent", async () => {
     expect(await run({ scans: [FULL, RECENT] })).toHaveLength(0);
   });
@@ -120,6 +126,19 @@ describe("enqueue-scheduled-scans and a failed payment", () => {
   it("stops once it has, and marks the plan past due", async () => {
     expect(await run({ subscriptions: sub("2026-12-16T02:00:00Z") })).toHaveLength(0);
     expect((state.db as MemoryDb).rows("subscriptions").map((s) => s.status)).toEqual(["past_due", "active"]);
+  });
+});
+
+describe("enqueue-scheduled-scans and a given plan's last day", () => {
+  const sub = (plan_ends_on: string) => [{ id: "sub1", owner: "o1", plan: "pro", status: "active", source: "admin", plan_ends_on }, { id: "sub2", owner: "o2", plan: "pro", status: "active", source: "admin", plan_ends_on: null }];
+
+  it("scans through the last day", async () => {
+    expect(await run({ subscriptions: sub("2026-12-16") })).toHaveLength(1);
+  });
+
+  it("stops the day after, and ends the plan", async () => {
+    expect(await run({ subscriptions: sub("2026-12-15") })).toHaveLength(0);
+    expect((state.db as MemoryDb).rows("subscriptions").map((s) => s.status)).toEqual(["cancelled", "active"]);
   });
 });
 

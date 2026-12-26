@@ -49,3 +49,20 @@ for (const [name, size] of [["a computer", { width: 1280, height: 900 }], ["a ph
     if (process.env.PULSE_SHOTS) await page.screenshot({ path: `${process.env.PULSE_SHOTS}/pulse-${size.width}.png` });
   });
 }
+
+test("an account with tags can look at one client's part", async ({ page, context }) => {
+  await signIn(context);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION], scans: SCAN_ROWS });
+  const tags = [{ id: "t1", name: "A client with rather a long name, Isles" }];
+  const api = await mockApi(page, {
+    "GET /api/emerging-threats": { json: { available: true, alerts: [] } },
+    "GET /api/pulse": { json: { generatedAt: "2026-12-24T09:00:00.000Z", ...parts, filtered: true, attention: attentionList(parts), tags } },
+  });
+  await page.goto("/dashboard");
+  await page.getByLabel("Tag").selectOption("t1");
+  await expect(page.getByText(/Only what carries the chosen tag/)).toBeVisible();
+  await expect(page.getByText(/show everything/)).toBeVisible();
+  await expect.poll(() => api.to("GET", "/api/pulse").length).toBeGreaterThan(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});

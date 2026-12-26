@@ -63,6 +63,8 @@ export type Assessment = {
   /** Why a Not seen here can't show that something is gone (see ObservedAsset). */
   inconclusive?: string;
   /** Hash of the verdict-bearing evidence, without times: equal inputs, equal hash. */
+  /** With fixEvidence: rules that gave none. An exposure one of these raised isn't proved fixed by another. */
+  unfixedRuleIds?: string[];
   evidenceHash: string;
 };
 
@@ -92,7 +94,8 @@ export function phraseMatch(haystack: string | null | undefined, needle: string)
 type VersionVerdict =
   | { kind: "vulnerable" }
   | { kind: "possibly"; reason: "version_unknown" | "partial_version" | "distro_packaged" | "patch_level_unknown" | "conditional_range" }
-  | { kind: "outside" }
+  /** `sure` is false when a range couldn't be compared: outside the rest isn't proof of a fix. */
+  | { kind: "outside"; sure: boolean }
   | { kind: "no_condition" };
 
 /** The ranges vulnerable_if puts on the product's version, or null when it puts none. */
@@ -113,17 +116,17 @@ function placeVersion(rule: MatchRule, version: string | null, packagedBy: strin
   let definite = false;
   let conditional = false;
   let straddles = false;
-  let placed = false;
+  let placed = 0;
   for (const range of ranges) {
     const v = versionInRange(version, range);
     if (v === null) continue;
-    placed = true;
+    placed++;
     if (v === "in" && !range.conditional) definite = true;
     else if (v === "in" || (v === "unknown" && range.conditional)) conditional = true;
     else if (v === "unknown") straddles = true;
   }
   if (!placed) return { kind: "possibly", reason: "version_unknown" };
-  if (!definite && !conditional && !straddles) return { kind: "outside" };
+  if (!definite && !conditional && !straddles) return { kind: "outside", sure: placed === ranges.length };
   if (packagedBy) return { kind: "possibly", reason: "distro_packaged" };
   if (definite) return { kind: "vulnerable" };
   return { kind: "possibly", reason: conditional ? "conditional_range" : "partial_version" };
@@ -175,7 +178,7 @@ function judgeCandidate(rule: MatchRule, c: Candidate, cap: { withVersion: Confi
 
   // A CPU feature rule is about the feature being there: presence is the fact.
   const placed: VersionVerdict = rule.source === "agent_cpu_feature" ? { kind: "no_condition" } : placeVersion(rule, c.version, c.packagedBy);
-  if (placed.kind === "outside") return { ...base, verdict: "not_seen", reason: "version_outside_range", confidence, fixEvidence: true };
+  if (placed.kind === "outside") return { ...base, verdict: "not_seen", reason: "version_outside_range", confidence, fixEvidence: placed.sure };
 
   let kbMissing: string | null = null;
   const kbs = rule.vulnerable_if.kb_missing_any;
@@ -326,12 +329,14 @@ export function evaluateThreat(snapshot: Pick<ThreatSnapshot, "version" | "rules
       continue;
     }
     let winner: Outcome | null = null;
+    const unfixed: string[] = [];
     for (const rule of rules) {
       const o = evaluateRule(rule, asset);
+      if (!o.fixEvidence) unfixed.push(rule.id);
       if (!winner || stronger(o, winner)) winner = o;
     }
     if (REASONS[winner!.reason] !== winner!.verdict) throw new Error(`engine: reason ${winner!.reason} doesn't belong to verdict ${winner!.verdict}`);
-    out.push(assemble(asset, winner!, snapshot.version));
+    out.push({ ...assemble(asset, winner!, snapshot.version), ...(winner!.fixEvidence && unfixed.length > 0 ? { unfixedRuleIds: unfixed } : {}) });
   }
   return out;
 }

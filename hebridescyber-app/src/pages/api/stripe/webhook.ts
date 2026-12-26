@@ -93,6 +93,20 @@ async function lookupSubscriptionOwner(stripeSubscriptionId: string, { strict = 
   return { owner: sub.owner, email: profile?.email ?? null };
 }
 
+/**
+ * The subscription as Stripe has it now. Events can arrive late, out of order
+ * or again after a retry, so the copy inside one may be old news: a failed
+ * payment since paid, or a plan since cancelled.
+ */
+function currentSubscription(id: string): Promise<Stripe.Subscription> {
+  return getStripe().subscriptions.retrieve(id);
+}
+
+/** Statuses a subscription never comes back from. */
+const ENDED: readonly string[] = ["canceled", "incomplete_expired"];
+/** Statuses that mean a payment is still owed. */
+const OWING: readonly string[] = ["past_due", "unpaid"];
+
 /** Whether it was sent. False when email isn't configured, so it isn't recorded as sent. */
 async function sendWelcomeEmail(email: string, plan: SubscriptionPlan, monitoring: MonitoringResult): Promise<boolean> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
@@ -219,7 +233,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         let billingPeriod: BillingPeriod | null = isBillingPeriod(chosen) ? chosen : null;
         if (typeof session.subscription === "string") {
           stripeSubscriptionId = session.subscription;
-          const sub = await getStripe().subscriptions.retrieve(session.subscription);
+          const sub = await currentSubscription(session.subscription);
+          if (ENDED.includes(sub.status)) {
+            // Cancelled before this event got here. Switching the plan on now
+            // would leave it on for good, with nothing charging for it.
+            await markProcessed(event.id, "stripe.checkout.completed", { actor: owner, metadata: { plan, subscription_ended: true } });
+            break;
+          }
           currentPeriodEnd = new Date(sub.current_period_end * 1000).toISOString();
           const paid = billingPeriodOf(sub.items?.data[0]?.price);
           if (paid !== undefined) billingPeriod = paid;
@@ -235,8 +255,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             plan,
             status: "active",
             grace_until: null,
-            // A real checkout always supersedes a prior admin plan override.
+            // A real checkout always supersedes a prior admin plan override, and its end date.
             source: "stripe",
+            plan_ends_on: null,
             current_period_end: currentPeriodEnd,
             billing_period: billingPeriod,
             updated_at: new Date().toISOString(),
@@ -280,7 +301,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
 
       case "customer.subscription.updated": {
-        const sub = event.data.object as Stripe.Subscription;
+        const sub = await currentSubscription((event.data.object as Stripe.Subscription).id);
         // The price first: the metadata still names the plan first bought after
         // a change in the billing portal (stripePrices.ts).
         const rawPlan = sub.metadata?.plan;
@@ -330,7 +351,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const subId = typeof invoice.subscription === "string" ? invoice.subscription : null;
         if (!subId) break;
 
-        await paymentFailed(subId);
+        // Not when it has been paid since: the grace period would run out on a
+        // customer who owes nothing.
+        if (OWING.includes((await currentSubscription(subId)).status)) await paymentFailed(subId);
 
         {
           const { owner, email } = await lookupSubscriptionOwner(subId);

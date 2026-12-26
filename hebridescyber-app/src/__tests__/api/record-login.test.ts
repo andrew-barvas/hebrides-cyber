@@ -253,6 +253,16 @@ describe("POST /api/account/record-login", () => {
       expect(recordLoginMock.mock.calls[0][0]).toMatchObject({ totpSecret: SECRET });
     });
 
+    it("keeps the stored secret when it couldn't be read", async () => {
+      agencyTarget();
+      queues.target_auth_credentials = [{ data: null, error: { message: "timeout" } }];
+      recordLoginMock.mockResolvedValue({ status: "recorded", cookieValue: "session=abc123" });
+      const { req, res } = mockReqRes("POST", validBody());
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+      expect(upserts).toHaveLength(0);
+    });
+
     it("500s, not a silent no-MFA attempt, when the stored secret cannot be decrypted", async () => {
       agencyTarget();
       const sealed = sealSecrets({ totp_secret: SECRET }, ["totp_secret"]);

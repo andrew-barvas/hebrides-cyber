@@ -94,7 +94,7 @@ describe("KEV auto-drafts", () => {
   });
 
   it("enriches a vendor-advisory draft once KEV lists its CVE, instead of drafting it again (§20.5)", async () => {
-    const existing = { data: [{ threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
+    const existing = { data: [{ id: "tc1", threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
     const sb = db((c) => (c.table === "threat_cves" && c.op === "select" ? existing : c.table === "threat_sources" && c.op === "select" ? { data: [] } : undefined));
     const out = await run(sb, [{ kev: addition("CVE-2026-142748", { dateAdded: "2026-12-09" }), ranges: ranges("CVE-2026-142748") }]);
     expect(out.drafted).toEqual([]);
@@ -112,7 +112,7 @@ describe("KEV auto-drafts", () => {
   });
 
   it("reports a CISA source it couldn't add to an advisory draft", async () => {
-    const existing = { data: [{ threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
+    const existing = { data: [{ id: "tc1", threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
     const sb = db((c) =>
       c.table === "threat_cves" && c.op === "select" ? existing : c.table === "threat_sources" && c.op === "insert" ? { error: { message: "down" } } : c.table === "threat_sources" ? { data: [] } : undefined
     );
@@ -168,7 +168,7 @@ describe("starter threats", () => {
           },
         };
       }
-      if (c.table === "threat_cves" && c.op === "select") return { data: [{ cve_id: "CVE-2026-114938" }] };
+      if (c.table === "threat_cves" && c.op === "select") return { data: [{ id: "tc1", cve_id: "CVE-2026-114938" }] };
       if (c.table === "threat_sources" && c.op === "select") return { data: [{ kind: "nvd", url: "https://nvd.nist.gov/x", title: "NVD", retrieved_at: null }] };
       if (c.table === "threat_versions" && c.op === "insert") versions++;
       if (c.table === "threats" && c.op === "update") return { data: [{ id: "new-id" }] };

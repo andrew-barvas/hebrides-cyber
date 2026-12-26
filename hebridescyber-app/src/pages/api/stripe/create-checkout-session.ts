@@ -57,6 +57,22 @@ async function hasLiveSubscription(ownerId: string): Promise<boolean> {
   }
 }
 
+/** Stripe closes a checkout page this long after it was opened. */
+const CHECKOUT_LIFE_SECONDS = 24 * 60 * 60;
+
+/**
+ * Closes any checkout this account still has open. Two finished in two tabs
+ * would both charge the card, which hasLiveSubscription can't see until the
+ * first is paid. Throws when one can't be closed: it may just have been paid.
+ */
+async function closeOpenCheckouts(ownerId: string): Promise<void> {
+  const { sessions } = getStripe().checkout;
+  const since = Math.floor(Date.now() / 1000) - CHECKOUT_LIFE_SECONDS;
+  for await (const open of sessions.list({ status: "open", created: { gte: since }, limit: 100 })) {
+    if (open.client_reference_id === ownerId) await sessions.expire(open.id);
+  }
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
@@ -102,6 +118,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     if (await hasLiveSubscription(userData.user.id)) return res.status(409).json(ALREADY_SUBSCRIBED);
+    await closeOpenCheckouts(userData.user.id);
 
     const session = await getStripe().checkout.sessions.create({
       mode: "subscription",

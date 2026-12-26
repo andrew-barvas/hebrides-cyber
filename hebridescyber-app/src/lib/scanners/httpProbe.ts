@@ -91,7 +91,8 @@ export function looksLikeSameDocument(a: string, b: string): boolean {
  * limited, or briefly down. Like a dropped connection, it proves nothing.
  */
 export function isNoAnswer(status: number): boolean {
-  return status === 429 || status === 502 || status === 503 || status === 504;
+  // 520-530 are Cloudflare's own: it couldn't reach the site behind it.
+  return status === 408 || status === 429 || (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
 }
 
 export async function fetchBaseline(origin: string): Promise<Baseline> {

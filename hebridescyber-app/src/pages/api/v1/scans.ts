@@ -122,7 +122,7 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
   // a duplicate — a CI job that retries POST /api/v1/scans, or a loop, should
   // not create a pile of identical scans. Matches run-scan.ts's guard.
   const inflightSince = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-  const { data: inflight } = await supabaseAdmin
+  const { data: inflight, error: inflightError } = await supabaseAdmin
     .from("scans")
     .select("id, status")
     .eq("owner", ownerId)
@@ -132,6 +132,7 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (inflightError) return respondInternalError(res, "v1/scans", inflightError, { publicMessage: "Could not check for a scan already running. Try again." });
   if (inflight) {
     return res.status(202).json({
       scan_id: inflight.id,

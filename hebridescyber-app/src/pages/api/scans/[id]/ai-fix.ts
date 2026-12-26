@@ -34,17 +34,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!parsed) return;
   const { checkId } = parsed;
 
-  const { data: scan } = await supabaseAdmin.from("scans").select("id, owner").eq("id", scanId).maybeSingle();
+  const { data: scan, error: scanError } = await supabaseAdmin.from("scans").select("id, owner").eq("id", scanId).maybeSingle();
+  if (scanError) return respondInternalError(res, "scans/[id]/ai-fix", scanError);
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if (scan.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
 
-  const { data: result } = await supabaseAdmin
+  const { data: result, error: resultError } = await supabaseAdmin
     .from("scan_results")
     .select("results")
     .eq("scan_id", scanId)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (resultError) return respondInternalError(res, "scans/[id]/ai-fix", resultError);
   if (!result) return res.status(404).json({ error: "No results for this scan yet" });
 
   const stored = result.results as ScanResults & { findings?: Finding[] };

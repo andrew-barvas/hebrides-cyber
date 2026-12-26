@@ -40,7 +40,7 @@ export async function settleFailedJob(
   const decision = retryCount === null ? ({ retry: false } as const) : decideRetry({ temporary: failure.temporary, offensive, retryCount });
   if (decision.retry && retryCount !== null) {
     const retryAt = options.now() + decision.delayMs;
-    const { data: requeued } = await supabase
+    const { data: requeued, error: requeueError } = await supabase
       .from("scan_jobs")
       .update({ status: "pending", claimed_at: null, claimed_by: null, last_error: message.slice(0, 2000), retry_count: retryCount + 1, run_after: new Date(retryAt).toISOString() })
       .eq("id", job.id)
@@ -48,6 +48,7 @@ export async function settleFailedJob(
       .eq("no_auto_retry", false)
       .eq("retry_count", retryCount)
       .select("id");
+    if (requeueError) console.error(`[job ${job.id}] could not be queued again, so it is failed for good: ${requeueError.message}`);
     if (requeued?.length) {
       if (scanId) {
         await updateUnfinishedScan(supabase, scanId, { status: "queued", error_detail: null });

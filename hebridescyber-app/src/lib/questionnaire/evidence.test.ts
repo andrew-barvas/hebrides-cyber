@@ -6,6 +6,7 @@ const { viewMock } = vi.hoisted(() => ({ viewMock: vi.fn() }));
 vi.mock("../findingsView", () => ({ loadFindingsView: viewMock }));
 
 import { loadEvidenceFacts, summariseDevices } from "./evidence";
+import { draftFromEvidence } from "./topics";
 
 const NOW = new Date("2026-11-27T12:00:00Z");
 
@@ -105,6 +106,29 @@ describe("loadEvidenceFacts", () => {
     const f = await loadEvidenceFacts(client, "owner-1", NOW);
     expect(f.sites).toEqual([]);
     expect(f.findings).toEqual([]);
+  });
+
+  it.each([
+    ["says not ok", () => viewMock.mockResolvedValue({ ok: false, error: "x" })],
+    ["throws", () => viewMock.mockRejectedValue(new Error("x"))],
+  ])("claims no clean check when only the findings can't be read (%s)", async (_how, breakView) => {
+    breakView();
+    const { client } = fakeSupabase(resolve);
+    const f = await loadEvidenceFacts(client, "owner-1", NOW);
+    // The scans, Microsoft 365 and devices were all read: without this they answered "Yes, we found no problems".
+    for (const question of ["Is multi-factor authentication enforced for all users?", "Do you use SPF, DKIM and DMARC?", "Are remote access services such as RDP exposed to the internet?", "Is data encrypted in transit?"]) {
+      expect(draftFromEvidence(question, { ...f, declared: [] }).status, question).toBe("needs_answer");
+    }
+    expect(f.devices?.reporting).toBe(1);
+  });
+
+  it("doesn't count DNS as checked when an email lookup got no answer", async () => {
+    viewMock.mockResolvedValue({ ok: true, data: { rows: [] } });
+    (tables.scan_results.data as Array<Record<string, unknown>>)[0].dnsIncomplete = ["dns.dkim-not-detected"];
+    const { client } = fakeSupabase(resolve);
+    const f = await loadEvidenceFacts(client, "owner-1", NOW);
+    expect(f.sites[0].evaluated.dns).toBe(false);
+    expect(draftFromEvidence("Do you use SPF, DKIM and DMARC?", f).status).toBe("needs_answer");
   });
 
   it("skips the results read with no completed scans", async () => {

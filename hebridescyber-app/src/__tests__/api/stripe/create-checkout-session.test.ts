@@ -3,15 +3,17 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type { NextApiHandler } from "next";
 
-const { checkoutSessionsCreateMock, getUserMock, subscriptionRowMock, subscriptionsRetrieveMock } = vi.hoisted(() => ({
+const { sessionsListMock, sessionsExpireMock, checkoutSessionsCreateMock, getUserMock, subscriptionRowMock, subscriptionsRetrieveMock } = vi.hoisted(() => ({
   subscriptionRowMock: vi.fn(),
   subscriptionsRetrieveMock: vi.fn(),
   checkoutSessionsCreateMock: vi.fn(),
+  sessionsListMock: vi.fn(),
+  sessionsExpireMock: vi.fn(),
   getUserMock: vi.fn(),
 }));
 
 vi.mock("@/lib/stripeClient", () => ({
-  getStripe: () => ({ checkout: { sessions: { create: checkoutSessionsCreateMock } }, subscriptions: { retrieve: subscriptionsRetrieveMock } }),
+  getStripe: () => ({ checkout: { sessions: { create: checkoutSessionsCreateMock, list: sessionsListMock, expire: sessionsExpireMock } }, subscriptions: { retrieve: subscriptionsRetrieveMock } }),
 }));
 
 vi.mock("@/lib/supabaseAdmin", () => ({
@@ -51,12 +53,44 @@ describe("POST /api/stripe/create-checkout-session", () => {
     });
     subscriptionRowMock.mockReset().mockResolvedValue({ data: null, error: null });
     subscriptionsRetrieveMock.mockReset();
+    sessionsListMock.mockReset().mockReturnValue([]);
+    sessionsExpireMock.mockReset().mockResolvedValue({});
     delete process.env.STRIPE_PRICE_BASIC;
     delete process.env.STRIPE_PRICE_PRO;
     delete process.env.STRIPE_PRICE_AGENCY;
     for (const key of Object.keys(process.env)) {
       if (key.startsWith("STRIPE_PRICE_LOOKOUT_")) delete process.env[key];
     }
+  });
+
+  describe("a checkout left open in another tab", () => {
+    beforeEach(() => {
+      process.env.STRIPE_PRICE_PRO = "price_pro_123";
+      sessionsListMock.mockReturnValue([
+        { id: "cs_mine", client_reference_id: "user-1" },
+        { id: "cs_theirs", client_reference_id: "user-2" },
+      ]);
+    });
+
+    it("is closed first, so the card can't be charged twice", async () => {
+      const handler = await loadHandler();
+      const { req, res } = mockReqRes({ plan: "pro" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+      expect(sessionsListMock).toHaveBeenCalledWith(expect.objectContaining({ status: "open" }));
+      expect(sessionsExpireMock.mock.calls).toEqual([["cs_mine"]]);
+      expect(sessionsExpireMock.mock.invocationCallOrder[0]).toBeLessThan(checkoutSessionsCreateMock.mock.invocationCallOrder[0]);
+    });
+
+    it("stops a new one when it can't be closed, as it may just have been paid", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      sessionsExpireMock.mockRejectedValue(new Error("This Session is complete"));
+      const handler = await loadHandler();
+      const { req, res } = mockReqRes({ plan: "pro" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(502);
+      expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+    });
   });
 
   // Regression test for a real production bug: the created Checkout Session

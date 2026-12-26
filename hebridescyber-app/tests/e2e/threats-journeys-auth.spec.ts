@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { signIn } from "./helpers/session";
+import { signIn, TEST_USER } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { COLLEAGUE, ME, OPENED, exposure, mockThreatWatch, openTracker, refused, threatCard, trackerPath, trackerView } from "./helpers/threats";
 import { STATUS_LABELS } from "@/lib/threatWatch/transitions";
@@ -338,7 +338,8 @@ test("alert settings save what was chosen, and a refused save says so", async ({
 });
 
 test.describe("Cyber Essentials evidence", () => {
-  const scan = { id: "s1", status: "completed", created_at: OPENED, scan_results: [{ results: { findings: [] } }] };
+  // The page asks for this account's own scans, not a team owner's.
+  const scan = { id: "s1", owner: TEST_USER.id, status: "completed", created_at: OPENED, scan_results: [{ results: { findings: [] } }] };
   async function openEvidence(page: Page, answer: { status?: number; json: unknown }) {
     await mockSupabase(page, { subscriptions: [{ plan: "pro", status: "active" }], scans: [scan] });
     await mockApi(page, { "GET /api/threats/ce-evidence": answer, "GET /api/account/ce-assessment": { json: { available: true, answers: [] } } });

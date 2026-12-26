@@ -122,7 +122,18 @@ async function main() {
       await logAuditEvent(db, { actorId: row.owner, ownerId: row.owner, action: "domain_verification.lapsed", resourceType: "domain", resourceId: row.domain });
     }
     if (decision.notice && row.expires_at) {
-      const { data: user } = await db.from("users").select("email").eq("id", row.owner).maybeSingle();
+      // Saved as told before the email goes, so put that back when it doesn't: tomorrow's run then tries again.
+      const untold = async (why: string) => {
+        failures++;
+        console.error(`[reverify] ${row.id}: notice not sent (${why})`);
+        const { error: undoError } = await db.from("verifications").update({ expiry_notice_stage: row.expiry_notice_stage }).eq("id", row.id);
+        if (undoError) console.error(`[reverify] ${row.id}: and couldn't be set to try again`);
+      };
+      const { data: user, error: userError } = await db.from("users").select("email").eq("id", row.owner).maybeSingle();
+      if (userError) {
+        await untold("couldn't read the owner");
+        continue;
+      }
       const to = (user as { email?: string | null } | null)?.email;
       if (!to) {
         console.warn(`[reverify] ${row.id}: owner has no email on file; notice not sent`);
@@ -130,11 +141,11 @@ async function main() {
       }
       const sent = await sendEmail({ to, ...noticeEmail(row.domain, decision.notice, row.expires_at, now) });
       if (sent.ok) notices++;
-      else console.error(`[reverify] ${row.id}: notice not sent`);
+      else await untold("email refused");
     }
   }
 
-  console.log(`[reverify] ${due.length} checked, ${renewed} renewed, ${notices} notice(s) sent, ${failures} save failure(s)${dryRun ? " (dry run: nothing written)" : ""}`);
+  console.log(`[reverify] ${due.length} checked, ${renewed} renewed, ${notices} notice(s) sent, ${failures} failure(s)${dryRun ? " (dry run: nothing written)" : ""}`);
   if (failures > 0) process.exit(1);
 }
 
