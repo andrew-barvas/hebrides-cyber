@@ -544,8 +544,15 @@ export async function runOne(
 
     scanId = scan.id;
     // The mark first, on its own: without it a second try would run as on-demand.
-    await supabaseAdmin.from("scan_jobs").update({ scan_created_by_worker: true }).eq("id", job.id);
-    await supabaseAdmin.from("scan_jobs").update({ scan_id: scanId }).eq("id", job.id);
+    try {
+      await saveForSure("the scan's origin", () => supabaseAdmin.from("scan_jobs").update({ scan_created_by_worker: true }).eq("id", job.id));
+      await saveForSure("the scan's link to its job", () => supabaseAdmin.from("scan_jobs").update({ scan_id: scanId }).eq("id", job.id));
+    } catch (err) {
+      // Unlinked, this row would show as running for ever while a second try made another.
+      await supabaseAdmin.from("scans").delete().eq("id", scanId);
+      await failJob((err as Error).message, true);
+      return false;
+    }
   }
 
   if (!scanId) {

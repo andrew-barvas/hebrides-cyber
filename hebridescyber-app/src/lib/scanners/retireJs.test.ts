@@ -39,6 +39,9 @@ describe("compareRetireVersions", () => {
     expect(compareRetireVersions("1.10.0", "1.9.9")).toBeGreaterThan(0);
     expect(compareRetireVersions("1.2", "1.2.1")).toBeLessThan(0);
     expect(compareRetireVersions("1.2", "1.2.0")).toBe(0);
+    // A missing part is a zero: jQuery "3" is not newer than 3.0.1.
+    expect(compareRetireVersions("3", "3.0.1")).toBeLessThan(0);
+    expect(compareRetireVersions("3.0.1", "3")).toBeGreaterThan(0);
     expect(compareRetireVersions("1.0.0-beta.2", "1.0.0")).toBeLessThan(0);
     expect(compareRetireVersions("trunk", "1.0.0")).toBeNull();
   });

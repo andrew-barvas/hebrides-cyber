@@ -27,6 +27,7 @@ function makeBuilder(table: string) {
     eq: () => builder,
     order: () => next(),
     single: next,
+    maybeSingle: next,
     then: (resolve: (v: unknown) => void) => next().then(resolve),
   };
   return builder;

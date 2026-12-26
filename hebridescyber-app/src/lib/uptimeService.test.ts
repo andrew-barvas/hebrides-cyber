@@ -14,7 +14,7 @@ import type { ProviderResult, UptimeMonitor, UptimeProvider } from "./uptimeProv
 type Row = Record<string, unknown>;
 
 /** Minimal chainable Supabase fake: eq/is filters, select/insert/update/delete over in-memory tables. */
-function fakeDb(tables: Record<string, Row[]>, opts: { failInsert?: boolean; failSelect?: string } = {}) {
+function fakeDb(tables: Record<string, Row[]>, opts: { failInsert?: boolean; failSelect?: string; failUpdate?: (r: Row) => boolean } = {}) {
   const ops: Array<{ table: string; op: string; payload?: unknown; filters?: Array<[string, unknown]> }> = [];
   const db = {
     from(table: string) {
@@ -27,6 +27,7 @@ function fakeDb(tables: Record<string, Row[]>, opts: { failInsert?: boolean; fai
       const exec = () => {
         if (mode === "update") {
           const hit = matching();
+          if (hit.some((r) => opts.failUpdate?.(r))) return { data: null, error: { message: "update failed" } };
           hit.forEach((r) => Object.assign(r, patch));
           ops.push({ table, op: "update", payload: patch, filters: [...filters] });
           return { data: returning ? hit.map((r) => ({ id: r.id })) : null, error: null };
@@ -325,14 +326,34 @@ describe("syncAllOwners", () => {
   it("syncs Pro owners, skips lapsed ones without touching their key, and counts plan-check failures", async () => {
     const keys = stubUptimeRobot();
     const { db, tables: t } = fakeDb(tables());
-    const sendAlert = vi.fn(async () => {});
+    const sendAlert = vi.fn(async () => true);
     const gate = vi.fn(async (_db: SupabaseClient, owner: string) => (owner === "o1" ? "ok" : owner === "o2" ? "denied" : "error") as "ok" | "denied" | "error");
     const r = await syncAllOwners(db, { gate, sendAlert });
-    expect(r).toEqual({ ok: true, summary: { synced: 1, failed: 1, lapsed: 1, alerts: 1 } });
+    expect(r).toEqual({ ok: true, summary: { synced: 1, failed: 1, lapsed: 1, alerts: 1, faults: 1, unsent: 0 } });
     expect(sendAlert).toHaveBeenCalledWith(db, "o1", "down", "https://shop.example.co.uk");
     expect(keys).toEqual(["Bearer key-o1"]);
     // The lapsed owner's stored status is left exactly as it was.
     expect(t.uptime_monitors[1]).toMatchObject({ last_status: "up", down_alerted_at: null });
+  });
+
+  it("sends an alert it has already marked as sent, although a later save failed", async () => {
+    stubUptimeRobot();
+    const t = tables();
+    t.uptime_integrations.length = 1;
+    t.uptime_monitors.push({ ...t.uptime_monitors[0], id: "r9", external_id: "1", target_url: "https://other.example.co.uk" });
+    const { db } = fakeDb(t, { failUpdate: (r) => r.id === "r9" });
+    const sendAlert = vi.fn(async () => true);
+    const r = await syncAllOwners(db, { gate: async () => "ok", sendAlert });
+    expect(sendAlert).toHaveBeenCalledTimes(1);
+    expect(r).toMatchObject({ summary: { failed: 1, faults: 1, alerts: 1 } });
+  });
+
+  it("counts a message no channel took as unsent", async () => {
+    stubUptimeRobot();
+    const t = tables();
+    t.uptime_integrations.length = 1;
+    const r = await syncAllOwners(fakeDb(t).db, { gate: async () => "ok", sendAlert: async () => false });
+    expect(r).toMatchObject({ summary: { alerts: 0, unsent: 1 } });
   });
 
   it("reports a failure to list connections instead of a clean run", async () => {

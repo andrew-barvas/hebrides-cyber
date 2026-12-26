@@ -34,6 +34,11 @@ describe("POST /api/stripe/customer-portal", () => {
     expect(await open("aal2")).toBe(200);
   });
 
+  it("doesn't tell a customer they have no subscription when it couldn't be read", async () => {
+    subMock.mockResolvedValue({ data: null, error: { message: "timeout" } });
+    expect(await open("aal2")).toBe(500);
+  });
+
   it("opens billing for someone without two-step sign-in", async () => {
     getUserMock.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
     expect(await open("aal1")).toBe(200);

@@ -62,10 +62,12 @@ export async function resolveIngestToken(
   token: string | undefined | null,
 ): Promise<string | null> {
   if (!token || token.length < 16) return null;
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("dmarc_ingest_tokens")
     .select("owner")
     .eq("token", token)
     .maybeSingle();
+  // Not "unknown token": the sender would take a 401 as final and drop the report.
+  if (error) throw new Error(`could not read the ingest token: ${error.message}`);
   return (data?.owner as string | undefined) ?? null;
 }

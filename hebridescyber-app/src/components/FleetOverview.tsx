@@ -20,6 +20,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabaseClient";
 import type { Finding } from "@/lib/scanners";
+import { Alert } from "@/components/ui/alert";
 
 type FleetRow = {
   targetId: string;
@@ -87,14 +88,16 @@ function relativeTime(iso: string): string {
 export default function FleetOverview() {
   const [rows, setRows] = useState<FleetRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     (async () => {
-      const { data: targets } = await supabase
+      const { data: targets, error: targetsError } = await supabase
         .from("monitored_targets")
         .select("id, target_url")
         .order("created_at", { ascending: true });
 
+      if (targetsError) throw new Error(targetsError.message);
       const targetList = (targets ?? []) as Array<{ id: string; target_url: string }>;
       if (targetList.length < 2) {
         setLoading(false);
@@ -106,13 +109,14 @@ export default function FleetOverview() {
       // clientScanHistory.ts's existing 100-scan window, wide enough to
       // very likely contain each target's latest scan without an
       // indexed hostname column to query against directly.
-      const { data: scans } = await supabase
+      const { data: scans, error: scansError } = await supabase
         .from("scans")
         .select("id, target_url, created_at, scan_results(score, results)")
         .eq("status", "completed")
         .order("created_at", { ascending: false })
         .limit(200);
 
+      if (scansError) throw new Error(scansError.message);
       const candidates = (scans ?? []) as ScanCandidate[];
 
       const rowsOut: FleetRow[] = targetList.map((t) => {
@@ -144,9 +148,13 @@ export default function FleetOverview() {
       rowsOut.sort((a, b) => (a.latestScore ?? -1) - (b.latestScore ?? -1));
       setRows(rowsOut);
       setLoading(false);
-    })();
+    })().catch((err) => {
+      console.error("[fleet] load failed:", (err as Error).message);
+      setFailed(true);
+    });
   }, []);
 
+  if (failed) return <Alert variant="warning">We couldn&apos;t load your sites&apos; scores. Reload the page to try again.</Alert>;
   if (loading || rows.length === 0) return null;
 
   return (

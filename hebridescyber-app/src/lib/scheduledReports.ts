@@ -48,11 +48,48 @@ function computeNextDue(frequency: ReportFrequency, from: Date): Date {
     case "weekly":
       next.setUTCDate(next.getUTCDate() + 7);
       break;
-    case "monthly":
-      next.setUTCMonth(next.getUTCMonth() + 1);
+    case "monthly": {
+      // The last day of a shorter month: 31 January goes to 28 February, not 3 March.
+      const lastDay = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 2, 0)).getUTCDate();
+      next.setUTCMonth(from.getUTCMonth() + 1, Math.min(from.getUTCDate(), lastDay));
       break;
+    }
   }
   return next;
+}
+
+/** One period after the last send, when the frequency changes. Null (leave it) for a report never sent: it is due already. */
+function dueAfterFrequencyChange(frequency: ReportFrequency, lastSent: string | null): string | null {
+  return lastSent ? computeNextDue(frequency, new Date(lastSent)).toISOString() : null;
+}
+
+/**
+ * What to save when a report's frequency is set. When it really changes, the
+ * due date moves too: weekly to daily otherwise waited out the week first, and
+ * daily to monthly sent one more the next day.
+ */
+export async function dueAtNewFrequency(
+  supabase: SupabaseClient,
+  report: { id: string; ownerId: string; kind: NonNullable<ScheduledReport["kind"]> },
+  frequency: ReportFrequency,
+): Promise<{ ok: true; patch: { frequency: ReportFrequency; next_due?: string } } | { ok: false; error: { message: string; code?: string } }> {
+  const { data, error } = await supabase.from("scheduled_reports").select("frequency, last_sent").eq("id", report.id).eq("owner", report.ownerId).eq("kind", report.kind).maybeSingle();
+  if (error) return { ok: false, error };
+  const row = data as { frequency: ReportFrequency; last_sent: string | null } | null;
+  const due = row && row.frequency !== frequency ? dueAfterFrequencyChange(frequency, row.last_sent) : null;
+  return { ok: true, patch: { frequency, ...(due ? { next_due: due } : {}) } };
+}
+
+/**
+ * The next date after `now` on the report's own schedule. Counting from when
+ * the run got to it instead would make a daily report an hour later each time
+ * a run started slightly early.
+ */
+function followingDue(frequency: ReportFrequency, due: string | null, now: Date): Date {
+  let next = computeNextDue(frequency, now);
+  // Only a report running to time: one sent hours late starts afresh, or a daily report would follow it the same day.
+  if (due && now.getTime() - Date.parse(due) < 6 * 60 * 60 * 1000 && Date.parse(due) <= now.getTime()) next = computeNextDue(frequency, new Date(due));
+  return next > now ? next : computeNextDue(frequency, now);
 }
 
 /**
@@ -425,12 +462,13 @@ export async function markReportSent(
   reportId: string,
   frequency: ReportFrequency,
   now: Date = new Date(),
+  due: string | null = null,
 ): Promise<void> {
   const { error } = await supabaseAdmin
     .from("scheduled_reports")
     .update({
       last_sent: now.toISOString(),
-      next_due: computeNextDue(frequency, now).toISOString(),
+      next_due: followingDue(frequency, due, now).toISOString(),
       updated_at: now.toISOString(),
     })
     .eq("id", reportId);
@@ -520,6 +558,6 @@ export async function runDueReport(supabaseAdmin: SupabaseClient, report: Schedu
   const delivery = await deliverReportEmail(report.recipients, email, deps.send);
   if (delivery.delivered.length === 0) return { kind: "undelivered", failed: delivery.failed };
 
-  await markReportSent(supabaseAdmin, report.id, report.frequency, now);
+  await markReportSent(supabaseAdmin, report.id, report.frequency, now, report.next_due);
   return { kind: "sent", delivered: delivery.delivered, failed: delivery.failed, sentFormat: email.sentFormat, pdfError: email.pdfError };
 }

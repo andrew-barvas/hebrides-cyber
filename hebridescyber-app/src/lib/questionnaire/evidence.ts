@@ -89,11 +89,14 @@ export function summariseDevices(rows: DeviceRow[], now: Date): DeviceEvidence |
   return out;
 }
 
-type ResultRow = { scan_id: string; score: number | null; created_at: string; tls: string | null; dns: string | null; ports: string | null; hibp: string | null };
+type ResultRow = { scan_id: string; score: number | null; created_at: string; tls: string | null; dns: string | null; ports: string | null; hibp: string | null; dnsIncomplete?: string[] | null };
+
+/** SPF, DKIM and DMARC lookups that got no answer: "nothing missing" would be a guess. */
+const emailUnread = (r: ResultRow) => Array.isArray(r.dnsIncomplete) && r.dnsIncomplete.some((id) => /^dns\.(spf|dkim|dmarc)/.test(id));
 
 /** Load the customer's evidence. Never throws; a source that can't be read is left out. */
 export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<EvidenceFacts> {
-  const [view, scans, m365, workspace, declared, devices, documents, profiles] = await Promise.all([
+  const [view, allScans, m365, workspace, declared, devices, documents, profiles] = await Promise.all([
     loadFindingsView(supabaseAdmin, ownerId, now).catch(() => null),
     supabaseAdmin.from("scans").select("id, target_url, created_at").eq("owner", ownerId).eq("status", "completed").order("created_at", { ascending: false }).limit(200),
     supabaseAdmin.from("m365_tenants").select("last_checked_at").eq("owner", ownerId).order("last_checked_at", { ascending: false }).limit(1).maybeSingle(),
@@ -103,6 +106,11 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
     supabaseAdmin.from("trust_documents").select("kind, title, uploaded_at, target_host").eq("owner", ownerId).is("deleted_at", null),
     supabaseAdmin.from("security_profiles").select("target_host").eq("owner", ownerId),
   ]);
+
+  // Without the findings, "checked, and nothing found" can't be said of anything
+  // that was checked: the open problems are exactly what we failed to read.
+  const findingsRead = Boolean(view?.ok);
+  const scans = findingsRead ? allScans : { data: null, error: null };
 
   // Latest completed scan per host, newest hosts first.
   const latest = new Map<string, { id: string; created_at: string }>();
@@ -114,7 +122,7 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
   if (latest.size) {
     const { data, error } = await supabaseAdmin
       .from("scan_results")
-      .select("scan_id, score, created_at, tls:results->tls->>status, dns:results->dns->>status, ports:results->ports->>status, hibp:results->hibp->>status")
+      .select("scan_id, score, created_at, tls:results->tls->>status, dns:results->dns->>status, ports:results->ports->>status, hibp:results->hibp->>status, dnsIncomplete:results->dns->incompleteChecks")
       .in("scan_id", [...latest.values()].map((s) => s.id));
     const byScan = new Map(((error ? [] : (data ?? [])) as unknown as ResultRow[]).map((r) => [r.scan_id, r]));
     sites = [...latest].flatMap(([host, scan]) => {
@@ -124,7 +132,7 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
         host,
         lastScanAt: scan.created_at,
         score: typeof r.score === "number" ? r.score : null,
-        evaluated: { tls: r.tls === "checked", dns: r.dns === "checked", ports: r.ports === "checked", hibp: r.hibp === "checked" },
+        evaluated: { tls: r.tls === "checked", dns: r.dns === "checked" && !emailUnread(r), ports: r.ports === "checked", hibp: r.hibp === "checked" },
       }];
     });
   }
@@ -138,8 +146,8 @@ export async function loadEvidenceFacts(supabaseAdmin: SupabaseClient, ownerId: 
   return {
     findings,
     sites,
-    m365CheckedAt: lastChecked(m365),
-    workspaceCheckedAt: lastChecked(workspace),
+    m365CheckedAt: findingsRead ? lastChecked(m365) : null,
+    workspaceCheckedAt: findingsRead ? lastChecked(workspace) : null,
     declared: declared.error
       ? []
       : ((declared.data ?? []) as Array<{ question_key: string; answer: CeAnswerValue; updated_at: string | null }>).map((a) => ({ questionKey: a.question_key, answer: a.answer, updatedAt: a.updated_at })),

@@ -43,7 +43,7 @@ export type EstateMap = {
 };
 
 type InventoryRow = { hostname: string; kind: string; first_seen_at: string | null; last_seen_at: string | null };
-type TlsLike = { status?: string; certificateExpiresAt?: string; daysUntilExpiry?: number | null; issuer?: string } | null;
+type TlsLike = { status?: string; certificateExpiresAt?: string; issuer?: string } | null;
 export type ScanSnapshot = { id: string; target_url: string; created_at: string; httpx: HttpProbeRecord[] | null; tls: TlsLike };
 
 const hostOf = (url: string): string | null => {
@@ -57,8 +57,14 @@ const hostOf = (url: string): string | null => {
 const emptyCounts = (): Record<Severity, number> => ({ critical: 0, high: 0, medium: 0, low: 0, info: 0 });
 export const EXPIRING_DAYS = 30;
 
+/** Counted from today: the scan's own count is as old as the scan. */
+function daysUntil(iso: string, now: Date): number | null {
+  const at = Date.parse(iso);
+  return Number.isNaN(at) ? null : Math.floor((at - now.getTime()) / 86_400_000);
+}
+
 /** Pure. `scans` newest first. */
-export function buildEstateMap(inventory: readonly InventoryRow[], scans: readonly ScanSnapshot[], rows: readonly FindingRow[]): EstateMap {
+export function buildEstateMap(inventory: readonly InventoryRow[], scans: readonly ScanSnapshot[], rows: readonly FindingRow[], now: Date = new Date()): EstateMap {
   const hosts = new Map<string, EstateHost>();
   const ensure = (host: string, kind: EstateHost["kind"] = "unknown"): EstateHost => {
     let h = hosts.get(host);
@@ -83,7 +89,7 @@ export function buildEstateMap(inventory: readonly InventoryRow[], scans: readon
       if (!h.scanId) {
         h.scanId = scan.id;
         if (scan.tls?.status === "checked" && scan.tls.certificateExpiresAt) {
-          h.certificate = { expiresAt: scan.tls.certificateExpiresAt, daysLeft: scan.tls.daysUntilExpiry ?? null, issuer: scan.tls.issuer ?? "" };
+          h.certificate = { expiresAt: scan.tls.certificateExpiresAt, daysLeft: daysUntil(scan.tls.certificateExpiresAt, now), issuer: scan.tls.issuer ?? "" };
         }
       }
     }
@@ -143,10 +149,15 @@ async function hostsFromRegister(supabaseAdmin: SupabaseClient, ownerId: string)
   return { data: rows.map((r) => ({ hostname: r.asset_key, kind: "subdomain", first_seen_at: r.first_seen_at, last_seen_at: r.last_seen_at })), error: null };
 }
 
+async function hostsFromInventory(supabaseAdmin: SupabaseClient, ownerId: string): Promise<HostList> {
+  const read = await readAllRows<InventoryRow & { id: string }>(() => supabaseAdmin.from("asset_inventory").select("id, hostname, kind, first_seen_at, last_seen_at").eq("owner", ownerId).neq("review_state", "rejected"));
+  return read.ok ? { data: read.rows, error: null } : { data: null, error: read.error };
+}
+
 export async function loadEstateMap(supabaseAdmin: SupabaseClient, ownerId: string): Promise<{ ok: true; map: EstateMap } | { ok: false; error: string }> {
   const fromRegister = readsRegister("estate_map");
   const [inventory, scans, view] = await Promise.all([
-    fromRegister ? hostsFromRegister(supabaseAdmin, ownerId) : supabaseAdmin.from("asset_inventory").select("hostname, kind, first_seen_at, last_seen_at").eq("owner", ownerId).neq("review_state", "rejected"),
+    fromRegister ? hostsFromRegister(supabaseAdmin, ownerId) : hostsFromInventory(supabaseAdmin, ownerId),
     supabaseAdmin
       .from("scans")
       .select("id, target_url, created_at, scan_results(httpx:results->extended->httpx->results, tls:results->tls)")

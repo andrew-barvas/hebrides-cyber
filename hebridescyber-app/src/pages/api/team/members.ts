@@ -3,7 +3,7 @@
 //
 // Permission model (kept deliberately simple):
 //   - owner: full control over their team (invite, change role, remove anyone)
-//   - admin: can invite and remove non-admin role users, cannot touch other admins
+//   - admin: can invite and remove non-admin role users, cannot touch other admins or make new ones
 //   - developer: can act on the owner's behalf for scans (see src/lib/teamAccess.ts),
 //     but this file grants no extra invite/remove power over a plain member
 //   - auditor: read-only, same standing as member for team management itself
@@ -95,6 +95,8 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
     return res.status(403).json({ error: "Only the team owner or an admin can invite members" });
   }
   if (!isOwner && (await turnsAway(supabaseAdmin, team, callerId))) return res.status(403).json({ error: NEEDS_TWO_STEP });
+  // As with changing a role: only the owner makes an admin.
+  if (!isOwner && memberRole === "admin") return res.status(403).json({ error: "Only the team owner can invite an admin" });
 
   // E-02 (docs/ENHANCEMENTS.md): team collaboration is advertised as an
   // Agency feature (team.ts already gates creation the same way). Checked

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock("./email", async (original) => ({ ...(await original<typeof import("./email")>()), sendEmail: send }));
 
-import { lapseExpiredGrace, sendPaymentFailedEmail, startGrace } from "./paymentGrace";
+import { graceDate, lapseExpiredGrace, sendPaymentFailedEmail, startGrace } from "./paymentGrace";
 import { subscriptionGrants } from "./planAccess";
 import { memoryDb } from "./threatWatch/testDb";
 
@@ -56,6 +56,12 @@ describe("startGrace", () => {
 });
 
 describe("lapseExpiredGrace", () => {
+  it("says so when a customer's email was refused, because the next run won't find them again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    send.mockResolvedValue({ ok: false, error: "refused" });
+    await expect(lapseExpiredGrace(seed({ grace_until: NOW.toISOString() }).client, NOW)).rejects.toThrow(/email to ann was refused/);
+  });
+
   it("leaves the plan on until the time is up, then turns it off with one email", async () => {
     const db = seed();
     await startGrace(db.client, "sub_1", NOW);
@@ -93,6 +99,11 @@ describe("lapseExpiredGrace", () => {
 });
 
 describe("the emails", () => {
+  it("give the date in the UK, wherever the server is", () => {
+    // Half past midnight on the 2nd in summer time; the servers run in UTC.
+    expect(graceDate("2026-07-01T23:30:00Z")).toBe("2 July 2026");
+  });
+
   it("says how long the plan stays on, and where to fix it", async () => {
     await sendPaymentFailedEmail("ann@example.test", "pro", "2027-01-01T10:00:00.000Z");
     const { html } = send.mock.calls[0][0];

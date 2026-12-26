@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { countCancelReasons } from "@/lib/cancelReasons";
 import { readAllRows } from "@/lib/pagedRead";
-import { computeMrr, churnRatePct } from "@/lib/revenueMetrics";
+import { computeMrr, churnRatePct, type RevenueSubRow } from "@/lib/revenueMetrics";
 
 // scans.status's check constraint (sql/migrations/001_init.sql) — used to
 // get an exact per-status count via 4 small head queries instead of the
@@ -22,15 +22,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // none of them are capped regardless of how many scans exist.
   const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
-  const [{ count: totalCustomers }, { data: subscriptions }, { data: recentSignups }] = await Promise.all([
+  const [{ count: totalCustomers }, subscriptions, { data: recentSignups }] = await Promise.all([
     supabaseAdmin.from("users").select("*", { count: "exact", head: true }),
-    supabaseAdmin.from("subscriptions").select("plan, status, source, grace_until, billing_period"),
+    readAllRows<RevenueSubRow & { id: string; grace_until: string | null }>(() => supabaseAdmin.from("subscriptions").select("id, plan, status, source, grace_until, billing_period")),
     supabaseAdmin
       .from("users")
       .select("id, email, company_name, created_at")
       .order("created_at", { ascending: false })
       .limit(10),
   ]);
+
+  // No figures beats £0 of income shown as fact.
+  if (!subscriptions.ok) return res.status(500).json({ error: subscriptions.error.message });
 
   // Sequential rather than Promise.all'd — all five hit the same "scans"
   // table, and running them one after another keeps each one's result
@@ -47,7 +50,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select("id", { count: "exact", head: true })
     .gte("created_at", thirtyDaysAgo);
 
-  const allSubs = subscriptions ?? [];
+  const allSubs = subscriptions.rows;
   const activeSubscriptions = allSubs.filter((s) => s.status === "active");
   // Includes a failed payment still in its grace period, whose row is active.
   const pastDueCount = allSubs.filter((s) => s.status === "past_due" || (s.status === "active" && s.grace_until)).length;

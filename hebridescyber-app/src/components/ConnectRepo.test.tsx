@@ -45,6 +45,14 @@ afterEach(() => {
 const bodyOf = (i = 0) => JSON.parse((fetchMock.mock.calls[i][1] as { body: string }).body);
 
 describe("ConnectRepo", () => {
+  it.each(["repo_connections", "monitored_targets"])("doesn't say there are none when %s can't be read", async (table) => {
+    tables[table] = { data: null, error: { message: "timeout" } };
+    render(<ConnectRepo />);
+    expect(await screen.findByText(/couldn’t load your repositories and sites/)).toBeInTheDocument();
+    expect(screen.queryByText("No repository connected yet.")).toBeNull();
+    expect(screen.queryByText(/Add the site under Assets first/)).toBeNull();
+  });
+
   it("lists each repository with the site it's checked on, and flags unlinked ones", async () => {
     render(<ConnectRepo />);
     expect(await screen.findByText("Checked on scans of www.example.com")).toBeInTheDocument();

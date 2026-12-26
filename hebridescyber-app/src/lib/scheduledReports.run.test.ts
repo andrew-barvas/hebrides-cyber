@@ -247,7 +247,8 @@ describe("runDueReport", () => {
     expect(outcome).toEqual({ kind: "sent", delivered: ["a@example.com", "b@example.com"], failed: [], sentFormat: "csv", pdfError: undefined });
     expect(planCheck).toHaveBeenCalledWith(OWNER);
     expect(send).toHaveBeenCalledTimes(2);
-    expect(updates).toEqual([{ last_sent: NOW.toISOString(), next_due: "2026-11-06T00:15:00.000Z", updated_at: NOW.toISOString() }]);
+    // A week after it was due, not after this run got to it: each late run used to move it later.
+    expect(updates).toEqual([{ last_sent: NOW.toISOString(), next_due: "2026-11-06T00:00:00.000Z", updated_at: NOW.toISOString() }]);
   });
 
   it("attaches the PDF for a pdf report", async () => {

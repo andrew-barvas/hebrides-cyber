@@ -129,10 +129,21 @@ describe("templateStore", () => {
 
   it("counts engineers and finds a customer's approvers", async () => {
     expect(await engineerCount(fakeSupabase(() => ({ count: 2 })).client)).toBe(2);
-    expect(await engineerCount(fakeSupabase(() => ({})).client)).toBe(1);
+    // No count isn't one engineer: that would let the author approve their own work.
+    await expect(engineerCount(fakeSupabase(() => ({})).client)).rejects.toThrow();
     const f = fakeSupabase((c) => (c.table === "teams" ? { data: { id: "team-1" } } : c.table === "team_members" ? { data: [{ user_id: "admin-a" }, { user_id: "owner-1" }] } : {}));
     expect(await customerApprovers(f.client, "owner-1")).toEqual(["owner-1", "admin-a"]);
     expect(await customerApprovers(fakeSupabase().client, "owner-1")).toEqual(["owner-1"]);
+  });
+
+  it.each([
+    ["users", templateRow({ created_by: "eng-1" }), { userId: "eng-1", isEngineer: true }],
+    ["teams", templateRow({ owner: "owner-1", created_by: "owner-1", status: "in_review" }), { userId: "owner-1", isEngineer: false }],
+    ["team_members", templateRow({ owner: "owner-1", created_by: "owner-1", status: "in_review" }), { userId: "owner-1", isEngineer: false }],
+  ])("never lets an author approve their own template because %s couldn't be read", async (table, template, approver) => {
+    const f = fakeSupabase((c) => (c.table === table ? { error: { message: "timeout" } } : c.table === "teams" ? { data: { id: "t1" } } : c.op === "update" ? { data: templateRow({ status: "approved" }) } : {}));
+    await expect(approveTemplate(f.client, template, approver, NOW)).rejects.toThrow(/timeout/);
+    expect(f.calls.some((c) => c.op === "update")).toBe(false);
   });
 
   it("approves a library template by a second engineer, and refuses while checks fail", async () => {
@@ -371,7 +382,7 @@ describe("campaignStore", () => {
             { id: "r1", email: "ann@acme.example", first_name: "Ann", last_name: "Lee", department: "Sales", delivery_status: "sent", sent_at: NOW.toISOString() },
           ],
         };
-      if (c.table === "phishing_events") return { data: [{ recipient_id: "r1", type: "reported" }, { recipient_id: "r1", type: "clicked" }] };
+      if (c.table === "phishing_events") return { data: [{ id: "ev1", recipient_id: "r1", type: "reported" }, { id: "ev2", recipient_id: "r1", type: "clicked" }] };
       if (c.table === "phishing_campaigns") return { data: [{ id: "prev", name: "November", summary: prevSummary }] };
       return {};
     });

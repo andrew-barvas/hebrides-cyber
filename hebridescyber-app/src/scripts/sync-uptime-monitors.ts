@@ -29,8 +29,10 @@ async function main() {
     console.error("Failed to list uptime integrations:", result.error);
     process.exit(1);
   }
-  const { synced, failed, lapsed, alerts } = result.summary;
-  console.log(`[uptime] synced ${synced}, failed ${failed}, skipped ${lapsed} (plan lapsed), alerts sent ${alerts}.`);
+  const { synced, failed, lapsed, alerts, faults, unsent } = result.summary;
+  console.log(`[uptime] synced ${synced}, failed ${failed}, skipped ${lapsed} (plan lapsed), alerts sent ${alerts}, not sent ${unsent}.`);
+  if (unsent > 0) console.error(`::warning::${unsent} uptime message(s) reached no channel.`);
+  if (faults > 0) process.exit(1);
 }
 
 main().catch((err) => {

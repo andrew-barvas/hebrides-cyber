@@ -193,6 +193,19 @@ describe("settleRecheckForJob", () => {
     errors.mockRestore();
   });
 
+  it("leaves the recheck open when its job can't be read: that isn't a job that failed", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    const { client, calls: log } = fakeSupabase((c) => {
+      if (c.table === "exposure_rechecks") return ok({ id: "rc-1", owner: OWNER, target_host: "shop.test", status: "queued", reason: "kev", scan_job_id: "job-1" });
+      if (c.table === "scan_jobs") return { data: null, error: { message: "timeout" } };
+      if (c.table === "emerging_threat_alerts") return ok([confirmedRow]);
+      return ok(null);
+    });
+    expect(await settleRecheckForJob(client, "job-1", { now: NOW, siteUrl: SITE })).toBeNull();
+    expect(calls(log, "exposure_rechecks", "update")).toEqual([]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+
   it("confirms a host still running the affected version and sends the one alert", async () => {
     const { client, calls: log } = settleClient({ results: servicesResult("8.9p1"), alertRows: [confirmedRow] });
     const out = await settleRecheckForJob(client, "job-1", { now: NOW, siteUrl: SITE });

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { displayStatus, evaluatePatchRule, isInScopeUpdate, nextPendingFirstSeen } from "./patchRule";
+import { LIMITS } from "./inventorySchema";
 import type { DeviceCve, DeviceMatch } from "./matching";
 import { ubuntuInventory, windowsInventory } from "./testFixtures";
 
@@ -71,6 +72,22 @@ describe("evaluatePatchRule", () => {
     expect(ev.status).toBe("fails");
     expect(ev.overdue[0]).toMatchObject({ dueBy: "2026-11-19", overdue: true });
     expect(ev.summary).toBe("Misses the 14-day rule: 1 item overdue.");
+  });
+
+  it("keeps the dates of updates it couldn't list this time, so the 14 days don't start again", () => {
+    const listed = ubuntuInventory();
+    const seen = { "apt:openssl": "2026-11-01" };
+    const failed = evaluatePatchRule({ inventory: { ...listed, pending_updates: [], pending_updates_checked: false }, previousFirstSeen: seen, match: match(), now: NOW });
+    expect(failed.pendingFirstSeen).toEqual(seen);
+    const next = evaluatePatchRule({ inventory: listed, previousFirstSeen: failed.pendingFirstSeen, match: match(), now: NOW });
+    expect(next.pendingFirstSeen["apt:openssl"]).toBe("2026-11-01");
+    // The list itself was cut: openssl may be past the cut.
+    const full = Array.from({ length: LIMITS.pendingUpdates }, (_, i) => ({ ...listed.pending_updates[0], id: `p${i}` }));
+    expect(evaluatePatchRule({ inventory: { ...listed, pending_updates: full, truncated: true }, previousFirstSeen: seen, match: match(), now: NOW }).pendingFirstSeen).toMatchObject(seen);
+    // Only the software list was cut: openssl was installed, and its next update gets its own 14 days.
+    expect(evaluatePatchRule({ inventory: { ...listed, pending_updates: [], truncated: true }, previousFirstSeen: seen, match: match(), now: NOW }).pendingFirstSeen).toEqual({});
+    // Read in full and gone: installed.
+    expect(evaluatePatchRule({ inventory: { ...listed, pending_updates: [], pending_updates_checked: true }, previousFirstSeen: seen, match: match(), now: NOW }).pendingFirstSeen).toEqual({});
   });
 
   it("day 14 itself is still inside the window", () => {

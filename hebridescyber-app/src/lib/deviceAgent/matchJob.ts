@@ -8,6 +8,7 @@
 // should. Before migration 086 it reports "unavailable" and does nothing.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "@/lib/dbErrors";
+import { readAllRows } from "@/lib/pagedRead";
 import { inventorySchema } from "./inventorySchema";
 import { evaluatePatchRule } from "./patchRule";
 import { matchInventory, type MatchDeps } from "./matching";
@@ -30,18 +31,17 @@ export async function runDeviceMatchJob(
   makeDeps: () => Promise<MatchDeps>,
   options: { limit?: number; dryRun?: boolean } = {}
 ): Promise<MatchJobResult> {
-  const { data, error } = await db
-    .from("agent_devices")
-    .select("id, owner, last_seen_at, matched_at, pending_first_seen")
-    .is("revoked_at", null)
-    .not("last_seen_at", "is", null)
-    .order("last_seen_at", { ascending: true })
-    .limit(1000);
-  if (error) {
-    if (isMissingSchemaError(error)) return { status: "unavailable" };
-    throw new Error(`reading agent_devices: ${error.message}`);
+  // Every device: the ones not seen for longest are mostly matched already, so
+  // a first page of those would hide newer reports once there are over 1,000.
+  const devices = await readAllRows<QueueRow>(() =>
+    db.from("agent_devices").select("id, owner, last_seen_at, matched_at, pending_first_seen").is("revoked_at", null).not("last_seen_at", "is", null)
+  );
+  if (!devices.ok) {
+    if (isMissingSchemaError(devices.error)) return { status: "unavailable" };
+    throw new Error(`reading agent_devices: ${devices.error.message}`);
   }
-  const queue = ((data ?? []) as QueueRow[]).filter(needsMatch).slice(0, options.limit ?? MATCH_BATCH);
+  const queue = devices.rows.filter(needsMatch).sort((a, b) => Date.parse(a.last_seen_at) - Date.parse(b.last_seen_at));
+  const limit = options.limit ?? MATCH_BATCH;
   const errors: string[] = [];
   let matched = 0;
   let skipped = 0;
@@ -49,6 +49,8 @@ export async function runDeviceMatchJob(
 
   const deps = await makeDeps();
   for (const device of queue) {
+    // A report that can't be read stays on the list, so it mustn't use up a place.
+    if (matched + errors.length >= limit) break;
     try {
       const { data: inv, error: invError } = await db
         .from("agent_inventories")
