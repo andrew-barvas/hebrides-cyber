@@ -19,7 +19,7 @@ decided by how often someone runs `backup:create`.
 
 ## Before you start
 
-- Docker Desktop, running.
+- Docker Desktop, running. The commands fetch the Postgres version they need.
 - A passphrase of at least 16 characters, kept in the password manager. **Without
   it a backup can't be opened, by anyone.**
 - The database address: Supabase, Connect, **Session pooler** or **Direct

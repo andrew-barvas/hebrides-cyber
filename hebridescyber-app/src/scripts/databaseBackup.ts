@@ -58,7 +58,8 @@ async function startTool(tool: "pg_dump" | "pg_restore", args: string[], url: st
     ...env,
   };
   const stdio: ["ignore" | "pipe", "pipe", "pipe"] = [tool === "pg_restore" ? "pipe" : "ignore", "pipe", "pipe"];
-  if ((await installedMajor(tool)) >= major) return spawn(tool, args, { env: { ...process.env, ...settings }, stdio });
+  // The same version exactly: a newer pg_restore sends settings an older server refuses.
+  if ((await installedMajor(tool)) === major) return spawn(tool, args, { env: { ...process.env, ...settings }, stdio });
 
   // On Linux the container shares the machine's network; Docker Desktop has a name for the machine instead.
   const linux = process.platform === "linux";
