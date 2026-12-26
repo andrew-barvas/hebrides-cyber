@@ -1,10 +1,14 @@
-// The last check before an AI-written blog post goes public (audit gap G-01,
-// task CM-01). The daily brief and weekly newsletter are drafted by Azure
-// OpenAI from customer scan stats plus public news, and used to be saved
-// straight as `published`. publicFindingTitle (blogSafety.ts) filters the
-// finding titles going in; this checks what comes out.
+// The last check before a generated blog post goes public (audit gap G-01,
+// task CM-01). The daily brief and weekly newsletter are built from customer
+// scan stats plus public news, by a fixed template or, when it is set up, by
+// Azure OpenAI. publicFindingTitle (blogSafety.ts) filters the finding titles
+// going in; this checks what comes out.
 //
-// Two steps, both on title, excerpt and body:
+// A post the AI wrote is always saved as a draft, and the owner is emailed to
+// approve it: only the template, which repeats official facts, may publish on
+// its own. An AI version never replaces a post already published or scheduled.
+//
+// Then two steps, both on title, excerpt and body:
 //   1. scrubBlogBody's existing rule for the "Most common issues" list:
 //      lines that name a site, are about one site, or are noise are removed,
 //      and "[Tool]" prefixes are taken off. These are fixed silently.
@@ -16,7 +20,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { scrubBlogBody } from "./blogSafety";
 import { escapeHtml, sendEmail } from "./email";
 
-export type BlogPostDraft = { slug: string; title: string; excerpt: string; body: string };
+export type BlogPostDraft = {
+  slug: string;
+  title: string;
+  excerpt: string;
+  body: string;
+  /** True when any of it came from the AI: it then waits for a person's approval. */
+  aiWritten: boolean;
+};
 
 export type GuardDecision = {
   post: BlogPostDraft;
@@ -82,11 +93,13 @@ export function guardBlogPost(post: BlogPostDraft, domains: Set<string> | null):
   const scrubbed = scrub.removedLines + scrub.renamedLines;
   const cleaned: BlogPostDraft = { ...post, body: scrub.body };
 
+  const holdReasons: string[] = [];
+  if (post.aiWritten) holdReasons.push("it was written by AI, so a person must check and approve it first");
   if (domains === null) {
-    return { post: cleaned, holdReasons: ["the list of customer domains couldn't be read, so the post couldn't be checked"], scrubbed };
+    holdReasons.push("the list of customer domains couldn't be read, so the post couldn't be checked");
+    return { post: cleaned, holdReasons, scrubbed };
   }
 
-  const holdReasons: string[] = [];
   for (const field of ["title", "excerpt", "body"] as const) {
     const named = customerDomainsIn(cleaned[field], domains);
     if (named.length > 0) holdReasons.push(`the ${field} names a customer domain (${named.join(", ")})`);
@@ -107,10 +120,19 @@ export async function saveGuardedBlogPost(
 ): Promise<{ ok: true; published: boolean; decision: GuardDecision } | { ok: false; error: string }> {
   const decision = guardBlogPost(post, await loadCustomerDomains(db));
   const published = decision.holdReasons.length === 0;
+  const { aiWritten, ...row } = decision.post;
+
+  if (aiWritten) {
+    const { data: existing, error: lookupError } = await db.from("blog_posts").select("status").eq("slug", row.slug).maybeSingle();
+    if (lookupError) return { ok: false, error: lookupError.message };
+    if (existing && existing.status !== "draft") {
+      return { ok: false, error: `it is already ${existing.status}, and an AI version can't replace it; set it back to draft first` };
+    }
+  }
 
   const { error } = await db.from("blog_posts").upsert(
     {
-      ...decision.post,
+      ...row,
       // Both status and published_at are needed to be publicly visible
       // (migration 002's RLS policy: status = 'published' and published_at
       // is not null). A held post gets neither.

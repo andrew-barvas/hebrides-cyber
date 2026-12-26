@@ -9,7 +9,7 @@
 // Free-tier Functions proxy).
 //
 // Saved through saveGuardedBlogPost (src/lib/blogPublishGuard.ts): a post
-// that names a verified customer domain is held as a draft and the owner is
+// that the AI wrote, or that names a verified customer domain, is held as a draft and the owner is
 // emailed, instead of going public.
 //
 // Run locally with:
