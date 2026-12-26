@@ -774,14 +774,6 @@ Stops one of your scans. The owner, a team admin or a developer.
   minutes. Its results aren't stored, unless it was storing them as you asked.
 - `409` when it has finished, never started, or is a recheck of one finding.
 
-### `GET /api/scans/{id}/rights`
-
-What you may do with a scan, which its page uses to leave out buttons that
-would be refused. Session only. `role` (`owner`, or your role on the owner's
-team), `ownerEmail`, `actions` (`src/lib/scanRights.ts`) and `ticketing`
-(whether the owner has a tracker connected). `404` when you can't see the scan.
-Each route still checks for itself.
-
 ### `GET /api/findings/board`
 
 The board's data: every open finding in columns by status, plus what scans

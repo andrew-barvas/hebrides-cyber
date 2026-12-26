@@ -31,7 +31,6 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Alert } from "@/components/ui/alert";
 import { aiTriageView, aiVerifiedTitle, confirmedProof } from "@/lib/proofEvidence";
 import { readEvidence, type FindingEvidence } from "@/lib/findingEvidence";
-import type { ScanAction } from "@/lib/scanRights";
 import type { SignedInCrawlStatus } from "@/lib/signedInCrawlStatus";
 
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
@@ -633,7 +632,6 @@ export function FindingCard({
   scanId,
   token,
   hasTicketIntegration,
-  may = () => true,
   onTriaged,
 }: {
   finding: ViewFinding;
@@ -642,8 +640,6 @@ export function FindingCard({
   token?: string;
   /** Owner-only, and only true once GET-confirmed a Jira/Linear integration exists. Enables the "Create ticket" button. */
   hasTicketIntegration?: boolean;
-  /** What this person may do with the scan (scanRights.ts). Leave out for its owner. */
-  may?: (action: ScanAction) => boolean;
   /** Owner-only, and only once finding triage is confirmed available. Enables "Mark as…". */
   onTriaged?: (checkId: string, triage: ViewTriage | null) => void;
 }) {
@@ -801,7 +797,7 @@ export function FindingCard({
           <div className="mt-3 border-l-2 border-cyberborder pl-3 print:border-slate-300">
             <RemediationBody markdown={finding.remediation} />
           </div>
-          {scanId && token && finding.checkId && may("ai_fix") && (
+          {scanId && token && finding.checkId && (
             <AiTailoredFix scanId={scanId} token={token} checkId={finding.checkId} />
           )}
           {scanId && token && finding.checkId && hasTicketIntegration && (
@@ -813,8 +809,8 @@ export function FindingCard({
       {/* Out in the open, not inside the remediation details: the moment
           someone has fixed something is when they look for this, and a
           finding with no remediation text had no button at all. */}
-      {scanId && token && finding.checkId && may("recheck") && <RetestFindingButton scanId={scanId} token={token} checkId={finding.checkId} />}
-      {scanId && token && finding.checkId && may("recheck") && isExtendedToolFinding(finding.checkId) && (
+      {scanId && token && finding.checkId && <RetestFindingButton scanId={scanId} token={token} checkId={finding.checkId} />}
+      {scanId && token && finding.checkId && isExtendedToolFinding(finding.checkId) && (
         <p className="mt-1 text-xs text-cybermuted print:hidden">
           {recheckTools(findingCheckIds({ checkId: finding.checkId, corroboratedBy: finding.corroboratedBy }))
             ? "This came from a deep check. Rechecking it runs only that check, on this site."

@@ -271,7 +271,7 @@ fails the build only on newly-introduced findings.
 | Score/category history | `/dashboard/scans/history`, `CategorySparklines.tsx` | — | n/a — not a gated capability (E-43) |
 | Scan replay | `ReplayButton` in scan detail page | — | n/a — not a gated capability; rate-limited (E-44) |
 | Scan profile selector | `ScanProfileConfig` in `MonitoredTargets.tsx` | — (per-target) | n/a — requires monitored-targets access (plan-capped); requires migration 026 for UPDATE RLS (E-46) |
-| Extended team roles (developer, auditor) | `TeamSection.tsx`, `team/members.ts`; a scan's page shows each role only what it may do (`scanRights.ts`) | Agency (team creation) | ✅ server for team creation; roles themselves are ungated once in a team (E-45) |
+| Extended team roles (developer, auditor) | `TeamSection.tsx`, `team/members.ts` | Agency (team creation) | ✅ server for team creation; roles themselves are ungated once in a team (E-45) |
 | Two-factor auth (TOTP) | `TwoFactor.tsx`, `auth.ts` MFA functions | — | ❌ no plan gate (not advertised either — see §7) |
 | API keys / webhooks / share links / CSV-JSON export / CI Action | `ApiKeys.tsx`, `Webhooks.tsx`, `ShareLinks.tsx` | — | ❌ **no plan gate at all** — available on free tier |
 | Repo connection (dependency/secret/Docker scanning) | `ConnectRepo.tsx` | Pro ("dependency monitoring", advertised) | ✅ **server** for connecting (`connect-repo.ts` POST, Pro and up); consumption is path-gated (see §3). Each repository is linked to one monitored site (site picker, #248) and used only for that site's scans; unlinked ones show a Link control and are never scanned |

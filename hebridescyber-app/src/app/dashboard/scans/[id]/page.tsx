@@ -34,8 +34,6 @@ import { signedInCrawlStatus } from "@/lib/signedInCrawlStatus";
 import { checkGaps } from "@/lib/checkGaps";
 import { CheckGaps } from "@/components/CheckGaps";
 import { pickRepoForTarget, type RepoConnectionRow } from "@/lib/repoTargets";
-import { SharedScanNote } from "@/components/SharedScanNote";
-import { useScanRights } from "@/lib/useScanRights";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { ScanThreatWatchSection } from "@/components/threatWatch/ScanThreatWatchSection";
 import type { DnsResult, ExposureResult, HeadersResult, ScriptInventoryResult, TlsResult } from "@/lib/scanners";
@@ -486,10 +484,7 @@ export default function ScanDetailPage() {
   // holding an expired token after a few hours idle, which silently 401'd the
   // share-link and AI-fix buttons while the page still looked signed in.
   const sessionToken = useSessionToken();
-  const { plan, userId } = useAppSession();
-  // Someone on the owner's team can open this page too, with fewer rights.
-  const { state: rightsState, may } = useScanRights(params?.id, userId, sessionToken);
-  const canTicket = may("ticket") && (rightsState.kind === "shared" ? rightsState.rights.ticketing : hasTicketIntegration);
+  const { plan } = useAppSession();
 
   // ?wizard=1 opens the Fix Wizard directly — read via window.location
   // rather than next/navigation's useSearchParams() to avoid that hook's
@@ -664,14 +659,13 @@ export default function ScanDetailPage() {
           <h1 className="text-xl font-bold text-cybertext">Scan in progress</h1>
           <p className="mt-1 text-sm text-cybermuted">Results will appear here automatically when the scan completes.</p>
         </div>
-        <SharedScanNote state={rightsState} />
         {params?.id && (
           <ScanProgressPanel
             scanId={params.id}
             onComplete={() => setRefreshKey((k) => k + 1)}
           />
         )}
-        {params?.id && may("cancel") && <CancelScan scanId={params.id} token={sessionToken} />}
+        {params?.id && <CancelScan scanId={params.id} token={sessionToken} />}
       </div>
     );
   }
@@ -730,17 +724,13 @@ export default function ScanDetailPage() {
                 <p className="mt-1 text-sm text-cybermuted print:text-slate-500">Security scan report · {checkedAt}</p>
               </div>
               <div className="no-print flex flex-wrap gap-2">
-                {may("replay") && <ReplayButton scanId={result.scan_id} token={sessionToken} />}
-                {may("download") && (
-                  <>
-                    <ExportButton scanId={result.scan_id} token={sessionToken} format="csv" targetUrl={targetUrl} />
-                    <ExportButton scanId={result.scan_id} token={sessionToken} format="json" targetUrl={targetUrl} />
-                    <ExportButton scanId={result.scan_id} token={sessionToken} format="sarif" targetUrl={targetUrl} />
-                    <ExportButton scanId={result.scan_id} token={sessionToken} kind="compliance" format="md" targetUrl={targetUrl} />
-                    <ExportButton scanId={result.scan_id} token={sessionToken} kind="remediation-pack" format="md" targetUrl={targetUrl} />
-                    <ExecutivePdfButton scanId={result.scan_id} token={sessionToken} targetUrl={targetUrl} />
-                  </>
-                )}
+                <ReplayButton scanId={result.scan_id} token={sessionToken} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} format="csv" targetUrl={targetUrl} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} format="json" targetUrl={targetUrl} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} format="sarif" targetUrl={targetUrl} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} kind="compliance" format="md" targetUrl={targetUrl} />
+                <ExportButton scanId={result.scan_id} token={sessionToken} kind="remediation-pack" format="md" targetUrl={targetUrl} />
+                <ExecutivePdfButton scanId={result.scan_id} token={sessionToken} targetUrl={targetUrl} />
                 <button
                   onClick={() => window.print()}
                   className="rounded-md border border-cyberborder px-4 py-2 text-sm font-medium text-cybertext/60 hover:border-neon hover:text-neon transition-colors"
@@ -761,15 +751,11 @@ export default function ScanDetailPage() {
                     Fix wizard →
                   </button>
                 )}
-                {connectedRepo && may("fix_pr") && (
+                {connectedRepo && (
                   <GenerateFixPrButton scanId={result.scan_id} token={sessionToken} githubRepo={connectedRepo} />
                 )}
               </div>
             </div>
-          </div>
-
-          <div className="no-print empty:hidden">
-            <SharedScanNote state={rightsState} />
           </div>
 
           {/* Score + summary */}
@@ -785,7 +771,7 @@ export default function ScanDetailPage() {
                   How this score is worked out
                 </Link>
               )}
-              {result.score !== null && sessionToken && may("benchmark") && (
+              {result.score !== null && sessionToken && (
                 <div className="mt-2 print:hidden">
                   <ScoreBenchmark scanId={result.scan_id} token={sessionToken} />
                 </div>
@@ -849,7 +835,7 @@ export default function ScanDetailPage() {
 
           {/* Third-party script inventory (PCI DSS 6.4.3) */}
           <ScriptInventorySection inventory={result.results?.scriptInventory} />
-          {sessionToken && may("screenshots") && <EstateScreenshots scanId={result.scan_id} token={sessionToken} />}
+          {sessionToken && <EstateScreenshots scanId={result.scan_id} token={sessionToken} />}
           <PageScreenshotSection
             screenshot={result.results?.playwright?.screenshot}
             url={result.results?.playwright?.finalUrl}
@@ -868,8 +854,7 @@ export default function ScanDetailPage() {
               findings={untriagedOrdered}
               scanId={result.scan_id}
               token={sessionToken ?? undefined}
-              hasTicketIntegration={canTicket}
-              may={may}
+              hasTicketIntegration={hasTicketIntegration}
               onClose={() => setWizardModeAndUrl(false)}
             />
           )}
@@ -909,9 +894,8 @@ export default function ScanDetailPage() {
                       finding={f}
                       scanId={result.scan_id}
                       token={sessionToken ?? undefined}
-                      hasTicketIntegration={canTicket}
-                      may={may}
-                      onTriaged={triageAvailable && may("triage") ? handleTriaged : undefined}
+                      hasTicketIntegration={hasTicketIntegration}
+                      onTriaged={triageAvailable ? handleTriaged : undefined}
                     />
                   ))}
                 </div>
@@ -928,7 +912,7 @@ export default function ScanDetailPage() {
                 findings={visibleFindings}
                 scanId={result.scan_id}
                 token={sessionToken ?? undefined}
-                onTriaged={triageAvailable && may("triage") ? handleTriaged : undefined}
+                onTriaged={triageAvailable ? handleTriaged : undefined}
               />
             </div>
           ) : (
@@ -947,22 +931,22 @@ export default function ScanDetailPage() {
           )}
 
           {/* Share this report */}
-          {sessionToken && may("share") && <ShareLinks scanId={result.scan_id} token={sessionToken} />}
-          {sessionToken && may("profile") && result.results?.target_url && <SecurityProfileToggle targetUrl={result.results.target_url} token={sessionToken} />}
-          {sessionToken && may("fix_plan") && result.results?.target_url && hostOfUrl(result.results.target_url) && (
+          {sessionToken && <ShareLinks scanId={result.scan_id} token={sessionToken} />}
+          {sessionToken && result.results?.target_url && <SecurityProfileToggle targetUrl={result.results.target_url} token={sessionToken} />}
+          {sessionToken && result.results?.target_url && hostOfUrl(result.results.target_url) && (
             <FixPlanShare scanId={result.scan_id} host={hostOfUrl(result.results.target_url) as string} token={sessionToken} findings={taggedOrdered} />
           )}
-          {sessionToken && may("profile") && result.results?.target_url && <TrustDocumentsManager targetUrl={result.results.target_url} token={sessionToken} />}
+          {sessionToken && result.results?.target_url && <TrustDocumentsManager targetUrl={result.results.target_url} token={sessionToken} />}
 
           {/* Score badge embed */}
-          {may("share") && <div className="no-print rounded-xl border border-cyberborder bg-cyberpanel p-5">
+          <div className="no-print rounded-xl border border-cyberborder bg-cyberpanel p-5">
             <p className="font-mono text-xs text-cybermuted uppercase tracking-wide mb-3">// embed your score badge</p>
             <code className="block break-all rounded-sm border border-cyberborder bg-cyberbg p-3 text-xs text-neon">
               {/* The www host: the bare domain only forwards its homepage, so
                   an embedded badge pointing there was a broken image. */}
               {`<img src="${process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk"}/api/badge/${result.scan_id}.svg" alt="Security Score ${result.score ?? '?'}/100" />`}
             </code>
-          </div>}
+          </div>
 
           {/* Print footer */}
           <div className="hidden print:block mt-8 pt-4 border-t border-slate-200 text-xs text-slate-600 text-center">

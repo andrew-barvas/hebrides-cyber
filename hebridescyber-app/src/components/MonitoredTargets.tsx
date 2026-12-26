@@ -9,14 +9,12 @@ import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
-import { useSessionToken } from "@/lib/useSessionToken";
-import { useTeamAccounts } from "./threatWatch/AccountPicker";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
 import { ScanFrequencyConfig } from "./ScanFrequencyConfig";
 import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
-type Target = { id: string; owner?: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
+type Target = { id: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
 type AuthStatus = { auth_type: "cookie" | "basic" };
 type Importance = { criticality: Criticality; environment: Environment | null };
 
@@ -83,12 +81,8 @@ export default function MonitoredTargets() {
   /** Sites the plan no longer covers (migration 145). */
   const [paused, setPaused] = useState<ReadonlySet<string>>(new Set());
   const [pausesUnread, setPausesUnread] = useState(false);
-  /** A team member can also see the sites of the account they belong to. Those aren't theirs to change, and don't use up their own plan. */
-  const [userId, setUserId] = useState<string | null>(null);
-  // Who you are couldn't be read: keep every control, as the server decides anyway.
-  const isOwn = (t: Target) => !t.owner || !userId || t.owner === userId;
-  const ownSites = targets.filter(isOwn);
-  const teams = useTeamAccounts(useSessionToken());
+  /** A team member can also see the sites of the account they belong to, which aren't theirs to choose between. */
+  const [own, setOwn] = useState<ReadonlySet<string>>(new Set());
 
   /** How often each of your own sites is scanned (migration 147). null hides the control: it couldn't be read, or a weekly plan has nothing to choose. */
   const [frequency, setFrequency] = useState<Record<string, number | null> | null>(null);
@@ -100,12 +94,11 @@ export default function MonitoredTargets() {
 
     const { data, error: fetchError } = await supabase
       .from("monitored_targets")
-      .select("id, owner, target_url, created_at, scan_profile, scan_window_start, scan_window_end, scan_window_tz")
+      .select("id, target_url, created_at, scan_profile, scan_window_start, scan_window_end, scan_window_tz")
       .order("created_at", { ascending: false });
     if (fetchError) setError(fetchError.message);
     const list = (data ?? []) as Target[];
     setTargets(list);
-    setUserId((known) => user?.id ?? known);
 
     // Separate from the main select so a database without migration 067
     // still lists its targets.
@@ -122,6 +115,7 @@ export default function MonitoredTargets() {
     const { data: pauses, error: pausesError } = await supabase.from("monitored_targets").select("id, owner, paused_at");
     const mine = ((pauses ?? []) as Array<{ id: string; owner: string; paused_at: string | null }>).filter((r) => r.owner === user?.id);
     setPausesUnread(Boolean(pausesError) && !isMissingSchemaError(pausesError));
+    setOwn(new Set(mine.map((r) => r.id)));
     setPaused(new Set(mine.filter((r) => r.paused_at).map((r) => r.id)));
 
     if (user) {
@@ -194,15 +188,12 @@ export default function MonitoredTargets() {
     await load();
   }
 
-  const atCap = cap !== null && ownSites.length >= cap;
+  const atCap = cap !== null && targets.length >= cap;
 
   async function removeTarget(id: string) {
     const removed = targets.find((t) => t.id === id);
-    setError(null);
-    // The database says nothing when its rules refuse: it just deletes no rows.
-    const { data: gone, error: removeError } = await supabase.from("monitored_targets").delete().eq("id", id).select("id");
-    if (removeError || !gone?.length) setError("We couldn't remove that site. Please try again.");
-    else if (removed) void notifyRegister(removed.target_url);
+    await supabase.from("monitored_targets").delete().eq("id", id);
+    if (removed) void notifyRegister(removed.target_url);
     await load();
   }
 
@@ -214,7 +205,7 @@ export default function MonitoredTargets() {
         {cap !== null && (
           <>
             {" "}
-            — {ownSites.length - paused.size} of {cap} site{cap === 1 ? "" : "s"} used.
+            — {targets.length - paused.size} of {cap} site{cap === 1 ? "" : "s"} used.
           </>
         )}
       </p>
@@ -223,8 +214,8 @@ export default function MonitoredTargets() {
       {paused.size > 0 && cap !== null && cap > 0 && (
         <PausedSites
           key={[...paused].sort().join()}
-          sites={ownSites.map((t) => ({ id: t.id, target_url: t.target_url, paused: paused.has(t.id) }))}
-          places={Math.min(cap, ownSites.length)}
+          sites={targets.filter((t) => own.has(t.id)).map((t) => ({ id: t.id, target_url: t.target_url, paused: paused.has(t.id) }))}
+          places={Math.min(cap, own.size)}
           onSaved={load}
         />
       )}
@@ -258,8 +249,6 @@ export default function MonitoredTargets() {
         <ul className="divide-y divide-cyberborder text-sm">
           {targets.map((t) => {
             const badge = uptime[normaliseMonitorUrl(t.target_url) ?? ""];
-            const mine = isOwn(t);
-            const team = mine ? undefined : teams.find((a) => a.ownerId === t.owner);
             return (
               <li key={t.id} className="py-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -275,29 +264,30 @@ export default function MonitoredTargets() {
                       </span>
                     )}
                   </span>
-                  {mine && (
-                    <button onClick={() => removeTarget(t.id)} className="text-xs text-cybermuted hover:text-red-400 transition-colors">
-                      Remove
-                    </button>
-                  )}
+                  <button
+                    onClick={() => removeTarget(t.id)}
+                    className="text-xs text-cybermuted hover:text-red-400 transition-colors"
+                  >
+                    Remove
+                  </button>
                 </div>
-                {!mine && <p className="mt-1 text-xs text-cybermuted">Belongs to {team?.email ?? "another account"}, who decides how it&apos;s scanned.</p>}
-                {mine && (
-                  <>
-                    <AuthenticatedScanConfig monitoredTargetId={t.id} status={authStatus[t.id] ?? null} onChange={load} />
-                    <ScanProfileConfig monitoredTargetId={t.id} currentProfile={t.scan_profile ?? "full"} onChange={load} />
-                  </>
-                )}
+                <AuthenticatedScanConfig
+                  monitoredTargetId={t.id}
+                  status={authStatus[t.id] ?? null}
+                  onChange={load}
+                />
+                <ScanProfileConfig
+                  monitoredTargetId={t.id}
+                  currentProfile={t.scan_profile ?? "full"}
+                  onChange={load}
+                />
                 {frequency && t.id in frequency && <ScanFrequencyConfig targetUrl={t.target_url} everyDays={frequency[t.id]} onChange={load} />}
-                {mine && (
-                  <ScanWindowConfig
-                    targetUrl={t.target_url}
-                    current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}
-                    onChange={load}
-                  />
-                )}
-                {/* A team admin may change this one (assetRegister/access.ts). */}
-                {importance && (mine || team?.role === "admin") && (
+                <ScanWindowConfig
+                  targetUrl={t.target_url}
+                  current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}
+                  onChange={load}
+                />
+                {importance && (
                   <CriticalityConfig
                     monitoredTargetId={t.id}
                     targetUrl={t.target_url}
