@@ -31,6 +31,7 @@ beforeEach(() => {
     teams: [{ id: "t", owner_id: OWNER }],
     team_members: [{ team_id: "t", user_id: MEMBER, role: "auditor" }],
     users: [],
+    audit_log_check: [{ only_row: true, checked_at: "2026-12-26T04:00:00Z", ok: true, explained: 0 }],
   });
   authMock.mockResolvedValue({ ownerId: OWNER, via: "session" });
   limitMock.mockResolvedValue({ allowed: true });
@@ -44,6 +45,14 @@ describe("GET /api/account/activity", () => {
     expect(rest.events).toHaveLength(10);
     expect(rest.next_cursor).toBeNull();
     expect(holder.db!.rows("audit_logs")).toHaveLength(60);
+  });
+
+  it("says what the last check of the log found, once", async () => {
+    const first = json(await call());
+    expect(first.check).toEqual({ checked_at: "2026-12-26T04:00:00Z", ok: true, explained: 0 });
+    expect(json(await call({ cursor: first.next_cursor }))).not.toHaveProperty("check");
+    holder.db!.rows("audit_log_check").length = 0;
+    expect(json(await call()).check).toBeNull();
   });
 
   it("narrows to one area", async () => {

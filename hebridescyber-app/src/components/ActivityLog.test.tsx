@@ -36,6 +36,40 @@ describe("ActivityLog", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
+  it("says what the last check of the log found, and keeps saying it on later pages", async () => {
+    const at = new Date(Date.now() - 6 * 3_600_000).toISOString();
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: "c1", check: { checked_at: at, ok: true, explained: 0 } })).mockResolvedValueOnce(reply({ events: [event(2)], next_cursor: null }));
+    const first = render(<ActivityLog token="t" />);
+    expect(await screen.findByText(/they all matched/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await screen.findByText("person2@example.test");
+    expect(screen.getByText(/they all matched/)).toBeTruthy();
+    first.unmount();
+
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: null, check: { checked_at: at, ok: false, explained: 0 } }));
+    const bad = render(<ActivityLog token="t" />);
+    expect(await screen.findByText("Our check of the log found a problem")).toBeTruthy();
+    expect(screen.queryByText(/they all matched/)).toBeNull();
+    bad.unmount();
+
+    // A check that stopped running must not go on reading as good news.
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: null, check: { checked_at: new Date(Date.now() - 72 * 3_600_000).toISOString(), ok: true, explained: 2 } }));
+    const old = render(<ActivityLog token="t" />);
+    expect(await screen.findByText(/hasn't been checked since/)).toBeTruthy();
+    expect(screen.getByText(/apart from 2 days we've looked into/)).toBeTruthy();
+    old.unmount();
+
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: null, check: "unknown" }));
+    const unread = render(<ActivityLog token="t" />);
+    expect(await screen.findByText(/couldn't read the last check/)).toBeTruthy();
+    unread.unmount();
+
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: null, check: null }));
+    render(<ActivityLog token="t" />);
+    await screen.findByText("person1@example.test");
+    expect(screen.queryByText(/they all matched|found a problem|couldn't read/)).toBeNull();
+  });
+
   it("asks for one area of a team's account", async () => {
     fetchMock.mockImplementation(async () => reply({ events: [event(1)], next_cursor: null }));
     render(<ActivityLog token="t" account="acc" />);

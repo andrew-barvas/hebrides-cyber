@@ -217,6 +217,7 @@ function Row({ row, ctx }: { row: ListedExposure; ctx: RowContext }) {
           <td colSpan={ctx.columns.length + 3} className="block space-y-5 py-4 sm:table-cell sm:px-3">
             <div className="space-y-1 text-sm">
               <p className="text-cybertext">{row.reasonText}</p>
+              {row.nextStep && <p className="text-cybertext"><span className="font-medium">Next step:</span> {row.nextStep}</p>}
               {row.caveat && row.reason !== "not_seen" && row.reason !== "not_applicable" && <p className="text-xs text-cybermuted">{row.caveat}</p>}
               {row.checkError && <p className="text-xs text-warning">{row.checkError.text}</p>}
               <p className="text-xs text-cybermuted">
