@@ -153,6 +153,7 @@ export function AppMobileNav({ summary = null, className, threatWatch = false, t
   const active = activeNavHref(usePathname() ?? "", items);
   const row = useRef<HTMLElement>(null);
   // Bring the current page's pill into view: later items start off-screen.
+  // Again when a link is added late (engagements, Lookout), which moves it.
   // Only this row scrolls, never the page.
   useEffect(() => {
     const nav = row.current;
@@ -161,7 +162,7 @@ export function AppMobileNav({ summary = null, className, threatWatch = false, t
     const n = nav.getBoundingClientRect();
     const p = pill.getBoundingClientRect();
     nav.scrollLeft += p.left - n.left - (n.width - p.width) / 2;
-  }, [active]);
+  }, [active, items.length]);
   return (
     <nav ref={row} aria-label="Dashboard" className={cn("-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
       <ul className="flex gap-2 pb-1">

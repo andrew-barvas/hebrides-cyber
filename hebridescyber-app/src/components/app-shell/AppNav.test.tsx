@@ -121,6 +121,26 @@ describe("AppMobileNav", () => {
   });
 });
 
+describe("AppMobileNav when a link arrives late", () => {
+  it("centres the current page again, since the new link pushes it along", () => {
+    let left = 700;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return (this.tagName === "NAV" ? { left: 0, width: 360 } : { left, width: 100 }) as DOMRect;
+    });
+    try {
+      state.pathname = "/dashboard/integrations";
+      const { rerender } = render(<AppMobileNav />);
+      const row = screen.getByRole("navigation");
+      expect(row.scrollLeft).toBe(570);
+      left = 330;
+      rerender(<AppMobileNav testing />);
+      expect(row.scrollLeft).toBe(770);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+});
+
 describe("navItems (Threat Watch)", () => {
   it("adds Threats after the Scanner pages only while the flag is on", () => {
     expect(navItems().some((i) => i.href === "/dashboard/threats")).toBe(false);
