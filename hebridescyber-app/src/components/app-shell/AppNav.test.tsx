@@ -69,6 +69,14 @@ describe("AppSidebar", () => {
   });
 });
 
+describe("testing engagements", () => {
+  it("is near the top for someone who has one, and absent otherwise", () => {
+    expect(navItems().map((i) => i.label)).not.toContain("Testing engagements");
+    expect(navItems({ testing: true }).map((i) => i.label).slice(0, 4)).toEqual(["Overview", "Work list", "Testing engagements", "Scans"]);
+    expect(activeNavHref("/dashboard/engagements/e1", navItems({ testing: true }))).toBe("/dashboard/engagements");
+  });
+});
+
 describe("AppSidebar groups", () => {
   const listed = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("link").map((a) => a.textContent);
 
