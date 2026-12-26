@@ -1,10 +1,12 @@
 // GET /api/pulse — the estate summary at the top of the Overview
-// (src/lib/pulse.ts, docs/PULSE.md): the signed-in owner's own data, every
-// plan. A section that couldn't be read is null and listed in couldNotCheck,
+// (src/lib/pulse.ts, docs/PULSE.md), every plan: the caller's own account, or
+// with ?account= one whose team they're on (session only, as GET /api/findings).
+// A section that couldn't be read is null and listed in couldNotCheck,
 // so one failed read never blanks the rest.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
+import { resolveFindingAccount } from "@/lib/findingAccess";
 import { loadPulse } from "@/lib/pulse";
 import { loadPulseTrend } from "@/lib/pulseHistory";
 import { checkRateLimit } from "@/lib/rateLimit";
@@ -24,10 +26,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
+    const account = await resolveFindingAccount(supabaseAdmin, caller, req.query.account, "view");
+    if (!account.ok) return res.status(account.status).json({ error: account.error });
+    const { ownerId } = account;
+    const shared = ownerId !== caller.ownerId;
     const [pulse, trend] = await Promise.all([
-      loadPulse(supabaseAdmin, caller.ownerId),
+      loadPulse(supabaseAdmin, ownerId, new Date(), { shared }),
       // Only a comparison: today's counts still answer without it.
-      loadPulseTrend(supabaseAdmin, caller.ownerId).catch((err: Error) => {
+      loadPulseTrend(supabaseAdmin, ownerId).catch((err: Error) => {
         console.error("[pulse] trend could not be read:", err.message);
         return null;
       }),

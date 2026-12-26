@@ -1,9 +1,10 @@
 // Words shared by the Pulse panel and its one-page PDF. Free of server imports.
-import type { PulseSection } from "./pulse";
+import type { AssetKind } from "./assetRegister/keys";
+import type { PulseAssets, PulseSection } from "./pulse";
 import type { PulseTrend } from "./pulseHistory";
 
 export const SECTION_WORDS: Record<PulseSection, string> = {
-  sites: "your sites",
+  sites: "monitored sites",
   findings: "open findings",
   deadlines: "fix deadlines",
   certificates: "certificates",
@@ -12,8 +13,15 @@ export const SECTION_WORDS: Record<PulseSection, string> = {
   tests: "penetration tests",
   change: "what changed",
   timeToFix: "time to fix",
-  assets: "your asset list",
+  assets: "the asset list",
 };
+
+const KIND_WORDS: Record<AssetKind, string> = { web_host: "Websites and hostnames", service: "Services", device: "Devices", kit_item: "Office kit" };
+
+/** One line a kind; together they are everything in the asset list. Kit is matched against known flaws but never looked for, so it has no "seen". */
+export const coverageLines = (a: PulseAssets): string[] => a.byKind.map((k) => `${KIND_WORDS[k.kind]}: ${k.seenRecently === null ? `${k.known}, listed, not looked for` : `${k.seenRecently} of ${k.known} seen recently`}`);
+
+export const SHARED_NOTE = "Uptime, penetration tests and the device list are shown only to the account's owner.";
 
 export const dayWords = (days: number) => (days < 1 ? "Under a day" : Math.round(days) === 1 ? "1 day" : `${Math.round(days)} days`);
 

@@ -195,6 +195,8 @@ const ID_ELSEWHERE: Case[] = [
   account("findings/comments", { host: HOST, checkId: FINDING.checkId }),
   account("findings/history", { host: HOST, checkId: FINDING.checkId }),
   account("findings/index"),
+  account("pulse"),
+  account("pulse/summary-pdf"),
   account("threats/coverage"),
   account("threats/exposures/index"),
   account("threats/exposures/options"),
