@@ -72,6 +72,7 @@ describe("GET /api/pulse", () => {
 
   it("refuses a tag that isn't this account's, and never answers with everything instead", async () => {
     m.tags.mockResolvedValue([{ id: "t1", name: "Client A" }]);
+    expect((await call("GET", { tag: ["t1", "t2"] as never }))._getStatusCode()).toBe(400);
     expect((await call("GET", { tag: "theirs" }))._getStatusCode()).toBe(404);
     m.tags.mockResolvedValue([]);
     expect((await call("GET", { tag: "none" }))._getStatusCode()).toBe(404);

@@ -54,6 +54,17 @@ describe("AddManySites", () => {
     expect(screen.queryByText(/row-level/)).toBeNull();
   });
 
+  it("runs once however often the button is clicked, and keeps the keyboard's place", async () => {
+    show();
+    check("a.example");
+    expect(screen.getByRole("status", { hidden: true })).toHaveTextContent("1 of 1 would be added.");
+    const button = screen.getByText("Add 1 site");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(await screen.findByText("1 site added.")).toBeInTheDocument();
+    expect(m.insert).toHaveBeenCalledTimes(1);
+  });
+
   it("carries on past one that failed", async () => {
     m.insert.mockResolvedValueOnce({ error: { code: "XX000", message: "down" } });
     show();

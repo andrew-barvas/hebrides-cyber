@@ -74,13 +74,19 @@ describe.skipIf(!enabled)("Pulse against real PostgREST + Postgres", () => {
     const tag = (await q("insert into account_tags (owner, name) values ($1, 'Client A') returning id", [OWNER])).rows[0].id as string;
     await q("insert into account_tags (owner, name) values ($1, 'Theirs')", [OTHER]);
     await q("insert into asset_tags (owner, asset_id, tag_id) select $1, id, $2 from assets where owner = $1 and asset_key = 'shop.test'", [OWNER, tag]);
+    // Threat Watch keeps its own asset rows; a service follows its website's tags.
+    const threat = (await q("insert into threats (slug, name) values ('t', 'T') returning id")).rows[0].id;
+    for (const [kind, key] of [["web_host", "shop.test"], ["service", "shop.test:22/tcp"], ["web_host", "quiet.test"]]) {
+      const asset = (await q("insert into threat_assets (owner, kind, asset_key, label) values ($1, $2, $3, $3) returning id", [OWNER, kind, key])).rows[0].id;
+      await q("insert into threat_exposures (owner, threat_id, asset_id, verdict, confidence, reason, evidence_hash, catalogue_version, status) values ($1, $2, $3, 'exposed', 'high', 'version_in_range', 'h', 1, 'open')", [OWNER, threat, asset]);
+    }
     expect(await pulseTags(client, OWNER)).toMatchObject([{ id: tag, name: "Client A" }]);
     const part = async (which: string) => {
       const pulse = await loadPulse(client, OWNER, new Date(), { scope: await loadPulseScope(client, OWNER, which) });
       expect(pulse.couldNotCheck).toEqual([]);
-      return [pulse.sites?.monitored, pulse.uptime?.down, pulse.change?.found, pulse.assets?.known, pulse.certificates?.expiringSoon];
+      return [pulse.sites?.monitored, pulse.uptime?.down, pulse.change?.found, pulse.assets?.known, pulse.certificates?.expiringSoon, pulse.threats?.exposed];
     };
-    expect(await part(tag)).toEqual([1, 1, 1, 1, 1]);
-    expect(await part(UNTAGGED)).toEqual([1, 1, 0, 0, 0]);
+    expect(await part(tag)).toEqual([1, 1, 1, 1, 1, 2]);
+    expect(await part(UNTAGGED)).toEqual([1, 1, 0, 0, 0, 1]);
   });
 });

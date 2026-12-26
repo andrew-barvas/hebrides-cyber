@@ -61,7 +61,8 @@ test("an account with tags can look at one client's part", async ({ page, contex
   });
   await page.goto("/dashboard");
   await page.getByLabel("Tag").selectOption("t1");
-  await expect(page.getByText(/Only what carries this tag/)).toBeVisible();
-  expect(api.to("GET", "/api/pulse").length).toBeGreaterThan(1);
+  await expect(page.getByText(/Only what carries the chosen tag/)).toBeVisible();
+  await expect(page.getByText(/show everything/)).toBeVisible();
+  await expect.poll(() => api.to("GET", "/api/pulse").length).toBeGreaterThan(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

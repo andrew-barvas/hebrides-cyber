@@ -33,7 +33,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!account.ok) return res.status(account.status).json({ error: account.error });
     const { ownerId } = account;
     const shared = ownerId !== caller.ownerId;
-    const tag = typeof req.query.tag === "string" && req.query.tag ? req.query.tag : null;
+    if (Array.isArray(req.query.tag)) return res.status(400).json({ error: "Give one tag at a time." });
+    const tag = req.query.tag || null;
     const tags = await pulseTags(supabaseAdmin, ownerId).catch((err: Error) => {
       // Asked for one, that's an answer we can't give; otherwise only the chooser is missing.
       if (tag) throw err;

@@ -1,6 +1,7 @@
 // Reads a pasted list or a CSV of sites for "Add several at once"
 // (components/AddManySites.tsx). Pure: it says what would happen to each line,
 // and nothing is added until the person has seen that.
+/** Lines read, and addresses shown. */
 export const MAX_SITE_LINES = 1000;
 
 export type SiteLineState = "add" | "already" | "repeat" | "no_room" | "not_a_site";
@@ -33,7 +34,7 @@ const host = (url: string): string | null => {
   }
 };
 
-/** One line's cells. Quotes may hold a comma; a doubled quote inside them is one. */
+/** One line's cells. A cell that starts with a quote may hold a comma; a doubled quote inside it is one. */
 function cells(line: string): string[] {
   const out: string[] = [];
   let cell = "";
@@ -44,7 +45,7 @@ function cells(line: string): string[] {
       if (c === '"' && line[i + 1] === '"') cell += line[++i];
       else if (c === '"') quoted = false;
       else cell += c;
-    } else if (c === '"') quoted = true;
+    } else if (c === '"' && !cell.trim()) quoted = true;
     else if (c === "," || c === ";" || c === "\t") {
       out.push(cell);
       cell = "";
@@ -55,9 +56,8 @@ function cells(line: string): string[] {
 
 /**
  * `existing`: the addresses already monitored. `room`: how many more the plan
- * allows, null when that isn't known. The first cell on a line that is an
- * address is used, so a client's name beside it does no harm; one written with
- * http:// or https:// wins. A line without one is kept, to be shown as such.
+ * allows, null when that isn't known. Every address on a line is listed, and a
+ * line without one is kept, so nothing is left out without being shown.
  */
 export function readSiteList(text: string, existing: readonly string[], room: number | null): SiteList {
   const all = text.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/).map((t, i) => ({ line: i + 1, text: t.trim() })).filter((l) => /[^,;\t\s"]/.test(l.text));
@@ -66,17 +66,15 @@ export function readSiteList(text: string, existing: readonly string[], room: nu
   let left = room ?? Infinity;
   const lines: SiteLine[] = [];
   for (const l of all.slice(0, MAX_SITE_LINES)) {
-    const row = cells(l.text);
-    const url = row.filter((c) => /^\s*https?:\/\//i.test(c)).map(siteAddress).find(Boolean) ?? row.map(siteAddress).find(Boolean) ?? null;
-    if (!url) {
-      lines.push({ ...l, url, state: "not_a_site" });
-      continue;
+    const urls = cells(l.text).flatMap((c) => siteAddress(c) ?? []);
+    if (urls.length === 0) lines.push({ ...l, url: null, state: "not_a_site" });
+    for (const url of urls) {
+      const h = host(url)!;
+      const state: SiteLineState = have.has(h) ? "already" : seen.has(h) ? "repeat" : left > 0 ? "add" : "no_room";
+      seen.add(h);
+      if (state === "add") left--;
+      lines.push({ ...l, url, state });
     }
-    const h = host(url)!;
-    const state: SiteLineState = have.has(h) ? "already" : seen.has(h) ? "repeat" : left > 0 ? "add" : "no_room";
-    seen.add(h);
-    if (state === "add") left--;
-    lines.push({ ...l, url, state });
   }
-  return { lines, tooMany: all.length > MAX_SITE_LINES };
+  return { lines: lines.slice(0, MAX_SITE_LINES), tooMany: all.length > MAX_SITE_LINES || lines.length > MAX_SITE_LINES };
 }

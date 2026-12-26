@@ -29,7 +29,7 @@ export default function ScanTrafficPage() {
             Our free instant check calls itself <code className="break-all">HebridesCyberInstantCheck/1.0</code>. It reads a site&apos;s front page when someone types its address into <Link href="/check">the check</Link>.
           </p>
           <p>
-            Not every request names us. Some checks use other open-source tools, which send their own name or a browser&apos;s. Anyone can also copy our name, so it isn&apos;t proof that a request came from us.
+            Not every request names us. Many of our own checks arrive as plain <code>node</code>, and the open-source tools in a scheduled scan send their own name or a browser&apos;s. Anyone can also copy our name, so it isn&apos;t proof that a request came from us.
           </p>
 
           <ScanSourceIps />
@@ -49,22 +49,37 @@ export default function ScanTrafficPage() {
               <strong>Requests for files that shouldn&apos;t be public</strong>, such as backups and settings files. These often show up in logs as &ldquo;not found&rdquo;.
             </li>
           </ul>
-          <p>Scheduled scans also run other tools that read more pages, so expect more requests from them than the crawler&apos;s alone.</p>
+          <p>Scheduled scans also run other tools that read more pages, so expect more requests from them than the crawler&apos;s alone. They also check SSH settings, and ask your DNS servers whether they give out their full list of names.</p>
 
-          <h2>What it doesn&apos;t send</h2>
+          <h2>What can look like an attack</h2>
+          <p>Some checks only work by asking a question an attacker might ask. They can set off a firewall or show up in a log:</p>
+          <ul>
+            <li>
+              <strong>A few test logins.</strong> We send the made-up login <code>test</code> / <code>test</code> up to five times in a row to common login addresses, and once to an address that doesn&apos;t exist, to see whether your site limits repeated tries.
+            </li>
+            <li>
+              <strong>A made-up web address.</strong> We add <code>evil.example.com</code>, which belongs to nobody, to a few requests, to see whether your site would send visitors there or trust it.
+            </li>
+            <li>
+              <strong>GraphQL questions</strong> to common addresses, to see whether an API describes itself to strangers.
+            </li>
+          </ul>
+
+          <h2>What we don&apos;t do</h2>
+          <p>We don&apos;t work through lists of passwords, use anyone&apos;s real login to get in, or try to overload a site.</p>
           {activeTestingEnabled() ? (
-            <p>A scan you start from the dashboard never sends attack input. Scheduled scans can, but only to a domain whose owner has proved they control it.</p>
+            <p>Scheduled scans can include active testing, which sends test attack input. For customers, they only run on a domain they&apos;ve proved they control.</p>
           ) : (
-            <p>We don&apos;t send attack input to your forms and pages, guess passwords, or try to overload a site. Scheduled scans only run on a domain whose owner has proved they control it.</p>
+            <p>We don&apos;t run active testing, which sends attack input such as SQL injection to forms and pages. For customers, scheduled scans only run on a domain they&apos;ve proved they control.</p>
           )}
 
           <h2>How to slow or stop it</h2>
           <ul>
             <li>
-              <strong>It&apos;s your site and your account:</strong> set the hours we may scan in, or remove the site, on <Link href="/dashboard/assets">your assets page</Link>.
+              <strong>It&apos;s your site and your account:</strong> set the hours scheduled scans may start in, or remove the site, on <Link href="/dashboard/assets">your assets page</Link>.
             </li>
             <li>
-              <strong>robots.txt:</strong> our crawler follows it. To keep it to your front page, add the lines below. The other tools in a scheduled scan don&apos;t all follow robots.txt.
+              <strong>robots.txt:</strong> our crawler follows it. To keep it to your front page, add the lines below. They don&apos;t stop the rest of a scan: our other checks don&apos;t read robots.txt, and one tool in scheduled scans that ignores it uses the crawler&apos;s name too.
               <pre>
                 <code>{`User-agent: ${CRAWLER_AGENT_TOKEN}\nDisallow: /`}</code>
               </pre>

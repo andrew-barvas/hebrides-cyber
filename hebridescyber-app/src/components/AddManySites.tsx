@@ -3,7 +3,7 @@
 // "Add several at once" on the monitored sites card: paste a list or choose a
 // CSV, see what would happen to each line, then add them. Each is added the
 // same way as one typed by hand, so the plan's limit is the database's to keep.
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
@@ -14,7 +14,7 @@ const MAX_FILE_BYTES = 1024 * 1024;
 const WORDS: Record<SiteLineState, string> = {
   add: "Will be added",
   already: "Already on your list",
-  repeat: "On this list twice",
+  repeat: "Same site as one above",
   no_room: "Over your plan's limit",
   not_a_site: "Not a site address",
 };
@@ -24,6 +24,7 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<SiteList | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
   const [result, setResult] = useState<{ added: number; failed: string[]; full: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,11 +51,16 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
   const toAdd = (preview?.lines ?? []).filter((l) => l.state === "add").map((l) => l.url!);
 
   async function add() {
+    // Before the first wait, so a second click can't start a second run.
+    setProgress("Adding");
     setError(null);
+    // The button goes away with the preview; the keyboard stays here, where the result is said.
+    status.current?.focus();
     const {
       data: { user },
-    } = await supabase.auth.getUser();
+    } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
     if (!user) {
+      setProgress(null);
       setError("We couldn't confirm you're signed in. Nothing was added. Reload the page and try again.");
       return;
     }
@@ -123,18 +129,20 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
 
         {preview && (
           <div className="space-y-3">
-            {preview.tooMany && <Alert variant="warning">Only the first {MAX_SITE_LINES} lines were read. Add the rest separately.</Alert>}
+            {preview.tooMany && <Alert variant="warning">Only the first {MAX_SITE_LINES} are shown. Add the rest separately.</Alert>}
             {preview.lines.length === 0 ? (
-              <p className="text-cybermuted">There are no site addresses in that list.</p>
+              <p className="text-cybermuted">There is nothing in that list.</p>
             ) : (
-              <ul aria-label="What will happen" className="max-h-64 divide-y divide-cyberborder overflow-y-auto rounded-md border border-cyberborder text-xs">
-                {preview.lines.map((l) => (
-                  <li key={l.line} className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-3 py-2">
+              <div role="region" aria-label="The list you gave" tabIndex={0} className="max-h-64 overflow-y-auto rounded-md border border-cyberborder focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40">
+              <ul aria-label="What will happen" className="divide-y divide-cyberborder text-xs">
+                {preview.lines.map((l, i) => (
+                  <li key={i} className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-3 py-2">
                     <span className="min-w-0 break-all font-mono">{l.url ?? l.text.slice(0, 120)}</span>
                     <span className={l.state === "add" ? "text-neon" : "text-cybermuted"}>{WORDS[l.state]}</span>
                   </li>
                 ))}
               </ul>
+              </div>
             )}
             <p className="text-xs text-cybermuted">Adding a site doesn&apos;t prove it&apos;s yours. We don&apos;t scan it on a schedule until you&apos;ve proved you control its domain.</p>
             <Button size="sm" disabled={toAdd.length === 0 || progress !== null} onClick={() => void add()}>
@@ -143,8 +151,8 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
           </div>
         )}
 
-        <p role="status" className="text-xs text-cybermuted">
-          {progress ?? (result && `${result.added} site${result.added === 1 ? "" : "s"} added.`)}
+        <p ref={status} role="status" tabIndex={-1} className="text-xs text-cybermuted focus:outline-hidden">
+          {progress ?? (preview ? `${toAdd.length} of ${preview.lines.length} would be added.` : result && `${result.added} site${result.added === 1 ? "" : "s"} added.`)}
         </p>
         {result && result.failed.length > 0 && (
           <Alert variant="warning">

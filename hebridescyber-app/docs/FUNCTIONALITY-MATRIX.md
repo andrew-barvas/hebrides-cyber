@@ -273,6 +273,8 @@ fails the build only on newly-introduced findings.
 | Scan profile selector | `ScanProfileConfig` in `MonitoredTargets.tsx` | — (per-target) | n/a — requires monitored-targets access (plan-capped); requires migration 026 for UPDATE RLS (E-46) |
 | Extended team roles (developer, auditor) | `TeamSection.tsx`, `team/members.ts` | Agency (team creation) | ✅ server for team creation; roles themselves are ungated once in a team (E-45) |
 | Buttons a team role can use | `accountRights.ts`, `useAccountRights.ts` (scan report, scans list, monitored sites) | — | display only; each route still decides, and `accountRights.test.ts` runs nine of them as each role to keep the two in step (SC-34) |
+| Add several sites at once (MS-04) | `AddManySites.tsx`, `siteList.ts` | — (plan-capped) | ✅ database — each site is one insert under the same cap policy as adding by hand |
+| Overview by tag (PU-08) | `PulsePanel.tsx`, `pulseTags.ts` | Asset register's plans | ✅ server — `GET /api/pulse?tag=` answers `404` for a tag the account doesn't have, or a plan without tags |
 | Two-factor auth (TOTP) | `TwoFactor.tsx`, `auth.ts` MFA functions | — | ❌ no plan gate (not advertised either — see §7) |
 | API keys / webhooks / share links / CSV-JSON export / CI Action | `ApiKeys.tsx`, `Webhooks.tsx`, `ShareLinks.tsx` | — | ❌ **no plan gate at all** — available on free tier |
 | Repo connection (dependency/secret/Docker scanning) | `ConnectRepo.tsx` | Pro ("dependency monitoring", advertised) | ✅ **server** for connecting (`connect-repo.ts` POST, Pro and up); consumption is path-gated (see §3). Each repository is linked to one monitored site (site picker, #248) and used only for that site's scans; unlinked ones show a Link control and are never scanned |

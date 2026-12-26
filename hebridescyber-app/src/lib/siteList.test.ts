@@ -28,12 +28,17 @@ describe("readSiteList", () => {
   });
 
   it("finds the address in a CSV, past names, quotes and formulas", () => {
-    expect(states('\ufeffClient,Website\r\n"Smith, Jones ""& Co""",https://smith.example\r\nacme.example,https://www.acme.example\r\n=1+1,ok.example\r\n,,\r\n')).toEqual([
+    expect(states('\ufeffClient,Website\r\n"Smith, Jones ""& Co""",https://smith.example\r\n5" Pipes Ltd,pipes.example\r\n=1+1,ok.example\r\n,,\r\n')).toEqual([
       [null, "not_a_site"],
       ["https://smith.example", "add"],
-      ["https://www.acme.example", "add"],
+      ["https://pipes.example", "add"],
       ["https://ok.example", "add"],
     ]);
+  });
+
+  it("shows every address on a line, not just the first", () => {
+    expect(states("a.example, b.example; c.example")).toEqual([["https://a.example", "add"], ["https://b.example", "add"], ["https://c.example", "add"]]);
+    expect(readSiteList(Array.from({ length: 1001 }, (_, i) => `s${i}.example`).join(","), [], null)).toMatchObject({ tooMany: true, lines: { length: 1000 } });
   });
 
   it("reads 1,000 lines and says when there were more", () => {

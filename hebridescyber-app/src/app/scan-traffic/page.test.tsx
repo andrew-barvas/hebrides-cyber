@@ -23,9 +23,21 @@ describe("/scan-traffic", () => {
     expect(source("src/lib/instantCheck.ts")).toContain("HebridesCyberInstantCheck/1.0");
   });
 
-  it("doesn't say every request names us, or that attack input is sent while it isn't", () => {
+  it("owns up to what can look like an attack, for as long as the scanner sends it", () => {
+    const { container } = render(<ScanTrafficPage />);
+    const logins = source("src/lib/scanners/businessLogic.ts");
+    expect(logins).toContain('body: "username=test&password=test"');
+    expect(logins).toContain("const REQUEST_COUNT = 5;");
+    expect(container.textContent).toMatch(/test \/ test up to five times in a row/);
+    expect(logins).toContain("https://evil.example.com");
+    expect(container.textContent).toContain("evil.example.com");
+    expect(container.textContent).not.toMatch(/guess passwords|don't send (any )?attack/);
+  });
+
+  it("says that not every request names us, and who else uses the crawler's name", () => {
     const { container } = render(<ScanTrafficPage />);
     expect(container.textContent).toMatch(/Not every request names us/);
-    expect(container.textContent).toMatch(/We don't send attack input/);
+    expect(source("src/worker/tools/katana.ts")).toContain("CRAWLER_USER_AGENT");
+    expect(container.textContent).toMatch(/ignores it uses the crawler's name too/);
   });
 });

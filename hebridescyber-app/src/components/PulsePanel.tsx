@@ -130,7 +130,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
       <CardHeader>
         <div className="min-w-0">
           <CardTitle as="h2">pulse</CardTitle>
-          <CardDescription className="mt-1">{account ? "All of this account's monitored sites together, from the latest scan of each." : "All your monitored sites together, from the latest scan of each."}</CardDescription>
+          <CardDescription className="mt-1">{tag === UNTAGGED ? "Only what has no tag, from the latest scan of each site." : tag ? "Only what carries the chosen tag, from the latest scan of each site." : account ? "All of this account's monitored sites together, from the latest scan of each." : "All your monitored sites together, from the latest scan of each."}</CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <AccountSelect teams={teams} account={account} onPick={setPicked} />
@@ -221,7 +221,7 @@ function PulseBody({ pulse, account }: { pulse: PanelData; account: string }) {
           We couldn&apos;t check {couldNotCheck.map((s) => SECTION_WORDS[s]).join(", ")} just now. Refresh to try again.
         </p>
       )}
-      {pulse.filtered && <p className="mt-3 text-sm text-cybermuted">Only what carries this tag is counted here. The pages these link to show everything. Penetration tests can&apos;t be split by tag, so they&apos;re left out.</p>}
+      {pulse.filtered && <p className="mt-3 text-sm text-cybermuted">The pages these link to show everything. Penetration tests can&apos;t be split by tag, so they&apos;re left out.</p>}
       {pulse.shared && <p className="mt-3 text-sm text-cybermuted">{SHARED_NOTE}</p>}
       {findings && !findings.complete && <p className="mt-3 text-sm text-warning">Some open findings couldn&apos;t be read, so the finding counts are minimums.</p>}
 

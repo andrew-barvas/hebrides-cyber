@@ -75,6 +75,7 @@ export default function MonitoredTargets() {
   const [importance, setImportance] = useState<Record<string, Importance> | null>(null);
   const [newUrl, setNewUrl] = useState("");
   const [loading, setLoading] = useState(true);
+  const [listUnread, setListUnread] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // null while loading — the cap is read from monitored_targets_cap()
   // (sql/migrations/018_monitored_targets_plan_cap.sql) rather than
@@ -103,6 +104,7 @@ export default function MonitoredTargets() {
       .select("id, owner, target_url, created_at, scan_profile, scan_window_start, scan_window_end, scan_window_tz")
       .order("created_at", { ascending: false });
     if (fetchError) setError(fetchError.message);
+    setListUnread(Boolean(fetchError));
     const list = (data ?? []) as Target[];
     // Not knowing who this is (a failed lookup) mustn't turn their own sites into someone else's.
     const shared = user ? list.filter((t) => t.owner && t.owner !== user.id) : [];
@@ -252,7 +254,7 @@ export default function MonitoredTargets() {
           Add site
         </button>
       </form>
-      {!loading && <AddManySites existing={targets.filter((t) => !theirs.has(t.id)).map((t) => t.target_url)} room={cap === null ? null : cap - (targets.length - theirs.size)} onAdded={(url) => void notifyRegister(url)} onDone={load} />}
+      {!loading && !listUnread && <AddManySites existing={targets.filter((t) => !theirs.has(t.id)).map((t) => t.target_url)} room={cap === null ? null : cap - (targets.length - theirs.size)} onAdded={(url) => void notifyRegister(url)} onDone={load} />}
 
       {error && <p className="mb-2 text-sm text-red-400">{error}</p>}
 
