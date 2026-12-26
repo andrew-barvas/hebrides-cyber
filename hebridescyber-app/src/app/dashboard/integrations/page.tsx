@@ -22,10 +22,11 @@ import ThreatAlertRoutes from "@/components/ThreatAlertRoutes";
 import TicketIntegration from "@/components/TicketIntegration";
 import UptimeMonitoringConfig from "@/components/UptimeMonitoringConfig";
 import Webhooks from "@/components/Webhooks";
+import Link from "next/link";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { PageHeader } from "@/components/ui/page-header";
 
-function Group({ id, title, description, children }: { id: string; title: string; description: string; children: React.ReactNode }) {
+function Group({ id, title, description, children }: { id: string; title: string; description: React.ReactNode; children: React.ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-heading`} className="scroll-mt-6 space-y-4">
       <div className="border-b border-cyberborder pb-3">
@@ -52,7 +53,7 @@ export default function IntegrationsPage() {
         description="Route findings to where your team already works — chat, on-call, ticketing, code and cloud."
       />
 
-      <Group id="alerts" title="Alerts & notifications" description="Where scan results and new findings get sent.">
+      <Group id="alerts" title="Alerts & notifications" description={<>Where scan results and new findings get sent. <Link href="/dashboard/alerts" className="text-neon hover:underline">See everything we send</Link></>}>
         {chatAlerts ? (
           <>
             <ChannelWebhookIntegration provider="slack" />

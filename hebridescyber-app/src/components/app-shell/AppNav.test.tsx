@@ -85,7 +85,7 @@ describe("AppSidebar groups", () => {
     expect(listed("Scanner")).toEqual(["Scans", "Trends", "Findings", "Assets", "SLAs"]);
     expect(listed("Threat Watch")).toEqual(["Threats"]);
     expect(listed("Lookout")).toEqual(["Reports"]);
-    expect(listed("Settings")).toEqual(["Integrations", "Account"]);
+    expect(listed("Settings")).toEqual(["Alerts", "Integrations", "Account"]);
   });
 
   it("shows Lookout reports only on a Lookout plan", () => {
@@ -99,7 +99,7 @@ describe("AppMobileNav", () => {
     state.pathname = "/dashboard/integrations";
     render(<AppMobileNav />);
     const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(["Overview", "Work list", "Scans", "Trends", "Findings", "Assets", "SLAs", "Cyber Essentials", "Questionnaires", "Integrations", "Account"]);
+    expect(links.map((l) => l.textContent)).toEqual(["Overview", "Work list", "Scans", "Trends", "Findings", "Assets", "SLAs", "Cyber Essentials", "Questionnaires", "Alerts", "Integrations", "Account"]);
     expect(screen.getByRole("link", { name: "Integrations" })).toHaveAttribute("aria-current", "page");
   });
 
