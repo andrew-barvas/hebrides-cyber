@@ -48,7 +48,7 @@ describe("findReturned", () => {
 
 describe("alertReturnedFindings", () => {
   let d: MemoryDb;
-  const run = (now = NOW) => alertReturnedFindings(d.client, now);
+  const run = () => alertReturnedFindings(d.client);
   beforeEach(() => {
     m.notify.mockReset().mockResolvedValue(true);
     d = memoryDb({

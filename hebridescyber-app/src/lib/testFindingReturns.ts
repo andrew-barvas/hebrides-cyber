@@ -14,7 +14,7 @@ const keyOf = (r: Omit<Told, "id">) => `${r.engagement_id} ${r.host} ${r.check_i
  * Emails each customer once when something a retest showed fixed is seen again
  * (migration 144 records it). Errors name no customer: the job's log is public.
  */
-export async function alertReturnedFindings(sb: SupabaseClient, now: Date = new Date()): Promise<{ accounts: number; returned: number; sent: number; errors: string[] }> {
+export async function alertReturnedFindings(sb: SupabaseClient): Promise<{ accounts: number; returned: number; sent: number; errors: string[] }> {
   const engagements = await readAllRows<{ id: string; owner: string }>(() => sb.from("engagements").select("id, owner").in("state", ["reported", "closed"]));
   if (!engagements.ok) throw new Error(`Could not read the engagements: ${engagements.error.message}`);
   const owners = [...new Set(engagements.rows.map((e) => e.owner))];
