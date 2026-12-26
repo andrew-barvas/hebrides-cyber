@@ -14,7 +14,7 @@ import { loadAssignees } from "@/lib/findingAssignments";
 import { TEST_WORK_STATUSES } from "@/lib/fixState";
 import { parseBody } from "@/lib/validate";
 import { workCaller } from "@/lib/workAccess";
-import { loadTestFindings, saveTestWork, type TestFinding } from "@/lib/workList";
+import { isConfirmedFixed, loadTestFindings, saveTestWork, type TestFinding } from "@/lib/workList";
 
 const ROUTE = "work/test-finding";
 const FAILED = { publicMessage: "Could not save that change." };
@@ -37,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return respondInternalError(res, ROUTE, err as Error, FAILED);
   }
   if (!finding) return res.status(404).json({ error: "That finding isn't on your list any more. Reload the page." });
-  if (finding.retest === "fixed") return res.status(409).json({ error: "A retest has confirmed this is fixed." });
+  if (isConfirmedFixed(finding)) return res.status(409).json({ error: "A retest has confirmed this is fixed." });
 
   let email: string | null = null;
   if (body.assignee) {

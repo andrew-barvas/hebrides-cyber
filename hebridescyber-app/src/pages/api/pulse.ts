@@ -6,6 +6,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { loadPulse } from "@/lib/pulse";
+import { loadPulseTrend } from "@/lib/pulseHistory";
 import { checkRateLimit } from "@/lib/rateLimit";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -23,9 +24,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const pulse = await loadPulse(supabaseAdmin, caller.ownerId);
+    const [pulse, trend] = await Promise.all([
+      loadPulse(supabaseAdmin, caller.ownerId),
+      // Only a comparison: today's counts still answer without it.
+      loadPulseTrend(supabaseAdmin, caller.ownerId).catch((err: Error) => {
+        console.error("[pulse] trend could not be read:", err.message);
+        return null;
+      }),
+    ]);
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json(pulse);
+    return res.status(200).json({ ...pulse, trend });
   } catch (err) {
     return respondInternalError(res, "pulse", err as Error, { publicMessage: "Could not load your summary." });
   }

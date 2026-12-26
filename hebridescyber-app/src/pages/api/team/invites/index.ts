@@ -10,19 +10,21 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
+import { turnsAway, type TwoStepTeam } from "@/lib/teamTwoStep";
 
 const cancelSchema = z.object({ team_id: z.string().min(1), id: z.string().min(1) });
 
 /** Throws when the team or membership can't be read. */
 async function canManage(teamId: string, callerId: string): Promise<{ ownerId: string } | "not_found" | "forbidden"> {
-  const { data: team, error } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
+  const { data: team, error } = await supabaseAdmin.from("teams").select("id, owner_id, two_step_required_from").eq("id", teamId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!team) return "not_found";
   const ownerId = (team as { owner_id: string }).owner_id;
   if (ownerId === callerId) return { ownerId };
   const { data: m, error: memberError } = await supabaseAdmin.from("team_members").select("role").eq("team_id", teamId).eq("user_id", callerId).maybeSingle();
   if (memberError) throw new Error(memberError.message);
-  return (m as { role?: string } | null)?.role === "admin" ? { ownerId } : "forbidden";
+  if ((m as { role?: string } | null)?.role !== "admin") return "forbidden";
+  return (await turnsAway(supabaseAdmin, team as TwoStepTeam, callerId)) ? "forbidden" : { ownerId };
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {

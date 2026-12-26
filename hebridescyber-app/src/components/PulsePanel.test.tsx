@@ -46,6 +46,19 @@ describe("PulsePanel", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/pulse", { headers: { Authorization: "Bearer tok" } });
   });
 
+  it("compares open findings with a month ago, but not against a count that isn't whole", async () => {
+    const trend = { since: "2026-11-29", open: 18, critical: 3 };
+    const findings = { ...pulse().findings!, open: 12 };
+    answer({ ...pulse({ findings }), trend });
+    const { unmount } = render(<PulsePanel token="tok" />);
+    expect(await screen.findByText("6 fewer open findings than on 29 November: 18 then, 12 now.")).toBeInTheDocument();
+    unmount();
+    answer({ ...pulse({ findings: { ...findings, complete: false } }), trend });
+    render(<PulsePanel token="tok" />);
+    await screen.findByText(/counts are minimums/);
+    expect(screen.queryByText(/than on 29 November/)).toBeNull();
+  });
+
   it("says nothing urgent only for what was checked", async () => {
     answer(pulse());
     const { unmount } = render(<PulsePanel token="tok" />);

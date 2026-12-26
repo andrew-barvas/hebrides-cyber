@@ -31,6 +31,16 @@ describe("the team invitation page", () => {
     expect(sent()[1]).toEqual({ token: "tok-1", action: "accept" });
   });
 
+  it("sends someone who still needs two-factor sign-in to set it up", async () => {
+    fetchMock.mockReset().mockResolvedValueOnce(json({ teamName: "Harbour Digital", role: "member", needsTwoStep: true }));
+    render(<JoinTeamPage />);
+    const button = await screen.findByRole("button", { name: "Accept" });
+    expect(screen.getByText(/requires two-factor sign-in/)).toHaveTextContent("after you accept");
+    fetchMock.mockResolvedValueOnce(json({ joined: true, teamName: "Harbour Digital", role: "member", needsTwoStep: true }));
+    fireEvent.click(button);
+    expect(await screen.findByRole("link", { name: "Open your account page" })).toHaveAttribute("href", "/account");
+  });
+
   it("declines without joining", async () => {
     render(<JoinTeamPage />);
     fetchMock.mockResolvedValueOnce(json({ declined: true, teamName: "Harbour Digital" }));

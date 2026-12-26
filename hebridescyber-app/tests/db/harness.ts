@@ -81,7 +81,7 @@ export async function createTestDb(opts: { migrate?: boolean } = {}): Promise<Te
 
 export type Actor =
   | { role: "anon" }
-  | { role: "authenticated"; uid: string; /** The token's `aal` claim; omitted = not in the token. */ aal?: "aal1" | "aal2" }
+  | { role: "authenticated"; uid: string; /** The token's `aal` claim; omitted = not in the token. */ aal?: "aal1" | "aal2"; /** The token's `session_id` claim; omitted = not in the token. */ session?: string }
   | { role: "service_role" };
 
 /** Mirrors PostgREST: switch to the API role and set the JWT claim GUCs. */
@@ -92,7 +92,7 @@ async function becomeActor(client: PoolClient, actor: Actor): Promise<void> {
       `select set_config('request.jwt.claim.sub', $1, true),
               set_config('request.jwt.claim.role', 'authenticated', true),
               set_config('request.jwt.claims', $2, true)`,
-      [actor.uid, JSON.stringify({ sub: actor.uid, role: "authenticated", ...(actor.aal && { aal: actor.aal }) })],
+      [actor.uid, JSON.stringify({ sub: actor.uid, role: "authenticated", ...(actor.aal && { aal: actor.aal }), ...(actor.session && { session_id: actor.session }) })],
     );
   } else {
     await client.query(`select set_config('request.jwt.claim.role', $1, true)`, [actor.role]);

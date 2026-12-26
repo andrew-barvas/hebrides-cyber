@@ -36,14 +36,16 @@ export default function MonitoringNotice({ ownerId, plan }: { ownerId: string | 
     let cancelled = false;
     void (async () => {
       const [targets, proofs, user] = await Promise.all([
-        supabase.from("monitored_targets").select("target_url").eq("owner", ownerId),
+        supabase.from("monitored_targets").select("target_url, paused_at").eq("owner", ownerId),
         supabase.from("verifications").select("domain, verified_at, expires_at").eq("owner", ownerId).not("verified_at", "is", null),
         supabase.from("users").select("is_admin").eq("id", ownerId).maybeSingle(),
       ]);
       // A failed read says nothing rather than something wrong. Admins are scanned without a proof.
       if (cancelled || targets.error || proofs.error || user.error || (user.data as { is_admin?: boolean } | null)?.is_admin) return;
-      const urls = ((targets.data ?? []) as { target_url: string }[]).map((t) => t.target_url);
-      setState({ monitored: urls.length, unscanned: unscannedHosts(urls, (proofs.data ?? []) as Proof[]) });
+      const sites = (targets.data ?? []) as { target_url: string; paused_at?: string | null }[];
+      // Proving a paused site wouldn't start its scans (PausedSites.tsx explains those).
+      const urls = sites.filter((t) => !t.paused_at).map((t) => t.target_url);
+      setState({ monitored: sites.length, unscanned: unscannedHosts(urls, (proofs.data ?? []) as Proof[]) });
     })();
     return () => {
       cancelled = true;

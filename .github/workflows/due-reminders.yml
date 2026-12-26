@@ -1,7 +1,8 @@
 name: Due reminders
 
 # Emails customers once a day about certificates about to run out and findings
-# that fell due or overdue (hebridescyber-app/src/scripts/send-due-reminders.ts).
+# that fell due or overdue (hebridescyber-app/src/scripts/send-due-reminders.ts),
+# then keeps the day's Pulse counts (record-pulse-days.ts).
 # This log is public, so it prints counts only.
 #
 # Requires: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY.
@@ -36,3 +37,12 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: npm run reminders:due
+      # On its own, so a reminder that failed doesn't cost a day of history.
+      - name: Keep today's Pulse counts
+        if: ${{ !cancelled() }}
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+        run: npm run pulse:record

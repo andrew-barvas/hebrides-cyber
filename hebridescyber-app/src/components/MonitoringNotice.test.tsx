@@ -54,6 +54,7 @@ describe("MonitoringNotice", () => {
     ["everything is proved", "pro", () => setup(["https://a.test"], [proof("a.test")])],
     ["Lookout has no sites yet", "lookout_assured", () => setup([], [])],
     ["the account is an admin", "pro", () => setup(["https://a.test"], [], true)],
+    ["the unproved site is paused", "pro", () => Object.assign(setup([], []), { monitored_targets: ok([{ target_url: "https://a.test", paused_at: "2027-01-01T00:00:00Z" }]) })],
     ["a read failed", "pro", () => Object.assign(answers, { monitored_targets: ok([]), verifications: { data: null, error: { message: "x" } }, users: ok(null) })],
   ])("stays quiet when %s", async (_name, plan, arrange) => {
     arrange();

@@ -11,9 +11,17 @@ import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { planGate } from "@/lib/planAccess";
+import { hasTwoStep, type TwoStepTeam } from "@/lib/teamTwoStep";
 import { MAX_TEAM_MEMBERS, acceptProblem, hashInviteToken, isInviteToken, type InviteRow } from "@/lib/teamInvites";
 
 const bodySchema = z.object({ token: z.string(), action: z.enum(["view", "accept", "decline"]).default("accept") });
+
+/** Says so when the team asks for two-factor sign-in and this person doesn't have it. Only a notice, so a failed check says it anyway. */
+async function twoStep(team: TwoStepTeam, userId: string): Promise<{ needsTwoStep?: true }> {
+  if (!team.two_step_required_from) return {};
+  const ready = await hasTwoStep(supabaseAdmin, userId).catch(() => false);
+  return ready ? {} : { needsTwoStep: true };
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -40,11 +48,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const problem = acceptProblem(invite, (me as { email?: string } | null)?.email, new Date());
   if (problem || !invite) return res.status(invite ? 403 : 404).json({ error: problem });
 
-  const { data: team } = await supabaseAdmin.from("teams").select("id, name, owner_id").eq("id", invite.team_id).maybeSingle();
+  const { data: team } = await supabaseAdmin.from("teams").select("id, name, owner_id, two_step_required_from").eq("id", invite.team_id).maybeSingle();
   if (!team) return res.status(404).json({ error: "That team no longer exists." });
   const { name: teamName, owner_id: ownerId } = team as { name: string; owner_id: string };
 
-  if (body.action === "view") return res.status(200).json({ teamName, role: invite.role });
+  if (body.action === "view") return res.status(200).json({ teamName, role: invite.role, ...(await twoStep(team as TwoStepTeam, caller.ownerId)) });
   if (body.action === "decline") {
     const { error } = await supabaseAdmin.from("team_invites").delete().eq("id", invite.id).is("accepted_at", null);
     if (error) return respondInternalError(res, "team/invites/accept", error);
@@ -66,5 +74,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (joinError) return respondInternalError(res, "team/invites/accept", joinError);
   await supabaseAdmin.from("team_invites").update({ accepted_at: new Date().toISOString() }).eq("id", invite.id);
   await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId, action: "team.invite_accepted", resourceType: "team", resourceId: invite.team_id, metadata: { role: invite.role } });
-  return res.status(200).json({ joined: true, teamName, role: invite.role });
+  return res.status(200).json({ joined: true, teamName, role: invite.role, ...(await twoStep(team as TwoStepTeam, caller.ownerId)) });
 }
