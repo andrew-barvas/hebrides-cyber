@@ -97,10 +97,21 @@ describe("GET /api/threats", () => {
   it("lists the published threats, never cached", async () => {
     const res = await call(listHandler);
     expect(res._getStatusCode()).toBe(200);
-    expect(json(res)).toEqual({ threats: [card] });
+    expect(json(res)).toEqual({ threats: [card], check: { lastFinishedAt: null, late: true, failed: false } });
     expect(res.getHeader("Cache-Control")).toBe("private, no-store");
     // The caller's own counts ("your status") come with the board.
     expect(boardMock).toHaveBeenCalledWith(expect.anything(), "owner-1");
+  });
+
+  it("says when the check last finished, without the error it hit, and still answers if that can't be read", async () => {
+    const at = new Date(Date.now() - 20 * 3_600_000).toISOString();
+    state.respond = (c) => (c.table === "threat_watch_runs" ? { data: { job: "engine", last_success_at: at, last_started_at: null, last_error: "relation secret_table broke" } } : { data: [] });
+    const late = await call(listHandler);
+    expect(json(late).check).toEqual({ lastFinishedAt: at, late: true, failed: true });
+    expect(JSON.stringify(json(late))).not.toMatch(/secret_table/);
+    state.respond = (c) => (c.table === "threat_watch_runs" ? { error: { message: "down" } } : { data: [] });
+    const unread = await call(slugHandler, "GET", { slug: "nemesiis" });
+    expect([unread._getStatusCode(), json(unread)]).toEqual([200, { threat: card, check: null }]);
   });
 
   it("hides database detail", async () => {
@@ -116,7 +127,7 @@ describe("GET /api/threats", () => {
 describe("GET /api/threats/[slug]", () => {
   it("returns one published threat", async () => {
     const res = await call(slugHandler, "GET", { slug: "nemesiis" });
-    expect(json(res)).toEqual({ threat: card });
+    expect(json(res)).toEqual({ threat: card, check: { lastFinishedAt: null, late: true, failed: false } });
     expect(oneMock).toHaveBeenCalledWith(expect.anything(), "nemesiis", "owner-1");
   });
 

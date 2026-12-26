@@ -940,7 +940,9 @@ workflows can be skipped or delayed without warning. So:
   dispatches the workflow when no run has started in the last 3 hours.
 - A **staleness check** in the existing daily `db-size-guard` style emails the
   admin when `last_success_at` is older than 12 hours, and the admin panel
-  shows it.
+  shows it. Customers see it too (TW-12): past the same limit the board and
+  each threat's page carry a "running late" notice, and "not checked yet"
+  always says when the last complete check was.
 
 ### 10.4 Kill switch and feature flag
 
