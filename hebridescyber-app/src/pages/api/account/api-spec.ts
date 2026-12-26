@@ -15,6 +15,7 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { parseBody } from "@/lib/validate";
 import { validateNoSsrf } from "@/lib/ownership";
+import { getPublic } from "@/lib/publicOnly";
 import { respondInternalError } from "@/lib/apiError";
 
 const SPEC_FETCH_TIMEOUT_MS = 15_000;
@@ -151,26 +152,27 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(400).json({ error: `Invalid spec_url: ${(err as Error).message}` });
     }
     try {
-      const fetchRes = await fetch(parsed.spec_url, {
-        signal: AbortSignal.timeout(SPEC_FETCH_TIMEOUT_MS),
+      // Connects only to an address it has checked: the name could lead
+      // somewhere else by the time it is used.
+      const reply = await getPublic(parsed.spec_url, {
         headers: { Accept: "application/json, application/yaml, */*" },
-        redirect: "manual",
+        timeoutMs: SPEC_FETCH_TIMEOUT_MS,
+        maxBytes: MAX_SPEC_SIZE_BYTES,
       });
-      if (fetchRes.status >= 300 && fetchRes.status < 400) {
+      if (reply.status >= 300 && reply.status < 400) {
         return res.status(400).json({ error: "spec_url redirected — use the final URL of the spec directly." });
       }
-      if (!fetchRes.ok) {
-        return res.status(400).json({ error: `Could not fetch spec: HTTP ${fetchRes.status} from ${parsed.spec_url}` });
+      if (reply.status < 200 || reply.status >= 300) {
+        return res.status(400).json({ error: `Could not fetch spec: HTTP ${reply.status} from ${parsed.spec_url}` });
       }
-      const text = await fetchRes.text();
-      if (text.length > MAX_SPEC_SIZE_BYTES) {
+      if (reply.tooLarge) {
         return res.status(400).json({ error: `Spec exceeds ${MAX_SPEC_SIZE_BYTES / 1024 / 1024}MB size limit.` });
       }
 
       // Try parsing as JSON first; YAML support would need a dependency
       // this codebase doesn't carry, so we document JSON-only for now.
       try {
-        specContent = JSON.parse(text);
+        specContent = JSON.parse(reply.text);
       } catch {
         return res.status(400).json({
           error: "Could not parse spec as JSON. Paste the spec as JSON, or host a JSON version at the URL.",

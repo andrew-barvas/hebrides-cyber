@@ -16,6 +16,7 @@
 // yields the current code, called after the password step. The caller (the
 // API route) is responsible for only ever calling this against a domain the
 // owner has verified they own, same as every other authenticated-scan path.
+import { startPublicOnlyProxy } from "../publicOnly";
 import { generateTotp, isValidTotpSecret, msUntilNextTotp } from "../totp";
 
 export type LoginFields = {
@@ -137,11 +138,13 @@ export async function driveLogin(
   return { success: true, cookies: await page.cookies() };
 }
 
-/** Browser runner used in production — a fresh, isolated browser context per call. */
+/** Browser runner used in production — a fresh, isolated browser context per call, which can only reach public addresses. */
 export const playwrightLoginRun: LoginRunner = async (fields) => {
   const { chromium } = await import("playwright");
-  const browser = await chromium.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"] });
+  const proxy = await startPublicOnlyProxy();
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    browser = await chromium.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"], proxy: { server: proxy.url } });
     const context = await browser.newContext();
     const pw = await context.newPage();
     const page: LoginPage = {
@@ -164,6 +167,7 @@ export const playwrightLoginRun: LoginRunner = async (fields) => {
     };
     return await driveLogin(page, fields);
   } finally {
-    await browser.close();
+    await browser?.close();
+    proxy.close();
   }
 };
