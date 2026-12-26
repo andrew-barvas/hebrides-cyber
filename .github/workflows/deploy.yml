@@ -62,8 +62,11 @@ jobs:
   # ── Quality gates ──────────────────────────────────────────────────
   # Runs on both push and pull_request so PRs get feedback before merge.
   check:
-    runs-on: ubuntu-latest
+    # Our own runner when the repo is private and DEV_CHECKS_RUNNER is set (docs/RUNBOOK.md 6.20).
+    runs-on: ${{ github.event.repository.private && vars.DEV_CHECKS_RUNNER || 'ubuntu-latest' }}
     name: Lint, typecheck, test
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,6 +137,7 @@ jobs:
         with:
           name: coverage-report
           path: hebridescyber-app/coverage
+          retention-days: 7
 
       # E2E runs on the pull request (against the PR merged into master),
       # not again after the merge: the deploy job builds the same commit and

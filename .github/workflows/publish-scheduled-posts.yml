@@ -7,17 +7,15 @@ name: Publish scheduled blog posts
 # (publishDuePosts). Same pattern as deletion-requests.yml: the script
 # runs on the runner directly against Supabase, no HTTP hop.
 #
-# Runs hourly so a post scheduled for e.g. 09:00 goes live within the hour,
-# matching the granularity scheduled-scans.yml already uses for its own
-# cron work.
+# Runs every 3 hours, so a post goes live up to 3 hours after its time.
 #
 # Requires:
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY - direct Supabase access
 
 on:
   schedule:
-    # Every hour, 12 minutes past.
-    - cron: "12 * * * *"
+    # Every 3 hours, 12 minutes past.
+    - cron: "12 */3 * * *"
   workflow_dispatch: {}
 
 permissions:

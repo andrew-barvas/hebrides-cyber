@@ -1403,7 +1403,7 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     the audit export buttons. `GET /PUT /api/threats/alert-routes`.
   - Webhooks: per-webhook events (`threat.exposure.opened`, `.changed`,
     `.resolved`, Pro and up). Threat events are queued
-    (`src/lib/webhookQueue.ts`) and sent by `webhook-deliveries.yml` every 10
+    (`src/lib/webhookQueue.ts`) and sent by `webhook-deliveries.yml` every 30
     minutes (`npm run webhooks:deliver`) as well as after each engine run.
     That is the cron, not what GitHub delivers: 3 scheduled runs in the first
     42 hours or so, so retries, alerts and escalation can be hours late

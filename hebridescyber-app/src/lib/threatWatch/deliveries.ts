@@ -1,5 +1,5 @@
 // Drains the webhook delivery queue (docs/THREAT-WATCH.md §7.3, §10.4): run by
-// src/scripts/deliver-webhooks.ts every 10 minutes and at the end of each
+// src/scripts/deliver-webhooks.ts every 30 minutes and at the end of each
 // Threat Watch run. Stops while THREAT_WATCH_ENABLED is off or the
 // threat_watch.webhooks switch is off (queued rows wait). A delivery that runs
 // out of retries is audited as webhook_delivery.dead.

@@ -11,12 +11,24 @@ Secrets); variables are repository variables (same page, Variables tab).
 GitHub rejects secret names that start with `GITHUB_`, which is why the GitHub
 App and token are stored as `GH_APP_ID`, `GH_APP_PRIVATE_KEY` and `GH_PAT`.
 
-**Runner image.** Every job runs on `ubuntu-latest` except the `work` job in
+**Runner image.** Every job runs on `ubuntu-latest`, apart from the development
+checks when they are switched to our own runner (below), and except the `work` job in
 `scheduled-scans.yml` and the job in `tool-integration.yml`, which are pinned
 to `ubuntu-24.04` (#277). GitHub moved `ubuntu-latest` to 26.04, which ships
 Python 3.14; prowler 5.47 refuses it and `docker/scan-tools.sh` installs
 prowler as a hard requirement, so scheduled scans failed at tool install until
 the pin. Keep the pin until prowler supports Python 3.14.
+
+**Development checks on our own runner.** On a private repo every Actions
+minute is billed, and each job rounds up to a whole minute. These jobs can
+move to a self-hosted runner: `check` in `deploy.yml`, `local` in
+`benchmark.yml`, and the jobs in `db-tests.yml`, `dependency-audit.yml`,
+`sast-rules.yml`, `terraform-security-scan.yml` and `scan-worker-image.yml`.
+They do so only when the repo is private **and** the variable
+`DEV_CHECKS_RUNNER` holds the runner's label; otherwise they stay on GitHub's
+runners. None of them reads a secret. Migrations, deploys, scans and email stay
+on GitHub's runners. `src/lib/devChecksRunner.guard.test.ts` holds those rules,
+and `docs/RUNBOOK.md` 6.20 has the setup.
 
 **When a scheduled job fails**, GitHub emails the person who last edited the
 workflow's cron line, and the run shows red under Actions. Some jobs also open
@@ -31,8 +43,8 @@ and 34 days for monthly, because GitHub starts scheduled runs late. Adding a
 workflow with a cron means adding it there; a test fails until you do. To see
 the answer without touching the issue, run
 `node src/scripts/check-scheduled-jobs.mjs --dry-run` with `GITHUB_TOKEN` and
-`GITHUB_REPOSITORY` set. If GitHub stops scheduled runs altogether the watchdog
-stops with them, except that pushes and other workflows finishing also wake it.
+`GITHUB_REPOSITORY` set. The check runs on the watchdog's own cron, so if
+GitHub stops scheduled runs altogether, it stops with them.
 
 ## The job clock
 
@@ -62,14 +74,16 @@ don't matter to them.
 wasn't due. Every job in the list must be safe to run twice: it runs one copy at
 a time (`concurrency`, tested) and records what it has done.
 
-**Cost:** none. pg_cron and pg_net are Supabase extensions, and Actions minutes
-are free for a public repository. The alternative, a timer job on Azure
+**Cost:** none while the repository is public. pg_cron and pg_net are Supabase
+extensions, and Actions minutes are free for a public repository. On a private
+one, the clock's jobs come to roughly 8,000 billed minutes a month (estimated
+from each job's usual length), more than GitHub Free or Pro includes. The alternative, a timer job on Azure
 Container Apps, bills for its run time beyond a monthly free grant and needs
 infrastructure that has never been applied (`azure/terraform/scan-workers.tf`).
 
 **Is it working?** With the variable `JOB_CLOCK_ENABLED` set to `true`,
 `schedule-watchdog.yml` adds the clock to its issue when it has started nothing
-for an hour. To measure punctuality (the aim is 95% of turns started within five
+for an hour and a half. To measure punctuality (the aim is 95% of turns started within five
 minutes, over a week), run `npx tsx src/scripts/measure-job-clock.ts` with
 `GITHUB_TOKEN` set. It only reads.
 
@@ -113,7 +127,7 @@ minutes, over a week), run `npx tsx src/scripts/measure-job-clock.ts` with
 | `emerging-threats.yml` (Emerging Threat Alerts) | every 6 hours at :40; manual (`dry_run`) | Matches CVEs newly added to CISA KEV against each paying customer's latest scan per site and alerts by email (and Slack/Teams on Pro and up). Its last step copies CISA's list into the automatic list on `/threats` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `NVD_API_KEY` (optional); variable `NEXT_PUBLIC_SITE_URL` | A KEV, NVD or OSV lookup or a send failed. Never treated as "not affected". NVD timeouts without a key are the usual cause (OT-17) |
 | `scheduled-reports.yml` (Scheduled Reports) | hourly at :15; manual | Sends due daily, weekly and monthly reports to their recipients | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`; variable `NEXT_PUBLIC_SITE_URL` | A due report wasn't sent |
 | `monthly-digest.yml` (Monthly Digest) | 1st of the month 07:30; manual | Sends each active subscriber one Security Score digest covering their monitored sites | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`; variable `NEXT_PUBLIC_SITE_URL` | The digest didn't go out |
-| `uptime-sync.yml` (Uptime sync) | every 15 minutes; manual | Refreshes each customer's own UptimeRobot monitors and sends one down and one recovered message per outage | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_ENC_KEY`, `RESEND_API_KEY`; variable `NEXT_PUBLIC_SITE_URL` | Statuses weren't refreshed this round; a failed provider call never changes a stored status |
+| `uptime-sync.yml` (Uptime sync) | every 30 minutes; manual | Refreshes each customer's own UptimeRobot monitors and sends one down and one recovered message per outage | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CREDENTIALS_ENC_KEY`, `RESEND_API_KEY`; variable `NEXT_PUBLIC_SITE_URL` | Statuses weren't refreshed this round; a failed provider call never changes a stored status |
 | `repo-link-reminders.yml` (Repo Link Reminders) — **new, #267** | manual only; `dry_run` defaults to **true** | Emails owners whose connected repositories aren't linked to a site, once per connection (`repo_connections.link_reminder_sent_at`). Since #248 an unlinked repository is never scanned. Run once with dry run to see the list, then again unticked | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`; variable `NEXT_PUBLIC_SITE_URL` | A send failed; it isn't recorded, so the next run retries |
 
 ## Content
@@ -123,7 +137,7 @@ minutes, over a week), run `npx tsx src/scripts/measure-job-clock.ts` with
 | `daily-blog.yml` (Daily Cyber Security Brief) | four tries a day (06:17, 10:17, 14:17, 18:17 UTC); manual with optional `date` (catch-up) and `force` | Publishes the daily post from KEV, NVD and security news; AI write-up if Azure OpenAI is set, otherwise a templated post. The first try that finds no brief for the day publishes; later tries do nothing. A `date` up to 60 days back writes a catch-up brief from that day's data | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AZURE_OPENAI_KEY`, `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_DEPLOYMENT` (optional) | No post today |
 | `blog-cleanup.yml` (Blog Cleanup) — **new, #337** | manual only; `dry_run` defaults to **true** | Cleans published posts with `src/lib/blogSafety.ts`: removes "most common issues" lines naming a customer's site or scanner noise, takes tool names off the rest, removes the old developer note. Logs counts per post, never the removed text | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | A post failed to save; rerun, already-clean posts are skipped |
 | `weekly-newsletter.yml` (Weekly Newsletter) | Mondays 07:00; manual | Publishes the weekly roundup post | Same as the daily blog | No newsletter this week |
-| `publish-scheduled-posts.yml` | hourly at :12; manual | Flips blog posts with status `scheduled` to `published` once their date passes | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | A scheduled post is late |
+| `publish-scheduled-posts.yml` | every 3 hours at :12; manual | Flips blog posts with status `scheduled` to `published` once their date passes | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | A scheduled post is late |
 
 ## Data protection and housekeeping
 
@@ -133,7 +147,7 @@ minutes, over a week), run `npx tsx src/scripts/measure-job-clock.ts` with
 | `data-retention-cleanup.yml` | daily 04:00; manual | Deletes scan results older than 12 months, report PDFs older than 90 days and contact enquiries older than 12 months, as `/privacy` promises, and audit log entries older than 12 months | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AZURE_STORAGE_CONNECTION_STRING` (PDF cleanup skipped without it, OT-29) | Retention wasn't enforced today |
 | `deletion-requests.yml` (Account deletion reminders) | daily 06:47; manual | Emails the operator about erasure requests due within 7 days or overdue. Erasure itself stays a manual command | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_EMAIL` (optional) | A due reminder couldn't be sent: check the erasure queue by hand |
 | `schedule-watchdog.yml` (Schedule watchdog) | after other workflows finish; every 2 hours at :23; manual | Starts `emerging-threats.yml` when none of its runs began in the last 3 hours, and checks that every scheduled workflow has succeeded recently, and that the job clock is alive, keeping one issue labelled `scheduled-jobs` | variable `JOB_CLOCK_ENABLED` (`true` once the clock is on) | `late` failed: GitHub's run history couldn't be read, so nothing is known about the jobs. A late job is an open issue, not a failed run |
-| `uptime.yml` (Uptime) | every 10 minutes; manual | Probes the live site's `/api/health` and checks the bare domain redirects to www; opens a GitHub issue labelled `uptime` when down or degraded and closes it on recovery | `SITE_URL` | The site is down or degraded (Supabase, Stripe or the queue check failed). Treat as an incident. Actions cron can run late, so this is a backstop, not the primary pager |
+| `uptime.yml` (Uptime) | every 30 minutes; manual | Probes the live site's `/api/health` and checks the bare domain redirects to www; opens a GitHub issue labelled `uptime` when down or degraded and closes it on recovery | `SITE_URL` | The site is down or degraded (Supabase, Stripe or the queue check failed). Treat as an incident. Actions cron can run late, so this is a backstop, not the primary pager |
 
 ## Manual operations
 
