@@ -162,6 +162,9 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     owner: ownerId,
     target_url: targetUrl,
     scan_id: scan.id,
+    // Said here as well: deleting the scan before it runs clears scan_id, and a
+    // job with neither runs as a scheduled scan, with every tool.
+    scan_profile: "safe",
     status: "pending",
   });
   if (jobError) {

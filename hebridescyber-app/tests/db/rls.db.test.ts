@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -124,6 +124,9 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   asset_list_checks: { sql: "insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", param: A },
   job_clock: { sql: "insert into job_clock (workflow, slot) values ('uptime.yml' || $1, now())", param: A },
   agent_retired_tokens: { sql: "insert into agent_retired_tokens (token_hash, device_id) values (repeat('c', 64), $1)", param: A },
+  audit_log_seals: { sql: "insert into audit_log_seals (day, entries, digest, seal) values (current_date, 0, repeat('a', 64), repeat($1::text, 64))", param: "b" },
+  audit_log_explained: { sql: "insert into audit_log_explained (kind, day, note) values ('day', current_date, $1)", param: "a note long enough" },
+  audit_log_check: { sql: "insert into audit_log_check (checked_at, ok) values (now(), $1::boolean)", param: "true" },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 
@@ -222,6 +225,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id, status, outcome, settled_at) values ($1, $2, $3, '{http.banner}', gen_random_uuid(), 'settled', 'fixed', now())", [o, exposure, asset]);
     }
     await q("insert into audit_logs (actor, action) values ($1, 'scan.started')", [A]);
+    await q("insert into audit_log_seals (day, entries, digest, seal) values ('2026-01-01', 0, repeat('a', 64), repeat('b', 64))");
+    await q("insert into audit_log_check (checked_at, ok) values (now(), true)");
+    await q("insert into audit_log_explained (kind, day, note) values ('day', '2026-01-01', 'Seeded for this test')");
     await q("insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', 'm')");
     await q("insert into tool_kill_switches (tool_name, disabled) values ('nuclei', true)");
     await q("insert into email_events (recipient_domain, subject, status) values ('acme.test', 's', 'sent')");
@@ -704,6 +710,20 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await asActor(db, asA, async (c) => {
         const del = await attempt(c, "delete from scans where id = $1", [SCAN_A]);
         expect(del.rowCount).toBe(1);
+      });
+    });
+
+    // freeTier.ts counts these: deleting a scan must not give another free one.
+    it("keeps the job of a scan its owner deletes, without a scan_id", async () => {
+      await asActor(db, asA, async (c) => {
+        const mine = "select count(*)::int as n from scan_jobs where owner = $1 and scan_id is null";
+        await c.query("reset role");
+        await c.query("insert into scan_jobs (owner, target_url, scan_id, status) values ($1, 'https://a.test', $2, 'completed')", [A, SCAN_A]);
+        const before = (await c.query(mine, [A])).rows[0].n;
+        await c.query("set local role authenticated");
+        expect((await attempt(c, "delete from scans where id = $1", [SCAN_A])).rowCount).toBe(1);
+        expect((await c.query(mine, [A])).rows[0].n).toBe(before + 1);
+        expect((await attempt(c, "delete from scan_jobs where owner = $1", [A])).rowCount ?? 0).toBe(0);
       });
     });
 

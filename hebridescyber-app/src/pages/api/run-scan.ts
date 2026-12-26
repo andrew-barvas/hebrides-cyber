@@ -285,6 +285,9 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
     owner: scan.owner,
     target_url: scan.target_url,
     scan_id: scanId,
+    // Said here as well: deleting the scan before it runs clears scan_id, and a
+    // job with neither runs as a scheduled scan, with every tool.
+    scan_profile: "safe",
     status: "pending",
   });
   if (jobError) {
