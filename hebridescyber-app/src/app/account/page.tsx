@@ -52,11 +52,13 @@ export default function AccountPage() {
       <PageHeader eyebrow="$ ./account" title="Account" description="Profile, billing, team and sign-in security." />
 
       <Alert variant="info" title="Looking for API keys, webhooks or integrations?">
-        They now live together under{" "}
-        <Link href="/dashboard/integrations" className="font-medium text-neon hover:underline">
-          Integrations
-        </Link>
-        .
+        <p>
+          They now live together under{" "}
+          <Link href="/dashboard/integrations" className="font-medium text-neon hover:underline">
+            Integrations
+          </Link>
+          .
+        </p>
       </Alert>
 
       <Card>

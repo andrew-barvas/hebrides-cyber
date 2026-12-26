@@ -109,6 +109,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SELECT_CLASS =
   "h-10 w-full rounded-md border border-cyberborder bg-cyberbg px-3 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40";
 
+/** Room for a thumb around a tick box on a phone, without moving the text beside it down. */
+const PICK = "flex shrink-0 items-start max-md:-my-2 max-md:-ml-3 max-md:min-w-11 max-md:justify-center max-md:pt-2";
+
 function buildQuery(filters: Filters, view: ViewMode, page: number, format?: "csv", account?: string): string {
   const p = new URLSearchParams();
   if (account) p.set("account", account);
@@ -199,14 +202,16 @@ function FindingLine({
   return (
     <li className="flex items-start gap-3 py-2">
       {!readOnly && (
-        <input
-          id={id}
-          type="checkbox"
-          checked={checked}
-          onChange={onToggle}
-          aria-label={`Select ${row.title} on ${row.host}`}
-          className="mt-1 size-4 shrink-0 accent-neon"
-        />
+        <label className={PICK}>
+          <input
+            id={id}
+            type="checkbox"
+            checked={checked}
+            onChange={onToggle}
+            aria-label={`Select ${row.title} on ${row.host}`}
+            className="mt-1 size-4 shrink-0 accent-neon"
+          />
+        </label>
       )}
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -303,14 +308,16 @@ function GroupCard({
     <Card className="space-y-2">
       <div className="flex items-start gap-3">
         {!readOnly && (
-          <input
-            ref={checkboxRef}
-            type="checkbox"
-            checked={all}
-            onChange={() => onToggleGroup(group)}
-            aria-label={`Select all ${group.count} findings for ${group.label}`}
-            className="mt-1 size-4 shrink-0 accent-neon"
-          />
+          <label className={PICK}>
+            <input
+              ref={checkboxRef}
+              type="checkbox"
+              checked={all}
+              onChange={() => onToggleGroup(group)}
+              aria-label={`Select all ${group.count} findings for ${group.label}`}
+              className="mt-1 size-4 shrink-0 accent-neon"
+            />
+          </label>
         )}
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
