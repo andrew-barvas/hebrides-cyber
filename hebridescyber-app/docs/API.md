@@ -731,6 +731,30 @@ assignments and comments. Session or API key.
 - `account` (session only) works as for comments.
 - Comments are mentioned, not quoted. What people did is kept for 12 months.
 
+### `/api/findings/views`
+
+Saved views of the findings list: the filters, and how the list is shown. Every
+plan; signed-in session only.
+
+- `GET` returns `{ views }`: your own and the ones shared with the team.
+- `POST { name, filters, list, shared?, is_default? }`: `201 { view }`. `list`
+  is `grouped`, `rows` or `priority`. At most 50 a person.
+- `PATCH /api/findings/views/{id}` changes any of those; `DELETE` removes it.
+- `?account=` as above. Anyone on the team can save views for themselves; the
+  owner, admins and developers can share one. Someone else's personal view is
+  `404`. A view whose filters no longer exist comes back with `broken` set, and
+  is never opened with a filter missing.
+
+### `POST /api/scans/{id}/cancel`
+
+Stops one of your scans. The owner, a team admin or a developer.
+
+- `200 { state: "cancelled" }` when it hadn't started, `202 { state:
+  "stopping" }` when it was running. No new tool starts after about half a
+  minute; built-in checks already under way finish first, which can take a few
+  minutes. Its results aren't stored, unless it was storing them as you asked.
+- `409` when it has finished, never started, or is a recheck of one finding.
+
 ### `GET /api/findings/board`
 
 The board's data: every open finding in columns by status, plus what scans
@@ -1472,16 +1496,31 @@ while the board is paused, and 600 requests an hour per account (`429` with
   doesn't include is kept but never sent: email on every paid plan, Slack,
   Teams, webhooks and escalation on Pro and up, SIEM on Agency and up.
   Audited as `threat_alert_route.updated`.
-- `GET /api/account/audit-export?prefix=threat|webhook|api_key&format=csv|json&from=&to=&account=`
-  exports the account's own audit events for that area: `threat*`
-  (`threat_alert.sent`, `threat_alert.failed`, `threat_alert.escalated`, `threat_exposure.*`,
-  `threat_alert_route.updated`), `webhook*` (`webhook.*`,
-  `webhook_delivery.*`) or `api_key*`. At most 90 days a request (default
-  the last 30) and 5,000 rows (`truncated` in JSON); 20 an hour. The account
-  owner, or an admin of its team with `?account=<owner id>` (anyone else gets
-  `404`). CSV cells that start with `=`, `+`, `-` or `@` are prefixed so a
-  spreadsheet won't run them. Audited as `audit_log.exported`. Events
-  recorded before this export existed carry no account and aren't included.
+- `GET /api/account/activity?area=&from=&to=&cursor=&account=` →
+  `{ events, next_cursor }`: the **activity log** on `/account/activity`, 50
+  events at a time, newest first. Each has `created_at`, `action`, `area`,
+  `what` (the action in words), `who`, `actor`, `actor_email`,
+  `resource_type`, `resource_id` and `metadata`. `area` is one of `account`,
+  `team`, `keys`, `sites`, `findings`, `assets`, `threats`, `testing`,
+  `reports`, `training`. For the account owner, and admins and auditors of its
+  team with `?account=<owner id>` (anyone else gets `404`). At most 366 days a
+  request (default the last 30); 300 requests an hour. Reading isn't recorded.
+  `src/lib/auditCatalogue.ts` lists every action, whether customers see it, and
+  which details go out. Web addresses are cut to their site, our staff appear as
+  "Hebrides Cyber", and phishing tests are left out, because a member of the
+  team could be one of the people tested.
+- `POST /api/account/two-factor` `{ change: "enabled" | "removed", factorId }`
+  records a change to the caller's own two-factor sign-in, if Supabase's list
+  of their authenticators agrees (`409` if not). The page sends it after the
+  change; a change made without our page isn't recorded.
+- `GET /api/account/audit-export?area=|prefix=threat|webhook|api_key&format=csv|json&from=&to=&cursor=&account=`
+  is the same log as a file: all of it, one `area`, or one of the older
+  prefixes. The same people, dates and details as above. 5,000 events a request;
+  when there are more, `X-Next-Cursor` (`next_cursor` and `truncated` in JSON)
+  is the `cursor` for the next part. 20 requests an hour. CSV cells that start
+  with `=`, `+`, `-` or `@` are prefixed so a spreadsheet won't run them.
+  Audited once per download as `audit_log.exported`. Events recorded without an
+  account, which includes many from before this log existed, aren't in either.
 
 ## Asset register (`/api/asset-register/*`)
 

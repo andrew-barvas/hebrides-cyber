@@ -56,8 +56,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq("check_id", body.checkId);
   if (error) return respondInternalError(res, "plans/token/done", error);
 
-  // Audited under the owner, as the action happened on their plan.
-  await logAuditEvent(supabaseAdmin, { actorId: loaded.plan.owner, action: body.done ? "fix_plan.item_marked_done" : "fix_plan.item_reopened", resourceType: "fix_plan", resourceId: loaded.plan.id, metadata: { checkId: body.checkId } });
+  // It happened on the owner's plan, but whoever has the link did it, so nobody is named.
+  await logAuditEvent(supabaseAdmin, { actorId: null, ownerId: loaded.plan.owner, action: body.done ? "fix_plan.item_marked_done" : "fix_plan.item_reopened", resourceType: "fix_plan", resourceId: loaded.plan.id, metadata: { checkId: body.checkId } });
 
   if (body.done && !item.client_done_at) {
     try {

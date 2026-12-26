@@ -22,6 +22,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
 import type { CveTechRanges, KevAddition } from "../emergingThreats";
+import { recordLikelihood, scoresOf } from "./likelihood";
 import type { EpssIndex, ExploitDbIndex, KevIndex, PocIndex } from "../scanners/threatIntel";
 import { z } from "zod";
 import { stableJson } from "./assets";
@@ -220,6 +221,7 @@ export async function seedKevDrafts(supabase: SupabaseClient, candidates: KevCan
     summary.drafted.push(c.kev.cveId);
     await logAuditEvent(supabase, {
       actorId: null,
+      ownerId: null,
       action: "threat.drafted",
       resourceType: "threat",
       resourceId: id,
@@ -243,6 +245,7 @@ async function addKevSource(supabase: SupabaseClient, threatId: string, c: KevCa
     }
     await logAuditEvent(supabase, {
       actorId: null,
+      ownerId: null,
       action: "threat.updated",
       resourceType: "threat",
       resourceId: threatId,
@@ -354,6 +357,10 @@ export async function refreshIntel(supabase: SupabaseClient, sources: IntelSourc
       }
     }
     summary.intelRefreshed++;
+  }
+  if (epss && !dryRun) {
+    const historyError = await recordLikelihood(supabase, scoresOf(cveIds, epss), now);
+    if (historyError) summary.intelWarnings.push(historyError);
   }
 }
 

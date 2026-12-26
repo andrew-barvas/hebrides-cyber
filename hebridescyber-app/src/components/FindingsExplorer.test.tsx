@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import FindingsExplorer, { formatFirstSeen } from "./FindingsExplorer";
+import { EMPTY_FINDING_FILTERS } from "@/lib/findingViewSpec";
 import { buildFacets, groupFindings, type FindingRow } from "@/lib/findingsView";
 
 const row = (over: Partial<FindingRow> = {}): FindingRow => ({
@@ -46,6 +47,71 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("saved views", () => {
+  const saved = (over: Record<string, unknown> = {}) => ({
+    id: "v1", name: "Shop criticals", shared: false, isDefault: false, mine: true, canEdit: true, broken: null, updatedAt: "2026-12-25T00:00:00Z",
+    filters: { ...EMPTY_FINDING_FILTERS, severity: "critical", site: "gone.example" }, list: "rows", ...over,
+  });
+  const withViews = (views: unknown[] | null) =>
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.startsWith("/api/findings/views")) return init?.method === "PATCH" ? json(200, { view: saved(JSON.parse(init.body!)) }) : init?.method === "POST" ? json(201, { view: saved({ ...JSON.parse(init.body!), id: "v2" }) }) : views ? json(200, { views }) : json(500, { error: "no" });
+      return json(200, listBody());
+    });
+  const listCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/findings?"));
+
+  it("opening one puts its filters on, and names a site that has nothing open now", async () => {
+    withViews([saved()]);
+    render(<FindingsExplorer token="t" />);
+    await screen.findByRole("option", { name: "Shop criticals" });
+    fireEvent.change(screen.getByLabelText("View"), { target: { value: "saved:v1" } });
+    await waitFor(() => expect(listCalls().at(-1)).toMatch(/site=gone\.example&severity=critical.*view=rows/));
+    expect((screen.getByLabelText("Site") as HTMLSelectElement).selectedOptions[0].textContent).toBe("gone.example");
+  });
+
+  it("the default opens by itself, but not over an address that asked for something", async () => {
+    withViews([saved({ isDefault: true })]);
+    const { unmount } = render(<FindingsExplorer token="t" />);
+    await waitFor(() => expect(listCalls().at(-1)).toContain("severity=critical"));
+    unmount();
+    fetchMock.mockClear();
+    render(<FindingsExplorer token="t" initialView="priority" />);
+    await screen.findByRole("option", { name: /Shop criticals/ });
+    expect(listCalls().join()).not.toContain("severity=critical");
+  });
+
+  it("saves the list as it is now", async () => {
+    withViews([]);
+    render(<FindingsExplorer token="t" />);
+    fireEvent.change(await screen.findByLabelText("Severity"), { target: { value: "high" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save as a view" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "High" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved High.");
+    const post = fetchMock.mock.calls.find((c) => c[1]?.method === "POST")!;
+    expect(JSON.parse(post[1].body)).toEqual({ name: "High", shared: false, filters: { ...EMPTY_FINDING_FILTERS, severity: "high" }, list: "grouped" });
+  });
+
+  it("after saving a change, going back to the old filters is a change again", async () => {
+    withViews([saved()]);
+    render(<FindingsExplorer token="t" />);
+    await screen.findByRole("option", { name: "Shop criticals" });
+    fireEvent.change(screen.getByLabelText("View"), { target: { value: "saved:v1" } });
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "high" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull());
+    fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "critical" } });
+    expect(await screen.findByRole("button", { name: "Save changes" })).toBeTruthy();
+  });
+
+  it("says so when they can't be read, and the list still works", async () => {
+    withViews(null);
+    render(<FindingsExplorer token="t" />);
+    expect(await screen.findByText(/couldn't load your saved views/)).toBeTruthy();
+    expect((await screen.findAllByText("Missing HSTS")).length).toBeGreaterThan(0);
+  });
 });
 
 const listCalls = () => fetchMock.mock.calls.map((c) => c[0] as string).filter((u) => u.startsWith("/api/findings?"));

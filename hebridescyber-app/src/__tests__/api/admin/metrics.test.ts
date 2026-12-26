@@ -134,6 +134,26 @@ describe("GET /api/admin/metrics", () => {
     expect(body.revenue.churnRatePct).toBe(50);
   });
 
+  it("counts Lookout by how often it is paid, and says when that isn't recorded", async () => {
+    requireAdminMock.mockResolvedValue("admin-1");
+    mock.setQueues({
+      users: [{ count: 2 }, { data: [] }],
+      subscriptions: [
+        {
+          data: [
+            { plan: "lookout_essentials", status: "active", source: "stripe", billing_period: "quarterly" },
+            { plan: "lookout_assured", status: "active", source: "stripe", billing_period: null },
+          ],
+        },
+      ],
+      scans: scansQueue({}, 0),
+      audit_logs: [{ count: 0 }, { count: 0 }],
+    });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getJSONData()).toMatchObject({ mrrUsd: 133, revenue: { payingMrrGbp: 133, payingCount: 1, bespokeCount: 0, unknownPeriodCount: 1 } });
+  });
+
   it("counts scans in the last 30 days separately from the total, using exact counts not a sampled fetch", async () => {
     requireAdminMock.mockResolvedValue("admin-1");
     mock.setQueues({

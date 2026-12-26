@@ -154,11 +154,11 @@ describe("auditOffensiveGate", () => {
   it("records a pass with the engagement it ran under", async () => {
     await auditOffensiveGate(admin, job, { allowed: true, engagementId: ENG }, "offensive");
     expect(m.audit.mock.calls[0][1]).toEqual({
-      actorId: OWNER,
+      actorId: OWNER, ownerId: OWNER,
       action: "offensive_scan.ran",
       resourceType: "scan_job",
       resourceId: "job-1",
-      metadata: { target_url: URL, profile: "offensive", engagement_id: ENG },
+      metadata: { target_url: URL, profile: "offensive", engagement_id: ENG, active_testing: false },
     });
   });
 
@@ -168,7 +168,7 @@ describe("auditOffensiveGate", () => {
     expect(actions()).toEqual(["offensive_scan.refused", "engagement_scope.refused"]);
     expect(m.audit.mock.calls[0][1]).toMatchObject({ metadata: { code: "out_of_engagement_scope", scope_refusal: "outside_testing_window", engagement_id: ENG, profile: "ai-pentest" } });
     expect(m.audit.mock.calls[1][1]).toEqual({
-      actorId: OWNER,
+      actorId: OWNER, ownerId: OWNER,
       action: "engagement_scope.refused",
       resourceType: "engagement",
       resourceId: ENG,

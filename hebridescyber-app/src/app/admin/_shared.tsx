@@ -17,6 +17,7 @@ export type Metrics = {
     payingCount: number;
     compedCount: number;
     bespokeCount: number;
+    unknownPeriodCount: number;
     byPlan: { plan: string; count: number; mrrGbp: number }[];
     pastDueCount: number;
     newSubs30d: number;

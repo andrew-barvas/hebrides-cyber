@@ -118,7 +118,7 @@ describe("POST /api/team/invites/accept", () => {
     expect(res._getJSONData()).toEqual({ declined: true, teamName: "Harbour Digital" });
     expect(state.upserts).toEqual([]);
     expect(state.deletes).toEqual(["team_invites"]);
-    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team.invite_declined", resourceId: "team-1" }));
+    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team.invite_declined", ownerId: "owner-1", resourceId: "team-1" }));
   });
 
   it("can be declined after the team's plan has lapsed", async () => {

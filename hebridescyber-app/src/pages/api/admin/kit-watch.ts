@@ -45,6 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     await logAuditEvent(supabaseAdmin, {
       actorId: adminId,
+      ownerId: (data as { owner: string }).owner,
       action: "kit_item.mapped",
       resourceType: "kit_item",
       resourceId: id,

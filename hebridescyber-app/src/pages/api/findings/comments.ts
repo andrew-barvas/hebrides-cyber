@@ -108,6 +108,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const row = data as CommentRow;
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: account.ownerId,
       action: "finding.comment_added",
       resourceType: "finding",
       resourceId: `${host}/${input.checkId}`,
@@ -141,6 +142,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (error) return respondInternalError(res, ROUTE, error, { publicMessage: "Could not delete the comment" });
   await logAuditEvent(supabaseAdmin, {
     actorId: caller.ownerId,
+    ownerId: row.owner,
     action: "finding.comment_deleted",
     resourceType: "finding",
     resourceId: `${row.target_host}/${row.check_id}`,

@@ -42,6 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   await logAuditEvent(supabaseAdmin, {
     actorId: access.callerId,
+    ownerId: access.ownerId,
     action: "phishing_template.created",
     resourceType: "phishing_template",
     resourceId: saved.value.id,

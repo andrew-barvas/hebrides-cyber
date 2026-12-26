@@ -13,7 +13,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
-import { sitesLabel } from "@/lib/entitlements";
+import { LOOKOUT_PRICES_GBP, sitesLabel } from "@/lib/entitlements";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
@@ -26,6 +26,11 @@ const PERIODS: readonly { value: Period; label: string }[] = [
   { value: "annual", label: "Annual" },
 ];
 
+function priceLabels(plan: LookoutPlan): Record<Period, string> {
+  const gbp = (period: Period) => `£${LOOKOUT_PRICES_GBP[plan][period].toLocaleString("en-GB")}`;
+  return { monthly: `${gbp("monthly")} / month`, quarterly: `${gbp("quarterly")} / quarter`, annual: `${gbp("annual")} / year` };
+}
+
 export const LOOKOUT_PLANS: readonly {
   id: LookoutPlan;
   name: string;
@@ -35,7 +40,7 @@ export const LOOKOUT_PLANS: readonly {
   {
     id: "lookout_essentials",
     name: "Essentials",
-    prices: { monthly: "£149 / month", quarterly: "£399 / quarter", annual: "£1,490 / year" },
+    prices: priceLabels("lookout_essentials"),
     features: [
       sitesLabel("lookout_essentials"),
       "Daily automated checks of your verified domains",
@@ -47,7 +52,7 @@ export const LOOKOUT_PLANS: readonly {
   {
     id: "lookout_assured",
     name: "Assured",
-    prices: { monthly: "£299 / month", quarterly: "£799 / quarter", annual: "£2,990 / year" },
+    prices: priceLabels("lookout_assured"),
     features: [
       sitesLabel("lookout_assured"),
       "Daily automated checks of your verified domains",

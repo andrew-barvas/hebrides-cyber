@@ -134,7 +134,7 @@ export async function startMonitoring(sb: SupabaseClient, owner: string, options
     // Best effort: the daily reconcile job catches anything this misses.
     await syncMonitoredHosts(sb, owner, added).catch(() => false);
     for (const [id, host] of addedIds) {
-      await logAuditEvent(sb, { actorId: owner, action: "monitored_target.added", resourceType: "monitored_target", resourceId: id, metadata: { domain: host, via: options.via } });
+      await logAuditEvent(sb, { actorId: owner, ownerId: owner, action: "monitored_target.added", resourceType: "monitored_target", resourceId: id, metadata: { domain: host, via: options.via } });
     }
   }
   return { status: atLimit || over.length > 0 ? "at_limit" : "monitored", added, limit };

@@ -9,6 +9,8 @@ export type Scan = {
   status: "pending" | "queued" | "running" | "completed" | "failed" | "rechecked";
   created_at: string;
   score?: number | null;
+  /** Failed because someone cancelled it. */
+  cancelled?: boolean;
   sharedByEmail?: string | null;
 };
 
@@ -100,7 +102,7 @@ export default function ScanList({ scans, onDelete }: Props) {
                   data-label="Status"
                   className="flex items-center justify-between gap-3 py-1 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:px-4 sm:py-3 sm:before:hidden"
                 >
-                  <StatusBadge status={scan.status} neverStarted={isNeverStarted(scan)} />
+                  <StatusBadge status={scan.status} neverStarted={isNeverStarted(scan)} cancelled={scan.cancelled} />
                 </td>
                 <td
                   data-label="Date"
@@ -139,7 +141,10 @@ export default function ScanList({ scans, onDelete }: Props) {
                         Verify domain →
                       </Link>
                     ) : (
-                      <span className="text-xs text-cybermuted">—</span>
+                      // Follow it, or cancel it, on its own page.
+                      <Link href={`/dashboard/scans/${scan.id}`} className="text-xs font-medium text-cybermuted hover:text-neon whitespace-nowrap">
+                        View →
+                      </Link>
                     )}
                     {onDelete && (
                       deletingId === scan.id ? (
@@ -204,7 +209,8 @@ export function isNeverStarted(scan: Pick<Scan, "status" | "created_at">, now: n
   return scan.status === "pending" && now - new Date(scan.created_at).getTime() > NEVER_STARTED_AFTER_MS;
 }
 
-function StatusBadge({ status, neverStarted = false }: { status: Scan["status"]; neverStarted?: boolean }) {
+function StatusBadge({ status, neverStarted = false, cancelled = false }: { status: Scan["status"]; neverStarted?: boolean; cancelled?: boolean }) {
+  if (cancelled) return <span className="inline-flex items-center rounded-full bg-cybertext/10 px-2 py-0.5 text-xs font-medium text-cybertext/60">cancelled</span>;
   if (neverStarted) {
     return (
       <span

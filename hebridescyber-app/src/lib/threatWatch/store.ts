@@ -256,6 +256,7 @@ export async function createDraft(
   if (childFail) return childFail;
   await logAuditEvent(supabase, {
     actorId,
+    ownerId: null,
     action: "threat.drafted",
     resourceType: "threat",
     resourceId: id,
@@ -326,6 +327,7 @@ export async function publishThreat(
 
   await logAuditEvent(supabase, {
     actorId,
+    ownerId: null,
     action: row.current_version === 0 ? "threat.published" : "threat.updated",
     resourceType: "threat",
     resourceId: id,
@@ -356,6 +358,7 @@ export async function retireThreat(supabase: SupabaseClient, id: string, actorId
   const r = data as { slug: string; current_version: number };
   await logAuditEvent(supabase, {
     actorId,
+    ownerId: null,
     action: "threat.retired",
     resourceType: "threat",
     resourceId: id,

@@ -91,9 +91,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const customer = row.customer;
     if (moving) {
       const secondPerson = publishing ? { second_person: !editing && isSecondPerson(row, adminId) } : {};
-      await logAuditEvent(supabaseAdmin, { actorId: adminId, action: publishing ? "lookout_report.published" : "lookout_report.unpublished", resourceType: "lookout_report", resourceId: id, metadata: { customer, ...secondPerson, ...(kept ?? {}) } });
+      await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: customer, action: publishing ? "lookout_report.published" : "lookout_report.unpublished", resourceType: "lookout_report", resourceId: id, metadata: { customer, ...secondPerson, ...(kept ?? {}) } });
     } else if (kept) {
-      await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "lookout_report.edited", resourceType: "lookout_report", resourceId: id, metadata: { customer, ...kept } });
+      await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: customer, action: "lookout_report.edited", resourceType: "lookout_report", resourceId: id, metadata: { customer, ...kept } });
     }
     return res.status(200).json({ report: saved });
   }

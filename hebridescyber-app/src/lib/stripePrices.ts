@@ -11,6 +11,21 @@ import type { SubscriptionPlan } from "@/lib/planAccess";
 export const BILLING_PERIODS = ["monthly", "quarterly", "annual"] as const;
 export type BillingPeriod = (typeof BILLING_PERIODS)[number];
 
+/** Months between payments. */
+export const PERIOD_MONTHS: Record<BillingPeriod, number> = { monthly: 1, quarterly: 3, annual: 12 };
+
+export function isBillingPeriod(value: unknown): value is BillingPeriod {
+  return (BILLING_PERIODS as readonly unknown[]).includes(value);
+}
+
+/** How often a Stripe price is paid. Null for one we don't sell; undefined when there is no price to read. */
+export function billingPeriodOf(price: { recurring?: { interval: string; interval_count: number } | null } | null | undefined): BillingPeriod | null | undefined {
+  if (!price?.recurring) return undefined;
+  const { interval, interval_count } = price.recurring;
+  const months = interval === "month" ? interval_count : interval === "year" ? interval_count * 12 : null;
+  return BILLING_PERIODS.find((p) => PERIOD_MONTHS[p] === months) ?? null;
+}
+
 /** The environment variable holding each price's ID. A plan with no entry for a period isn't sold that way. */
 export const PRICE_ENV: Record<SubscriptionPlan, Partial<Record<BillingPeriod, string>>> = {
   basic: { monthly: "STRIPE_PRICE_BASIC" },

@@ -212,7 +212,7 @@ describe("/api/admin/threats/switches", () => {
     const res = await call(switchesHandler, "PATCH", { name: "threat_watch.board", disabled: true });
     expect(res._getStatusCode()).toBe(200);
     expect(state.calls[0]).toMatchObject({ table: "tool_kill_switches", op: "upsert", values: { tool_name: "threat_watch.board", disabled: true, updated_by: "admin-1" } });
-    expect(auditMock).toHaveBeenCalledWith(expect.anything(), { actorId: "admin-1", action: "admin.tool_disabled", resourceType: "threat_watch_switch", resourceId: "threat_watch.board" });
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), { actorId: "admin-1", ownerId: null, action: "admin.tool_disabled", resourceType: "threat_watch_switch", resourceId: "threat_watch.board" });
     await call(switchesHandler, "PATCH", { name: "threat_watch.board", disabled: false });
     expect(auditMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ action: "admin.tool_enabled" }));
   });

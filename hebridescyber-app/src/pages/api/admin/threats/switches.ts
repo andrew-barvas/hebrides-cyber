@@ -27,6 +27,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAuditEvent(supabaseAdmin, {
     actorId: adminId,
+    ownerId: null,
     action: disabled ? "admin.tool_disabled" : "admin.tool_enabled",
     resourceType: "threat_watch_switch",
     resourceId: name,

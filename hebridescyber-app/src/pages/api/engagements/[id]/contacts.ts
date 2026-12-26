@@ -56,6 +56,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (result.status !== "ok") return sendEngagementFailure(res, ROUTE, result);
 
   const counts = Object.fromEntries(CONTACT_KINDS.map((k) => [k, result.data.filter((c) => c.kind === k).length]));
-  await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "engagement.contacts_updated", resourceType: "engagement", resourceId: id, metadata: counts });
+  await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: loaded.data.owner, action: "engagement.contacts_updated", resourceType: "engagement", resourceId: id, metadata: counts });
   return res.status(200).json({ contacts: result.data });
 }

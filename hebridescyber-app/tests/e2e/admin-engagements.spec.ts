@@ -27,7 +27,7 @@ const METRICS = {
   scansByStatus: {},
   planBreakdown: [],
   mrrUsd: 0,
-  revenue: { payingMrrGbp: 0, payingCount: 0, compedCount: 0, bespokeCount: 0, byPlan: [], pastDueCount: 0, newSubs30d: 0, cancellations30d: 0, churnRatePct: null },
+  revenue: { payingMrrGbp: 0, payingCount: 0, compedCount: 0, bespokeCount: 0, unknownPeriodCount: 0, byPlan: [], pastDueCount: 0, newSubs30d: 0, cancellations30d: 0, churnRatePct: null },
   recentSignups: [],
 };
 
@@ -63,14 +63,14 @@ const PLAN = {
   },
 };
 
-function newEngagement(reference: string): Engagement {
+function newEngagement(reference: string, profile: string): Engagement {
   return {
     id: ID,
     owner: OWNER,
     reference,
     customer_name: null,
     state: "booked",
-    scan_profile: "exposure",
+    scan_profile: profile,
     window_start: null,
     window_end: null,
     expires_at: null,
@@ -114,7 +114,8 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean } = {}) {
     "GET /api/admin/exploit-simulations": { json: { simulation: null } },
     "POST /api/admin/exploit-simulations": { status: 201, json: { simulation: PLAN, withoutFindings: [], incomplete: false } },
     "POST /api/engagements": (call) => {
-      engagement = newEngagement((call.body as { reference: string }).reference);
+      const { reference, scanProfile } = call.body as { reference: string; scanProfile: string };
+      engagement = newEngagement(reference, scanProfile);
       return { status: 201, json: { engagement } };
     },
     [`GET /api/engagements/${ID}`]: () =>
@@ -272,6 +273,20 @@ test("a re-check plan shows what is worth confirming and what is in the way, on 
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/plan-desk.png` });
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("an active-testing engagement says our scans are passive, before and after booking", async ({ page }) => {
+  await open(page);
+  const warning = page.getByText("Active testing is switched off for the whole platform");
+  await page.getByLabel("Customer email or user id").fill(EMAIL);
+  await page.getByRole("button", { name: "Find customer" }).click();
+  await page.getByLabel("Reference", { exact: true }).fill("ENG-2026-001");
+  await expect(warning).toHaveCount(0);
+  await page.getByLabel("Testing profile").selectOption("offensive");
+  await expect(warning).toHaveCount(1);
+  await page.getByRole("button", { name: "Book engagement" }).click();
+  await expect(page.getByRole("heading", { name: "Engagement ENG-2026-001" })).toBeVisible();
+  await expect(warning.last()).toBeVisible();
 });
 
 test("cancelling the stop sends nothing", async ({ page }) => {

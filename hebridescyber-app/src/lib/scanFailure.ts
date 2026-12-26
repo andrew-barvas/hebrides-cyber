@@ -13,6 +13,7 @@ export type ScanFailureCode =
   | "invalid_target"
   | "not_allowed"
   | "stopped"
+  | "cancelled"
   | "test_not_repeated"
   | "internal";
 
@@ -71,6 +72,7 @@ const TEXT: ReadonlyMap<string, string> = new Map<ScanFailureCode, string>([
   ["invalid_target", "This isn't a web address we can scan. Check it starts with http:// or https://, then run the scan again."],
   ["not_allowed", "This scan isn't allowed with your current plan or authorisation, so it didn't finish. Contact us if you think that's wrong."],
   ["stopped", "Testing was stopped before it finished. It won't restart on its own, and no results were saved."],
+  ["cancelled", "This scan was cancelled. No results were saved, and your findings haven't changed."],
   ["test_not_repeated", "This test was interrupted before it finished. We never repeat this kind of test automatically, so start it again when you're ready."],
   ["internal", "Something went wrong on our side and this scan couldn't finish. Please run it again, and contact us if it keeps happening."],
 ]);
@@ -81,3 +83,6 @@ const FALLBACK = "This scan didn't finish. Please run it again, and contact us i
 export function customerFailureText(code: string | null | undefined): string {
   return TEXT.get(code ?? "") ?? FALLBACK;
 }
+
+/** What a scan its customer cancelled says about itself. */
+export const CANCELLED_DETAIL = "Cancelled by the customer.";

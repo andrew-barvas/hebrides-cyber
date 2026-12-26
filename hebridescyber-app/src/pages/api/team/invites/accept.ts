@@ -42,17 +42,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const { data: team } = await supabaseAdmin.from("teams").select("id, name, owner_id").eq("id", invite.team_id).maybeSingle();
   if (!team) return res.status(404).json({ error: "That team no longer exists." });
-  const teamName = (team as { name: string }).name;
+  const { name: teamName, owner_id: ownerId } = team as { name: string; owner_id: string };
 
   if (body.action === "view") return res.status(200).json({ teamName, role: invite.role });
   if (body.action === "decline") {
     const { error } = await supabaseAdmin.from("team_invites").delete().eq("id", invite.id).is("accepted_at", null);
     if (error) return respondInternalError(res, "team/invites/accept", error);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "team.invite_declined", resourceType: "team", resourceId: invite.team_id, metadata: { role: invite.role } });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId, action: "team.invite_declined", resourceType: "team", resourceId: invite.team_id, metadata: { role: invite.role } });
     return res.status(200).json({ declined: true, teamName });
   }
 
-  const gate = await planGate(supabaseAdmin, (team as { owner_id: string }).owner_id, "agency");
+  const gate = await planGate(supabaseAdmin, ownerId, "agency");
   if (gate === "error") return res.status(500).json({ error: "Could not check the team's plan. Try again." });
   if (gate === "denied") return res.status(403).json({ error: "This team can't take new members at the moment. Ask the person who invited you." });
 
@@ -65,6 +65,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .upsert({ team_id: invite.team_id, user_id: caller.ownerId, role: invite.role }, { onConflict: "team_id,user_id", ignoreDuplicates: true });
   if (joinError) return respondInternalError(res, "team/invites/accept", joinError);
   await supabaseAdmin.from("team_invites").update({ accepted_at: new Date().toISOString() }).eq("id", invite.id);
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "team.invite_accepted", resourceType: "team", resourceId: invite.team_id, metadata: { role: invite.role } });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId, action: "team.invite_accepted", resourceType: "team", resourceId: invite.team_id, metadata: { role: invite.role } });
   return res.status(200).json({ joined: true, teamName, role: invite.role });
 }

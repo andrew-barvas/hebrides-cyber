@@ -28,6 +28,7 @@
 //
 // Fail-closed: every lookup here degrades to "no", never to "yes".
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { activeTestingEnabled } from "./activeTesting";
 import { logAuditEvent } from "./audit";
 import { loadEngagementScopeFacts } from "./exploitability/load";
 import { checkScope } from "./exploitability/scope/scopeGuard";
@@ -112,7 +113,8 @@ export async function evaluateOffensiveGate(
  * Audits a gate decision against a scan job. A refusal is `offensive_scan.refused`
  * and, when an engagement was involved, `engagement_scope.refused` on the
  * engagement too, so its own history shows the attempt. A pass is
- * `offensive_scan.ran`, carrying the engagement id that tied it to a signed scope.
+ * `offensive_scan.ran`, carrying the engagement id that tied it to a signed scope,
+ * and whether active tools could run at all (activeTesting.ts).
  * Best-effort, like every audit call: it never decides anything.
  */
 export async function auditOffensiveGate(
@@ -124,15 +126,17 @@ export async function auditOffensiveGate(
   if (decision.allowed) {
     await logAuditEvent(admin, {
       actorId: job.owner,
+      ownerId: job.owner,
       action: "offensive_scan.ran",
       resourceType: "scan_job",
       resourceId: job.id,
-      metadata: { target_url: job.target_url, profile, engagement_id: decision.engagementId },
+      metadata: { target_url: job.target_url, profile, engagement_id: decision.engagementId, active_testing: activeTestingEnabled() },
     });
     return;
   }
   await logAuditEvent(admin, {
     actorId: job.owner,
+    ownerId: job.owner,
     action: "offensive_scan.refused",
     resourceType: "scan_job",
     resourceId: job.id,
@@ -148,6 +152,7 @@ export async function auditOffensiveGate(
   if (decision.engagementId && (decision.reason === "out_of_engagement_scope" || decision.reason === "engagement_profile_disallows")) {
     await logAuditEvent(admin, {
       actorId: job.owner,
+      ownerId: job.owner,
       action: "engagement_scope.refused",
       resourceType: "engagement",
       resourceId: decision.engagementId,

@@ -9,6 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "./audit";
 import { decryptSecret, encryptSecret } from "./credentialEncryption";
+import { isMissingSchemaError } from "./dbErrors";
 import type { Loaded } from "./engagementProgress";
 import type { EngagementRow } from "./engagements";
 
@@ -123,6 +124,10 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
       : []),
   ];
   let count = 0;
+  const reasons = await admin.from("engagement_fix_dates").update({ note: "" }).eq("engagement_id", engagementId).neq("note", "").select("id");
+  // Before migration 139 there are none, and the rest must still go.
+  if (reasons.error && !isMissingSchemaError(reasons.error)) return { ok: false, error: reasons.error };
+  count += (reasons.data ?? []).length;
   for (const step of steps) {
     const { data, error } = await step;
     if (error) return { ok: false, error };
@@ -167,7 +172,7 @@ export async function applyEngagementRetention(admin: SupabaseClient, now = new 
 
 /** Our side opened a customer's engagement evidence: who, when and what, never the content. */
 export function auditEvidenceRead(admin: SupabaseClient, adminId: string, engagementId: string, what: string): Promise<void> {
-  return logAuditEvent(admin, { actorId: adminId, action: "engagement_evidence.viewed", resourceType: "engagement", resourceId: engagementId, metadata: { what } });
+  return logAuditEvent(admin, { actorId: adminId, ownerId: null, action: "engagement_evidence.viewed", resourceType: "engagement", resourceId: engagementId, metadata: { what } });
 }
 
 export type Handling = { evidence_retention_days: number; evidence_deleted_at: string | null; approved_at: string | null; created_by: string | null; details_changed_by: string | null; approved_by: string | null };

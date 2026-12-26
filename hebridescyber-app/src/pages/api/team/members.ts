@@ -71,6 +71,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   return res.status(405).json({ error: "Method not allowed" });
 }
 
+/** The address goes in the log, so it still says who once they're gone. A failed read only leaves it out. */
+async function emailOf(userId: string): Promise<string | null> {
+  const { data, error } = await supabaseAdmin.from("users").select("email").eq("id", userId).maybeSingle();
+  if (error) console.error("[team/members] could not read an address for the audit log:", error.message);
+  return (data as { email: string | null } | null)?.email ?? null;
+}
+
 async function invite(req: NextApiRequest, res: NextApiResponse, callerId: string) {
   const body = parseBody(inviteSchema, req.body, res);
   if (!body) return;
@@ -137,6 +144,7 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
   if (inviteError || !created) return respondInternalError(res, "team/members", inviteError ?? new Error("invite not created"));
   await logAuditEvent(supabaseAdmin, {
     actorId: callerId,
+    ownerId: team.owner_id,
     action: "team.invite_created",
     resourceType: "team",
     resourceId: teamId,
@@ -162,6 +170,7 @@ async function setRole(req: NextApiRequest, res: NextApiResponse, callerId: stri
     return res.status(403).json({ error: "Only the team owner can change a member's role" });
   }
 
+  const before = await getMembership(teamId, userId);
   const { data: changed, error } = await supabaseAdmin
     .from("team_members")
     .update({ role })
@@ -174,10 +183,11 @@ async function setRole(req: NextApiRequest, res: NextApiResponse, callerId: stri
 
   await logAuditEvent(supabaseAdmin, {
     actorId: callerId,
+    ownerId: team.owner_id,
     action: "team_member.role_changed",
     resourceType: "team",
     resourceId: teamId,
-    metadata: { target_user_id: userId, new_role: role },
+    metadata: { target_user_id: userId, email: await emailOf(userId), from: before?.role ?? null, new_role: role },
   });
 
   return res.status(200).json({ ok: true });
@@ -212,10 +222,11 @@ async function remove(req: NextApiRequest, res: NextApiResponse, callerId: strin
 
   await logAuditEvent(supabaseAdmin, {
     actorId: callerId,
+    ownerId: team.owner_id,
     action: isSelf ? "team_member.left" : "team_member.removed",
     resourceType: "team",
     resourceId: teamId,
-    metadata: isSelf ? null : { removed_user_id: userId },
+    metadata: isSelf ? null : { removed_user_id: userId, email: await emailOf(userId) },
   });
 
   return res.status(200).json({ ok: true });

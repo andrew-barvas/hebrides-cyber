@@ -77,7 +77,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const closed = await closeRetest(supabaseAdmin, engagement.id, body.retestId, "cancelled", access.callerId);
     if (!closed.ok) return respondInternalError(res, ROUTE, closed.error, { publicMessage: "Could not cancel the retest" });
     if (!closed.data) return res.status(409).json({ error: "That retest isn't waiting any more. Reload to see where it is." });
-    await logAuditEvent(supabaseAdmin, { actorId: access.callerId, action: "engagement_retest.cancelled", resourceType: "engagement", resourceId: engagement.id, metadata: { retest_id: body.retestId } });
+    await logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: engagement.owner, action: "engagement_retest.cancelled", resourceType: "engagement", resourceId: engagement.id, metadata: { retest_id: body.retestId } });
     await notifyTeam(engagement.reference, "The customer cancelled a retest. Don't test again");
     return res.status(200).json({ ok: true });
   }
@@ -117,7 +117,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await closeRetest(supabaseAdmin, engagement.id, saved.data, "cancelled", access.callerId);
     return res.status(409).json({ error: "This engagement was stopped, so testing again needs a new engagement." });
   }
-  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, action: "engagement_retest.requested", resourceType: "engagement", resourceId: engagement.id, metadata: { retest_id: saved.data, findings: chosen.length, authorised_until: until.toISOString() } });
+  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: engagement.owner, action: "engagement_retest.requested", resourceType: "engagement", resourceId: engagement.id, metadata: { retest_id: saved.data, findings: chosen.length, authorised_until: until.toISOString() } });
   await notifyTeam(engagement.reference, `The customer asked for ${chosen.length} finding${chosen.length === 1 ? "" : "s"} to be tested again`);
   return res.status(201).json({ id: saved.data });
 }

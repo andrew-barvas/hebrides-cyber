@@ -98,7 +98,7 @@ describe("POST /api/team/members (invite) — E-02 plan gate", () => {
     // The same answer as for an address with no account (next test): nothing here says which it is.
     const body = JSON.parse(res._getData());
     expect(body).toEqual({ invited: "pending", email: "new@example.com", role: "member", inviteUrl: expect.stringMatching(/\/join\/[A-Za-z0-9_-]{43}$/), expiresAt: "2026-11-28T00:00:00Z" });
-    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team.invite_created", metadata: { email: "new@example.com", role: "member" } }));
+    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team.invite_created", ownerId: OWNER_ID, metadata: { email: "new@example.com", role: "member" } }));
   });
 
   it("refuses a full team the same way whether or not the address has an account", async () => {
@@ -159,13 +159,14 @@ describe("changing and removing members", () => {
   });
 
   it("changes a member's role and records it", async () => {
-    queues.team_members = [{ data: [{ user_id: INVITEE_ID }], error: null }];
+    queues.team_members = [member("auditor"), { data: [{ user_id: INVITEE_ID }], error: null }];
+    queues.users = [{ data: { email: "m@example.test" }, error: null }];
     expect(await call("PATCH", { user_id: INVITEE_ID, role: "admin" })).toEqual({ status: 200, body: { ok: true } });
-    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team_member.role_changed" }));
+    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team_member.role_changed", ownerId: OWNER_ID, metadata: { target_user_id: INVITEE_ID, email: "m@example.test", from: "auditor", new_role: "admin" } }));
   });
 
   it("doesn't claim to change, or record, the role of someone who isn't on the team", async () => {
-    queues.team_members = [{ data: [], error: null }];
+    queues.team_members = [{ data: null, error: null }, { data: [], error: null }];
     expect((await call("PATCH", { user_id: INVITEE_ID, role: "admin" })).status).toBe(404);
     expect(logAuditEventMock).not.toHaveBeenCalled();
   });

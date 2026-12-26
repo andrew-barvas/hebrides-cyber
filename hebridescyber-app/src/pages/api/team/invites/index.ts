@@ -14,14 +14,15 @@ import { logAuditEvent } from "@/lib/audit";
 const cancelSchema = z.object({ team_id: z.string().min(1), id: z.string().min(1) });
 
 /** Throws when the team or membership can't be read. */
-async function canManage(teamId: string, callerId: string): Promise<"ok" | "not_found" | "forbidden"> {
+async function canManage(teamId: string, callerId: string): Promise<{ ownerId: string } | "not_found" | "forbidden"> {
   const { data: team, error } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
   if (error) throw new Error(error.message);
   if (!team) return "not_found";
-  if ((team as { owner_id: string }).owner_id === callerId) return "ok";
+  const ownerId = (team as { owner_id: string }).owner_id;
+  if (ownerId === callerId) return { ownerId };
   const { data: m, error: memberError } = await supabaseAdmin.from("team_members").select("role").eq("team_id", teamId).eq("user_id", callerId).maybeSingle();
   if (memberError) throw new Error(memberError.message);
-  return (m as { role?: string } | null)?.role === "admin" ? "ok" : "forbidden";
+  return (m as { role?: string } | null)?.role === "admin" ? { ownerId } : "forbidden";
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -62,7 +63,7 @@ async function handle(req: NextApiRequest, res: NextApiResponse) {
     if (access === "forbidden") return res.status(403).json({ error: "Only the team owner or an admin can cancel invitations" });
     const { error } = await supabaseAdmin.from("team_invites").delete().eq("team_id", body.team_id).eq("id", body.id).is("accepted_at", null);
     if (error) return respondInternalError(res, "team/invites", error);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "team.invite_cancelled", resourceType: "team", resourceId: body.team_id, metadata: { invite_id: body.id } });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: access.ownerId, action: "team.invite_cancelled", resourceType: "team", resourceId: body.team_id, metadata: { invite_id: body.id } });
     return res.status(200).json({ cancelled: true });
   }
 

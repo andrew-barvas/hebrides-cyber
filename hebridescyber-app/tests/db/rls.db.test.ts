@@ -449,6 +449,35 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("cve_likelihood", () => {
+    it("is service-role-only and holds at most 60 points a flaw", async () => {
+      await db.pool.query("insert into cve_likelihood (cve_id, points) values ('CVE-2099-30000', '[[\"2026-12-25\", 0.1]]')");
+      await expectServiceRoleOnly(["cve_likelihood"]);
+      await db.pool.query("delete from cve_likelihood where cve_id = 'CVE-2099-30000'");
+      const ADD = "insert into cve_likelihood (cve_id, points) values ($1, (select jsonb_agg(jsonb_build_array('2026-12-25', 0.1)) from generate_series(1, $2::int)))";
+      expect(await asActor(db, service, (c) => attempt(c, ADD, ["CVE-2099-30001", 61]))).toMatchObject({ ok: false, code: "23514" });
+      expect(await asActor(db, service, (c) => attempt(c, ADD, ["not-a-cve", 1]))).toMatchObject({ ok: false, code: "23514" });
+      expect(await asActor(db, asA, (c) => attempt(c, ADD, ["CVE-2099-30002", 1]))).toMatchObject({ ok: false, code: "42501" });
+    });
+  });
+
+  describe("engagement_fix_dates", () => {
+    it("is service-role-only, and goes with its engagement", async () => {
+      const DATE = "insert into engagement_fix_dates (engagement_id, owner, host, check_id, due_on, from_team) values ($1, $2, 'a.example', 'manual:1', '2027-01-31', false)";
+      await seededEngagement(
+        "ref-fix-date",
+        async (eng) => {
+          await db.pool.query(DATE, [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_fix_dates"]);
+          expect(await asActor(db, asA, (c) => attempt(c, DATE, [eng, A]))).toMatchObject({ ok: false, code: "42501" });
+        },
+      );
+      expect(await count(service, "select 1 from engagement_fix_dates")).toBe(0);
+    });
+  });
+
   describe("engagement_secrets", () => {
     it("are service-role-only, and the database refuses one that isn't sealed or only half erased", async () => {
       await seededEngagement(
