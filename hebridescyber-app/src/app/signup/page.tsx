@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getSession, signInWithMagicLink } from "@/lib/auth";
+import { getUser, signInWithMagicLink } from "@/lib/auth";
 import { safeNextPath } from "@/lib/safeRedirect";
 import { TERMS_VERSION } from "@/lib/terms";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
@@ -33,8 +33,9 @@ function SignupForm() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    getSession().then((session) => {
-      if (session) router.replace(redirectTo);
+    // Ask the server: a saved sign-in may have ended (see the sign-in page).
+    getUser().then((user) => {
+      if (user) router.replace(redirectTo);
     });
   }, [router, redirectTo]);
 

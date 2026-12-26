@@ -5,7 +5,7 @@ import { TERMS_VERSION } from "@/lib/terms";
 
 const { magicLink } = vi.hoisted(() => ({ magicLink: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
-vi.mock("@/lib/auth", () => ({ getSession: async () => null, signInWithMagicLink: magicLink, signInWithGoogle: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ getUser: async () => null, signInWithMagicLink: magicLink, signInWithGoogle: vi.fn() }));
 
 import SignupPage from "./page";
 

@@ -4,10 +4,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-const { getSessionMock } = vi.hoisted(() => ({ getSessionMock: vi.fn() }));
+const { getUserMock } = vi.hoisted(() => ({ getUserMock: vi.fn() }));
 
 vi.mock("@/lib/auth", () => ({
-  getSession: getSessionMock,
+  getUser: getUserMock,
   signInWithMagicLink: vi.fn(),
   signInWithPassword: vi.fn(),
 }));
@@ -27,8 +27,8 @@ async function hintShown(): Promise<boolean> {
 
 describe("the demo-accounts hint on the sign-in page", () => {
   beforeEach(() => {
-    getSessionMock.mockReset();
-    getSessionMock.mockResolvedValue(null);
+    getUserMock.mockReset();
+    getUserMock.mockResolvedValue(null);
   });
 
   afterEach(() => {
