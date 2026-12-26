@@ -33,7 +33,7 @@ export function quietNotice(devices: Pick<QuietDevice, "name" | "last_seen_at">[
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;color:#111827;">
       <h2 style="font-size:20px;">${escapeHtml(title)}</h2>
       <ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>
-      <p>Until a device reports again we can't tell whether its updates are installed. It may only be switched off or put away. If it's in use, check the agent is still installed and can reach the internet. If it's gone for good, revoke it on the devices page.</p>
+      <p>Until a device reports again we can't tell whether its updates are installed. It may only be switched off or put away. If it's in use, check the agent is still installed and can reach the internet. If it's gone for good, revoke it on the devices page. If your plan has just started again after a gap, we turned reports away until then, so give it a day.</p>
       <p>After 30 days without a report a device's token expires, and it has to be added again.</p>
       <p><a href="${escapeHtml(dashboardUrl)}">Open your devices</a></p>
       <p style="color:#4b5563;font-size:12px;">We write once each time a device goes quiet. You can switch these emails off in your account settings.</p>

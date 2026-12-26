@@ -141,6 +141,14 @@ describe("MonitoredTargets", () => {
     expect(within(screen.getByText("https://mine.example").closest("li")!).getByRole("button", { name: "Remove" })).toBeInTheDocument();
   });
 
+  it("keeps your controls when who you are couldn't be read", async () => {
+    getUserMock.mockResolvedValue({ data: { user: null } });
+    state.targets = [{ id: "t1", target_url: "https://mine.example", created_at: "2026-01-01T00:00:00Z" }];
+    render(<MonitoredTargets />);
+    expect(await screen.findByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(screen.queryByText(/Belongs to/)).toBeNull();
+  });
+
   it("says so when a site wasn't removed", async () => {
     state.targets = [{ id: "t1", target_url: "https://mine.example", created_at: "2026-01-01T00:00:00Z" }];
     state.removeFails = true;

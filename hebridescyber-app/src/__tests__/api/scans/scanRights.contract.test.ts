@@ -14,6 +14,8 @@ vi.mock("@/lib/apiAuth", () => {
   return { authenticateApiRequest: async () => caller(), authenticateApiScope: async () => ({ ok: true, caller: caller() }), supabaseAdmin: db };
 });
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }), getClientIp: () => null }));
+vi.mock("@/lib/githubApp", () => ({ resolveGithubAuth: async () => ({ token: "t", source: "app" }) }));
+vi.mock("@/lib/repoProof", () => ({ checkRepoProof: async () => "ok", repoProofInstructions: () => "" }));
 vi.mock("@/lib/scoreBenchmark", () => ({ isBenchmarkEnabled: () => true, scanBenchmark: async () => null }));
 
 import rights from "@/pages/api/scans/[id]/rights";
@@ -29,6 +31,8 @@ import pack from "@/pages/api/v1/scans/[id]/remediation-pack";
 import pdf from "@/pages/api/generate-report";
 import aiFix from "@/pages/api/scans/[id]/ai-fix";
 import shares from "@/pages/api/scans/[id]/shares";
+import fixPr from "@/pages/api/generate-fix-pr";
+import fixPlans from "@/pages/api/fix-plans/index";
 import screenshots from "@/pages/api/scans/[id]/screenshots/index";
 
 const SCAN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -51,11 +55,12 @@ const ROUTES: Partial<Record<ScanAction, Array<{ handler: NextApiHandler; method
     { handler: pdf, method: "GET", query: { scan_id: SCAN } },
   ],
   ai_fix: [{ handler: aiFix, method: "POST", body: CHECK }],
+  fix_pr: [{ handler: fixPr, method: "POST", body: { scanId: SCAN, githubRepo: "me/site" } }],
   share: [{ handler: shares, method: "GET" }],
   screenshots: [{ handler: screenshots, method: "GET" }],
 };
-/** These routes take no scan: each works on the caller's own repository, site or plans, so there is no refusal to compare. */
-const OWN_THINGS_ONLY: ScanAction[] = ["fix_pr", "profile", "fix_plan"];
+/** profile works on the caller's own site and takes no scan, so it never refuses. fix_plan has its own test below. */
+const NOT_COMPARED: ScanAction[] = ["profile", "fix_plan"];
 
 async function call(caller: string, handler: NextApiHandler, method: RequestMethod, body?: object, query: object = {}) {
   m.caller = caller;
@@ -75,13 +80,15 @@ beforeEach(() => {
     team_members: ROLES.map((role) => ({ team_id: "team", user_id: idFor(role), role })),
     users: [{ id: OWNER, email: "boss@x.test" }],
     ticket_integrations: [{ owner: OWNER, provider: "jira" }],
-    subscriptions: [],
+    // Everyone has a plan and a repository of their own, so only whose scan it is can refuse them.
+    subscriptions: ROLES.map((role) => ({ owner: idFor(role), plan: "agency", status: "active" })),
+    repo_connections: ROLES.map((role) => ({ owner: idFor(role), github_repo: "me/site" })),
   });
 });
 
 describe("what the page offers matches what the routes allow", () => {
   it("covers every action", () => {
-    expect([...Object.keys(ROUTES), ...OWN_THINGS_ONLY].sort()).toEqual([...SCAN_ACTIONS].sort());
+    expect([...Object.keys(ROUTES), ...NOT_COMPARED].sort()).toEqual([...SCAN_ACTIONS].sort());
   });
 
   describe.each(ROLES)("%s", (role) => {
@@ -93,6 +100,14 @@ describe("what the page offers matches what the routes allow", () => {
       }
     });
   });
+});
+
+it("a fix plan is hidden from every member, though the route would let an acting role make one", async () => {
+  for (const role of ROLES) {
+    const res = await call(idFor(role), fixPlans, "POST", { scanId: SCAN, checkIds: [CHECK.checkId] });
+    expect(refused(res), role).toBe(role === "auditor" || role === "member");
+    expect(scanActions(role)).not.toContain("fix_plan");
+  }
 });
 
 describe("GET /api/scans/[id]/rights", () => {

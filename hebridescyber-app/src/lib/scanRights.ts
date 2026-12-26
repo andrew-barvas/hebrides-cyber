@@ -19,7 +19,8 @@ const NEEDS = {
   share: "owner",
   screenshots: "owner",
   profile: "owner",
-  // The route lets an acting role make one, but its list shows the caller's own plans, so they'd never see it again.
+  // The route lets an acting role make one, but the plan belongs to the owner and the list
+  // shows only the caller's own, so they could never see or withdraw it again.
   fix_plan: "owner",
 } as const;
 

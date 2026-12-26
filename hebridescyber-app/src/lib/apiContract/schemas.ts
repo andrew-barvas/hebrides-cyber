@@ -35,7 +35,7 @@ export const summarySchema = z.object({
       high: count,
       info: count,
       known_exploited: count.describe("On a flaw CISA lists as exploited somewhere, not necessarily on you."),
-      overdue: count.nullable().describe("null when your plan has no fix deadlines."),
+      overdue: count.nullable().describe("null when your plan has no fix deadlines, or when could_not_check names deadlines and we couldn't read them."),
       in_progress: count,
       accepted: count.describe("Accepted rather than fixed. Not in open."),
       set_aside: count.describe("Snoozed or marked a false positive. Not in open."),
@@ -51,7 +51,7 @@ export const summarySchema = z.object({
   assets: z.object({ known: count, by_kind: z.array(z.object({ kind: z.enum(ASSET_KINDS), known: count, seen_recently: count.nullable().describe("null for kit you list yourself: nothing we run looks for it.") })) }).nullable(),
   trend: z.object({ since: z.string().describe("A date."), open: count, critical: count }).nullable().describe("Open findings on the oldest day of the last 30 to compare with. null until there is a week of them."),
   attention: z.array(z.object({ key: z.string().describe("A fixed word, such as certs_expired."), count, text: z.string() })).describe("What needs a person, most urgent first."),
-  could_not_check: z.array(z.enum(SUMMARY_SECTIONS)).describe("Sections we couldn't read. A null section named here isn't clear, it's unknown; one that isn't named is a section you don't use."),
+  could_not_check: z.array(z.enum(SUMMARY_SECTIONS)).describe("Sections we couldn't read. A null section named here isn't clear, it's unknown; one that isn't named is a section you don't use. deadlines means findings.overdue."),
 });
 
 // ---- Scans -----------------------------------------------------------------------------------

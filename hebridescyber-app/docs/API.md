@@ -132,7 +132,9 @@ add it: the counts cover the whole account, including tracked threats.
 
 No site, device or finding is named. A section is `null` when you don't use
 it, or when it couldn't be read; `could_not_check` names the ones that
-couldn't, so `null` there means unknown, never clear.
+couldn't, so `null` there means unknown, never clear. `deadlines` in that list
+is about `findings.overdue`, which is otherwise `null` when your plan has no fix
+deadlines.
 `findings.complete: false` means the counts are minimums. What each number
 counts: [`PULSE.md`](PULSE.md).
 

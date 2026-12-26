@@ -100,6 +100,13 @@ describe("GET /api/v1/summary", () => {
     expect((await call(good.plaintext))._getJSONData().could_not_check).not.toContain("trend");
   });
 
+  it("says deadlines it couldn't read are unknown, not missing from the plan", async () => {
+    m.load.mockResolvedValue({ ...pulse, couldNotCheck: ["deadlines"] });
+    const body = (await call(good.plaintext))._getJSONData();
+    expectContract(summarySchema, body);
+    expect(body).toMatchObject({ findings: { overdue: null }, could_not_check: ["deadlines"] });
+  });
+
   it("keeps to GET and to its limit, and fails without a reason in the answer", async () => {
     expect((await call(good.plaintext, "POST"))._getStatusCode()).toBe(405);
     m.rate.mockResolvedValue({ allowed: false, retryAfterSeconds: 30 });

@@ -44,7 +44,9 @@ describe("sendQuietDeviceNotices", () => {
     await run();
     find("a").last_seen_at = ago(-1);
     expect((await run(new Date(Date.parse(ago(-10))))).sent).toBe(0);
+    find("b").last_seen_at = ago(-15); // so only "a" can be the reason for an email
     expect((await run(new Date(Date.parse(ago(-16))))).sent).toBe(1);
+    expect(deliver.mock.calls[1][3].lines).toEqual(["PC a: last reported on 27 December 2026"]);
   });
 
   it("puts several in one email", async () => {

@@ -2,7 +2,7 @@
 // PATCH (set a key's IP allowlist or its scopes), DELETE (revoke).
 //
 // Scopes (migration 094, docs/THREAT-WATCH.md §7.1): a key made without
-// `scopes` gets DEFAULT_KEY_SCOPES; threats:write is opt-in.
+// `scopes` gets DEFAULT_KEY_SCOPES; threats:write and summary:read are opt-in.
 //
 // Deliberately session-only: authenticating here with an API key is rejected.
 // A key that can mint further keys turns one leaked CI secret into permanent

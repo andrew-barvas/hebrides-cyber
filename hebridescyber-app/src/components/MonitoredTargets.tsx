@@ -85,7 +85,8 @@ export default function MonitoredTargets() {
   const [pausesUnread, setPausesUnread] = useState(false);
   /** A team member can also see the sites of the account they belong to. Those aren't theirs to change, and don't use up their own plan. */
   const [userId, setUserId] = useState<string | null>(null);
-  const isOwn = (t: Target) => !t.owner || t.owner === userId;
+  // Who you are couldn't be read: keep every control, as the server decides anyway.
+  const isOwn = (t: Target) => !t.owner || !userId || t.owner === userId;
   const ownSites = targets.filter(isOwn);
   const teams = useTeamAccounts(useSessionToken());
 
@@ -104,7 +105,7 @@ export default function MonitoredTargets() {
     if (fetchError) setError(fetchError.message);
     const list = (data ?? []) as Target[];
     setTargets(list);
-    setUserId(user?.id ?? null);
+    setUserId((known) => user?.id ?? known);
 
     // Separate from the main select so a database without migration 067
     // still lists its targets.
