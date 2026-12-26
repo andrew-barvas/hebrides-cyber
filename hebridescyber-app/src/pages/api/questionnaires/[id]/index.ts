@@ -15,6 +15,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { isMissingSchemaError } from "@/lib/dbErrors";
+import { chunk } from "@/lib/pagedRead";
 import { planGate } from "@/lib/planAccess";
 import { parseBody } from "@/lib/validate";
 import { isAiWordingConfigured } from "@/lib/questionnaire/aiWording";
@@ -76,17 +77,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const body = parseBody(patchSchema, req.body, res);
   if (!body) return;
 
-  const { data: found, error: readError } = await supabaseAdmin
-    .from("questionnaire_answers")
-    .select("id, status, answer, draft_answer, confidence")
-    .eq("questionnaire_id", id)
-    .eq("owner", caller.ownerId)
-    .in("id", body.answerIds);
-  if (readError) {
-    if (isMissingSchemaError(readError)) return res.status(503).json({ error: NOT_ENABLED });
-    return respondInternalError(res, ROUTE, readError);
+  const rows: ReviewRow[] = [];
+  for (const ids of chunk(body.answerIds)) {
+    const { data: found, error: readError } = await supabaseAdmin
+      .from("questionnaire_answers")
+      .select("id, status, answer, draft_answer, confidence")
+      .eq("questionnaire_id", id)
+      .eq("owner", caller.ownerId)
+      .in("id", ids);
+    if (readError) {
+      if (isMissingSchemaError(readError)) return res.status(503).json({ error: NOT_ENABLED });
+      return respondInternalError(res, ROUTE, readError);
+    }
+    rows.push(...((found ?? []) as ReviewRow[]));
   }
-  const rows = (found ?? []) as ReviewRow[];
   if (!rows.length) return res.status(404).json({ error: "No matching answers in this questionnaire" });
 
   const now = new Date().toISOString();
@@ -95,9 +99,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   let skipped: string[] = [];
 
   const apply = async (ids: string[], patch: Record<string, unknown>) => {
-    if (!ids.length) return null;
-    const { error } = await supabaseAdmin.from("questionnaire_answers").update(patch).eq("questionnaire_id", id).eq("owner", caller.ownerId).in("id", ids);
-    return error;
+    for (const some of chunk(ids)) {
+      const { error } = await supabaseAdmin.from("questionnaire_answers").update(patch).eq("questionnaire_id", id).eq("owner", caller.ownerId).in("id", some);
+      if (error) return error;
+    }
+    return null;
   };
 
   let error = null;

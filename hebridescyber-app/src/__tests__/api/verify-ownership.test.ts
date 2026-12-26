@@ -278,6 +278,23 @@ describe("POST /api/verify-ownership", () => {
       expect(res._getJSONData()).toEqual({ verified: true, method: "dns", monitoring: { status: "failed" } });
     });
 
+    it("doesn't say verified when that couldn't be saved", async () => {
+      queues.verifications = [{ data: { id: "v1", token: "tok", verified_at: null }, error: null }, { data: null, error: { message: "timeout" } }];
+      verifyDomainMock.mockResolvedValue({ verified: true, method: "dns" });
+      const { req, res } = mockReqRes({ action: "check", targetUrl: "https://example.com" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+      expect(startMonitoringMock).not.toHaveBeenCalled();
+      expect(logAuditEventMock).not.toHaveBeenCalled();
+    });
+
+    it("doesn't say there is nothing to check when the read failed", async () => {
+      queues.verifications = [{ data: null, error: { message: "timeout" } }];
+      const { req, res } = mockReqRes({ action: "check", targetUrl: "https://example.com" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+    });
+
     it("does not update the row and logs a failure audit event when verification fails", async () => {
       queues.verifications = [{ data: { id: "v1", token: "tok", verified_at: null }, error: null }];
       verifyDomainMock.mockResolvedValue({ verified: false, method: null, dns: "no_txt", file: "redirect" });

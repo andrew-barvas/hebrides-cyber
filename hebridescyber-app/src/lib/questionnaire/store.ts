@@ -1,6 +1,7 @@
 // Saving, loading and exporting questionnaires (migration 087). Server-only:
 // every read and write uses the service role, scoped to the caller's owner id.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readAllRows } from "../pagedRead";
 import { loadEvidenceFacts, type EvidenceFacts } from "./evidence";
 import { applyReuse, type PriorAnswer } from "./reuse";
 import { exportRows, questionRows, toCsv, toXlsx, type SheetTable, type SourceFormat } from "./spreadsheet";
@@ -142,9 +143,9 @@ export async function loadQuestionnaire(
     .maybeSingle();
   if (error) return { ok: false, notFound: false, error };
   if (!data) return { ok: false, notFound: true };
-  const answers = await supabaseAdmin.from("questionnaire_answers").select(ANSWER_COLUMNS).eq("questionnaire_id", id).eq("owner", ownerId).order("row_index", { ascending: true });
-  if (answers.error) return { ok: false, notFound: false, error: answers.error };
-  return { ok: true, questionnaire: data as QuestionnaireRow, answers: (answers.data ?? []) as AnswerRow[] };
+  const answers = await readAllRows<AnswerRow>(() => supabaseAdmin.from("questionnaire_answers").select(ANSWER_COLUMNS).eq("questionnaire_id", id).eq("owner", ownerId));
+  if (!answers.ok) return { ok: false, notFound: false, error: answers.error };
+  return { ok: true, questionnaire: data as QuestionnaireRow, answers: answers.rows.sort((a, b) => a.row_index - b.row_index) };
 }
 
 /** Pure: what one answer contributes to the export. Only a person's accepted answer is final. */

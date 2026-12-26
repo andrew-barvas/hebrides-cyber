@@ -49,7 +49,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const bearer = req.headers.authorization?.replace(/^Bearer\s+/i, "");
   const token = (typeof req.query.token === "string" ? req.query.token : undefined) ?? bearer;
-  const owner = await resolveIngestToken(supabaseAdmin, token);
+  let owner: string | null;
+  try {
+    owner = await resolveIngestToken(supabaseAdmin, token);
+  } catch (err) {
+    return respondInternalError(res, "dmarc/ingest", err as Error);
+  }
   if (!owner) return res.status(401).json({ error: "Invalid or missing ingest token" });
 
   let raw: Buffer;

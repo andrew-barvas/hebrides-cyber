@@ -93,6 +93,16 @@ describe("jwtFingerprint", () => {
     expect(WEAK_WITH_EXP).not.toContain(fp);
   });
 
+  it("stays the same when a site issues a fresh token of the same kind each visit, so the finding isn't new every scan", () => {
+    const issue = (payload: object) => `${Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url")}.${Buffer.from(JSON.stringify(payload)).toString("base64url")}.c2ln`;
+    const monday = issue({ iss: "https://shop.example", sub: "guest-1", iat: 1_800_000_000, exp: 1_800_003_600 });
+    const tuesday = issue({ iss: "https://shop.example", sub: "guest-2", iat: 1_800_086_400, exp: 1_800_090_000 });
+    expect(jwtFingerprint(tuesday)).toBe(jwtFingerprint(monday));
+    expect(jwtFingerprint(issue({ iss: "https://other.example", sub: "guest-1", iat: 1, exp: 2 }))).not.toBe(jwtFingerprint(monday));
+    // Nothing per issue in it: the token itself is what stays the same.
+    expect(jwtFingerprint(issue({ sub: "a" }))).not.toBe(jwtFingerprint(issue({ sub: "b" })));
+  });
+
   it("differs for different tokens", () => {
     expect(jwtFingerprint(WEAK_WITH_EXP)).not.toBe(jwtFingerprint(STRONG_NO_EXP));
   });

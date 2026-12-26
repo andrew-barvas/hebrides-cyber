@@ -20,7 +20,7 @@ import { isMissingSchemaError } from "../dbErrors";
 import type { EmailAttachment } from "../email";
 import { loadAssignees } from "../findingAssignments";
 import { renderHtmlPdf } from "../htmlPdf";
-import { markReportSent, type PlanCheck, type ReportFrequency, type SendReportEmail, deliverReportEmail } from "../scheduledReports";
+import { dueAtNewFrequency, markReportSent, type PlanCheck, type ReportFrequency, type SendReportEmail, deliverReportEmail } from "../scheduledReports";
 import { accountRole } from "../teamAccess";
 import { threatWatchEnabled } from "./config";
 import { gatherThreatReport, headline, REPORT_FORMATS, SECTION_LABELS, sectionsSchema, threatReportCsv, threatReportHtml, threatReportJson, type ReportFormat, type ReportSection, type ThreatReportData } from "./reportBuilder";
@@ -182,7 +182,11 @@ export async function updateThreatSchedule(
   }
   if (input.sections) patch.sections = input.sections;
   if (input.format) patch.format = input.format;
-  if (input.frequency) patch.frequency = input.frequency;
+  if (input.frequency) {
+    const due = await dueAtNewFrequency(supabase, { id: args.id, ownerId, kind: "threat_watch" }, input.frequency);
+    if (!due.ok) return dbFailure(due.error);
+    Object.assign(patch, due.patch);
+  }
   if (input.recipients) patch.recipients = input.recipients;
   if (input.enabled !== undefined) patch.enabled = input.enabled;
   const { data, error } = await supabase.from("scheduled_reports").update(patch).eq("id", args.id).eq("owner", ownerId).eq("kind", "threat_watch").select(SCHEDULE_COLUMNS).maybeSingle();
@@ -289,7 +293,7 @@ export async function runDueThreatReport(supabase: SupabaseClient, report: Threa
   const subject = `Threat Watch report${gathered.data.view ? `: ${gathered.data.view.name}` : ""}`;
   const delivery = await deliverReportEmail(to, { subject, html: emailHtml(gathered.data, deps.siteUrl, report.frequency), attachments: [{ filename: file.filename, content: file.content }] }, deps.send);
   if (delivery.delivered.length === 0) return { kind: "undelivered", failed: delivery.failed };
-  await markReportSent(supabase, report.id, report.frequency, now);
+  await markReportSent(supabase, report.id, report.frequency, now, report.next_due);
   await logAuditEvent(supabase, {
     actorId: null,
     ownerId: report.owner,

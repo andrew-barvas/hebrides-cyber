@@ -28,7 +28,8 @@
 //     npm run account:erase -- <email or user id> [--confirm] [--keep-stripe-subscription]
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
-import { cancelSubscriptionOnce, eraseAccount, findAccount, planErasure } from "../lib/accountErasure";
+import { cancelSubscriptionOnce, deleteOwnerBlobs, eraseAccount, findAccount, planErasure } from "../lib/accountErasure";
+import { SCREENSHOT_CONTAINER } from "../lib/estateScreenshots";
 import { getStripe } from "../lib/stripeClient";
 import { deleteOwnerDocumentFiles } from "../lib/trustDocuments";
 
@@ -80,12 +81,14 @@ async function main() {
       ? undefined
       : (id) => cancelSubscriptionOnce(getStripe(), id),
     deleteReportBlobs,
+    deleteStoredImages,
     deleteTrustDocuments: (ownerId) => deleteOwnerDocumentFiles(supabaseAdmin, ownerId),
   });
 
   if (result.stripeCancelled) console.log(`Cancelled Stripe subscription ${plan.stripeToCancel}.`);
   console.log(`Deleted ${result.reportsDeleted} report PDF(s)${result.reportsSkipped ? " (Blob Storage not configured — skipped)" : ""}.`);
   if (result.trustDocumentsDeleted) console.log(`Deleted ${result.trustDocumentsDeleted} profile document file(s).`);
+  if (result.imagesDeleted) console.log(`Deleted ${result.imagesDeleted} logo and screenshot file(s).`);
   console.log(`Deleted auth user ${account.id} — cascading deletes removed all related rows.`);
   console.log(`Cleared ${result.auditEntriesCleared} audit log entr${result.auditEntriesCleared === 1 ? "y" : "ies"} of this person.`);
   const warnings = [result.auditWarning, result.ledgerWarning].filter(Boolean);
@@ -113,6 +116,16 @@ async function deleteReportBlobs(scanIds: string[]): Promise<{ deleted: number; 
     }
   }
   return { deleted, skipped: false };
+}
+
+async function deleteStoredImages(ownerId: string): Promise<number> {
+  const connectionString = process.env.AZURE_STORAGE_CONNECTION_STRING;
+  if (!connectionString) return 0; // said by the report PDFs line
+  const { BlobServiceClient } = await import("@azure/storage-blob");
+  const service = BlobServiceClient.fromConnectionString(connectionString);
+  const logos = service.getContainerClient(process.env.AZURE_STORAGE_CONTAINER ?? "public");
+  const screenshots = service.getContainerClient(SCREENSHOT_CONTAINER);
+  return (await deleteOwnerBlobs(logos, "branding/", ownerId)) + (await deleteOwnerBlobs(screenshots, "", ownerId));
 }
 
 main().catch((err) => {

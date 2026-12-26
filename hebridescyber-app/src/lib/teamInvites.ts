@@ -26,7 +26,7 @@ export function inviteUrl(token: string, siteUrl = process.env.NEXT_PUBLIC_SITE_
   return `${siteUrl.replace(/\/$/, "")}/join/${token}`;
 }
 
-export type InviteRow = { id: string; team_id: string; email: string; role: string; expires_at: string; accepted_at: string | null };
+export type InviteRow = { id: string; team_id: string; email: string; role: string; expires_at: string; accepted_at: string | null; invited_by?: string | null };
 
 /** Pure: why an invite can't be accepted by this signed-in address, or null when it can. */
 export function acceptProblem(invite: InviteRow | null, callerEmail: string | null | undefined, now: Date): string | null {

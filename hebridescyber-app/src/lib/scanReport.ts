@@ -2,6 +2,7 @@
 // webhook fired on scan completion — one contract, whether a caller polls or
 // gets pushed to, rather than two JSON shapes that can drift apart.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readForSure } from "./saveForSure";
 import { diffFindings } from "./findingsDiff";
 import { computeCriticalPaths, type CriticalPath } from "./attackPathAnalysis";
 import { canDetectFromResults, hostOf } from "./findingLifecycle";
@@ -108,18 +109,22 @@ export async function findPreviousFindings(
     return null;
   }
 
-  const { data: candidates } = await supabaseAdmin
-    .from("scans")
-    .select("id, target_url, scan_results(results)")
-    .eq("owner", ownerId)
-    .eq("status", "completed")
-    .neq("id", currentScanId)
-    .lt("created_at", createdAt)
-    .order("created_at", { ascending: false })
-    .limit(100);
+  // "No earlier scan" means nothing can be called new, so nobody is alerted: a
+  // failed read must not say that. Throws when it can't be read.
+  const candidates = await readForSure("the earlier scans", () =>
+    supabaseAdmin
+      .from("scans")
+      .select("id, target_url, scan_results(results)")
+      .eq("owner", ownerId)
+      .eq("status", "completed")
+      .neq("id", currentScanId)
+      .lt("created_at", createdAt)
+      .order("created_at", { ascending: false })
+      .limit(100)
+  );
 
   const rechecks = (await recentRecheckRuns(supabaseAdmin, ownerId)).scanIds;
-  for (const c of (candidates ?? []) as Array<{
+  for (const c of (candidates ?? []) as unknown as Array<{
     id: string;
     target_url: string;
     scan_results: { results: { findings?: Finding[] } }[];

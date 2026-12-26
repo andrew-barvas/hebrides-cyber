@@ -72,7 +72,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .eq("domain", domain)
       .maybeSingle();
 
-    if (fetchError || !existing) {
+    if (fetchError) return respondInternalError(res, "verify-ownership", fetchError);
+    if (!existing) {
       return res.status(404).json({ error: "No pending verification for this domain — call action=start first" });
     }
 
@@ -84,10 +85,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const result = await verifyDomain(domain, existing.token);
     if (result.verified) {
       const now = new Date();
-      await supabaseAdmin
+      const { error: saveError } = await supabaseAdmin
         .from("verifications")
         .update({ verified_at: now.toISOString(), method: result.method, expires_at: freshExpiry(now), last_checked_at: now.toISOString(), expiry_notice_stage: null })
         .eq("id", existing.id);
+      // "Verified" on screen with nothing saved would leave them waiting for scans that never start.
+      if (saveError) return respondInternalError(res, "verify-ownership", saveError, { publicMessage: "We found your record but couldn't save that. Please try again." });
     }
 
     // Logged both ways — repeated failures against the same domain are worth

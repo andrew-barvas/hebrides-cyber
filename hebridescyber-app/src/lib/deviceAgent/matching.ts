@@ -445,7 +445,10 @@ async function matchOsEol(os: InventoryOs, deps: MatchDeps, notes: string[]): Pr
     return null;
   }
   const verdict = placeOsCycle(os, entries, deps.now);
-  if (!verdict) return null;
+  if (!verdict) {
+    notes.push("We couldn't tell which version of the operating system this is, so whether it is still supported is unknown.");
+    return null;
+  }
   return { product, cycle: verdict.cycle, state: verdict.state, eolDate: verdict.state === "supported" ? null : verdict.eolDate };
 }
 

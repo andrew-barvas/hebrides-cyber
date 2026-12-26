@@ -26,6 +26,8 @@
 //   treats "partial" like "error" for resolving findings, so a page the crawl
 //   didn't reach this time is not read as a page that got fixed.
 import { buildHeaderAnalysis } from "./headers";
+import { isNoAnswer } from "./httpProbe";
+import { pagePath } from "./crawlFindings";
 import { extractScriptTags, DISCLOSURE_PATTERNS, type ScriptTag } from "./webapp";
 import { detectPaymentPage } from "./scriptInventory";
 import { detectInjectedContent, type InjectionSignal } from "./injectedContent";
@@ -119,6 +121,10 @@ export type CrawlResult =
        * stored before it existed don't carry it.
        */
       documentUrls?: string[];
+      /** Pages asked for that didn't answer or refused us, by pagePath: what an earlier scan found there still stands. */
+      unreadPaths?: string[];
+      /** checkIds a page we couldn't read may have been the only evidence for. */
+      incompleteChecks?: string[];
       /** Why the crawl is "partial", when it is. */
       note?: string;
     }
@@ -433,6 +439,9 @@ export function analysePage(args: { url: URL; status: number; res: Response; htm
 
 // ---- Fetching ----------------------------------------------------------------------
 
+/** Findings about the site as a whole, each made from whichever pages showed it (crawlFindings.ts). */
+const SITE_WIDE_CHECKS = ["crawl.header-gap", "crawl.cookie-flags", "crawl.missing-sri"];
+
 type Fetched =
   | { kind: "page"; page: CrawledPage; html: string | null; finalUrl: URL }
   | { kind: "failed" }
@@ -675,6 +684,13 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
 
   const results: (CrawledPage | undefined)[] = [first.page];
   let throttled = false;
+  const unreadPaths = new Set<string>();
+  const incompleteChecks = new Set<string>();
+  /** A page that never answered. A header gap, a cookie or a script without a hash may have been seen only there. */
+  const noAnswer = (path: string) => {
+    unreadPaths.add(path);
+    for (const id of [`crawl.error-disclosure:${path}`, ...SITE_WIDE_CHECKS]) incompleteChecks.add(id);
+  };
   let failures = 0;
   let attempted = 1;
 
@@ -716,9 +732,15 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
         }
         if (fetched.kind === "failed") {
           failures++;
+          noAnswer(pagePath(item.url.href));
           continue;
         }
         if (fetched.page.status === 429 || fetched.page.status === 503) throttled = true;
+        // Under both addresses when it redirected: findings name the last one.
+        for (const path of new Set([pagePath(item.url.href), pagePath(fetched.page.url)])) {
+          if (isNoAnswer(fetched.page.status)) noAnswer(path);
+          else if (fetched.page.status === 403 || fetched.page.status === 500) unreadPaths.add(path);
+        }
         results[slot] = fetched.page;
         if (fetched.html && fetched.page.status < 400 && item.depth < maxDepth) {
           const { base, hrefs } = extractLinks(fetched.html);
@@ -748,6 +770,8 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
     pages,
     truncated,
     documentUrls: [...documentUrls.values()],
+    ...(unreadPaths.size ? { unreadPaths: [...unreadPaths] } : {}),
+    ...(incompleteChecks.size ? { incompleteChecks: [...incompleteChecks] } : {}),
     ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   };
 }

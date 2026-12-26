@@ -5,7 +5,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 const { authenticateApiRequestMock, planGateMock, state } = vi.hoisted(() => ({
   authenticateApiRequestMock: vi.fn(),
   planGateMock: vi.fn(),
-  state: { tables: {} as Record<string, unknown[]>, upserts: [] as unknown[], updates: [] as unknown[], deletes: [] as string[], hasTwoStep: { data: false, error: null } as unknown },
+  state: { tables: {} as Record<string, unknown[]>, upserts: [] as unknown[], joinError: null as { message: string } | null, updates: [] as unknown[], deletes: [] as string[], hasTwoStep: { data: false, error: null } as unknown },
 }));
 
 function builder(table: string) {
@@ -16,7 +16,7 @@ function builder(table: string) {
     is: () => b,
     delete: () => (state.deletes.push(table), b),
     maybeSingle: next,
-    upsert: (row: unknown) => (state.upserts.push(row), Promise.resolve({ error: null })),
+    upsert: (row: unknown) => (state.upserts.push(row), Promise.resolve({ error: state.joinError })),
     update: (row: unknown) => (state.updates.push(row), b),
     then: (r: (v: unknown) => void) => next().then(r),
   };
@@ -45,11 +45,12 @@ describe("POST /api/team/invites/accept", () => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: "user-sam", via: "session" });
     planGateMock.mockReset().mockResolvedValue("ok");
     state.tables = {
-      team_invites: [{ data: INVITE, error: null }],
+      team_invites: [{ data: INVITE, error: null }, { data: { id: "inv-1" }, error: null }],
       users: [{ data: { email: "Sam@Example.com" }, error: null }],
       teams: [{ data: { id: "team-1", name: "Harbour Digital", owner_id: "owner-1" }, error: null }],
     };
     state.upserts = [];
+    state.joinError = null;
     state.updates = [];
     state.deletes = [];
     logAuditEventMock.mockReset();
@@ -61,6 +62,39 @@ describe("POST /api/team/invites/accept", () => {
     expect(res._getJSONData()).toEqual({ joined: true, teamName: "Harbour Digital", role: "developer" });
     expect(state.upserts).toEqual([{ team_id: "team-1", user_id: "user-sam", role: "developer" }]);
     expect(state.updates).toHaveLength(1);
+  });
+
+  it("makes someone an admin only when the owner invited them", async () => {
+    state.tables.team_invites = [{ data: { ...INVITE, role: "admin", invited_by: "another-admin" }, error: null }];
+    expect((await accept())._getStatusCode()).toBe(403);
+    expect(state.upserts).toEqual([]);
+    state.tables = { ...state.tables, team_invites: [{ data: { ...INVITE, role: "admin", invited_by: "owner-1" }, error: null }, { data: { id: "inv-1" }, error: null }], users: [{ data: { email: "sam@example.com" }, error: null }], teams: [{ data: { id: "team-1", name: "Harbour Digital", owner_id: "owner-1" }, error: null }] };
+    expect((await accept())._getStatusCode()).toBe(200);
+  });
+
+  it("adds nobody when the invite can't be marked used, or someone else just used it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state.tables.team_invites = [{ data: INVITE, error: null }, { data: null, error: { message: "timeout" } }];
+    expect((await accept())._getStatusCode()).toBe(500);
+    state.tables.team_invites = [{ data: INVITE, error: null }, { data: null, error: null }];
+    state.tables.users = [{ data: { email: "sam@example.com" }, error: null }];
+    state.tables.teams = [{ data: { id: "team-1", name: "Harbour Digital", owner_id: "owner-1" }, error: null }];
+    expect((await accept())._getStatusCode()).toBe(403);
+    expect(state.upserts).toEqual([]);
+  });
+
+  it("gives the invite back when joining fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state.joinError = { message: "timeout" };
+    expect((await accept())._getStatusCode()).toBe(500);
+    expect(state.updates.at(-1)).toEqual({ accepted_at: null });
+  });
+
+  it.each(["users", "teams"])("is a 500, not a refusal, when %s can't be read", async (table) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state.tables[table] = [{ data: null, error: { message: "timeout" } }];
+    expect((await accept())._getStatusCode()).toBe(500);
+    expect(state.upserts).toEqual([]);
   });
 
   it("refuses someone signed in with a different address", async () => {
@@ -147,7 +181,7 @@ describe("POST /api/team/invites/accept", () => {
   it("says when the team requires two-factor sign-in and this person doesn't have it", async () => {
     const asks = (from: string | null) => [{ data: { id: "team-1", name: "Harbour Digital", owner_id: "owner-1", two_step_required_from: from }, error: null }];
     const answer = async (action: string, from: string | null) => {
-      state.tables = { team_invites: [{ data: INVITE, error: null }], users: [{ data: { email: "sam@example.com" }, error: null }], teams: asks(from) };
+      state.tables = { team_invites: [{ data: INVITE, error: null }, { data: { id: "inv-1" }, error: null }], users: [{ data: { email: "sam@example.com" }, error: null }], teams: asks(from) };
       return (await accept({ token, action }))._getJSONData() as { needsTwoStep?: boolean };
     };
     const from = "2026-01-01T00:00:00Z";

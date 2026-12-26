@@ -15,60 +15,66 @@ import type { ScorePoint } from "@/components/ScoreTrend";
 import { getComplianceRefs, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceFramework } from "./scanners/compliance";
 import { categoryOf } from "@/components/ComplianceTrend";
 
+const hostnameOf = (url: string): string | null => {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+};
+
+/** Reads the browser makes throw on a failure: "no scans", "all fixed" and "couldn't load" must look different. */
+const failed = (what: string, error: { message: string }) => new Error(`could not load ${what}: ${error.message}`);
+
+type SiteScan<R> = { id: string; target_url: string; created_at: string; scan_results: R[] };
+
+/** Whose scan this is. A person in a team also sees the team owner's scans, perhaps of the same site. */
+async function ownerOfScan(scanId: string): Promise<string | null> {
+  const { data, error } = await supabase.from("scans").select("owner").eq("id", scanId).maybeSingle();
+  if (error) throw failed("this scan", error);
+  return (data?.owner as string | undefined) ?? null;
+}
+
+/**
+ * One account's completed scans of a site, newest first, matched by hostname
+ * rather than exact target_url: two scans of "the same" site aren't guaranteed
+ * byte-identical strings (protocol, trailing slash, case).
+ *
+ * Reads the account's most recent scans across all its sites and filters here,
+ * since there's no indexed hostname column to query against. Fine at today's
+ * scale; an account with more scans than `limit` between two of the same site
+ * will miss the older one.
+ */
+async function scansOfSite<R>(targetUrl: string, resultColumns: string, limit: number, of: { ownerId: string } | { scanId: string; before?: string }): Promise<SiteScan<R>[]> {
+  const host = hostnameOf(targetUrl);
+  if (!host) return [];
+  const owner = "ownerId" in of ? of.ownerId : await ownerOfScan(of.scanId);
+  if (!owner) return [];
+  let query = supabase.from("scans").select(`id, target_url, created_at, scan_results(${resultColumns})`).eq("status", "completed").eq("owner", owner);
+  if ("scanId" in of) query = query.neq("id", of.scanId);
+  if ("scanId" in of && of.before) query = query.lt("created_at", of.before);
+  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
+  if (error) throw failed("this site's scans", error);
+  return ((data ?? []) as unknown as SiteScan<R>[]).filter((c) => hostnameOf(c.target_url) === host);
+}
+
 /**
  * Finds the most recent completed scan of the same target that predates this
  * one, and returns its findings — or null if none exists (first scan of this
  * target) or the target's hostname can't be parsed.
- *
- * Matches by hostname rather than exact target_url: two scans of "the same"
- * site aren't guaranteed byte-identical strings (protocol, trailing slash,
- * case — target_url is stored raw, unnormalised, at scan-creation time).
- *
- * Fetches the 100 most recent completed scans across all of the user's
- * targets and filters client-side, since there's no indexed hostname column
- * to query against directly. Fine at today's scale; if a user regularly runs
- * 100+ scans of other targets between two scans of the same one, the match
- * will be missed and no previous scan can be found — worth revisiting with a
- * proper indexed hostname/target column if that starts happening in practice.
  */
 export async function findPreviousFindingsClient(
   currentScanId: string,
   currentTargetUrl: string,
   currentCreatedAt: string
 ): Promise<Finding[] | null> {
-  let hostname: string;
-  try {
-    hostname = new URL(currentTargetUrl).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-
-  const { data: candidates } = await supabase
-    .from("scans")
-    .select("id, target_url, created_at, scan_results(results)")
-    .eq("status", "completed")
-    .neq("id", currentScanId)
-    .lt("created_at", currentCreatedAt)
-    .order("created_at", { ascending: false })
-    .limit(100);
-
+  const earlier = await scansOfSite<{ results: { findings?: Finding[] } }>(currentTargetUrl, "results", 100, { scanId: currentScanId, before: currentCreatedAt });
+  if (earlier.length === 0) return null;
   const rechecks = (await recentRecheckRuns(supabase)).scanIds;
-  for (const c of (candidates ?? []) as Array<{
-    id: string;
-    target_url: string;
-    scan_results: { results: { findings?: Finding[] } }[];
-  }>) {
-    let candidateHost: string;
-    try {
-      candidateHost = new URL(c.target_url).hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (candidateHost !== hostname || rechecks.has(c.id)) continue;
+  for (const c of earlier) {
     const prevFindings = c.scan_results?.[0]?.results?.findings;
-    if (prevFindings) return prevFindings;
+    if (prevFindings && !rechecks.has(c.id)) return prevFindings;
   }
-
   return null;
 }
 
@@ -84,33 +90,9 @@ export async function findScoreHistoryClient(
   currentScore: number | null,
   currentCreatedAt: string
 ): Promise<ScorePoint[]> {
-  let hostname: string;
-  try {
-    hostname = new URL(currentTargetUrl).hostname.toLowerCase();
-  } catch {
-    return [];
-  }
-
-  const { data: candidates } = await supabase
-    .from("scans")
-    .select("id, target_url, created_at, scan_results(score, created_at)")
-    .eq("status", "completed")
-    .neq("id", currentScanId)
-    .order("created_at", { ascending: false })
-    .limit(100);
-
+  if (!hostnameOf(currentTargetUrl)) return [];
   const points: ScorePoint[] = [];
-  for (const c of (candidates ?? []) as Array<{
-    target_url: string;
-    scan_results: { score: number | null; created_at: string }[];
-  }>) {
-    let candidateHost: string;
-    try {
-      candidateHost = new URL(c.target_url).hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (candidateHost !== hostname) continue;
+  for (const c of await scansOfSite<{ score: number | null; created_at: string }>(currentTargetUrl, "score, created_at", 100, { scanId: currentScanId })) {
     const result = c.scan_results?.[0];
     if (result?.score == null) continue;
     points.push({ date: result.created_at, score: result.score });
@@ -174,33 +156,9 @@ export async function findComplianceHistoryClient(
   currentFindings: FindingLike[],
   currentCreatedAt: string
 ): Promise<CompliancePoint[]> {
-  let hostname: string;
-  try {
-    hostname = new URL(currentTargetUrl).hostname.toLowerCase();
-  } catch {
-    return [];
-  }
-
-  const { data: candidates } = await supabase
-    .from("scans")
-    .select("id, target_url, created_at, scan_results(results, created_at)")
-    .eq("status", "completed")
-    .neq("id", currentScanId)
-    .order("created_at", { ascending: false })
-    .limit(100);
-
+  if (!hostnameOf(currentTargetUrl)) return [];
   const points: CompliancePoint[] = [];
-  for (const c of (candidates ?? []) as Array<{
-    target_url: string;
-    scan_results: { results: { findings?: Finding[] } | null; created_at: string }[];
-  }>) {
-    let candidateHost: string;
-    try {
-      candidateHost = new URL(c.target_url).hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (candidateHost !== hostname) continue;
+  for (const c of await scansOfSite<{ results: { findings?: Finding[] } | null; created_at: string }>(currentTargetUrl, "results, created_at", 100, { scanId: currentScanId })) {
     const result = c.scan_results?.[0];
     const findings = result?.results?.findings;
     if (!result || !findings) continue;
@@ -226,50 +184,27 @@ export type ScanListEntry = { id: string; createdAt: string; score: number | nul
 const FULL_HISTORY_LIMIT = 500;
 
 /**
- * Every completed scan of the same target (by hostname), newest first —
+ * Every completed scan by scanId's account of the same target (by hostname), newest first —
  * the source list for Diff View's "compare with" picker, which needs real
  * scan ids to fetch findings for, unlike findScoreHistoryClient's
  * ScorePoint[] (score + date only, no id).
  */
-export async function listCompletedScansForTarget(targetUrl: string): Promise<ScanListEntry[]> {
-  let hostname: string;
-  try {
-    hostname = new URL(targetUrl).hostname.toLowerCase();
-  } catch {
-    return [];
-  }
-
-  const { data: candidates } = await supabase
-    .from("scans")
-    .select("id, target_url, created_at, scan_results(score)")
-    .eq("status", "completed")
-    .order("created_at", { ascending: false })
-    .limit(FULL_HISTORY_LIMIT);
-
-  const entries: ScanListEntry[] = [];
-  for (const c of (candidates ?? []) as Array<{ id: string; target_url: string; created_at: string; scan_results: { score: number | null }[] }>) {
-    let candidateHost: string;
-    try {
-      candidateHost = new URL(c.target_url).hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (candidateHost !== hostname) continue;
-    entries.push({ id: c.id, createdAt: c.created_at, score: c.scan_results?.[0]?.score ?? null });
-  }
-
-  return entries;
+export async function listCompletedScansForTarget(targetUrl: string, scanId: string): Promise<ScanListEntry[]> {
+  const others = await scansOfSite<{ score: number | null }>(targetUrl, "score", FULL_HISTORY_LIMIT, { ownerId: (await ownerOfScan(scanId)) ?? "" });
+  return others.map((c) => ({ id: c.id, createdAt: c.created_at, score: c.scan_results?.[0]?.score ?? null }));
 }
 
 /** Findings for one specific scan, by id — Diff View fetches both sides of a comparison this way. */
 export async function findFindingsForScan(scanId: string): Promise<Finding[] | null> {
-  const { data } = await supabase.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await supabase.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw failed("a scan's findings", error);
   return (data?.results as { findings?: Finding[] } | undefined)?.findings ?? null;
 }
 
 /** Like findFindingsForScan, plus the stored results (needed to tell what that scan could have detected). */
 export async function findScanForDiff(scanId: string): Promise<{ findings: Finding[]; results: Record<string, unknown> | null } | null> {
-  const { data } = await supabase.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data, error } = await supabase.from("scan_results").select("results").eq("scan_id", scanId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (error) throw failed("a scan's findings", error);
   const results = (data?.results ?? null) as ({ findings?: Finding[] } & Record<string, unknown>) | null;
   return results?.findings ? { findings: results.findings, results } : null;
 }
@@ -277,30 +212,9 @@ export async function findScanForDiff(scanId: string): Promise<{ findings: Findi
 /** One scan's worth of category counts, for the history page's per-category sparklines. */
 export type CategoryCountPoint = { date: string; counts: Record<string, number> };
 
-export async function findFullScoreHistoryClient(targetUrl: string): Promise<ScorePoint[]> {
-  let hostname: string;
-  try {
-    hostname = new URL(targetUrl).hostname.toLowerCase();
-  } catch {
-    return [];
-  }
-
-  const { data: candidates } = await supabase
-    .from("scans")
-    .select("target_url, created_at, scan_results(score, created_at)")
-    .eq("status", "completed")
-    .order("created_at", { ascending: false })
-    .limit(FULL_HISTORY_LIMIT);
-
+export async function findFullScoreHistoryClient(targetUrl: string, ownerId: string): Promise<ScorePoint[]> {
   const points: ScorePoint[] = [];
-  for (const c of (candidates ?? []) as Array<{ target_url: string; scan_results: { score: number | null; created_at: string }[] }>) {
-    let candidateHost: string;
-    try {
-      candidateHost = new URL(c.target_url).hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (candidateHost !== hostname) continue;
+  for (const c of await scansOfSite<{ score: number | null; created_at: string }>(targetUrl, "score, created_at", FULL_HISTORY_LIMIT, { ownerId })) {
     const result = c.scan_results?.[0];
     if (result?.score == null) continue;
     points.push({ date: result.created_at, score: result.score });
@@ -315,33 +229,9 @@ export async function findFullScoreHistoryClient(targetUrl: string): Promise<Sco
  * category" bar list already uses, generalised into one point per scan
  * instead of only the latest.
  */
-export async function findCategoryHistoryClient(targetUrl: string): Promise<CategoryCountPoint[]> {
-  let hostname: string;
-  try {
-    hostname = new URL(targetUrl).hostname.toLowerCase();
-  } catch {
-    return [];
-  }
-
-  const { data: candidates } = await supabase
-    .from("scans")
-    .select("target_url, created_at, scan_results(results, created_at)")
-    .eq("status", "completed")
-    .order("created_at", { ascending: false })
-    .limit(FULL_HISTORY_LIMIT);
-
+export async function findCategoryHistoryClient(targetUrl: string, ownerId: string): Promise<CategoryCountPoint[]> {
   const points: CategoryCountPoint[] = [];
-  for (const c of (candidates ?? []) as Array<{
-    target_url: string;
-    scan_results: { results: { findings?: Finding[] } | null; created_at: string }[];
-  }>) {
-    let candidateHost: string;
-    try {
-      candidateHost = new URL(c.target_url).hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (candidateHost !== hostname) continue;
+  for (const c of await scansOfSite<{ results: { findings?: Finding[] } | null; created_at: string }>(targetUrl, "results, created_at", FULL_HISTORY_LIMIT, { ownerId })) {
     const result = c.scan_results?.[0];
     const findings = result?.results?.findings;
     if (!result || !findings) continue;

@@ -3,8 +3,12 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const db = vi.hoisted(() => ({ answer: { data: [] as object[] | null, error: null as object | null } }));
 vi.mock("@/lib/supabaseClient", () => {
-  const q: Record<string, unknown> = { select: () => q, order: () => q, then: (ok: (v: unknown) => void) => ok(db.answer) };
-  return { supabase: { from: () => q } };
+  const from = () => {
+    let past = false; // the page after the last row is empty
+    const q: Record<string, unknown> = { select: () => q, order: () => q, limit: () => q, gt: () => ((past = true), q), then: (ok: (v: unknown) => void) => ok(past ? { data: [], error: null } : db.answer) };
+    return q;
+  };
+  return { supabase: { from } };
 });
 import AssetInventory from "./AssetInventory";
 

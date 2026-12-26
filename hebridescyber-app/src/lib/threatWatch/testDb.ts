@@ -55,7 +55,7 @@ function andOf(expr: string): Filter {
 /** One selected column: a name, or alias:column->key->key into its JSON. */
 function pick(r: Row, column: string): [string, unknown] {
   // A joined row is seeded whole, under its table's name.
-  const joined = /^([a-z_]+)!inner\(/.exec(column);
+  const joined = /^([a-z_]+)(?:!inner)?\(/.exec(column);
   if (joined) return [joined[1], r[joined[1]] ?? null];
   const m = /^([a-z_]+):([a-z_]+)((?:->[A-Za-z_]+)+)$/.exec(column);
   if (!m) return [column, r[column] ?? null];
@@ -276,6 +276,12 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
         return b;
       },
       is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), b),
+      ilike: (c: string, v: string) => {
+        const text = v.replace(/^%|%$/g, "").replace(/\\(.)/g, "$1").toLowerCase();
+        if (!v.startsWith("%") || !v.endsWith("%")) throw new Error("testDb: only ilike %text% is supported");
+        filters.push((r) => String(r[c] ?? "").toLowerCase().includes(text));
+        return b;
+      },
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
       gte: (c: string, v: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as string) >= v), b),
       lt: (c: string, v: string) => (filters.push((r) => r[c] !== null && r[c] !== undefined && (r[c] as string) < v), b),

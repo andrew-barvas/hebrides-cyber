@@ -10,6 +10,7 @@
 // a short curated list of common weak secrets — zero extra requests sent to
 // the target, and never a forged token sent anywhere.
 import { createHash, createHmac } from "node:crypto";
+import { isNoAnswer } from "../../lib/scanners/httpProbe";
 import { haltableFetch } from "../../lib/toolHalt";
 
 export type JwtFinding = {
@@ -96,9 +97,23 @@ export function findWeakJwtSecret(decoded: DecodedJwt): string | null {
   return null;
 }
 
-/** A short, non-reversible, per-token identity for the checkId — never the raw token. */
+/** Claims that differ on every token a site issues. */
+const PER_TOKEN_CLAIMS = ["iat", "exp", "nbf", "jti"];
+
+/**
+ * A short, non-reversible identity for the checkId, never the raw token. A
+ * site that issues a fresh token per visit must get the same id every scan,
+ * or its finding would be "new" and "fixed" each time: such a token is known
+ * by its issuer and shape. A token without per-issue claims keeps its hash.
+ */
 export function jwtFingerprint(token: string): string {
-  return createHash("sha256").update(token).digest("hex").slice(0, 12);
+  const decoded = decodeJwt(token);
+  const claims = decoded?.payload ?? {};
+  const identity =
+    decoded && PER_TOKEN_CLAIMS.some((c) => claims[c] !== undefined)
+      ? JSON.stringify([decoded.header.alg ?? null, claims.iss ?? null, claims.aud ?? null, Object.keys(claims).sort()])
+      : token;
+  return createHash("sha256").update(identity).digest("hex").slice(0, 12);
 }
 
 function isNoneAlgorithm(decoded: DecodedJwt): boolean {
@@ -201,6 +216,10 @@ export async function runJwtAnalysis(targetUrl: string): Promise<JwtAnalysisResu
 
   try {
     const res = await haltableFetch(targetUrl, { redirect: "follow", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (isNoAnswer(res.status)) {
+      await res.body?.cancel().catch(() => undefined);
+      return { status: "error", note: `The site didn't answer (HTTP ${res.status}), so no token could be checked.` };
+    }
     const cookieValues = (res.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0] ?? "");
     const body = (await res.text()).slice(0, MAX_BODY_BYTES);
     const urls = [parsed.search, parsed.hash, res.url];

@@ -72,7 +72,9 @@ export async function loadDraftInputs(supabaseAdmin: SupabaseClient, customer: s
     loadReportBreaches(supabaseAdmin, customer, period.end),
     loadFixReport(supabaseAdmin, customer, { now: end, period }),
   ]);
-  const ranked = view.ok ? rankFindings(view.data.rows, targets.contexts, buildHostSignals(view.data.detailByHost)) : [];
+  // A draft with nothing in it reads as "nothing needs fixing", so there is no draft.
+  if (!view.ok) throw new Error(`could not read the customer's findings: ${view.error}`);
+  const ranked = rankFindings(view.data.rows, targets.contexts, buildHostSignals(view.data.detailByHost));
   const summary = [draftSummary(drift.ok && drift.available ? drift.drift : null), lookalikeSummarySentence(lookalikes), breachSummarySentence(breaches), threatSummarySentence(fixes, period)].filter(Boolean).join(" ");
   const findings = draftItemsFromRanking(ranked);
   const offered = threatDraftItems(fixes, findings.length + 1);
