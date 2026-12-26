@@ -92,10 +92,10 @@ jobs:
       - name: Install PostgREST
         working-directory: .
         env:
-          POSTGREST_VERSION: v12.2.3
-          POSTGREST_SHA256: 9f71269e61ac3a940281e93ff415760f5957e430e475ba4c3889f3ede7d5527c
+          POSTGREST_VERSION: v16.8
+          POSTGREST_SHA256: b71a3d14938c9539d04080d14ecfb21bf2ee010feb8f20261abd38eabcaf2fac
         run: |
-          curl -fsSL -o /tmp/postgrest.tar.xz "https://github.com/PostgREST/postgrest/releases/download/${POSTGREST_VERSION}/postgrest-${POSTGREST_VERSION}-linux-static-x64.tar.xz"
+          curl -fsSL -o /tmp/postgrest.tar.xz "https://github.com/PostgREST/postgrest/releases/download/${POSTGREST_VERSION}/postgrest-${POSTGREST_VERSION}-linux-static-x86-64.tar.xz"
           echo "${POSTGREST_SHA256}  /tmp/postgrest.tar.xz" | sha256sum -c -
           mkdir -p /tmp/postgrest && tar -xJf /tmp/postgrest.tar.xz -C /tmp/postgrest
           echo "POSTGREST_BIN=/tmp/postgrest/postgrest" >> "$GITHUB_ENV"
