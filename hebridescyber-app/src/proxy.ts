@@ -53,15 +53,15 @@ export async function proxy(original: NextRequest) {
     response = NextResponse.rewrite(target, { request: req });
     if (!productRoute.indexable) response.headers.set("X-Robots-Tag", "noindex, nofollow");
   } else if (isProtectedPath(req.nextUrl.pathname)) {
-    const { supabase, response: base } = createMiddlewareClient(req);
+    const { supabase, withSession } = createMiddlewareClient(req);
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) {
       const loginUrl = req.nextUrl.clone();
       loginUrl.pathname = "/login";
       loginUrl.searchParams.set("redirect", req.nextUrl.pathname);
-      response = NextResponse.redirect(loginUrl);
+      response = withSession(NextResponse.redirect(loginUrl));
     } else {
-      response = base;
+      response = withSession(NextResponse.next({ request: req }));
     }
   } else {
     response = NextResponse.next({ request: req });
