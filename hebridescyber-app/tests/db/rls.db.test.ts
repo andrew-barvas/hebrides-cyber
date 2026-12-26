@@ -700,9 +700,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
   });
 
   describe("scans (client-writable)", () => {
-    it("lets an owner insert and delete their own scan", async () => {
+    it("lets an owner delete their own scan", async () => {
       await asActor(db, asA, async (c) => {
-        expect((await attempt(c, "insert into scans (owner, target_url) values ($1, 'https://n.test')", [A])).ok).toBe(true);
         const del = await attempt(c, "delete from scans where id = $1", [SCAN_A]);
         expect(del.rowCount).toBe(1);
       });
@@ -722,17 +721,13 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       });
     });
 
-    // KNOWN GAP (reported, not fixed): the INSERT policy only checks owner, so
-    // a client can insert a scan with any status/owner_verified/proof_token.
-    // owner_verified is display-only server-side (see retest-finding.ts), so
-    // the impact is low (fabricated rows in the owner's own history, and the
-    // free-tier counter in freeTier.ts counts rows the client can add). If a
-    // migration tightens this policy, flip this test.
-    it("KNOWN GAP: a client can forge owner_verified/status on its own scan", async () => {
+    // Only the server starts a scan, through the service role. A row made in the
+    // browser could claim to be finished and verified.
+    it("does not let a client add a scan", async () => {
       const r = await asActor(db, asA, (c) =>
         attempt(c, "insert into scans (owner, target_url, status, owner_verified) values ($1, 'https://forged.test', 'completed', true) returning id", [A]),
       );
-      expect(r.ok).toBe(true);
+      expect(r.ok).toBe(false);
     });
   });
 
