@@ -519,7 +519,7 @@ describe("POST /api/stripe/webhook", () => {
 
   describe("customer.subscription.deleted", () => {
     it("marks the subscription cancelled", async () => {
-      constructEventMock.mockReturnValue(stripeEvent("evt_8", "customer.subscription.deleted", { id: "sub_1" }));
+      constructEventMock.mockReturnValue(stripeEvent("evt_8", "customer.subscription.deleted", { id: "sub_1", cancellation_details: { feedback: "too_expensive", reason: "cancellation_requested", comment: "Sam in accounts said no" } }));
       queues.audit_logs = [{ data: null }];
       queues.subscriptions = [{ data: { owner: "owner-1" } }];
       queues.users = [{ data: { email: "owner@example.com" } }];
@@ -528,7 +528,8 @@ describe("POST /api/stripe/webhook", () => {
       await callHandler(req, res);
 
       expect(res._getStatusCode()).toBe(200);
-      expect(insertedAuditLogs[0]).toMatchObject({ action: "stripe.subscription.deleted" });
+      expect(insertedAuditLogs[0]).toMatchObject({ action: "stripe.subscription.deleted", metadata: { cancel_reason: "too_expensive" } });
+      expect(JSON.stringify(insertedAuditLogs)).not.toContain("Sam"); // their words stay in Stripe
     });
   });
 

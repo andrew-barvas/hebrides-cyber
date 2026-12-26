@@ -20,8 +20,8 @@ table of its own: `pulse_days`, a row of counts an account a day.
 | Being exploited | Open findings on a flaw in CISA's Known Exploited Vulnerabilities list. It means attackers use the flaw somewhere, not that they have used it on you | the same |
 | Overdue | Open findings past their fix deadline. Left out on plans with no deadlines | the same |
 | Certificates | From the newest scan of each monitored host in the last 14 days, with the days left worked out now. Expired, 30 days or fewer, or not known | `scan_results` |
-| Sites down | Uptime monitors whose last status is a clear "down". "Seems down" isn't counted | `uptime_monitors` |
-| Tracked threats | Threat Watch exposures judged Exposed and still open or in progress. "Possibly exposed" isn't counted | `threat_exposures` |
+| Sites down | Uptime monitors read as a clear "down" in the last 6 hours. Older readings, "seems down" and paused ones count as not known | `uptime_monitors` |
+| Tracked threats | Threat Watch exposures judged Exposed and still open or in progress. Possible, accepted, waiting for a check and failed checks are counted apart (`unsettled`), and shown on the PDF only | `threat_exposures` |
 | Found, last 7 days | Findings first seen in the window. One fixed more than 7 days before it came back counts again. False positives and info findings are left out, by the same rules as `/api/estate/changes` | `finding_lifecycle` |
 | Fixed, last 7 days | Findings a later scan looked for and no longer saw. Nobody can set this by hand | the same |
 | Time to fix | The median days from first seen to fixed, over the last 90 days, with the number of fixes. Left out when nothing was fixed | the same |
@@ -40,6 +40,16 @@ once there is one at least 7 days old. Rules:
   never compared.
 - It says "fewer" or "more", not "better" or "worse": adding a site adds findings.
 - It starts on the day it goes live. Earlier days can't be recreated.
+
+## On one page
+
+"One-page summary (PDF)" on the panel gives `GET /api/pulse/summary-pdf`
+(`src/lib/pulseSummaryPdf.ts`), for a director who doesn't sign in. The same
+figures as the panel except assets, with what changed over 30 days instead of 7, the first three
+things needing attention, and how many findings someone accepted, snoozed or dismissed. If the plan or
+the deadline policy can't be read, "fix deadlines" is named as not read.
+What couldn't be read is named at the top. The monthly digest email says where to
+find it. It isn't emailed to anyone, and nothing is stored.
 
 ## The order of "needs attention"
 

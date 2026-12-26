@@ -2,6 +2,7 @@ import { activeTestingEnabled } from "@/lib/activeTesting";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type Stripe from "stripe";
 import { buffer } from "node:stream/consumers";
+import { cancelReason } from "@/lib/cancelReasons";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { PLAN_LABELS, isLookoutPlan, isSubscriptionPlan, type SubscriptionPlan } from "@/lib/planAccess";
@@ -347,7 +348,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         {
           const { owner, email } = await lookupSubscriptionOwner(sub.id);
-          await markProcessed(event.id, "stripe.subscription.deleted", { actor: owner, actorEmail: email });
+          await markProcessed(event.id, "stripe.subscription.deleted", { actor: owner, actorEmail: email, metadata: { cancel_reason: cancelReason(sub.cancellation_details) } });
         }
         break;
       }

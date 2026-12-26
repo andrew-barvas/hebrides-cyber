@@ -6,7 +6,7 @@ vi.mock("./planAccess", async (o) => ({ ...(await o<typeof import("./planAccess"
 
 import { createFakeDb, type FakeDb } from "./assetRegister/testFakeDb";
 import type { FindingRow } from "./findingsView";
-import { attentionList, countCertificates, countFindings, countSites, loadPulse, type PulseParts } from "./pulse";
+import { attentionList, countCertificates, countFindings, countSites, countThreats, countUptime, loadPulse, type PulseParts } from "./pulse";
 
 const now = new Date("2026-12-24T09:00:00Z");
 const daysFrom = (n: number) => new Date(now.getTime() + n * 86_400_000).toISOString();
@@ -67,7 +67,9 @@ describe("counting", () => {
 
   it("leaves accepted findings out, and gives no overdue count without deadlines", () => {
     const rows = [triaged, finding({ severity: "critical", slaState: "breached" }), finding({ severity: "high", knownExploited: true, status: "in_progress" })];
-    expect(countFindings(rows, { slaEnabled: true, complete: true })).toEqual({ open: 2, critical: 1, high: 1, knownExploited: 1, overdue: 1, inProgress: 1, complete: true });
+    expect(countFindings(rows, { slaEnabled: true, complete: true })).toEqual({ open: 2, critical: 1, high: 1, info: 0, knownExploited: 1, overdue: 1, inProgress: 1, accepted: 1, setAside: 0, complete: true });
+    const snoozed = finding({ triage: { state: "snoozed", reason: "r", expiresAt: null } as never });
+    expect(countFindings([snoozed, finding({ severity: "info" })], { slaEnabled: false, complete: true })).toMatchObject({ open: 1, info: 1, accepted: 0, setAside: 1 });
     expect(countFindings(rows, { slaEnabled: false, complete: false })).toMatchObject({ overdue: null, complete: false });
   });
 
@@ -78,13 +80,32 @@ describe("counting", () => {
   });
 });
 
+describe("figures that could pass for none", () => {
+  it("takes only a recent reading as now", () => {
+    const old = daysFrom(-60);
+    expect(countUptime([{ last_status: "up", last_checked_at: daysFrom(0) }, { last_status: "up", last_checked_at: old }, { last_status: "down", last_checked_at: old }, { last_status: "paused", last_checked_at: daysFrom(0) }, { last_status: "up", last_checked_at: null }], now)).toEqual({ down: 0, monitored: 5, notKnown: 4 });
+  });
+
+  it("keeps exposures that are possible, accepted, unconfirmed or unreadable apart from fixed ones", () => {
+    const e = (verdict: string, status: string | null) => ({ verdict, status });
+    expect(countThreats([e("exposed", "open"), e("exposed", "patched_unverified"), e("exposed", "risk_accepted"), e("possibly_exposed", "open"), e("error", null), e("exposed", "verified_fixed"), e("possibly_exposed", "not_affected"), e("not_seen", null)])).toEqual({ exposed: 1, unsettled: 4 });
+  });
+
+  it("says when the fix deadlines couldn't be read", async () => {
+    m.view.mockResolvedValue(viewOf([finding()], { deadlinesUnread: true }));
+    const pulse = await loadPulse(seed().client, ME, now);
+    expect(pulse.findings).toMatchObject({ open: 1, overdue: null });
+    expect(pulse.couldNotCheck).toContain("deadlines");
+  });
+});
+
 describe("attentionList", () => {
   const all: PulseParts = {
     sites: { monitored: 3, checkedRecently: 2, notChecked: 1, foundNotMonitored: 0 },
-    findings: { open: 9, critical: 2, high: 3, knownExploited: 1, overdue: 1, inProgress: 0, complete: true },
+    findings: { open: 9, critical: 2, high: 3, info: 0, knownExploited: 1, overdue: 1, inProgress: 0, accepted: 0, setAside: 0, complete: true },
     certificates: { expired: 1, expiringSoon: 1, unknown: 0 },
-    uptime: { down: 1, monitored: 2 },
-    threats: { exposed: 1 },
+    uptime: { down: 1, monitored: 2, notKnown: 0 },
+    threats: { exposed: 1, unsettled: 0 },
     tests: null,
     change: null,
     timeToFix: null,
@@ -95,7 +116,7 @@ describe("attentionList", () => {
     expect(attentionList(all).map((i) => i.key)).toEqual(["exploited", "threats", "certs_expired", "sites_down", "overdue", "critical", "certs_expiring", "sites_not_checked", "high"]);
   });
   it("lists nothing for a zero or a section that wasn't read", () => {
-    expect(attentionList({ ...all, sites: { ...all.sites!, notChecked: 0 }, findings: null, certificates: null, uptime: null, threats: { exposed: 0 } })).toEqual([]);
+    expect(attentionList({ ...all, sites: { ...all.sites!, notChecked: 0 }, findings: null, certificates: null, uptime: null, threats: { exposed: 0, unsettled: 2 } })).toEqual([]);
   });
 });
 
@@ -105,7 +126,7 @@ describe("loadPulse", () => {
     expect(pulse.sites).toEqual({ monitored: 2, checkedRecently: 1, notChecked: 1, foundNotMonitored: 1 });
     // s2 is newer than s1, so the certificate is renewed; old.example's scan is too old to rely on.
     expect(pulse.certificates).toEqual({ expired: 0, expiringSoon: 1, unknown: 1 });
-    expect(pulse.threats).toEqual({ exposed: 1 });
+    expect(pulse.threats).toEqual({ exposed: 1, unsettled: 2 });
     expect(pulse.findings).toMatchObject({ open: 1, complete: true });
     expect(pulse).toMatchObject({ uptime: null, tests: null, couldNotCheck: [], generatedAt: now.toISOString() });
   });
@@ -190,8 +211,8 @@ describe("loadPulse", () => {
 
   it("counts outages and tests under way once the account has them", async () => {
     const db = seed();
-    db.tables.uptime_monitors.push({ id: "u1", owner: ME, last_status: "down" }, { id: "u2", owner: ME, last_status: "seems_down" });
+    db.tables.uptime_monitors.push({ id: "u1", owner: ME, last_status: "down", last_checked_at: daysFrom(0) }, { id: "u2", owner: ME, last_status: "seems_down", last_checked_at: daysFrom(0) });
     db.tables.engagements.push({ id: "g2", owner: ME, state: "in_window" });
-    expect(await loadPulse(db.client, ME, now)).toMatchObject({ uptime: { down: 1, monitored: 2 }, tests: { active: 1 } });
+    expect(await loadPulse(db.client, ME, now)).toMatchObject({ uptime: { down: 1, monitored: 2, notKnown: 1 }, tests: { active: 1 } });
   });
 });

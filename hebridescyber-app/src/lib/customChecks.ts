@@ -15,27 +15,46 @@ import { runCustomNuclei, type CustomTemplateRow } from "../worker/tools/customN
 export type CustomChecksRecord =
   | { status: "completed"; templatesRun: string[]; templatesSkipped: string[] }
   | { status: "not_configured" }
+  /** The account has checks switched on, and only the active-testing switch kept them from running. */
+  | { status: "paused" }
   | { status: "error"; note: string };
 
 export type CustomChecksOutcome = { findings: Finding[]; record: CustomChecksRecord };
 
 const notRun = (record: CustomChecksRecord): CustomChecksOutcome => ({ findings: [], record });
 
+/** The owner's checks that a scan would run, or the record to store when there is nothing to run. */
+async function loadOwnerChecks(supabaseAdmin: SupabaseClient, ownerId: string): Promise<{ rows: CustomTemplateRow[] } | { record: CustomChecksRecord }> {
+  // Checked again at scan time: a plan that has lapsed stops its checks running.
+  const gate = await planGate(supabaseAdmin, ownerId, "agency");
+  if (gate === "error") return { record: { status: "error", note: "The plan could not be checked." } };
+  if (gate !== "ok") return { record: { status: "not_configured" } };
+  const { data, error } = await supabaseAdmin.from("custom_nuclei_templates").select("template_id, yaml").eq("owner", ownerId).eq("enabled", true);
+  if (error) {
+    console.error("[custom-checks] could not load templates:", error.message);
+    return { record: { status: "error", note: "The custom checks could not be loaded." } };
+  }
+  const rows = (data ?? []) as CustomTemplateRow[];
+  return rows.length === 0 ? { record: { status: "not_configured" } } : { rows };
+}
+
+/** What a scan stores when active testing is off and it would otherwise have run the owner's checks. Never throws. */
+export async function pausedCustomChecks(supabaseAdmin: SupabaseClient, ownerId: string): Promise<CustomChecksRecord> {
+  try {
+    const loaded = await loadOwnerChecks(supabaseAdmin, ownerId);
+    return "record" in loaded ? loaded.record : { status: "paused" };
+  } catch (err) {
+    console.error("[custom-checks] failed:", (err as Error).message);
+    return { status: "error", note: "The custom checks could not be loaded." };
+  }
+}
+
 export async function runCustomChecksForOwner(supabaseAdmin: SupabaseClient, ownerId: string, targetUrl: string, run: typeof runCustomNuclei = runCustomNuclei): Promise<CustomChecksOutcome> {
   try {
-    // Checked again at scan time: a plan that has lapsed stops its checks running.
-    const gate = await planGate(supabaseAdmin, ownerId, "agency");
-    if (gate === "error") return notRun({ status: "error", note: "The plan could not be checked." });
-    if (gate !== "ok") return notRun({ status: "not_configured" });
-    const { data, error } = await supabaseAdmin.from("custom_nuclei_templates").select("template_id, yaml").eq("owner", ownerId).eq("enabled", true);
-    if (error) {
-      console.error("[custom-checks] could not load templates:", error.message);
-      return notRun({ status: "error", note: "The custom checks could not be loaded." });
-    }
-    const rows = (data ?? []) as CustomTemplateRow[];
-    if (rows.length === 0) return notRun({ status: "not_configured" });
+    const loaded = await loadOwnerChecks(supabaseAdmin, ownerId);
+    if ("record" in loaded) return notRun(loaded.record);
 
-    const result = await run(targetUrl, rows);
+    const result = await run(targetUrl, loaded.rows);
     if (result.skipped.length > 0) console.warn(`[custom-checks] templates not run, or not to the end: ${result.skipped.join(", ")}`);
     if (result.status === "error") {
       console.error(`[custom-checks] ${result.note}`);

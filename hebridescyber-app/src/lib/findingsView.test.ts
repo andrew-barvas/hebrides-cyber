@@ -24,8 +24,8 @@ import {
 import { DEFAULT_SLA_POLICY } from "./slaMonitoring";
 import { buildTriageIndex, EMPTY_TRIAGE_INDEX, type TriageDbRow } from "./findingTriage";
 
-vi.mock("./slaAlerts", () => ({ hasSlaAccess: vi.fn() }));
-import { hasSlaAccess } from "./slaAlerts";
+const slaGate = vi.hoisted(() => vi.fn());
+vi.mock("./planAccess", async (o) => ({ ...(await o<typeof import("./planAccess")>()), planGate: slaGate }));
 
 const NOW = new Date("2026-10-05T12:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
@@ -383,7 +383,7 @@ const tables = (over: Partial<Tables> = {}): Tables => ({
 
 describe("loadFindingsView", () => {
   it("assembles rows with detail, triage and SLA", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(true);
+    slaGate.mockResolvedValue("ok");
     const result = await loadFindingsView(fakeClient(tables()), "o", NOW);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -396,21 +396,29 @@ describe("loadFindingsView", () => {
   });
 
   it("uses the account's own SLA policy when it has one, and none without the plan", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(true);
+    slaGate.mockResolvedValue("ok");
     const policy = { critical_days: 100, high_days: 100, medium_days: 100, low_days: 100, warn_days: 1, alerts_enabled: false };
     const withPolicy = await loadFindingsView(fakeClient(tables({ policy: ok(policy) })), "o", NOW);
     expect(withPolicy.ok && withPolicy.data.rows[0].slaState).toBe("on_track");
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const without = await loadFindingsView(fakeClient(tables()), "o", NOW);
     expect(without.ok && without.data.slaEnabled).toBe(false);
     expect(without.ok && without.data.rows[0].slaState).toBeNull();
-    vi.mocked(hasSlaAccess).mockRejectedValue(new Error("down"));
+    slaGate.mockRejectedValue(new Error("down"));
     const failed = await loadFindingsView(fakeClient(tables()), "o", NOW);
     expect(failed.ok && failed.data.slaEnabled).toBe(false);
+    expect(failed.ok && failed.data.deadlinesUnread).toBe(true);
+    expect(without.ok && without.data.deadlinesUnread).toBeUndefined();
+    slaGate.mockResolvedValue("error");
+    const gate = await loadFindingsView(fakeClient(tables()), "o", NOW);
+    expect(gate.ok && gate.data).toMatchObject({ slaEnabled: false, deadlinesUnread: true });
+    slaGate.mockResolvedValue("ok");
+    const noPolicy = await loadFindingsView(fakeClient(tables({ policy: { data: null, error: { message: "timeout" } } })), "o", NOW);
+    expect(noPolicy.ok && noPolicy.data).toMatchObject({ slaEnabled: false, deadlinesUnread: true });
   });
 
   it("attaches each finding's status, and fails on a real work-status error", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const work = ok([
       { owner: "o", target_host: "a.example", check_id: "nuclei.cve-1", status: "awaiting_validation", set_by: "o", set_at: daysAgo(3) },
       { owner: "o", target_host: "b.example", check_id: "headers.hsts", status: "in_progress", set_by: "o", set_at: daysAgo(3) },
@@ -431,19 +439,19 @@ describe("loadFindingsView", () => {
   });
 
   it("reports unavailable before migration 043", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const result = await loadFindingsView(fakeClient(tables({ lifecycle: { data: null, error: { code: "42P01", message: "x" } } })), "o", NOW);
     expect(result).toEqual({ ok: true, data: { available: false, triageAvailable: false, slaEnabled: false, detailComplete: true, truncated: false, rows: [], detailByHost: new Map() } });
   });
 
   it("fails on any other lifecycle error", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const result = await loadFindingsView(fakeClient(tables({ lifecycle: { data: null, error: { code: "XX", message: "boom" } } })), "o", NOW);
     expect(result).toEqual({ ok: false, error: "Could not load findings" });
   });
 
   it("degrades to nothing triaged before migration 046, but fails on a real triage error", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const missing = await loadFindingsView(fakeClient(tables({ triage: { data: null, error: { code: "42P01", message: "x" } } })), "o", NOW);
     expect(missing.ok && missing.data.triageAvailable).toBe(false);
     expect(missing.ok && missing.data.rows.every((r) => r.triage === null)).toBe(true);
@@ -452,7 +460,7 @@ describe("loadFindingsView", () => {
   });
 
   it("keeps listing findings without detail when the scan lookups fail", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const scansFail = await loadFindingsView(fakeClient(tables({ scans: { data: null, error: { message: "x" } } })), "o", NOW);
     expect(scansFail.ok && scansFail.data.detailComplete).toBe(false);
     expect(scansFail.ok && scansFail.data.rows).toHaveLength(2);
@@ -461,7 +469,7 @@ describe("loadFindingsView", () => {
   });
 
   it("is complete with no scans, no open findings or no matching hosts", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const none = await loadFindingsView(fakeClient(tables({ scans: ok(null) })), "o", NOW);
     expect(none.ok && none.data.detailComplete).toBe(true);
     const nothingOpen = await loadFindingsView(fakeClient(tables({ lifecycle: ok(null) })), "o", NOW);
@@ -471,7 +479,7 @@ describe("loadFindingsView", () => {
   });
 
   it("lists every open finding past the 1,000 rows Supabase sends at once, the newest included", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const old = Array.from({ length: 2400 }, (_, i) => ({ ...life("a.example", `x.${i}`, "low", 30), id: `f-${String(i).padStart(5, "0")}` }));
     const newest = { ...life("b.example", "nuclei.cve-9", "critical", 0), id: "f-99999" };
     const work = ok([...old.map((f) => ({ id: `w-${f.id}`, owner: "o", target_host: "a.example", check_id: f.check_id, status: "in_progress", set_by: "o", set_at: daysAgo(1) }))]);
@@ -484,7 +492,7 @@ describe("loadFindingsView", () => {
   });
 
   it("flags and trims an over-long list, keeping the most severe findings", async () => {
-    vi.mocked(hasSlaAccess).mockResolvedValue(false);
+    slaGate.mockResolvedValue("denied");
     const many = Array.from({ length: MAX_OPEN_ROWS + 1 }, (_, i) => ({ ...life("a.example", `x.${i}`, "low", 30), id: `f-${String(i).padStart(5, "0")}` }));
     const worst = { ...life("b.example", "nuclei.cve-9", "critical", 0), id: "f-99999" };
     const result = await loadFindingsView(fakeClient(tables({ lifecycle: ok([...many, worst]) })), "o", NOW);

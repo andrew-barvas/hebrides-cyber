@@ -387,6 +387,7 @@ describe("a customer's own checks (custom-nuclei:<template>)", () => {
     ["a scan that ran no deep checks", undefined, false],
     ["a scan stored before this was recorded", { nuclei: { status: "completed" } }, false],
     ["custom checks that errored", { nuclei: { status: "completed" }, customNuclei: { status: "error", note: "x" } }, false],
+    ["custom checks that were paused", { nuclei: { status: "completed" }, customNuclei: { status: "paused" } }, false],
     ["custom checks that were off", { nuclei: { status: "completed" }, customNuclei: { status: "not_configured" } }, false],
     ["a run without this template (deleted, disabled or refused)", ran(["another"]), false],
     ["a record that can't be read", ran("internal-admin"), false],

@@ -120,6 +120,7 @@ describe("GET /api/admin/metrics", () => {
         newSubs30d: number;
         cancellations30d: number;
         churnRatePct: number | null;
+        cancelReasons90d: Array<{ reason: string; count: number }> | null;
       };
     };
     expect(body.mrrUsd).toBe(35); // only the paying pro sub
@@ -132,6 +133,7 @@ describe("GET /api/admin/metrics", () => {
     expect(body.revenue.cancellations30d).toBe(1);
     // active=3 (pro, agency-comp, tier_a), start = 3 - 2 + 1 = 2 → 1/2 = 50%
     expect(body.revenue.churnRatePct).toBe(50);
+    expect(body.revenue.cancelReasons90d).toEqual([]);
   });
 
   it("counts Lookout by how often it is paid, and says when that isn't recorded", async () => {

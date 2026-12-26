@@ -9,6 +9,9 @@ it("names each check that didn't finish, and shows nothing when all did", () => 
   expect(screen.getByText("DNS and email protection: could not complete")).toBeTruthy();
   rerender(<CheckGaps gaps={[{ key: "hibp", name: "Data breaches", status: "not_configured" }]} />);
   expect(screen.queryByText(/Scan again/)).toBeNull();
+  rerender(<CheckGaps gaps={[{ key: "extended.customNuclei", name: "Your own checks", status: "paused" }]} />);
+  expect(screen.getByText(/^Your own checks: paused/)).toBeTruthy();
+  expect(screen.queryByText(/Scan again/)).toBeNull();
   rerender(<CheckGaps gaps={[]} />);
   expect(container.innerHTML).toBe("");
 });

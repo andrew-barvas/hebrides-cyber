@@ -23,6 +23,8 @@ export type Metrics = {
     newSubs30d: number;
     cancellations30d: number;
     churnRatePct: number | null;
+    /** Null when they couldn't be read. */
+    cancelReasons90d: Array<{ reason: string; count: number }> | null;
   };
   recentSignups: { id: string; email: string; company_name: string | null; created_at: string }[];
 };

@@ -61,7 +61,7 @@ describe.skipIf(!enabled)("Pulse against real PostgREST + Postgres", () => {
     expect(pulse.sites).toMatchObject({ monitored: 2 });
     expect(pulse.certificates).toEqual({ expired: 0, expiringSoon: 1, unknown: 1 });
     expect(pulse.findings).not.toBeNull();
-    expect(pulse.threats).toEqual({ exposed: 0 });
+    expect(pulse.threats).toEqual({ exposed: 0, unsettled: 0 });
     expect(pulse.change).toMatchObject({ found: 1, fixed: 1 });
     expect(pulse.timeToFix).toMatchObject({ cases: 1 });
     expect(pulse.timeToFix?.medianDays).toBeCloseTo(10, 2);

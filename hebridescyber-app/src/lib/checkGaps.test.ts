@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { checkGaps } from "./checkGaps";
+import { GAP_WORDS, checkGaps } from "./checkGaps";
 import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
 
 const names = (r: Record<string, unknown> | null) => checkGaps(r).map((g) => [g.name, g.status]);
@@ -35,4 +35,10 @@ it("copes with nothing stored, and never shows a tool's name", () => {
   expect(checkGaps(null)).toEqual([]);
   expect(checkGaps({ extended: null, n: null, s: "x" })).toEqual([]);
   for (const t of EXTENDED_TOOL_NAMES.filter((t) => t !== "authCheck")) expect(checkGaps({ extended: { [t]: { status: "error" } } })[0].name).not.toBe(t);
+});
+
+it("says the customer's own checks are paused, but nothing when they have none", () => {
+  expect(names({ extended: { customNuclei: { status: "paused" } } })).toEqual([["Your own checks", "paused"]]);
+  expect(GAP_WORDS.paused).toMatch(/paused.*active testing/);
+  expect(names({ extended: { customNuclei: { status: "not_configured" } } })).toEqual([]);
 });
