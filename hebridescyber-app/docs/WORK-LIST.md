@@ -10,7 +10,7 @@ on the Overview is the top five of the same list.
 |---|---|---|
 | Scan | the finding is open | `finding_assignments`, `finding_work_status`, `ticket_links` |
 | Threat | the asset is Exposed and it isn't settled | `threat_exposures`, `ticket_links` |
-| Penetration test | we confirmed it and no retest has passed | `engagement_finding_work` (migration 118) |
+| Penetration test | we confirmed it and no retest has passed, or a scan has seen it again since | `engagement_finding_work` (migration 118) |
 
 Nothing is copied. Each change goes to the route of the product it came from, so
 it shows on that product's own page too.
@@ -37,6 +37,19 @@ listed once, as the tester's.
 
 "Confirmed fixed" always means we checked. Nobody can set it by hand. A claimed fix
 goes back to "In progress" if a later scan or retest still finds the problem.
+
+## After a retest
+
+A fixed weakness can come back with a new release. The scanner already looks for
+the same check on the same system, so `src/lib/testFindingWatch.ts` reads what it
+recorded after the retest. No extra traffic is sent and no scan is started.
+
+- **Seen again:** the finding returns to this list as open, the report on the
+  engagement page says when, and the customer gets one email (`testFindingReturns.ts`,
+  daily, migration 144). The published report itself doesn't change.
+- **Looked for and gone:** the engagement page says when it was last checked.
+- **No answer since the retest:** nothing is shown. That includes findings a person
+  wrote by hand, which have no check behind them, and systems that aren't scanned.
 
 ## When something can't be read
 

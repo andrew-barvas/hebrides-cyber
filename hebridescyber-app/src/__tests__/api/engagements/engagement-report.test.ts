@@ -13,6 +13,7 @@ const m = vi.hoisted(() => ({
   pdf: vi.fn(),
   loadPdf: vi.fn(),
   branding: vi.fn(),
+  watch: vi.fn(),
 }));
 
 const EID = "e1000000-0000-4000-8000-000000000001";
@@ -24,6 +25,7 @@ type Call = { table: string; op: "select" | "update"; filters: Array<[string, st
 let calls: Call[];
 let reportRow: Record<string, unknown> | null;
 let reportError: { message: string } | null;
+let itemOver: Record<string, unknown> = {};
 let ackRow: Record<string, unknown> | null;
 
 function respond(c: Call): { data: unknown; error: unknown } {
@@ -31,7 +33,7 @@ function respond(c: Call): { data: unknown; error: unknown } {
     if (c.op === "update") return { data: ackRow, error: null };
     return { data: reportRow, error: reportError };
   }
-  if (c.table === "engagement_report_items") return { data: [{ id: "i1", host: "a.example", priority: 1 }], error: null };
+  if (c.table === "engagement_report_items") return { data: [{ id: "i1", host: "a.example", priority: 1, ...itemOver }], error: null };
   return { data: null, error: null };
 }
 
@@ -52,6 +54,7 @@ function builder(table: string) {
 
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: m.auth, supabaseAdmin: { from: (t: string) => builder(t) } }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: m.requireAdmin, supabaseAdmin: {} }));
+vi.mock("@/lib/testFindingWatch", () => ({ watchFixed: m.watch }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("@/lib/htmlPdf", () => ({ renderHtmlPdf: m.pdf }));
 vi.mock("@/lib/engagements", async (original) => ({ ...(await original<typeof import("@/lib/engagements")>()), loadEngagement: m.load }));
@@ -74,6 +77,8 @@ async function call(handler: Handler, method: RequestMethod, body?: unknown) {
 const json = (res: ReturnType<typeof createMocks>["res"]) => JSON.parse(res._getData() || "{}") as Record<string, unknown>;
 
 beforeEach(() => {
+  itemOver = {};
+  m.watch.mockReset().mockResolvedValue(new Map());
   calls = [];
   reportRow = { id: RID, status: "published", summary: "S", published_at: "2026-12-10T00:00:00Z", acknowledged_at: null };
   reportError = null;
@@ -122,6 +127,21 @@ describe("GET /api/engagements/<id>/report", () => {
     const items = calls.find((c) => c.table === "engagement_report_items")!;
     expect(items.filters).toEqual(expect.arrayContaining([["eq", "report_id", RID], ["eq", "included", true]]));
     expect(items.columns).not.toContain("scan_id");
+  });
+
+  it("says what later scans saw of a fixed finding, for the customer's account, and still opens when that can't be read", async () => {
+    expect(json(await call(reportHandler, "GET")).watched).toEqual({});
+    expect(m.watch).not.toHaveBeenCalled();
+    itemOver = { check_id: "tls.expired", retest_status: "fixed", retested_at: "2027-01-01T00:00:00Z" };
+    const seen = { state: "returned", at: "2027-01-05T00:00:00Z" };
+    m.watch.mockResolvedValue(new Map([["i1", seen]]));
+    expect(json(await call(reportHandler, "GET")).watched).toEqual({ i1: seen });
+    expect(m.watch).toHaveBeenCalledWith(expect.anything(), OWNER, [{ id: "i1", host: "a.example", check_id: "tls.expired", retestedAt: "2027-01-01T00:00:00Z" }]);
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    m.watch.mockRejectedValue(new Error("down"));
+    const res = await call(reportHandler, "GET");
+    expect(res._getStatusCode()).toBe(200);
+    expect(json(res).watched).toBeNull();
   });
 
   it("lets an admin read it too", async () => {

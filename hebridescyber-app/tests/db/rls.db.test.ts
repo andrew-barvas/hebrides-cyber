@@ -436,13 +436,17 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
   describe("engagement_finding_work", () => {
     it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
       const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";
+      const RETURNED = "insert into engagement_finding_returns (engagement_id, owner, host, check_id, seen_at) values ($1, $2, 'a.example', 'tls.expired', now())";
       await seededEngagement(
         "ref-work",
         async (eng) => {
           await db.pool.query(WORK, [eng, A, "manual:1", "fixed"]);
+          await db.pool.query(RETURNED, [eng, A]);
         },
         async (eng) => {
-          await expectServiceRoleOnly(["engagement_finding_work"]);
+          await expectServiceRoleOnly(["engagement_finding_work", "engagement_finding_returns"]);
+          // Told once each time it comes back.
+          expect(await asActor(db, service, (c) => attempt(c, RETURNED, [eng, A]))).toMatchObject({ ok: false, code: "23505" });
           expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:1", "open"]))).toMatchObject({ ok: false, code: "23505" });
           expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:2", "confirmed_fixed"]))).toMatchObject({ ok: false, code: "23514" });
           expect(await asActor(db, asA, (c) => attempt(c, WORK, [eng, A, "manual:3", "open"]))).toMatchObject({ ok: false, code: "42501" });

@@ -130,6 +130,14 @@ describe("loadWorkList", () => {
     expect(await state()).toBeUndefined();
   });
 
+  it("puts back one a retest showed fixed when a later scan sees it again", async () => {
+    const db = seed();
+    db.tables.finding_lifecycle = [{ id: "l", owner: ME, target_host: "app.example", check_id: "x-i2", last_seen_at: "2026-12-22T00:00:00Z", resolved_at: null }];
+    expect((await load(db)).items.find((i) => i.title === "Test i2")).toMatchObject({ state: "open", returned: true, fixFailed: false });
+    Object.assign(db.tables.finding_lifecycle[0], { resolved_at: "2026-12-23T00:00:00Z" });
+    expect((await load(db)).items.some((i) => i.title === "Test i2")).toBe(false);
+  });
+
   it("says when a scan or a retest found something we were told was fixed", async () => {
     const db = seed();
     m.view.mockResolvedValue(view([finding({ status: "awaiting_validation", stillDetected: true })]));

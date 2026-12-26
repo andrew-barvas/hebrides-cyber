@@ -24,6 +24,7 @@ import { planGate } from "./planAccess";
 import { findingPenalty } from "./scanners/riskScore";
 import { THREAT_EXPOSURES_TIER, threatWatchEnabled } from "./threatWatch/config";
 import { LIST_PAGE_MAX, loadExposureList, type ListedExposure } from "./threatWatch/exposureList";
+import { watchFixed, type Watched } from "./testFindingWatch";
 import { UNRESOLVED_WORK_STATUSES } from "./threatWatch/filters";
 
 export type WorkProduct = "scan" | "threat" | "test";
@@ -45,6 +46,8 @@ export type WorkItem = {
   state: FixState;
   /** Someone said it was fixed, and a later scan or retest still found it. */
   fixFailed?: boolean;
+  /** A retest showed it fixed, and a later scan saw it again. */
+  returned?: boolean;
   assignee: { id: string; email: string | null } | null;
   /** A date, or a date and time. Scan findings and threats take theirs from the fix deadline. */
   dueAt: string | null;
@@ -77,6 +80,8 @@ export type TestFinding = {
   retest: RetestStatus;
   retestedAt: string | null;
   work: TestWork | null;
+  /** For one a retest showed fixed: what scans have seen since, or null when none has answered. */
+  watched: Watched | null;
 };
 
 type Detail = Pick<TestFinding, "id" | "host" | "check_id" | "severity" | "title" | "remediation" | "business_impact">;
@@ -110,7 +115,7 @@ export async function loadTestFindings(sb: SupabaseClient, ownerId: string): Pro
   const found: TestFinding[] = [];
   const add = (f: Detail, engagementId: string, retest: RetestStatus, retestedAt: string | null) => {
     const { id, host, check_id, severity, title, remediation, business_impact } = f;
-    found.push({ id, host, check_id, severity, title, remediation, business_impact, engagementId, reference: reference.get(engagementId) ?? "", retest, retestedAt, work: workOf.get(workKey(engagementId, host, check_id)) ?? null });
+    found.push({ id, host, check_id, severity, title, remediation, business_impact, engagementId, reference: reference.get(engagementId) ?? "", retest, retestedAt, work: workOf.get(workKey(engagementId, host, check_id)) ?? null, watched: null });
   };
   for (const f of live.rows) if (reference.has(f.engagement_id) && !reported.has(f.engagement_id)) add(f, f.engagement_id, "not_retested", null);
   for (const ids of chunk([...published.keys()])) {
@@ -119,6 +124,11 @@ export async function loadTestFindings(sb: SupabaseClient, ownerId: string): Pro
     );
     if (!items.ok) return fail(items.error);
     for (const i of items.rows) add(i, published.get(i.report_id)!, i.retest_status, i.retested_at);
+  }
+  const fixed = found.filter((f) => f.retest === "fixed");
+  if (fixed.length > 0) {
+    const watched = await watchFixed(sb, ownerId, fixed);
+    for (const f of fixed) f.watched = watched.get(f.id) ?? null;
   }
   return found;
 }
@@ -206,7 +216,7 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
   const today = now.toISOString().slice(0, 10);
   for (const f of tests ?? []) {
     const assignee = person.get(f.work?.assignee ?? "") ?? null;
-    const state = testFixState({ retest: f.retest, retestedAt: f.retestedAt, work: f.work, assigned: assignee !== null });
+    const state = testFixState({ retest: f.retest, retestedAt: f.retestedAt, work: f.work, assigned: assignee !== null, returnedAt: f.watched?.state === "returned" ? f.watched.at : null });
     if (!UNFINISHED.has(state)) continue;
     const base = findingPenalty({ severity: f.severity });
     if (base === 0) continue; // information only: nothing to fix
@@ -224,7 +234,8 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
       score: weighted(base, factors),
       reason: `Proved in a penetration test. ${explainFactors(factors)}`,
       state,
-      fixFailed: f.work?.status === "fixed" && state === "in_progress",
+      fixFailed: f.retest !== "fixed" && f.work?.status === "fixed" && state === "in_progress",
+      returned: f.watched?.state === "returned",
       assignee,
       dueAt: f.work?.due_on ?? null,
       overdue: Boolean(f.work?.due_on && f.work.due_on < today),
