@@ -7,7 +7,7 @@ What was run: the prompt in [BUG-HUNT-PROMPT.md](BUG-HUNT-PROMPT.md), on commit 
 - 35 bugs confirmed, fixed and tested: 14 P1 and 21 P2. No P0 was found.
 - The worst pattern: a check that got no answer was stored as "nothing found". Open findings were then marked fixed, their tickets closed and the score raised, when nobody had looked.
 - The next worst: a failed database read treated as "there isn't any", in 37 places that earlier fixes had missed.
-- Daily scans of a site with no scan window ran every other night. They now run every night, so expect more scans. Master fixed this too (#493) while the hunt was under way; its version is the one kept, and likewise for old uptime answers (part of B30).
+- Daily scans of a site with no scan window ran every other night. They now run every night, so expect more scans. Master fixed this too (#493) while the hunt was under way, along with old uptime answers (part of B30) and unchecked devices (part of B27, #495). Master's versions are the ones kept.
 - Billing: late Stripe events could bring back a cancelled plan, and a second open checkout could also be paid.
 - 10 past fixes were undone one at a time. The tests caught all ten. Three had left the same cause elsewhere (section 5).
 - 79 deliberate faults were made in critical code. 23 went unnoticed at first; tests now catch 20, and the other 3 change nothing.
@@ -16,7 +16,7 @@ What was run: the prompt in [BUG-HUNT-PROMPT.md](BUG-HUNT-PROMPT.md), on commit 
 
 ## 2. Baseline and final checks
 
-Run on Windows with Node 22.13.1. "Before" is `76f0a2d5`; "after" is this change.
+Run on Windows with Node 22.13.1. "Before" is `76f0a2d5`; "after" is this change on that commit. It was then moved onto a newer master and every check was run again: the pull request has those figures.
 
 | Check | Before | After |
 |---|---|---|
