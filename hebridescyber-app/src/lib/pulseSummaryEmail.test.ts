@@ -41,7 +41,7 @@ describe("runDueSummaryEmail", () => {
     const d = deps();
     expect((await run(db, d)).kind).toBe("sent");
     expect(d.loadPulse).toHaveBeenCalledWith(expect.anything(), "o1", NOW, { changeDays: 30 });
-    const mail = d.send.mock.calls[0][0];
+    const mail = vi.mocked(d.send).mock.calls[0][0];
     expect(mail.to).toBe("director@example.test");
     expect(mail.subject).toBe("Monthly security summary: Ann & Co");
     const page = renderPulseSummaryHtml({ pulse: pulse(), trend: TREND, company: "Ann & Co" });
@@ -79,7 +79,7 @@ describe("runDueSummaryEmail", () => {
     db.tables.users = [];
     const d = deps({ loadTrend: async () => Promise.reject(new Error("x")), loadPulse: vi.fn(async () => pulse({ certificates: null, couldNotCheck: ["certificates"] })) });
     expect((await run(db, d)).kind).toBe("sent");
-    const mail = d.send.mock.calls[0][0];
+    const mail = vi.mocked(d.send).mock.calls[0][0];
     expect(mail.subject).toBe("Monthly security summary");
     expect(mail.html).toMatch(/We couldn(&#39;|')t read these when this was made/);
   });
