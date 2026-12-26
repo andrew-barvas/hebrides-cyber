@@ -16,6 +16,7 @@ import { scoreCvss31 } from "@/lib/cvss";
 import { COVERAGE_LABEL, areaName, byList, coverageProgress, guidesFor } from "@/lib/engagementCoverage";
 import { DEFENCE_RESPONSES, RESPONSE_LABEL, defenceAdvice, describeMinutes, type DefenceResponse, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, CustomerProgress } from "@/lib/engagementProgress";
+import { downloadFile } from "@/lib/downloadFile";
 import { formatWhen } from "@/lib/engagementStatus";
 
 const SELECT = "h-10 w-full rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
@@ -56,7 +57,7 @@ export default function EngagementProgressSection({ engagementId, accessToken, h
     <>
       {started && <Coverage entries={data.coverage} />}
       {!hideFindings && data.findings.length > 0 && <Findings findings={data.findings} />}
-      {data.activity.length > 0 && <DefenceCheck activity={data.activity} summary={data.defence} onAnswer={answer} />}
+      {data.activity.length > 0 && <DefenceCheck activity={data.activity} summary={data.defence} onAnswer={answer} onDownload={() => downloadFile(`/api/engagements/${engagementId}/activity`, accessToken, "test-timeline.csv")} />}
     </>
   );
 }
@@ -146,7 +147,8 @@ function Findings({ findings }: { findings: CustomerProgress["findings"] }) {
 
 type Answer = (activityId: string, body: { response: DefenceResponse; noticedAt: string | null; note: string }) => Promise<string | null>;
 
-function DefenceCheck({ activity, summary, onAnswer }: { activity: ActivityEntry[]; summary: DefenceSummary; onAnswer: Answer }) {
+function DefenceCheck({ activity, summary, onAnswer, onDownload }: { activity: ActivityEntry[]; summary: DefenceSummary; onAnswer: Answer; onDownload: () => Promise<boolean> }) {
+  const [download, setDownload] = useState<"idle" | "busy" | "failed">("idle");
   return (
     <Card className="mt-6">
       <CardHeader>
@@ -177,6 +179,24 @@ function DefenceCheck({ activity, summary, onAnswer }: { activity: ActivityEntry
           <ActivityRow key={`${a.id}-${a.responded_at}`} entry={a} onAnswer={onAnswer} />
         ))}
       </ul>
+      <Button
+        className="mt-3"
+        size="sm"
+        variant="secondary"
+        disabled={download === "busy"}
+        onClick={() => {
+          setDownload("busy");
+          void onDownload().then((ok) => setDownload(ok ? "idle" : "failed"));
+        }}
+      >
+        Download this list (CSV)
+      </Button>
+      <p className="mt-1 text-xs text-cybermuted">For whoever looks after your logs. Times in the file are UTC.</p>
+      {download === "failed" && (
+        <p role="alert" className="mt-1 text-sm text-danger">
+          The file couldn&apos;t be downloaded. Try again.
+        </p>
+      )}
     </Card>
   );
 }

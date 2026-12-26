@@ -1,5 +1,6 @@
 "use client";
 
+import { CANCEL_REASON_LABELS } from "@/lib/cancelReasons";
 import { ENTITLEMENTS } from "@/lib/entitlements";
 import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
@@ -58,6 +59,15 @@ export default function OverviewTab({ token }: { token: string }) {
             <p className="text-xs text-cybertext/50">Cancelled (30d)</p>
           </div>
         </div>
+        {metrics.revenue.cancelReasons90d === null ? (
+          <p className="mt-3 text-xs text-warning">Couldn&apos;t read why people cancelled.</p>
+        ) : (
+          metrics.revenue.cancelReasons90d.length > 0 && (
+            <p className="mt-3 text-xs text-cybermuted">
+              Why they left (90d): {metrics.revenue.cancelReasons90d.map((r) => `${CANCEL_REASON_LABELS[r.reason] ?? r.reason} ${r.count}`).join(" · ")}
+            </p>
+          )
+        )}
         {metrics.revenue.unknownPeriodCount > 0 && (
           <p className="mt-3 text-xs text-warning">
             {metrics.revenue.unknownPeriodCount} Lookout not in MRR: how often they pay isn&apos;t recorded. Check Stripe.

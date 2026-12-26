@@ -1,0 +1,46 @@
+// GET /api/pulse/summary-pdf — Pulse as a one-page PDF (src/lib/pulseSummaryPdf.ts),
+// for the signed-in owner's own account. The same figures as GET /api/pulse.
+import type { NextApiRequest, NextApiResponse } from "next";
+import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { respondInternalError } from "@/lib/apiError";
+import { renderHtmlPdf } from "@/lib/htmlPdf";
+import { loadPulse } from "@/lib/pulse";
+import { loadPulseTrend } from "@/lib/pulseHistory";
+import { SUMMARY_CHANGE_DAYS, renderPulseSummaryHtml, summaryFileName } from "@/lib/pulseSummaryPdf";
+import { checkRateLimit } from "@/lib/rateLimit";
+
+export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET");
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+  const caller = await authenticateApiRequest(req);
+  if (!caller) return res.status(401).json({ error: "Unauthorized" });
+
+  const limit = await checkRateLimit(caller.ownerId, "pulse-pdf", { max: 30, windowSeconds: 60 * 60 });
+  if (!limit.allowed) {
+    res.setHeader("Retry-After", String(limit.retryAfterSeconds));
+    return res.status(429).json({ error: "Too many requests. Please try again shortly." });
+  }
+
+  try {
+    const [pulse, trend, profile] = await Promise.all([
+      loadPulse(supabaseAdmin, caller.ownerId, new Date(), SUMMARY_CHANGE_DAYS),
+      // Only a comparison and a name: the page still answers without them.
+      loadPulseTrend(supabaseAdmin, caller.ownerId).catch((err: Error) => {
+        console.error("[pulse/summary-pdf] trend could not be read:", err.message);
+        return null;
+      }),
+      supabaseAdmin.from("users").select("company_name").eq("id", caller.ownerId).maybeSingle(),
+    ]);
+    if (profile.error) console.error("[pulse/summary-pdf] company name could not be read:", profile.error.message);
+    const company = (profile.data as { company_name: string | null } | null)?.company_name?.trim() || null;
+    const pdf = await renderHtmlPdf(renderPulseSummaryHtml({ pulse, trend, company }));
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${summaryFileName(pulse.generatedAt)}"`);
+    return res.status(200).send(pdf);
+  } catch (err) {
+    return respondInternalError(res, "pulse/summary-pdf", err as Error, { publicMessage: "Could not produce the PDF. Try again in a minute." });
+  }
+}

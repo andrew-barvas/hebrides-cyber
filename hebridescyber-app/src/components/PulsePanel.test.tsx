@@ -6,7 +6,7 @@ import type { Pulse } from "@/lib/pulse";
 const pulse = (over: Partial<Pulse> = {}): Pulse => ({
   generatedAt: "2026-12-24T09:00:00Z",
   sites: { monitored: 3, checkedRecently: 3, notChecked: 0, foundNotMonitored: 0 },
-  findings: { open: 0, critical: 0, high: 0, knownExploited: 0, overdue: null, inProgress: 0, complete: true },
+  findings: { open: 0, critical: 0, high: 0, info: 0, knownExploited: 0, overdue: null, inProgress: 0, accepted: 0, setAside: 0, complete: true },
   certificates: { expired: 0, expiringSoon: 0, unknown: 0 },
   uptime: null,
   threats: null,
@@ -46,6 +46,16 @@ describe("PulsePanel", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/pulse", { headers: { Authorization: "Bearer tok" } });
   });
 
+  it("downloads the one-page summary, and says so when it can't", async () => {
+    const fetchMock = answer(pulse());
+    render(<PulsePanel token="tok" />);
+    const button = await screen.findByRole("button", { name: "One-page summary (PDF)" });
+    fetchMock.mockResolvedValue({ ok: false, json: async () => ({}) });
+    button.click();
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn't be downloaded");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/pulse/summary-pdf", { headers: { Authorization: "Bearer tok" } });
+  });
+
   it("compares open findings with a month ago, but not against a count that isn't whole", async () => {
     const trend = { since: "2026-11-29", open: 18, critical: 3 };
     const findings = { ...pulse().findings!, open: 12 };
@@ -72,7 +82,7 @@ describe("PulsePanel", () => {
   });
 
   it("marks cut-short counts as minimums", async () => {
-    answer(pulse({ findings: { open: 1000, critical: 1, high: 2, knownExploited: 0, overdue: null, inProgress: 0, complete: false } }));
+    answer(pulse({ findings: { open: 1000, critical: 1, high: 2, info: 0, knownExploited: 0, overdue: null, inProgress: 0, accepted: 0, setAside: 0, complete: false } }));
     render(<PulsePanel token="tok" />);
     expect(await screen.findByText("1000+")).toBeInTheDocument();
     expect(screen.getByText(/counts are minimums/)).toBeInTheDocument();
@@ -119,5 +129,12 @@ describe("PulsePanel", () => {
     const { container } = render(<PulsePanel token="tok" />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("says when an uptime reading is too old to be about now, and doesn't call that all clear", async () => {
+    answer(pulse({ uptime: { down: 0, monitored: 3, notKnown: 2 } }));
+    render(<PulsePanel token="t" />);
+    expect(await screen.findByText("of 3 watched for uptime, 2 not known")).toBeInTheDocument();
+    expect(screen.getByText("Nothing urgent in the parts we could check.")).toBeInTheDocument();
   });
 });

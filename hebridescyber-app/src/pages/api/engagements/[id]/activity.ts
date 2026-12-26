@@ -3,6 +3,8 @@
 // record it, or miss it? (The defence check, src/lib/engagementDefence.ts.)
 // The engagement's owner only, session only: an admin can read the answers but
 // not give them. An entry that isn't shared answers 404. A database write only.
+//
+// GET gives the shared entries as a CSV file (engagementTimeline.ts).
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
@@ -10,6 +12,8 @@ import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { resolveEngagementAccess } from "@/lib/engagementAccess";
 import { DEFENCE_RESPONSES } from "@/lib/engagementDefence";
+import { loadActivity } from "@/lib/engagementProgress";
+import { timelineCsv } from "@/lib/engagementTimeline";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
 import { parseBody } from "@/lib/validate";
 
@@ -24,12 +28,20 @@ const bodySchema = z.object({
 });
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== "POST") {
-    res.setHeader("Allow", "POST");
+  if (req.method !== "POST" && req.method !== "GET") {
+    res.setHeader("Allow", "GET, POST");
     return res.status(405).json({ error: "Method not allowed" });
   }
   const access = await resolveEngagementAccess(req, res, ROUTE, await authenticateApiRequest(req));
   if (!access) return;
+  if (req.method === "GET") {
+    const loaded = await loadActivity(supabaseAdmin, access.engagement.id, "customer");
+    if (!loaded.ok) return respondInternalError(res, ROUTE, loaded.error, { publicMessage: "Could not produce the file. Try again in a minute." });
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", `attachment; filename="test-timeline-${String(access.engagement.reference ?? "").replace(/[^A-Za-z0-9-]/g, "")}.csv"`);
+    return res.status(200).send(timelineCsv(loaded.data));
+  }
   if (!access.isOwner) return res.status(403).json({ error: "Only the customer can answer the defence check." });
   const body = parseBody(bodySchema, req.body, res);
   if (!body) return;
