@@ -33,7 +33,8 @@ import { isDomainVerified } from "./ownership";
 import { runEasmDiscovery } from "./easmDiscovery";
 import { monitoredDomain, sendSweepHostnameAlerts } from "./attackSurfaceMonitor";
 import { checkMissingHosts } from "./missingHosts";
-import { chunk, readAllRows } from "./pagedRead";
+import { readAllRows } from "./pagedRead";
+import { readRunningSites } from "./siteLimits";
 import { QUICK, SWEEP } from "./crtSh";
 
 /** A run may spend this long being patient with crt.sh; the job is stopped at 30 minutes (easm-discovery.yml). */
@@ -97,12 +98,9 @@ export async function runEasmPipeline(
   const activeSubs = await readAllRows<{ id: string; owner: string }>(() => supabaseAdmin.from("subscriptions").select("id, owner").eq("status", "active"));
   if (!activeSubs.ok) throw new Error(`Failed to fetch active subscriptions: ${activeSubs.error.message}`);
 
-  const targets: Array<{ id: string; owner: string; target_url: string }> = [];
-  for (const owners of chunk([...new Set(activeSubs.rows.map((s) => s.owner))])) {
-    const read = await readAllRows<(typeof targets)[number]>(() => supabaseAdmin.from("monitored_targets").select("id, owner, target_url").in("owner", owners));
-    if (!read.ok) throw new Error(`Failed to fetch monitored targets: ${read.error.message}`);
-    for (const t of read.rows) targets.push(t);
-  }
+  const targets = await readRunningSites<{ id: string; owner: string; target_url: string }>(supabaseAdmin, activeSubs.rows.map((s) => s.owner), "id, owner, target_url").catch((err: Error) => {
+    throw new Error(`Failed to fetch monitored targets: ${err.message}`);
+  });
 
   for (const target of targets) {
     result.targetsConsidered++;

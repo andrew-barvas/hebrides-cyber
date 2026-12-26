@@ -55,6 +55,16 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
     expect((await run({ scan_jobs: [job] })).filter((j) => !j.retest_check_ids)).toHaveLength(1);
   });
 
+  it("doesn't scan a site that is paused, and pauses one the plan no longer covers first", async () => {
+    const t = (id: string, target_url: string, over = {}) => ({ id, owner: "o1", target_url, created_at: "2026-01-01T00:00:00Z", paused_at: null, scan_window_start: null, scan_window_end: null, scan_window_tz: null, ...over });
+    const jobs = await run({
+      subscriptions: [{ id: "sub1", owner: "o1", plan: "basic", status: "active" }],
+      monitored_targets: [t("t1", URL_), t("t2", "https://second.test/", { created_at: "2026-02-01T00:00:00Z" })],
+      users: [],
+    });
+    expect(jobs.map((j) => j.target_url)).toEqual([URL_]);
+  });
+
   it("skips a site whose own scan is recent", async () => {
     expect(await run({ scans: [FULL, RECENT] })).toHaveLength(0);
   });

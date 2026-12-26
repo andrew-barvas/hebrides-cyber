@@ -8,6 +8,7 @@ import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
 import { ScanWindowConfig } from "./ScanWindowConfig";
+import { PausedSites } from "./PausedSites";
 import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
 type Target = { id: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
@@ -74,6 +75,8 @@ export default function MonitoredTargets() {
   // duplicated here, so the displayed number can never drift from what
   // the RLS policy actually enforces.
   const [cap, setCap] = useState<number | null>(null);
+  /** Sites the plan no longer covers (migration 145). */
+  const [paused, setPaused] = useState<ReadonlySet<string>>(new Set());
 
   async function load() {
     const {
@@ -98,6 +101,11 @@ export default function MonitoredTargets() {
       for (const r of (imp ?? []) as Array<{ id: string } & Importance>) map[r.id] = { criticality: r.criticality, environment: r.environment };
       setImportance(map);
     }
+
+    // Separate too, for a database without migration 145, where none can be paused.
+    const { data: pauses, error: pausesError } = await supabase.from("monitored_targets").select("id, paused_at");
+    if (pausesError) console.error("Could not read which sites are paused:", pausesError.message);
+    setPaused(new Set(((pauses ?? []) as Array<{ id: string; paused_at: string | null }>).filter((r) => r.paused_at).map((r) => r.id)));
 
     if (user) {
       // On error (e.g. migration 018 not yet applied to this database —
@@ -178,10 +186,19 @@ export default function MonitoredTargets() {
         {cap !== null && (
           <>
             {" "}
-            — {targets.length} of {cap} site{cap === 1 ? "" : "s"} used.
+            — {targets.length - paused.size} of {cap} site{cap === 1 ? "" : "s"} used.
           </>
         )}
       </p>
+
+      {paused.size > 0 && cap !== null && cap > 0 && (
+        <PausedSites
+          key={[...paused].sort().join()}
+          sites={targets.map((t) => ({ id: t.id, target_url: t.target_url, paused: paused.has(t.id) }))}
+          places={Math.min(cap, targets.length)}
+          onSaved={load}
+        />
+      )}
 
       <form onSubmit={addTarget} className="mb-4 flex flex-col gap-2 sm:flex-row">
         <input
@@ -217,6 +234,7 @@ export default function MonitoredTargets() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs text-neon/80">{t.target_url}</span>
+                    {paused.has(t.id) && <span className="rounded-sm border border-cyberborder px-1.5 py-0.5 text-[11px] font-semibold text-warning">Paused</span>}
                     {badge && (
                       <span
                         className={`rounded-sm border border-cyberborder px-1.5 py-0.5 text-[11px] font-semibold ${badge.className}`}

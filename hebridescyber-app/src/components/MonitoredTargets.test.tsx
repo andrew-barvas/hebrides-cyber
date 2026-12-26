@@ -17,6 +17,7 @@ const { getUserMock, fromMock, rpcMock, insertMock, state } = vi.hoisted(() => (
   state: {
     targets: [] as Array<{ id: string; target_url: string; created_at: string }>,
     cap: 1,
+    paused: [] as string[],
   },
 }));
 
@@ -35,6 +36,7 @@ vi.mock("@/lib/auth", () => ({
 beforeEach(() => {
   state.targets = [];
   state.cap = 1;
+  state.paused = [];
   getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } } });
   rpcMock.mockImplementation(() => Promise.resolve({ data: state.cap, error: null }));
   insertMock.mockReset();
@@ -43,9 +45,10 @@ beforeEach(() => {
   fromMock.mockImplementation((table: string) => {
     if (table === "monitored_targets") {
       return {
-        select: () => ({
-          order: () => Promise.resolve({ data: state.targets, error: null }),
-        }),
+        select: (columns: string) =>
+          columns === "id, paused_at"
+            ? Promise.resolve({ data: state.targets.map((t) => ({ id: t.id, paused_at: state.paused.includes(t.id) ? "2027-01-01T00:00:00Z" : null })), error: null })
+            : { order: () => Promise.resolve({ data: state.targets, error: null }) },
         insert: insertMock,
         delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
       };
@@ -68,6 +71,16 @@ describe("MonitoredTargets", () => {
     render(<MonitoredTargets />);
 
     expect(await screen.findByText(/1 of 3 sites used/)).toBeInTheDocument();
+  });
+
+  it("says which sites are paused, counts only the ones that run, and lets them choose", async () => {
+    state.targets = ["a", "b"].map((id) => ({ id, target_url: `https://${id}.example.com`, created_at: "2026-01-01T00:00:00Z" }));
+    state.paused = ["b"];
+    render(<MonitoredTargets />);
+    expect(await screen.findByText(/1 of 1 site used/)).toBeInTheDocument();
+    expect(await screen.findByText("Some of your sites are paused")).toBeInTheDocument();
+    expect(screen.getAllByText("Paused")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Add site" })).toBeDisabled();
   });
 
   it("uses singular 'site' when the cap is 1", async () => {

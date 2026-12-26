@@ -764,6 +764,19 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       }
     });
 
+    it("doesn't let a customer pause or resume a site (145)", async () => {
+      await db.pool.query("update monitored_targets set paused_at = '2027-01-01' where owner = $1", [A]);
+      try {
+        await asActor(db, asA, async (c) => {
+          await attempt(c, "update monitored_targets set paused_at = null, criticality = 'low' where owner = $1", [A]);
+          const { rows } = await c.query("select paused_at, criticality from monitored_targets where owner = $1", [A]);
+          expect(rows.every((r) => r.paused_at !== null && r.criticality === "low")).toBe(true);
+        });
+      } finally {
+        await db.pool.query("update monitored_targets set paused_at = null where owner = $1", [A]);
+      }
+    });
+
     it("lets only the owner set criticality/environment (067), within the allowed values", async () => {
       await asActor(db, asA, async (c) => {
         expect((await attempt(c, "update monitored_targets set criticality = 'high', environment = 'production' where owner = $1", [A])).rowCount).toBeGreaterThan(0);
