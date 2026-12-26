@@ -12,7 +12,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
-import { FREE_SCANS_ALLOWED, freeScansUsed } from "@/lib/freeTier";
+import { FREE_SCANS_ALLOWED, countFreeScansUsed } from "@/lib/freeTier";
 
 const TEAM_MEMBER_CAP = 25; // src/pages/api/team/members.ts's flat invite ceiling
 
@@ -25,7 +25,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ownerId = typeof req.query.id === "string" ? req.query.id : null;
   if (!ownerId) return res.status(400).json({ error: "id is required" });
 
-  const [userRes, subRes, scansRes, scanCountRes, freeScanCountRes, failedScanCountRes, monitoredCountRes, capRes, teamRes] = await Promise.all([
+  const [userRes, subRes, scansRes, scanCountRes, freeScansCount, monitoredCountRes, capRes, teamRes] = await Promise.all([
     supabaseAdmin.from("users").select("id, email, company_name, is_admin, created_at").eq("id", ownerId).maybeSingle(),
     supabaseAdmin
       .from("subscriptions")
@@ -39,9 +39,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .order("created_at", { ascending: false })
       .limit(20),
     supabaseAdmin.from("scans").select("id", { count: "exact", head: true }).eq("owner", ownerId),
-    // The two counts isFreeTierExhausted uses: a 'pending' scan never ran, and a failed one isn't charged.
-    supabaseAdmin.from("scans").select("id", { count: "exact", head: true }).eq("owner", ownerId).neq("status", "pending"),
-    supabaseAdmin.from("scans").select("id", { count: "exact", head: true }).eq("owner", ownerId).eq("status", "failed"),
+    // The count isFreeTierExhausted uses. Null when it can't be read.
+    countFreeScansUsed(supabaseAdmin, ownerId).catch(() => null),
     supabaseAdmin.from("monitored_targets").select("id", { count: "exact", head: true }).eq("owner", ownerId),
     supabaseAdmin.rpc("monitored_targets_cap", { p_owner: ownerId }),
     supabaseAdmin.from("teams").select("id").eq("owner_id", ownerId).maybeSingle(),
@@ -96,8 +95,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // plan is active the free-tier cap no longer applies. Admins are never
       // actually capped (freeTier.ts exempts is_admin), so don't show it.
       freeScans:
-        !isAdminAccount && !subscriptionActive
-          ? { count: freeScansUsed(freeScanCountRes.count ?? 0, failedScanCountRes.count ?? 0), allowed: FREE_SCANS_ALLOWED }
+        !isAdminAccount && !subscriptionActive && freeScansCount !== null
+          ? { count: freeScansCount, allowed: FREE_SCANS_ALLOWED }
           : null,
     },
   });

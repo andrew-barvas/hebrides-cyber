@@ -18,6 +18,25 @@ export function freeScansUsed(started: number, failed: number): number {
 }
 
 /**
+ * How many free scans an account has used, deleted ones included.
+ *
+ * Customers can delete a scan, but not its job: that stays, with no scan_id
+ * (migration 008). Counting only the scans left would give another free one for
+ * each deleted.
+ *
+ * Throws when the counts can't be read.
+ */
+export async function countFreeScansUsed(supabaseAdmin: SupabaseClient, ownerId: string): Promise<number> {
+  const started = () => supabaseAdmin.from("scans").select("id", { count: "exact", head: true }).eq("owner", ownerId).neq("status", "pending");
+  const deleted = () => supabaseAdmin.from("scan_jobs").select("id", { count: "exact", head: true }).eq("owner", ownerId).is("scan_id", null);
+  const [all, failed, gone, goneFailed] = await Promise.all([started(), started().eq("status", "failed"), deleted(), deleted().eq("status", "failed")]);
+  if (all.error) throw new Error(`Could not count scans: ${all.error.message}`);
+  if (gone.error) throw new Error(`Could not count deleted scans: ${gone.error.message}`);
+  // An unreadable count of failures counts as none, so the answer is never looser than before.
+  return freeScansUsed((all.count ?? 0) + (gone.count ?? 0), (failed.count ?? 0) + (goneFailed.count ?? 0));
+}
+
+/**
  * True when `ownerId` has no active subscription AND has already used their
  * free scan. A scan stuck at 'pending' (awaiting domain verification) never
  * ran, so it doesn't count.
@@ -44,11 +63,7 @@ export async function isFreeTierExhausted(supabaseAdmin: SupabaseClient, ownerId
   if (subError) throw new Error(`Could not read the subscription: ${subError.message}`);
   if (sub?.status === "active") return false;
 
-  const started = () => supabaseAdmin.from("scans").select("id", { count: "exact", head: true }).eq("owner", ownerId).neq("status", "pending");
-  const [all, failed] = await Promise.all([started(), started().eq("status", "failed")]);
-  if (all.error) throw new Error(`Could not count scans: ${all.error.message}`);
-  // An unreadable count of failures counts as none, so the answer is never looser than before.
-  return freeScansUsed(all.count ?? 0, failed.count ?? 0) >= FREE_SCANS_ALLOWED;
+  return (await countFreeScansUsed(supabaseAdmin, ownerId)) >= FREE_SCANS_ALLOWED;
 }
 
 export const FREE_TIER_EXHAUSTED_MESSAGE =
