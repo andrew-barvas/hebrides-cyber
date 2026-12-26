@@ -8,10 +8,10 @@
 import { signedInCrawlStatus } from "./signedInCrawlStatus";
 import type { ExtendedToolName } from "./scanProfiles";
 
-export type CheckGapStatus = "error" | "partial" | "not_configured";
+export type CheckGapStatus = "error" | "partial" | "not_configured" | "paused";
 export type CheckGap = { key: string; name: string; status: CheckGapStatus };
 
-export const GAP_WORDS: Record<CheckGapStatus, string> = { error: "could not complete", partial: "completed only in part", not_configured: "was not available" };
+export const GAP_WORDS: Record<CheckGapStatus, string> = { error: "could not complete", partial: "completed only in part", not_configured: "was not available", paused: "paused while active testing is switched off" };
 
 const BASE_NAMES: Record<string, string> = {
   tls: "Certificate and encryption",
@@ -115,7 +115,7 @@ export function checkGaps(results: Record<string, unknown> | null | undefined): 
     // The signed-in crawl's own failure is one level down, and is added below.
     if (key === "authCheck") continue;
     const status = statusOf(value);
-    const gap = status === "error" || status === "partial" ? status : incomplete(value) ? "partial" : null;
+    const gap = status === "error" || status === "partial" || status === "paused" ? status : incomplete(value) ? "partial" : null;
     if (gap) out.push({ key: `extended.${key}`, name: DEEP_NAMES[key as ExtendedToolName] ?? UNNAMED, status: gap });
   }
   const signedIn = signedInCrawlStatus(results);

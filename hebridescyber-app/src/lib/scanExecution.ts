@@ -18,7 +18,7 @@ import { sendSlackAlert } from "./slack";
 import { sendTeamsAlert } from "./msTeams";
 import { planIncludes } from "./planAccess";
 import { runNuclei } from "../worker/tools/nuclei";
-import { runCustomChecksForOwner, type CustomChecksOutcome } from "./customChecks";
+import { pausedCustomChecks, runCustomChecksForOwner, type CustomChecksOutcome } from "./customChecks";
 import { runZap } from "../worker/tools/zap";
 import { runSqlmap } from "../worker/tools/sqlmap";
 import { runCommix } from "../worker/tools/commix";
@@ -60,7 +60,7 @@ import { getComplianceRefs } from "./scanners/compliance";
 import { applyAttackRefs } from "./scanners/attackMap";
 import { getFixDifficulty, estimateFixMinutes } from "./scanners/fixDifficulty";
 import { activeTestingEnabled } from "./activeTesting";
-import { applyActiveTestingSwitch, resolveToolConfig, isNonIntrusiveProfile, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
+import { applyActiveTestingSwitch, resolveToolConfig, isNonIntrusiveProfile, needsActiveTesting, EXTENDED_TOOL_NAMES, type ScanProfile, type ExtendedToolName } from "./scanProfiles";
 import { applyKillSwitch, disabledToolsForScan, loadKillSwitchRows } from "./toolKillSwitch";
 import { getCmsType } from "./scanners/fingerprint";
 import { syncAssetInventory } from "./assetInventory";
@@ -1159,6 +1159,8 @@ export async function executeScan(
       const toolOutcome = await runExtendedTools(targetUrl, githubRepo, authCredential, detectedTechnologies, toolConfig, supabaseAdmin, ownerId, crawl && crawl.status !== "error" ? crawl.pages.map((p) => p.url) : [], isNonIntrusiveProfile(profile), crawlDocumentUrls, review);
       extended = toolOutcome.extended;
       assertNotHalted();
+      // Said in the report (checkGaps.ts), so their silence doesn't read as a clean result.
+      if (needsActiveTesting(null, profile, options.toolOverrides)) extended.customNuclei = await pausedCustomChecks(supabaseAdmin, ownerId);
       if ((extended.zap as { status?: string } | undefined)?.status === "completed") toolOutcome.findings.push(...redirectOnlyFindings(targetUrl, crawl));
       if (toolOutcome.supersedesReconSubdomains) {
         findings = findings.filter((f) => f.checkId !== "recon.subdomains-found");

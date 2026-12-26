@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const { gate } = vi.hoisted(() => ({ gate: vi.fn() }));
 vi.mock("./planAccess", () => ({ planGate: gate }));
 
-import { runCustomChecksForOwner } from "./customChecks";
+import { pausedCustomChecks, runCustomChecksForOwner } from "./customChecks";
 
 function db(result: { data?: unknown; error?: { message: string } | null }) {
   const calls: [string, unknown][] = [];
@@ -18,7 +18,9 @@ function db(result: { data?: unknown; error?: { message: string } | null }) {
 const rows = [{ template_id: "internal-admin", yaml: "yaml" }];
 const okRun = (findings: unknown[] = []) => vi.fn(async () => ({ status: "completed" as const, findings: findings as never, ran: ["internal-admin"], skipped: [] }));
 
-beforeEach(() => gate.mockReset().mockResolvedValue("ok"));
+beforeEach(() => {
+  gate.mockReset().mockResolvedValue("ok");
+});
 
 describe("runCustomChecksForOwner", () => {
   it("loads only this owner's enabled checks and runs them against the target", async () => {
@@ -67,5 +69,22 @@ describe("runCustomChecksForOwner", () => {
       throw new Error("nuclei exploded");
     });
     expect(await runCustomChecksForOwner(db({ data: rows }).client, "o", "https://example.com", throwing as never)).toMatchObject({ findings: [], record: { status: "error" } });
+  });
+});
+
+describe("pausedCustomChecks", () => {
+  it("says paused only when this account has checks switched on that would have run", async () => {
+    const { client, calls } = db({ data: rows });
+    expect(await pausedCustomChecks(client, "owner-1")).toEqual({ status: "paused" });
+    expect(calls).toEqual(expect.arrayContaining([["from", "custom_nuclei_templates"], ["owner", "owner-1"], ["enabled", true]]));
+    expect(await pausedCustomChecks(db({ data: [] }).client, "o")).toEqual({ status: "not_configured" });
+    gate.mockResolvedValue("denied");
+    expect(await pausedCustomChecks(client, "o")).toEqual({ status: "not_configured" });
+  });
+
+  it("never guesses, or throws, when it can't read them", async () => {
+    expect(await pausedCustomChecks(db({ error: { message: "boom" } }).client, "o")).toMatchObject({ status: "error" });
+    gate.mockRejectedValue(new Error("down"));
+    expect(await pausedCustomChecks(db({ data: rows }).client, "o")).toMatchObject({ status: "error" });
   });
 });
