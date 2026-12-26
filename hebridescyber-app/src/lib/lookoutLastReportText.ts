@@ -2,7 +2,7 @@
 // Lookout report's page and PDF. No server imports. The rules are in
 // lookoutLastReport.ts.
 
-export type LastReportOutcome = "fixed" | "open" | "accepted" | "not_an_issue" | "not_applicable" | "not_checked";
+export type LastReportOutcome = "fixed" | "open" | "accepted" | "not_an_issue" | "not_applicable" | "not_checked" | "possible" | "patched" | "gone";
 export type LastReportItem = { host: string; title: string; severity: string; outcome: LastReportOutcome; fixedOn: string | null };
 /** Null: there is no earlier report, or it had no findings. */
 export type LastReport = { ok: true; periodEnd: string; items: LastReportItem[] } | { ok: false } | null;
@@ -14,11 +14,15 @@ const OUTCOME_TEXT: Record<LastReportOutcome, string> = {
   not_an_issue: "Not an issue",
   not_applicable: "Doesn't apply here",
   not_checked: "Not checked since",
+  // Major threats only (lookoutThreatItems.ts).
+  possible: "Still possibly exposed",
+  patched: "Patched, not yet confirmed",
+  gone: "No longer seen, not confirmed fixed",
 };
 
 export const LAST_REPORT_TITLE = "What happened to last time's findings";
 export const LAST_REPORT_UNREADABLE = "We couldn't look this up when the report was made.";
-export const LAST_REPORT_NOTE = "Fixed means a later scan looked for it and it was gone.";
+export const LAST_REPORT_NOTE = "Fixed means a later check looked for it and it was gone.";
 
 export const day = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 

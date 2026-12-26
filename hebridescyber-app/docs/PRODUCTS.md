@@ -221,7 +221,8 @@ flowchart LR
 3. At the end of the period the analyst creates a draft in the admin panel's
    Lookout tab, finding the customer by sign-up email (#256). The draft is
    prefilled from the estate ranking, the period's drift, new lookalike domains
-   and breach data.
+   and breach data. With Threat Watch on, major threats still open are listed
+   separately, and stay out of the fix list until the analyst ticks them.
 4. The analyst chooses which items to include, sets priorities, writes the
    business impact and a note, names who fixes each one (the customer, their
    IT supplier, their hosting provider) and publishes.
@@ -237,7 +238,8 @@ flowchart LR
   the customer can download any of them. A second person can be required to
   publish (`REPORT_SECOND_REVIEWER`, off by default).
 - **What happened to last time's findings.** Fixed, still there, decided, or
-  not checked since. Never "fixed" without a scan that looked.
+  not checked since. Never "fixed" without a check that looked. A threat that was
+  only possibly exposed is never called more than that.
 - **Dated PDF and estate gallery (#252).** `lookout-report-<period end>.pdf`,
   with up to 12 host screenshots from the latest scan in the period, so
   forgotten sites show at a glance. Admins can preview drafts.
