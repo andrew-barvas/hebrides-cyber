@@ -64,7 +64,7 @@ export type KitItem = {
   alerts: KitAlert[];
 };
 
-type DeviceGroup = { os: string; count: number; kevCves: string[] | null; osEol: { cycle: string; state: string; eolDate: string | null } | null; failing: number; neverReported: number };
+type DeviceGroup = { os: string; count: number; kevCves: string[] | null; osEol: { cycle: string; state: string; eolDate: string | null } | null; failing: number; neverReported: number; unchecked: number };
 
 type View = {
   enabled: boolean;
@@ -392,6 +392,24 @@ function AddItemForm({ view, busy, onAdd }: { view: View; busy: boolean; onAdd: 
   );
 }
 
+/** What to say about a group of devices beside its actively exploited flaws.
+ *  Finding none counts only for devices whose check finished. */
+function deviceNotes(g: DeviceGroup): string[] {
+  const notes: string[] = [];
+  const checked = g.count - g.neverReported - g.unchecked;
+  if (g.kevCves === null) notes.push("known-exploited check unavailable");
+  else if (g.kevCves.length > 0) {
+    if (g.unchecked) notes.push(`${g.unchecked} not fully checked`);
+  } else if (checked > 0) {
+    notes.push(`no known actively exploited issues${g.unchecked ? ` on ${checked}` : ""}`);
+    if (g.unchecked) notes.push(`${g.unchecked} not fully checked`);
+  } else if (g.unchecked) notes.push("not fully checked for actively exploited issues");
+  if (g.osEol && g.osEol.state !== "supported") notes.push(g.osEol.state === "unsupported" ? "past end of life" : `end of life ${date(g.osEol.eolDate)}`);
+  if (g.failing) notes.push(`${g.failing} missing the 14-day rule`);
+  if (g.neverReported) notes.push(`${g.neverReported} not reported yet`);
+  return notes;
+}
+
 export default function KitWatch({ token, agentAvailable = AGENT_AVAILABLE }: { token: string | null; agentAvailable?: boolean }) {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -518,10 +536,9 @@ export default function KitWatch({ token, agentAvailable = AGENT_AVAILABLE }: { 
                     {g.os} <span className="text-cybermuted">×{g.count}</span>
                   </span>
                   <span className="text-xs text-cybermuted">
-                    {g.kevCves === null ? "known-exploited check unavailable" : g.kevCves.length > 0 ? <span className="text-danger">{g.kevCves.length} actively exploited flaw{g.kevCves.length === 1 ? "" : "s"}</span> : "no known actively exploited issues"}
-                    {g.osEol && g.osEol.state !== "supported" ? ` · ${g.osEol.state === "unsupported" ? "past end of life" : `end of life ${date(g.osEol.eolDate)}`}` : ""}
-                    {g.failing ? ` · ${g.failing} missing the 14-day rule` : ""}
-                    {g.neverReported ? ` · ${g.neverReported} not reported yet` : ""}
+                    {g.kevCves && g.kevCves.length > 0 && <span className="text-danger">{g.kevCves.length} actively exploited flaw{g.kevCves.length === 1 ? "" : "s"}</span>}
+                    {g.kevCves && g.kevCves.length > 0 && deviceNotes(g).length > 0 ? " · " : ""}
+                    {deviceNotes(g).join(" · ")}
                   </span>
                 </li>
               ))}
