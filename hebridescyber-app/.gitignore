@@ -47,3 +47,6 @@ bench/triage/reports/
 # Diagram render helper (machine-specific browser path; regenerated each run).
 # The committed exports/*.svg and *.png are kept; only this local config is ignored.
 docs/diagrams/exports/.puppeteer.json
+
+# The activity log seal kept between nightly runs (cleanup-retention.ts)
+.audit-seal.json

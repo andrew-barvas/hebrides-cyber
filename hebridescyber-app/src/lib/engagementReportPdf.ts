@@ -61,6 +61,24 @@ export type EngagementPdfInput = {
   now?: Date;
 };
 
+/** Shared by the full report and the board's. */
+const STYLE = `<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: ${REPORT_TEXT}; font-size: 12px; line-height: 1.45; }
+  h1 { font-size: 22px; margin: 0; color: #0b3d5b; } h2 { font-size: 15px; margin: 22px 0 8px; color: #0b3d5b; border-bottom: 1px solid #d5dde5; padding-bottom: 4px; }
+  h3 { font-size: 13px; margin: 0 0 2px; }
+  .head { border-bottom: 3px solid #0b3d5b; padding-bottom: 12px; }
+  .brand { font-size: 12px; font-weight: bold; color: ${REPORT_MUTED}; margin-bottom: 6px; }
+  .logo { max-width: 160px; height: 40px; margin-bottom: 6px; }
+  .muted { color: ${REPORT_MUTED}; }
+  .draft { margin-top: 8px; color: #b45309; font-weight: bold; letter-spacing: 0.04em; }
+  .sev { display: inline-block; color: #fff; text-transform: uppercase; font-size: 9px; font-weight: bold; padding: 2px 6px; vertical-align: middle; }
+  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #e4e9ee; vertical-align: top; }
+  th { font-size: 10px; text-transform: uppercase; color: ${REPORT_MUTED}; }
+  .item { page-break-inside: avoid; border-bottom: 1px solid #e4e9ee; padding: 10px 0; } .item p { margin: 4px 0 0; }
+  .foot { margin-top: 26px; border-top: 1px solid #d5dde5; padding-top: 8px; font-size: 10px; color: ${REPORT_MUTED}; }
+</style>`;
+
 const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : "not set");
 /** Escaped, with the analyst's line breaks kept (numbered fix steps, one path per line). */
 const lines = (text: string) => escapeHtml(text.trim()).replace(/\r?\n/g, "<br>");
@@ -116,12 +134,100 @@ function cvssText(vector: string | null | undefined): string {
   return scored ? ` · CVSS 3.1 ${scored.score.toFixed(1)} (${escapeHtml(scored.vector)})` : "";
 }
 
+function brandOf(branding: ReportBranding | undefined) {
+  return { brandName: branding?.name?.trim() || (branding ? "Security testing" : "Hebrides Cyber"), logo: safeLogoUrl(branding?.logoUrl) };
+}
+
+function head({ engagement, report, branding, now }: EngagementPdfInput, title: string): string {
+  const e = escapeHtml;
+  const { brandName, logo } = brandOf(branding);
+  const generated = (now ?? new Date()).toISOString().slice(0, 10);
+  const state =
+    report.status === "draft"
+      ? '<div class="draft">DRAFT — not yet published to the customer</div>'
+      : report.acknowledged_at
+        ? `<div class="muted">Read and acknowledged ${e(day(report.acknowledged_at))}</div>`
+        : "";
+  return `<div class="head">
+    ${logo ? `<img class="logo" src="${e(logo)}" alt="" />` : ""}
+    <div class="brand">${e(brandName)}</div>
+    <h1>${e(title)}</h1>
+    <div class="muted">Engagement ${e(engagement.reference)}${engagement.customer_name ? ` · ${e(engagement.customer_name)}` : ""}</div>
+    <div class="muted">Testing window ${e(day(engagement.window_start))} to ${e(day(engagement.window_end))}${report.published_at ? ` · published ${e(day(report.published_at))}` : ""} · generated ${e(generated)}</div>
+    ${state}
+  </div>`;
+}
+
+const BOARD_FINDINGS = 10;
+
+/**
+ * Pure. The same approved report for people who decide rather than fix: the
+ * summary, the counts, what is still open and why it matters. No hosts, evidence
+ * or steps; the full report has those. It says what it leaves out.
+ */
+export function renderEngagementBoardReportHtml(input: EngagementPdfInput): string {
+  const e = escapeHtml;
+  const { engagement, report } = input;
+  const { brandName } = brandOf(input.branding);
+  // A false positive isn't a risk; the full report keeps it on record.
+  const real = input.items.filter((i) => i.outcome !== "false_positive").sort((a, b) => a.priority - b.priority);
+  const falsePositives = input.items.length - real.length;
+  const open = real.filter((i) => i.retest_status !== "fixed");
+  const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  const counts = SEVERITIES.map((sev) => [sev, real.filter((i) => i.severity === sev)] as const).filter(([, list]) => list.length > 0);
+  const table = counts.length
+    ? `<table><thead><tr><th>Severity</th><th>Recorded</th><th>Fixed on retest</th><th>Still open</th></tr></thead><tbody>${counts
+        .map(([sev, list]) => {
+          const fixed = list.filter((i) => i.retest_status === "fixed").length;
+          return `<tr><td><b>${e(sev)}</b></td><td>${list.length}</td><td>${fixed}</td><td><b>${list.length - fixed}</b></td></tr>`;
+        })
+        .join("")}</tbody></table>
+       <p class="muted">"Still open" means not yet confirmed fixed by a retest. Some may have been fixed since.</p>`
+    : `<p class="muted">${falsePositives ? "No findings need attention." : "No findings were recorded in this engagement."}</p>`;
+  const setAside = falsePositives ? `<p class="muted">${n(falsePositives, "finding")} turned out to be ${falsePositives === 1 ? "a false positive and isn't" : "false positives and aren't"} counted here.</p>` : "";
+  const first = open
+    .slice(0, BOARD_FINDINGS)
+    .map(
+      (it, k) => `<div class="item">
+      <h3>${k + 1}. <span class="sev" style="background:${SEVERITY_COLOUR[it.severity] ?? SEVERITY_COLOUR.info}">${e(it.severity)}</span> ${e(it.title)}</h3>
+      ${it.outcome === "confirmed" ? "" : `<div class="muted">${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}</div>`}
+      ${it.business_impact.trim() ? `<p>${lines(it.business_impact)}</p>` : '<p class="muted">The full report describes this finding.</p>'}
+    </div>`,
+    )
+    .join("");
+  const applies = (input.coverage ?? []).filter((c) => c.status !== "not_applicable");
+  const done = applies.filter((c) => c.status === "done").length;
+  const defence = summariseDefence(input.activity ?? []);
+
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><title>${e(brandName)} security testing board summary ${e(engagement.reference)}</title>
+${STYLE}</head>
+<body>
+  ${head(input, "Security testing: board summary")}
+
+  <h2>Summary</h2>
+  ${paragraphs(report.summary) || '<p class="muted">No summary has been written yet.</p>'}
+
+  <h2>Where things stand</h2>
+  ${table}
+  ${setAside}
+
+  <h2>What still needs a decision</h2>
+  ${first || '<p class="muted">Nothing is open.</p>'}
+  ${open.length > BOARD_FINDINGS ? `<p class="muted">And ${open.length - BOARD_FINDINGS} more, in the full report.</p>` : ""}
+
+  <h2>What was tested</h2>
+  <p>${e(n(input.inScope.length, "system was", "systems were"))} in scope${input.outOfScope.length ? `, and ${e(n(input.outOfScope.length, "was", "were"))} agreed to be left out` : ""}. ${applies.length ? e(`Testing finished in ${done} of the ${n(applies.length, "area")} that applied. `) : ""}${defence.noticedPercent === null ? "" : e(`Your defences noticed ${defence.noticed} of the ${n(defence.scored, "test")} you could check (${defence.noticedPercent}%), by your own answers.`)}</p>
+
+  <div class="foot">Prepared by ${e(brandName)}. This is a shorter version of the full report, which has the systems tested, the evidence and how to fix each finding. It gives the results of authorised testing during the agreed window: a point-in-time view, not a certification or an audit.</div>
+</body></html>`;
+}
+
 /** Pure. */
 export function renderEngagementReportHtml(input: EngagementPdfInput): string {
   const e = escapeHtml;
   const { engagement, report, branding } = input;
-  const brandName = branding?.name?.trim() || (branding ? "Security testing" : "Hebrides Cyber");
-  const logo = safeLogoUrl(branding?.logoUrl);
+  const { brandName, logo } = brandOf(branding);
   const generated = (input.now ?? new Date()).toISOString().slice(0, 10);
   const items = [...input.items].sort((a, b) => a.priority - b.priority);
   const withRefs = items.some((i) => i.attack_refs.length > 0);
@@ -154,40 +260,11 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
     .join("");
 
   const hostList = (hosts: string[], empty: string) => (hosts.length ? `<ul>${hosts.map((h) => `<li>${e(h)}</li>`).join("")}</ul>` : `<p class="muted">${empty}</p>`);
-  const state =
-    report.status === "draft"
-      ? '<div class="draft">DRAFT — not yet published to the customer</div>'
-      : report.acknowledged_at
-        ? `<div class="muted">Read and acknowledged ${e(day(report.acknowledged_at))}</div>`
-        : "";
-
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" /><title>${e(brandName)} security testing report ${e(engagement.reference)}</title>
-<style>
-  @page { size: A4; margin: 18mm 16mm; }
-  body { font-family: Arial, Helvetica, sans-serif; color: ${REPORT_TEXT}; font-size: 12px; line-height: 1.45; }
-  h1 { font-size: 22px; margin: 0; color: #0b3d5b; } h2 { font-size: 15px; margin: 22px 0 8px; color: #0b3d5b; border-bottom: 1px solid #d5dde5; padding-bottom: 4px; }
-  h3 { font-size: 13px; margin: 0 0 2px; }
-  .head { border-bottom: 3px solid #0b3d5b; padding-bottom: 12px; }
-  .brand { font-size: 12px; font-weight: bold; color: ${REPORT_MUTED}; margin-bottom: 6px; }
-  .logo { max-width: 160px; height: 40px; margin-bottom: 6px; }
-  .muted { color: ${REPORT_MUTED}; }
-  .draft { margin-top: 8px; color: #b45309; font-weight: bold; letter-spacing: 0.04em; }
-  .sev { display: inline-block; color: #fff; text-transform: uppercase; font-size: 9px; font-weight: bold; padding: 2px 6px; vertical-align: middle; }
-  table { width: 100%; border-collapse: collapse; } th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #e4e9ee; vertical-align: top; }
-  th { font-size: 10px; text-transform: uppercase; color: ${REPORT_MUTED}; }
-  .item { page-break-inside: avoid; border-bottom: 1px solid #e4e9ee; padding: 10px 0; } .item p { margin: 4px 0 0; }
-  .foot { margin-top: 26px; border-top: 1px solid #d5dde5; padding-top: 8px; font-size: 10px; color: ${REPORT_MUTED}; }
-</style></head>
+${STYLE}</head>
 <body>
-  <div class="head">
-    ${logo ? `<img class="logo" src="${e(logo)}" alt="" />` : ""}
-    <div class="brand">${e(brandName)}</div>
-    <h1>Security testing report</h1>
-    <div class="muted">Engagement ${e(engagement.reference)}${engagement.customer_name ? ` · ${e(engagement.customer_name)}` : ""}</div>
-    <div class="muted">Testing window ${e(day(engagement.window_start))} to ${e(day(engagement.window_end))}${report.published_at ? ` · published ${e(day(report.published_at))}` : ""} · generated ${e(generated)}</div>
-    ${state}
-  </div>
+  ${head(input, "Security testing report")}
 
   <h2>Executive summary</h2>
   ${paragraphs(report.summary) || '<p class="muted">No summary has been written yet.</p>'}
@@ -220,6 +297,15 @@ export async function loadReportBranding(admin: SupabaseClient, owner: string): 
   if (!sub || !subscriptionGrants(sub, "agency") || !(sub.brand_logo_url || sub.brand_name)) return undefined;
   return { logoUrl: sub.brand_logo_url ?? undefined, name: sub.brand_name ?? undefined };
 }
+
+export type ReportVersionFor = "full" | "board";
+
+/** `?version=`: left out means the full report. Null when it isn't one we have. */
+export function readReportVersionFor(value: unknown): ReportVersionFor | null {
+  return value === undefined || value === "full" ? "full" : value === "board" ? "board" : null;
+}
+
+export const renderReportFor = (version: ReportVersionFor, input: EngagementPdfInput) => (version === "board" ? renderEngagementBoardReportHtml(input) : renderEngagementReportHtml(input));
 
 export type EngagementReportForPdf = EngagementPdfInput & { owner: string; engagementId: string };
 
@@ -261,7 +347,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
 }
 
 /** "security-testing-report-ref-2026-01.pdf": the reference, filename-safe. */
-export function engagementPdfFileName(reference: string): string {
+export function engagementPdfFileName(reference: string, version: ReportVersionFor = "full"): string {
   const slug = reference.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-  return `security-testing-report${slug ? `-${slug}` : ""}.pdf`;
+  return `security-testing-${version === "board" ? "board-summary" : "report"}${slug ? `-${slug}` : ""}.pdf`;
 }
