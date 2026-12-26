@@ -80,9 +80,10 @@ describe("/api/admin/customers/[id]", () => {
       users: [{ data: { id: "owner-1", email: "a@example.com", company_name: "Acme", is_admin: false, created_at: "2026-01-01" }, error: null }],
       subscriptions: [{ data: { plan: "pro", status: "active", source: "stripe", granted_by: null, grant_reason: null, stripe_customer_id: "cus_1", updated_at: "2026-01-02" }, error: null }],
       scans: [
+        { count: 6, error: null },
+        { count: 0, error: null },
         { data: [{ id: "s1", target_url: "https://example.com", status: "completed", created_at: "2026-01-03", scan_results: [{ score: 91 }] }], error: null },
         { count: 7, error: null },
-        { count: 6, error: null },
       ],
       monitored_targets: [{ count: 2, error: null }],
       teams: [{ data: { id: "team-1" }, error: null }],
@@ -126,7 +127,7 @@ describe("/api/admin/customers/[id]", () => {
     mock.setQueues({
       users: [{ data: { id: "owner-1", email: "a@example.com", company_name: null, is_admin: false, created_at: "2026-01-01" }, error: null }],
       subscriptions: [{ data: null, error: null }],
-      scans: [{ data: [], error: null }, { count: 1, error: null }, { count: 1, error: null }],
+      scans: [{ count: 1, error: null }, { count: 0, error: null }, { data: [], error: null }, { count: 1, error: null }],
       monitored_targets: [{ count: 0, error: null }],
       teams: [{ data: null, error: null }],
     });
@@ -155,7 +156,8 @@ describe("/api/admin/customers/[id]", () => {
     mock.setQueues({
       users: [{ data: { id: "owner-1", email: "a@example.com", company_name: null, is_admin: false, created_at: "2026-01-01" }, error: null }],
       subscriptions: [{ data: null, error: null }],
-      scans: [{ data: [], error: null }, { count: started, error: null }, { count: started, error: null }, { count: failed, error: null }],
+      // The free scan count asks first.
+      scans: [{ count: started, error: null }, { count: failed, error: null }, { data: [], error: null }, { count: started, error: null }],
       scan_jobs: [{ count: deleted, error: null }, { count: 0, error: null }],
       monitored_targets: [{ count: 0, error: null }],
       teams: [{ data: null, error: null }],
