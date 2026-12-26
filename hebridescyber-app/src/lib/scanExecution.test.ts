@@ -4,11 +4,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // These cover what runs with active testing on; activeTesting.test.ts covers it off.
-vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => true }));
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => activeTesting.on }));
 
-const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, nucleiMock, record, engineFault, posture, resolveAuthMock, proofMock, reportMock, slackMock, teamsMock } = vi.hoisted(() => {
+const { activeTesting, calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, pausedChecksMock, nucleiMock, record, engineFault, posture, resolveAuthMock, proofMock, reportMock, slackMock, teamsMock } = vi.hoisted(() => {
   const calls: string[] = [];
   return {
+    activeTesting: { on: true },
     calls,
     posture: { cloud: vi.fn(), prowler: vi.fn(), m365: vi.fn(), workspace: vi.fn() },
     resolveAuthMock: vi.fn(),
@@ -21,6 +22,7 @@ const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, 
     lookalikeMock: vi.fn(),
     whatwafMock: vi.fn(),
     customChecksMock: vi.fn(async () => ({ findings: [], record: { status: "not_configured" } })),
+    pausedChecksMock: vi.fn(async () => ({ status: "paused" })),
     nucleiMock: vi.fn(async () => ({ status: "completed", findings: [] })),
     record: (name: string, value: unknown = undefined) => vi.fn(async () => (calls.push(name), value)),
   };
@@ -50,7 +52,7 @@ vi.mock("./siemIntegration", () => ({ forwardToSiem: record("forwardToSiem") }))
 vi.mock("./audit", () => ({ logAuditEvent: vi.fn(async (_db: unknown, e: { action: string }) => calls.push(`audit:${e.action}`)) }));
 vi.mock("../worker/tools/whatwaf", () => ({ runWhatWaf: whatwafMock }));
 vi.mock("../worker/tools/zap", () => ({ runZap: vi.fn(async () => ({ status: "completed", alerts: [], findings: [] })) }));
-vi.mock("./customChecks", () => ({ runCustomChecksForOwner: customChecksMock }));
+vi.mock("./customChecks", () => ({ runCustomChecksForOwner: customChecksMock, pausedCustomChecks: pausedChecksMock }));
 vi.mock("../worker/tools/nuclei", () => ({ runNuclei: nucleiMock }));
 vi.mock("./scanners/cloudPosture", () => ({ runCloudPostureChecks: posture.cloud }));
 vi.mock("../worker/tools/prowlerIam", () => ({ runProwlerIam: posture.prowler }));
@@ -443,6 +445,40 @@ describe("executeScan: customer-defined checks", () => {
     await scanWithNucleiOnly("exposure");
     expect(customChecksMock).not.toHaveBeenCalled();
     expect(nucleiMock).toHaveBeenCalledWith("https://shop.example", expect.any(Array), { nonIntrusive: true });
+  });
+
+  /** What the scan stores about the account's own checks. */
+  async function storedRecord(profile: "full" | "exposure" | "safe", nuclei = true) {
+    customChecksMock.mockClear();
+    pausedChecksMock.mockClear();
+    const { client, resultInserts } = fakeSupabase();
+    const toolOverrides = Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, n === "nuclei" ? nuclei : n === "deepTls"]));
+    expect((await executeScan(client, `paused-${profile}`, "owner-1", "https://shop.example", { profile, toolOverrides, confirmExploits: false })).ok).toBe(true);
+    return (resultInserts[0].results.extended as Record<string, unknown> | undefined)?.customNuclei;
+  }
+
+  it("records them as paused when only the active-testing switch kept them from running", async () => {
+    activeTesting.on = false;
+    try {
+      expect(await storedRecord("full")).toEqual({ status: "paused" });
+      expect(pausedChecksMock).toHaveBeenCalledWith(expect.anything(), "owner-1");
+      expect(customChecksMock).not.toHaveBeenCalled();
+    } finally {
+      activeTesting.on = true;
+    }
+  });
+
+  it("doesn't call them paused on a scan that would never run them, or while the switch is on", async () => {
+    activeTesting.on = false;
+    try {
+      expect(await storedRecord("exposure")).toEqual({ status: "not_configured" });
+      expect(await storedRecord("full", false)).toEqual({ status: "not_configured" });
+      expect(await storedRecord("safe")).toBeUndefined();
+    } finally {
+      activeTesting.on = true;
+    }
+    await storedRecord("full");
+    expect(pausedChecksMock).not.toHaveBeenCalled();
   });
 });
 

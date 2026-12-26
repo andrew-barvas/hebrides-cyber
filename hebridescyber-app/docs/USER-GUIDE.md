@@ -104,7 +104,8 @@ Dockerfile base-image freshness checks.
 recheck is passive, whatever profile is chosen: ZAP crawls without its active
 scan, nuclei and testssl.sh run without the templates and probes that send test
 input, and the injection testers, path and parameter guessing, WAF probing and
-CMS scanners don't run.
+CMS scanners don't run. Customers' own nuclei checks are paused too, and the API
+and scan reports say so ([CUSTOM-CHECKS.md](CUSTOM-CHECKS.md)).
 
 **Authenticated scanning** (Agency plan) — connect a session cookie or
 Basic Auth credential for a monitored site, and the header/cookie/CSP/CORS
