@@ -126,7 +126,7 @@ describe("loadPulse", () => {
     expect(pulse.sites).toEqual({ monitored: 2, checkedRecently: 1, notChecked: 1, foundNotMonitored: 1 });
     // s2 is newer than s1, so the certificate is renewed; old.example's scan is too old to rely on.
     expect(pulse.certificates).toEqual({ expired: 0, expiringSoon: 1, unknown: 1 });
-    expect(pulse.threats).toEqual({ exposed: 1 });
+    expect(pulse.threats).toEqual({ exposed: 1, unsettled: 2 });
     expect(pulse.findings).toMatchObject({ open: 1, complete: true });
     expect(pulse).toMatchObject({ uptime: null, tests: null, couldNotCheck: [], generatedAt: now.toISOString() });
   });
