@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/trust" },
 };
 
-const LAST_UPDATED = "October 2026";
+const LAST_UPDATED = "December 2026";
 const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 
 const CONTROLS = [
@@ -29,6 +29,8 @@ const CONTROLS = [
 const SUBPROCESSORS = [
   { name: "Supabase", purpose: "Database and authentication (EU region)" },
   { name: "Microsoft Azure", purpose: "Hosting, compute and blob storage" },
+  { name: "GitHub", purpose: "Running background jobs, such as scans, alerts and reports" },
+  { name: "Upstash", purpose: "Limiting how often requests can be made" },
   { name: "Stripe", purpose: "Payment processing" },
   { name: "Resend", purpose: "Transactional email" },
   { name: "Sentry", purpose: "Error monitoring" },
