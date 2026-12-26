@@ -5,6 +5,8 @@ export const metadata: Metadata = {
   title: "Security for Churches & Charities — Hebrides Cyber",
   description:
     "Cost-conscious security scanning for Highland and Islands churches and charities — donation pages, email impersonation, and volunteer access explained without the jargon.",
+  // For sending to someone directly: nothing on the site links here (src/lib/siteNav.ts).
+  robots: { index: false, follow: false },
   alternates: { canonical: "/churches" },
 };
 
@@ -136,7 +138,7 @@ export default function ChurchesPage() {
             full technical checklist
           </Link>
           . &ldquo;Manual / advisory&rdquo; items are covered as part of our{" "}
-          <Link href="/services" className="text-neon underline hover:text-cybertext">
+          <Link href="/contact" className="text-neon underline hover:text-cybertext">
             Local Business Package and GDPR Readiness Assessment
           </Link>
           , priced to be realistic for a charity budget.

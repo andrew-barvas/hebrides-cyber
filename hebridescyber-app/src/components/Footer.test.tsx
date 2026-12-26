@@ -16,7 +16,7 @@ describe("Footer layout", () => {
       expect(screen.getByRole("heading", { name: new RegExp(name) })).toBeInTheDocument();
     }
     expect(hrefsIn("Products")).toEqual(["/scanner", "/lookout", "/check", "/pricing"]);
-    expect(hrefsIn("Solutions")).toEqual(["/agencies", "/cyber-essentials", "/web-check-alternative", "/services"]);
+    expect(hrefsIn("Solutions")).toEqual(["/docs/ci", "/sbom", "/cyber-essentials", "/web-check-alternative", "/services"]);
     expect(hrefsIn("Company")).toEqual(["/contact", "/trust"]);
   });
 
@@ -35,13 +35,6 @@ describe("Footer layout", () => {
     const resources = hrefsIn("Resources");
     expect(resources).toContain("/threats");
     expect(resources.indexOf("/threats")).toBe(resources.indexOf("/blog") - 1);
-  });
-
-  it("no longer links the sector landing pages", () => {
-    render(<Footer />);
-    const hrefs = [...document.querySelectorAll("footer a")].map((a) => a.getAttribute("href"));
-    for (const sector of ["/tourism", "/churches", "/local-trades"]) expect(hrefs).not.toContain(sector);
-    expect(screen.queryByRole("navigation", { name: "Industries" })).not.toBeInTheDocument();
   });
 
   it("gives a contact address", () => {

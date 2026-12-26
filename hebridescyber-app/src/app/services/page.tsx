@@ -49,11 +49,11 @@ const coreServices: Service[] = [
   {
     name: "Internal Network Assessment",
     icon: "🌐",
-    desc: "Lightweight remote network checks for distributed small businesses; partnered on-site engagement available for deeper internal network work across the Highlands and Islands.",
+    desc: "Remote network checks for distributed teams. Deeper internal network work can be done on site, by arrangement.",
     includes: [
       "External attack surface mapping (open ports, exposed services, leaked credentials)",
       "VPN and remote-access configuration review",
-      "On-site available: internal network scan, Wi-Fi segmentation check, device inventory",
+      "On site, by arrangement: internal network scan, Wi-Fi segmentation check, device inventory",
       "Firewall rule review",
       "Findings report with remediation priority list",
     ],
@@ -104,21 +104,6 @@ const managedServices: Service[] = [
       "Findings tagged new/fixed automatically on every re-scan",
     ],
     meta: "Runs as part of your regular scan cadence (weekly on Basic, daily on Pro/Agency) once a repository is connected",
-  },
-  {
-    name: "Local Business Package",
-    icon: "🏪",
-    desc: "An all-in-one cyber health check and ongoing support package designed for Highland and Islands small businesses with limited IT resource — covers website, email, backups, and GDPR basics.",
-    includes: [
-      "One-off website and email security audit",
-      "SPF/DKIM/DMARC setup and verification",
-      "Google Workspace / Microsoft 365 security settings review",
-      "Backup strategy review (3-2-1 rule, recovery test)",
-      "GDPR basics: what you need to document and display",
-      "60-minute staff security awareness session (remote)",
-      "Quarterly check-in call",
-    ],
-    meta: "Initial audit delivered within 2 weeks",
   },
 ];
 
@@ -195,58 +180,6 @@ const irServices: Service[] = [
       "Available as a follow-on to any Hebrides Cyber assessment",
     ],
     meta: "PRs opened within 3 business days of assessment delivery",
-  },
-];
-
-const verticals: Service[] = [
-  {
-    name: "Tourism & Hospitality",
-    icon: "🏨",
-    desc: "Security for booking systems, point-of-sale, guest Wi-Fi, and GDPR handling across businesses built around seasonal demand and high staff turnover.",
-    includes: [
-      "Booking system and payment page security review",
-      "Guest Wi-Fi segmentation from business network",
-      "POS device and card payment security audit",
-      "Seasonal staff access management (joiners and leavers)",
-      "GDPR: guest data retention and marketing consent",
-    ],
-    href: "/tourism",
-  },
-  {
-    name: "Churches & Charities",
-    icon: "⛪",
-    desc: "Cost-conscious security support for organisations that hold sensitive pastoral and financial data but rarely have a dedicated IT function.",
-    includes: [
-      "Donation platform and giving page security review",
-      "Charity Commission / OSCR data responsibility audit",
-      "Volunteer and staff account management (MFA, shared credentials)",
-      "Content archive access control (sermons, safeguarding records)",
-      "Budget-conscious recommendations with free-tool alternatives where possible",
-    ],
-    href: "/churches",
-  },
-  {
-    name: "Crofters & Small Agri-Tech",
-    icon: "🌾",
-    desc: "IoT device hardening and data security for small agricultural tech operations using remote sensors, telemetry, or grant-funded digital tools.",
-    includes: [
-      "IoT device inventory and firmware version audit",
-      "Remote access (SSH, VPN, web interfaces) security check",
-      "Agricultural data platform review (who can access sensor data)",
-      "Grant compliance: data handling requirements for AgriTech funding",
-    ],
-  },
-  {
-    name: "Photography & Creative Businesses",
-    icon: "📷",
-    desc: "Security for client galleries, watermarking workflows, and checkout pages — protecting both creative assets and customer payment data.",
-    includes: [
-      "Client gallery access control and link expiry review",
-      "Checkout and payment security for print/product sales",
-      "Cloud storage (Dropbox, Google Drive, OneDrive) sharing audit",
-      "Copyright and watermark workflow security",
-      "Backup and disaster recovery for image archives",
-    ],
   },
 ];
 
@@ -390,13 +323,6 @@ export default function ServicesPage() {
           subtitle="Support when something has gone wrong, and concrete code fixes when you want findings turned into pull requests."
           items={irServices}
         />
-        <Section
-          label="// 05"
-          title="Hebrides Verticals"
-          subtitle="Sector-specific packages for businesses across the Highlands and Islands where generic advice often doesn't fit."
-          items={verticals}
-        />
-
         {/* CTA */}
         <div className="rounded-xl border border-neon/30 bg-cyberpanel p-8 text-center">
           <p className="mb-1 font-mono text-xs text-neon/60">// ready?</p>

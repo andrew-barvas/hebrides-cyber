@@ -1,9 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { visibleProducts } from "./products";
 import { PRODUCT_SITES } from "./productSites";
-import { FOOTER_SOLUTION_LINKS, FREE_CHECK_LINK, SOLUTION_LINKS, isCurrent, productLinks, resourceLinks } from "./siteNav";
+import { FREE_CHECK_LINK, SOLUTION_LINKS, isCurrent, productLinks, resourceLinks } from "./siteNav";
 
 const ids = (threatWatch: boolean) => visibleProducts({ threatWatch }).map((p) => p.id);
 
@@ -25,8 +25,23 @@ describe("visibleProducts", () => {
 
 describe("site menus", () => {
   it("link only to pages that exist", () => {
-    const links = [...productLinks({ threatWatch: true }), FREE_CHECK_LINK, ...SOLUTION_LINKS, ...FOOTER_SOLUTION_LINKS, ...resourceLinks({ showThreats: true })];
+    const links = [...productLinks({ threatWatch: true }), FREE_CHECK_LINK, ...SOLUTION_LINKS, ...resourceLinks({ showThreats: true })];
     for (const { href } of links) expect(existsSync(path.join(process.cwd(), "src/app", href, "page.tsx")), href).toBe(true);
+  });
+
+  // Kept for sending to someone directly. A link from any page puts them back in front of everyone.
+  it("no page links to the local sector pages, and search engines are told to skip them", () => {
+    const sectors = ["churches", "tourism", "local-trades"];
+    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));
+    expect(files.length).toBeGreaterThan(500);
+    const linking = files.filter((f) => sectors.some((s) => new RegExp(`(?:href|path)[=:]\\s*\\{?["'\`]/${s}\\b`).test(readFileSync(path.join("src", f), "utf8"))));
+    expect(linking).toEqual([]);
+    for (const s of sectors) expect(readFileSync(`src/app/${s}/page.tsx`, "utf8")).toContain("robots: { index: false, follow: false }");
+  });
+
+  it("lists no page twice", () => {
+    const all = [...productLinks({ threatWatch: true }), FREE_CHECK_LINK, ...SOLUTION_LINKS, ...resourceLinks({ showThreats: true })].map((l) => l.href);
+    expect(new Set(all).size).toBe(all.length);
   });
 
   it("matches a page and its children, not a shared prefix", () => {
