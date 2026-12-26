@@ -22,6 +22,7 @@
 // certainly refuse is refused here too, where the customer can be told. Those
 // rules were read from the source of the version the workers run (v3.11.1).
 import YAML from "yaml";
+import { activeTestingEnabled } from "./activeTesting";
 import { goRegexProblem } from "./goRegex";
 
 export const MAX_TEMPLATE_BYTES = 16 * 1024;
@@ -29,6 +30,12 @@ export const MAX_TEMPLATES_PER_OWNER = 20;
 export const MAX_HTTP_BLOCKS = 5;
 export const MAX_REQUESTS_PER_TEMPLATE = 60;
 export const MAX_REDIRECTS_ALLOWED = 3;
+
+/** Told to a customer whenever they list, save or switch a check. Null while their checks do run. */
+export function customChecksNotice(): string | null {
+  if (activeTestingEnabled()) return null;
+  return "Your own checks are paused. They can send test input to a site, and active testing is switched off, so scans don't run them. You can still add and change them.";
+}
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 export type CustomSeverity = (typeof SEVERITIES)[number];

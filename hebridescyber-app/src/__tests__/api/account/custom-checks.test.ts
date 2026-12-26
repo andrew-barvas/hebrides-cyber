@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { auth, gate, db } = vi.hoisted(() => ({ auth: vi.fn(), gate: vi.fn(), db: { result: {} as Record<string, unknown>, inserted: null as unknown } }));
+const { activeTesting, auth, gate, db } = vi.hoisted(() => ({ activeTesting: { on: false }, auth: vi.fn(), gate: vi.fn(), db: { result: {} as Record<string, unknown>, inserted: null as unknown } }));
 
 function builder(table: string) {
   const b: Record<string, unknown> = {
@@ -19,6 +19,7 @@ function builder(table: string) {
   return b;
 }
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: auth, supabaseAdmin: { from: builder } }));
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => activeTesting.on }));
 vi.mock("@/lib/planAccess", () => ({ planGate: gate }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: vi.fn() }));
 
@@ -66,6 +67,23 @@ describe("/api/account/custom-checks", () => {
     const res = await call("POST", { yaml: GOOD });
     expect(res.statusCode).toBe(201);
     expect(db.inserted).toEqual({ owner: "owner-1", template_id: "internal-admin", name: "Admin reachable", severity: "high", yaml: GOOD });
+  });
+
+  it("says the checks are paused when one is listed, saved or switched, and only while they are", async () => {
+    const ID = "11111111-1111-4111-8111-111111111111";
+    const notices = async () => {
+      db.result = { maybeSingle: { data: { id: ID }, error: null } };
+      const all = [await call("GET"), await call("POST", { yaml: GOOD }), await call("PATCH", { id: ID, enabled: true })];
+      expect(all.map((r) => r.statusCode)).toEqual([200, 201, 200]);
+      return all.map((r) => JSON.parse(r._getData()).notice);
+    };
+    for (const notice of await notices()) expect(notice).toMatch(/paused/);
+    activeTesting.on = true;
+    try {
+      expect(await notices()).toEqual([null, null, null]);
+    } finally {
+      activeTesting.on = false;
+    }
   });
 
   it("refuses an invalid check with the reasons, and stores nothing", async () => {

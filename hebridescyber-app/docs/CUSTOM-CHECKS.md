@@ -1,5 +1,17 @@
 # Custom checks (Agency and Tier A)
 
+**Custom checks are paused.** They can send test input to a site, and active
+testing is switched off (`src/lib/activeTesting.ts`), so no scan runs them. You
+can still add, change and delete them. While they are paused:
+
+- listing, saving or switching a check answers with a `notice` that says so;
+- a scan that would have run them stores `extended.customNuclei` as
+  `{ status: "paused" }`, and its page, the executive report and the Lookout
+  report say "Your own checks" were paused;
+- findings your checks made earlier stay open.
+
+The rest of this page describes what happens when active testing is on.
+
 Write your own nuclei template and have it run against your site on every scan
 that runs nuclei (the extended scans). Findings appear as
 `[Custom check] <name>` with check id `custom-nuclei:<template id>`, and take
@@ -17,10 +29,12 @@ Session-only (not API keys). All four need an Agency or Tier A plan.
 
 | Method | Body | Result |
 |--------|------|--------|
-| `GET /api/account/custom-checks` | | `{ checks, limit }` |
-| `POST /api/account/custom-checks` | `{ yaml }` | `201 { check }`, or `422 { problems: [...] }` listing why it was refused |
-| `PATCH /api/account/custom-checks` | `{ id, enabled }` | `{ check }` |
+| `GET /api/account/custom-checks` | | `{ checks, limit, notice }` |
+| `POST /api/account/custom-checks` | `{ yaml }` | `201 { check, notice }`, or `422 { problems: [...] }` listing why it was refused |
+| `PATCH /api/account/custom-checks` | `{ id, enabled }` | `{ check, notice }` |
 | `DELETE /api/account/custom-checks` | `{ id }` | `{ ok: true }` |
+
+`notice` is why the checks are paused, or `null` when they run.
 
 Up to 20 checks per account, 16 KB each.
 

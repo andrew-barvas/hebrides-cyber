@@ -10,11 +10,13 @@
 // service role (the table is read-only to the browser) and ONLY after
 // validateCustomTemplate() passes; the same validator runs again before every
 // scan (src/worker/tools/customNuclei.ts).
+//
+// GET, POST and PATCH also answer `notice`: why the checks are paused, or null.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
-import { validateCustomTemplate, MAX_TEMPLATES_PER_OWNER, MAX_TEMPLATE_BYTES } from "@/lib/customNucleiTemplates";
+import { customChecksNotice, validateCustomTemplate, MAX_TEMPLATES_PER_OWNER, MAX_TEMPLATE_BYTES } from "@/lib/customNucleiTemplates";
 import { planGate } from "@/lib/planAccess";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
@@ -39,7 +41,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const { data, error } = await supabaseAdmin.from("custom_nuclei_templates").select(COLUMNS).eq("owner", caller.ownerId).order("created_at", { ascending: true });
     if (error) return respondInternalError(res, "account/custom-checks", error);
-    return res.status(200).json({ checks: data ?? [], limit: MAX_TEMPLATES_PER_OWNER });
+    return res.status(200).json({ checks: data ?? [], limit: MAX_TEMPLATES_PER_OWNER, notice: customChecksNotice() });
   }
 
   if (req.method === "DELETE") {
@@ -63,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .maybeSingle();
     if (error) return respondInternalError(res, "account/custom-checks", error);
     if (!data) return res.status(404).json({ error: "Check not found" });
-    return res.status(200).json({ check: data });
+    return res.status(200).json({ check: data, notice: customChecksNotice() });
   }
 
   const parsed = parseBody(createSchema, req.body, res);
@@ -86,5 +88,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return respondInternalError(res, "account/custom-checks", error);
   }
   await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "custom_check.created", resourceType: "custom_check", resourceId: data.id, metadata: { template_id: check.id, severity: check.severity } });
-  return res.status(201).json({ check: data });
+  return res.status(201).json({ check: data, notice: customChecksNotice() });
 }
