@@ -343,11 +343,13 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await db.pool.query("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, A]);
         await db.pool.query("insert into certificate_reminders (owner, host, valid_to, stage) values ($1, 'a.example', now(), 7)", [A]);
         await db.pool.query("insert into threat_searches (owner, query) values ($1, '?q=exchange')", [A]);
-        await expectServiceRoleOnly(["lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders", "threat_searches"]);
+        await db.pool.query("insert into pulse_days (owner, day, findings_open) values ($1, current_date, 3)", [A]);
+        await expectServiceRoleOnly(["pulse_days", "lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders", "threat_searches"]);
       } finally {
         await db.pool.query("delete from lookout_reports where id = $1", [report.rows[0].id]);
         await db.pool.query("delete from certificate_reminders where owner = $1", [A]);
         await db.pool.query("delete from threat_searches where owner = $1", [A]);
+        await db.pool.query("delete from pulse_days where owner = $1", [A]);
       }
       const ins = "insert into lookout_reports (customer, period_start, period_end) values (gen_random_uuid(), current_date, current_date)";
       expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);

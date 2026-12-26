@@ -81,6 +81,7 @@ const UNIQUE: Record<string, string[][]> = {
   account_tags: [["owner", "name"]],
   asset_tags: [["asset_id", "tag_id"]],
   saved_views: [["owner", "created_by", "scope", "name"]],
+  pulse_days: [["owner", "day"]],
 };
 
 /** Migration 097's partial unique indexes: one open row per key. */

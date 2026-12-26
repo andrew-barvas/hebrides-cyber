@@ -11,6 +11,7 @@ import { ChevronRight, TriangleAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AttentionKey, Pulse, PulseChange, PulseSection } from "@/lib/pulse";
+import type { PulseTrend } from "@/lib/pulseHistory";
 import { cn } from "@/lib/utils";
 
 const SECTION_WORDS: Record<PulseSection, string> = {
@@ -61,16 +62,25 @@ function WeekChange({ change }: { change: PulseChange }) {
   );
 }
 
+/** Open findings then and now. Says fewer or more, never better or worse: a new site brings findings with it. */
+function trendWords(open: number, t: PulseTrend): string {
+  const on = new Date(t.since).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
+  if (open === t.open) return `The same number of open findings as on ${on} (${t.open}).`;
+  return `${Math.abs(open - t.open)} ${open < t.open ? "fewer" : "more"} open findings than on ${on}: ${t.open} then, ${open} now.`;
+}
+
 const joined = (parts: Array<string | false | null>) => parts.filter(Boolean).join(", ");
 
+type PanelData = Pulse & { trend?: PulseTrend | null };
+
 export default function PulsePanel({ token }: { token: string | null }) {
-  const [pulse, setPulse] = useState<Pulse | "error" | null>(null);
+  const [pulse, setPulse] = useState<PanelData | "error" | null>(null);
 
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
     fetch("/api/pulse", { headers: { Authorization: `Bearer ${token}` } })
-      .then(async (res) => (res.ok ? ((await res.json()) as Pulse) : ("error" as const)))
+      .then(async (res) => (res.ok ? ((await res.json()) as PanelData) : ("error" as const)))
       .catch(() => "error" as const)
       .then((next) => {
         if (!cancelled) setPulse(next);
@@ -88,7 +98,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
       </Alert>
     );
   }
-  const { sites, findings, certificates, uptime, tests, change, timeToFix, assets, attention, couldNotCheck } = pulse;
+  const { sites, findings, certificates, uptime, tests, change, timeToFix, assets, attention, couldNotCheck, trend } = pulse;
   if (sites?.monitored === 0) return null;
 
   const notSeen = (assets?.byKind ?? []).reduce((n, k) => n + (k.seenRecently === null ? 0 : k.known - k.seenRecently), 0);
@@ -133,6 +143,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
       {findings && !findings.complete && <p className="mt-3 text-sm text-warning">Some open findings couldn&apos;t be read, so the finding counts are minimums.</p>}
 
       {change && <WeekChange change={change} />}
+      {trend && findings?.complete && <p className="mt-3 text-sm text-cybermuted">{trendWords(findings.open, trend)}</p>}
 
       <dl className="mt-4 grid grid-cols-2 gap-4 border-t border-cyberborder pt-4 lg:grid-cols-4">
         {sites && (
