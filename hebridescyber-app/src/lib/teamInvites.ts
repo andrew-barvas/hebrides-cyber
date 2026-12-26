@@ -1,8 +1,12 @@
-// Pending team invitations (migration 074). A one-time link for someone who
-// has no account yet; only its SHA-256 hash is stored.
+// Pending team invitations (migration 074). Everyone joins a team by
+// accepting a one-time link, whether or not they already have an account; only
+// the link's SHA-256 hash is stored.
 import { createHash, randomBytes } from "node:crypto";
 
 export const INVITE_TTL_DAYS = 14;
+
+/** Checked when inviting and again when accepting. */
+export const MAX_TEAM_MEMBERS = 25;
 
 export function newInviteToken(): { token: string; hash: string } {
   const token = randomBytes(32).toString("base64url");

@@ -282,6 +282,9 @@ export function validateCustomTemplate(source: string): TemplateCheck {
   // Belt and braces, on the raw text: an out-of-band callback or file include
   // anywhere in the document, wherever a future nuclei version would read it.
   if (/interactsh|oast\./i.test(source)) errors.push("Out-of-band (interactsh) callbacks are not available in custom checks.");
+  // nuclei reads this YAML comment as "put that file's text here", before it
+  // parses anything, so the parsed document above never shows it.
+  if (/!include:/i.test(source)) errors.push('"!include:" comments are not available in custom checks. Put the whole check in this template.');
 
   return errors.length > 0 ? { ok: false, errors: [...new Set(errors)] } : { ok: true, id: id as string, name, severity, requests };
 }

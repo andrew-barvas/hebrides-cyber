@@ -9,6 +9,7 @@ const { authenticateApiRequestMock, logAuditEventMock } = vi.hoisted(() => ({
 
 type QueueMap = Record<string, unknown[]>;
 let queues: QueueMap = {};
+let inserts: Array<{ table: string; row: unknown }> = [];
 
 function makeBuilder(table: string) {
   const next = () => Promise.resolve(queues[table]?.shift() ?? { data: null, error: null });
@@ -17,7 +18,7 @@ function makeBuilder(table: string) {
     eq: () => builder,
     ilike: () => builder,
     is: () => builder,
-    insert: () => builder,
+    insert: (row: unknown) => (inserts.push({ table, row }), builder),
     delete: () => builder,
     update: () => builder,
     maybeSingle: next,
@@ -47,6 +48,7 @@ function mockReqRes(method: RequestMethod, body: Record<string, unknown> = {}) {
 describe("POST /api/team/members (invite) — E-02 plan gate", () => {
   beforeEach(() => {
     queues = {};
+    inserts = [];
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
     logAuditEventMock.mockReset().mockResolvedValue(undefined);
   });
@@ -72,7 +74,7 @@ describe("POST /api/team/members (invite) — E-02 plan gate", () => {
     expect(res._getStatusCode()).toBe(403);
   });
 
-  it("allows an invite when the team owner is on Agency", async () => {
+  it("invites someone who already has an account instead of adding them", async () => {
     queues.teams = [{ data: { id: TEAM_ID, owner_id: OWNER_ID }, error: null }];
     queues.subscriptions = [{ data: { plan: "agency", status: "active" }, error: null }];
     queues.users = [
@@ -82,13 +84,38 @@ describe("POST /api/team/members (invite) — E-02 plan gate", () => {
     queues.team_members = [
       { data: null, error: null }, // existing-membership check
       { data: [], error: null }, // current member count
-      { data: null, error: null }, // the insert itself
+    ];
+    queues.team_invites = [
+      { data: null, error: null }, // clear any earlier pending invite
+      { data: { id: "inv-1", expires_at: "2026-11-28T00:00:00Z" }, error: null }, // the insert
     ];
 
     const { req, res } = mockReqRes("POST", { team_id: TEAM_ID, email: "new@example.com" });
     await handler(req, res);
 
     expect(res._getStatusCode()).toBe(201);
+    expect(inserts.map((i) => i.table)).toEqual(["team_invites"]);
+    // The same answer as for an address with no account (next test): nothing here says which it is.
+    const body = JSON.parse(res._getData());
+    expect(body).toEqual({ invited: "pending", email: "new@example.com", role: "member", inviteUrl: expect.stringMatching(/\/join\/[A-Za-z0-9_-]{43}$/), expiresAt: "2026-11-28T00:00:00Z" });
+    expect(logAuditEventMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "team.invite_created", ownerId: OWNER_ID, metadata: { email: "new@example.com", role: "member" } }));
+  });
+
+  it("refuses a full team the same way whether or not the address has an account", async () => {
+    const full = { data: Array.from({ length: 25 }, (_, n) => ({ user_id: `m${n}` })), error: null };
+    for (const account of [null, { id: INVITEE_ID, email: "new@example.com" }]) {
+      queues = {
+        teams: [{ data: { id: TEAM_ID, owner_id: OWNER_ID }, error: null }],
+        subscriptions: [{ data: { plan: "agency", status: "active" }, error: null }],
+        users: [{ data: { is_admin: false }, error: null }, { data: account, error: null }],
+        team_members: account ? [{ data: null, error: null }, full] : [full],
+      };
+      const { req, res } = mockReqRes("POST", { team_id: TEAM_ID, email: "new@example.com" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(400);
+      expect(JSON.parse(res._getData()).error).toMatch(/limit reached \(25\)/);
+    }
+    expect(inserts).toEqual([]);
   });
 
   it("creates a pending invitation with a one-time link when the address has no account", async () => {
