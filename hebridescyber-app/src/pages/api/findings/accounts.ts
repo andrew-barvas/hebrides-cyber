@@ -4,7 +4,9 @@
 // itself is GET /api/findings?account=<ownerId>.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { rightsFor } from "@/lib/accountRights";
 import { listViewableAccounts } from "@/lib/teamAccess";
+import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -13,7 +15,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (caller.via !== "session") return res.status(200).json({ accounts: [{ ownerId: caller.ownerId, email: null, role: "owner", own: true }] });
 
   const teams = await listViewableAccounts(supabaseAdmin, caller.ownerId);
+  // A ticket on a team's scan goes to the owner's tracker, so whether there is
+  // one matters only to a role that can raise it. Unread counts as none.
+  const acting = teams.filter((t) => rightsFor(t.role).ticket).map((t) => t.ownerId);
+  const { data: trackers } = acting.length > 0
+    ? await supabaseAdmin.from("ticket_integrations").select("owner").in("owner", acting).in("provider", [...TICKET_PROVIDERS])
+    : { data: [] };
+  const tracked = new Set(((trackers ?? []) as Array<{ owner: string }>).map((t) => t.owner));
   return res.status(200).json({
-    accounts: [{ ownerId: caller.ownerId, email: null, role: "owner", own: true }, ...teams.map((t) => ({ ...t, own: false }))],
+    accounts: [{ ownerId: caller.ownerId, email: null, role: "owner", own: true }, ...teams.map((t) => ({ ...t, own: false, ...(acting.includes(t.ownerId) ? { ticketing: tracked.has(t.ownerId) } : {}) }))],
   });
 }

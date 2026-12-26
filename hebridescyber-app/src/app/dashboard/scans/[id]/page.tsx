@@ -35,6 +35,8 @@ import { checkGaps } from "@/lib/checkGaps";
 import { CheckGaps } from "@/components/CheckGaps";
 import { pickRepoForTarget, type RepoConnectionRow } from "@/lib/repoTargets";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import { SharedAccountNote } from "@/components/SharedAccountNote";
+import { useAccountRights } from "@/lib/useAccountRights";
 import { ScanThreatWatchSection } from "@/components/threatWatch/ScanThreatWatchSection";
 import type { DnsResult, ExposureResult, HeadersResult, ScriptInventoryResult, TlsResult } from "@/lib/scanners";
 
@@ -484,7 +486,13 @@ export default function ScanDetailPage() {
   // holding an expired token after a few hours idle, which silently 401'd the
   // share-link and AI-fix buttons while the page still looked signed in.
   const sessionToken = useSessionToken();
-  const { plan } = useAppSession();
+  const { plan, userId } = useAppSession();
+  // Whose scan it is: a team's scan offers only what this person may do on it.
+  const [scanOwner, setScanOwner] = useState<string | null>(null);
+  const access = useAccountRights(scanOwner, userId, sessionToken);
+  const { can } = access;
+  // On a team's scan a ticket goes to the owner's tracker, not this person's own.
+  const canTicket = access.state === "own" ? hasTicketIntegration : access.ticketing;
 
   // ?wizard=1 opens the Fix Wizard directly — read via window.location
   // rather than next/navigation's useSearchParams() to avoid that hook's
@@ -510,16 +518,18 @@ export default function ScanDetailPage() {
     (async () => {
       const { data, error: fetchError } = await supabase
         .from("scan_results")
-        .select("id, scan_id, results, summary, score, created_at")
+        .select("id, scan_id, results, summary, score, created_at, scans(owner)")
         .eq("scan_id", params.id)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
       if (fetchError) setError(fetchError.message);
-      setResult(data as ScanResult | null);
+      if (data) setScanOwner((data.scans as unknown as { owner?: string } | null)?.owner ?? null);
+      setResult(data as unknown as ScanResult | null);
       if (!data && !fetchError) {
         // A recheck keeps no report (versionRecheck.ts), so say so rather than wait for one.
-        const { data: scan } = await supabase.from("scans").select("status, target_url").eq("id", params.id).maybeSingle();
+        const { data: scan } = await supabase.from("scans").select("status, target_url, owner").eq("id", params.id).maybeSingle();
+        setScanOwner((scan?.owner as string | undefined) ?? null);
         setRecheckOf(scan?.status === "rechecked" ? (scan.target_url as string) : null);
         if (scan?.status === "failed") {
           // No reason (an older scan, or one shared by someone else) reads as a general sentence.
@@ -665,7 +675,8 @@ export default function ScanDetailPage() {
             onComplete={() => setRefreshKey((k) => k + 1)}
           />
         )}
-        {params?.id && <CancelScan scanId={params.id} token={sessionToken} />}
+        <SharedAccountNote access={access} />
+        {params?.id && can.cancel && <CancelScan scanId={params.id} token={sessionToken} />}
       </div>
     );
   }
@@ -724,13 +735,17 @@ export default function ScanDetailPage() {
                 <p className="mt-1 text-sm text-cybermuted print:text-slate-500">Security scan report · {checkedAt}</p>
               </div>
               <div className="no-print flex flex-wrap gap-2">
-                <ReplayButton scanId={result.scan_id} token={sessionToken} />
-                <ExportButton scanId={result.scan_id} token={sessionToken} format="csv" targetUrl={targetUrl} />
-                <ExportButton scanId={result.scan_id} token={sessionToken} format="json" targetUrl={targetUrl} />
-                <ExportButton scanId={result.scan_id} token={sessionToken} format="sarif" targetUrl={targetUrl} />
-                <ExportButton scanId={result.scan_id} token={sessionToken} kind="compliance" format="md" targetUrl={targetUrl} />
-                <ExportButton scanId={result.scan_id} token={sessionToken} kind="remediation-pack" format="md" targetUrl={targetUrl} />
-                <ExecutivePdfButton scanId={result.scan_id} token={sessionToken} targetUrl={targetUrl} />
+                {can.rescan && <ReplayButton scanId={result.scan_id} token={sessionToken} />}
+                {can.export && (
+                  <>
+                    <ExportButton scanId={result.scan_id} token={sessionToken} format="csv" targetUrl={targetUrl} />
+                    <ExportButton scanId={result.scan_id} token={sessionToken} format="json" targetUrl={targetUrl} />
+                    <ExportButton scanId={result.scan_id} token={sessionToken} format="sarif" targetUrl={targetUrl} />
+                    <ExportButton scanId={result.scan_id} token={sessionToken} kind="compliance" format="md" targetUrl={targetUrl} />
+                    <ExportButton scanId={result.scan_id} token={sessionToken} kind="remediation-pack" format="md" targetUrl={targetUrl} />
+                    <ExecutivePdfButton scanId={result.scan_id} token={sessionToken} targetUrl={targetUrl} />
+                  </>
+                )}
                 <button
                   onClick={() => window.print()}
                   className="rounded-md border border-cyberborder px-4 py-2 text-sm font-medium text-cybertext/60 hover:border-neon hover:text-neon transition-colors"
@@ -751,12 +766,14 @@ export default function ScanDetailPage() {
                     Fix wizard →
                   </button>
                 )}
-                {connectedRepo && (
+                {connectedRepo && can.fixPr && (
                   <GenerateFixPrButton scanId={result.scan_id} token={sessionToken} githubRepo={connectedRepo} />
                 )}
               </div>
             </div>
           </div>
+
+          <SharedAccountNote access={access} />
 
           {/* Score + summary */}
           <div className="flex flex-col items-start gap-6 rounded-xl border border-cyberborder bg-cyberpanel p-6 sm:flex-row sm:items-center print:border-slate-200 print:bg-white">
@@ -854,7 +871,8 @@ export default function ScanDetailPage() {
               findings={untriagedOrdered}
               scanId={result.scan_id}
               token={sessionToken ?? undefined}
-              hasTicketIntegration={hasTicketIntegration}
+              hasTicketIntegration={canTicket}
+              can={can}
               onClose={() => setWizardModeAndUrl(false)}
             />
           )}
@@ -894,8 +912,9 @@ export default function ScanDetailPage() {
                       finding={f}
                       scanId={result.scan_id}
                       token={sessionToken ?? undefined}
-                      hasTicketIntegration={hasTicketIntegration}
+                      hasTicketIntegration={canTicket}
                       onTriaged={triageAvailable ? handleTriaged : undefined}
+                      can={can}
                     />
                   ))}
                 </div>
@@ -913,6 +932,7 @@ export default function ScanDetailPage() {
                 scanId={result.scan_id}
                 token={sessionToken ?? undefined}
                 onTriaged={triageAvailable ? handleTriaged : undefined}
+                can={can}
               />
             </div>
           ) : (
@@ -931,12 +951,12 @@ export default function ScanDetailPage() {
           )}
 
           {/* Share this report */}
-          {sessionToken && <ShareLinks scanId={result.scan_id} token={sessionToken} />}
-          {sessionToken && result.results?.target_url && <SecurityProfileToggle targetUrl={result.results.target_url} token={sessionToken} />}
-          {sessionToken && result.results?.target_url && hostOfUrl(result.results.target_url) && (
+          {sessionToken && can.share && <ShareLinks scanId={result.scan_id} token={sessionToken} />}
+          {sessionToken && result.results?.target_url && can.siteSettings && <SecurityProfileToggle targetUrl={result.results.target_url} token={sessionToken} />}
+          {sessionToken && can.fixPlan && result.results?.target_url && hostOfUrl(result.results.target_url) && (
             <FixPlanShare scanId={result.scan_id} host={hostOfUrl(result.results.target_url) as string} token={sessionToken} findings={taggedOrdered} />
           )}
-          {sessionToken && result.results?.target_url && <TrustDocumentsManager targetUrl={result.results.target_url} token={sessionToken} />}
+          {sessionToken && result.results?.target_url && can.siteSettings && <TrustDocumentsManager targetUrl={result.results.target_url} token={sessionToken} />}
 
           {/* Score badge embed */}
           <div className="no-print rounded-xl border border-cyberborder bg-cyberpanel p-5">
