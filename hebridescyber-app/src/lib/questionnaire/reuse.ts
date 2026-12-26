@@ -40,6 +40,18 @@ export function questionSimilarity(a: string, b: string): number {
   return shared / (x.size + y.size - shared);
 }
 
+/** Words that make two otherwise matching questions ask about different things. */
+const OPPOSITES: ReadonlyArray<readonly [RegExp, RegExp]> = [
+  [/\bin[- ]transit\b/i, /\bat[- ]rest\b/i],
+  [/\binternal(ly)?\b/i, /\bexternal(ly)?\b/i],
+  [/\binbound\b/i, /\boutbound\b/i],
+];
+
+/** Pure: does each question name only the other's opposite? */
+export function asksTheOpposite(a: string, b: string): boolean {
+  return OPPOSITES.some(([x, y]) => (x.test(a) && !y.test(a) && y.test(b) && !x.test(b)) || (y.test(a) && !x.test(a) && x.test(b) && !y.test(b)));
+}
+
 /** Similar enough to reuse: close wording, or fairly close wording on the same topic. */
 const THRESHOLD_ANY = 0.7;
 const THRESHOLD_SAME_TOPIC = 0.5;
@@ -48,7 +60,7 @@ const THRESHOLD_SAME_TOPIC = 0.5;
 export function findReusable(question: string, topic: string | null, prior: PriorAnswer[]): { prior: PriorAnswer; similarity: number } | null {
   let best: { prior: PriorAnswer; similarity: number } | null = null;
   for (const p of prior) {
-    if (!p.answer.trim()) continue;
+    if (!p.answer.trim() || asksTheOpposite(question, p.question)) continue;
     const similarity = questionSimilarity(question, p.question);
     const threshold = topic && p.topic === topic ? THRESHOLD_SAME_TOPIC : THRESHOLD_ANY;
     if (similarity < threshold) continue;

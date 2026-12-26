@@ -3,7 +3,8 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { makeAdminSupabaseMock } from "./_supabaseQueueMock";
 
-const { requireAdminMock, logAuditEventMock, triggerOnDemandWorkflowMock } = vi.hoisted(() => ({
+const { requestCancelMock, requireAdminMock, logAuditEventMock, triggerOnDemandWorkflowMock } = vi.hoisted(() => ({
+  requestCancelMock: vi.fn(),
   requireAdminMock: vi.fn(),
   logAuditEventMock: vi.fn(),
   triggerOnDemandWorkflowMock: vi.fn().mockResolvedValue(true),
@@ -15,6 +16,8 @@ vi.mock("@/lib/adminAuth", () => ({
   supabaseAdmin: { from: (table: string) => mock.supabaseAdmin.from(table) },
 }));
 
+// What it does to a running scan is tested in src/lib/scanCancel.test.ts.
+vi.mock("@/lib/scanCancel", () => ({ requestCancel: requestCancelMock }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: logAuditEventMock }));
 vi.mock("@/lib/onDemandScanTrigger", () => ({ triggerOnDemandWorkflow: triggerOnDemandWorkflowMock }));
 
@@ -162,21 +165,42 @@ describe("/api/admin/scans", () => {
       expect(res._getStatusCode()).toBe(400);
     });
 
-    it("cancel: fails the scan AND its live job, and logs an audit event", async () => {
+    it("cancel: asks the worker to stop, as a customer's cancel does, and logs an audit event", async () => {
       requireAdminMock.mockResolvedValue("admin-1");
+      requestCancelMock.mockReset().mockResolvedValue("stopping");
       const { req, res } = mockReqRes({ method: "PATCH", body: { scanId: "s1", action: "cancel" } });
 
       await handler(req, res);
 
       expect(res._getStatusCode()).toBe(200);
-      expect(mock.updated).toEqual([
-        { table: "scans", payload: { status: "failed" } },
-        { table: "scan_jobs", payload: { status: "failed", last_error: "Cancelled by admin" } },
-      ]);
+      expect(requestCancelMock).toHaveBeenCalledWith(expect.anything(), "s1", expect.any(Date));
+      expect(mock.updated).toEqual([]);
       expect(logAuditEventMock).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ action: "admin.scan_cancelled", resourceId: "s1", actorId: "admin-1" })
       );
+    });
+
+    it.each(["finished", "recheck"])("cancel: says so, and changes nothing, when it can't be (%s)", async (state) => {
+      requireAdminMock.mockResolvedValue("admin-1");
+      requestCancelMock.mockReset().mockResolvedValue(state);
+      const { req, res } = mockReqRes({ method: "PATCH", body: { scanId: "s1", action: "cancel" } });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(409);
+      expect(mock.updated).toEqual([]);
+      expect(logAuditEventMock).not.toHaveBeenCalled();
+    });
+
+    it("cancel: fails a scan that was never queued, and answers 500 when it can't tell", async () => {
+      requireAdminMock.mockResolvedValue("admin-1");
+      requestCancelMock.mockReset().mockResolvedValueOnce("unstarted").mockRejectedValueOnce(new Error("down"));
+      const first = mockReqRes({ method: "PATCH", body: { scanId: "s1", action: "cancel" } });
+      await handler(first.req, first.res);
+      expect(first.res._getStatusCode()).toBe(200);
+      expect(mock.updated).toEqual([{ table: "scans", payload: { status: "failed" } }]);
+      const second = mockReqRes({ method: "PATCH", body: { scanId: "s1", action: "cancel" } });
+      await handler(second.req, second.res);
+      expect(second.res._getStatusCode()).toBe(500);
     });
 
     it("retry: re-queues the scan, resets its existing job, dispatches a runner, and logs an audit event", async () => {

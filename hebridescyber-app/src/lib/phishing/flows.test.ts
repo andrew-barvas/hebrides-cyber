@@ -134,6 +134,24 @@ describe("reports", () => {
   });
 });
 
+describe("when a read fails", () => {
+  const down = () => fakeSupabase((c) => (c.op === "select" ? { error: { message: "timeout" } } : {})).client;
+
+  it("a staff report isn't thrown away: the mail provider is told to send it again", async () => {
+    await expect(handleInboundReport(down(), `https://www.example.co.uk/lesson/${TOKEN1}`, OFF, { now: NOW })).rejects.toThrow(/timeout/);
+    expect((await recordReport(down(), R1, "engineer", OFF, { now: NOW })).status).toBe("error");
+  });
+
+  it("nor is one that couldn't be saved", async () => {
+    const f = lessonWorld({ eventError: { message: "timeout" } });
+    await expect(handleInboundReport(f.client, `https://www.example.co.uk/lesson/${TOKEN1}`, OFF, { now: NOW })).rejects.toThrow(/could not be saved/);
+  });
+
+  it("a course link isn't called expired", async () => {
+    await expect(assignmentForToken(down(), signAssignmentToken(SECRET, R1), OFF)).rejects.toThrow(/timeout/);
+  });
+});
+
 describe("training store", () => {
   const base = { course_id: "spotting-phishing", required: true, due_at: "2026-12-15T00:00:00Z", recipient_name: "Ann Lee" };
 
@@ -334,6 +352,18 @@ describe("runPhishingJobs", () => {
     expect(audit).toHaveBeenCalledWith("phishing_campaign.paused", "phishing_campaign", "camp-1", expect.objectContaining({ by: "job" }));
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("stops when it can't record a sent email, or the next run would send everyone's again", async () => {
+    const saveFails = (table: string) => (c: FakeCall) => c.table === table && c.op === "update";
+    const reminders = jobWorld({ rules: [], fail: saveFails("training_assignments") });
+    const send = ok();
+    const r = await runPhishingJobs(reminders.client, LIVE, { now: NOW, send });
+    expect(r.errors.join(" ")).toMatch(/could not save a sent reminder/);
+    expect(r.reminded + r.escalated).toBe(1);
+
+    const campaign = await runPhishingJobs(jobWorld({ rules: [], open: [], fail: saveFails("phishing_recipients") }).client, LIVE, { now: NOW, send: ok() });
+    expect(campaign.errors.join(" ")).toMatch(/camp-1: could not save a sent email/);
+  }, 20_000);
 
   it("marks a failed send and carries on", async () => {
     const f = jobWorld({ rules: [], open: [] });

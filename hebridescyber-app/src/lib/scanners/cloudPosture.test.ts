@@ -38,15 +38,14 @@ describe("runCloudPostureChecks", () => {
     expect(result.status).toBe("not_configured");
   });
 
-  it("returns checked for aws (fetch failures produce empty findings)", async () => {
+  // These four once asserted "checked" with no findings: a wrong or expired
+  // credential then closed every cloud finding the last scan had.
+  it("is an error, not clean, when nothing on aws could be read", async () => {
     const supabase = mockSupabase([
       { provider: "aws", credentials_encrypted: { accessKeyId: "AKID", secretAccessKey: "secret" } },
     ]);
     const result = await runCloudPostureChecks(supabase, "owner-1");
-    expect(result.status).toBe("checked");
-    if (result.status === "checked") {
-      expect(result.provider).toBe("aws");
-    }
+    expect(result.status).toBe("error");
   });
 
   it("returns findings for azure storage with public blob access", async () => {
@@ -88,7 +87,7 @@ describe("runCloudPostureChecks", () => {
     }
   });
 
-  it("handles azure token failure gracefully", async () => {
+  it("is an error when azure refuses the sign-in", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({ ok: false, status: 401 })
@@ -107,13 +106,10 @@ describe("runCloudPostureChecks", () => {
     ]);
 
     const result = await runCloudPostureChecks(supabase, "owner-1");
-    expect(result.status).toBe("checked");
-    if (result.status === "checked") {
-      expect(result.findings).toEqual([]);
-    }
+    expect(result.status).toBe("error");
   });
 
-  it("handles multiple providers", async () => {
+  it("is an error when every provider refuses the sign-in", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({ ok: false, status: 401 })
@@ -128,10 +124,7 @@ describe("runCloudPostureChecks", () => {
     ]);
 
     const result = await runCloudPostureChecks(supabase, "owner-1");
-    expect(result.status).toBe("checked");
-    if (result.status === "checked") {
-      expect(result.provider).toBe("aws,azure");
-    }
+    expect(result.status).toBe("error");
   });
 
   it("returns error on supabase query crash", async () => {
@@ -187,6 +180,15 @@ describe("checkAwsPublicBuckets", () => {
     expect(findings[0].severity).toBe("high");
     expect(findings[0].checkId).toBe("cloudPosture.awsPublicS3:test-bucket");
     expect(findings[0].remediation).toBeDefined();
+  });
+
+  it("still looks at the policy of a bucket without the block, so an open critical isn't called fixed", async () => {
+    const mockFetch = globalThis.fetch as ReturnType<typeof vi.fn>;
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "<ListAllMyBucketsResult><Buckets><Bucket><Name>open-bucket</Name></Bucket></Buckets></ListAllMyBucketsResult>" });
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 404 });
+    mockFetch.mockResolvedValueOnce({ ok: true, status: 200, text: async () => "<PolicyStatus><IsPublic>true</IsPublic></PolicyStatus>" });
+    const findings = await checkAwsPublicBuckets({ accessKeyId: "AKIAIOSFODNN7EXAMPLE", secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" });
+    expect(findings.map((f) => f.checkId)).toEqual(["cloudPosture.awsPublicS3:open-bucket", "cloudPosture.awsPublicS3Policy:open-bucket"]);
   });
 
   it("flags bucket with incomplete PublicAccessBlock", async () => {
@@ -578,7 +580,7 @@ describe("runCloudPostureChecks with GCP", () => {
     vi.restoreAllMocks();
   });
 
-  it("returns checked with empty findings when GCP token exchange fails", async () => {
+  it("is an error when the GCP token exchange fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
 
     const { privateKey } = generateKeyPairSync("rsa", {
@@ -593,11 +595,7 @@ describe("runCloudPostureChecks with GCP", () => {
     });
 
     const result = await runCloudPostureChecks(mockSupabaseGcp(key), "owner-1");
-    expect(result.status).toBe("checked");
-    if (result.status === "checked") {
-      expect(result.findings).toEqual([]);
-      expect(result.provider).toBe("gcp");
-    }
+    expect(result.status).toBe("error");
   });
 });
 

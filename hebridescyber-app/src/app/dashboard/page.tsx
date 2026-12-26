@@ -62,13 +62,14 @@ type Overview = {
 };
 
 async function fetchOverview(): Promise<Overview | null> {
-  const { data: latest } = await supabase
+  const { data: latest, error } = await supabase
     .from("scans")
     .select("id, target_url, created_at, scan_results(results, score, created_at)")
     .eq("status", "completed")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (error) throw new Error(error.message);
 
   const resultRow = (latest as { scan_results?: { results?: { findings?: ViewFinding[] }; score: number | null; created_at: string }[] } | null)
     ?.scan_results?.[0];
@@ -97,7 +98,7 @@ async function fetchOverview(): Promise<Overview | null> {
 // since the checklist needs booleans, not rows. What counts as done is
 // decided by onboardingFlags.ts.
 async function fetchOnboardingCounts() {
-  const [{ data: verified }, { data: webhook }, { data: startedScan }, { data: unfailedScan }, { data: onCall }] = await Promise.all([
+  const reads = await Promise.all([
     supabase.from("verifications").select("id").not("verified_at", "is", null).limit(1),
     supabase.from("webhooks").select("id").limit(1),
     // A refused attempt (domain not verified) leaves a `pending` row; that isn't a scan.
@@ -105,6 +106,9 @@ async function fetchOnboardingCounts() {
     supabase.from("scans").select("id").not("status", "in", "(pending,failed)").limit(1),
     supabase.from("ticket_integrations").select("provider").in("provider", ["pagerduty", "opsgenie"]).limit(1),
   ]);
+  const broken = reads.find((r) => r.error);
+  if (broken?.error) throw new Error(broken.error.message);
+  const [verified, webhook, startedScan, unfailedScan, onCall] = reads.map((r) => r.data);
   return {
     verifiedDomainCount: verified?.length ?? 0,
     webhookCount: webhook?.length ?? 0,
@@ -165,6 +169,9 @@ export default function DashboardPage() {
   const [loaded, setLoaded] = useState(false);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [counts, setCounts] = useState<Awaited<ReturnType<typeof fetchOnboardingCounts>>>({ verifiedDomainCount: 0, webhookCount: 0, startedScanCount: 0, unfailedScanCount: undefined, onCallCount: 0 });
+  // Not the same as having no scans, which invites a customer to run their first.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [overviewFilter, setOverviewFilter] = useState<FindingsFilter>("all");
 
   useEffect(() => {
@@ -174,15 +181,19 @@ export default function DashboardPage() {
         if (cancelled) return;
         setOverview(o);
         setCounts(f);
+        setLoadFailed(false);
       })
-      .catch((err) => console.error("[dashboard] overview load error:", (err as Error).message))
+      .catch((err) => {
+        console.error("[dashboard] overview load error:", (err as Error).message);
+        if (!cancelled) setLoadFailed(true);
+      })
       .finally(() => {
         if (!cancelled) setLoaded(true);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   const overviewScan = overview?.scan ?? null;
   const flags = deriveOnboardingFlags({
@@ -244,7 +255,7 @@ export default function DashboardPage() {
 
       <MonitoringNotice ownerId={userId} plan={plan} />
 
-      <OnboardingChecklist {...flags} />
+      {!loadFailed && <OnboardingChecklist {...flags} />}
 
       <PulsePanel token={sessionToken} />
 
@@ -263,6 +274,21 @@ export default function DashboardPage() {
 
       {!loaded ? (
         <OverviewSkeleton />
+      ) : loadFailed ? (
+        <Alert variant="danger" title="We couldn't load your latest scan">
+          <p>Your scans are safe. This is usually a short connection problem.</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={() => {
+              setLoaded(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
+        </Alert>
       ) : overviewScan ? (
         <section aria-labelledby="security-overview-heading" className="space-y-4">
           <h2 id="security-overview-heading" className="sr-only">

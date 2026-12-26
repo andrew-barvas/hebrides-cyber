@@ -11,6 +11,10 @@ type Site = {
   robots?: string;
   optionsHeaders?: Record<string, string>;
   notFound?: { body: string; type?: string };
+  /** The made-up address asked first, to learn what a missing file looks like, gets a 503. */
+  baselineFails?: boolean;
+  /** What every address the site doesn't have answers instead of a 404: its own page, or a move to another path. */
+  catchAll?: { body: string; movesTo?: string };
   cors?: Record<string, string>;
   paths?: Record<string, { status?: number; body?: string; type?: string }>;
 };
@@ -30,6 +34,12 @@ function serve(site: Site) {
     if (known) return new Response(known.body ?? "", { status: known.status ?? 200, headers: { "content-type": known.type ?? "text/plain" } });
     if (path.startsWith("/hc-probe-") && site.notFound) {
       return new Response(site.notFound.body, { status: 404, headers: { "content-type": site.notFound.type ?? "text/html" } });
+    }
+    if (site.baselineFails && path.startsWith("/hc-probe-")) return new Response("", { status: 503 });
+    if (site.catchAll) {
+      const page = new Response(site.catchAll.body, { headers: { "content-type": "text/html" } });
+      if (site.catchAll.movesTo) Object.defineProperties(page, { redirected: { value: true }, url: { value: `${ORIGIN}${site.catchAll.movesTo}` } });
+      return page;
     }
     return new Response("Not found", { status: 404, headers: { "content-type": "text/html" } });
   });
@@ -193,6 +203,30 @@ describe("CMS deep scans", () => {
   it("skips every CMS probe when nothing was fingerprinted", async () => {
     const result = await scan({});
     expect(result).toMatchObject({ wordpress: null, joomla: null, drupal: null });
+  });
+
+  it.each([
+    ["serves its own page", { body: "<html><div id=root></div>Our shop, open Monday to Saturday</html>" }],
+    ["sends you to the home page", { body: "<html>Home</html>", movesTo: "/" }],
+  ])("reports no exposed files on a site that %s for any address", async (_how, catchAll) => {
+    const all = { ...NO_CMS, isWordPress: true, isJoomla: true, isDrupal: true };
+    const { wordpress, joomla, drupal } = await scan({ catchAll }, all);
+    expect(wordpress).toMatchObject({ xmlRpcEnabled: false, debugLogAccessible: false });
+    expect(JSON.stringify([wordpress, joomla, drupal])).not.toMatch(/"(readme|wpCron|htaccess|updatePhp|installFiles)\w*":true/i);
+  });
+
+  it("says it couldn't tell, not that files are exposed, when it can't learn what a missing file looks like", async () => {
+    const result = await scan({ catchAll: { body: "<html>Our shop</html>" }, baselineFails: true }, { ...NO_CMS, isWordPress: true });
+    expect(result.wordpress).toMatchObject({ debugLogAccessible: false, readmeAccessible: false, wpCronAccessible: false });
+    expect(result.incompleteChecks).toEqual(expect.arrayContaining(["webapp.wp-debug-log", "webapp.wp-readme", "webapp.wp-cron"]));
+  });
+
+  it("still finds a real debug log on such a site, and XML-RPC as WordPress answers it now", async () => {
+    const { wordpress } = await scan(
+      { catchAll: { body: "<html>Our shop</html>" }, paths: { "/wp-content/debug.log": { body: "[01-Dec-2026] PHP Fatal error: Uncaught Error in /srv/www/wp-config.php" }, "/xmlrpc.php": { status: 405, body: "XML-RPC server accepts POST requests only." } } },
+      { ...NO_CMS, isWordPress: true }
+    );
+    expect(wordpress).toMatchObject({ xmlRpcEnabled: true, debugLogAccessible: true });
   });
 
   it("WordPress: reads exposed users and real plugin readme versions", async () => {

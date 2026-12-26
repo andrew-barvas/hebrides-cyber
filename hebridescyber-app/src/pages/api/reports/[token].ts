@@ -85,6 +85,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (resultError) return unread(resultError);
   if (!result) return res.status(200).json(pendingScanReport(scan));
 
-  const previous = await findPreviousFindings(supabaseAdmin, scan.owner, scan.id, scan.target_url, scan.created_at);
+  // Without them the report says nothing about what is new, which is true: it couldn't tell.
+  const previous = await findPreviousFindings(supabaseAdmin, scan.owner, scan.id, scan.target_url, scan.created_at).catch(() => null);
   return res.status(200).json(buildScanReport(scan, result, previous));
 }

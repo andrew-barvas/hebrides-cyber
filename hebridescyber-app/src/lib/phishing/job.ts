@@ -11,6 +11,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail, type SendEmailInput, type SendEmailResult } from "../email";
 import { chunk, readAllRows, type ReadAll } from "../pagedRead";
+import { saveForSure } from "../saveForSure";
 import { AUTHORIZATION_COLUMNS, CAMPAIGN_COLUMNS, type AuthorizationRow, type CampaignRow } from "./campaignStore";
 import { liveSendingAvailable, type PhishingConfig } from "./config";
 import { lessonUrl, signAssignmentToken, signRecipientToken, trainingUrl } from "./links";
@@ -103,12 +104,20 @@ export async function runPhishingJobs(sb: SupabaseClient, config: PhishingConfig
       const link = lessonUrl(config.landingBaseUrl, signRecipientToken(secret, r.id));
       const email = renderSimulation(template, { firstName: r.first_name, lastName: r.last_name, department: r.department, companyName, date: now, link });
       const result = await send({ to: decision.to, subject: email.subject, html: email.html, from: buildFromAddress(template.sender_name, template.sender_local_part, domain, config.simulationDomains) });
-      await sb
-        .from("phishing_recipients")
-        .update(result.ok ? { delivery_status: "sent", sent_at: iso, delivery_error: null } : { delivery_status: "failed", delivery_error: (result.error ?? "send failed").slice(0, 500) })
-        .eq("id", r.id);
       if (result.ok) report.sent++;
       else report.failed++;
+      try {
+        await saveForSure("a sent email", () =>
+          sb
+            .from("phishing_recipients")
+            .update(result.ok ? { delivery_status: "sent", sent_at: iso, delivery_error: null } : { delivery_status: "failed", delivery_error: (result.error ?? "send failed").slice(0, 500) })
+            .eq("id", r.id)
+        );
+      } catch (err) {
+        // Still "pending", so the next run emails this person again. Stop here rather than do that to everyone.
+        report.errors.push(`campaign ${campaign.id}: ${(err as Error).message}`);
+        break;
+      }
     }
   }
 
@@ -151,6 +160,16 @@ export async function runPhishingJobs(sb: SupabaseClient, config: PhishingConfig
   if (!open.ok) report.errors.push(`reminders: ${open.error.message}`);
   const ruleCache = new Map<string, TrainingRule | null | "unread">();
   const companyCache = new Map<string, string | null>();
+  // The run stops at one it can't record: each more would be an email sent again next time.
+  const recorded = async (id: string, patch: Record<string, unknown>): Promise<boolean> => {
+    try {
+      await saveForSure("a sent reminder", () => sb.from("training_assignments").update(patch).eq("id", id));
+      return true;
+    } catch (err) {
+      report.errors.push(`assignment ${id}: ${(err as Error).message}`);
+      return false;
+    }
+  };
   for (const a of open.ok ? open.rows : []) {
     let rule: TrainingRule | null = null;
     if (a.rule_id) {
@@ -171,16 +190,16 @@ export async function runPhishingJobs(sb: SupabaseClient, config: PhishingConfig
       const mail = assignmentEmail(a, link, companyCache.get(a.owner) ?? null, action.reminderNumber);
       const sent = await send({ to: a.recipient_email, subject: mail.subject, html: mail.html });
       if (!sent.ok) continue;
-      await sb.from("training_assignments").update({ reminder_count: a.reminder_count + 1, last_reminded_at: iso }).eq("id", a.id);
-      await audit("training_assignment.reminded", "training_assignment", a.id, { reminder: action.reminderNumber });
       report.reminded++;
+      if (!(await recorded(a.id, { reminder_count: a.reminder_count + 1, last_reminded_at: iso }))) break;
+      await audit("training_assignment.reminded", "training_assignment", a.id, { reminder: action.reminderNumber });
     } else {
       const mail = escalationEmail(a, rule?.escalate_to_name ?? null);
       const sent = await send({ to: action.to, subject: mail.subject, html: mail.html });
       if (!sent.ok) continue;
-      await sb.from("training_assignments").update({ escalated_at: iso }).eq("id", a.id);
-      await audit("training_assignment.escalated", "training_assignment", a.id, { to: action.to });
       report.escalated++;
+      if (!(await recorded(a.id, { escalated_at: iso }))) break;
+      await audit("training_assignment.escalated", "training_assignment", a.id, { to: action.to });
     }
   }
   return report;

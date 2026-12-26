@@ -13,7 +13,8 @@
 //
 // Dry run by default (prints what it would do); pass --confirm to write.
 //
-//   npm run account:set-plan -- <email> <plan> [reason] [--confirm]
+//   npm run account:set-plan -- <email> <plan> [reason] [--ends=YYYY-MM-DD] [--confirm]
+//   --ends is the plan's last day; without it the plan doesn't end (planEnd.ts).
 //   e.g. npm run account:set-plan -- admin@hebridescyber.co.uk tier_a "staff full access" --confirm
 //
 // Requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the environment (same
@@ -23,6 +24,7 @@ import { createClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../lib/audit";
 import { findAuthUserByEmail } from "../lib/authUsers";
 import { SUBSCRIPTION_PLANS, type SubscriptionPlan } from "../lib/planAccess";
+import { isPlanEndDate } from "../lib/planEndDate";
 
 const VALID_PLANS = SUBSCRIPTION_PLANS;
 type Plan = SubscriptionPlan;
@@ -42,11 +44,15 @@ async function main() {
 
   const args = process.argv.slice(2);
   const confirm = args.includes("--confirm");
-  const positional = args.filter((a) => a !== "--confirm");
+  const endsOn = args.find((a) => a.startsWith("--ends="))?.slice("--ends=".length) ?? null;
+  if (endsOn !== null && !isPlanEndDate(endsOn)) fail("--ends must be a real date, YYYY-MM-DD, today or later.");
+  const unknown = args.find((a) => a.startsWith("--") && a !== "--confirm" && !a.startsWith("--ends="));
+  if (unknown) fail(`Unknown option ${unknown}.`);
+  const positional = args.filter((a) => !a.startsWith("--"));
   const [email, plan, reason = "manual plan grant via set-plan.ts"] = positional;
 
   if (!email || !plan) {
-    fail("Usage: npm run account:set-plan -- <email> <plan> [reason] [--confirm]\n" + `  <plan> is one of: ${VALID_PLANS.join(", ")}`);
+    fail("Usage: npm run account:set-plan -- <email> <plan> [reason] [--ends=YYYY-MM-DD] [--confirm]\n" + `  <plan> is one of: ${VALID_PLANS.join(", ")}`);
   }
   if (!(VALID_PLANS as readonly string[]).includes(plan)) {
     fail(`Invalid plan "${plan}". Must be one of: ${VALID_PLANS.join(", ")}`);
@@ -73,6 +79,7 @@ async function main() {
   console.log(`Current: ${current ? `${current.plan} / ${current.status} (source=${current.source ?? "?"})` : "(no subscription row)"}`);
   console.log(`New:     ${plan} / active (source=admin)`);
   console.log(`Reason:  ${reason}`);
+  console.log(`Last day: ${endsOn ?? "none, it doesn't end"}`);
 
   if (!confirm) {
     console.log("\nDry run — pass --confirm to apply.");
@@ -88,6 +95,7 @@ async function main() {
       granted_by: null, // the operator CLI has no acting admin; the admin route records one. Provenance is in the audit metadata (via: set-plan.ts).
       grant_reason: reason,
       grace_until: null,
+      plan_ends_on: endsOn,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "owner" }
@@ -100,7 +108,7 @@ async function main() {
     action: "admin.subscription_overridden",
     resourceType: "subscription",
     resourceId: authUser.id,
-    metadata: { plan, status: "active", reason, via: "set-plan.ts" },
+    metadata: { plan, status: "active", reason, ...(endsOn ? { ends_on: endsOn } : {}), via: "set-plan.ts" },
   });
 
   console.log(`\n✓ ${email} is now on the ${plan} plan (active, source=admin).`);

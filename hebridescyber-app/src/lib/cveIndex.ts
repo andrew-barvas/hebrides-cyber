@@ -177,7 +177,9 @@ export function compareVersions(detected: string, bound: string): VersionCompari
     }
   }
   const rest = (a.length > b.length ? a : b).slice(n);
-  if (rest.length === 0 || rest.every((t) => t === 0)) return "eq";
+  // Zeros first, so 2.4.0-rc1 against 2.4 is judged by its "rc", not its 0.
+  while (rest[0] === 0) rest.shift();
+  if (rest.length === 0) return "eq";
   const detectedLonger = a.length > b.length;
   if (rest[0] === "p" && (rest.length === 1 || typeof rest[1] === "number")) return detectedLonger ? "gt" : "lt";
   if (typeof rest[0] === "number") return detectedLonger ? "gt" : "unknown";

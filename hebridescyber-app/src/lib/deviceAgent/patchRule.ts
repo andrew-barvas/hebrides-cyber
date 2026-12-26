@@ -24,7 +24,7 @@
 //   the day this device first reported an update to that package; with neither
 //   there is no evidence it is late, so it is listed and never fails. NVD gives
 //   no release date, so other software still counts from publication.
-import type { DeviceInventory, InventoryPendingUpdate } from "./inventorySchema";
+import { LIMITS, type DeviceInventory, type InventoryPendingUpdate } from "./inventorySchema";
 import type { DeviceCve, DeviceMatch } from "./matching";
 
 export const PATCH_WINDOW_DAYS = 14;
@@ -116,7 +116,11 @@ export type EvaluateInput = {
 };
 
 export function evaluatePatchRule({ inventory, previousFirstSeen, match, now }: EvaluateInput): PatchEvaluation {
-  const pendingFirstSeen = nextPendingFirstSeen(previousFirstSeen, inventory.pending_updates, now);
+  const listed = nextPendingFirstSeen(previousFirstSeen, inventory.pending_updates, now);
+  // An update missing from a list we couldn't read in full may still be pending.
+  // Forgetting its date would start its 14 days again at the next good report.
+  const listCut = inventory.truncated && inventory.pending_updates.length >= LIMITS.pendingUpdates; // the agent also says so when only its software list was cut
+  const pendingFirstSeen = inventory.pending_updates_checked && !listCut ? listed : { ...previousFirstSeen, ...listed };
   const items: PatchItem[] = [];
   const gaps: string[] = [];
 

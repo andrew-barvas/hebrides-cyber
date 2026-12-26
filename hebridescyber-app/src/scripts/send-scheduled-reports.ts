@@ -25,6 +25,7 @@ import {
 import { sendEmail } from "../lib/email";
 import { loadFixFirstList } from "../lib/estatePriority";
 import { planGate, type PlanTier } from "../lib/planAccess";
+import { readAllRows } from "../lib/pagedRead";
 import { htmlToPdf } from "../lib/reportPdf";
 import { THREAT_EXPOSURES_TIER, THREAT_PORTFOLIO_TIER } from "../lib/threatWatch/config";
 import { runDuePortfolioReport, type PortfolioScheduleRow } from "../lib/threatWatch/portfolioReport";
@@ -39,15 +40,14 @@ function writeStepOutput(name: string, value: string) {
 async function main() {
   const supabaseAdmin = createScriptSupabase();
 
-  const { data: reports, error: fetchErr } = await supabaseAdmin
-    .from("scheduled_reports")
-    .select("*")
-    .eq("enabled", true);
+  const read = await readAllRows<ScheduledReport>(() => supabaseAdmin.from("scheduled_reports").select("*").eq("enabled", true));
+  const fetchErr = read.ok ? null : read.error;
+  const allReports = read.ok ? read.rows : [];
 
   if (process.argv.includes("--pdf-due-check")) {
     // Fail open: on a failed read, install the browser and let the send step report the error.
     if (fetchErr) console.warn("Could not read scheduled reports for the PDF check:", fetchErr.message);
-    writeStepOutput("pdf_due", String(fetchErr ? true : pdfReportDue((reports ?? []) as ScheduledReport[], new Date())));
+    writeStepOutput("pdf_due", String(fetchErr ? true : pdfReportDue(allReports, new Date())));
     return;
   }
 
@@ -56,7 +56,6 @@ async function main() {
     process.exit(1);
   }
 
-  const allReports = (reports ?? []) as ScheduledReport[];
   const now = new Date();
   const due = allReports.filter((r) => isReportDue(r.next_due, now));
 

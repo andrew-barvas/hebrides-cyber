@@ -179,7 +179,8 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
     .eq("id", scanId)
     .maybeSingle();
 
-  if (fetchError || !scan) return res.status(404).json({ error: "Scan not found" });
+  if (fetchError) return respondInternalError(res, "run-scan", fetchError, { publicMessage: "Could not read the scan. Try again." });
+  if (!scan) return res.status(404).json({ error: "Scan not found" });
   if (scan.owner !== caller.ownerId) return res.status(403).json({ error: "You do not own this scan" });
 
   // Idempotent replay: the dashboard polls this same endpoint while a scan is

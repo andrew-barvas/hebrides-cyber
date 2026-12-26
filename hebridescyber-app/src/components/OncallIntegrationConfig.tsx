@@ -40,11 +40,13 @@ export default function OncallIntegrationConfig() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
+    const { data, error: loadError } = await supabase
       .from("ticket_integrations")
       .select("provider, region, created_at")
       .in("provider", ["pagerduty", "opsgenie"]);
-    setConnections((data as Connection[] | null) ?? []);
+    // "Not connected" would send someone to set up paging they already have.
+    if (loadError) setError("We couldn't load your on-call connections. Reload the page to try again.");
+    else setConnections((data as Connection[] | null) ?? []);
     setLoading(false);
   }, []);
 

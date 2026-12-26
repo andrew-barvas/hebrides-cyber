@@ -129,11 +129,19 @@ describe("/api/trust-documents/[id]", () => {
 });
 
 describe("/api/trust-documents/requests/[id]", () => {
+  it.each(["approve", "decline"])("sends no email when another click decided it first (%s)", async (decision) => {
+    queues.trust_document_requests = [{ data: { id: REQ, document_id: DOC, requester_name: "Ann", requester_email: "ann@example.org", status: "pending" }, error: null }, { data: [], error: null }];
+    queues.trust_documents = [{ data: { id: DOC, owner: "o1", title: "CE 2026", target_host: "shop.example.com" }, error: null }];
+    expect((await call(decide, "POST", { query: { id: REQ }, body: { decision } }))._getStatusCode()).toBe(409);
+    expect(sendEmailMock).not.toHaveBeenCalled();
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
   const pending = { id: REQ, document_id: DOC, requester_name: "Sam", requester_email: "sam@insurer.example", status: "pending" };
   const doc = { id: DOC, owner: "o1", title: "CE <2026>", target_host: "shop.example.com" };
 
   it("approves: stores only a token hash and emails the requester a working link", async () => {
-    queues.trust_document_requests = [{ data: pending }, { data: null, error: null }];
+    queues.trust_document_requests = [{ data: pending }, { data: [{ id: REQ }], error: null }];
     queues.trust_documents = [{ data: doc }];
     const res = await call(decide, "POST", { query: { id: REQ }, body: { decision: "approve" } });
     expect(res._getStatusCode()).toBe(200);
@@ -149,7 +157,7 @@ describe("/api/trust-documents/requests/[id]", () => {
   });
 
   it("declines with a neutral note; refuses decided and other owners' requests", async () => {
-    queues.trust_document_requests = [{ data: pending }, { data: null }];
+    queues.trust_document_requests = [{ data: pending }, { data: [{ id: REQ }] }];
     queues.trust_documents = [{ data: doc }];
     expect(((await call(decide, "POST", { query: { id: REQ }, body: { decision: "decline" } }))._getJSONData() as { status: string }).status).toBe("declined");
     queues.trust_document_requests = [{ data: { ...pending, status: "approved" } }];

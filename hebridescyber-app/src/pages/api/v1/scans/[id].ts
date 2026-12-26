@@ -52,7 +52,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const [previous, triage] = await Promise.all([
-    findPreviousFindings(supabaseAdmin, scan.owner, scan.id, scan.target_url, scan.created_at),
+    // Null means "can't tell what is new", which is what a failed read leaves us with.
+    findPreviousFindings(supabaseAdmin, scan.owner, scan.id, scan.target_url, scan.created_at).catch(() => null),
     loadTriageIndexForTarget(supabaseAdmin, scan.owner, scan.target_url),
   ]);
   return res.status(200).json(buildScanReport(scan, result, previous, triage.index));

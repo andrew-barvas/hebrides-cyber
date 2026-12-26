@@ -244,7 +244,8 @@ async function sendForOwner(supabaseAdmin: SupabaseClient, sub: SubRow, now: Dat
     last = { host: sub.weekly_fix_host, checkId: sub.weekly_fix_check_id, title: sub.weekly_fix_title ?? sub.weekly_fix_check_id, fixed: !stillOpen };
   }
 
-  const { data: user } = await supabaseAdmin.from("users").select("email").eq("id", sub.owner).maybeSingle();
+  const { data: user, error: userError } = await supabaseAdmin.from("users").select("email").eq("id", sub.owner).maybeSingle();
+  if (userError) throw new Error(userError.message);
   const to = (user as { email?: string } | null)?.email;
   if (!to) return "skipped";
 

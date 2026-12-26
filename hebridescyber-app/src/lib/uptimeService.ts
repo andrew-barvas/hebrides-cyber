@@ -109,7 +109,7 @@ export async function loadUptimeProvider(db: SupabaseClient, ownerId: string): P
 
 export type SyncOutcome =
   | { ok: true; alerts: SyncPlan["alerts"]; missing: string[]; updated: number }
-  | { ok: false; kind: ProviderErrorKind | "database"; error: string; retryAfterSeconds?: number };
+  | { ok: false; kind: ProviderErrorKind | "database"; error: string; retryAfterSeconds?: number; /** Outages already marked as announced before the failure: still send these. */ alerts?: SyncPlan["alerts"] };
 
 /**
  * Refresh one owner's stored monitors from the provider. A provider failure
@@ -134,11 +134,12 @@ export async function syncOwnerMonitors(db: SupabaseClient, ownerId: string, int
   const plan = planSync(stored, live.value, now);
   const alertFor = new Map(plan.alerts.map((a) => [a.monitorId, a]));
   const alerts: PlannedAlert[] = [];
+  let failed: string | null = null;
   for (const { id, ...patch } of plan.updates) {
     const alert = alertFor.get(id);
     if (!alert) {
       const { error } = await db.from("uptime_monitors").update(patch).eq("id", id);
-      if (error) return { ok: false, kind: "database", error: error.message };
+      if (error) failed ??= error.message;
       continue;
     }
     // Compare-and-set on the outage marker. The cron and a dashboard refresh
@@ -147,14 +148,15 @@ export async function syncOwnerMonitors(db: SupabaseClient, ownerId: string, int
     const update = db.from("uptime_monitors").update(patch).eq("id", id);
     const guarded = alert.previousDownAlertedAt === null ? update.is("down_alerted_at", null) : update.eq("down_alerted_at", alert.previousDownAlertedAt);
     const { data, error } = await guarded.select("id");
-    if (error) return { ok: false, kind: "database", error: error.message };
+    if (error) failed ??= error.message;
     if ((data ?? []).length > 0) alerts.push(alert);
   }
+  if (failed) return { ok: false, kind: "database", error: failed, alerts };
   await db.from("uptime_integrations").update({ last_sync_at: now.toISOString(), last_error: null, updated_at: now.toISOString() }).eq("id", integrationId);
   return { ok: true, alerts, missing: plan.missing, updated: plan.updates.length };
 }
 
-export type SyncAllSummary = { synced: number; failed: number; lapsed: number; alerts: number };
+export type SyncAllSummary = { synced: number; failed: number; lapsed: number; alerts: number; /** Failures on our side: the rest are a customer's own broken connection. */ faults: number; /** Messages no channel accepted. */ unsent: number };
 
 /**
  * The cron's loop (sync-uptime-monitors.ts): every connected owner, one at a
@@ -167,7 +169,7 @@ export async function syncAllOwners(
   db: SupabaseClient,
   deps: {
     gate: (db: SupabaseClient, ownerId: string) => Promise<"ok" | "denied" | "error">;
-    sendAlert: (db: SupabaseClient, ownerId: string, kind: UptimeAlertKind, targetUrl: string) => Promise<void>;
+    sendAlert: (db: SupabaseClient, ownerId: string, kind: UptimeAlertKind, targetUrl: string) => Promise<boolean>;
     log?: (message: string) => void;
   },
 ): Promise<{ ok: true; summary: SyncAllSummary } | { ok: false; error: string }> {
@@ -175,7 +177,7 @@ export async function syncAllOwners(
   const { data: owners, error } = await db.from("uptime_integrations").select("owner").eq("provider", "uptimerobot");
   if (error) return { ok: false, error: error.message };
 
-  const summary: SyncAllSummary = { synced: 0, failed: 0, lapsed: 0, alerts: 0 };
+  const summary: SyncAllSummary = { synced: 0, failed: 0, lapsed: 0, alerts: 0, faults: 0, unsent: 0 };
   for (const { owner } of (owners ?? []) as Array<{ owner: string }>) {
     const gate = await deps.gate(db, owner);
     if (gate === "denied") {
@@ -185,24 +187,27 @@ export async function syncAllOwners(
     if (gate === "error") {
       log(`owner ${owner}: could not check plan`);
       summary.failed++;
+      summary.faults++;
       continue;
     }
     const integration = await loadUptimeProvider(db, owner);
     if (integration.status !== "ok") {
       log(`owner ${owner}: ${integration.status}`);
       summary.failed++;
+      if (integration.status === "error") summary.faults++;
       continue;
     }
     const outcome = await syncOwnerMonitors(db, owner, integration.id, integration.provider);
-    if (!outcome.ok) {
+    if (outcome.ok) {
+      summary.synced++;
+    } else {
       log(`owner ${owner}: sync failed (${outcome.kind}): ${outcome.error}`);
       summary.failed++;
-      continue;
+      if (outcome.kind === "database") summary.faults++;
     }
-    summary.synced++;
-    for (const alert of outcome.alerts) {
-      await deps.sendAlert(db, owner, alert.kind, alert.targetUrl);
-      summary.alerts++;
+    for (const alert of outcome.alerts ?? []) {
+      if (await deps.sendAlert(db, owner, alert.kind, alert.targetUrl)) summary.alerts++;
+      else summary.unsent++;
     }
   }
   return { ok: true, summary };

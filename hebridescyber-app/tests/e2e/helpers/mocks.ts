@@ -6,7 +6,7 @@ import { TEST_USER } from "./session";
 //  1. mockSupabase(): the browser's PostgREST calls to
 //     https://example-project.supabase.co/rest/v1/<table>. Each table is a
 //     fixed row list (or a function of the request URL), run through a tiny
-//     PostgREST-style filter (eq/neq/lt/in, order, limit/offset) so queries
+//     PostgREST-style filter (eq/neq/gt/lt/in, order, limit/offset) so queries
 //     like "other scans of this host" behave the way the real database would.
 //  2. mockApi(): same-origin /api/* routes. Anything NOT explicitly mocked is
 //     answered 501 and recorded, so a test can never reach a real handler
@@ -33,6 +33,8 @@ export function applyQuery(rows: Row[], url: URL): Row[] {
     const value = raw.slice(dot + 1);
     if (op === "eq") out = out.filter((r) => String(r[key]) === value);
     else if (op === "neq") out = out.filter((r) => String(r[key]) !== value);
+    // Lists are read a page at a time, each asking for the ids after the last one (pagedRead.ts).
+    else if (op === "gt") out = out.filter((r) => String(r[key]) > value);
     else if (op === "lt") out = out.filter((r) => String(r[key]) < value);
     else if (op === "in") out = out.filter((r) => value.replace(/^\(|\)$/g, "").split(",").includes(String(r[key])));
     // Other operators (not/is/ilike...) are deliberately ignored: fixtures

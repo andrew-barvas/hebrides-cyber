@@ -28,8 +28,8 @@ export async function requestCancel(supabase: SupabaseClient, scanId: string, no
   const live = jobs.filter((j) => j.status === "pending" || j.status === "running");
   if (live.length === 0) {
     if (jobs.length === 0) return "unstarted";
-    // An earlier cancel ended the job and then couldn't end the scan.
-    if (jobs[0].failure_code !== "cancelled" || scan?.status === "failed") return "finished";
+    // The job failed or was cancelled, and then the scan couldn't be ended: nothing else will end it.
+    if (jobs[0].status !== "failed" || scan?.status === "failed") return "finished";
     return endScan(supabase, scanId);
   }
   for (const j of live) if (await isRecheck(supabase, j.id, true)) return "recheck";
