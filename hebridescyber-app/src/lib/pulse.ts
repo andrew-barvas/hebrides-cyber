@@ -29,11 +29,13 @@ export const RECENT_CHECK_DAYS = 14;
 export const CERT_EXPIRING_DAYS = 30;
 /** "Since last week". */
 export const CHANGE_DAYS = 7;
+/** An uptime reading older than this isn't "now". Readings are taken every 15 minutes. */
+export const UPTIME_FRESH_HOURS = 6;
 /** The most events sent with the change; the counts always cover them all. */
 export const MAX_CHANGE_EVENTS = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export type PulseSection = "sites" | "findings" | "certificates" | "uptime" | "threats" | "tests" | "change" | "timeToFix" | "assets";
+export type PulseSection = "sites" | "findings" | "deadlines" | "certificates" | "uptime" | "threats" | "tests" | "change" | "timeToFix" | "assets";
 
 export type PulseSites = {
   /** Distinct hosts on the monitored list. */
@@ -47,6 +49,8 @@ export type PulseFindings = {
   open: number;
   critical: number;
   high: number;
+  /** For information only. Counted in `open`, and left out of what was found and fixed. */
+  info: number;
   /** Open findings on a flaw CISA lists as exploited in the wild. */
   knownExploited: number;
   /** Past the fix deadline; null when the plan has no deadlines. */
@@ -54,12 +58,16 @@ export type PulseFindings = {
   inProgress: number;
   /** Accepted rather than fixed, by someone on the account. Not counted as open. */
   accepted: number;
+  /** Snoozed, or marked as a false positive. Not counted as open. */
+  setAside: number;
   /** False when some open findings couldn't be read, so every count is "at least". */
   complete: boolean;
 };
 export type PulseCertificates = { expired: number; expiringSoon: number; unknown: number };
-export type PulseUptime = { down: number; monitored: number };
-export type PulseThreats = { exposed: number };
+/** notKnown: paused, not yet read, or last read too long ago to be about now. */
+export type PulseUptime = { down: number; monitored: number; notKnown: number };
+/** exposed: confirmed and still to fix. unsettled: possible, accepted, waiting for a check, or the check failed. */
+export type PulseThreats = { exposed: number; unsettled: number };
 export type PulseTests = { active: number };
 export type PulseChange = {
   since: string;
@@ -113,12 +121,31 @@ export function countFindings(rows: FindingRow[], opts: { slaEnabled: boolean; c
     open: open.length,
     critical: count((r) => r.severity === "critical"),
     high: count((r) => r.severity === "high"),
+    info: count((r) => r.severity === "info"),
     knownExploited: count((r) => r.knownExploited),
     overdue: opts.slaEnabled ? count((r) => r.slaState === "breached") : null,
     inProgress: count((r) => r.status === "in_progress"),
     accepted: rows.filter((r) => r.triage?.state === "accepted_risk").length,
+    setAside: rows.filter((r) => r.triage && r.triage.state !== "accepted_risk").length,
     complete: opts.complete,
   };
+}
+
+/** Pure: an old "up" or "down" is not a reading of now. */
+export function countUptime(rows: ReadonlyArray<{ last_status: string | null; last_checked_at: string | null }>, now: Date): PulseUptime {
+  const fresh = rows.filter((r) => now.getTime() - Date.parse(r.last_checked_at ?? "") <= UPTIME_FRESH_HOURS * 60 * 60 * 1000);
+  const down = fresh.filter((r) => r.last_status === "down").length;
+  return { down, monitored: rows.length, notKnown: rows.length - down - fresh.filter((r) => r.last_status === "up").length };
+}
+
+const TO_FIX = new Set(["open", "in_progress"]);
+const NOT_SETTLED = new Set([...TO_FIX, "patched_unverified", "risk_requested", "risk_accepted"]);
+
+/** Pure: fixed, gone and not-affected exposures count nowhere. */
+export function countThreats(rows: ReadonlyArray<{ verdict: string; status: string | null }>): PulseThreats {
+  const exposed = rows.filter((r) => r.verdict === "exposed" && TO_FIX.has(r.status ?? "")).length;
+  const all = rows.filter((r) => r.verdict === "error" || (r.verdict !== "not_seen" && NOT_SETTLED.has(r.status ?? ""))).length;
+  return { exposed, unsettled: all - exposed };
 }
 
 /** Pure: from each monitored host's newest scan. The days left are worked out now, not taken from the day of the scan. */
@@ -218,6 +245,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       if (!view.ok) return fail({ message: view.error });
       if (!view.data.available) return null;
       if (total.error) return fail(total.error);
+      if (view.data.deadlinesUnread) couldNotCheck.push("deadlines");
       // The list can stop early on a large account, so compare it with a plain count.
       const complete = view.data.detailComplete && !view.data.truncated && typeof total.count === "number" && view.data.rows.length >= total.count;
       return countFindings(view.data.rows, { slaEnabled: view.data.slaEnabled, complete });
@@ -238,19 +266,18 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       return countCertificates(monitored, expires, now);
     }),
     attempt("uptime", async () => {
-      const read = await readAllRows<{ id: string; last_status: string | null }>(() => sb.from("uptime_monitors").select("id, last_status").eq("owner", ownerId));
+      const read = await readAllRows<{ id: string; last_status: string | null; last_checked_at: string | null }>(() => sb.from("uptime_monitors").select("id, last_status, last_checked_at").eq("owner", ownerId));
       if (!read.ok) return isMissingSchemaError(read.error) ? null : fail(read.error);
-      return read.rows.length === 0 ? null : { down: read.rows.filter((r) => r.last_status === "down").length, monitored: read.rows.length };
+      return read.rows.length === 0 ? null : countUptime(read.rows, now);
     }),
     attempt("threats", async () => {
       if (!threatWatchEnabled()) return null;
       const gate = await planGate(sb, ownerId, THREAT_EXPOSURES_TIER);
       if (gate === "error") return fail({ message: "plan lookup failed" });
       if (gate === "denied") return null;
-      const { count, error } = await sb.from("threat_exposures").select("id", { count: "exact", head: true }).eq("owner", ownerId).eq("verdict", "exposed").in("status", ["open", "in_progress"]);
-      if (error) return isMissingSchemaError(error) ? null : fail(error);
-      if (typeof count !== "number") return fail({ message: "no row count returned" });
-      return { exposed: count };
+      const read = await readAllRows<{ id: string; verdict: string; status: string | null }>(() => sb.from("threat_exposures").select("id, verdict, status").eq("owner", ownerId).neq("verdict", "not_seen"));
+      if (!read.ok) return isMissingSchemaError(read.error) ? null : fail(read.error);
+      return countThreats(read.rows);
     }),
     attempt("tests", async () => {
       const { count, error } = await sb.from("engagements").select("id", { count: "exact", head: true }).eq("owner", ownerId).in("state", ["authorised", "in_window"]);

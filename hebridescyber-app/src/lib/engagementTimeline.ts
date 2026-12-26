@@ -11,7 +11,7 @@ const utc = (at: string | null) => (at ? new Date(at).toISOString().slice(0, 19)
 export function timelineCsv(entries: readonly ActivityEntry[]): string {
   const rows = entries.map((e) => [
     utc(e.started_at),
-    utc(e.ended_at),
+    utc(e.ended_at) || "not recorded",
     e.host,
     e.source_ip ?? "not recorded",
     e.kind,
@@ -21,5 +21,6 @@ export function timelineCsv(entries: readonly ActivityEntry[]): string {
     utc(e.noticed_at),
     e.response_note ?? "",
   ]);
-  return [HEADER, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
+  // The byte-order mark is what makes Excel read accented letters and pound signs correctly.
+  return "\ufeff" + [HEADER, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }

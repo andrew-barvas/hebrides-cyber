@@ -87,7 +87,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
   const notSeen = (assets?.byKind ?? []).reduce((n, k) => n + (k.seenRecently === null ? 0 : k.known - k.seenRecently), 0);
   const unknownCerts = certificates?.unknown ?? 0;
   // Only say "nothing urgent" when everything we looked at was read, in full.
-  const allRead = couldNotCheck.length === 0 && findings?.complete === true && unknownCerts === 0;
+  const allRead = couldNotCheck.length === 0 && findings?.complete === true && unknownCerts === 0 && (uptime?.notKnown ?? 0) === 0;
 
   return (
     <Card>
@@ -171,7 +171,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
           />
         )}
         {assets && assets.known > 0 && <Figure label="Assets known" value={String(assets.known)} hint={notSeen > 0 ? `${notSeen} not seen recently` : "in your asset list"} />}
-        {uptime && <Figure label="Sites down" value={String(uptime.down)} hint={`of ${uptime.monitored} watched for uptime`} />}
+        {uptime && <Figure label="Sites down" value={String(uptime.down)} hint={`of ${uptime.monitored} watched for uptime${uptime.notKnown > 0 ? `, ${uptime.notKnown} not known` : ""}`} />}
         {tests && <Figure label="Penetration tests" value={String(tests.active)} hint="authorised or under way" />}
       </dl>
     </Card>

@@ -5,6 +5,7 @@ import type { PulseTrend } from "./pulseHistory";
 export const SECTION_WORDS: Record<PulseSection, string> = {
   sites: "your sites",
   findings: "open findings",
+  deadlines: "fix deadlines",
   certificates: "certificates",
   uptime: "uptime",
   threats: "tracked threats",

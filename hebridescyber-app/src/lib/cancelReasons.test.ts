@@ -15,6 +15,6 @@ describe("cancelReason", () => {
 it("counts reasons, most common first", () => {
   expect(countCancelReasons([{ cancel_reason: "unused" }, null, { cancel_reason: "unused" }, {}, { cancel_reason: "unused" }])).toEqual([
     { reason: "unused", count: 3 },
-    { reason: "not_given", count: 2 },
+    { reason: "not_recorded", count: 2 },
   ]);
 });

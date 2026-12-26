@@ -7,7 +7,6 @@
   "lib/emergingThreatAlerts.ts": 1,
   "lib/engagementReportPdf.ts": 1,
   "lib/findingLifecycle.ts": 1,
-  "lib/findingsView.ts": 1,
   "lib/kevRecheck/service.ts": 2,
   "lib/kitWatch/job.ts": 1,
   "lib/lookoutReportPdf.ts": 1,

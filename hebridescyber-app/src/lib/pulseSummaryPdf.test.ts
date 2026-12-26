@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { writeFileSync } from "node:fs";
 import { PDFDocument } from "pdf-lib";
 import { renderHtmlPdf } from "./htmlPdf";
 import type { Pulse } from "./pulse";
@@ -9,10 +8,10 @@ import { renderPulseSummaryHtml, summaryFileName } from "./pulseSummaryPdf";
 const full: Pulse = {
   generatedAt: "2026-12-26T09:00:00Z",
   sites: { monitored: 12, checkedRecently: 11, notChecked: 1, foundNotMonitored: 4 },
-  findings: { open: 31, critical: 2, high: 7, knownExploited: 1, overdue: 3, inProgress: 4, accepted: 5, complete: true },
+  findings: { open: 31, critical: 2, high: 7, info: 10, knownExploited: 1, overdue: 3, inProgress: 4, accepted: 5, setAside: 6, complete: true },
   certificates: { expired: 1, expiringSoon: 2, unknown: 1 },
-  uptime: { down: 1, monitored: 12 },
-  threats: { exposed: 2 },
+  uptime: { down: 1, monitored: 12, notKnown: 2 },
+  threats: { exposed: 2, unsettled: 3 },
   tests: { active: 1 },
   change: { since: "2026-11-26T09:00:00Z", found: 9, fixed: 14, events: [] },
   timeToFix: { days: 90, cases: 21, medianDays: 6.2, bySeverity: {} as never },
@@ -33,11 +32,11 @@ describe("the one-page summary", () => {
   it("gives the position, the three most urgent things and what changed", () => {
     const page = html({}, { trend: TREND, company: "Ann & Co" });
     expect(page).toContain("Ann &amp; Co");
-    expect(page).toContain("31: 2 critical, 7 high, 22 lower");
+    expect(page).toContain("31: 2 critical, 7 high, 12 lower, 10 for information only");
     expect(page).toContain("certificate has expired");
     expect(page).not.toContain("critical findings are open");
     expect(page).toContain("And 1 more on the dashboard.");
-    expect(page).toContain("In the last 30 days, 9 found and 14 fixed.");
+    expect(page).toContain("In the last 30 days, 9 found and 14 fixed, not counting those for information only.");
     expect(page).toContain("5 fewer open findings than on 27 November: 36 then, 31 now.");
     expect(page).toContain("6 days, the middle of 21 in the last 90 days");
     expect(page).toContain("isn't a penetration test");
@@ -52,10 +51,26 @@ describe("the one-page summary", () => {
     expect(page).not.toContain("then, 31 now");
   });
 
+  it("never lets an old, unread or set-aside figure look like none", () => {
+    const page = html({ threats: { exposed: 0, unsettled: 3 }, uptime: { down: 0, monitored: 3, notKnown: 3 }, certificates: { expired: 0, expiringSoon: 0, unknown: 12 }, attention: [] });
+    expect(page).toContain("0 confirmed exposures still to fix, 3 more possible, accepted or not yet checked");
+    expect(page).toContain("<b>Sites down now</b></td><td>not known<");
+    expect(page).toContain("not known for any site");
+    expect(page).toContain("<b>Snoozed or dismissed</b></td><td>6<");
+    expect(page).toContain("Nothing urgent in the parts we could check.");
+  });
+
+  it("doesn't warn about the asset list, which it has no figures for", () => {
+    expect(html({ couldNotCheck: ["assets"] })).not.toMatch(/We couldn/);
+  });
+
+  it("names the file by the date on the page, not the UTC one", () => {
+    expect(summaryFileName("2026-07-01T23:30:00Z")).toBe("security-summary-2026-07-02.pdf");
+  });
+
   it("fits one page with everything on it", async () => {
-    const page = html({ couldNotCheck: ["assets"], findings: { ...full.findings!, complete: false } }, { trend: TREND, company: "A company with quite a long name in Scotland Limited" });
+    const page = html({ couldNotCheck: ["deadlines", "assets"], findings: { ...full.findings!, complete: false } }, { trend: TREND, company: "A company with quite a long name in Scotland Limited" });
     const pdf = await renderHtmlPdf(page);
-    if (process.env.PDF_OUT) writeFileSync(process.env.PDF_OUT, pdf);
     expect((await PDFDocument.load(pdf)).getPageCount()).toBe(1);
     expect(summaryFileName(full.generatedAt)).toBe("security-summary-2026-12-26.pdf");
   });

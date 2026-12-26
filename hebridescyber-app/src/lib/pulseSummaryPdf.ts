@@ -12,35 +12,40 @@ const TOP = 3;
 
 export type PulseSummaryInput = { pulse: Pulse; trend: PulseTrend | null; company: string | null };
 
-export const summaryFileName = (generatedAt: string) => `security-summary-${generatedAt.slice(0, 10)}.pdf`;
+export const summaryFileName = (generatedAt: string) => `security-summary-${new Date(generatedAt).toLocaleDateString("en-CA", { timeZone: "Europe/London" })}.pdf`;
 
 export function renderPulseSummaryHtml({ pulse: p, trend, company }: PulseSummaryInput): string {
   const on = new Date(p.generatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
   const f = p.findings;
   const least = f && !f.complete ? "at least " : "";
   const c = p.certificates;
+  const noCerts = c && p.sites && p.sites.monitored > 0 && c.unknown >= p.sites.monitored;
+  const u = p.uptime;
+  // This page has no asset figures, so a failed read of them isn't missing from it.
+  const unread = p.couldNotCheck.filter((s) => s !== "assets");
 
   const rows: Array<[string, string] | null> = [
     p.sites && ["Sites monitored", `${p.sites.monitored}, of which ${p.sites.checkedRecently} scanned in the last ${RECENT_CHECK_DAYS} days`],
-    f && ["Open findings", `${least}${f.open}: ${f.critical} critical, ${f.high} high, ${Math.max(0, f.open - f.critical - f.high)} lower`],
+    f && ["Open findings", `${least}${f.open}: ${f.critical} critical, ${f.high} high, ${Math.max(0, f.open - f.critical - f.high - f.info)} lower${f.info > 0 ? `, ${f.info} for information only` : ""}`],
     f && f.overdue !== null ? ["Past their fix deadline", `${least}${f.overdue}`] : null,
     f && ["Accepted rather than fixed", `${least}${f.accepted}`],
+    f && f.setAside > 0 ? ["Snoozed or dismissed", `${least}${f.setAside}`] : null,
     p.timeToFix && ["Time to fix", p.timeToFix.medianDays === null ? `nothing fixed in the last ${p.timeToFix.days} days` : `${dayWords(p.timeToFix.medianDays).toLowerCase()}, the middle of ${p.timeToFix.cases} in the last ${p.timeToFix.days} days`],
-    c && ["Certificates", `${c.expired} expired, ${c.expiringSoon} to renew within ${CERT_EXPIRING_DAYS} days${c.unknown > 0 ? `, ${c.unknown} not known` : ""}`],
-    p.threats && ["Exposed to a tracked threat", String(p.threats.exposed)],
-    p.uptime && ["Sites down now", `${p.uptime.down} of ${p.uptime.monitored} watched`],
+    c && ["Certificates", noCerts ? "not known for any site" : `${c.expired} expired, ${c.expiringSoon} to renew within ${CERT_EXPIRING_DAYS} days${c.unknown > 0 ? `, ${c.unknown} not known` : ""}`],
+    p.threats && ["Tracked threats", `${p.threats.exposed} confirmed ${p.threats.exposed === 1 ? "exposure" : "exposures"} still to fix${p.threats.unsettled > 0 ? `, ${p.threats.unsettled} more possible, accepted or not yet checked` : ""}`],
+    u && ["Sites down now", u.notKnown === u.monitored ? "not known" : `${u.down} of ${u.monitored} watched${u.notKnown > 0 ? `, ${u.notKnown} not known` : ""}`],
     p.tests && ["Penetration tests", `${p.tests.active} authorised or under way`],
   ];
 
-  const whole = p.couldNotCheck.length === 0 && f?.complete === true && (c?.unknown ?? 0) === 0;
+  const whole = unread.length === 0 && f?.complete === true && (c?.unknown ?? 0) === 0 && (u?.notKnown ?? 0) === 0 && (p.threats?.unsettled ?? 0) === 0;
   const first = p.attention.slice(0, TOP);
   const more = p.attention.length - first.length;
   const changed = [
-    p.change && `In the last ${SUMMARY_CHANGE_DAYS} days, ${p.change.found} found and ${p.change.fixed} fixed.`,
+    p.change && `In the last ${SUMMARY_CHANGE_DAYS} days, ${p.change.found} found and ${p.change.fixed} fixed, not counting those for information only.`,
     trend && f?.complete ? trendWords(f.open, trend) : null,
   ].filter(Boolean);
   const missing = [
-    p.couldNotCheck.length > 0 && `We couldn't read these when this was made: ${p.couldNotCheck.map((s) => SECTION_WORDS[s]).join(", ")}.`,
+    unread.length > 0 && `We couldn't read these when this was made: ${unread.map((s) => SECTION_WORDS[s]).join(", ")}.`,
     least && "Some open findings couldn't be read, so the finding counts are minimums.",
   ].filter((m): m is string => Boolean(m));
 
@@ -65,6 +70,6 @@ export function renderPulseSummaryHtml({ pulse: p, trend, company }: PulseSummar
   <h2>Where things stand</h2>
   <table>${rows.filter((r): r is [string, string] => r !== null).map(([k, v]) => `<tr><td><b>${e(k)}</b></td><td>${e(v)}</td></tr>`).join("")}</table>
   ${changed.length > 0 ? `<h2>What changed</h2>${changed.map((t) => `<p>${e(t as string)}</p>`).join("")}` : ""}
-  <div class="foot">These are automated checks of the sites and systems on this account, as they stood on ${e(on)}. This isn't a penetration test, and a low count doesn't mean nothing is wrong. Being on a flaw attackers are using means they use it somewhere, not that they have used it here.</div>
+  <div class="foot">Made on ${e(on)} from the latest results we hold for each site and system on this account, some of which may be older. The findings come from automated checks. This isn't a penetration test, and a low count doesn't mean nothing is wrong. Being on a flaw attackers are using means they use it somewhere, not that they have used it here.</div>
 </body></html>`;
 }

@@ -13,6 +13,7 @@ export const CANCEL_REASON_LABELS: Record<string, string> = {
   payment_failed: "Payment failed",
   payment_disputed: "Payment disputed",
   not_given: "No reason given",
+  not_recorded: "Not recorded",
 };
 
 /** Their answer if they gave one, else what Stripe says ended it. A code we don't know is "other". */
@@ -21,11 +22,11 @@ export function cancelReason(details: { feedback?: string | null; reason?: strin
   return details?.reason === "payment_failed" || details?.reason === "payment_disputed" ? details.reason : "not_given";
 }
 
-/** Most common first. Entries from before we kept reasons count as none given. */
+/** Most common first. Entries from before we kept reasons are "not recorded". */
 export function countCancelReasons(metadata: ReadonlyArray<Record<string, unknown> | null>): Array<{ reason: string; count: number }> {
   const counts = new Map<string, number>();
   for (const m of metadata) {
-    const reason = typeof m?.cancel_reason === "string" ? m.cancel_reason : "not_given";
+    const reason = typeof m?.cancel_reason === "string" ? m.cancel_reason : "not_recorded";
     counts.set(reason, (counts.get(reason) ?? 0) + 1);
   }
   return [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason));
