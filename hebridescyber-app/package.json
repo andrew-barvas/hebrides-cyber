@@ -52,6 +52,7 @@
     "threats:drafts-due": "tsx src/scripts/remind-threat-drafts.ts",
     "threats:advisories": "tsx src/scripts/check-vendor-advisories.ts",
     "threats:exploited": "tsx src/scripts/sync-exploited-list.ts",
+    "threats:searches": "tsx src/scripts/send-threat-search-emails.ts",
     "webhooks:deliver": "tsx src/scripts/deliver-webhooks.ts",
     "outreach:snapshot": "tsx src/scripts/outreach-snapshot.ts",
     "easm:discover": "tsx src/scripts/run-easm-discovery.ts",

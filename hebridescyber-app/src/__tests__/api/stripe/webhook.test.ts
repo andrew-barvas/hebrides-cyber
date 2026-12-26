@@ -465,12 +465,23 @@ describe("POST /api/stripe/webhook", () => {
     const fail = async (started: unknown[] = [{ owner: "owner-1", plan: "pro" }]) => {
       constructEventMock.mockReturnValue(stripeEvent("evt_pay", "invoice.payment_failed", { subscription: "sub_1" }));
       queues.audit_logs = [{ data: null }];
-      queues.subscriptions = [{ data: started, error: null }, { data: { owner: "owner-1" } }, { data: { owner: "owner-1" } }];
+      queues.subscriptions = [{ data: { owner: "owner-1" } }, { data: started, error: null }, { data: { owner: "owner-1" } }];
       queues.users = [{ data: { email: "owner@example.com" } }, { data: { email: "owner@example.com" } }];
       const { req, res } = mockReqRes();
       await callHandler(req, res);
       return res._getStatusCode();
     };
+
+    it.each(["subscriptions", "users"])("starts no grace period until it knows who to tell, so a retry still can (%s)", async (table) => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      constructEventMock.mockReturnValue(stripeEvent("evt_pay", "invoice.payment_failed", { subscription: "sub_1" }));
+      queues = { subscriptions: [{ data: { owner: "owner-1" } }], users: [], audit_logs: [{ data: null }] };
+      queues[table] = [{ data: null, error: { message: "down" } }];
+      const { req, res } = mockReqRes();
+      await callHandler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+      expect(updatedSubscriptions).toEqual([]);
+    });
 
     it("tells the customer, and keeps their plan on", async () => {
       expect(await fail()).toBe(200);

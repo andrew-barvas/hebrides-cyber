@@ -98,6 +98,7 @@ import { runWorkspacePostureChecks } from "./scanners/workspacePosture";
 import { runStrix } from "../worker/tools/strix";
 import { runCairn } from "../worker/tools/cairn";
 import { checkApiSpecInjection } from "./scanners/apiSpec";
+import { saveForSure } from "./saveForSure";
 import { snapshotScanThreatWatch } from "./threatWatch/scanSnapshotLoad";
 import type { StoredScanResults } from "./threatWatch/assets";
 import type { ScanThreatWatch } from "./threatWatch/scanSnapshot";
@@ -1395,7 +1396,7 @@ export async function executeScan(
       await supersedeAssessments(supabaseAdmin, ownerId, exploitabilityHost, falsePositives);
     }
 
-    await supabaseAdmin.from("scans").update({
+    const finished = {
       status: "completed",
       completed_at: new Date().toISOString(),
       progress: {
@@ -1405,7 +1406,9 @@ export async function executeScan(
         current_check: null,
         elapsed_ms: Date.now() - scanStartTime,
       } satisfies ScanProgress,
-    }).eq("id", scanId);
+    };
+    // Lost, the scan would show as running until it was given up on and run again.
+    await saveForSure("that the scan finished", () => supabaseAdmin.from("scans").update(finished).eq("id", scanId));
     await logAuditEvent(supabaseAdmin, {
       actorId: ownerId,
       ownerId,

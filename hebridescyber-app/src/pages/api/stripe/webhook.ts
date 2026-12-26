@@ -72,19 +72,23 @@ async function markProcessed(
  * stripe_subscription_id, not the owner directly — this resolves both owner
  * and email in one query so those audit_logs entries stay attributable
  * (checkout.completed gets this for free, already has `owner` in scope).
+ * For the audit entry a failed read only loses the name: answering 500 would
+ * have Stripe send an old event again later, over a newer one. `strict` throws.
  */
-async function lookupSubscriptionOwner(stripeSubscriptionId: string): Promise<{ owner: string | null; email: string | null }> {
-  const { data: sub } = await supabaseAdmin
+async function lookupSubscriptionOwner(stripeSubscriptionId: string, { strict = false } = {}): Promise<{ owner: string | null; email: string | null }> {
+  const { data: sub, error } = await supabaseAdmin
     .from("subscriptions")
     .select("owner")
     .eq("stripe_subscription_id", stripeSubscriptionId)
     .maybeSingle();
+  if (strict) mustSucceed("read whose subscription it is", { error });
   if (!sub?.owner) return { owner: null, email: null };
 
   // Two queries, not an embed: subscriptions.owner references auth.users,
   // not public.users, so there's no FK path for PostgREST to follow a
   // subscriptions.select("owner, users(email)")-style embed through.
-  const { data: profile } = await supabaseAdmin.from("users").select("email").eq("id", sub.owner).maybeSingle();
+  const { data: profile, error: profileError } = await supabaseAdmin.from("users").select("email").eq("id", sub.owner).maybeSingle();
+  if (strict) mustSucceed("read who to email", { error: profileError });
   return { owner: sub.owner, email: profile?.email ?? null };
 }
 
@@ -97,9 +101,10 @@ async function sendWelcomeEmail(email: string, plan: SubscriptionPlan, monitorin
 
 /** Starts the grace period for a failed payment, with one email however many events report it. */
 async function paymentFailed(stripeSubscriptionId: string): Promise<void> {
+  // Read first: grace starts once, so a failure after it would lose the email for good.
+  const { email } = await lookupSubscriptionOwner(stripeSubscriptionId, { strict: true });
   const grace = await startGrace(supabaseAdmin, stripeSubscriptionId);
   if (!grace) return;
-  const { email } = await lookupSubscriptionOwner(stripeSubscriptionId);
   if (email) await sendPaymentFailedEmail(email, grace.plan, grace.until);
 }
 
@@ -252,11 +257,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const monitoring = await startMonitoring(supabaseAdmin, owner, { via: "checkout" });
 
         // Send welcome email (once per user — flag prevents duplicates on retry).
-        const { data: profile } = await supabaseAdmin
+        const { data: profile, error: profileError } = await supabaseAdmin
           .from("users")
           .select("email, onboarding_email_sent")
           .eq("id", owner)
           .maybeSingle();
+
+        if (profileError) console.error("[stripe] no welcome email, as the account couldn't be read:", profileError.message);
 
         if (profile && !profile.onboarding_email_sent) {
           if (await sendWelcomeEmail(profile.email, plan, monitoring)) {

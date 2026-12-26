@@ -95,7 +95,7 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
     // last 30 minutes so a genuinely stuck/abandoned scan never blocks a
     // fresh one, and only to states that are actually progressing.
     const inflightSince = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-    const { data: inflight } = await supabaseAdmin
+    const { data: inflight, error: inflightError } = await supabaseAdmin
       .from("scans")
       .select("id, proof_token, status")
       .eq("owner", caller.ownerId)
@@ -105,6 +105,8 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    // Starting one anyway could stack a second scan on the first.
+    if (inflightError) return respondInternalError(res, "run-scan", inflightError, { publicMessage: "Could not start the scan. Try again." });
     if (inflight) {
       return res.status(200).json({
         scanId: inflight.id,
@@ -186,13 +188,14 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
   // again — and a scan that's mid-flight must return its current status
   // without inserting a second scan_jobs row for it.
   if (scan.status === "completed") {
-    const { data: existingResult } = await supabaseAdmin
+    const { data: existingResult, error: resultError } = await supabaseAdmin
       .from("scan_results")
       .select("score, summary")
       .eq("scan_id", scanId)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (resultError) return respondInternalError(res, "run-scan", resultError, { publicMessage: "Could not read the result. Try again." });
     return res.status(200).json({
       ok: true,
       scanId,

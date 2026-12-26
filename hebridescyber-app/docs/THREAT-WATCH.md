@@ -342,6 +342,11 @@ part of `/threats` is automatic: every CVE CISA has added to its KEV list since
 - **Weakness and likelihood** (123): the CWEs are the ones CISA states, and the
   scores are FIRST's. An entry without one never matches that filter. No feed
   states ATT&CK techniques, so there is no filter for them.
+- **Saved searches** (142): someone signed in can ask for an email when
+  something new matches a search (`threatSearches.ts`, sent by
+  `send-threat-search-emails.ts` after the sync). One email a day at most, each
+  entry once. What is about to go out is recorded first and put back if the
+  send fails. Near spellings are left out.
 - **Our advisory wins:** the list links to a published threat with the same
   CVE, and the CVE's address redirects to it.
 - **RSS** gets one item a day (14 days); the **sitemap** gets every CVE page.

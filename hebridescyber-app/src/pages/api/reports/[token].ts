@@ -7,6 +7,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { buildScanReport, findPreviousFindings, pendingScanReport } from "@/lib/scanReport";
 import { isExpired } from "@/lib/reportShares";
+import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 
@@ -25,17 +26,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const token = req.query.token as string;
 
-  let share: { id: string; scan_id: string; expires_at: string | null; revoked_at: string | null; view_count: number } | null = null;
-  try {
-    const { data } = await supabaseAdmin
-      .from("report_shares")
-      .select("id, scan_id, expires_at, revoked_at, view_count")
-      .eq("token", token)
-      .maybeSingle();
-    share = data;
-  } catch {
-    return res.status(404).json({ error: "This share link is invalid or has expired." });
-  }
+  // A read that failed isn't a bad link: someone told theirs is dead asks for a new one.
+  const unread = (error: { message: string }) => respondInternalError(res, "reports/[token]", error, { publicMessage: "Could not open this report. Try again in a minute." });
+  const { data: share, error: shareError } = await supabaseAdmin
+    .from("report_shares")
+    .select("id, scan_id, expires_at, revoked_at, view_count")
+    .eq("token", token)
+    .maybeSingle();
+  if (shareError) return unread(shareError);
 
   if (!share || share.revoked_at || isExpired(share.expires_at)) {
     return res.status(404).json({ error: "This share link is invalid or has expired." });
@@ -54,12 +52,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq("id", share.id)
     .then(undefined, () => {});
 
-  const { data: scan } = await supabaseAdmin
+  const { data: scan, error: scanError } = await supabaseAdmin
     .from("scans")
     .select("id, owner, target_url, status, created_at")
     .eq("id", share.scan_id)
     .maybeSingle();
 
+  if (scanError) return unread(scanError);
   if (!scan) return res.status(404).json({ error: "This share link is invalid or has expired." });
 
   // No authenticated actor for a public link — actorId stays null. Logged
@@ -75,7 +74,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     metadata: { share_id: share.id },
   });
 
-  const { data: result } = await supabaseAdmin
+  const { data: result, error: resultError } = await supabaseAdmin
     .from("scan_results")
     .select("results, summary, score, created_at")
     .eq("scan_id", scan.id)
@@ -83,6 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .limit(1)
     .maybeSingle();
 
+  if (resultError) return unread(resultError);
   if (!result) return res.status(200).json(pendingScanReport(scan));
 
   const previous = await findPreviousFindings(supabaseAdmin, scan.owner, scan.id, scan.target_url, scan.created_at);

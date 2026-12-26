@@ -31,6 +31,11 @@ const STAFF_DRAFT = "our own work before the customer is shown it";
 const SURPRISE = "the test only works if staff on the account can't see it coming";
 const JOB_NOISE = "a step of our own nightly job";
 
+/** No longer recorded, but still listed so an account's older entries keep showing. */
+export const RETIRED_ACTIONS: readonly string[] = [
+  "team_member.invited", // people with an account were added without accepting an invitation
+];
+
 export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   // Account and sign-in
   "account.terms_accepted": show("account", "Terms accepted", ["version", "where"]),
@@ -49,6 +54,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "team.invite_created": show("team", "Invitation created", ["email", "role"]),
   "team.invite_cancelled": show("team", "Invitation cancelled"),
   "team.invite_accepted": show("team", "Invitation accepted", ["role"]),
+  "team.invite_declined": show("team", "Invitation declined", ["role"]),
   "team_member.invited": show("team", "Person added to the team", ["invited_email", "role"]),
   "team_member.role_changed": show("team", "Team role changed", ["email", "from", "new_role"]),
   "team_member.removed": show("team", "Person removed from the team", ["email"]),
@@ -177,6 +183,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "threat_ticket.created": show("threats", "Ticket created for an exposure", "all"),
   "threat_ticket.closed": show("threats", "Exposure ticket closed", "all"),
   "threat_ticket.resolved": show("threats", "Exposure ticket resolved", "all"),
+  "threat_search.saved": show("threats", "Search saved for email updates"),
+  "threat_search.removed": show("threats", "Saved search removed"),
   "threat_view.created": show("threats", "Saved view created", "all"),
   "threat_view.updated": show("threats", "Saved view changed", "all"),
   "threat_view.deleted": show("threats", "Saved view deleted", "all"),

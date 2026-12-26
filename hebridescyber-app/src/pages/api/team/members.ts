@@ -15,7 +15,7 @@ import { planGate } from "@/lib/planAccess";
 import { logAuditEvent } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
-import { inviteUrl, newInviteToken } from "@/lib/teamInvites";
+import { MAX_TEAM_MEMBERS, inviteUrl, newInviteToken } from "@/lib/teamInvites";
 
 type TeamRole = "admin" | "developer" | "auditor" | "member";
 type TeamRow = { id: string; owner_id: string };
@@ -116,63 +116,47 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
 
   if (inviteeError) return respondInternalError(res, "team/members", inviteeError);
 
-  if (!invitee) {
-    // No account yet: a pending invite with a one-time link (migration 074).
-    // Email isn't sent from here, so the inviter shares the link; a new
-    // invite to the same address replaces any earlier pending one.
-    const { token, hash } = newInviteToken();
-    await supabaseAdmin.from("team_invites").delete().eq("team_id", teamId).eq("email", normalizedEmail).is("accepted_at", null);
-    const { data: created, error: inviteError } = await supabaseAdmin
-      .from("team_invites")
-      .insert({ team_id: teamId, email: normalizedEmail, role: memberRole, token_hash: hash, invited_by: callerId })
-      .select("id, expires_at")
-      .single();
-    if (inviteError || !created) return respondInternalError(res, "team/members", inviteError ?? new Error("invite not created"));
-    await logAuditEvent(supabaseAdmin, {
-      actorId: callerId,
-      ownerId: team.owner_id,
-      action: "team.invite_created",
-      resourceType: "team",
-      resourceId: teamId,
-      metadata: { email: normalizedEmail, role: memberRole },
-    });
-    return res.status(201).json({
-      invited: "pending",
-      email: normalizedEmail,
-      role: memberRole,
-      inviteUrl: inviteUrl(token),
-      expiresAt: (created as { expires_at: string }).expires_at,
-    });
-  }
-  if (invitee.id === team.owner_id) {
+  if (invitee?.id === team.owner_id) {
     return res.status(400).json({ error: "That's you — the team owner is already on the team." });
   }
-
-  const existing = await getMembership(teamId, invitee.id);
-  if (existing) return res.status(400).json({ error: `${normalizedEmail} is already on this team.` });
+  if (invitee && (await getMembership(teamId, invitee.id))) {
+    return res.status(400).json({ error: `${normalizedEmail} is already on this team.` });
+  }
 
   const { data: existingCount, error: countError } = await supabaseAdmin.from("team_members").select("user_id").eq("team_id", teamId);
   if (countError) return respondInternalError(res, "team/members", countError);
-  if ((existingCount?.length ?? 0) >= 25) {
-    return res.status(400).json({ error: "Team member limit reached (25)." });
+  if ((existingCount?.length ?? 0) >= MAX_TEAM_MEMBERS) {
+    return res.status(400).json({ error: `Team member limit reached (${MAX_TEAM_MEMBERS}).` });
   }
 
-  const { error } = await supabaseAdmin
-    .from("team_members")
-    .insert({ team_id: teamId, user_id: invitee.id, role: memberRole });
-
-  if (error) return respondInternalError(res, "team/members", error);
-
+  // Everyone gets a pending invite with a one-time link (migration 074) and
+  // joins only by accepting it (invites/accept.ts). From here on the answer
+  // must not depend on `invitee`: it would tell the inviter who has an account.
+  // Email isn't sent from here, so the inviter shares the link; a new invite
+  // to the same address replaces any earlier pending one.
+  const { token, hash } = newInviteToken();
+  await supabaseAdmin.from("team_invites").delete().eq("team_id", teamId).eq("email", normalizedEmail).is("accepted_at", null);
+  const { data: created, error: inviteError } = await supabaseAdmin
+    .from("team_invites")
+    .insert({ team_id: teamId, email: normalizedEmail, role: memberRole, token_hash: hash, invited_by: callerId })
+    .select("id, expires_at")
+    .single();
+  if (inviteError || !created) return respondInternalError(res, "team/members", inviteError ?? new Error("invite not created"));
   await logAuditEvent(supabaseAdmin, {
     actorId: callerId,
     ownerId: team.owner_id,
-    action: "team_member.invited",
+    action: "team.invite_created",
     resourceType: "team",
     resourceId: teamId,
-    metadata: { invited_user_id: invitee.id, invited_email: invitee.email, role: memberRole },
+    metadata: { email: normalizedEmail, role: memberRole },
   });
-
-  return res.status(201).json({ user_id: invitee.id, email: invitee.email, role: memberRole });
+  return res.status(201).json({
+    invited: "pending",
+    email: normalizedEmail,
+    role: memberRole,
+    inviteUrl: inviteUrl(token),
+    expiresAt: (created as { expires_at: string }).expires_at,
+  });
 }
 
 async function setRole(req: NextApiRequest, res: NextApiResponse, callerId: string) {

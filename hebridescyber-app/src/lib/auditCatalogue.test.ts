@@ -6,7 +6,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { ACTIVITY_AREAS } from "./activityAreas";
-import { AUDIT_CATALOGUE, actionsIn, shownAction } from "./auditCatalogue";
+import { AUDIT_CATALOGUE, RETIRED_ACTIONS, actionsIn, shownAction } from "./auditCatalogue";
 
 const NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*(?:\.[a-z0-9_]+)+$/;
 /** Names put together as the code runs, and what they can come out as. */
@@ -79,8 +79,12 @@ describe("the audit catalogue", () => {
     expect([...written].filter(([a]) => !Object.hasOwn(AUDIT_CATALOGUE, a))).toEqual([]);
   });
 
-  it("lists nothing the code no longer records", () => {
-    expect(Object.keys(AUDIT_CATALOGUE).filter((a) => !written.has(a))).toEqual([]);
+  it("lists nothing the code no longer records, except the retired actions old entries still use", () => {
+    expect(Object.keys(AUDIT_CATALOGUE).filter((a) => !written.has(a))).toEqual([...RETIRED_ACTIONS]);
+  });
+
+  it("still shows people added to a team before everyone had to accept an invitation", () => {
+    expect(shownAction("team_member.invited")).toMatchObject({ area: "team", details: ["invited_email", "role"] });
   });
 
   it("shows the changes a customer has to be able to answer for", () => {

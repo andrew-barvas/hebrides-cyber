@@ -107,6 +107,7 @@ const CASES: Case[] = [
   c("engagements/[id]/fix-dates", "GET", "engagement"),
   c("engagements/[id]/messages", "GET", "engagement"),
   c("engagements/[id]/report", "GET", "engagement"),
+  c("engagements/[id]/comparison", "GET", "engagement"),
   c("engagements/[id]/report-json", "GET", "engagement"),
   c("engagements/[id]/report-pdf", "GET", "engagement"),
   c("engagements/[id]/report-versions", "GET", "engagement"),
@@ -156,6 +157,7 @@ const CASES: Case[] = [
   c("threats/assets/[id]", "PATCH", "threatAsset", () => ({ criticality: "high" })),
   c("threats/views/[id]", "PATCH", "view", () => ({ name: "Renamed" })),
   c("threats/views/[id]", "DELETE", "view"),
+  c("threat-searches/[id]", "DELETE", "search"),
   c("findings/views/[id]", "PATCH", "findingView", () => ({ name: "Renamed" })),
   c("findings/views/[id]", "DELETE", "findingView"),
   c("threats/tags/[id]", "DELETE", "tag"),
@@ -351,6 +353,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("threat_guidance", { threat_id, kind: "fix", text: "Update it" });
     ids.exposure = await seed("threat_exposures", { owner, threat_id, asset_id: ids.threatAsset, verdict: "exposed", confidence: "high", reason: "version_in_range", status: "open" });
     ids.mitigation = await seed("threat_exposure_mitigations", { owner, exposure_id: ids.exposure, description: "Old rule" });
+    ids.search = await seed("threat_searches", { owner, query: "?q=exchange" });
     ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
     ids.findingView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's findings", scope: "findings", sort: "severity" });
 
