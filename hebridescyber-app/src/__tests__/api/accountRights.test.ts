@@ -13,6 +13,7 @@ vi.mock("@/lib/apiAuth", () => {
   const rows = (table: string): unknown => {
     if (table === "scans") return { id: SCAN, owner: "owner-1", target_url: "https://example.test", status: "running" };
     if (table === "scan_results") return { id: "r1", scan_id: SCAN, results: { findings: [] }, scans: { owner: "owner-1", target_url: "https://example.test" } };
+    if (table === "repo_connections") return { github_repo: "acme/site" };
     if (table === "teams") return { id: "team-1", two_step_required_from: null };
     if (table === "team_members") return state.role && state.role !== "owner" ? { role: state.role } : null;
     return null;
@@ -38,6 +39,11 @@ vi.mock("@/lib/planAccess", async (original) => ({ ...(await original<object>())
 // Stops a permitted rescan before it looks anything up on the network.
 vi.mock("@/lib/ownership", () => ({ validateNoSsrf: async () => Promise.reject(new Error("not in this test")), isDomainVerified: async () => true }));
 
+// A connected, proved repository, and no way to reach GitHub with it.
+vi.mock("@/lib/githubApp", () => ({ resolveGithubAuth: async () => ({ token: "test" }) }));
+vi.mock("@/lib/repoProof", async (original) => ({ ...(await original<object>()), checkRepoProof: async () => "proved" }));
+vi.stubGlobal("fetch", async () => Promise.reject(new Error("not in this test")));
+
 type Route = { path: string; load: () => Promise<{ default: unknown }>; method: string; body?: object; query?: object };
 const ROUTES: Partial<Record<AccountAction, Route>> = {
   rescan: { path: "scans/[id]/replay", load: () => import("@/pages/api/scans/[id]/replay"), method: "POST" },
@@ -46,6 +52,7 @@ const ROUTES: Partial<Record<AccountAction, Route>> = {
   ticket: { path: "scans/[id]/create-ticket", load: () => import("@/pages/api/scans/[id]/create-ticket"), method: "POST", body: { checkId: "tls.expiry" } },
   triage: { path: "findings/triage", load: () => import("@/pages/api/findings/triage"), method: "DELETE", body: { scanId: SCAN, checkId: "tls.expiry" } },
   aiFix: { path: "scans/[id]/ai-fix", load: () => import("@/pages/api/scans/[id]/ai-fix"), method: "POST", body: { checkId: "tls.expiry" } },
+  fixPr: { path: "generate-fix-pr", load: () => import("@/pages/api/generate-fix-pr"), method: "POST", body: { scanId: SCAN, githubRepo: "acme/site" } },
   share: { path: "scans/[id]/shares", load: () => import("@/pages/api/scans/[id]/shares"), method: "GET" },
   export: { path: "v1/scans/[id]/export", load: () => import("@/pages/api/v1/scans/[id]/export"), method: "GET", query: { format: "csv" } },
 };

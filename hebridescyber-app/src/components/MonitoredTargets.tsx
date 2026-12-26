@@ -103,7 +103,8 @@ export default function MonitoredTargets() {
       .order("created_at", { ascending: false });
     if (fetchError) setError(fetchError.message);
     const list = (data ?? []) as Target[];
-    const shared = list.filter((t) => t.owner && t.owner !== user?.id);
+    // Not knowing who this is (a failed lookup) mustn't turn their own sites into someone else's.
+    const shared = user ? list.filter((t) => t.owner && t.owner !== user.id) : [];
     const session = shared.length > 0 ? await getSession() : null;
     const accounts = session ? await loadSharedAccounts(session.access_token) : null;
     setTheirs(new Map(shared.map((t) => [t.id, accounts?.get(t.owner as string)?.role ?? null])));

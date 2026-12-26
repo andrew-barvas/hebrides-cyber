@@ -431,6 +431,16 @@ describe("removing a site", () => {
   });
 });
 
+describe("when who's signed in can't be read", () => {
+  it("leaves an owner's sites with their controls: the server still decides", async () => {
+    state.targets = [{ id: "t1", target_url: "https://mine.test", created_at: "2026-01-01T00:00:00Z" }];
+    getUserMock.mockResolvedValue({ data: { user: null } });
+    render(<MonitoredTargets />);
+    expect(await screen.findByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(screen.queryByText(/Shared by a team/)).toBeNull();
+  });
+});
+
 describe("a team's sites, seen by a member", () => {
   it("are listed without the owner's settings, and don't use up the member's own places", async () => {
     state.targets = [
