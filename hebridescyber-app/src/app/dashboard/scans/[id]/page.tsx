@@ -945,9 +945,11 @@ export default function ScanDetailPage() {
           {/* Remediation prompt */}
           {criticalOrHighCount > 0 && (
             <div className="no-print rounded-lg border border-orange-400/30 bg-orange-400/10 p-4 text-sm text-orange-400">
-              <strong>{criticalOrHighCount} critical/high finding{criticalOrHighCount !== 1 ? "s" : ""} found.</strong>{" "}
-              Hebrides Cyber can open remediation PRs directly in your repository — contact us or{" "}
-              <Link href="/services" className="underline hover:text-cybertext">see how it works</Link>.
+              <p>
+                <strong>{criticalOrHighCount} critical/high finding{criticalOrHighCount !== 1 ? "s" : ""} found.</strong>{" "}
+                Hebrides Cyber can open remediation PRs directly in your repository — contact us or{" "}
+                <Link href="/services" className="underline hover:text-cybertext">see how it works</Link>.
+              </p>
             </div>
           )}
 

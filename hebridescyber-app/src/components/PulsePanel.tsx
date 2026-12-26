@@ -132,7 +132,8 @@ export default function PulsePanel({ token }: { token: string | null }) {
           <CardTitle as="h2">pulse</CardTitle>
           <CardDescription className="mt-1">{tag === UNTAGGED ? "Only what has no tag, from the latest scan of each site." : tag ? "Only what carries the chosen tag, from the latest scan of each site." : account ? "All of this account's monitored sites together, from the latest scan of each." : "All your monitored sites together, from the latest scan of each."}</CardDescription>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        {/* min-w-0 max-w-full: a long email in the list would otherwise widen the whole page on a phone. */}
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
           <AccountSelect teams={teams} account={account} onPick={setPicked} />
           {tags.length > 0 && (
             <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
