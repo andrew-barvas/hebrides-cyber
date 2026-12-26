@@ -112,7 +112,7 @@ function LocalBusinessJsonLd() {
       addressRegion: "Scotland",
       addressCountry: "GB",
     },
-    areaServed: ["GB", "Scotland", "Outer Hebrides"],
+    areaServed: "GB",
     sameAs: [],
   };
   return (

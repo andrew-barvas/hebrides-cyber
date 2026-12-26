@@ -1,5 +1,6 @@
 import Link from "next/link";
 import SiteCheckForm from "@/components/SiteCheckForm";
+import { SOLUTION_LINKS } from "@/lib/siteNav";
 import { CtaLink, FaqList, FeatureCard, MockWindow, SectionHeading } from "@/components/product-site/ProductSite";
 
 // Claims rule (OT-14): every line here maps to built code or a live price on the
@@ -53,14 +54,8 @@ const FEATURES: { title: string; plan?: string; body: string }[] = [
   },
 ];
 
-const AUDIENCES = [
-  { href: "/local-trades", label: "Local trades" },
-  { href: "/tourism", label: "Tourism and hospitality" },
-  { href: "/churches", label: "Churches and charities" },
-  { href: "/agencies", label: "Agencies and IT suppliers" },
-  { href: "/docs/ci", label: "Developers" },
-  { href: "/cyber-essentials", label: "Preparing for Cyber Essentials" },
-];
+// The homepage speaks to everyone, so not the page only UK organisations need.
+const SOLUTIONS = SOLUTION_LINKS.filter((l) => l.href !== "/web-check-alternative");
 
 const FAQ = [
   {
@@ -226,12 +221,12 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="audience-heading" className="border-t border-cyberborder bg-cyberpanel/40 px-6 py-10 sm:py-16">
+      <section aria-labelledby="solutions-heading" className="border-t border-cyberborder bg-cyberpanel/40 px-6 py-10 sm:py-16">
         <div className="mx-auto max-w-5xl">
           <SectionHeading
-            id="audience-heading"
-            overline="who it's for"
-            title="Start with what matters to you"
+            id="solutions-heading"
+            overline="solutions"
+            title="Start with what you need to do"
             intro={
               <>
                 Our{" "}
@@ -243,7 +238,7 @@ export default function HomePage() {
             }
           />
           <ul className="flex flex-wrap gap-3">
-            {AUDIENCES.map((a) => (
+            {SOLUTIONS.map((a) => (
               <li key={a.href}>
                 <Link
                   href={a.href}

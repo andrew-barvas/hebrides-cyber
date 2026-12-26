@@ -5,6 +5,8 @@ export const metadata: Metadata = {
   title: "Security for Local Trades — Hebrides Cyber",
   description:
     "Plain-English security scanning for Highland and Islands electricians, plumbers, joiners, and small retailers — quote forms, invoice fraud, and Google Business Profile hygiene, with no IT department required.",
+  // For sending to someone directly: nothing on the site links here (src/lib/siteNav.ts).
+  robots: { index: false, follow: false },
   alternates: { canonical: "/local-trades" },
 };
 
@@ -137,7 +139,7 @@ export default function LocalTradesPage() {
             full technical checklist
           </Link>
           . &ldquo;Manual / advisory&rdquo; items are covered as part of our{" "}
-          <Link href="/services" className="text-neon underline hover:text-cybertext">
+          <Link href="/contact" className="text-neon underline hover:text-cybertext">
             Local Business Package
           </Link>
           , which is built specifically for businesses without a dedicated IT resource.

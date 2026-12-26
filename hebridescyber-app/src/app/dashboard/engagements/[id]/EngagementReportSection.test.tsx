@@ -67,6 +67,14 @@ describe("EngagementReportSection", () => {
     expect(await screen.findByText("The data file couldn't be produced. Try again in a minute.")).toBeInTheDocument();
   });
 
+  it("offers the shorter version for a board", async () => {
+    fetchMock.mockImplementation((url: string) => (url.includes("/report-pdf") ? reply(500, {}) : published()(url)));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Board summary (PDF)" }));
+    expect(await screen.findByText("The PDF couldn't be produced. Try again in a minute.")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toContain(`/api/engagements/${EID}/report-pdf?version=board`);
+  });
+
   it("records that the customer has read it", async () => {
     fetchMock.mockImplementation((url: string, init?: RequestInit) =>
       init?.method === "POST" ? reply(200, { report: { ...REPORT, status: "acknowledged", acknowledged_at: "2026-12-11T09:00:00Z" } }) : published()(url),
