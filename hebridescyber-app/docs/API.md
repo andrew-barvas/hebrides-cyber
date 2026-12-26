@@ -660,7 +660,7 @@ curl -X PUT https://www.hebridescyber.co.uk/api/findings/assign \r
 - **Team members:** from a logged-in session, `GET /api/findings?account=<owner id>`
   reads a team owner's findings, read-only (`readOnly: true`, no triage or
   assignment). `GET /api/findings/accounts` lists the accounts you can read
-  (your own first, then each team's owner; with an API key, only your own).
+  (your own first, then each team's owner; with an API key, only your own). On a team where you can raise tickets, `ticketing` says whether the owner has a tracker connected.
   `GET /api/findings/assign?account=<owner id>`
   returns the owner's assignee list so filters can show names; assigning stays
   with the owner. An API key always reads its own account. Not on the team:

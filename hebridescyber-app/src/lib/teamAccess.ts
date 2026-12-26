@@ -14,9 +14,8 @@
 // A team that asks for two-step sign-in turns away members without it
 // (teamTwoStep.ts): to every function here they aren't on the team.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { ACTING_ROLES } from "./accountRights";
 import { turnsAway, type TwoStepTeam } from "./teamTwoStep";
-
-const ACTING_ROLES = new Set(["admin", "developer"]);
 
 export async function callerCanActFor(
   supabaseAdmin: SupabaseClient,

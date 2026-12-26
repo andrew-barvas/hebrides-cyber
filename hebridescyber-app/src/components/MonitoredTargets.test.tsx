@@ -19,6 +19,7 @@ const { getUserMock, fromMock, rpcMock, insertMock, state } = vi.hoisted(() => (
     cap: 1,
     paused: [] as string[],
     pausesFail: false,
+    refuseDelete: false,
     theirs: [] as string[],
     plan: "basic",
   },
@@ -41,6 +42,7 @@ beforeEach(() => {
   state.cap = 1;
   state.paused = [];
   state.pausesFail = false;
+  state.refuseDelete = false;
   state.theirs = [];
   state.plan = "basic";
   getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } } });
@@ -57,9 +59,9 @@ beforeEach(() => {
             :
           columns === "id, owner, paused_at"
             ? Promise.resolve(state.pausesFail ? { data: null, error: { message: "down" } } : { data: state.targets.map((t) => ({ id: t.id, owner: state.theirs.includes(t.id) ? "someone" : "user-1", paused_at: state.paused.includes(t.id) ? "2027-01-01T00:00:00Z" : null })), error: null })
-            : { order: () => Promise.resolve({ data: state.targets, error: null }) },
+            : { order: () => Promise.resolve({ data: state.targets.map((t) => ({ ...t, owner: state.theirs.includes(t.id) ? "someone" : "user-1" })), error: null }) },
         insert: insertMock,
-        delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
+        delete: () => ({ eq: (_c: string, id: string) => ({ select: () => Promise.resolve({ data: state.refuseDelete ? [] : [{ id }], error: null }) }) }),
       };
     }
     if (table === "subscriptions") return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { plan: state.plan }, error: null }) }) }) };
@@ -354,7 +356,7 @@ describe("MonitoredTargets criticality (067)", () => {
               : { order: () => Promise.resolve({ data: state.targets, error: null }) },
           update: updateMock,
           insert: insertMock,
-          delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
+          delete: () => ({ eq: (_c: string, id: string) => ({ select: () => Promise.resolve({ data: state.refuseDelete ? [] : [{ id }], error: null }) }) }),
         };
       }
       if (table === "subscriptions") return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) };
@@ -416,6 +418,44 @@ describe("MonitoredTargets criticality (067)", () => {
     render(<MonitoredTargets />);
     expect(await screen.findByText("https://shop.example")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /criticality/ })).toBeNull();
+  });
+});
+
+describe("removing a site", () => {
+  it("says so when the database removes nothing", async () => {
+    state.targets = [{ id: "t1", target_url: "https://mine.test", created_at: "2026-01-01T00:00:00Z" }];
+    state.refuseDelete = true;
+    render(<MonitoredTargets />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(await screen.findByText(/couldn't remove that site/)).toBeInTheDocument();
+  });
+});
+
+describe("when who's signed in can't be read", () => {
+  it("leaves an owner's sites with their controls: the server still decides", async () => {
+    state.targets = [{ id: "t1", target_url: "https://mine.test", created_at: "2026-01-01T00:00:00Z" }];
+    getUserMock.mockResolvedValue({ data: { user: null } });
+    render(<MonitoredTargets />);
+    expect(await screen.findByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(screen.queryByText(/Shared by a team/)).toBeNull();
+  });
+});
+
+describe("a team's sites, seen by a member", () => {
+  it("are listed without the owner's settings, and don't use up the member's own places", async () => {
+    state.targets = [
+      { id: "t1", target_url: "https://mine.test", created_at: "2026-01-01T00:00:00Z" },
+      { id: "t2", target_url: "https://theirs.test", created_at: "2026-01-01T00:00:00Z" },
+    ];
+    state.theirs = ["t2"];
+    state.cap = 2;
+    render(<MonitoredTargets />);
+    const theirs = (await screen.findByText("https://theirs.test")).closest("li") as HTMLElement;
+    expect(theirs.querySelectorAll("button, select, input")).toHaveLength(0);
+    expect(theirs).toHaveTextContent("Shared by a team you're on");
+    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1);
+    expect(await screen.findByText(/1 of 2 sites used/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add site" })).toBeEnabled();
   });
 });
 
