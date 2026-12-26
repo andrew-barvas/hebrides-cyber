@@ -1,6 +1,9 @@
 # Staging site and approval before production: plan
 
-Status: plan only, nothing built. Written 17 December 2026.
+Status: written 17 December 2026. The approval step alone was built on 26
+December 2026, ahead of staging: the `approve` job in `deploy.yml` uses the
+`prod` environment, so adding a required reviewer there makes every release wait.
+The staging site isn't built. When it is, it goes before that job.
 
 ## Why
 

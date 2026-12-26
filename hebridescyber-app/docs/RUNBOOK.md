@@ -335,8 +335,16 @@ drains.
 ### 6.6 The deploy pipeline is failing
 
 The gate is lint, type-check, unit tests with a coverage floor, and Playwright
-end-to-end; then, on `master` pushes, **Apply migrations + verify schema**,
-**Deploy to Azure Static Web Apps**, and the health check.
+end-to-end; then, on `master` pushes, **Approve the release**, **Apply
+migrations + verify schema**, **Deploy to Azure Static Web Apps**, and the
+health check.
+
+**"Waiting" is not a failure.** When the GitHub environment `prod` has a
+required reviewer, each release stops at **Approve the release** before it
+touches the live database or site. Open the run, choose **Review deployments**,
+tick `prod`, then **Approve and deploy**. Not approving leaves the live site as
+it was. A newer merge cancels the waiting release and includes its changes. An
+urgent fix or a revert waits too, so approve it straight away.
 
 | Failing step | Usual cause | Do |
 |---|---|---|
@@ -348,8 +356,9 @@ end-to-end; then, on `master` pushes, **Apply migrations + verify schema**,
 | Deploy (SWA) | an expired `AZURE_STATIC_WEB_APPS_API_TOKEN`, or an Azure outage | regenerate the token in the portal, update the secret (7.2); check Azure status |
 | Health check warns | the new build is unhealthy | 6.3 |
 
-Branch protection on `master` (OT-07) is not yet enabled, so a red check does
-not physically block a merge. The discipline is: merge only when green.
+`master` is protected (OT-07): a change needs a pull request and a green "Lint,
+typecheck, test". The other checks don't block a merge, so merge only when all
+are green.
 
 ### 6.7 A migration broke something, failed, or drifted
 
