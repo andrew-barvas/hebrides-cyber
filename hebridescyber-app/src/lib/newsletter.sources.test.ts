@@ -7,6 +7,7 @@ import {
   extractCvssScore,
   fetchCvesByIds,
   generateDailyBlogPost,
+  generateWeeklyNewsletterPost,
   MAX_STATUS_ITEMS,
   withCitedCves,
   fetchRecentHighSeverityCves,
@@ -493,6 +494,46 @@ describe("generateDailyBlogPost (what a reader gets)", () => {
     expect(title).toBe("Drupal flaw under attack, plus Coinbase and Quest Diagnostics data breaches");
     expect(body).not.toContain("n.example/barracuda");
     expect(body).not.toContain("CVE-2026-2222");
+  });
+});
+
+describe("who wrote the post", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  /** Every source is down; the AI answers as given, or isn't set up when null. */
+  const setUp = (ai: (() => Response) | null) => {
+    vi.stubEnv("NVD_PAUSE_MS", "0");
+    vi.stubEnv("AZURE_OPENAI_ENDPOINT", ai ? "https://ai.example" : "");
+    vi.stubEnv("AZURE_OPENAI_KEY", ai ? "test-key" : "");
+    vi.stubEnv("AZURE_OPENAI_DEPLOYMENT", ai ? "writer" : "");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (ai && new URL(url).hostname === "ai.example") return ai();
+        throw new Error("offline");
+      }),
+    );
+    return memoryDb().client;
+  };
+  const writes = { daily: generateDailyBlogPost, weekly: generateWeeklyNewsletterPost };
+
+  it.each(["daily", "weekly"] as const)("marks a %s post the AI wrote", async (kind) => {
+    const post = await writes[kind](setUp(() => Response.json({ choices: [{ message: { content: "Words from the model." } }] })));
+    expect(post.body).toContain("Words from the model.");
+    expect(post.aiWritten).toBe(true);
+  });
+
+  it.each([
+    ["the AI isn't set up", null],
+    ["the AI fails", () => new Response("no", { status: 500 })],
+    ["the AI answers with nothing", () => Response.json({ choices: [{ message: { content: "  " } }] })],
+  ])("doesn't mark the template post when %s", async (_why, ai) => {
+    const db = setUp(ai);
+    expect((await generateDailyBlogPost(db)).aiWritten).toBe(false);
+    expect((await generateWeeklyNewsletterPost(db)).aiWritten).toBe(false);
   });
 });
 
