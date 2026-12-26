@@ -11,20 +11,19 @@ export function productLinks({ threatWatch }: Pick<NavFlags, "threatWatch">): Na
 
 export const FREE_CHECK_LINK: NavLink = { href: "/check", label: "Free website check", description: "A quick look at any site, with no account" };
 
-/** Pages for one kind of organisation. In the header only; the footer leaves them out to stay short. */
-const SECTOR_LINKS: NavLink[] = [
-  { href: "/churches", label: "Churches and charities", description: "Donation pages, volunteers and shared logins" },
-  { href: "/tourism", label: "Tourism and hospitality", description: "Bookings, guest data and confirmation emails" },
-  { href: "/local-trades", label: "Local trades", description: "Quote forms, invoice fraud and old websites" },
+/**
+ * By the job to be done, not by trade or place: the product is sold everywhere.
+ * /churches, /tourism and /local-trades still work for sending to someone
+ * directly, but nothing here links to them and search engines are told to skip
+ * them. /agencies is a live plan's page, reached the same way.
+ */
+export const SOLUTION_LINKS: NavLink[] = [
+  { href: "/docs/ci", label: "Build pipeline security", description: "Fail a build only when it adds a new problem" },
+  { href: "/sbom", label: "Software supply chain", description: "Every package your code depends on, and its known flaws" },
+  { href: "/cyber-essentials", label: "Cyber Essentials readiness", description: "Check yourself against the five controls" },
+  { href: "/web-check-alternative", label: "NCSC Web Check alternative", description: "What to use now it has been retired" },
+  { href: "/services", label: "Expert services", description: "Reviews and help from an engineer" },
 ];
-
-const AGENCIES: NavLink = { href: "/agencies", label: "Agencies and MSPs", description: "Watch up to 15 client sites, under your brand" };
-const CYBER_ESSENTIALS: NavLink = { href: "/cyber-essentials", label: "Cyber Essentials readiness", description: "Check yourself against the five controls" };
-const WEB_CHECK: NavLink = { href: "/web-check-alternative", label: "NCSC Web Check alternative", description: "What to use now it has been retired" };
-const SERVICES: NavLink = { href: "/services", label: "All services", description: "Reviews and help from an engineer" };
-
-export const SOLUTION_LINKS: NavLink[] = [...SECTOR_LINKS, AGENCIES, CYBER_ESSENTIALS, WEB_CHECK, SERVICES];
-export const FOOTER_SOLUTION_LINKS: NavLink[] = [AGENCIES, CYBER_ESSENTIALS, WEB_CHECK, SERVICES];
 
 export function resourceLinks({ showThreats }: Pick<NavFlags, "showThreats">): NavLink[] {
   return [
@@ -34,8 +33,7 @@ export function resourceLinks({ showThreats }: Pick<NavFlags, "showThreats">): N
     ...(showThreats ? [{ href: "/threats", label: "Threat advisories", description: "Current threats, and what to do about them" }] : []),
     { href: "/blog", label: "Blog", description: "Security news in plain English" },
     { href: "/ai-threats", label: "AI-driven threats", description: "How automated attacks work" },
-    { href: "/docs/ci", label: "CI/CD integration", description: "Scan from your build pipeline" },
-    { href: "/sbom", label: "Software inventory (SBOM)", description: "List every package your code depends on" },
+    { href: "/how-scoring-works", label: "How scoring works", description: "What takes points off, and what doesn't" },
   ];
 }
 

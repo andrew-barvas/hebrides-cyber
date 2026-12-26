@@ -5,6 +5,8 @@ export const metadata: Metadata = {
   title: "Security for Tourism & Hospitality — Hebrides Cyber",
   description:
     "Automated security scanning for Highland and Islands guesthouses, hotels, and self-catering businesses — booking systems, guest email authentication, and seasonal-site checks explained in plain English.",
+  // For sending to someone directly: nothing on the site links here (src/lib/siteNav.ts).
+  robots: { index: false, follow: false },
   alternates: { canonical: "/tourism" },
 };
 
@@ -136,7 +138,7 @@ export default function TourismPage() {
             full technical checklist
           </Link>
           . &ldquo;Manual / advisory&rdquo; items need a person, not a scanner — they&apos;re part of our{" "}
-          <Link href="/services" className="text-neon underline hover:text-cybertext">
+          <Link href="/contact" className="text-neon underline hover:text-cybertext">
             Local Business Package and Internal Network Assessment
           </Link>
           .
