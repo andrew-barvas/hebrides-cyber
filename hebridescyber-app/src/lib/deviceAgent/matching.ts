@@ -23,6 +23,9 @@ import type { DeviceInventory, InventoryOs } from "./inventorySchema";
 export type DeviceCve = {
   /** A CVE id where the advisory has one, else the advisory id. */
   id: string;
+  /** Every CVE an AlmaLinux or Rocky Linux notice fixes, often dozens. Any
+   *  other entry is one CVE, named by `id`, or a notice beside its CVEs. */
+  cveIds?: string[];
   advisoryId: string;
   source: "osv" | "nvd";
   software: string;
@@ -234,6 +237,17 @@ export function osvFixFor(detail: OsvVulnDetail, ecosystem: string, name: string
 const isReleaseNotice = (advisoryId: string) => !/(^|-)CVE-\d/.test(advisoryId);
 
 /**
+ * Debian and Ubuntu publish a record per CVE that says which releases it
+ * affects, so those decide. Their notices each cover several releases:
+ * USN-7604-1 names a sudo CVE that Ubuntu 22.04 never had.
+ */
+const hasCveRecords = (ecosystem: string) => /^(Debian|Ubuntu):/.test(ecosystem);
+
+/** The CVE a distribution's own record of it is about: UBUNTU-CVE-2026-1234 is
+ *  CVE-2026-1234. Read from the name, so it holds when the record can't be read. */
+const cveOfRecord = (advisoryId: string) => /(?:^|-)(CVE-\d{4}-\d{4,})$/.exec(advisoryId)?.[1];
+
+/**
  * When the distribution released the fix for `detail`: the earliest notice, of
  * those OSV returned for this package, that names it and fixes this release.
  * A CVE record's own date is when the CVE was published, often weeks earlier.
@@ -275,8 +289,9 @@ async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps
     for (const advisoryId of batch.vulnIds[i]) {
       const detail = details.get(advisoryId);
       if (detail?.withdrawn) continue;
-      const cveId = detail ? cveIdsOf([detail])[0] : undefined;
-      const id = cveId ?? advisoryId;
+      const id = cveOfRecord(advisoryId) ?? (detail && cveIdsOf([detail])[0]) ?? advisoryId;
+      // Distributions name a notice's CVEs in `upstream`, not `aliases`.
+      const noticeCves = detail && !hasCveRecords(ecosystem) ? cveIdsOf([detail, ...(detail.upstream ?? []).map((u) => ({ id: u }))]) : [];
       const key = `${q.name}:${id}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -284,6 +299,7 @@ async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps
       const cvss = detail ? osvCvss(detail) : null;
       cves.push({
         id,
+        ...(noticeCves.length > 0 ? { cveIds: noticeCves } : {}),
         advisoryId,
         source: "osv",
         software: q.name,
