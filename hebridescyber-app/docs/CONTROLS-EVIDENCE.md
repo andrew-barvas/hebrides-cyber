@@ -40,8 +40,8 @@ states programme-level gaps only.
 | Criterion | ISO 27001:2022 Annex A | Evidence in this repo | Gaps (programme level) |
 |---|---|---|---|
 | A1.1 Capacity and monitoring | A.8.6 Capacity management, A.8.16 | `.github/workflows/uptime.yml`; `hebridescyber-app/src/pages/api/health.ts`; post-deploy health check in `deploy.yml`; bounded job runtime in `hebridescyber-app/src/scripts/run-queued-scan-jobs.ts`; concurrency test `hebridescyber-app/tests/db/claimScanJob.db.test.ts` | No published availability target; public status page not yet set up (OT-27) |
-| A1.2 Backup and recovery | A.8.13 Backup, A.8.14 Redundancy, A.5.30 ICT readiness | `hebridescyber-app/docs/BACKUP-RESTORE.md` (backup posture, restore steps, restore drill procedure); forward-only migrations with a ledger | Restore drill not yet performed (OT-12); point-in-time recovery depends on the hosting plan |
-| A1.3 Recovery testing | A.5.29, A.5.30 | Restore drill procedure in `hebridescyber-app/docs/BACKUP-RESTORE.md` | Not yet exercised; no recorded results |
+| A1.2 Backup and recovery | A.8.13 Backup, A.8.14 Redundancy, A.5.30 ICT readiness | `hebridescyber-app/docs/BACKUP-RESTORE.md` (backup posture, restore steps, restore drill procedure); forward-only migrations with a ledger | No automatic backups on the free plan: copies are taken by hand. Live restore drill not yet performed (OT-12) |
+| A1.3 Recovery testing | A.5.29, A.5.30 | `npm run backup:check`, described in `hebridescyber-app/docs/BACKUP-RESTORE.md` | Practised with made-up data on 2026-12-26 and tested on every change (`tests/db/backup.db.test.ts`); not yet with live data |
 
 ## Confidentiality
 
