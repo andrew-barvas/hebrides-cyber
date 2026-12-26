@@ -1,4 +1,4 @@
--- Migration 148: a plan given by an admin can have a last day
+-- Migration 149: a plan given by an admin can have a last day
 -- (src/lib/planEnd.ts), so a beta place or pilot ends by itself.
 --
 --   subscriptions.plan_ends_on   the last day it runs, UK time; null for no end

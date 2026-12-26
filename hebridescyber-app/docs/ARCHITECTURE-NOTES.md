@@ -666,7 +666,7 @@ days** (`src/lib/paymentGrace.ts`, migration 126): the row stays `active` with
 `grace_until` set, so no plan check changes, and one email goes out. The hourly
 enqueue run (`lapseExpiredGrace`) then marks it `past_due` and sends one more. A
 payment that succeeds clears the date. **A plan an admin gives can have a last
-day** (`src/lib/planEnd.ts`, migration 148; Admin → Customers, or
+day** (`src/lib/planEnd.ts`, migration 149; Admin → Customers, or
 `account:set-plan --ends=`): the same hourly run marks it `cancelled` the day
 after and sends one email. Only `source = 'admin'` rows, never a paid plan. Requires `STRIPE_WEBHOOK_SECRET` and the
 `STRIPE_PRICE_*` vars. Until the price IDs are set, checkout answers 503

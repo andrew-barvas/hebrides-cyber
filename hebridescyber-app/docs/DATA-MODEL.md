@@ -263,7 +263,7 @@ erDiagram
         text status "active|past_due|cancelled"
         timestamptz grace_until "failed payment: active until then (126)"
         text source "stripe|admin override (052)"
-        date plan_ends_on "admin-given plan: its last day, UK time (148)"
+        date plan_ends_on "admin-given plan: its last day, UK time (149)"
         bool notify_weekly_fix "default true (079)"
         timestamptz weekly_fix_sent_at "plus weekly_fix_host, _check_id, _title"
     }

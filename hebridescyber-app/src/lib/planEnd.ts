@@ -1,4 +1,4 @@
-// A plan an admin gave someone can have a last day (migration 148), so a beta
+// A plan an admin gave someone can have a last day (migration 149), so a beta
 // place or a pilot ends by itself. Nobody is charged: these plans never went
 // through Stripe.
 //
