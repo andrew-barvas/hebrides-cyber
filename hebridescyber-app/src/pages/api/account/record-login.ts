@@ -13,8 +13,7 @@
 // only enforces that -some- explicit acknowledgement was sent.
 //
 // Optional `totpSecret` (base32, RFC 6238) answers an authenticator-app MFA
-// step; it needs the target's domain to be verified, is stored encrypted
-// beside the cookie, and is reused when a later recording omits it.
+// step. It is stored encrypted beside the cookie, and is reused when a later recording omits it.
 //
 // The password, TOTP secret and codes never reach a response, a log line, or
 // the audit row below — only whether the attempt succeeded.
@@ -27,7 +26,7 @@ import { parseBody } from "@/lib/validate";
 import { logAuditEvent } from "@/lib/audit";
 import { recordLogin, playwrightLoginRun } from "@/lib/scanners/loginRecorder";
 import { ENCRYPTION_NOT_CONFIGURED_MESSAGE, isCredentialEncryptionConfigured, revealSecrets, sealSecrets } from "@/lib/credentialEncryption";
-import { isDomainVerified } from "@/lib/ownership";
+import { isDomainVerified, validateNoSsrf } from "@/lib/ownership";
 import { isValidTotpSecret, normaliseTotpSecret } from "@/lib/totp";
 import { respondInternalError } from "@/lib/apiError";
 
@@ -98,10 +97,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: "loginUrl must be on the same host as this monitored target." });
   }
 
-  // The MFA step is only ever answered on a domain the owner has proven they
-  // control — the same bar as every other active scan path.
-  if (suppliedTotp !== undefined && !(await isDomainVerified(supabaseAdmin, caller.ownerId, target.target_url as string))) {
-    return res.status(403).json({ error: "Verify ownership of this domain before adding a TOTP secret." });
+  // Only a site the owner has proven they control, like every other scan that
+  // does more than look, and never one that leads to a private address.
+  if (!(await isDomainVerified(supabaseAdmin, caller.ownerId, target.target_url as string))) {
+    return res.status(403).json({ error: "Verify ownership of this domain before recording a login." });
+  }
+  try {
+    await validateNoSsrf(loginUrl);
+  } catch (err) {
+    return res.status(400).json({ error: `loginUrl can't be used: ${(err as Error).message}` });
   }
 
   // A secret stored by an earlier recording is reused; one that can't be
@@ -114,7 +118,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (stored?.totp_secret) {
       const revealed = revealSecrets({ totp_secret: stored.totp_secret as string }, ["totp_secret"]);
       if (!revealed) return res.status(500).json({ error: "The stored TOTP secret can't be decrypted — enter it again." });
-      if (await isDomainVerified(supabaseAdmin, caller.ownerId, target.target_url as string)) totpSecret = revealed.totp_secret;
+      totpSecret = revealed.totp_secret;
     }
   }
 
