@@ -23,6 +23,9 @@ on:
       - "hebridescyber-app/src/lib/engagement*.ts"
       - "hebridescyber-app/src/lib/offensive*.ts"
       - "hebridescyber-app/src/lib/toolHalt.ts"
+      # Backup and restore (backup.db.test.ts).
+      - "hebridescyber-app/src/lib/backupFile.ts"
+      - "hebridescyber-app/src/scripts/databaseBackup.ts"
       - ".github/workflows/db-tests.yml"
   push:
     branches: [master]
@@ -42,6 +45,9 @@ on:
       - "hebridescyber-app/src/lib/engagement*.ts"
       - "hebridescyber-app/src/lib/offensive*.ts"
       - "hebridescyber-app/src/lib/toolHalt.ts"
+      # Backup and restore (backup.db.test.ts).
+      - "hebridescyber-app/src/lib/backupFile.ts"
+      - "hebridescyber-app/src/scripts/databaseBackup.ts"
       - ".github/workflows/db-tests.yml"
   workflow_dispatch: {}
 

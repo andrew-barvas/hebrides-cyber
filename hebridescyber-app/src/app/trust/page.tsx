@@ -23,7 +23,7 @@ const CONTROLS = [
   "Our own dependencies are audited for known vulnerabilities on every dependency change and weekly, and Dependabot proposes updates.",
   "Changes go through automated lint, type, unit, end-to-end and database tests, and database migrations are tracked and checked for drift before each release.",
   "Customer data is deleted on request, and scan results and report PDFs are removed after the retention periods in the privacy policy.",
-  "Database backups are provided by our database host; a written restore procedure is kept in our repository.",
+  "A written procedure for backing up and restoring the database is kept in our repository.",
 ];
 
 const SUBPROCESSORS = [

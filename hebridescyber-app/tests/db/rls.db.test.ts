@@ -343,11 +343,13 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await db.pool.query("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, A]);
         await db.pool.query("insert into certificate_reminders (owner, host, valid_to, stage) values ($1, 'a.example', now(), 7)", [A]);
         await db.pool.query("insert into threat_searches (owner, query) values ($1, '?q=exchange')", [A]);
-        await expectServiceRoleOnly(["lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders", "threat_searches"]);
+        await db.pool.query("insert into pulse_days (owner, day, findings_open) values ($1, current_date, 3)", [A]);
+        await expectServiceRoleOnly(["pulse_days", "lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders", "threat_searches"]);
       } finally {
         await db.pool.query("delete from lookout_reports where id = $1", [report.rows[0].id]);
         await db.pool.query("delete from certificate_reminders where owner = $1", [A]);
         await db.pool.query("delete from threat_searches where owner = $1", [A]);
+        await db.pool.query("delete from pulse_days where owner = $1", [A]);
       }
       const ins = "insert into lookout_reports (customer, period_start, period_end) values (gen_random_uuid(), current_date, current_date)";
       expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
@@ -434,13 +436,17 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
   describe("engagement_finding_work", () => {
     it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
       const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";
+      const RETURNED = "insert into engagement_finding_returns (engagement_id, owner, host, check_id, seen_at) values ($1, $2, 'a.example', 'tls.expired', '2027-01-05')";
       await seededEngagement(
         "ref-work",
         async (eng) => {
           await db.pool.query(WORK, [eng, A, "manual:1", "fixed"]);
+          await db.pool.query(RETURNED, [eng, A]);
         },
         async (eng) => {
-          await expectServiceRoleOnly(["engagement_finding_work"]);
+          await expectServiceRoleOnly(["engagement_finding_work", "engagement_finding_returns"]);
+          // Told once each time it comes back.
+          expect(await asActor(db, service, (c) => attempt(c, RETURNED, [eng, A]))).toMatchObject({ ok: false, code: "23505" });
           expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:1", "open"]))).toMatchObject({ ok: false, code: "23505" });
           expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:2", "confirmed_fixed"]))).toMatchObject({ ok: false, code: "23514" });
           expect(await asActor(db, asA, (c) => attempt(c, WORK, [eng, A, "manual:3", "open"]))).toMatchObject({ ok: false, code: "42501" });
@@ -755,6 +761,19 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       } finally {
         await db.pool.query("update subscriptions set status = 'active' where owner = $1", [B]);
         await db.pool.query("insert into monitored_targets (owner, target_url) values ($1, 'https://b.test')", [B]);
+      }
+    });
+
+    it("doesn't let a customer pause or resume a site (145)", async () => {
+      await db.pool.query("update monitored_targets set paused_at = '2027-01-01' where owner = $1", [A]);
+      try {
+        await asActor(db, asA, async (c) => {
+          await attempt(c, "update monitored_targets set paused_at = null, pause_told_at = now(), criticality = 'low' where owner = $1", [A]);
+          const { rows } = await c.query("select paused_at, pause_told_at, criticality from monitored_targets where owner = $1", [A]);
+          expect(rows.every((r) => r.paused_at !== null && r.pause_told_at === null && r.criticality === "low")).toBe(true);
+        });
+      } finally {
+        await db.pool.query("update monitored_targets set paused_at = null where owner = $1", [A]);
       }
     });
 

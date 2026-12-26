@@ -21,6 +21,7 @@ function cve(overrides: Partial<DeviceCve> = {}): DeviceCve {
     fixAvailable: true,
     fixedVersion: "124.0.6367.60",
     publishedAt: "2026-10-01T10:00:00Z",
+    fixReleasedAt: null,
     summary: "Use after free",
     ...overrides,
   };
@@ -141,6 +142,35 @@ describe("evaluatePatchRule", () => {
     const ev = evaluatePatchRule({ inventory: windowsInventory({ pending_updates: [] }), previousFirstSeen: {}, match: match({ cves: [cve({ publishedAt: null })] }), now: NOW });
     expect(ev.dueSoon[0]).toMatchObject({ since: null, dueBy: null, overdue: false });
     expect(ev.summary).toBe("1 security update to install.");
+  });
+
+  // The rule is 14 days from the update's release. A distribution often ships
+  // the fix weeks after the CVE is published.
+  const distroCve = (overrides: Partial<DeviceCve> = {}) => cve({ source: "osv", software: "openssl", version: "3.0.2-0ubuntu1.10", ...overrides });
+  const noUpdates = ubuntuInventory({ pending_updates: [] });
+
+  it("counts a distribution CVE's 14 days from the fix's release, not the CVE's publication", () => {
+    const ev = evaluatePatchRule({ inventory: noUpdates, previousFirstSeen: {}, match: match({ cves: [distroCve({ fixReleasedAt: "2026-11-18T21:12:00Z" })] }), now: NOW });
+    expect(ev.status).toBe("at_risk");
+    expect(ev.dueSoon[0]).toMatchObject({ since: "2026-11-18", sinceBasis: "vendor_release", dueBy: "2026-12-02" });
+  });
+
+  it("a distribution fix released over 14 days ago is overdue", () => {
+    const ev = evaluatePatchRule({ inventory: noUpdates, previousFirstSeen: {}, match: match({ cves: [distroCve({ fixReleasedAt: "2026-11-05T00:00:00Z" })] }), now: NOW });
+    expect(ev.overdue[0]).toMatchObject({ since: "2026-11-05", dueBy: "2026-11-19" });
+  });
+
+  it("with no release date, counts from when the device first reported an update to that package", () => {
+    const pending_updates = [{ ...ubuntuInventory().pending_updates[0], id: "libssl3", security: false }]; // built from openssl
+    const ev = evaluatePatchRule({ inventory: ubuntuInventory({ pending_updates }), previousFirstSeen: { "apt:libssl3": "2026-11-10" }, match: match({ cves: [distroCve()] }), now: NOW });
+    expect(ev.dueSoon[0]).toMatchObject({ kind: "cve", since: "2026-11-10", sinceBasis: "first_reported", dueBy: "2026-11-24" });
+  });
+
+  it("with no evidence of when the fix came out, lists a distribution CVE without failing it", () => {
+    // Also a match stored before fix dates were recorded.
+    const ev = evaluatePatchRule({ inventory: noUpdates, previousFirstSeen: {}, match: match({ cves: [distroCve({ fixReleasedAt: undefined })] }), now: NOW });
+    expect(ev.status).toBe("at_risk");
+    expect(ev.dueSoon[0]).toMatchObject({ since: null, sinceBasis: null, dueBy: null });
   });
 
   it("fails an unsupported operating system", () => {

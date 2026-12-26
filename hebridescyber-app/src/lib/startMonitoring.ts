@@ -14,6 +14,7 @@ import { syncMonitoredHosts } from "./assetRegister/store";
 import { logAuditEvent } from "./audit";
 import { ENTITLEMENTS } from "./entitlements";
 import { readAllRows, type ReadAll } from "./pagedRead";
+import { readRunningSites } from "./siteLimits";
 import { isLookoutPlan, isSubscriptionPlan } from "./planAccess";
 import { isVerificationCurrent } from "./verificationExpiry";
 
@@ -117,7 +118,12 @@ export async function startMonitoring(sb: SupabaseClient, owner: string, options
     if (error && error.code !== "23505") throw new Error(`could not add a monitored site: ${error.message}`);
     if (!error) addedIds.set((data as { id: string }).id, host);
   }
-  if (addedIds.size === 0) return { status: atLimit ? "at_limit" : "monitored", added: [], limit };
+  if (addedIds.size === 0) {
+    // On the list but paused, because the plan covers fewer: it won't be scanned.
+    const running = new Set((await readRunningSites<TargetRow>(sb, [owner], "id, target_url")).map((t) => hostOf(t.target_url)));
+    const paused = (only === undefined ? proved : [only]).some((h) => !running.has(h) && !running.has(twinOf(h)));
+    return { status: atLimit || paused ? "at_limit" : "monitored", added: [], limit };
+  }
 
   // The service role skips the database's limit check, so two calls at once
   // could each see the last free place. Whoever came after the limit gives way.

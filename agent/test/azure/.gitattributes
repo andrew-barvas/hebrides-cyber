@@ -1,0 +1,2 @@
+# Run by bash, here and on the VM: CRLF breaks them.
+*.sh text eol=lf

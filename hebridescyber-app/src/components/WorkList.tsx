@@ -85,6 +85,7 @@ function Row({ item, people, busy, send }: { item: WorkItem; people: Assignee[];
           )}
         </p>
         <p className="break-all text-xs text-cybermuted">{item.host}</p>
+        {item.returned && <p className="text-xs text-warning">A retest showed this was fixed, but a later scan has seen it again.</p>}
         {item.fixFailed && <p className="text-xs text-warning">Marked as fixed, but our last check still found it.</p>}
         <p className="text-xs text-cybermuted">Why here: {item.reason}</p>
       </div>

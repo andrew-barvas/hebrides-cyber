@@ -45,6 +45,7 @@ function builder(table: string) {
     limit: () => b,
     eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
     is: () => b,
+    neq: (col: string, val: unknown) => (call.filters.push(["neq", col, val]), b),
     insert: (p: unknown) => ((call.op = "insert"), (call.payload = p), b),
     update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
     delete: () => ((call.op = "delete"), b),
@@ -316,6 +317,14 @@ describe("/api/admin/engagement-reports/<id>", () => {
     const update = calls.find((c) => c.table === "engagement_report_items" && c.op === "update")!;
     expect(update.payload).toEqual({ outcome: "confirmed", retest_status: "fixed", retested_at: "2026-12-12T00:00:00Z" });
     expect(update.filters).toEqual(expect.arrayContaining([["eq", "id", ITEM], ["eq", "report_id", RID]]));
+  });
+
+  it("dates a retest result set by hand, only when it changed", async () => {
+    expect((await patch({ items: [{ id: ITEM, retest_status: "fixed" }] })).status).toBe(200);
+    const [dated, saved] = calls.filter((c) => c.table === "engagement_report_items" && c.op === "update");
+    expect(dated.payload).toEqual({ retested_at: expect.any(String) });
+    expect(dated.filters).toEqual([["eq", "id", ITEM], ["eq", "report_id", RID], ["neq", "retest_status", "fixed"]]);
+    expect(saved.payload).toEqual({ retest_status: "fixed" });
   });
 
   it("answers 404 for a report that doesn't exist", async () => {
