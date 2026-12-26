@@ -15,12 +15,14 @@ import { planGate } from "@/lib/planAccess";
 import { logAuditEvent } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
+import { turnsAway } from "@/lib/teamTwoStep";
 import { MAX_TEAM_MEMBERS, inviteUrl, newInviteToken } from "@/lib/teamInvites";
 
 type TeamRole = "admin" | "developer" | "auditor" | "member";
-type TeamRow = { id: string; owner_id: string };
+type TeamRow = { id: string; owner_id: string; two_step_required_from?: string | null };
 type MemberRow = { team_id: string; user_id: string; role: TeamRole };
 
+const NEEDS_TWO_STEP = "This team asks for two-factor sign-in. Set it up on your account page first.";
 const TEAM_ROLES = ["admin", "developer", "auditor", "member"] as const;
 
 const inviteSchema = z.object({
@@ -38,7 +40,7 @@ const removeSchema = z.object({ team_id: z.string().min(1), user_id: z.string().
 // Both throw on a failed read, which the handler answers with a 500: it is
 // neither "no such team" nor "not on the team".
 async function getTeam(teamId: string): Promise<TeamRow | null> {
-  const { data, error } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from("teams").select("id, owner_id, two_step_required_from").eq("id", teamId).maybeSingle();
   if (error) throw new Error(error.message);
   return data;
 }
@@ -92,6 +94,7 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
   if (!isOwner && membership?.role !== "admin") {
     return res.status(403).json({ error: "Only the team owner or an admin can invite members" });
   }
+  if (!isOwner && (await turnsAway(supabaseAdmin, team, callerId))) return res.status(403).json({ error: NEEDS_TWO_STEP });
 
   // E-02 (docs/ENHANCEMENTS.md): team collaboration is advertised as an
   // Agency feature (team.ts already gates creation the same way). Checked
@@ -216,6 +219,8 @@ async function remove(req: NextApiRequest, res: NextApiResponse, callerId: strin
   if (!allowed) {
     return res.status(403).json({ error: "You don't have permission to remove this member" });
   }
+  // Leaving is always open to them.
+  if (!isOwner && !isSelf && (await turnsAway(supabaseAdmin, team, callerId))) return res.status(403).json({ error: NEEDS_TWO_STEP });
 
   const { error } = await supabaseAdmin.from("team_members").delete().eq("team_id", teamId).eq("user_id", userId);
   if (error) return respondInternalError(res, "team/members", error);

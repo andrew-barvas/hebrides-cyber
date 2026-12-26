@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import TeamTwoStep from "@/components/TeamTwoStep";
 
 type TeamRole = "admin" | "developer" | "auditor" | "member";
-type Member = { user_id: string; email: string; role: TeamRole; joined_at: string };
-type OwnedTeam = { id: string; name: string; created_at: string; members: Member[] };
-type Membership = { team_id: string; team_name: string; owner_email: string; role: TeamRole; joined_at: string };
+type Member = { user_id: string; email: string; role: TeamRole; joined_at: string; two_step?: boolean };
+type OwnedTeam = { id: string; name: string; created_at: string; two_step_required_from?: string | null; members: Member[] };
+type Membership = { team_id: string; team_name: string; owner_email: string; role: TeamRole; joined_at: string; two_step_required_from?: string | null; two_step_ready?: boolean };
 
 // Q4 #18 (docs/24-FEATURE-EXPANSION-SPEC.md) — shown next to the role select
 // so "developer" and "auditor" aren't cryptic labels; the API routes
@@ -20,6 +21,8 @@ const ROLE_LABELS: Record<TeamRole, string> = {
 export default function TeamSection({ token, currentUserId }: { token: string; currentUserId: string }) {
   const [ownedTeam, setOwnedTeam] = useState<OwnedTeam | null>(null);
   const [memberships, setMemberships] = useState<Membership[]>([]);
+  /** When the team was read, to tell whether its two-factor date has passed. */
+  const [readAt, setReadAt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,6 +41,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
       const res = await fetch("/api/team", { headers: { Authorization: `Bearer ${token}` } });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not load team");
+      setReadAt(Date.now());
       setOwnedTeam(body.owned_team);
       setMemberships(body.memberships ?? []);
       if (body.owned_team?.id) {
@@ -249,7 +253,10 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                 <ul className="divide-y divide-cyberborder rounded-lg border border-cyberborder">
                   {ownedTeam.members.map((m) => (
                     <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                      <p className="text-sm text-cybertext/80 break-all">{m.email}</p>
+                      <div>
+                        <p className="text-sm text-cybertext/80 break-all">{m.email}</p>
+                        {m.two_step === false && <p className="text-xs text-cybermuted">No two-factor sign-in</p>}
+                      </div>
                       <div className="flex shrink-0 items-center gap-3">
                         <select
                           value={m.role}
@@ -272,6 +279,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                   ))}
                 </ul>
               )}
+              <TeamTwoStep token={token} readAt={readAt} from={ownedTeam.two_step_required_from ?? null} waiting={ownedTeam.members.filter((m) => m.two_step === false).length} onChange={load} />
             </div>
           )}
 
@@ -288,6 +296,13 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                       <p className="text-xs text-cybermuted">
                         owned by {m.owner_email} · {m.role}
                       </p>
+                      {m.two_step_required_from && !m.two_step_ready && (
+                        <p className="mt-1 text-xs text-warning">
+                          {Date.parse(m.two_step_required_from) <= readAt
+                            ? "This team requires two-factor sign-in. Set it up below to see its scans and reports."
+                            : `This team requires two-factor sign-in from ${new Date(m.two_step_required_from).toLocaleDateString("en-GB")}. Set it up below before then.`}
+                        </p>
+                      )}
                     </div>
                     <button
                       onClick={() => removeMember(m.team_id, currentUserId)}

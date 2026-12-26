@@ -339,7 +339,15 @@ erDiagram
 people also has a restrictive one, `session_meets_two_factor()`: someone with a
 verified second factor gets no rows, and can't write, until the session has used
 it. It looks at the person signed in, not the owner of the data. Exempt:
-`blog_posts` and `rbac_permissions`, which anyone can read.
+`blog_posts` and `rbac_permissions`, which anyone can read. Since migration 146
+the same check needs the sign-in to still exist in `auth.sessions`, so one that
+was ended stops at its next request, not when its token expires.
+
+**A team that requires two-step sign-in (migration 146).** From
+`teams.two_step_required_from`, `caller_team_ids()` and
+`caller_can_view_owner()` leave the team out for a member with no verified
+factor. Every team policy goes through one of the two; a new one must as well.
+`teamTwoStep.ts` applies the same rule on the server.
 
 ```mermaid
 flowchart TB
