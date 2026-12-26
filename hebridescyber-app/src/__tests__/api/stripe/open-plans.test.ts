@@ -14,6 +14,9 @@ const call = async (method: RequestMethod = "GET") => {
   return res;
 };
 
+/** The plans in an answer. */
+const plansIn = (res: Awaited<ReturnType<typeof call>>) => (res._getJSONData() as { plans: Record<string, string[]> }).plans;
+
 describe("GET /api/stripe/open-plans", () => {
   beforeEach(() => {
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
@@ -29,14 +32,14 @@ describe("GET /api/stripe/open-plans", () => {
     vi.stubEnv("STRIPE_PRICE_LOOKOUT_ESSENTIALS_ANNUAL", "price_other");
     const res = await call();
     expect(res._getStatusCode()).toBe(200);
-    expect(res._getJSONData().plans).toEqual({ basic: [], pro: [], agency: [], tier_a: [], lookout_essentials: ["monthly", "annual"], lookout_assured: [] });
+    expect(plansIn(res)).toEqual({ basic: [], pro: [], agency: [], tier_a: [], lookout_essentials: ["monthly", "annual"], lookout_assured: [] });
     expect(res._getData()).not.toContain("price_");
   });
 
   it("opens nothing while Stripe itself isn't set up", async () => {
     vi.stubEnv("STRIPE_PRICE_PRO", "price_1");
     vi.stubEnv("STRIPE_SECRET_KEY", "");
-    expect((await call())._getJSONData().plans.pro).toEqual([]);
+    expect(plansIn(await call()).pro).toEqual([]);
   });
 
   it("only answers GET", async () => {
