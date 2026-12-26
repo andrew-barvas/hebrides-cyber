@@ -11,6 +11,8 @@ export type Scan = {
   score?: number | null;
   /** Failed because someone cancelled it. */
   cancelled?: boolean;
+  /** On a team's account, not your own: only its owner can delete it. */
+  shared?: boolean;
   sharedByEmail?: string | null;
 };
 
@@ -82,9 +84,9 @@ export default function ScanList({ scans, onDelete }: Props) {
                     table wider than its container. */}
                 <td className="block py-1 font-mono text-xs text-neon/80 break-all sm:table-cell sm:min-w-[140px] sm:px-5 sm:py-3">
                   {scan.target_url}
-                  {scan.sharedByEmail && (
+                  {(scan.shared || scan.sharedByEmail) && (
                     <span className="mt-0.5 block font-sans text-[10px] font-normal text-cybermuted">
-                      shared by {scan.sharedByEmail}
+                      shared by {scan.sharedByEmail ?? "a team you're on"}
                     </span>
                   )}
                 </td>
@@ -146,7 +148,7 @@ export default function ScanList({ scans, onDelete }: Props) {
                         View →
                       </Link>
                     )}
-                    {onDelete && (
+                    {onDelete && !scan.shared && (
                       deletingId === scan.id ? (
                         <span className="text-xs text-cybermuted">Deleting…</span>
                       ) : confirmId === scan.id ? (

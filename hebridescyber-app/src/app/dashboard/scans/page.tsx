@@ -64,6 +64,7 @@ export default function ScansPage() {
         created_at: s.created_at,
         score: s.scan_results?.[0]?.score ?? null,
         cancelled: cancelledIds.has(s.id),
+        shared: s.owner !== userId,
         sharedByEmail: s.owner !== userId ? emailByOwner.get(s.owner) ?? null : null,
       }));
     },
@@ -118,8 +119,10 @@ export default function ScansPage() {
   async function deleteScan(scanId: string) {
     // scan_results.scan_id is `on delete cascade` (001_init.sql), so deleting
     // the scans row also removes its result.
-    const { error: deleteError } = await supabase.from("scans").delete().eq("id", scanId);
+    const { data: gone, error: deleteError } = await supabase.from("scans").delete().eq("id", scanId).select("id");
     if (deleteError) throw new Error(deleteError.message);
+    // A delete the database refuses isn't an error: it just removes no rows.
+    if (!gone?.length) throw new Error("This scan wasn't deleted. Reload the page to see what's still there.");
     setScans((prev) => prev.filter((s) => s.id !== scanId));
   }
 
