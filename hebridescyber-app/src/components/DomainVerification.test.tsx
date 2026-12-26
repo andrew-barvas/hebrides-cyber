@@ -14,6 +14,7 @@ vi.mock("@/lib/supabaseClient", () => ({
 }));
 
 import DomainVerification from "./DomainVerification";
+import { checkedSite, rememberCheckedSite } from "@/lib/checkedSite";
 
 const START = {
   domain: "example.com",
@@ -42,10 +43,42 @@ describe("DomainVerification", () => {
   beforeEach(() => {
     getSessionMock.mockReset().mockResolvedValue({ access_token: "t" });
     verificationsRows.value = [];
+    localStorage.clear();
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("fills in the site checked before signing up, and lets go of it once it's been started", async () => {
+    rememberCheckedSite("https://example.com");
+    stubApi({ body: START });
+    render(<DomainVerification />);
+    await waitFor(() => expect(screen.getByLabelText("Website to verify")).toHaveValue("https://example.com"));
+    // Filled in only: nothing is asked of the server until they press the button.
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Get instructions" }));
+    await screen.findByText("Option A: add a DNS record");
+    expect(checkedSite()).toBeNull();
+  });
+
+  it("keeps the site when starting fails, so a reload still has it", async () => {
+    rememberCheckedSite("https://example.com");
+    stubApi({ status: 500, body: { error: "Try again later" } });
+    render(<DomainVerification />);
+    await waitFor(() => expect(screen.getByLabelText("Website to verify")).toHaveValue("https://example.com"));
+    fireEvent.click(screen.getByRole("button", { name: "Get instructions" }));
+    await screen.findByText("Try again later");
+    expect(checkedSite()).toBe("https://example.com");
+  });
+
+  it("doesn't fill in a site that's already on their list", async () => {
+    rememberCheckedSite("https://done.example");
+    verificationsRows.value = [{ domain: "done.example", verified_at: "2026-10-01T00:00:00Z" }];
+    render(<DomainVerification />);
+    await screen.findByRole("list", { name: "Your domains" });
+    expect(screen.getByLabelText("Website to verify")).toHaveValue("");
+    expect(checkedSite()).toBeNull();
   });
 
   it("lists domains already started, verified or not, so instructions survive a reload", async () => {

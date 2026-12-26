@@ -12,6 +12,7 @@ import { activeTestingEnabled } from "@/lib/activeTesting";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { getSession } from "@/lib/auth";
+import { checkedSite, forgetCheckedSite } from "@/lib/checkedSite";
 import { supabase } from "@/lib/supabaseClient";
 import { isVerificationCurrent } from "@/lib/verificationExpiry";
 import { Alert } from "@/components/ui/alert";
@@ -89,8 +90,13 @@ export default function DomainVerification() {
 
   const loadKnown = useCallback(async () => {
     const { data } = await supabase.from("verifications").select("domain, verified_at, expires_at").order("created_at", { ascending: false });
+    const rows = (data ?? []) as { domain: string; verified_at: string | null; expires_at?: string | null }[];
+    // The site they checked before signing up, unless it's already on the list.
+    const site = checkedSite();
+    if (site && rows.some((v) => v.domain === new URL(site).hostname)) forgetCheckedSite();
+    else if (site) setTargetUrl((typed) => typed || site);
     setKnown(
-      ((data ?? []) as { domain: string; verified_at: string | null; expires_at?: string | null }[]).map((v) => {
+      rows.map((v) => {
         const verified = isVerificationCurrent(v);
         return { domain: v.domain, verified, lapsed: Boolean(v.verified_at) && !verified, expiresAt: v.expires_at ?? null };
       }),
@@ -122,6 +128,7 @@ export default function DomainVerification() {
     try {
       const body = (await callVerifyOwnership("start", url)) as StartResponse;
       setInstructions(body);
+      forgetCheckedSite();
       await loadKnown();
     } catch (err) {
       setError((err as Error).message);
