@@ -187,7 +187,8 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
 
     const cmp = (a: unknown, b: unknown) => (a === b ? 0 : a === null || a === undefined ? -1 : b === null || b === undefined ? 1 : (a as string) < (b as string) ? -1 : 1);
 
-    const execute = (): { data: unknown; error: { message: string; code: string } | null } => {
+    let counting: { count?: string; head?: boolean } = {};
+    const execute = (): { data: unknown; error: { message: string; code: string } | null; count?: number } => {
       const err = failure(name, op);
       if (err) return { data: null, error: err };
       const match = (r: Row) => filters.every((f) => f(r));
@@ -234,6 +235,7 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       if (op !== "select" && out.length > 0) writes[name] = (writes[name] ?? 0) + out.length;
       if (op !== "select" && !returning) return { data: null, error: null };
       if (order.length > 0) out = [...out].sort((a, b) => { for (const o of order) { const c = cmp(a[o.col], b[o.col]); if (c !== 0) return o.asc ? c : -c; } return 0; });
+      const matched = out.length;
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limit !== null) out = out.slice(0, limit);
       if (op === "select" && db.maxRows !== null) out = out.slice(0, db.maxRows);
@@ -244,11 +246,12 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
         if (copies.length === 0 && single === "single") return { data: null, error: { message: "no rows", code: "PGRST116" } };
         return { data: copies[0] ?? null, error: null };
       }
-      return { data: copies, error: null };
+      return { data: counting.head ? null : copies, error: null, ...(counting.count ? { count: matched } : {}) };
     };
 
     const b: Record<string, unknown> = {
-      select: (cols?: string) => {
+      select: (cols?: string, o: { count?: string; head?: boolean } = {}) => {
+        counting = o;
         if (op !== "select") returning = true;
         columns = cols && cols.trim() !== "*" ? cols.split(",").map((c) => c.trim()) : null;
         return b;

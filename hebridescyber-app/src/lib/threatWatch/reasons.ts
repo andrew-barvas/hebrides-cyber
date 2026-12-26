@@ -124,6 +124,35 @@ export function reasonText(reason: Reason, ctx: ReasonContext = {}, agentAvailab
   }
 }
 
+/**
+ * What would settle it, or put it right: one step. Null when the reason already
+ * says what to do, or when there is nothing to do.
+ */
+export function nextStepText(reason: Reason, kind?: AssetKind): string | null {
+  switch (reason) {
+    case "version_in_range":
+    case "kb_missing":
+      // Kit is known only from the version the customer listed.
+      if (kind === "kit_item") return "Install the fix, then update the version you've listed for this kit.";
+      return "Install the fix, then check again to confirm it.";
+    case "feature_present":
+      return "Follow the fix on the threat's page, then check again.";
+    case "partial_version":
+      return "Look up the full version number on the system itself, and compare it with the affected versions on the threat's page.";
+    case "conditional_range":
+    case "in_range_unconfirmed":
+      return "The threat's page says what the flaw needs. Compare that with how this system is set up, or install the fix if you can't tell.";
+    case "source_failed":
+      return "We'll try again at the next check. If it keeps failing, contact us.";
+    case "source_stale":
+      return "A new scan, or a new report from the device, would settle it.";
+    case "inventory_incomplete":
+      return "The device's next full report would settle it. If this doesn't change, check that the agent is up to date.";
+    default:
+      return null;
+  }
+}
+
 /** Where a confidence comes from, in words (§3.2's "Agent reported the installed update list"). */
 export function confidenceText(confidence: Confidence, source: "web" | "service" | "kit" | "agent"): string {
   if (source === "agent") return "The device agent reported this from the machine itself.";
