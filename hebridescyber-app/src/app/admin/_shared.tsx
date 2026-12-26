@@ -49,6 +49,7 @@ export type CustomerDetail = {
     status: string | null;
     source: string | null;
     grant_reason: string | null;
+    plan_ends_on: string | null;
     stripe_customer_id: string | null;
     updated_at: string | null;
   } | null;

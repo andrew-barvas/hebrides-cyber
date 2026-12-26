@@ -129,6 +129,19 @@ describe("enqueue-scheduled-scans and a failed payment", () => {
   });
 });
 
+describe("enqueue-scheduled-scans and a given plan's last day", () => {
+  const sub = (plan_ends_on: string) => [{ id: "sub1", owner: "o1", plan: "pro", status: "active", source: "admin", plan_ends_on }, { id: "sub2", owner: "o2", plan: "pro", status: "active", source: "admin", plan_ends_on: null }];
+
+  it("scans through the last day", async () => {
+    expect(await run({ subscriptions: sub("2026-12-16") })).toHaveLength(1);
+  });
+
+  it("stops the day after, and ends the plan", async () => {
+    expect(await run({ subscriptions: sub("2026-12-15") })).toHaveLength(0);
+    expect((state.db as MemoryDb).rows("subscriptions").map((s) => s.status)).toEqual(["cancelled", "active"]);
+  });
+});
+
 describe("enqueue-scheduled-scans and scan windows", () => {
   const site = (id: string, url: string, start: string | null, end: string | null) => ({ id, owner: "o1", target_url: url, scan_window_start: start, scan_window_end: end, scan_window_tz: "UTC" });
   const OPEN = site("t-open", "https://open.test/", "22:00:00", "06:00:00");
