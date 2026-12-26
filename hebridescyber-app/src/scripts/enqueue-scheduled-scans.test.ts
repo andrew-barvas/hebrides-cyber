@@ -3,8 +3,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryDb, type MemoryDb } from "../lib/threatWatch/testDb";
 
-const { state } = vi.hoisted(() => ({ state: { db: null as unknown } }));
-vi.mock("../lib/scriptSupabase", () => ({ createScriptSupabase: () => (state.db as MemoryDb).client }));
+const { state } = vi.hoisted(() => ({ state: { db: null as unknown, chosenError: null as { code: string; message: string } | null } }));
+vi.mock("../lib/scriptSupabase", () => ({ createScriptSupabase: () => {
+  const { client } = state.db as MemoryDb;
+  // Fails only the read of migration 147's column.
+  const failed: unknown = new Proxy({}, { get: (_t, key) => (key === "then" ? (done: (r: unknown) => void) => done({ data: null, error: state.chosenError }) : () => failed) });
+  return {
+    from: (table: string) => {
+      const real = client.from(table);
+      return new Proxy(real, { get: (t, key) => (key === "select" && state.chosenError ? (cols: string, ...rest: []) => (cols === "id, scan_every_days" ? failed : t.select(cols, ...rest)) : Reflect.get(t, key, t)) });
+    },
+    rpc: (...a: Parameters<typeof client.rpc>) => client.rpc(...a),
+  };
+} }));
 vi.mock("../lib/ownership", () => ({ isDomainVerified: async () => true }));
 
 const NOW = new Date("2026-12-16T03:00:00Z");
@@ -36,6 +47,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  state.chosenError = null;
 });
 
 describe("enqueue-scheduled-scans and KEV rechecks", () => {
@@ -71,6 +83,23 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
     expect(await run({ scans: [yesterday] })).toHaveLength(1);
     expect(await run({ scans: [yesterday], monitored_targets: [{ ...site, scan_every_days: 7 }] })).toHaveLength(0);
     expect(await run({ scans: [scan("scan-1", "2026-12-09T03:20:00Z")], monitored_targets: [{ ...site, scan_every_days: 7 }] })).toHaveLength(1);
+  });
+
+  it("doesn't scan again when a second nightly run starts hours after the first", async () => {
+    expect(await run({ scans: [scan("scan-1", "2026-12-15T20:00:00Z")] })).toHaveLength(0);
+  });
+
+  it("keeps to the plan's schedule before migration 147, and stops on any other failure to read the choice", async () => {
+    state.chosenError = { code: "42703", message: "column does not exist" };
+    expect(await run({})).toHaveLength(1);
+    state.chosenError = { code: "XX000", message: "down" };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+    state.db = memoryDb({ subscriptions: [{ id: "sub1", owner: "o1", plan: "pro", status: "active" }], monitored_targets: [{ id: "t1", owner: "o1", target_url: URL_ }], scans: [FULL], scan_jobs: [] });
+    vi.resetModules();
+    await import("./enqueue-scheduled-scans");
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
+    expect((state.db as MemoryDb).rows("scan_jobs")).toEqual([]);
   });
 
   it("skips a site whose own scan is recent", async () => {

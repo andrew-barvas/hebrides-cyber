@@ -13,6 +13,7 @@ export function ScanFrequencyConfig({ targetUrl, everyDays, onChange }: { target
   const [error, setError] = useState(false);
 
   async function save(value: string) {
+    if (busy) return;
     setBusy(true);
     setError(false);
     try {
@@ -33,11 +34,13 @@ export function ScanFrequencyConfig({ targetUrl, everyDays, onChange }: { target
 
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-cybermuted">
-      <label htmlFor={id}>Scanned</label>
+      <label htmlFor={id}>
+        Scanned<span className="sr-only">: {targetUrl}</span>
+      </label>
       <select
         id={id}
         value={everyDays === null ? "" : String(everyDays)}
-        disabled={busy}
+        aria-busy={busy}
         onChange={(e) => void save(e.target.value)}
         className="h-7 rounded-md border border-cyberborder bg-cyberbg px-2 text-[11px] text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40 max-md:h-11"
       >

@@ -55,7 +55,8 @@ find it. It isn't emailed to anyone, and nothing is stored.
 
 Someone on another account's team can switch the panel and the PDF to it
 (`?account=<owner id>`, a signed-in session only, the same rule as Findings).
-Anyone not on that team gets a 404. Uptime, penetration tests and devices are the
+Anyone not on that team gets a 404. The PDF names the account, by its
+company or the owner's email, on the page and in the file name. Uptime, penetration tests and devices are the
 owner's alone, so they are left out, the panel says so, and it never says "nothing
 urgent in what we checked". A line links only to pages that can open that account.
 

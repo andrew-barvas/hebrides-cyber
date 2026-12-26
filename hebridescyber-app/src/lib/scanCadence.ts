@@ -39,7 +39,8 @@ export const scanIntervalDays = (plan: Plan, chosen: number | null | undefined):
 /**
  * The nightly run starts at a different time each day (GitHub delays it by
  * hours), so a full day between scans would skip a daily site whenever a run
- * started earlier than the last. There is one nightly run, so this can't scan twice.
+ * started earlier than the last. What stops a second scan is the 18 hours still
+ * required: our own clock (03:00) and GitHub's (about 10:00) can both start a run.
  */
 export const NIGHTLY_SLACK_MS = 6 * 60 * 60 * 1000;
 

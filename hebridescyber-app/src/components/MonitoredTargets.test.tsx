@@ -53,7 +53,7 @@ beforeEach(() => {
       return {
         select: (columns: string) =>
           columns === "id, scan_every_days"
-            ? { eq: () => Promise.resolve({ data: state.targets.filter((t) => !state.theirs.includes(t.id)).map((t) => ({ id: t.id, scan_every_days: 7 })), error: null }) }
+            ? { eq: (column: string, value: string) => Promise.resolve({ data: state.targets.filter((t) => column === "owner" && value === (state.theirs.includes(t.id) ? "someone" : "user-1")).map((t) => ({ id: t.id, scan_every_days: 7 })), error: null }) }
             :
           columns === "id, owner, paused_at"
             ? Promise.resolve(state.pausesFail ? { data: null, error: { message: "down" } } : { data: state.targets.map((t) => ({ id: t.id, owner: state.theirs.includes(t.id) ? "someone" : "user-1", paused_at: state.paused.includes(t.id) ? "2027-01-01T00:00:00Z" : null })), error: null })
@@ -83,12 +83,12 @@ describe("MonitoredTargets", () => {
     state.theirs = ["t2"];
     state.plan = "pro";
     const { unmount } = render(<MonitoredTargets />);
-    expect((await screen.findAllByLabelText("Scanned")).map((s) => (s as HTMLSelectElement).value)).toEqual(["7"]);
+    expect((await screen.findAllByLabelText(/^Scanned/)).map((s) => (s as HTMLSelectElement).value)).toEqual(["7"]);
     unmount();
     state.plan = "basic";
     render(<MonitoredTargets />);
     await screen.findByText("https://example.com");
-    expect(screen.queryByLabelText("Scanned")).toBeNull();
+    expect(screen.queryByLabelText(/^Scanned/)).toBeNull();
   });
 
   it("shows how many of the plan's site cap are used", async () => {

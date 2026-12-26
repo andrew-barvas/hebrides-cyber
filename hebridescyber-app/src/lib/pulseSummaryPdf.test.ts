@@ -44,11 +44,16 @@ describe("the one-page summary", () => {
 
   it("says what couldn't be read, and never shows it as zero or as all clear", () => {
     const page = html({ sites: null, threats: null, attention: [], couldNotCheck: ["sites", "threats"], findings: { ...full.findings!, complete: false } }, { trend: TREND });
-    expect(page).toMatch(/We couldn(&#39;|')t read these when this was made: your sites, tracked threats\./);
+    expect(page).toMatch(/We couldn(&#39;|')t read these when this was made: monitored sites, tracked threats\./);
     expect(page).toContain("at least 31");
     expect(page).toContain("Nothing urgent in the parts we could check.");
     expect(page).not.toContain("Sites monitored");
     expect(page).not.toContain("then, 31 now");
+  });
+
+  it("puts another account's name in the file name, so two can't be mixed up", () => {
+    expect(summaryFileName("2026-12-26T09:00:00Z")).toBe("security-summary-2026-12-26.pdf");
+    expect(summaryFileName("2026-12-26T09:00:00Z", 'Ann & "Co" Ltd')).toBe("security-summary-ann-co-ltd-2026-12-26.pdf");
   });
 
   it("never lets an old, unread or set-aside figure look like none", () => {
@@ -61,7 +66,7 @@ describe("the one-page summary", () => {
   });
 
   it("says how much of the asset list was seen, and what a team member's copy leaves out", () => {
-    expect(html()).toMatch(/Websites and hostnames: 12 of 14 seen recently\. Devices: 3 of 4 seen recently\. Office kit: 2, listed by you/);
+    expect(html()).toMatch(/Websites and hostnames: 12 of 14 seen recently\. Devices: 3 of 4 seen recently\. Office kit: 2, listed, not looked for/);
     const shared = html({ shared: true, uptime: null, tests: null, certificates: null, threats: null, attention: [] });
     expect(shared).toContain("shown only to the account");
     expect(shared).toContain("Nothing urgent in the parts we could check.");

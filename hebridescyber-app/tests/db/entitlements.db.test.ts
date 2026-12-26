@@ -40,6 +40,15 @@ describe.skipIf(!DB_TESTS_ENABLED)("plan limits in the database", () => {
     });
   });
 
+  it("lets a customer scan a site less often than their plan, and refuses any other interval", async () => {
+    const uid = await customer("lookout_assured", "active");
+    await asActor(db, { role: "authenticated", uid }, async (c) => {
+      const add = (n: number, every: number | null) => attempt(c, "insert into monitored_targets (owner, target_url, scan_every_days) values ($1, $2, $3)", [uid, `https://every-${n}.test`, every]);
+      for (const every of [null, 3, 7]) expect(await add(every ?? 0, every)).toMatchObject({ ok: true });
+      for (const every of [0, 1, 30]) expect(await add(every + 100, every)).toEqual({ ok: false, code: "23514" });
+    });
+  });
+
   it("refuses a lapsed Lookout customer's first site", async () => {
     const uid = await customer("lookout_assured", "past_due");
     const first = await asActor(db, { role: "authenticated", uid }, (c) => attempt(c, "insert into monitored_targets (owner, target_url) values ($1, 'https://site-1.test')", [uid]));

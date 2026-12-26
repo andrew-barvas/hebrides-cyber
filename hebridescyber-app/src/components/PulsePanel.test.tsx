@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 import PulsePanel from "./PulsePanel";
@@ -49,12 +49,15 @@ describe("PulsePanel", () => {
 
   describe("for someone on another account's team", () => {
     const BOSS = { ownerId: "boss", email: "boss@example.test", own: false };
-    const theirs = pulse({
-      shared: true,
-      attention: [
-        { key: "critical", count: 2, text: "critical findings are open", href: "/dashboard/findings?sort=priority" },
-        { key: "certs_expired", count: 1, text: "certificate has expired", href: "/dashboard/assets" },
-      ],
+    let theirs: Pulse;
+    beforeEach(() => {
+      theirs = pulse({
+        shared: true,
+        attention: [
+          { key: "critical", count: 2, text: "critical findings are open", href: "/dashboard/findings?sort=priority" },
+          { key: "certs_expired", count: 1, text: "certificate has expired", href: "/dashboard/assets" },
+        ],
+      });
     });
     const serve = (own: Pulse) =>
       vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => (url === "/api/findings/accounts" ? { accounts: [BOSS] } : url.includes("account=boss") ? theirs : own) })));
@@ -66,9 +69,27 @@ describe("PulsePanel", () => {
       expect(within(list).getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/dashboard/findings?sort=priority&account=boss"]);
       expect(list).toHaveTextContent("1 certificate has expired");
       expect(screen.getByText(/shown only to the account's owner/)).toBeInTheDocument();
+      const chooser = screen.getByLabelText("Account");
+      chooser.focus();
       expect(screen.getByLabelText("Account")).toHaveValue("boss");
       fireEvent.change(screen.getByLabelText("Account"), { target: { value: "" } });
       expect(await screen.findByText("You aren't monitoring any sites of your own.")).toBeInTheDocument();
+      expect(document.activeElement).toBe(chooser);
+      expect(screen.getByLabelText("Account")).toBe(chooser);
+    });
+
+    it("never says all clear for a team's account, and keeps one account's failed download off another's page", async () => {
+      theirs.attention = [];
+      serve(pulse());
+      render(<PulsePanel token="tok" />);
+      fireEvent.change(await screen.findByLabelText("Account"), { target: { value: "boss" } });
+      expect(await screen.findByText("Nothing urgent in the parts we could check.")).toBeInTheDocument();
+      vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response);
+      fireEvent.click(screen.getByRole("button", { name: "One-page summary (PDF)" }));
+      expect(await screen.findByText(/couldn't be downloaded/)).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Account"), { target: { value: "" } });
+      expect(await screen.findByText("Nothing urgent in what we checked.")).toBeInTheDocument();
+      expect(screen.queryByText(/couldn't be downloaded/)).toBeNull();
     });
 
     it("starts on their own account when it has sites", async () => {
@@ -84,7 +105,7 @@ describe("PulsePanel", () => {
     answer(pulse({ assets: { known: 9, byKind: [{ kind: "web_host", known: 7, seenRecently: 5 }, { kind: "kit_item", known: 2, seenRecently: null }] } }));
     render(<PulsePanel token="tok" />);
     expect(await screen.findByText("Websites and hostnames: 5 of 7 seen recently")).toBeInTheDocument();
-    expect(screen.getByText("Office kit: 2, listed by you")).toBeInTheDocument();
+    expect(screen.getByText("Office kit: 2, listed, not looked for")).toBeInTheDocument();
   });
 
   it("downloads the one-page summary, and says so when it can't", async () => {

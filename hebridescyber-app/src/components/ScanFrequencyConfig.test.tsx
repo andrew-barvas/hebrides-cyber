@@ -18,10 +18,11 @@ afterEach(() => {
 
 it("shows the choice, and saves a new one or none", async () => {
   show(7);
-  const select = screen.getByLabelText("Scanned");
+  const select = screen.getByLabelText("Scanned: https://shop.test");
   expect(select).toHaveDisplayValue("Every week");
   fireEvent.change(select, { target: { value: "3" } });
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(select).toHaveAttribute("aria-busy", "false"));
   fireEvent.change(select, { target: { value: "" } });
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
   expect(fetchMock.mock.calls.map((c) => JSON.parse(c[1].body).everyDays)).toEqual([3, null]);
@@ -30,7 +31,7 @@ it("shows the choice, and saves a new one or none", async () => {
 it("says so when it couldn't save", async () => {
   fetchMock.mockResolvedValue({ ok: false });
   show(null);
-  fireEvent.change(screen.getByLabelText("Scanned"), { target: { value: "7" } });
+  fireEvent.change(screen.getByLabelText(/^Scanned/), { target: { value: "7" } });
   expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save");
   expect(onChange).not.toHaveBeenCalled();
 });

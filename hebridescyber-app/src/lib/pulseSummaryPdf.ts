@@ -12,7 +12,9 @@ const TOP = 3;
 
 export type PulseSummaryInput = { pulse: Pulse; trend: PulseTrend | null; company: string | null };
 
-export const summaryFileName = (generatedAt: string) => `security-summary-${new Date(generatedAt).toLocaleDateString("en-CA", { timeZone: "Europe/London" })}.pdf`;
+/** `name` is for another account's copy, so it can't be mistaken for your own. */
+export const summaryFileName = (generatedAt: string, name?: string) =>
+  `security-summary-${name ? `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60)}-` : ""}${new Date(generatedAt).toLocaleDateString("en-CA", { timeZone: "Europe/London" })}.pdf`;
 
 export function renderPulseSummaryHtml({ pulse: p, trend, company }: PulseSummaryInput): string {
   const on = new Date(p.generatedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });

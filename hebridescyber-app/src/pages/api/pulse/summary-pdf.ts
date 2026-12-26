@@ -36,14 +36,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         console.error("[pulse/summary-pdf] trend could not be read:", err.message);
         return null;
       }),
-      supabaseAdmin.from("users").select("company_name").eq("id", ownerId).maybeSingle(),
+      supabaseAdmin.from("users").select("company_name, email").eq("id", ownerId).maybeSingle(),
     ]);
+    // A team member can hold several accounts' copies: one that can't say whose it is isn't given out.
+    if (profile.error && shared) throw new Error(profile.error.message);
     if (profile.error) console.error("[pulse/summary-pdf] company name could not be read:", profile.error.message);
-    const company = (profile.data as { company_name: string | null } | null)?.company_name?.trim() || null;
+    const owner = profile.data as { company_name: string | null; email: string | null } | null;
+    const company = owner?.company_name?.trim() || (shared ? (owner?.email ?? null) : null);
     const pdf = await renderHtmlPdf(renderPulseSummaryHtml({ pulse, trend, company }));
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${summaryFileName(pulse.generatedAt)}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${summaryFileName(pulse.generatedAt, shared ? (company ?? undefined) : undefined)}"`);
     return res.status(200).send(pdf);
   } catch (err) {
     return respondInternalError(res, "pulse/summary-pdf", err as Error, { publicMessage: "Could not produce the PDF. Try again in a minute." });

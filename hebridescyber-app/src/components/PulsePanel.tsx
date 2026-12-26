@@ -89,7 +89,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
   const teams = useTeamAccounts(token);
   // Someone with no sites of their own opens on a team's account, not an empty page.
   const account = picked ?? (ownEmpty ? (teams[0]?.ownerId ?? "") : "");
-  const [pdf, setPdf] = useState<"idle" | "busy" | "failed">("idle");
+  const [pdf, setPdf] = useState<{ account: string; state: "busy" | "failed" } | null>(null);
 
   useEffect(() => {
     if (!token) return;
@@ -108,31 +108,61 @@ export default function PulsePanel({ token }: { token: string | null }) {
   }, [token, account]);
 
   const pulse = answer?.account === account ? answer.pulse : null;
-  const picker = <AccountSelect teams={teams} account={account} onPick={setPicked} />;
-  if (!pulse || (pulse !== "error" && pulse.sites?.monitored === 0)) {
-    if (teams.length === 0 || !answer) return null;
-    return (
-      <Card>
-        <CardHeader>
+  const shown = pulse && pulse !== "error" && pulse.sites?.monitored !== 0 ? pulse : null;
+  if (!answer || (!shown && pulse !== "error" && teams.length === 0)) return null;
+  const pdfState = pdf?.account === account ? pdf.state : null;
+
+  // The header stays put while the body changes: replacing the chooser would
+  // drop keyboard focus on every switch.
+  return (
+    <Card>
+      <CardHeader>
+        <div className="min-w-0">
           <CardTitle as="h2">pulse</CardTitle>
-          {picker}
-        </CardHeader>
+          <CardDescription className="mt-1">{account ? "All of this account's monitored sites together, from the latest scan of each." : "All your monitored sites together, from the latest scan of each."}</CardDescription>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <AccountSelect teams={teams} account={account} onPick={setPicked} />
+          {shown && (
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!token || pdfState === "busy"}
+              onClick={() => {
+                if (!token) return;
+                setPdf({ account, state: "busy" });
+                void downloadFile(`/api/pulse/summary-pdf${account ? `?account=${encodeURIComponent(account)}` : ""}`, token, "security-summary.pdf").then((ok) =>
+                  // Another account may be on screen by now; this answer isn't about it.
+                  setPdf((now) => (now?.account === account ? (ok ? null : { account, state: "failed" }) : now))
+                );
+              }}
+            >
+              One-page summary (PDF)
+            </Button>
+          )}
+        </div>
+      </CardHeader>
+      {pdfState === "failed" && (
+        <p role="alert" className="mb-3 text-sm text-danger">
+          The summary couldn&apos;t be downloaded. Try again in a minute.
+        </p>
+      )}
+      {shown ? (
+        <PulseBody pulse={shown} account={account} />
+      ) : pulse === "error" ? (
+        <Alert variant="warning" title="Couldn't load your summary">
+          Refresh to try again. The sections below still work.
+        </Alert>
+      ) : (
         <p role="status" className="text-sm text-cybermuted">
           {!pulse ? "Loading…" : account ? "This account isn't monitoring any sites." : "You aren't monitoring any sites of your own."}
         </p>
-      </Card>
-    );
-  }
-  if (pulse === "error") {
-    return (
-      <div className="space-y-3">
-      {picker}
-      <Alert variant="warning" title="Couldn't load your summary">
-        Refresh to try again. The sections below still work.
-      </Alert>
-      </div>
-    );
-  }
+      )}
+    </Card>
+  );
+}
+
+function PulseBody({ pulse, account }: { pulse: PanelData; account: string }) {
   const { sites, findings, certificates, uptime, tests, change, timeToFix, assets, attention, couldNotCheck, trend } = pulse;
 
   const notSeen = (assets?.byKind ?? []).reduce((n, k) => n + (k.seenRecently === null ? 0 : k.known - k.seenRecently), 0);
@@ -141,34 +171,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
   const allRead = !pulse.shared && couldNotCheck.length === 0 && findings?.complete === true && unknownCerts === 0 && (uptime?.notKnown ?? 0) === 0;
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="min-w-0">
-          <CardTitle as="h2">pulse</CardTitle>
-          <CardDescription className="mt-1">{pulse.shared ? "All of this account's monitored sites together, from the latest scan of each." : "All your monitored sites together, from the latest scan of each."}</CardDescription>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-        {picker}
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={!token || pdf === "busy"}
-          onClick={() => {
-            if (!token) return;
-            setPdf("busy");
-            void downloadFile(`/api/pulse/summary-pdf${account ? `?account=${encodeURIComponent(account)}` : ""}`, token, "security-summary.pdf").then((ok) => setPdf(ok ? "idle" : "failed"));
-          }}
-        >
-          One-page summary (PDF)
-        </Button>
-        </div>
-      </CardHeader>
-      {pdf === "failed" && (
-        <p role="alert" className="mb-3 text-sm text-danger">
-          The summary couldn&apos;t be downloaded. Try again in a minute.
-        </p>
-      )}
-
+    <>
       {attention.length > 0 ? (
         <ul aria-label="Needs attention" className="divide-y divide-cyberborder">
           {attention.map((item) => (
@@ -219,7 +222,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
             )}
           />
         )}
-        {assets && assets.known > 0 && <Figure label="Assets known" value={String(assets.known)} hint={notSeen > 0 ? `${notSeen} not seen recently` : "in your asset list"} />}
+        {assets && assets.known > 0 && <Figure label="Assets known" value={String(assets.known)} hint={notSeen > 0 ? `${notSeen} not seen recently` : "in the asset list"} />}
         {uptime && <Figure label="Sites down" value={String(uptime.down)} hint={`of ${uptime.monitored} watched for uptime${uptime.notKnown > 0 ? `, ${uptime.notKnown} not known` : ""}`} />}
         {tests && <Figure label="Penetration tests" value={String(tests.active)} hint="authorised or under way" />}
       </dl>
@@ -227,7 +230,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
         <details className="group/seen mt-3 text-sm text-cybertext">
           <summary className="flex min-h-11 cursor-pointer items-center gap-3 hover:text-neon">
             <ChevronRight className="size-4 shrink-0 text-cybermuted transition-transform group-open/seen:rotate-90" aria-hidden="true" />
-            How much of your asset list we&apos;ve seen
+            How much of the asset list we&apos;ve seen
           </summary>
           <ul className="space-y-1 pb-2 text-cybermuted">
             {coverageLines(assets).map((line) => (
@@ -236,6 +239,6 @@ export default function PulsePanel({ token }: { token: string | null }) {
           </ul>
         </details>
       )}
-    </Card>
+    </>
   );
 }
