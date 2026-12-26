@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { memoryDb } from "./testDb";
-import { catchUpSince, fullSweepDue, hoursSince, kevLookbackDays, MAX_KEV_LOOKBACK_DAYS, readRun, recordRun, RUN_JOBS, staleness, succeededRecently } from "./watermark";
+import { catchUpSince, customerCheckRun, readCustomerCheckRun, fullSweepDue, hoursSince, kevLookbackDays, MAX_KEV_LOOKBACK_DAYS, readRun, recordRun, RUN_JOBS, staleness, succeededRecently } from "./watermark";
 
 const NOW = new Date("2026-12-14T12:00:00.000Z");
 const ago = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
@@ -49,6 +49,20 @@ describe("timing helpers", () => {
     expect(fullSweepDue(null, NOW)).toBe(true);
     expect(fullSweepDue(ago(23), NOW)).toBe(false);
     expect(fullSweepDue(ago(24), NOW)).toBe(true);
+  });
+
+  it("tells a customer when the check last finished, whether it's late and whether the last attempt failed, never the error itself", () => {
+    const row = (last_success_at: string | null, last_error: string | null = null) => ({ job: "engine", last_success_at, last_started_at: null, last_error });
+    expect(customerCheckRun(null, NOW)).toEqual({ lastFinishedAt: null, late: true, failed: false });
+    expect(customerCheckRun(row(ago(11)), NOW)).toEqual({ lastFinishedAt: ago(11), late: false, failed: false });
+    expect(customerCheckRun(row(ago(12), "owner-1: relation x broke"), NOW)).toEqual({ lastFinishedAt: ago(12), late: true, failed: true });
+  });
+
+  it("a run record that can't be read is unknown, not late", async () => {
+    const broken = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "down" } }) }) }) }) } as unknown as Parameters<typeof readCustomerCheckRun>[0];
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await readCustomerCheckRun(broken, NOW)).toBeNull();
+    vi.restoreAllMocks();
   });
 
   it("staleness says when the engine last ran, and flags 12 hours", () => {

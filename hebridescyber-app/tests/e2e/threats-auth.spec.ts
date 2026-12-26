@@ -105,6 +105,16 @@ test("a Basic customer reaches a threat's fix steps by keyboard alone", async ({
   await expect(page).toHaveURL(/\/dashboard\/threats$/);
 });
 
+test("a late check is said on the board, and beside a threat not checked yet", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "basic" }] });
+  await mockApi(page, {
+    "GET /api/threats": { json: { threats: [{ ...card, yourStatus: null }], check: { lastFinishedAt: new Date(Date.now() - 72 * 3_600_000).toISOString(), late: true, failed: false } } },
+  });
+  await page.goto("/dashboard/threats");
+  await expect(page.getByText("Threat checks are running late")).toBeVisible();
+  await expect(page.getByRole("article", { name: "NemesIIS" }).getByText(/haven't checked your systems against this threat yet\. The last complete check was 3 days ago/)).toBeVisible();
+});
+
 test("a Pro customer sees which of their assets a threat affects, and why", async ({ page }) => {
   await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "pro" }] });
   const api = await mockApi(page, {

@@ -86,6 +86,25 @@ export async function readRun(supabase: SupabaseClient, job: RunJob): Promise<{ 
   return { row: (data as RunRow | null) ?? null, migrationPending: false };
 }
 
+/** What a customer is told about the engine's runs: never the error's text, which names our tables. */
+export type CheckRun = { lastFinishedAt: string | null; late: boolean; failed: boolean };
+
+export function customerCheckRun(row: RunRow | null, now: Date): CheckRun {
+  const lastFinishedAt = row?.last_success_at ?? null;
+  return { lastFinishedAt, late: staleness(lastFinishedAt, now).stale, failed: Boolean(row?.last_error) };
+}
+
+/** Null when it can't be read: the board is still worth showing, so this never fails it. */
+export async function readCustomerCheckRun(supabase: SupabaseClient, now = new Date()): Promise<CheckRun | null> {
+  try {
+    const { row, migrationPending } = await readRun(supabase, RUN_JOBS.engine);
+    return migrationPending ? null : customerCheckRun(row, now);
+  } catch (err) {
+    console.error("[threat watch]", (err as Error).message);
+    return null;
+  }
+}
+
 /** Stamps a start, a success (the watermark moves) or a failure (it doesn't). */
 export async function recordRun(supabase: SupabaseClient, job: RunJob, update: { startedAt?: string; succeededAt?: string; error?: string | null }): Promise<string | null> {
   const row: Record<string, unknown> = { job, updated_at: new Date().toISOString() };
