@@ -14,7 +14,10 @@ const session = (access_token: string) => ({ access_token, refresh_token: "e2e-r
 // The server-side check (supabase-auth-preload.cjs) refuses any other issuer.
 const ENDED_TOKEN = `${b64url({ alg: "none", typ: "JWT" })}.${b64url({ iss: "ended", sub: TEST_USER.id, aal: "aal1", exp: expires_at })}.e2e-signature`;
 
-test("signing in again after a sign-in was ended goes on to the page asked for", async ({ page, context }) => {
+for (const [from, start, end, heading] of [
+  ["a protected page", "/dashboard/scans", /\/dashboard\/scans$/, "Scans"],
+  ["the sign-in page itself", "/login", /\/dashboard$/, "Overview"],
+] as const) test(`signing in again after a sign-in was ended works, starting from ${from}`, async ({ page, context }) => {
   await context.addCookies([
     { name: "sb-example-project-auth-token", value: `base64-${b64url(session(ENDED_TOKEN))}`, domain: "localhost", path: "/", httpOnly: false, secure: false, sameSite: "Lax" },
   ]);
@@ -29,13 +32,13 @@ test("signing in again after a sign-in was ended goes on to the page asked for",
     return route.fulfill({ status: 403, headers, json: { code: 403, error_code: "session_not_found", msg: "Session from session_id claim in JWT does not exist" } });
   });
 
-  await page.goto("/dashboard/scans");
-  await expect(page).toHaveURL(/\/login\?redirect=/);
+  await page.goto(start);
+  await expect(page).toHaveURL(/\/login/);
   await page.getByRole("button", { name: /Have a password/ }).click();
   await page.getByLabel("Email address").fill(TEST_USER.email);
   await page.getByLabel("Password", { exact: true }).fill("example-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
-  await expect(page).toHaveURL(/\/dashboard\/scans$/);
-  await expect(page.getByRole("heading", { name: "Scans", level: 1 })).toBeVisible();
+  await expect(page).toHaveURL(end);
+  await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
 });
