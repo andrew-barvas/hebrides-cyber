@@ -20,6 +20,7 @@
 import { appendFileSync } from "node:fs";
 import { readAllRows } from "../lib/pagedRead";
 import { lapseExpiredGrace } from "../lib/paymentGrace";
+import { filterConsole, forPublicLog } from "../lib/publicLog";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { applySiteLimits, readRunningSites } from "../lib/siteLimits";
@@ -38,6 +39,7 @@ type TargetRow = {
 };
 
 async function main() {
+  filterConsole();
   const windowedOnly = process.argv.includes("--windowed");
   const supabaseAdmin = createScriptSupabase();
 
@@ -55,7 +57,7 @@ async function main() {
   try {
     const { paused, resumed, errors } = await applySiteLimits(supabaseAdmin);
     if (paused + resumed > 0) console.log(`Paused ${paused} site(s) over their plan's limit, resumed ${resumed}.`);
-    for (const e of errors) console.error(`::warning::${e}`);
+    for (const e of errors) console.error(`::warning::${forPublicLog(e)}`);
   } catch (err) {
     console.error(`::warning::Site limits: ${(err as Error).message}`);
   }

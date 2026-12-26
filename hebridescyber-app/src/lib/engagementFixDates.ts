@@ -11,7 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Loaded } from "./engagementProgress";
 import type { FindingSeverity } from "./findingsView";
 import { chunk, readAllRows } from "./pagedRead";
-import { loadTestFindings, saveTestWork } from "./workList";
+import { isConfirmedFixed, loadTestFindings, saveTestWork } from "./workList";
 
 export const FIX_DATE_MAX_DAYS = 730;
 export const FIX_DATE_NOTE_CHARS = 500;
@@ -58,8 +58,10 @@ async function load(admin: SupabaseClient, e: Engagement, now: Date): Promise<Lo
     const history = (offers.get(`${f.host} ${f.check_id}`) ?? [])
       .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
       .map((r) => ({ id: r.id, dueOn: r.due_on, note: r.note, fromTeam: r.from_team, offeredAt: r.created_at, agreedAt: r.agreed_at ?? null }));
-    const agreed = history.find((o) => o.agreedAt !== null);
-    const fixed = f.retest === "fixed";
+    // Dates from before it came back were about the last time.
+    const current = f.returned ? history.filter((o) => Date.parse(o.offeredAt) > Date.parse(f.returned!.at)) : history;
+    const agreed = current.find((o) => o.agreedAt !== null);
+    const fixed = isConfirmedFixed(f);
     const workDue = f.work?.due_on ?? null;
     return {
       id: f.id,
@@ -69,7 +71,7 @@ async function load(admin: SupabaseClient, e: Engagement, now: Date): Promise<Lo
       severity: f.severity,
       fixed,
       agreed: agreed ? { dueOn: agreed.dueOn, agreedAt: agreed.agreedAt!, late: !fixed && agreed.dueOn < today } : null,
-      open: !fixed && history[0] && history[0].agreedAt === null ? history[0] : null,
+      open: !fixed && current[0] && current[0].agreedAt === null ? current[0] : null,
       workDue: agreed && workDue !== agreed.dueOn ? workDue : null,
       history,
     };

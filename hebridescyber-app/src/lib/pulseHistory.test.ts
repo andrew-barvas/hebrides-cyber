@@ -34,6 +34,7 @@ describe("pulseDay", () => {
       threats_exposed: 2,
     });
     expect(pulseDay(pulse({ findings: null, certificates: null, threats: null, couldNotCheck: ["findings"] }))).toEqual({ sites_monitored: 3, sites_checked: 2 });
+    expect(pulseDay(pulse({ findings: { ...pulse().findings!, open: 4, complete: false } }))).not.toHaveProperty("findings_open");
   });
 });
 

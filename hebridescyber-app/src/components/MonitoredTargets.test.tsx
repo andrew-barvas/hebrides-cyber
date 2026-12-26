@@ -18,6 +18,8 @@ const { getUserMock, fromMock, rpcMock, insertMock, state } = vi.hoisted(() => (
     targets: [] as Array<{ id: string; target_url: string; created_at: string }>,
     cap: 1,
     paused: [] as string[],
+    pausesFail: false,
+    theirs: [] as string[],
   },
 }));
 
@@ -37,6 +39,8 @@ beforeEach(() => {
   state.targets = [];
   state.cap = 1;
   state.paused = [];
+  state.pausesFail = false;
+  state.theirs = [];
   getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } } });
   rpcMock.mockImplementation(() => Promise.resolve({ data: state.cap, error: null }));
   insertMock.mockReset();
@@ -46,8 +50,8 @@ beforeEach(() => {
     if (table === "monitored_targets") {
       return {
         select: (columns: string) =>
-          columns === "id, paused_at"
-            ? Promise.resolve({ data: state.targets.map((t) => ({ id: t.id, paused_at: state.paused.includes(t.id) ? "2027-01-01T00:00:00Z" : null })), error: null })
+          columns === "id, owner, paused_at"
+            ? Promise.resolve(state.pausesFail ? { data: null, error: { message: "down" } } : { data: state.targets.map((t) => ({ id: t.id, owner: state.theirs.includes(t.id) ? "someone" : "user-1", paused_at: state.paused.includes(t.id) ? "2027-01-01T00:00:00Z" : null })), error: null })
             : { order: () => Promise.resolve({ data: state.targets, error: null }) },
         insert: insertMock,
         delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
@@ -81,6 +85,19 @@ describe("MonitoredTargets", () => {
     expect(await screen.findByText("Some of your sites are paused")).toBeInTheDocument();
     expect(screen.getAllByText("Paused")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Add site" })).toBeDisabled();
+  });
+
+  it("says when it couldn't read which are paused, and never offers another account's sites", async () => {
+    state.targets = ["a", "b", "c"].map((id) => ({ id, target_url: `https://${id}.example.com`, created_at: "2026-01-01T00:00:00Z" }));
+    state.paused = ["b", "c"];
+    state.theirs = ["c"];
+    const page = render(<MonitoredTargets />);
+    await screen.findByText("Some of your sites are paused");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    page.unmount();
+    state.pausesFail = true;
+    render(<MonitoredTargets />);
+    expect(await screen.findByText(/couldn't check whether any of your sites are paused/)).toBeInTheDocument();
   });
 
   it("uses singular 'site' when the cap is 1", async () => {

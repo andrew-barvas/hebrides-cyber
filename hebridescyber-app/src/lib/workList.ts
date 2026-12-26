@@ -24,7 +24,7 @@ import { planGate } from "./planAccess";
 import { findingPenalty } from "./scanners/riskScore";
 import { THREAT_EXPOSURES_TIER, threatWatchEnabled } from "./threatWatch/config";
 import { LIST_PAGE_MAX, loadExposureList, type ListedExposure } from "./threatWatch/exposureList";
-import { watchFixed, type Watched } from "./testFindingWatch";
+import { findReturned, type Returned } from "./testFindingWatch";
 import { UNRESOLVED_WORK_STATUSES } from "./threatWatch/filters";
 
 export type WorkProduct = "scan" | "threat" | "test";
@@ -66,7 +66,7 @@ const fail = (error: { message: string }): never => {
 
 // ---- Penetration-test findings ----
 
-export type TestWork = { engagement_id: string; host: string; check_id: string; assignee: string | null; due_on: string | null; status: TestWorkStatus; status_at: string; issue_key: string | null; issue_url: string | null };
+export type TestWork = { engagement_id: string; host: string; check_id: string; assignee: string | null; due_on: string | null; status: TestWorkStatus; status_at: string; issue_key: string | null; issue_url: string | null; updated_at?: string };
 export type TestFinding = {
   id: string;
   engagementId: string;
@@ -80,13 +80,19 @@ export type TestFinding = {
   retest: RetestStatus;
   retestedAt: string | null;
   work: TestWork | null;
-  /** For one a retest showed fixed: what scans have seen since, or null when none has answered. */
-  watched: Watched | null;
+  /** A retest showed it fixed, and a scan has seen it since. */
+  returned: Returned | null;
 };
+
+/** A retest showed it fixed and no scan has seen it since: nothing left to do. */
+export const isConfirmedFixed = (f: Pick<TestFinding, "retest"> & { returned?: Returned | null }): boolean => f.retest === "fixed" && !f.returned;
+
+/** Whether something recorded at `at` is about the time before the finding came back. */
+const beforeReturn = (f: TestFinding, at: string | undefined): boolean => Boolean(f.returned && at && Date.parse(at) <= Date.parse(f.returned.at));
 
 type Detail = Pick<TestFinding, "id" | "host" | "check_id" | "severity" | "title" | "remediation" | "business_impact">;
 const DETAIL = "id, host, check_id, severity, title, remediation, business_impact";
-const WORK_COLUMNS = "engagement_id, host, check_id, assignee, due_on, status, status_at, issue_key, issue_url";
+const WORK_COLUMNS = "engagement_id, host, check_id, assignee, due_on, status, status_at, issue_key, issue_url, updated_at";
 const workKey = (engagementId: string, host: string, checkId: string) => `${engagementId} ${host} ${checkId}`;
 
 /** Every confirmed penetration-test finding on the account, fixed ones too. Throws when anything couldn't be read. */
@@ -115,7 +121,7 @@ export async function loadTestFindings(sb: SupabaseClient, ownerId: string): Pro
   const found: TestFinding[] = [];
   const add = (f: Detail, engagementId: string, retest: RetestStatus, retestedAt: string | null) => {
     const { id, host, check_id, severity, title, remediation, business_impact } = f;
-    found.push({ id, host, check_id, severity, title, remediation, business_impact, engagementId, reference: reference.get(engagementId) ?? "", retest, retestedAt, work: workOf.get(workKey(engagementId, host, check_id)) ?? null, watched: null });
+    found.push({ id, host, check_id, severity, title, remediation, business_impact, engagementId, reference: reference.get(engagementId) ?? "", retest, retestedAt, work: workOf.get(workKey(engagementId, host, check_id)) ?? null, returned: null });
   };
   for (const f of live.rows) if (reference.has(f.engagement_id) && !reported.has(f.engagement_id)) add(f, f.engagement_id, "not_retested", null);
   for (const ids of chunk([...published.keys()])) {
@@ -125,10 +131,11 @@ export async function loadTestFindings(sb: SupabaseClient, ownerId: string): Pro
     if (!items.ok) return fail(items.error);
     for (const i of items.rows) add(i, published.get(i.report_id)!, i.retest_status, i.retested_at);
   }
-  const fixed = found.filter((f) => f.retest === "fixed");
+  // Information-only findings are never on the list, so there is nothing to put back.
+  const fixed = found.filter((f) => f.retest === "fixed" && f.severity !== "info");
   if (fixed.length > 0) {
-    const watched = await watchFixed(sb, ownerId, fixed);
-    for (const f of fixed) f.watched = watched.get(f.id) ?? null;
+    const returned = await findReturned(sb, ownerId, fixed);
+    for (const f of fixed) f.returned = returned.get(f.id) ?? null;
   }
   return found;
 }
@@ -216,7 +223,10 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
   const today = now.toISOString().slice(0, 10);
   for (const f of tests ?? []) {
     const assignee = person.get(f.work?.assignee ?? "") ?? null;
-    const state = testFixState({ retest: f.retest, retestedAt: f.retestedAt, work: f.work, assigned: assignee !== null, returnedAt: f.watched?.state === "returned" ? f.watched.at : null });
+    // Back again: what was said before that is about the last time, and each scan that still sees it answers a claimed fix, as a retest would.
+    const work = beforeReturn(f, f.work?.status_at) ? null : f.work;
+    const state = testFixState({ ...(f.returned ? { retest: "still_present", retestedAt: f.returned.seenAt } : { retest: f.retest, retestedAt: f.retestedAt }), work, assigned: assignee !== null });
+    const dueOn = beforeReturn(f, f.work?.updated_at) ? null : (f.work?.due_on ?? null);
     if (!UNFINISHED.has(state)) continue;
     const base = findingPenalty({ severity: f.severity });
     if (base === 0) continue; // information only: nothing to fix
@@ -234,11 +244,11 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
       score: weighted(base, factors),
       reason: `Proved in a penetration test. ${explainFactors(factors)}`,
       state,
-      fixFailed: f.retest !== "fixed" && f.work?.status === "fixed" && state === "in_progress",
-      returned: f.watched?.state === "returned",
+      fixFailed: work?.status === "fixed" && state === "in_progress",
+      returned: f.returned !== null,
       assignee,
-      dueAt: f.work?.due_on ?? null,
-      overdue: Boolean(f.work?.due_on && f.work.due_on < today),
+      dueAt: dueOn,
+      overdue: Boolean(dueOn && dueOn < today),
       ticket: f.work?.issue_url ? { key: f.work.issue_key ?? "Ticket", url: f.work.issue_url } : null,
     });
   }

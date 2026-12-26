@@ -172,7 +172,7 @@ describe("enqueue-scheduled-scans on accounts larger than one database answer", 
       (db) => db.fail({ table, op: "select", message: "statement timeout", after: 1 })
     );
     expect(exit).toHaveBeenCalledWith(1);
-    expect(error).toHaveBeenCalledWith(expect.any(String), "statement timeout");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("statement timeout"));
     expect(log).not.toHaveBeenCalled();
     expect(queued).toEqual([]);
   }, 60_000);
@@ -192,7 +192,7 @@ describe("enqueue-scheduled-scans on accounts larger than one database answer", 
       (db) => db.fail({ table, op: "select", message: "statement timeout" })
     );
     expect(queued).toEqual([]);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("t-00001"), "statement timeout");
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/t-00001.*statement timeout/));
     expect(JSON.stringify(error.mock.calls)).not.toContain("site-1.test");
     expect(log).toHaveBeenCalledWith(expect.stringContaining("1 unreadable"));
   });

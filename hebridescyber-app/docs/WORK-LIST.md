@@ -44,12 +44,15 @@ A fixed weakness can come back with a new release. The scanner already looks for
 the same check on the same system, so `src/lib/testFindingWatch.ts` reads what it
 recorded after the retest. No extra traffic is sent and no scan is started.
 
-- **Seen again:** the finding returns to this list as open, the report on the
+- **Seen again:** a scan first saw it after the retest. The finding returns to this list as open, the report on the
   engagement page says when, and the customer gets one email (`testFindingReturns.ts`,
   daily, migration 144). The published report itself doesn't change.
-- **Looked for and gone:** the engagement page says when it was last checked.
-- **No answer since the retest:** nothing is shown. That includes findings a person
-  wrote by hand, which have no check behind them, and systems that aren't scanned.
+- **Never stopped being reported, or gone for under a week:** it stays the scan's own
+  finding. A scanner that reads a version number can't see every patch, so its
+  report says nothing about the fix.
+- **Marked as a false positive, accepted or snoozed** in the scan findings: it isn't put back.
+- **Not seen:** nothing is said, because no scan may have looked. That includes
+  findings a person wrote by hand, which have no check behind them.
 
 ## When something can't be read
 

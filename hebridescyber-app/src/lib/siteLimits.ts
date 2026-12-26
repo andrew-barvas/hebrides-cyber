@@ -13,8 +13,8 @@ import { chunk, readAllRows } from "./pagedRead";
 import { sendPlainEmail } from "./plainEmail";
 import { isSubscriptionPlan } from "./planAccess";
 
-type Site = { id: string; owner: string; target_url: string; created_at: string; paused_at: string | null };
-const COLUMNS = "id, owner, target_url, created_at, paused_at";
+type Site = { id: string; owner: string; target_url: string; created_at: string; paused_at: string | null; pause_told_at: string | null };
+const COLUMNS = "id, owner, target_url, created_at, paused_at, pause_told_at";
 
 /** These accounts' sites that aren't paused, with `columns` (which must include id). Throws when they couldn't be read. */
 export async function readRunningSites<T extends { id: string }>(db: SupabaseClient, owners: readonly string[], columns: string): Promise<T[]> {
@@ -33,10 +33,10 @@ export async function readRunningSites<T extends { id: string }>(db: SupabaseCli
 const oldestFirst = (a: Site, b: Site) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id);
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname : url);
 
-/** Pauses or resumes, and records it. The sites it changed: another run may have got there first. */
+/** Pauses or resumes, and records it. A customer who pauses a site themselves needs no email about it. The sites it changed: another run may have got there first. */
 async function setPaused(db: SupabaseClient, owner: string, sites: readonly Site[], pausedAt: string | null, actorId: string | null): Promise<Site[]> {
   if (sites.length === 0) return [];
-  const update = db.from("monitored_targets").update({ paused_at: pausedAt }).eq("owner", owner).in("id", sites.map((s) => s.id));
+  const update = db.from("monitored_targets").update({ paused_at: pausedAt, pause_told_at: pausedAt && actorId ? pausedAt : null }).eq("owner", owner).in("id", sites.map((s) => s.id));
   const { data, error } = await (pausedAt ? update.is("paused_at", null) : update.not("paused_at", "is", null)).select("id");
   if (error) throw new Error(error.message);
   const ids = new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id));
@@ -71,14 +71,16 @@ export async function applySiteLimits(db: SupabaseClient, now: Date = new Date()
     const places = ENTITLEMENTS[plan].monitoredSites;
     const all = (sites.get(owner) ?? []).sort(oldestFirst);
     const running = all.filter((s) => !s.paused_at);
+    const paused = all.filter((s) => s.paused_at);
     try {
-      if (running.length > places) {
-        const paused = await setPaused(db, owner, running.slice(places), now.toISOString(), null);
-        out.paused += paused.length;
-        if (paused.length > 0 && !(await tellPaused(db, owner, running.slice(0, places), paused))) out.errors.push("a customer wasn't emailed about their paused sites");
-      } else if (running.length < places) {
-        out.resumed += (await setPaused(db, owner, all.filter((s) => s.paused_at).slice(0, places - running.length), null, null)).length;
-      }
+      const pausing = await setPaused(db, owner, running.slice(places), now.toISOString(), null);
+      const resuming = await setPaused(db, owner, paused.slice(0, Math.max(0, places - running.length)), null, null);
+      out.paused += pausing.length;
+      out.resumed += resuming.length;
+      const untold = [...pausing, ...paused.filter((s) => !s.pause_told_at && !resuming.includes(s))];
+      if (untold.length === 0) continue;
+      const stillRunning = [...running.filter((s) => !pausing.includes(s)), ...resuming].sort(oldestFirst);
+      if (!(await tellPaused(db, owner, { places, running: stillRunning, paused: all.filter((s) => !stillRunning.includes(s)), untold }, now))) out.errors.push("a customer wasn't emailed about their paused sites, so the next run tries again");
     } catch (err) {
       out.errors.push(`an account's sites could not be paused or resumed: ${(err as Error).message}`);
     }
@@ -86,23 +88,40 @@ export async function applySiteLimits(db: SupabaseClient, now: Date = new Date()
   return out;
 }
 
-async function tellPaused(db: SupabaseClient, owner: string, running: readonly Site[], paused: readonly Site[]): Promise<boolean> {
-  const { data, error } = await db.from("users").select("email").eq("id", owner).maybeSingle();
-  if (error) console.error("[site-limits] could not read a customer's address:", error.message);
-  const email = (data as { email: string | null } | null)?.email;
+/** One email about every paused site. False when it wasn't sent; the next run sends it instead. */
+async function tellPaused(db: SupabaseClient, owner: string, s: { places: number; running: readonly Site[]; paused: readonly Site[]; untold: readonly Site[] }, now: Date): Promise<boolean> {
+  const { data: user, error } = await db.from("users").select("email").eq("id", owner).maybeSingle();
+  if (error) throw new Error(error.message);
+  const email = (user as { email: string | null } | null)?.email;
   if (!email) return false;
+  // Marked before the email, so two runs can't both send it; unmarked if it doesn't go.
+  const mark = (at: string | null, ids: string[]) => {
+    const update = db.from("monitored_targets").update({ pause_told_at: at }).eq("owner", owner).in("id", ids);
+    return (at ? update.is("pause_told_at", null) : update).select("id");
+  };
+  const marked = await mark(now.toISOString(), s.untold.map((u) => u.id));
+  if (marked.error) throw new Error(marked.error.message);
+  const ids = ((marked.data ?? []) as Array<{ id: string }>).map((r) => r.id);
+  if (ids.length === 0) return true;
+  if (await sendPausedEmail(email, s)) return true;
+  const undone = await mark(null, ids);
+  if (undone.error) throw new Error(`a customer is marked as told about paused sites when they weren't: ${undone.error.message}`);
+  return false;
+}
+
+function sendPausedEmail(email: string, { places, running, paused }: { places: number; running: readonly Site[]; paused: readonly Site[] }): Promise<boolean> {
   const site = (process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk").replace(/\/$/, "");
   const list = (sites: readonly Site[]) => sites.map((s) => `- ${hostOf(s.target_url)}`).join("\n");
   return sendPlainEmail(
     email,
-    paused.length === 1 ? "One of your sites has been paused" : `${paused.length} of your sites have been paused`,
+    paused.length === 1 ? "One of your sites is paused" : `${paused.length} of your sites are paused`,
     `Hi,
 
-Your plan now covers ${running.length} site${running.length === 1 ? "" : "s"}, and you have ${running.length + paused.length}. We've kept scanning the ones you added first:
+Your plan covers ${places} site${places === 1 ? "" : "s"}, and you have ${running.length + paused.length}. We're still scanning:
 
 ${list(running)}
 
-Scheduled scans of these have paused:
+Scheduled scans of these are paused:
 
 ${list(paused)}
 

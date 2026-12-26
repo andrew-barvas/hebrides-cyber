@@ -54,7 +54,7 @@ function builder(table: string) {
 
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: m.auth, supabaseAdmin: { from: (t: string) => builder(t) } }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: m.requireAdmin, supabaseAdmin: {} }));
-vi.mock("@/lib/testFindingWatch", () => ({ watchFixed: m.watch }));
+vi.mock("@/lib/testFindingWatch", () => ({ findReturned: m.watch }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("@/lib/htmlPdf", () => ({ renderHtmlPdf: m.pdf }));
 vi.mock("@/lib/engagements", async (original) => ({ ...(await original<typeof import("@/lib/engagements")>()), loadEngagement: m.load }));
@@ -130,18 +130,18 @@ describe("GET /api/engagements/<id>/report", () => {
   });
 
   it("says what later scans saw of a fixed finding, for the customer's account, and still opens when that can't be read", async () => {
-    expect(json(await call(reportHandler, "GET")).watched).toEqual({});
+    expect(json(await call(reportHandler, "GET")).returned).toEqual({});
     expect(m.watch).not.toHaveBeenCalled();
-    itemOver = { check_id: "tls.expired", retest_status: "fixed", retested_at: "2027-01-01T00:00:00Z" };
-    const seen = { state: "returned", at: "2027-01-05T00:00:00Z" };
+    itemOver = { check_id: "tls.expired", severity: "high", outcome: "confirmed", retest_status: "fixed", retested_at: "2027-01-01T00:00:00Z" };
+    const seen = { at: "2027-01-05T00:00:00Z", seenAt: "2027-01-06T00:00:00Z" };
     m.watch.mockResolvedValue(new Map([["i1", seen]]));
-    expect(json(await call(reportHandler, "GET")).watched).toEqual({ i1: seen });
+    expect(json(await call(reportHandler, "GET")).returned).toEqual({ i1: seen });
     expect(m.watch).toHaveBeenCalledWith(expect.anything(), OWNER, [{ id: "i1", host: "a.example", check_id: "tls.expired", retestedAt: "2027-01-01T00:00:00Z" }]);
     vi.spyOn(console, "error").mockImplementationOnce(() => {});
     m.watch.mockRejectedValue(new Error("down"));
     const res = await call(reportHandler, "GET");
     expect(res._getStatusCode()).toBe(200);
-    expect(json(res).watched).toBeNull();
+    expect(json(res).returned).toBeNull();
   });
 
   it("lets an admin read it too", async () => {

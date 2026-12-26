@@ -48,16 +48,13 @@ describe("EngagementReportSection", () => {
   });
 
   it("says what later scans saw of a fixed finding, and when that isn't known", async () => {
-    const watched = (w: unknown) => (url: string) => (url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: REPORT, items: ITEMS, watched: w }));
+    const answer = (w: unknown) => (url: string) => (url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: REPORT, items: ITEMS, returned: w }));
     const show = (w: unknown) => {
-      fetchMock.mockImplementation(watched(w));
+      fetchMock.mockImplementation(answer(w));
       return render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
     };
-    let page = show({ i1: { state: "returned", at: "2027-01-05T00:00:00Z" } });
-    expect(await screen.findByText(/saw this again on 5 January 2027/)).toBeInTheDocument();
-    page.unmount();
-    page = show({ i1: { state: "clear", at: "2027-01-06T00:00:00Z" } });
-    expect(await screen.findByText(/gone when checked on 6 January 2027/)).toBeInTheDocument();
+    const page = show({ i1: { at: "2027-01-05T00:00:00Z", seenAt: "2027-01-06T00:00:00Z" } });
+    expect(await screen.findByText(/first on 5 January 2027/)).toBeInTheDocument();
     page.unmount();
     show(null);
     expect(await screen.findByText(/couldn't check whether later scans/)).toBeInTheDocument();

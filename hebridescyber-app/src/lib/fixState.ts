@@ -66,13 +66,8 @@ export function exposureFixState(status: ExposureStatus, assigned: boolean): Fix
 export const TEST_WORK_STATUSES = ["open", "in_progress", "fixed"] as const;
 export type TestWorkStatus = (typeof TEST_WORK_STATUSES)[number];
 
-export function testFixState(f: { retest: RetestStatus; retestedAt: string | null; work: { status: TestWorkStatus; status_at: string } | null; assigned: boolean; /** When a scan saw it again after the retest that showed it fixed. */ returnedAt?: string | null }): FixState {
-  if (f.retest === "fixed") {
-    if (!f.returnedAt) return "confirmed_fixed";
-    // What was said before it came back is about the last time.
-    const since = f.work && Date.parse(f.work.status_at) > Date.parse(f.returnedAt) ? f.work.status : "open";
-    return since === "fixed" ? "fixed_unchecked" : since === "in_progress" ? "in_progress" : waiting(f.assigned);
-  }
+export function testFixState(f: { retest: RetestStatus; retestedAt: string | null; work: { status: TestWorkStatus; status_at: string } | null; assigned: boolean }): FixState {
+  if (f.retest === "fixed") return "confirmed_fixed";
   if (f.work?.status === "fixed") {
     // A retest since then still found it, so the claim didn't hold.
     const disproved = f.retest === "still_present" && f.retestedAt !== null && Date.parse(f.retestedAt) >= Date.parse(f.work.status_at);

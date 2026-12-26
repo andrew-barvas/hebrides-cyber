@@ -436,7 +436,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
   describe("engagement_finding_work", () => {
     it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
       const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";
-      const RETURNED = "insert into engagement_finding_returns (engagement_id, owner, host, check_id, seen_at) values ($1, $2, 'a.example', 'tls.expired', now())";
+      const RETURNED = "insert into engagement_finding_returns (engagement_id, owner, host, check_id, seen_at) values ($1, $2, 'a.example', 'tls.expired', '2027-01-05')";
       await seededEngagement(
         "ref-work",
         async (eng) => {
@@ -768,9 +768,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await db.pool.query("update monitored_targets set paused_at = '2027-01-01' where owner = $1", [A]);
       try {
         await asActor(db, asA, async (c) => {
-          await attempt(c, "update monitored_targets set paused_at = null, criticality = 'low' where owner = $1", [A]);
-          const { rows } = await c.query("select paused_at, criticality from monitored_targets where owner = $1", [A]);
-          expect(rows.every((r) => r.paused_at !== null && r.criticality === "low")).toBe(true);
+          await attempt(c, "update monitored_targets set paused_at = null, pause_told_at = now(), criticality = 'low' where owner = $1", [A]);
+          const { rows } = await c.query("select paused_at, pause_told_at, criticality from monitored_targets where owner = $1", [A]);
+          expect(rows.every((r) => r.paused_at !== null && r.pause_told_at === null && r.criticality === "low")).toBe(true);
         });
       } finally {
         await db.pool.query("update monitored_targets set paused_at = null where owner = $1", [A]);

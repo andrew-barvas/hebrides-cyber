@@ -3,11 +3,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { notifyOwner } from "./engagementNotify";
-import { chunk, readAllRows } from "./pagedRead";
+import { readAllRows } from "./pagedRead";
 import { loadTestFindings } from "./workList";
 
-type Open = { id: string; engagement_id: string; host: string; check_id: string };
-const keyOf = (r: { engagement_id: string; host: string; check_id: string }) => `${r.engagement_id} ${r.host} ${r.check_id}`;
+type Told = { id: string; engagement_id: string; host: string; check_id: string; seen_at: string };
+/** One return of one finding. Going quiet for a few days and coming back keeps the date, so it isn't news again. */
+const keyOf = (r: Omit<Told, "id">) => `${r.engagement_id} ${r.host} ${r.check_id} ${Date.parse(r.seen_at)}`;
 
 /**
  * Emails each customer once when something a retest showed fixed is seen again
@@ -21,18 +22,13 @@ export async function alertReturnedFindings(sb: SupabaseClient, now: Date = new 
 
   for (const owner of owners) {
     try {
-      const back = (await loadTestFindings(sb, owner)).filter((f) => f.watched?.state === "returned").map((f) => ({ engagement_id: f.engagementId, host: f.host, check_id: f.check_id, seen_at: f.watched!.at }));
+      const back = (await loadTestFindings(sb, owner)).flatMap((f) => (f.returned ? [{ engagement_id: f.engagementId, host: f.host, check_id: f.check_id, seen_at: f.returned.at }] : []));
+      if (back.length === 0) continue;
       out.returned += back.length;
-      const told = await readAllRows<Open>(() => sb.from("engagement_finding_returns").select("id, engagement_id, host, check_id").eq("owner", owner).is("cleared_at", null));
+      const told = await readAllRows<Told>(() => sb.from("engagement_finding_returns").select("id, engagement_id, host, check_id, seen_at").eq("owner", owner));
       if (!told.ok) {
         if (isMissingSchemaError(told.error)) continue;
         throw new Error(told.error.message);
-      }
-      const still = new Set(back.map(keyOf));
-      const gone = told.rows.filter((r) => !still.has(keyOf(r))).map((r) => r.id);
-      for (const ids of chunk(gone)) {
-        const { error } = await sb.from("engagement_finding_returns").update({ cleared_at: now.toISOString() }).in("id", ids);
-        if (error) throw new Error(error.message);
       }
       const known = new Set(told.rows.map(keyOf));
       const fresh = back.filter((r) => !known.has(keyOf(r)));
@@ -40,12 +36,14 @@ export async function alertReturnedFindings(sb: SupabaseClient, now: Date = new 
       // Recorded before the email, so two runs can't both send it; taken back if it doesn't go.
       const { data, error } = await sb.from("engagement_finding_returns").insert(fresh.map((r) => ({ owner, ...r }))).select("id");
       if (error) throw new Error(error.message);
-      const many = fresh.length > 1;
+      // A repeat engagement can hold the same weakness as the one before it.
+      const count = new Set(fresh.map((r) => `${r.host} ${r.check_id}`)).size;
+      const many = count > 1;
       const sent = await notifyOwner(
         sb,
         owner,
-        many ? `${fresh.length} fixed weaknesses may be back` : "A fixed weakness may be back",
-        `Your regular scan has seen ${many ? `${fresh.length} weaknesses` : "a weakness"} again that we found in your penetration test, and that a retest showed was fixed. A new release or a restored backup can bring one back. We have put ${many ? "them" : "it"} back on your work list, where you can see which ${many ? "they are" : "it is"}.`,
+        many ? `${count} fixed weaknesses may be back` : "A fixed weakness may be back",
+        `Your regular scan has seen ${many ? `${count} weaknesses` : "a weakness"} again that we found in your penetration test, and that a retest showed was fixed. A new release or a restored backup can bring one back. We have put ${many ? "them" : "it"} back on your work list, where you can see which ${many ? "they are" : "it is"}.`,
         "/dashboard/work",
         "Open your work list",
       );

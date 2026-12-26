@@ -17,7 +17,8 @@ const dayOf = (at: Date) => at.toISOString().slice(0, 10);
 export function pulseDay(p: Pulse): Record<string, number | boolean | null> {
   return {
     ...(p.sites && { sites_monitored: p.sites.monitored, sites_checked: p.sites.checkedRecently }),
-    ...(p.findings && {
+    // A count known to be short would replace a whole one from earlier that day.
+    ...(p.findings?.complete && {
       findings_open: p.findings.open,
       findings_critical: p.findings.critical,
       findings_high: p.findings.high,

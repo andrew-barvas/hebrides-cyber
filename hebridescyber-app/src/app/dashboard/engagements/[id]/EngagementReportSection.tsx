@@ -10,24 +10,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { downloadFile } from "@/lib/downloadFile";
 import { OUTCOME_LABEL, RETEST_LABEL } from "@/lib/engagementReportRules";
-import type { Watched } from "@/lib/testFindingWatch";
+import type { Returned } from "@/lib/testFindingWatch";
 
 type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null; updated_at?: string };
 type Version = { version: number; sha256: string; published_at: string; content_deleted_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string };
-/** What regular scans have seen since a retest, by finding. Null when that couldn't be read. */
-type Loaded = { report: Report; items: Item[]; watched?: Record<string, Watched> | null };
+/** Fixed findings a regular scan has seen since their retest. Null when that couldn't be read. */
+type Loaded = { report: Report; items: Item[]; returned?: Record<string, Returned> | null };
 
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
-function SinceRetest({ seen }: { seen: Watched | undefined }) {
-  if (!seen) return null;
-  const on = new Date(seen.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-  return seen.state === "returned" ? (
-    <p className="mt-1 text-xs text-warning">Your regular scan saw this again on {on}. It is back on your work list.</p>
-  ) : (
-    <p className="mt-1 text-xs text-cybermuted">Your regular scans look for this too. It was gone when checked on {on}.</p>
-  );
+function SinceRetest({ back }: { back: Returned | undefined }) {
+  if (!back) return null;
+  const on = new Date(back.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  return <p className="mt-1 text-xs text-warning">Your regular scan has seen this since the retest, first on {on}. It is back on your work list.</p>;
 }
 
 export default function EngagementReportSection({ engagementId, accessToken, onLoaded }: { engagementId: string; accessToken: string; onLoaded?: (published: boolean) => void }) {
@@ -109,7 +105,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
 
       <p className="mt-3 text-sm font-medium">{counts.length ? counts.map(([s, n]) => `${n} ${s}`).join(" · ") : "No findings were recorded."}</p>
 
-      {data.watched === null && <p className="mt-3 text-sm text-warning">We couldn&apos;t check whether later scans have seen a fixed finding again. Reload the page to try again.</p>}
+      {data.returned === null && <p className="mt-3 text-sm text-warning">We couldn&apos;t check whether later scans have seen a fixed finding again. Reload the page to try again.</p>}
 
       {items.length > 0 && (
         <ol className="mt-3 space-y-2">
@@ -123,7 +119,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
               <p className="mt-1 text-xs">
                 {OUTCOME_LABEL[it.outcome] ?? it.outcome} · {RETEST_LABEL[it.retest_status] ?? it.retest_status}
               </p>
-              <SinceRetest seen={data.watched?.[it.id]} />
+              <SinceRetest back={data.returned?.[it.id]} />
               {it.business_impact && <p className="mt-1 text-xs text-cybermuted">{it.business_impact}</p>}
             </li>
           ))}

@@ -6,6 +6,7 @@ import { supabase } from "@/lib/supabaseClient";
 import { getSession } from "@/lib/auth";
 import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
+import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
@@ -77,6 +78,9 @@ export default function MonitoredTargets() {
   const [cap, setCap] = useState<number | null>(null);
   /** Sites the plan no longer covers (migration 145). */
   const [paused, setPaused] = useState<ReadonlySet<string>>(new Set());
+  const [pausesUnread, setPausesUnread] = useState(false);
+  /** A team member can also see the sites of the account they belong to, which aren't theirs to choose between. */
+  const [own, setOwn] = useState<ReadonlySet<string>>(new Set());
 
   async function load() {
     const {
@@ -103,9 +107,11 @@ export default function MonitoredTargets() {
     }
 
     // Separate too, for a database without migration 145, where none can be paused.
-    const { data: pauses, error: pausesError } = await supabase.from("monitored_targets").select("id, paused_at");
-    if (pausesError) console.error("Could not read which sites are paused:", pausesError.message);
-    setPaused(new Set(((pauses ?? []) as Array<{ id: string; paused_at: string | null }>).filter((r) => r.paused_at).map((r) => r.id)));
+    const { data: pauses, error: pausesError } = await supabase.from("monitored_targets").select("id, owner, paused_at");
+    const mine = ((pauses ?? []) as Array<{ id: string; owner: string; paused_at: string | null }>).filter((r) => r.owner === user?.id);
+    setPausesUnread(Boolean(pausesError) && !isMissingSchemaError(pausesError));
+    setOwn(new Set(mine.map((r) => r.id)));
+    setPaused(new Set(mine.filter((r) => r.paused_at).map((r) => r.id)));
 
     if (user) {
       // On error (e.g. migration 018 not yet applied to this database —
@@ -191,11 +197,12 @@ export default function MonitoredTargets() {
         )}
       </p>
 
+      {pausesUnread && <p className="mb-4 text-sm text-warning">We couldn&apos;t check whether any of your sites are paused. Reload the page to try again.</p>}
       {paused.size > 0 && cap !== null && cap > 0 && (
         <PausedSites
           key={[...paused].sort().join()}
-          sites={targets.map((t) => ({ id: t.id, target_url: t.target_url, paused: paused.has(t.id) }))}
-          places={Math.min(cap, targets.length)}
+          sites={targets.filter((t) => own.has(t.id)).map((t) => ({ id: t.id, target_url: t.target_url, paused: paused.has(t.id) }))}
+          places={Math.min(cap, own.size)}
           onSaved={load}
         />
       )}

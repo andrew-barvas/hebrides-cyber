@@ -54,14 +54,6 @@ describe("testFixState", () => {
     expect(testFixState({ ...failed, retestedAt: "2026-12-11T00:00:00Z", work: work("fixed") })).toBe("in_progress");
     expect(testFixState({ ...failed, retestedAt: "2026-12-09T00:00:00Z", work: work("fixed") })).toBe("fixed_unchecked");
   });
-  it("reopens when a scan sees it again after the retest, whatever was said before that", () => {
-    const back = { retest: "fixed" as const, retestedAt: "2026-12-11T00:00:00Z", returnedAt: "2026-12-15T00:00:00Z", assigned: false };
-    expect(testFixState({ ...back, work: work("fixed") })).toBe("open");
-    expect(testFixState({ ...back, work: work("in_progress"), assigned: true })).toBe("assigned");
-    expect(testFixState({ ...back, work: work("in_progress", "2026-12-16T00:00:00Z") })).toBe("in_progress");
-    expect(testFixState({ ...back, work: work("fixed", "2026-12-16T00:00:00Z") })).toBe("fixed_unchecked");
-    expect(testFixState({ ...back, returnedAt: null, work: work("open") })).toBe("confirmed_fixed");
-  });
   it("otherwise follows the person working on it", () => {
     const base = { retest: "not_retested" as const, retestedAt: null };
     expect(testFixState({ ...base, work: null, assigned: false })).toBe("open");

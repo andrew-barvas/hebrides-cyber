@@ -7,7 +7,7 @@ import { applySiteLimits, chooseMonitoredSites, readRunningSites } from "./siteL
 import { memoryDb } from "./threatWatch/testDb";
 
 const NOW = new Date("2027-01-10T08:00:00Z");
-const site = (n: number, over = {}) => ({ id: `s${n}`, owner: "ann", target_url: `https://site-${n}.example`, created_at: `2026-0${n}-01T00:00:00Z`, paused_at: null, ...over });
+const site = (n: number, over = {}) => ({ id: `s${n}`, owner: "ann", target_url: `https://site-${n}.example`, created_at: `2026-0${n}-01T00:00:00Z`, paused_at: null, pause_told_at: null, ...over });
 const seed = (plan = "pro", sites = [1, 2, 3, 4, 5].map((n) => site(n)), status = "active") =>
   memoryDb({
     subscriptions: [{ id: "sub", owner: "ann", plan, status }],
@@ -57,12 +57,30 @@ describe("applySiteLimits", () => {
     expect(running(d)).toHaveLength(5);
   });
 
-  it("reports an email that didn't go, naming no address or site", async () => {
-    m.send.mockResolvedValue(false);
-    const { paused, errors } = await applySiteLimits(seed().client, NOW);
+  it("reports an email that didn't go, naming no address or site, and the next run sends it", async () => {
+    m.send.mockResolvedValueOnce(false);
+    const d = seed();
+    const { paused, errors } = await applySiteLimits(d.client, NOW);
     expect(paused).toBe(2);
     expect(errors).toHaveLength(1);
     expect(errors[0]).not.toMatch(/example/);
+    expect(await applySiteLimits(d.client, NOW)).toEqual({ paused: 0, resumed: 0, errors: [] });
+    expect(m.send).toHaveBeenCalledTimes(2);
+    await applySiteLimits(d.client, NOW);
+    expect(m.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("says how things really are when a plan shrinks twice, whichever sites they chose", async () => {
+    const d = seed();
+    await applySiteLimits(d.client, NOW);
+    await chooseMonitoredSites(d.client, "ann", ["s3", "s4", "s5"], NOW);
+    Object.assign(d.rows("subscriptions")[0], { plan: "basic" });
+    await applySiteLimits(d.client, NOW);
+    expect(running(d)).toEqual(["s3"]);
+    const text = m.send.mock.calls.at(-1)![2] as string;
+    expect(text).toMatch(/covers 1 site, and you have 5/);
+    expect(text).toMatch(/still scanning:\n\n- site-3\.example\n\nScheduled/);
+    expect(text).toMatch(/site-1\.example/);
   });
 
   it("does nothing before the migration, and a failed read is an error", async () => {
@@ -94,6 +112,7 @@ describe("chooseMonitoredSites", () => {
     expect(running(d)).toEqual(["s1", "s4", "s5"]);
     expect(await applySiteLimits(d.client, NOW)).toMatchObject({ paused: 0, resumed: 0 });
     expect(running(d)).toEqual(["s1", "s4", "s5"]);
+    expect(m.send).toHaveBeenCalledTimes(1); // about the first pause, not their own choice
   });
 
   it("takes exactly as many as the plan covers, and only this account's", async () => {

@@ -132,8 +132,20 @@ describe("loadWorkList", () => {
 
   it("puts back one a retest showed fixed when a later scan sees it again", async () => {
     const db = seed();
-    db.tables.finding_lifecycle = [{ id: "l", owner: ME, target_host: "app.example", check_id: "x-i2", last_seen_at: "2026-12-22T00:00:00Z", resolved_at: null }];
+    db.tables.finding_lifecycle = [{ id: "l", owner: ME, target_host: "app.example", check_id: "x-i2", first_seen_at: "2026-12-22T00:00:00Z", last_seen_at: "2026-12-22T00:00:00Z", resolved_at: null }];
     expect((await load(db)).items.find((i) => i.title === "Test i2")).toMatchObject({ state: "open", returned: true, fixFailed: false });
+    // Work done since it came back stands, though every scan sees it again until it is fixed.
+    const work = { engagement_id: "g1", owner: ME, host: "app.example", check_id: "x-i2", assignee: null, due_on: "2026-12-01", issue_key: null, issue_url: null };
+    const item = async () => (await load(db)).items.find((i) => i.title === "Test i2");
+    db.tables.engagement_finding_work = [{ id: "w", ...work, status: "fixed", status_at: "2026-12-19T00:00:00Z", updated_at: "2026-12-19T00:00:00Z" }];
+    expect(await item()).toMatchObject({ state: "open", dueAt: null, overdue: false, fixFailed: false });
+    Object.assign(db.tables.finding_lifecycle[0], { last_seen_at: "2026-12-23T12:00:00Z" });
+    Object.assign(db.tables.engagement_finding_work[0], { status: "in_progress", status_at: "2026-12-23T00:00:00Z", due_on: "2027-01-05", updated_at: "2026-12-23T00:00:00Z" });
+    expect(await item()).toMatchObject({ state: "in_progress", dueAt: "2027-01-05" });
+    Object.assign(db.tables.engagement_finding_work[0], { status: "fixed" });
+    expect(await item()).toMatchObject({ state: "in_progress", fixFailed: true });
+    Object.assign(db.tables.engagement_finding_work[0], { status_at: "2026-12-24T00:00:00Z" });
+    expect(await item()).toMatchObject({ state: "fixed_unchecked", fixFailed: false });
     Object.assign(db.tables.finding_lifecycle[0], { resolved_at: "2026-12-23T00:00:00Z" });
     expect((await load(db)).items.some((i) => i.title === "Test i2")).toBe(false);
   });
