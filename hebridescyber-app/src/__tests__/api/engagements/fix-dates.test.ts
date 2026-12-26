@@ -34,7 +34,7 @@ beforeEach(() => {
     users: [{ id: OWNER, email: "owner@example.test" }],
     engagements: [{ id: EID, owner: OWNER, reference: "ENG-1", state: "reported", expires_at: "2099-01-01T00:00:00Z", evidence_retention_days: 365 }],
     engagement_findings: [finding(F1, "one"), finding(F2, "two"), finding(DRAFT, "three", "draft")],
-    engagement_reports: [], engagement_report_items: [], engagement_finding_work: [], engagement_fix_dates: [], audit_logs: [],
+    engagement_reports: [], engagement_report_items: [], engagement_finding_work: [], engagement_fix_dates: [], audit_logs: [], finding_lifecycle: [], finding_triage: [],
   });
   h.db.current = db.client;
 });
@@ -156,6 +156,10 @@ describe("what is refused", () => {
     db.rows("engagement_report_items").push({ ...finding(F1, "one"), report_id: "r1", included: true, outcome: "confirmed", retest_status: "fixed", retested_at: "2026-12-01T00:00:00Z" });
     expect((await propose(OWNER, day(5))).status).toBe(409);
     expect(await first()).toMatchObject({ fixed: true });
+    // Unless a scan has seen it again since. A date agreed the last time doesn't carry over.
+    db.rows("engagement_fix_dates").push({ id: PID, engagement_id: EID, owner: OWNER, host: "a.example", check_id: "one", due_on: "2026-11-30", note: "", from_team: true, created_at: "2026-11-01T00:00:00Z", agreed_at: "2026-11-02T00:00:00Z" });
+    db.rows("finding_lifecycle").push({ id: "l", owner: OWNER, target_host: "a.example", check_id: "one", first_seen_at: "2026-12-10T00:00:00Z", last_seen_at: "2026-12-11T00:00:00Z", resolved_at: null });
+    expect(await first()).toMatchObject({ fixed: false, agreed: null, open: null });
   });
 
   it("strangers, API keys and the signed out", async () => {

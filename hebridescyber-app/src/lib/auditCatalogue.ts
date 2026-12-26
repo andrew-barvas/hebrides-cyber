@@ -43,6 +43,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "account.deletion_requested": show("account", "Account deletion requested"),
   "two_factor.enabled": show("account", "Two-factor sign-in turned on", ["authenticators"]),
   "two_factor.removed": show("account", "Authenticator app removed", ["authenticators"]),
+  "session.ended": show("account", "Signed out other devices", ["count"]),
   "audit_log.exported": show("account", "Activity log downloaded", ["prefix", "area", "format", "from", "to", "rows", "truncated"]),
   "stripe.checkout.completed": show("account", "Plan bought", ["plan", "period"]),
   "stripe.subscription.updated": show("account", "Subscription changed", ["plan", "status"]),
@@ -55,6 +56,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "team.invite_cancelled": show("team", "Invitation cancelled"),
   "team.invite_accepted": show("team", "Invitation accepted", ["role"]),
   "team.invite_declined": show("team", "Invitation declined", ["role"]),
+  "team.two_step_required": show("team", "Two-factor sign-in required for the team", ["from"]),
+  "team.two_step_not_required": show("team", "Two-factor sign-in no longer required for the team"),
   "team_member.invited": show("team", "Person added to the team", ["invited_email", "role"]),
   "team_member.role_changed": show("team", "Team role changed", ["email", "from", "new_role"]),
   "team_member.removed": show("team", "Person removed from the team", ["email"]),
@@ -89,6 +92,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
 
   // Sites and scans
   "monitored_target.added": show("sites", "Site added", ["domain", "via"]),
+  "monitored_target.paused": show("sites", "Site paused, over the plan's limit", ["domain"]),
+  "monitored_target.resumed": show("sites", "Paused site started again", ["domain"]),
   "domain_verification.succeeded": show("sites", "Site ownership proved", ["method"]),
   "domain_verification.failed": show("sites", "Site ownership check failed", ["method"]),
   "domain_verification.renewed": show("sites", "Site ownership proof renewed", [], "system"),

@@ -23,6 +23,9 @@ import type { DeviceInventory, InventoryOs } from "./inventorySchema";
 export type DeviceCve = {
   /** A CVE id where the advisory has one, else the advisory id. */
   id: string;
+  /** Every CVE an AlmaLinux or Rocky Linux notice fixes, often dozens. Any
+   *  other entry is one CVE, named by `id`, or a notice beside its CVEs. */
+  cveIds?: string[];
   advisoryId: string;
   source: "osv" | "nvd";
   software: string;
@@ -33,6 +36,8 @@ export type DeviceCve = {
   fixAvailable: boolean | null;
   fixedVersion: string | null;
   publishedAt: string | null;
+  /** When the distribution released the fix; null when nothing dates it. */
+  fixReleasedAt: string | null;
   summary: string | null;
 };
 
@@ -62,8 +67,12 @@ export type MatchDeps = {
   now: Date;
 };
 
-/** Advisory details fetched per device at most; beyond it the match is partial. */
-export const MAX_OSV_DETAILS = 1500;
+/** Advisory details fetched per device at most; beyond it the match is partial.
+ *  An up-to-date Ubuntu 24.04 server matched 3,335 in December 2026, nearly all
+ *  with no fix released, so a low cap means Ubuntu can never pass. */
+export const MAX_OSV_DETAILS = 10_000;
+/** More failures than this is an outage, not a dropped request: don't retry. */
+const MAX_OSV_RETRIES = 100;
 
 // ---- Targets ---------------------------------------------------------------------
 
@@ -223,10 +232,30 @@ export function osvFixFor(detail: OsvVulnDetail, ecosystem: string, name: string
   return fixes.length > 0 ? { fixAvailable: true, fixedVersion: fixes[fixes.length - 1] } : { fixAvailable: false, fixedVersion: null };
 }
 
-/** OSV's `published` time (osv.ts's type doesn't carry it). */
-function publishedOf(detail: OsvVulnDetail | undefined): string | null {
-  const published = (detail as { published?: unknown } | undefined)?.published;
-  return typeof published === "string" ? published : null;
+/** A distribution's notice that it released a fix (USN-, DSA-, ALSA-...), not a
+ *  record of the CVE itself (UBUNTU-CVE-..., DEBIAN-CVE-...). */
+const isReleaseNotice = (advisoryId: string) => !/(^|-)CVE-\d/.test(advisoryId);
+
+/**
+ * Debian and Ubuntu publish a record per CVE that says which releases it
+ * affects, so those decide. Their notices each cover several releases:
+ * USN-7604-1 names a sudo CVE that Ubuntu 22.04 never had.
+ */
+const hasCveRecords = (ecosystem: string) => /^(Debian|Ubuntu):/.test(ecosystem);
+
+/** The CVE a distribution's own record of it is about: UBUNTU-CVE-2026-1234 is
+ *  CVE-2026-1234. Read from the name, so it holds when the record can't be read. */
+const cveOfRecord = (advisoryId: string) => /(?:^|-)(CVE-\d{4}-\d{4,})$/.exec(advisoryId)?.[1];
+
+/**
+ * When the distribution released the fix for `detail`: the earliest notice, of
+ * those OSV returned for this package, that names it and fixes this release.
+ * A CVE record's own date is when the CVE was published, often weeks earlier.
+ */
+function fixReleasedAt(detail: OsvVulnDetail, notices: OsvVulnDetail[], ecosystem: string, name: string): string | null {
+  const releasing = isReleaseNotice(detail.id) ? [detail] : notices.filter((n) => n.upstream?.includes(detail.id));
+  const dates = releasing.filter((n) => osvFixFor(n, ecosystem, name).fixAvailable).map((n) => n.published);
+  return dates.filter((d): d is string => typeof d === "string").sort()[0] ?? null;
 }
 
 // ---- Matching --------------------------------------------------------------------
@@ -239,20 +268,30 @@ async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps
     notes.push(`OSV.dev lookup failed (${batch.error}), so package vulnerabilities are unknown.`);
     return { cves: [], checked: 0 };
   }
-  const allIds = [...new Set(batch.vulnIds.flat())];
+  // Release notices first: they're few, and they date the fixes.
+  const allIds = [...new Set(batch.vulnIds.flat())].sort((a, b) => Number(isReleaseNotice(b)) - Number(isReleaseNotice(a)));
   const wanted = allIds.slice(0, MAX_OSV_DETAILS);
   if (allIds.length > wanted.length) notes.push(`${allIds.length - wanted.length} advisories weren't read in this run (over ${MAX_OSV_DETAILS}).`);
-  const { details, failed } = wanted.length > 0 ? await deps.fetchOsvVulnDetails(wanted) : { details: new Map<string, OsvVulnDetail>(), failed: [] };
+  let { details, failed } = wanted.length > 0 ? await deps.fetchOsvVulnDetails(wanted) : { details: new Map<string, OsvVulnDetail>(), failed: [] };
+  // Among thousands of requests one or two drop, and one gap is enough to stop
+  // a device passing.
+  if (failed.length > 0 && failed.length <= MAX_OSV_RETRIES) {
+    const again = await deps.fetchOsvVulnDetails(failed);
+    details = new Map([...details, ...again.details]);
+    failed = again.failed;
+  }
   if (failed.length > 0) notes.push(`${failed.length} OSV.dev advisories couldn't be read, so their severity is unknown.`);
 
   const cves: DeviceCve[] = [];
   const seen = new Set<string>();
   queries.forEach((q, i) => {
+    const notices = batch.vulnIds[i].filter(isReleaseNotice).flatMap((id) => details.get(id) ?? []).filter((n) => !n.withdrawn);
     for (const advisoryId of batch.vulnIds[i]) {
       const detail = details.get(advisoryId);
       if (detail?.withdrawn) continue;
-      const cveId = detail ? cveIdsOf([detail])[0] : undefined;
-      const id = cveId ?? advisoryId;
+      const id = cveOfRecord(advisoryId) ?? (detail && cveIdsOf([detail])[0]) ?? advisoryId;
+      // Distributions name a notice's CVEs in `upstream`, not `aliases`.
+      const noticeCves = detail && !hasCveRecords(ecosystem) ? cveIdsOf([detail, ...(detail.upstream ?? []).map((u) => ({ id: u }))]) : [];
       const key = `${q.name}:${id}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -260,6 +299,7 @@ async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps
       const cvss = detail ? osvCvss(detail) : null;
       cves.push({
         id,
+        ...(noticeCves.length > 0 ? { cveIds: noticeCves } : {}),
         advisoryId,
         source: "osv",
         software: q.name,
@@ -267,7 +307,8 @@ async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps
         cvssScore: cvss?.score ?? null,
         severity: detail ? osvRating(detail) : null,
         ...fix,
-        publishedAt: publishedOf(detail),
+        publishedAt: detail?.published ?? null,
+        fixReleasedAt: detail ? fixReleasedAt(detail, notices, ecosystem, q.name) : null,
         summary: detail?.summary ? detail.summary.slice(0, 300) : null,
       });
     }
@@ -315,6 +356,7 @@ async function matchCpe(inv: DeviceInventory, deps: MatchDeps, notes: string[]):
         fixAvailable: fixedVersion ? true : null,
         fixedVersion,
         publishedAt: m.publishedAt,
+        fixReleasedAt: null,
         summary: m.summary,
       });
     }

@@ -105,6 +105,10 @@ describe("PATCH /api/work/test-finding", () => {
   it("won't reopen a fix we have confirmed", async () => {
     m.found.mockResolvedValue([{ ...row, retest: "fixed" }]);
     expect((await call(finding, "PATCH", { id: ID, status: "open" })).status).toBe(409);
+    // Unless a scan has seen it again since.
+    m.found.mockResolvedValue([{ ...row, retest: "fixed", returned: { at: "2026-12-20T00:00:00Z", seenAt: "2026-12-21T00:00:00Z" } }]);
+    expect((await call(finding, "PATCH", { id: ID, status: "in_progress" })).status).toBe(200);
+    expect((await call(ticket, "POST", { id: ID })).status).toBe(201);
   });
 
   it("says when it isn't switched on yet, and keeps database wording out of a failure", async () => {

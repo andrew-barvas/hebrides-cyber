@@ -46,6 +46,7 @@ function fakeDb(seed: { plan?: string; status?: string; proofs?: Array<{ domain:
       insert: (p: Record<string, unknown>) => ((op = "insert"), (payload = p), b),
       delete: () => ((op = "delete"), b),
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), b),
+      in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), b),
       gt: (c: string, v: string) => (filters.push((r) => String(r[c]) > v), b),
       order: () => b,
       limit: () => b,
@@ -84,6 +85,12 @@ describe("startMonitoring", () => {
     const db = fakeDb({ plan: "basic", proofs: [{ domain: "old.test", daysAgo: 30 }, { domain: "new.test", daysAgo: 1 }] });
     expect(await startMonitoring(db.sb, "o1", { via: "checkout" })).toEqual({ status: "at_limit", added: ["new.test"], limit: 1 });
     expect(db.urls()).toEqual(["https://new.test"]);
+  });
+
+  it("doesn't call a paused site monitored", async () => {
+    const db = fakeDb({ plan: "basic", proofs: [{ domain: "a.test" }], targets: ["https://a.test"] });
+    db.tables.monitored_targets[0].paused_at = "2027-01-01T00:00:00Z";
+    expect(await startMonitoring(db.sb, "o1", { via: "proof", domain: "a.test" })).toEqual({ status: "at_limit", added: [], limit: 1 });
   });
 
   it("adds nothing when the plan is full, and leaves the customer's own sites alone", async () => {

@@ -6,7 +6,8 @@ that monitors at least one site.
 The rest of the Overview describes the newest scan of one site. Pulse describes
 all of them. It's a shared part of the platform, not a product: one function
 (`src/lib/pulse.ts`), one route (`GET /api/pulse`) and one panel
-(`src/components/PulsePanel.tsx`), with no tables of its own.
+(`src/components/PulsePanel.tsx`), with one
+table of its own: `pulse_days`, a row of counts an account a day.
 
 ## What each number means
 
@@ -26,6 +27,19 @@ all of them. It's a shared part of the platform, not a product: one function
 | Time to fix | The median days from first seen to fixed, over the last 90 days, with the number of fixes. Left out when nothing was fixed | the same |
 | Assets known | Everything in the asset register that isn't retired, on the kinds the plan shows. "Not seen recently" is the register's own `unknown`. Kit you list yourself has no such state, so it's never counted as seen or unseen. Left out while the register is off | `assets` |
 | Penetration tests | Engagements that are authorised or in their window. Shown only when there is one | `engagements` |
+
+## Compared with a month ago
+
+`src/lib/pulseHistory.ts` keeps today's counts once a day (`due-reminders.yml`).
+The panel compares open findings now with the oldest count from the last 30 days,
+once there is one at least 7 days old. Rules:
+
+- One row an account a day. A later run that day fills in what an earlier one
+  couldn't read, and never blanks what it could.
+- A part that couldn't be read stays null, and a count that was a minimum is
+  never compared.
+- It says "fewer" or "more", not "better" or "worse": adding a site adds findings.
+- It starts on the day it goes live. Earlier days can't be recreated.
 
 ## The order of "needs attention"
 
@@ -66,5 +80,5 @@ flaw is in lines 1 and 6.
 
 ## Not built
 
-Another account's Pulse for a team member, a trend over months, and a view across clients.
+Another account's Pulse for a team member, charts of the daily counts, and a view across clients.
 The response has no account parameter: it always answers for the caller.

@@ -55,6 +55,16 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
     expect((await run({ scan_jobs: [job] })).filter((j) => !j.retest_check_ids)).toHaveLength(1);
   });
 
+  it("doesn't scan a site that is paused, and pauses one the plan no longer covers first", async () => {
+    const t = (id: string, target_url: string, over = {}) => ({ id, owner: "o1", target_url, created_at: "2026-01-01T00:00:00Z", paused_at: null, scan_window_start: null, scan_window_end: null, scan_window_tz: null, ...over });
+    const jobs = await run({
+      subscriptions: [{ id: "sub1", owner: "o1", plan: "basic", status: "active" }],
+      monitored_targets: [t("t1", URL_), t("t2", "https://second.test/", { created_at: "2026-02-01T00:00:00Z" })],
+      users: [],
+    });
+    expect(jobs.map((j) => j.target_url)).toEqual([URL_]);
+  });
+
   it("skips a site whose own scan is recent", async () => {
     expect(await run({ scans: [FULL, RECENT] })).toHaveLength(0);
   });
@@ -162,7 +172,7 @@ describe("enqueue-scheduled-scans on accounts larger than one database answer", 
       (db) => db.fail({ table, op: "select", message: "statement timeout", after: 1 })
     );
     expect(exit).toHaveBeenCalledWith(1);
-    expect(error).toHaveBeenCalledWith(expect.any(String), "statement timeout");
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("statement timeout"));
     expect(log).not.toHaveBeenCalled();
     expect(queued).toEqual([]);
   }, 60_000);
@@ -182,7 +192,7 @@ describe("enqueue-scheduled-scans on accounts larger than one database answer", 
       (db) => db.fail({ table, op: "select", message: "statement timeout" })
     );
     expect(queued).toEqual([]);
-    expect(error).toHaveBeenCalledWith(expect.stringContaining("t-00001"), "statement timeout");
+    expect(error).toHaveBeenCalledWith(expect.stringMatching(/t-00001.*statement timeout/));
     expect(JSON.stringify(error.mock.calls)).not.toContain("site-1.test");
     expect(log).toHaveBeenCalledWith(expect.stringContaining("1 unreadable"));
   });

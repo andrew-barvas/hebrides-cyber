@@ -175,7 +175,7 @@ type DeviceRow = {
   os_name: string | null;
   os_version: string | null;
   patch_status: string;
-  last_match: { cves?: Array<{ id?: string }>; osEol?: { cycle?: string; state?: string; eolDate?: string | null } | null } | null;
+  last_match: { cves?: Array<{ id?: string; cveIds?: string[] }>; osEol?: { cycle?: string; state?: string; eolDate?: string | null } | null } | null;
 };
 
 /** The device agent's inventory, grouped by operating system. Its matching is the agent's; this only counts and flags KEV ids. */
@@ -190,7 +190,10 @@ export function groupDevices(rows: DeviceRow[], kev: KevIndex | null): DeviceGro
     const eol = r.last_match?.osEol;
     if (eol?.state && eol.cycle) g.osEol = { cycle: eol.cycle, state: eol.state, eolDate: eol.eolDate ?? null };
     if (kev && g.kevCves) {
-      for (const c of r.last_match?.cves ?? []) if (c?.id && kev.has(c.id) && !g.kevCves.includes(c.id)) g.kevCves.push(c.id);
+      for (const c of r.last_match?.cves ?? []) {
+        // A distribution's release notice covers many CVEs, listed beside its own id.
+        for (const id of [c?.id, ...(c?.cveIds ?? [])]) if (id && kev.has(id) && !g.kevCves.includes(id)) g.kevCves.push(id);
+      }
     }
     groups.set(os, g);
   }

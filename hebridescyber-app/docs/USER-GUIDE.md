@@ -297,6 +297,14 @@ does.
   kept for 12 months. Phishing tests aren't in it, as a reader could be one of
   the people tested. Two-factor changes appear when made on the account page.
 
+- **Where you're signed in.** Account lists each browser you're signed in on.
+  Sign out one, or everything but the one you're using. It loses access straight
+  away.
+- **Two-factor sign-in for a team.** The owner can require it from a date:
+  straight away, or in 7, 14 or 30 days. After that, a member without an
+  authenticator can't see the team's scans and reports until they set one up.
+  Their own account isn't affected. The owner needs two-factor sign-in first.
+
 ### 3.8 Content
 
 An auto-generated daily security blog and a separate weekly newsletter,

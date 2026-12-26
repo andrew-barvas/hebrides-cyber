@@ -13,7 +13,7 @@ type Action = "view" | "accept" | "decline";
 type State =
   | { kind: "working" }
   | { kind: "signedOut" }
-  | { kind: "invited" | "joined" | "declined"; teamName: string; role: string }
+  | { kind: "invited" | "joined" | "declined"; teamName: string; role: string; needsTwoStep: boolean }
   | { kind: "error"; message: string };
 
 const RESULT = { view: "invited", accept: "joined", decline: "declined" } as const;
@@ -36,10 +36,10 @@ export default function JoinTeamPage() {
           headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ token, action }),
         });
-        const body = (await res.json().catch(() => ({}))) as { teamName?: string; role?: string; error?: string };
+        const body = (await res.json().catch(() => ({}))) as { teamName?: string; role?: string; needsTwoStep?: boolean; error?: string };
         setState(
           res.ok
-            ? { kind: RESULT[action], teamName: body.teamName ?? "the team", role: body.role ?? "member" }
+            ? { kind: RESULT[action], teamName: body.teamName ?? "the team", role: body.role ?? "member", needsTwoStep: body.needsTwoStep === true }
             : { kind: "error", message: body.error ?? "Something went wrong with this invitation. Please try again." }
         );
       } catch {
@@ -83,6 +83,12 @@ export default function JoinTeamPage() {
             <p className="mt-3 text-sm text-cybermuted">
               If you accept, you&apos;ll see that team&apos;s scans and reports, and the team will see your email address. Your own scans stay private. You can leave at any time from your account page.
             </p>
+            {state.needsTwoStep && (
+              <p className="mt-3 text-sm text-warning">
+                This team requires two-factor sign-in, which your account doesn&apos;t have yet.{" "}
+                You can set it up on your account page after you accept.
+              </p>
+            )}
             <div className="mt-6 flex flex-wrap gap-3">
               <button type="button" onClick={() => send("accept")} className={PRIMARY}>
                 Accept
@@ -98,8 +104,14 @@ export default function JoinTeamPage() {
             <p className="text-cybertext">
               You&apos;ve joined <strong>{state.teamName}</strong> as {state.role}.
             </p>
-            <Link href="/dashboard" className={`mt-6 ${PRIMARY}`}>
-              Go to the dashboard
+            {state.needsTwoStep && (
+              <p className="mt-3 text-sm text-warning">
+                This team requires two-factor sign-in, which your account doesn&apos;t have yet.{" "}
+                Set it up on your account page to see the team&apos;s scans.
+              </p>
+            )}
+            <Link href={state.needsTwoStep ? "/account" : "/dashboard"} className={`mt-6 ${PRIMARY}`}>
+              {state.needsTwoStep ? "Open your account page" : "Go to the dashboard"}
             </Link>
           </>
         )}

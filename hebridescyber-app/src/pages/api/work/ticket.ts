@@ -13,7 +13,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { buildProviderClient, findTicketIntegration } from "@/lib/ticketLinks";
 import { parseBody } from "@/lib/validate";
 import { workCaller } from "@/lib/workAccess";
-import { loadTestFindings, saveTestWork, type TestFinding } from "@/lib/workList";
+import { isConfirmedFixed, loadTestFindings, saveTestWork, type TestFinding } from "@/lib/workList";
 
 const ROUTE = "work/ticket";
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
@@ -33,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   if (!finding) return res.status(404).json({ error: "That finding isn't on your list any more. Reload the page." });
   if (finding.work?.issue_url) return res.status(200).json({ created: false, issueKey: finding.work.issue_key, issueUrl: finding.work.issue_url });
-  if (finding.retest === "fixed") return res.status(409).json({ error: "A retest has confirmed this is fixed, so it needs no ticket." });
+  if (isConfirmedFixed(finding)) return res.status(409).json({ error: "A retest has confirmed this is fixed, so it needs no ticket." });
 
   let integration: Awaited<ReturnType<typeof findTicketIntegration>>;
   try {

@@ -70,6 +70,7 @@ const PUBLIC: Record<string, string> = {
 
 /** Takes an id, but not one that belongs to an account here. */
 const NOT_OURS: Record<string, string> = {
+  "account/sessions": "Ends only the caller's own sign-ins; sessionsAndTeamTwoStep.db.test.ts tries another's.",
   "account/two-factor": "Looks only in the caller's own list of authenticators.",
   "account/ticket-integration": "Linear's team id, sent with the caller's own Linear key.",
   "engagements/index": "The owner's id is read only from an admin.",
@@ -213,6 +214,8 @@ const ID_ELSEWHERE: Case[] = [
   ask("team/invites/index", (i) => ({ team_id: i.team })),
   ask("webhooks/deliveries", (i) => ({ webhook_id: i.webhook }), { listing: true }),
   send("account/target-auth", "DELETE", (i) => ({ monitoredTargetId: i.target })),
+  // One of Ann's two sites, when her plan covers both: past the ownership check, then asked for two.
+  send("account/monitored-sites", "POST", (i) => ({ keep: [i.target] }), { owner: 400 }),
   send("account/record-login", "POST", (i) => ({ monitoredTargetId: i.target, loginUrl: "http://127.0.0.1/", username: "a", password: "not-a-real-secret", acknowledged: true }), { owner: 503 }),
   send("account/offensive-authorization", "POST", (i) => ({ targetUrl: "https://both.test", acknowledge: true, expiresAt: at(3), engagementId: i.engagement }), { owner: 409 }),
   send("asset-register/site", "PUT", (i) => ({ monitoredTargetId: i.target, criticality: "high", environment: null })),

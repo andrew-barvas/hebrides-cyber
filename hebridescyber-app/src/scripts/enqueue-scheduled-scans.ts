@@ -18,10 +18,12 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/enqueue-scheduled-scans.ts
 
 import { appendFileSync } from "node:fs";
-import { chunk, readAllRows } from "../lib/pagedRead";
+import { readAllRows } from "../lib/pagedRead";
 import { lapseExpiredGrace } from "../lib/paymentGrace";
+import { filterConsole, forPublicLog } from "../lib/publicLog";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
+import { applySiteLimits, readRunningSites } from "../lib/siteLimits";
 import { isScanDue, type Plan } from "../lib/scanCadence";
 import { isWithinScanWindow, windowMinutes, windowOpenedAt, windowSlackMs, type ScanWindow } from "../lib/scanWindows";
 import { recentRecheckRuns, type RecheckRuns } from "../lib/threatWatch/recheckRuns";
@@ -37,6 +39,7 @@ type TargetRow = {
 };
 
 async function main() {
+  filterConsole();
   const windowedOnly = process.argv.includes("--windowed");
   const supabaseAdmin = createScriptSupabase();
 
@@ -48,6 +51,15 @@ async function main() {
     if (lapsed > 0) console.log(`Ended ${lapsed} payment grace period(s).`);
   } catch (err) {
     console.error(`::warning::${(err as Error).message}`);
+  }
+
+  // Then sites a smaller plan no longer covers, so they aren't queued below.
+  try {
+    const { paused, resumed, errors } = await applySiteLimits(supabaseAdmin);
+    if (paused + resumed > 0) console.log(`Paused ${paused} site(s) over their plan's limit, resumed ${resumed}.`);
+    for (const e of errors) console.error(`::warning::${forPublicLog(e)}`);
+  } catch (err) {
+    console.error(`::warning::Site limits: ${(err as Error).message}`);
   }
 
   // Both lists are read in full or not at all: a list cut short at Supabase's
@@ -70,19 +82,12 @@ async function main() {
   // cadence (see src/lib/scanCadence.ts) applies without a second lookup.
   const ownerPlans = new Map<string, Plan>(activeSubs.rows.map((s) => [s.owner, s.plan as Plan]));
 
-  const targets: TargetRow[] = [];
-  for (const owners of chunk(activeOwners)) {
-    const read = await readAllRows<TargetRow>(() =>
-      supabaseAdmin
-        .from("monitored_targets")
-        .select("id, owner, target_url, scan_window_start, scan_window_end, scan_window_tz")
-        .in("owner", owners)
-    );
-    if (!read.ok) {
-      console.error("Failed to fetch monitored targets:", read.error.message);
-      return process.exit(1);
-    }
-    for (const row of read.rows) targets.push(row);
+  let targets: TargetRow[];
+  try {
+    targets = await readRunningSites<TargetRow>(supabaseAdmin, activeOwners, "id, owner, target_url, scan_window_start, scan_window_end, scan_window_tz");
+  } catch (err) {
+    console.error("Failed to fetch monitored targets:", (err as Error).message);
+    return process.exit(1);
   }
 
   // A recheck (Threat Watch's or E-79's) is a narrowed look at one asset:

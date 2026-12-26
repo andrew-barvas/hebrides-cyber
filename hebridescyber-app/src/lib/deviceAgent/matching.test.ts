@@ -62,7 +62,7 @@ function cveIndex() {
 
 const ubuntuAdvisory: OsvVulnDetail & { published: string } = {
   id: "UBUNTU-CVE-2026-5000",
-  aliases: ["CVE-2026-5000"],
+  upstream: ["CVE-2026-5000"],
   summary: "openssl: buffer overread",
   published: "2026-10-20T00:00:00Z",
   severity: [{ type: "Ubuntu", score: "high" }],
@@ -216,6 +216,7 @@ describe("matchInventory", () => {
         fixAvailable: true,
         fixedVersion: "3.0.2-0ubuntu1.15",
         publishedAt: "2026-10-20T00:00:00Z",
+        fixReleasedAt: null,
         summary: "openssl: buffer overread",
       },
     ]);
@@ -237,7 +238,7 @@ describe("matchInventory", () => {
   it("keeps an advisory whose detail couldn't be read, without inventing a severity", async () => {
     const m = await matchInventory(ubuntuInventory(), deps({ fetchOsvVulnDetails: async (ids) => ({ details: new Map(), failed: ids }) }));
     expect(m.status).toBe("partial");
-    expect(m.cves[0]).toMatchObject({ id: "UBUNTU-CVE-2026-5000", severity: null, fixAvailable: null, publishedAt: null, summary: null });
+    expect(m.cves[0]).toMatchObject({ id: "CVE-2026-5000", advisoryId: "UBUNTU-CVE-2026-5000", severity: null, fixAvailable: null, publishedAt: null, summary: null });
   });
 
   it("skips withdrawn advisories and caps how many details are read", async () => {
@@ -249,6 +250,83 @@ describe("matchInventory", () => {
     // The capped-out ids have no detail and aren't withdrawn as far as we
     // know: kept, for both packages that reported them.
     expect(m.cves).toHaveLength(10);
+  });
+
+  // What OSV returns for a real server: CVE records, and beside them the
+  // distribution's own notice for each fix this machine doesn't have yet.
+  function notice(id: string, published: string, overrides: Partial<OsvVulnDetail> = {}): OsvVulnDetail {
+    return { id, published, upstream: ["CVE-2026-5000", "UBUNTU-CVE-2026-5000"], affected: ubuntuAdvisory.affected, ...overrides };
+  }
+  function withAdvisories(advisories: OsvVulnDetail[]): Partial<MatchDeps> {
+    return {
+      queryOsvBatch: async (qs) => ({ ok: true, vulnIds: qs.map((q) => (q.name === "openssl" ? advisories.map((a) => a.id) : [])) }),
+      fetchOsvVulnDetails: async (ids) => ({ details: new Map(advisories.filter((a) => ids.includes(a.id)).map((a) => [a.id, a])), failed: [] }),
+    };
+  }
+
+  it("dates a fix from the first notice that released it", async () => {
+    const m = await matchInventory(
+      ubuntuInventory(),
+      deps(withAdvisories([ubuntuAdvisory, notice("USN-7000-2", "2026-11-15T00:00:00Z"), notice("USN-7000-1", "2026-11-12T00:00:00Z")]))
+    );
+    expect(m.cves.find((c) => c.id === "CVE-2026-5000")).toMatchObject({ publishedAt: "2026-10-20T00:00:00Z", fixReleasedAt: "2026-11-12T00:00:00Z" });
+  });
+
+  it("doesn't date a fix from a notice for another release, or for another CVE", async () => {
+    const otherRelease = notice("USN-7001-1", "2026-11-01T00:00:00Z", { affected: [{ package: { name: "openssl", ecosystem: "Ubuntu:24.04:LTS" }, ranges: [{ events: [{ fixed: "3.0.13-0ubuntu3.5" }] }] }] });
+    const otherCve = notice("USN-7002-1", "2026-11-02T00:00:00Z", { upstream: ["CVE-2026-9999", "UBUNTU-CVE-2026-9999"] });
+    const m = await matchInventory(ubuntuInventory(), deps(withAdvisories([ubuntuAdvisory, otherRelease, otherCve])));
+    expect(m.cves.find((c) => c.id === "CVE-2026-5000")!.fixReleasedAt).toBeNull();
+  });
+
+  it("a distribution that publishes only notices dates each from itself, and names every CVE it fixes", async () => {
+    const os = { ...ubuntuInventory().os, distro_id: "almalinux", distro_version_id: "9.4" };
+    const software = [{ ...ubuntuInventory().software[0], source: "rpm" as const, version: "3.0.7-1.el9", source_name: "", source_version: "" }];
+    const alsa: OsvVulnDetail = { id: "ALSA-2026:4312", published: "2026-11-03T00:00:00Z", upstream: ["CVE-2026-5000", "CVE-2026-5001"], affected: [{ package: { name: "openssl", ecosystem: "AlmaLinux:9" }, ranges: [{ events: [{ fixed: "3.0.7-2.el9" }] }] }] };
+    const m = await matchInventory(ubuntuInventory({ os, software }), deps(withAdvisories([alsa])));
+    expect(m.cves[0]).toMatchObject({ id: "ALSA-2026:4312", advisoryId: "ALSA-2026:4312", cveIds: ["CVE-2026-5000", "CVE-2026-5001"], fixReleasedAt: "2026-11-03T00:00:00Z" });
+  });
+
+  it("doesn't take a CVE from an Ubuntu notice: one notice covers several releases, and this one may not be affected", async () => {
+    // As USN-7604-1 does: it fixes sudo on 22.04 and 24.04, but one of its two
+    // CVEs is only in 24.04, so OSV returns no record of that CVE for 22.04.
+    const several = notice("USN-7000-1", "2026-11-12T00:00:00Z", { upstream: ["CVE-2026-5000", "CVE-2026-5001", "UBUNTU-CVE-2026-5000", "UBUNTU-CVE-2026-5001"] });
+    const m = await matchInventory(ubuntuInventory(), deps(withAdvisories([ubuntuAdvisory, several])));
+    expect(m.cves.map((c) => c.id).sort()).toEqual(["CVE-2026-5000", "USN-7000-1"]);
+    expect(JSON.stringify(m.cves)).not.toContain("CVE-2026-5001");
+  });
+
+  it("names Debian's CVE records by the CVE too", async () => {
+    const m = await matchInventory(ubuntuInventory(), deps(withAdvisories([{ ...ubuntuAdvisory, id: "DEBIAN-CVE-2026-5000" }])));
+    expect(m.cves[0]).toMatchObject({ id: "CVE-2026-5000", advisoryId: "DEBIAN-CVE-2026-5000" });
+  });
+
+  it("reads every advisory for an ordinary server, release notices first", async () => {
+    // A small up-to-date Ubuntu 24.04 server matched 3,335 (December 2026).
+    const ids = [...Array.from({ length: 3400 }, (_, i) => `UBUNTU-CVE-2026-${10000 + i}`), "USN-7000-1"];
+    const fetchOsvVulnDetails = vi.fn(async (wanted: string[]) => ({ details: new Map(wanted.map((id) => [id, { id }] as const)), failed: [] }));
+    const m = await matchInventory(ubuntuInventory(), deps({ queryOsvBatch: async (qs) => ({ ok: true, vulnIds: qs.map(() => ids) }), fetchOsvVulnDetails }));
+    expect(m.status).toBe("checked");
+    expect(fetchOsvVulnDetails.mock.calls[0][0]).toHaveLength(3401);
+    expect(fetchOsvVulnDetails.mock.calls[0][0][0]).toBe("USN-7000-1");
+  });
+
+  it("tries again for the few advisories that failed, so one dropped request doesn't leave the match partial", async () => {
+    const fetchOsvVulnDetails = vi
+      .fn<MatchDeps["fetchOsvVulnDetails"]>()
+      .mockResolvedValueOnce({ details: new Map(), failed: [ubuntuAdvisory.id] })
+      .mockResolvedValueOnce({ details: new Map([[ubuntuAdvisory.id, ubuntuAdvisory]]), failed: [] });
+    const m = await matchInventory(ubuntuInventory(), deps({ fetchOsvVulnDetails }));
+    expect(m).toMatchObject({ status: "checked", notes: [] });
+    expect(m.cves[0]).toMatchObject({ severity: "high" });
+  });
+
+  it("doesn't repeat every request when OSV.dev is down", async () => {
+    const ids = Array.from({ length: 500 }, (_, i) => `UBUNTU-CVE-2026-${10000 + i}`);
+    const fetchOsvVulnDetails = vi.fn(async (wanted: string[]) => ({ details: new Map<string, OsvVulnDetail>(), failed: wanted }));
+    const m = await matchInventory(ubuntuInventory(), deps({ queryOsvBatch: async (qs) => ({ ok: true, vulnIds: qs.map(() => ids) }), fetchOsvVulnDetails }));
+    expect(fetchOsvVulnDetails).toHaveBeenCalledTimes(1);
+    expect(m.status).toBe("partial");
   });
 
   it("matches curated Windows programs through the CPE index, dropping conditional criteria", async () => {
