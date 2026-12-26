@@ -10,9 +10,9 @@ import { signIn } from "./helpers/session";
 // be checked, and fits a phone.
 const parts: PulseParts = {
   sites: { monitored: 6, checkedRecently: 5, notChecked: 1, foundNotMonitored: 3 },
-  findings: { open: 41, critical: 2, high: 7, knownExploited: 1, overdue: 4, inProgress: 5, complete: true },
+  findings: { open: 41, critical: 2, high: 7, info: 0, knownExploited: 1, overdue: 4, inProgress: 5, accepted: 0, setAside: 0, complete: true },
   certificates: { expired: 1, expiringSoon: 2, unknown: 1 },
-  uptime: { down: 1, monitored: 6 },
+  uptime: { down: 1, monitored: 6, notKnown: 0 },
   threats: null,
   tests: null,
   change: {
