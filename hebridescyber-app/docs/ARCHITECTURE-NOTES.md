@@ -475,9 +475,9 @@ Every live secret a customer gives us is encrypted at the application layer with
 
 `src/lib/audit.ts`'s `logAuditEvent(supabaseAdmin, event)` is the one shared writer for the `audit_logs` table, called from `scanExecution.ts` (`scan.started`/`scan.completed`/`scan.failed`) and the Stripe webhook (which also (ab)uses the same table as an idempotency ledger for Stripe event ids). Best-effort by design — logging a security event must never be the reason the action it describes fails, so every call site `await`s it but never lets its result gate anything. `action` values follow a stable `"<resource>.<verb>"` vocabulary since the admin Audit tab's search filters on it — keep new call sites consistent with existing ones rather than inventing new verb shapes. `ownerId` (the account it is about, not always the person who did it) is required, so an event can't be missed from that account's activity log; pass `null` only for events about no account. `src/lib/auditCatalogue.ts` then says whether the customer sees the action and which details, and `auditCatalogue.test.ts` fails on an action that isn't listed. Entries are deleted after 12 months (`AUDIT_LOG_RETENTION_DAYS` in `src/lib/auditRetention.ts`, run by the nightly `cleanup-retention.ts`).
 
-## Vertical landing pages
+## Local sector pages
 
-`src/app/{tourism,churches,local-trades}/page.tsx` — SEO/positioning content, not scanner or pricing logic. Reuses the same components and CSS tokens as the rest of the marketing site; no new abstractions were introduced for these.
+`src/app/{tourism,churches,local-trades}/page.tsx` are for sending to someone directly. Since 2026-12-26 no page links to them, they are out of the sitemap and they carry `noindex`: the public site sells by the job to be done (`SOLUTION_LINKS` in `src/lib/siteNav.ts`), not by trade or place. `products.test.ts` fails if a page links to one.
 
 ## Mobile & PWA
 
