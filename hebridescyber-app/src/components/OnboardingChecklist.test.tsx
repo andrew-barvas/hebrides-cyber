@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import OnboardingChecklist from "./OnboardingChecklist";
+import { rememberCheckedSite } from "@/lib/checkedSite";
 
 const allDone = {
   verifiedDomain: true,
@@ -52,6 +53,16 @@ describe("OnboardingChecklist", () => {
     expect(screen.getByRole("link", { name: "Run a scan" })).toHaveAttribute("href", "/dashboard/scans#run-a-scan");
     expect(screen.getByRole("link", { name: "View scans" })).toHaveAttribute("href", "/dashboard/scans#scan-history");
     expect(screen.getByRole("link", { name: "Set up alerts" })).toHaveAttribute("href", "/dashboard/integrations#alerts");
+  });
+
+  it("names the site they checked before signing up, until a domain is verified", () => {
+    rememberCheckedSite("https://example.com");
+    const { unmount } = render(<OnboardingChecklist {...allDone} verifiedDomain={false} />);
+    expect(screen.getByText(/Verify that you own example\.com/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Verify example.com" })).toHaveAttribute("href", "/dashboard/assets#domain-verification");
+    unmount();
+    render(<OnboardingChecklist {...allDone} hasScanned={false} />);
+    expect(screen.getByText(/Verify a domain you own/)).toBeInTheDocument();
   });
 
   it("shows the progress count", () => {

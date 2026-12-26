@@ -1,14 +1,17 @@
 // What became of the findings in the customer's previous Lookout report. "Fixed"
 // means a later scan that could have seen the finding no longer did
 // (findingLifecycle.ts sets resolved_at on that rule). A finding we hold no
-// record of, or that nothing has looked for since, is "not checked since".
+// record of, or that nothing has looked for since, is "not checked since". A
+// major threat is followed up in Threat Watch's own record instead.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml } from "./email";
 import { loadFindingHistory, type DriftLifecycleRow } from "./estateDrift";
 import { findingCheckIds } from "./findingConsolidation";
 import { hostOf } from "./findingLifecycle";
 import { triageKey } from "./findingTriage";
+import { exposureIdOf, isThreatItem, threatOutcome } from "./lookoutThreatItems";
 import { readAllRows } from "./pagedRead";
+import { loadFixReport } from "./threatWatch/fixReport";
 import { LAST_REPORT_NOTE, LAST_REPORT_TITLE, LAST_REPORT_UNREADABLE, day, outcomeText, type LastReport, type LastReportOutcome } from "./lookoutLastReportText";
 
 type ScanFindings = Array<{ checkId?: string; corroboratedBy?: Array<{ checkId: string }> }>;
@@ -67,6 +70,9 @@ export async function loadLastReport(admin: SupabaseClient, report: { id: string
     const still = await stillReportedAs(admin, report.customer, resolved);
     if (!still) return { ok: false };
     const reportedUntil = Date.parse(`${last.period_end}T23:59:59Z`);
+    const threats = items.some((i) => isThreatItem(i.check_id)) ? await loadFixReport(admin, report.customer, { now }) : null;
+    if (threats && !threats.ok) return { ok: false };
+    const exposures = new Map((threats?.threats ?? []).flatMap((t) => t.assets.map((a) => [a.exposureId, a] as const)));
     const outcomeOf = (host: string, checkId: string): LastReportOutcome => {
       const key = triageKey(host, checkId);
       const finding = known.get(key);
@@ -82,6 +88,7 @@ export async function loadLastReport(admin: SupabaseClient, report: { id: string
       ok: true,
       periodEnd: last.period_end,
       items: items.map(({ host, check_id, severity, title }) => {
+        if (isThreatItem(check_id)) return { host, title, severity, ...threatOutcome(exposures.get(exposureIdOf(check_id)), reportedUntil) };
         const outcome = outcomeOf(host, check_id);
         return { host, title, severity, outcome, fixedOn: outcome === "fixed" ? known.get(triageKey(host, check_id))!.resolved_at!.slice(0, 10) : null };
       }),

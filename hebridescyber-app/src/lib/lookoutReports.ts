@@ -1,7 +1,8 @@
 // Lookout analyst reports (migration 075, NEXT-BUILDS-DESIGN-2026-11.md task
 // 5). An admin creates a draft for a customer and period; it is pre-filled
-// from the customer's "fix this first" ranking (estatePriority.ts) and what
-// changed in the period (estateDrift.ts). The admin edits it, publishes it,
+// from the customer's "fix this first" ranking (estatePriority.ts), what
+// changed in the period (estateDrift.ts) and the major threats still open
+// (lookoutThreatItems.ts), which start left out. The admin edits it, publishes it,
 // and the customer confirms they've read it.
 //
 // ⚑ Owner decisions recorded as defaults here: admins write reports
@@ -10,6 +11,8 @@
 // the analyst for now.
 import { loadReportLookalikes, lookalikeSummarySentence } from "./lookoutLookalikes";
 import { breachSummarySentence, loadReportBreaches } from "./lookoutBreaches";
+import { threatCounts, threatDraftItems, threatSummarySentence } from "./lookoutThreatItems";
+import { loadFixReport } from "./threatWatch/fixReport";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PrioritisedFinding } from "./estatePriority";
 import { buildHostSignals, loadTargetContexts, rankFindings } from "./estatePriority";
@@ -53,18 +56,26 @@ export function canTransition(from: ReportStatus, to: ReportStatus, actor: "admi
   return from === "published" && to === "acknowledged";
 }
 
-/** Loads what a new draft needs for this customer: the ranking and the period's drift. */
-export async function loadDraftInputs(supabaseAdmin: SupabaseClient, customer: string, periodDays: 7 | 30 | 90): Promise<{ items: DraftItem[]; summary: string }> {
+/** Major threats still open and how many the draft offers. Null: the account has no Threat Watch. */
+export type DraftThreats = { ok: true; open: number; offered: number } | { ok: false } | null;
+
+/** Loads what a new draft needs for this customer: the ranking, the period's drift and its major threats. */
+export async function loadDraftInputs(supabaseAdmin: SupabaseClient, customer: string, periodDays: 7 | 30 | 90): Promise<{ items: DraftItem[]; summary: string; threats: DraftThreats }> {
   const end = new Date();
   const start = new Date(end.getTime() - periodDays * 24 * 60 * 60 * 1000);
-  const [view, targets, drift, lookalikes, breaches] = await Promise.all([
+  const period = { start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) };
+  const [view, targets, drift, lookalikes, breaches, fixes] = await Promise.all([
     loadFindingsView(supabaseAdmin, customer),
     loadTargetContexts(supabaseAdmin, customer),
     loadEstateDrift(supabaseAdmin, customer, periodDays),
-    loadReportLookalikes(supabaseAdmin, customer, start.toISOString().slice(0, 10), end.toISOString().slice(0, 10)),
-    loadReportBreaches(supabaseAdmin, customer, end.toISOString().slice(0, 10)),
+    loadReportLookalikes(supabaseAdmin, customer, period.start, period.end),
+    loadReportBreaches(supabaseAdmin, customer, period.end),
+    loadFixReport(supabaseAdmin, customer, { now: end, period }),
   ]);
   const ranked = view.ok ? rankFindings(view.data.rows, targets.contexts, buildHostSignals(view.data.detailByHost)) : [];
-  const summary = [draftSummary(drift.ok && drift.available ? drift.drift : null), lookalikeSummarySentence(lookalikes), breachSummarySentence(breaches)].filter(Boolean).join(" ");
-  return { items: draftItemsFromRanking(ranked), summary };
+  const summary = [draftSummary(drift.ok && drift.available ? drift.drift : null), lookalikeSummarySentence(lookalikes), breachSummarySentence(breaches), threatSummarySentence(fixes, period)].filter(Boolean).join(" ");
+  const findings = draftItemsFromRanking(ranked);
+  const offered = threatDraftItems(fixes, findings.length + 1);
+  const threats: DraftThreats = fixes?.ok ? { ok: true, open: threatCounts(fixes, period).stillOpen, offered: offered.length } : fixes;
+  return { items: [...findings, ...offered], summary, threats };
 }

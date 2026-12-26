@@ -22,6 +22,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { checkedSite } from "@/lib/checkedSite";
 
 const DISMISS_KEY = "onboarding-checklist-dismissed";
 
@@ -69,16 +70,19 @@ export default function OnboardingChecklist({
   alertChannelIsSlackTeams,
 }: Props) {
   const [dismissed, setDismissed] = useState(readDismissed);
+  // The site they checked before signing up; DomainVerification fills it in.
+  const [site] = useState(() => checkedSite());
+  const host = site && !verifiedDomain ? new URL(site).hostname : null;
 
   // Each step deep-links to the dashboard section that completes it — these
   // were same-page anchors ("…below") when the dashboard was one long page.
   const steps: OnboardingStep[] = [
     {
       key: "verify",
-      label: "Verify a domain you own",
+      label: host ? `Verify that you own ${host}` : "Verify a domain you own",
       done: verifiedDomain,
       href: "/dashboard/assets#domain-verification",
-      actionLabel: "Verify a domain",
+      actionLabel: host ? `Verify ${host}` : "Verify a domain",
     },
     {
       key: "scan",

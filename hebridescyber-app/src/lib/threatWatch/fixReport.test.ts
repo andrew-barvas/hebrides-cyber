@@ -20,7 +20,7 @@ const day = (n: number) => new Date(Date.UTC(2026, 11, n)).toISOString();
 function asset(status: ExposureStatus, over: Partial<{ opened: string; patched: string | null; verified: string | null; verdict: ReportAsset["verdict"]; label: string; acceptedUntil: string | null; checkFailingSince: string | null }> = {}): ReportAsset {
   const opened = over.opened ?? day(1);
   const timeline = exposureTimeline({ status, first_seen_at: opened, first_alerted_at: opened, patched_at: over.patched ?? null, verified_at: over.verified ?? null }, [{ kind: "opened", at: opened }], NOW);
-  return { exposureId: `${status}-${opened}`, label: over.label ?? "www.example.test", kindLabel: "Website", verdict: over.verdict ?? "exposed", status, statusLabel: STATUS_LABELS[status], timeline, dueAt: null, acceptedUntil: over.acceptedUntil ?? null, checkFailingSince: over.checkFailingSince ?? null };
+  return { exposureId: `${status}-${opened}`, label: over.label ?? "www.example.test", kindLabel: "Website", verdict: over.verdict ?? "exposed", status, statusLabel: STATUS_LABELS[status], timeline, dueAt: null, acceptedUntil: over.acceptedUntil ?? null, checkFailingSince: over.checkFailingSince ?? null, lastCheckedAt: "2026-12-20T06:00:00Z" };
 }
 function threat(assets: ReportAsset[], over: Partial<ThreatReportItem> = {}): ThreatReportItem {
   const dates = over.dates ?? { disclosedAt: "2026-11-28", kevDateAdded: "2026-11-30", publishedAt: day(1) };

@@ -12,12 +12,12 @@ export function LastReportSection({ last }: { last?: LastReport }) {
       {last.ok ? (
         <>
           <ul className="space-y-1 text-sm">
-            {last.items.map((i) => (
-              <li key={`${i.host} ${i.title}`} className="flex flex-wrap justify-between gap-x-3 border-t border-cyberborder py-1">
+            {last.items.map((i, n) => (
+              <li key={`${n} ${i.host} ${i.title}`} className="flex flex-wrap justify-between gap-x-3 border-t border-cyberborder py-1">
                 <span className="min-w-0 break-words text-cybertext">
                   {i.title} <span className="break-all text-xs text-cybermuted">{i.host}</span>
                 </span>
-                <span className={i.outcome === "open" ? "text-warning" : "text-cybertext/80"}>{outcomeText(i)}</span>
+                <span className={i.outcome === "open" || i.outcome === "possible" ? "text-warning" : "text-cybertext/80"}>{outcomeText(i)}</span>
               </li>
             ))}
           </ul>

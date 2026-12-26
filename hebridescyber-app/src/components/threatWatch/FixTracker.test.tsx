@@ -356,7 +356,7 @@ describe("ThreatTimeline", () => {
   const item: ThreatReportItem = {
     threatId: "t1", slug: "big-one", name: "Big one", severity: "high", cves: [], dates: { disclosedAt: null, kevDateAdded: "2026-12-09", publishedAt: "2026-12-10T00:00:00Z" },
     metrics: { timeToAlertMs: 7_200_000, firstAlertedAt: null, medianTimeToFixMs: null, total: 4, fixed: 1, patchedUnconfirmed: 1, open: 0, accepted: 1, gone: 1, notAffected: 0, within14: 1, late: 0 },
-    assets: [{ exposureId: "e1", label: "www.example.test", kindLabel: "Website", verdict: "exposed", status: "risk_accepted", statusLabel: "Risk accepted", timeline: { ...base.timeline, state: "accepted" }, dueAt: null, acceptedUntil: null, checkFailingSince: null }],
+    assets: [{ exposureId: "e1", label: "www.example.test", kindLabel: "Website", verdict: "exposed", status: "risk_accepted", statusLabel: "Risk accepted", timeline: { ...base.timeline, state: "accepted" }, dueAt: null, acceptedUntil: null, checkFailingSince: null, lastCheckedAt: "2026-12-20T06:00:00Z" }],
   };
   const answer = (status: number, body: unknown) => fetchMock.mockResolvedValueOnce({ ok: status < 400, status, json: async () => body });
 
