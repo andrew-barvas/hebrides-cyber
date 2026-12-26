@@ -89,6 +89,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
 
   // Sites and scans
   "monitored_target.added": show("sites", "Site added", ["domain", "via"]),
+  "monitored_target.paused": show("sites", "Site paused, over the plan's limit", ["domain"]),
+  "monitored_target.resumed": show("sites", "Paused site started again", ["domain"]),
   "domain_verification.succeeded": show("sites", "Site ownership proved", ["method"]),
   "domain_verification.failed": show("sites", "Site ownership check failed", ["method"]),
   "domain_verification.renewed": show("sites", "Site ownership proof renewed", [], "system"),

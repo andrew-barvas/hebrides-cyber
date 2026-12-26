@@ -1,5 +1,6 @@
 // /api/engagements/<id>/report — the engagement's published report (migration 106).
-//   GET  → { report, items }: the included items, in priority order
+//   GET  → { report, items, returned }: the included items, in priority order, and
+//        the fixed ones a regular scan has seen since their retest
 //   POST { action: "acknowledge", seen_updated_at } → records "I've read this
 //        report", once, for the version they had open, by the engagement's owner (an admin can read but not acknowledge for them).
 // A logged-in session only. Drafts, missing reports and other customers'
@@ -11,6 +12,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
+import { findReturned, type Returned } from "@/lib/testFindingWatch";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements/[id]/report";
@@ -32,8 +34,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const { data: items, error } = await supabaseAdmin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", report.id).eq("included", true).order("priority", { ascending: true });
     if (error) return respondInternalError(res, ROUTE, error, { publicMessage: "Could not load the report" });
+    // The same ones the work list can put back (workList.ts).
+    const fixed = (items ?? []).filter((i) => i.retest_status === "fixed" && i.outcome === "confirmed" && i.severity !== "info").map((i) => ({ id: i.id as string, host: i.host as string, check_id: i.check_id as string, retestedAt: i.retested_at as string | null }));
+    let returned: Record<string, Returned> | null = {};
+    try {
+      if (fixed.length > 0) returned = Object.fromEntries(await findReturned(supabaseAdmin, engagement.owner, fixed));
+    } catch (err) {
+      // The report still opens. Null, so the page can say it doesn't know.
+      console.error(`[${ROUTE}] later scans could not be read:`, (err as Error).message);
+      returned = null;
+    }
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json({ report, items: items ?? [] });
+    return res.status(200).json({ report, items: items ?? [], returned });
   }
 
   const body = parseBody(ackSchema, req.body, res);

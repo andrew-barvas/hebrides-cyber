@@ -47,6 +47,19 @@ describe("EngagementReportSection", () => {
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeInTheDocument();
   });
 
+  it("says what later scans saw of a fixed finding, and when that isn't known", async () => {
+    const answer = (w: unknown) => (url: string) => (url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: REPORT, items: ITEMS, returned: w }));
+    const show = (w: unknown) => {
+      fetchMock.mockImplementation(answer(w));
+      return render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    };
+    const page = show({ i1: { at: "2027-01-05T00:00:00Z", seenAt: "2027-01-06T00:00:00Z" } });
+    expect(await screen.findByText(/first on 5 January 2027/)).toBeInTheDocument();
+    page.unmount();
+    show(null);
+    expect(await screen.findByText(/couldn't check whether later scans/)).toBeInTheDocument();
+  });
+
   it("offers the report as data, and says so when it can't be made", async () => {
     fetchMock.mockImplementation((url: string) => (url.endsWith("/report-json") ? reply(500, {}) : published()(url)));
     render(<EngagementReportSection engagementId={EID} accessToken="tok" />);

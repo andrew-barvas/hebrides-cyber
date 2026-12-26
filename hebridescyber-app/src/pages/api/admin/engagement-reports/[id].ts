@@ -111,6 +111,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     for (const item of body.items ?? []) {
       const { id: itemId, ...changes } = item;
       if (Object.keys(changes).length === 0) continue;
+      // A result set by hand is dated now, or the date of the last one would stand for it.
+      if (changes.retest_status !== undefined && changes.retested_at === undefined) {
+        const { error: dateError } = await supabaseAdmin.from("engagement_report_items").update({ retested_at: changes.retest_status === "not_retested" ? null : new Date().toISOString() }).eq("id", itemId).eq("report_id", id).neq("retest_status", changes.retest_status);
+        if (dateError) return stop(dateError.message);
+      }
       const { error: itemError } = await supabaseAdmin.from("engagement_report_items").update(changes).eq("id", itemId).eq("report_id", id);
       if (itemError) return stop(itemError.message);
     }
