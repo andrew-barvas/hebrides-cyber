@@ -47,6 +47,16 @@ describe("statusSentence", () => {
     expect(statusSentence(status({ exposed: 1 }), [])).toContain("can't check for this threat automatically");
   });
 
+  it("never leaves 'not checked yet' without saying when the check last finished", () => {
+    const now = Date.parse("2026-12-26T12:00:00Z");
+    const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+    const say = (run: Parameters<typeof statusSentence>[2]) => statusSentence(null, undefined, run, now);
+    expect(say({ lastFinishedAt: at(3), late: false, failed: false })).toBe("We haven't checked your systems against this threat yet. The last complete check was 3 hours ago, and yours should be included within a day.");
+    expect(say({ lastFinishedAt: at(72), late: true, failed: false })).toBe("We haven't checked your systems against this threat yet. The last complete check was 3 days ago, later than it should be.");
+    expect(say({ lastFinishedAt: null, late: true, failed: false })).toBe("We haven't checked your systems against this threat yet. No check has finished yet.");
+    expect(say(null)).toBe("We haven't checked your systems against this threat yet, and we can't tell when the check last ran.");
+  });
+
   it("checksPhrase and timeAgo", () => {
     expect(checksPhrase(["web_host"])).toBe("websites");
     expect(checksPhrase(["web_host", "service", "kit_item"])).toBe("websites, services and office kit");

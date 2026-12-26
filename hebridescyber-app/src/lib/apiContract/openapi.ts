@@ -22,6 +22,7 @@ import {
   scanListSchema,
   scanQueuedSchema,
   scanReportSchema,
+  summarySchema,
   SEVERITIES,
   threatListSchema,
   threatSchema,
@@ -79,6 +80,12 @@ const scanFile = [401, 403, 404];
 const threatErrors = [400, 401, 403, 404, 429, 503];
 
 export const OPERATIONS: Operation[] = [
+  {
+    method: "get", path: "/api/v1/summary", id: "getSummary", scope: "summary:read",
+    summary: "Your whole account in counts: the dashboard's Overview",
+    description: "Every plan. A null section either isn't used or couldn't be read; could_not_check names the ones that couldn't. 60 requests an hour.",
+    ok: { status: 200, description: "The counts now.", json: summarySchema }, errors: [401, 403, 429],
+  },
   {
     method: "get", path: "/api/v1/scans", id: "listScans", scope: "scans:read",
     summary: "List your scans, newest first",

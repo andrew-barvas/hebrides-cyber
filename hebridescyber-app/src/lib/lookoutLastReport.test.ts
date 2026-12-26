@@ -1,7 +1,11 @@
 // @vitest-environment node
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
+
+const { fixReport } = vi.hoisted(() => ({ fixReport: vi.fn() }));
+vi.mock("./threatWatch/fixReport", () => ({ loadFixReport: fixReport }));
+
 import { lastReportSectionHtml, loadLastReport } from "./lookoutLastReport";
 import { outcomeText } from "./lookoutLastReportText";
 
@@ -18,6 +22,26 @@ const db = (o: { reports?: object[]; items?: object[]; history?: object[]; triag
     finding_triage: (o.triage ?? []) as Array<Record<string, unknown>>,
   });
 const load = (d: ReturnType<typeof fakeDb>) => loadLastReport(d as unknown as SupabaseClient, THIS, now);
+
+beforeEach(() => {
+  fixReport.mockReset().mockResolvedValue(null);
+});
+
+it("follows up a threat from Threat Watch's own record, not from scans", async () => {
+  const exposure = (exposureId: string, state: string, over: object = {}) => ({ exposureId, verdict: "exposed", timeline: { state, verifiedAt: null }, checkFailingSince: null, lastCheckedAt: "2026-12-24T00:00:00Z", ...over });
+  fixReport.mockResolvedValue({ ok: true, threats: [{ assets: [exposure("a", "fixed", { timeline: { state: "fixed", verifiedAt: "2026-12-10T08:00:00Z" } }), exposure("b", "open", { verdict: "possibly_exposed" })] }] });
+  const d = db({ items: ["threat:a", "threat:b", "threat:gone", "scan"].map((c) => item(c)), history: [seen("scan", null)] });
+  expect(await outcomesOf(d)).toEqual({ "threat:a": "fixed", "threat:b": "possible", "threat:gone": "not_checked", scan: "open" });
+  expect(await load(d)).toMatchObject({ items: [{ fixedOn: "2026-12-10" }, {}, {}, {}] });
+  expect(outcomeText({ outcome: "possible", fixedOn: null })).toBe("Still possibly exposed");
+  fixReport.mockResolvedValue({ ok: false });
+  expect(await load(d)).toEqual({ ok: false });
+});
+
+it("doesn't read Threat Watch when the last report had no threats", async () => {
+  await load(db({ items: [item("x")], history: [seen("x", null)] }));
+  expect(fixReport).not.toHaveBeenCalled();
+});
 
 it("says what became of each finding in the report before", async () => {
   const got = await load(

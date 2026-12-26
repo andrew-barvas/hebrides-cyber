@@ -15,6 +15,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
 import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
+import type { CheckRun } from "@/lib/threatWatch/watermark";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "@/lib/threatWatch/reasons";
 import { cn } from "@/lib/utils";
 import { FixTracker } from "./FixTracker";
@@ -115,10 +116,19 @@ type PageState =
   | { state: "plan_required"; message: string }
   | { state: "error"; message: string };
 
+/** Never just "not yet": when the check last finished, or that it's late (TW-12). */
+function notCheckedYet(run: CheckRun | null | undefined, now?: number): string {
+  const start = "We haven't checked your systems against this threat yet";
+  if (!run) return `${start}, and we can't tell when the check last ran.`;
+  if (!run.lastFinishedAt) return `${start}. No check has finished yet.`;
+  // Every account is checked at least daily (FULL_SWEEP_HOURS).
+  return `${start}. The last complete check was ${timeAgo(run.lastFinishedAt, now)}, ${run.late ? "later than it should be" : "and yours should be included within a day"}.`;
+}
+
 /** The status line under the heading, from the board's counts. */
-export function statusSentence(s: YourStatus | null | undefined, checks?: AssetKind[]): string {
+export function statusSentence(s: YourStatus | null | undefined, checks?: AssetKind[], run?: CheckRun | null, now?: number): string {
   if (checks && checks.length === 0) return "We can't check for this threat automatically yet. Follow the fix steps below.";
-  if (!s) return "We haven't checked your systems against this threat yet. The check runs every few hours.";
+  if (!s) return notCheckedYet(run, now);
   const parts = [
     s.exposed > 0 && `${s.exposed} exposed`,
     s.possibly > 0 && `${s.possibly} possibly exposed`,
@@ -135,7 +145,7 @@ export const checksPhrase = (checks: AssetKind[]) => {
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 };
 
-export function AmIAffected({ token, slug, status, checks, account, agentAvailable = AGENT_AVAILABLE }: { token: string; slug: string; status: YourStatus | null | undefined; checks: AssetKind[]; account?: string; agentAvailable?: boolean }) {
+export function AmIAffected({ token, slug, status, checks, check, account, agentAvailable = AGENT_AVAILABLE }: { token: string; slug: string; status: YourStatus | null | undefined; checks: AssetKind[]; check?: CheckRun | null; account?: string; agentAvailable?: boolean }) {
   const [page, setPage] = useState<PageState>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [now] = useState(() => Date.now());
@@ -179,7 +189,7 @@ export function AmIAffected({ token, slug, status, checks, account, agentAvailab
     <Card className="space-y-4" aria-labelledby="am-i-affected">
       <CardTitle id="am-i-affected">Am I affected?</CardTitle>
       <p className="text-sm text-cybertext" aria-live="polite">
-        {statusSentence(status, checks)}
+        {statusSentence(status, checks, check)}
       </p>
       {checks.length > 0 && <p className="text-xs text-cybermuted">For this threat we check your {checksPhrase(checks)}.</p>}
       {page.state === "loading" && (

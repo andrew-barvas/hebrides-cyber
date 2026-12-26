@@ -51,6 +51,12 @@ the deadline policy can't be read, "fix deadlines" is named as not read.
 What couldn't be read is named at the top. The monthly digest email says where to
 find it. It isn't emailed to anyone, and nothing is stored.
 
+## In the API
+
+`GET /api/v1/summary` (`src/lib/apiSummary.ts`) gives the same counts to an API
+key with the `summary:read` scope. It is built field by field, so a new field
+on the screen isn't sent until someone adds it there and to the contract.
+
 ## For a team
 
 Someone on another account's team can switch the panel and the PDF to it

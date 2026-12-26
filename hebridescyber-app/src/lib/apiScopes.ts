@@ -2,11 +2,11 @@
 //
 // Keys made before migration 094 have LEGACY_SCOPES plus threats:read, which
 // keeps what they could already do. A new key chooses its scopes;
-// threats:write is opt-in. Routes outside /api/v1 that accept a key ("legacy"
+// threats:write and summary:read are opt-in. Routes outside /api/v1 that accept a key ("legacy"
 // routes) need every legacy scope, so a narrowed key can only do what its
 // scopes say.
 
-export const API_SCOPES = ["scans:read", "scans:write", "findings:read", "threats:read", "threats:write"] as const;
+export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "threats:read", "threats:write"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 /** What every key could do before scopes existed. */
@@ -16,6 +16,7 @@ export const LEGACY_SCOPES: readonly ApiScope[] = ["scans:read", "scans:write", 
 export const DEFAULT_KEY_SCOPES: readonly ApiScope[] = [...LEGACY_SCOPES, "threats:read"];
 
 export const SCOPE_LABELS: Record<ApiScope, { label: string; help: string }> = {
+  "summary:read": { label: "Read the summary", help: "The Overview's counts for your whole account, with no site, device or finding named." },
   "scans:read": { label: "Read scans", help: "List scans, read their reports and check dependency changes." },
   "scans:write": { label: "Run scans", help: "Start scans." },
   "findings:read": { label: "Read findings", help: "List open findings across your sites." },

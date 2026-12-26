@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { rememberCheckedSite } from "@/lib/checkedSite";
 import type { InstantCheckResult } from "@/lib/instantCheck";
 import { benchmarkSentence, type Benchmark } from "@/lib/scoreBenchmark";
 
@@ -99,7 +100,8 @@ export default function InstantCheck({ initialUrl = "" }: { initialUrl?: string 
             {result.hidden > 0 && <p className="mt-3 text-sm text-cybermuted">and {result.hidden} more.</p>}
             <div className="mt-5 rounded-md border border-cyberborder bg-cyberbg p-4 text-sm text-cybertext/80">
               This is a light check of what any visitor can see. Once you verify you own the site, a free scan adds exposed files, vulnerable software, open ports and step-by-step fixes.{" "}
-              <Link href="/signup" className="font-semibold text-neon underline">Create a free account</Link>
+              <Link href="/signup" onClick={() => rememberCheckedSite(result.target)} className="font-semibold text-neon underline">Create a free account</Link>{" "}
+              and we&apos;ll have this address ready for you to verify.
             </div>
           </section>
         )}

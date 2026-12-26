@@ -79,18 +79,32 @@ describe("toClientItem", () => {
 });
 
 describe("groupDevices", () => {
+  const CHECKED = { status: "checked", coverage: { softwareTotal: 80, softwareChecked: 6 } };
+
+  it("counts devices whose check hasn't run, didn't finish, or covered nothing", () => {
+    const device = (last_match: Parameters<typeof groupDevices>[0][number]["last_match"], patch_status = "unknown") => ({ os_name: "Fedora", os_version: "43", patch_status, last_match });
+    const unchecked = (...rows: ReturnType<typeof device>[]) => groupDevices(rows, KEV)[0].unchecked;
+    expect(unchecked(device({ ...CHECKED, cves: [] }))).toBe(0);
+    expect(unchecked(device(null))).toBe(1);
+    expect(unchecked(device({ ...CHECKED, status: "partial", cves: [] }))).toBe(1);
+    expect(unchecked(device({ status: "checked", coverage: { softwareTotal: 900, softwareChecked: 0 }, cves: [] }))).toBe(1);
+    // Already counted as not reported: said once.
+    expect(unchecked(device(null, "never_reported"))).toBe(0);
+    expect(unchecked(device({ ...CHECKED, cves: [] }), device(null), device({ cves: [] }))).toBe(2);
+  });
+
   it("groups agent devices by OS and flags only KEV CVEs", () => {
     const groups = groupDevices(
       [
-        { os_name: "Windows 11 Pro", os_version: "10.0.22631", patch_status: "fails", last_match: { cves: [{ id: "CVE-2024-21762" }, { id: "CVE-2099-9" }], osEol: { cycle: "11-23h2-w", state: "unsupported", eolDate: "2025-11-11" } } },
-        { os_name: "Windows 11 Pro", os_version: "10.0.22631", patch_status: "passes", last_match: { cves: [{ id: "CVE-2024-21762" }] } },
+        { os_name: "Windows 11 Pro", os_version: "10.0.22631", patch_status: "fails", last_match: { ...CHECKED, cves: [{ id: "CVE-2024-21762" }, { id: "CVE-2099-9" }], osEol: { cycle: "11-23h2-w", state: "unsupported", eolDate: "2025-11-11" } } },
+        { os_name: "Windows 11 Pro", os_version: "10.0.22631", patch_status: "passes", last_match: { ...CHECKED, cves: [{ id: "CVE-2024-21762" }] } },
         { os_name: null, os_version: null, patch_status: "never_reported", last_match: null },
       ],
       KEV
     );
     expect(groups).toEqual([
-      { os: "Windows 11 Pro 10.0.22631", count: 2, kevCves: ["CVE-2024-21762"], osEol: { cycle: "11-23h2-w", state: "unsupported", eolDate: "2025-11-11" }, failing: 1, neverReported: 0 },
-      { os: "Not reported yet", count: 1, kevCves: [], osEol: null, failing: 0, neverReported: 1 },
+      { os: "Windows 11 Pro 10.0.22631", count: 2, kevCves: ["CVE-2024-21762"], osEol: { cycle: "11-23h2-w", state: "unsupported", eolDate: "2025-11-11" }, failing: 1, neverReported: 0, unchecked: 0 },
+      { os: "Not reported yet", count: 1, kevCves: [], osEol: null, failing: 0, neverReported: 1, unchecked: 0 },
     ]);
     expect(groupDevices([{ os_name: "macOS", os_version: "15.1", patch_status: "passes", last_match: null }], null)[0].kevCves).toBeNull();
   });

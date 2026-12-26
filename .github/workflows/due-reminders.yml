@@ -1,7 +1,7 @@
 name: Due reminders
 
-# Emails customers once a day about certificates about to run out and findings
-# that fell due or overdue (hebridescyber-app/src/scripts/send-due-reminders.ts),
+# Emails customers once a day about certificates about to run out, findings
+# that fell due or overdue, and devices that have stopped reporting (hebridescyber-app/src/scripts/send-due-reminders.ts),
 # then keeps the day's Pulse counts (record-pulse-days.ts).
 # This log is public, so it prints counts only.
 #

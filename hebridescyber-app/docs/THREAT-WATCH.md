@@ -940,7 +940,9 @@ workflows can be skipped or delayed without warning. So:
   dispatches the workflow when no run has started in the last 3 hours.
 - A **staleness check** in the existing daily `db-size-guard` style emails the
   admin when `last_success_at` is older than 12 hours, and the admin panel
-  shows it.
+  shows it. Customers see it too (TW-12): past the same limit the board and
+  each threat's page carry a "running late" notice, and "not checked yet"
+  always says when the last complete check was.
 
 ### 10.4 Kill switch and feature flag
 
@@ -1636,7 +1638,9 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Reports (`fixReport.ts`): "Major threats and how they were fixed" in the
     evidence pack (the last year) and the Lookout report (its period), on the
     page, in HTML and in PDF, with no browser. If the record can't be read the
-    section says so; with nothing to show it's left out.
+    section says so; with nothing to show it's left out. The Lookout analyst
+    can also put a still-open threat in the report's fix list
+    (`lookoutThreatItems.ts`).
   - Weekly fix email: threats still open after the second escalation come
     first; checks failing for 48 hours or more come last. Either is enough to
     send the email. `weekly-fix-email.yml` passes `THREAT_WATCH_ENABLED`.

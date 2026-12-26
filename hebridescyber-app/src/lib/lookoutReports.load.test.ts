@@ -7,12 +7,14 @@ const m = vi.hoisted(() => ({
   drift: vi.fn(),
   lookalikes: vi.fn(),
   breaches: vi.fn(),
+  threats: vi.fn(),
 }));
 vi.mock("./findingsView", async (o) => ({ ...(await o<typeof import("./findingsView")>()), loadFindingsView: m.view }));
 vi.mock("./estatePriority", async (o) => ({ ...(await o<typeof import("./estatePriority")>()), loadTargetContexts: m.targets }));
 vi.mock("./estateDrift", async (o) => ({ ...(await o<typeof import("./estateDrift")>()), loadEstateDrift: m.drift }));
 vi.mock("./lookoutLookalikes", async (o) => ({ ...(await o<typeof import("./lookoutLookalikes")>()), loadReportLookalikes: m.lookalikes }));
 vi.mock("./lookoutBreaches", async (o) => ({ ...(await o<typeof import("./lookoutBreaches")>()), loadReportBreaches: m.breaches }));
+vi.mock("./threatWatch/fixReport", () => ({ loadFixReport: m.threats }));
 
 import { loadDraftInputs } from "./lookoutReports";
 
@@ -25,6 +27,7 @@ describe("loadDraftInputs", () => {
     m.drift.mockReset().mockResolvedValue({ ok: true, available: true, drift: { opened: { total: 1 }, fixed: { total: 2 }, openNow: { total: 3 }, newHosts: [] } });
     m.lookalikes.mockReset().mockResolvedValue({ available: true, newInPeriod: [{ domain: "exmple.com" }], totalKnown: 1 });
     m.breaches.mockReset().mockResolvedValue({ available: false, sites: [] });
+    m.threats.mockReset().mockResolvedValue(null);
   });
 
   it("joins the drift and lookalike sentences into the draft summary for the period", async () => {
@@ -40,6 +43,27 @@ describe("loadDraftInputs", () => {
     m.view.mockResolvedValue({ ok: false, error: "x" });
     m.drift.mockResolvedValue({ ok: false });
     m.lookalikes.mockResolvedValue({ available: true, newInPeriod: [], totalKnown: 0 });
-    expect(await loadDraftInputs(db, "c1", 7)).toEqual({ items: [], summary: "" });
+    expect(await loadDraftInputs(db, "c1", 7)).toEqual({ items: [], summary: "", threats: null });
+  });
+
+  const threat = (n: number) => ({ ok: true, threats: [{ name: "Leaky Box", severity: "critical", cves: [], dates: {}, assets: Array.from({ length: n }, (_, i) => ({ exposureId: `x${i}`, label: "a.test", verdict: "exposed", timeline: { state: "open", openedAt: new Date().toISOString(), verifiedAt: null } })) }] });
+
+  it("offers open threats after the findings, for the same dates as the report", async () => {
+    m.view.mockResolvedValue({ ok: true, data: { rows: [], detailByHost: new Map() } });
+    m.threats.mockResolvedValue(threat(22));
+    const out = await loadDraftInputs(db, "c1", 30);
+    expect(out.items).toHaveLength(20);
+    expect(out.items[0]).toMatchObject({ check_id: "threat:x0", included: false, priority: 1 });
+    expect(out.threats).toEqual({ ok: true, open: 22, offered: 20 });
+    expect(out.summary).toContain("22 are still open");
+    const [, , start, end] = m.lookalikes.mock.calls[0];
+    expect(m.threats).toHaveBeenCalledWith(db, "c1", expect.objectContaining({ period: { start, end } }));
+  });
+
+  it("tells the analyst when Threat Watch couldn't be read, without writing it in the customer's summary", async () => {
+    m.threats.mockResolvedValue({ ok: false });
+    const out = await loadDraftInputs(db, "c1", 30);
+    expect(out.threats).toEqual({ ok: false });
+    expect(out.summary).not.toMatch(/threat/i);
   });
 });

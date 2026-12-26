@@ -57,6 +57,7 @@ Each key carries scopes, chosen when you create it and changeable later under
 | `findings:read` | `GET /api/v1/findings` |
 | `threats:read` | `GET /api/v1/threats` and its sub-resources (Agency and Lookout Assured) |
 | `threats:write` | `PATCH /api/v1/threats/{slug}/exposures/{id}` (opt-in, never a default) |
+| `summary:read` | `GET /api/v1/summary` (opt-in, never a default) |
 
 A new key gets `scans:read`, `scans:write`, `findings:read` and `threats:read`
 unless you choose otherwise; keys made before scopes existed were given the
@@ -122,6 +123,24 @@ Lists your scans, newest first.
 
 A scan with `status` `rechecked` only looked at one threat or one finding: its
 `score` is `null` and it has no findings. Don't read it as a clean scan.
+
+### `GET /api/v1/summary`
+
+The dashboard's Overview as counts, for the key's own account. Every plan, 60
+requests an hour. Needs the `summary:read` scope, which no key has until you
+add it: the counts cover the whole account, including tracked threats.
+
+No site, device or finding is named. A section is `null` when you don't use
+it, or when it couldn't be read; `could_not_check` names the ones that
+couldn't, so `null` there means unknown, never clear. `deadlines` in that list
+is about `findings.overdue`, which is otherwise `null` when your plan has no fix
+deadlines.
+`findings.complete: false` means the counts are minimums. What each number
+counts: [`PULSE.md`](PULSE.md).
+
+```bash
+curl -H "Authorization: Bearer $HC_API_KEY" https://www.hebridescyber.co.uk/api/v1/summary
+```
 
 ### `GET /api/v1/scans/{id}`
 
@@ -1242,11 +1261,13 @@ Answers `404` while `THREAT_WATCH_ENABLED` isn't `true`, and
 `503 { code: "paused" }` while the board's kill switch is off. Responses are
 `Cache-Control: private, no-store`.
 
-- `GET /api/threats` returns `{ threats }`: every published threat, newest
+- `GET /api/threats` returns `{ threats, check }`: every published threat, newest
   first, from its published snapshot, with live CVE intel (`kevDateAdded`,
   `kevRansomware`, `epss`, `epssPercentile`, `publicExploit`: `yes`,
-  `no` or `unknown`).
-- `GET /api/threats/{slug}` returns `{ threat }`; `404` for a draft,
+  `no` or `unknown`). `check` is `{ lastFinishedAt, late, failed }`: when the
+  check of customers' systems last finished, whether that is over 12 hours
+  ago, and whether the latest attempt had a problem; `null` if unknown.
+- `GET /api/threats/{slug}` returns `{ threat, check }`; `404` for a draft,
   retired or unknown slug.
 - Admin (work whether or not the flag is on): `GET /POST /api/admin/threats`
   (list with kill switches; create a draft), `GET /PUT /api/admin/threats/{id}`,
