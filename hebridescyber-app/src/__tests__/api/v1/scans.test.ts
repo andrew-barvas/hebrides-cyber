@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   jobInserts: [] as unknown[],
   scanUpdates: [] as unknown[],
   list: { data: [] as unknown[], error: null as unknown },
-  inflight: { data: null as unknown },
+  inflight: { data: null as unknown } as { data: unknown; error?: { message: string } },
   insertScan: { data: { id: "scan-new" } as unknown, error: null as unknown },
   insertJob: { error: null as unknown },
   eqCalls: [] as string[],
@@ -180,6 +180,11 @@ describe("/api/v1/scans", () => {
       expectContract(scanQueuedSchema, res._getJSONData());
       expect(m.scansInserts).toEqual([]);
       expect(m.trigger).not.toHaveBeenCalled();
+    });
+
+    it("500s, rather than start a second scan, when it can't tell if one is running", async () => {
+      m.inflight = { data: null, error: { message: "timeout" } };
+      expect((await post()).statusCode).toBe(500);
     });
 
     it("creates the scan, enqueues a job pointing at it, kicks the workflow and answers 202", async () => {

@@ -16,9 +16,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Lock } from "lucide-react";
+import { CloudOff, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { getSession, getMfaAssuranceLevel } from "@/lib/auth";
+import { readForSure } from "@/lib/saveForSure";
 import type { Plan } from "@/components/PlanUpsell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -65,15 +66,18 @@ export function effectivePlan(billingPlan: Plan, planStatus: string | null): Pla
 export default function AppShell({ children, threatWatch = false }: { children: React.ReactNode; threatWatch?: boolean }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/dashboard";
-  const [status, setStatus] = useState<"loading" | "signed-out" | "ready">("loading");
+  const [status, setStatus] = useState<"loading" | "signed-out" | "failed" | "ready">("loading");
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [sub, setSub] = useState<Subscription | null>(null);
 
-  const refreshSubscription = useCallback(async () => {
-    const { data } = await supabase
-      .from("subscriptions")
-      .select("plan, status, source, grace_until, plan_ends_on, slack_webhook_url, ms_teams_webhook_url")
-      .maybeSingle();
+  const [attempt, setAttempt] = useState(0);
+
+  // Throws when it can't be read: taken as "no subscription", a paying
+  // customer's features and saved channels would vanish until a reload.
+  const loadSubscription = useCallback(async () => {
+    const data = await readForSure("the subscription", () =>
+      supabase.from("subscriptions").select("plan, status, source, grace_until, plan_ends_on, slack_webhook_url, ms_teams_webhook_url").maybeSingle()
+    );
     setSub({
       billingPlan: ((data?.plan as Plan | undefined) ?? "none"),
       planStatus: (data?.status as string | undefined) ?? null,
@@ -83,6 +87,12 @@ export default function AppShell({ children, threatWatch = false }: { children: 
       teamsWebhookUrl: (data?.ms_teams_webhook_url as string | null) ?? "",
     });
   }, []);
+
+  /** For pages that just changed it. A failed read keeps what is already shown. */
+  const refreshSubscription = useCallback(
+    () => loadSubscription().catch((err) => console.error("[app-shell] refresh failed:", (err as Error).message)),
+    [loadSubscription]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -97,18 +107,18 @@ export default function AppShell({ children, threatWatch = false }: { children: 
         router.replace("/login/mfa-challenge");
         return;
       }
-      await refreshSubscription();
+      await loadSubscription();
       if (cancelled) return;
       setIdentity({ userId: session.user.id, email: session.user.email ?? null, accessToken: session.access_token });
       setStatus("ready");
     })().catch((err) => {
       console.error("[app-shell] init error:", (err as Error).message);
-      if (!cancelled) setStatus("signed-out");
+      if (!cancelled) setStatus("failed");
     });
     return () => {
       cancelled = true;
     };
-  }, [router, refreshSubscription]);
+  }, [router, loadSubscription, attempt]);
 
   // The token changes when it's refreshed (hourly) and when two-step sign-in is
   // completed. Pages must send the current one: the API refuses an expired
@@ -153,6 +163,23 @@ export default function AppShell({ children, threatWatch = false }: { children: 
               action={
                 <Button asChild>
                   <Link href={`/login?redirect=${encodeURIComponent(pathname)}`}>Sign in</Link>
+                </Button>
+              }
+            />
+          )}
+          {status === "failed" && (
+            <EmptyState
+              icon={<CloudOff />}
+              title="We couldn't load your account"
+              description="Something went wrong on our side or with your connection. You're still signed in, and nothing has changed."
+              action={
+                <Button
+                  onClick={() => {
+                    setStatus("loading");
+                    setAttempt((n) => n + 1);
+                  }}
+                >
+                  Try again
                 </Button>
               }
             />

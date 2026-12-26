@@ -117,7 +117,8 @@ async function sendDigestForOwner(supabaseAdmin: SupabaseClient, ownerId: string
   if (!targets.ok) throw new Error(targets.error.message);
   if (targets.rows.length === 0) return "skipped";
 
-  const { data: userRow } = await supabaseAdmin.from("users").select("email").eq("id", ownerId).maybeSingle();
+  const { data: userRow, error: userError } = await supabaseAdmin.from("users").select("email").eq("id", ownerId).maybeSingle();
+  if (userError) throw new Error(userError.message);
   const toEmail = userRow?.email;
   if (!toEmail) {
     console.error(`[monthlyDigest] no email on file for owner ${ownerId}`);

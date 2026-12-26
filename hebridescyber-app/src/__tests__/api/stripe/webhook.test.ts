@@ -72,7 +72,11 @@ function mockReqRes() {
   });
 }
 
+/** What Stripe answers when asked, unless a test says otherwise: the event is up to date. */
+let latest: Record<string, unknown> = {};
+
 function stripeEvent(id: string, type: string, object: Record<string, unknown>): Stripe.Event {
+  latest = object;
   return { id, type, data: { object } } as unknown as Stripe.Event;
 }
 
@@ -99,7 +103,7 @@ describe("POST /api/stripe/webhook", () => {
     updatedUsers.length = 0;
     delete process.env.STRIPE_PRICE_PRO;
     constructEventMock.mockReset();
-    subscriptionsRetrieveMock.mockReset();
+    subscriptionsRetrieveMock.mockReset().mockImplementation(async () => ({ status: "past_due", ...latest }));
     startMonitoringMock.mockReset().mockResolvedValue({ status: "not_proved", added: [], limit: 3 });
     process.env.STRIPE_WEBHOOK_SECRET = "whsec_test";
     delete process.env.RESEND_API_KEY;
@@ -530,6 +534,42 @@ describe("POST /api/stripe/webhook", () => {
       expect(res._getStatusCode()).toBe(200);
       expect(insertedAuditLogs[0]).toMatchObject({ action: "stripe.subscription.deleted", metadata: { cancel_reason: "too_expensive" } });
       expect(JSON.stringify(insertedAuditLogs)).not.toContain("Sam"); // their words stay in Stripe
+      // A date left behind would start the days of grace again if they come back.
+      expect(updatedSubscriptions).toEqual([expect.objectContaining({ status: "cancelled", grace_until: null })]);
+    });
+  });
+
+  // Stripe doesn't promise an order, and sends an event again hours later when we answered 500.
+  describe("an event that is out of date by the time it arrives", () => {
+    const deliver = async (type: string, object: Record<string, unknown>, now: Record<string, unknown>) => {
+      constructEventMock.mockReturnValue(stripeEvent("evt_late", type, object));
+      subscriptionsRetrieveMock.mockResolvedValue({ id: "sub_1", current_period_end: 1_700_000_000, metadata: { plan: "pro" }, ...now });
+      queues.audit_logs = [{ data: null }];
+      const { req, res } = mockReqRes();
+      await callHandler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+      expect(insertedAuditLogs).toHaveLength(1);
+    };
+
+    it("starts no grace period for a payment that has since gone through", async () => {
+      await deliver("invoice.payment_failed", { subscription: "sub_1" }, { status: "active" });
+      expect(updatedSubscriptions).toEqual([]);
+    });
+
+    it("doesn't put a paid plan back to past due", async () => {
+      await deliver("customer.subscription.updated", { id: "sub_1", status: "past_due", current_period_end: 1_600_000_000, metadata: { plan: "pro" } }, { status: "active" });
+      expect(updatedSubscriptions).toEqual([expect.objectContaining({ status: "active", grace_until: null, current_period_end: new Date(1_700_000_000_000).toISOString() })]);
+    });
+
+    it("doesn't bring back a plan cancelled since", async () => {
+      await deliver("customer.subscription.updated", { id: "sub_1", status: "active", current_period_end: 1_700_000_000, metadata: { plan: "pro" } }, { status: "canceled" });
+      expect(updatedSubscriptions).toEqual([expect.objectContaining({ status: "cancelled" })]);
+    });
+
+    it("doesn't switch on a plan that was bought and cancelled before the checkout event arrived", async () => {
+      await deliver("checkout.session.completed", { client_reference_id: "owner-1", metadata: { plan: "pro" }, subscription: "sub_1", customer: "cus_1" }, { status: "canceled" });
+      expect(upsertedSubscriptions).toEqual([]);
+      expect(startMonitoringMock).not.toHaveBeenCalled();
     });
   });
 

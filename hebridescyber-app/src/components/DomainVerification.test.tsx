@@ -3,13 +3,13 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 
 const { getSessionMock, verificationsRows } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
-  verificationsRows: { value: [] as { domain: string; verified_at: string | null }[] },
+  verificationsRows: { value: [] as { domain: string; verified_at: string | null }[], error: null as { message: string } | null },
 }));
 
 vi.mock("@/lib/auth", () => ({ getSession: getSessionMock }));
 vi.mock("@/lib/supabaseClient", () => ({
   supabase: {
-    from: () => ({ select: () => ({ order: async () => ({ data: verificationsRows.value, error: null }) }) }),
+    from: () => ({ select: () => ({ order: async () => ({ data: verificationsRows.error ? null : verificationsRows.value, error: verificationsRows.error }) }) }),
   },
 }));
 
@@ -44,6 +44,13 @@ describe("DomainVerification", () => {
     getSessionMock.mockReset().mockResolvedValue({ access_token: "t" });
     verificationsRows.value = [];
     localStorage.clear();
+    verificationsRows.error = null;
+  });
+
+  it("says when the verified domains couldn't be loaded", async () => {
+    verificationsRows.error = { message: "timeout" };
+    render(<DomainVerification />);
+    expect(await screen.findByText(/couldn't load the domains you have already verified/)).toBeInTheDocument();
   });
 
   afterEach(() => {

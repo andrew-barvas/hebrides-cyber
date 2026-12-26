@@ -60,7 +60,7 @@ describe("GET /api/admin/metrics", () => {
     requireAdminMock.mockResolvedValue("admin-1");
     mock.setQueues({
       users: [{ count: 3 }, { data: [] }], // head-count query, then recentSignups
-      subscriptions: [{ data: [{ plan: "basic", status: "active" }, { plan: "pro", status: "active" }, { plan: "agency", status: "active" }] }],
+      subscriptions: [{ data: [{ id: "sub-01", plan: "basic", status: "active" }, { id: "sub-02", plan: "pro", status: "active" }, { id: "sub-03", plan: "agency", status: "active" }] }],
       scans: scansQueue({}, 0),
     });
     const { req, res } = mockReqRes();
@@ -71,11 +71,19 @@ describe("GET /api/admin/metrics", () => {
     expect((res._getJSONData() as { mrrUsd: number }).mrrUsd).toBe(20 + 35 + 75);
   });
 
+  it("answers 500, never £0, when the subscriptions can't be read", async () => {
+    requireAdminMock.mockResolvedValue("admin-1");
+    mock.setQueues({ users: [{ count: 3 }, { data: [] }], subscriptions: [{ data: null, error: { message: "down" } }], scans: scansQueue({}, 0) });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+  });
+
   it("ignores non-active subscriptions in MRR and plan breakdown", async () => {
     requireAdminMock.mockResolvedValue("admin-1");
     mock.setQueues({
       users: [{ count: 1 }, { data: [] }],
-      subscriptions: [{ data: [{ plan: "agency", status: "cancelled" }, { plan: "pro", status: "active" }] }],
+      subscriptions: [{ data: [{ id: "sub-04", plan: "agency", status: "cancelled" }, { id: "sub-05", plan: "pro", status: "active" }] }],
       scans: scansQueue({}, 0),
     });
     const { req, res } = mockReqRes();
@@ -94,10 +102,10 @@ describe("GET /api/admin/metrics", () => {
       subscriptions: [
         {
           data: [
-            { plan: "pro", status: "active", source: "stripe" },
-            { plan: "agency", status: "active", source: "admin" }, // comp — £0 cash
-            { plan: "tier_a", status: "active", source: "stripe" }, // bespoke — no fixed price
-            { plan: "basic", status: "past_due", source: "stripe" }, // at-risk, not active
+            { id: "sub-06", plan: "pro", status: "active", source: "stripe" },
+            { id: "sub-07", plan: "agency", status: "active", source: "admin" }, // comp — £0 cash
+            { id: "sub-08", plan: "tier_a", status: "active", source: "stripe" }, // bespoke — no fixed price
+            { id: "sub-09", plan: "basic", status: "past_due", source: "stripe" }, // at-risk, not active
           ],
         },
       ],
@@ -143,8 +151,8 @@ describe("GET /api/admin/metrics", () => {
       subscriptions: [
         {
           data: [
-            { plan: "lookout_essentials", status: "active", source: "stripe", billing_period: "quarterly" },
-            { plan: "lookout_assured", status: "active", source: "stripe", billing_period: null },
+            { id: "sub-10", plan: "lookout_essentials", status: "active", source: "stripe", billing_period: "quarterly" },
+            { id: "sub-11", plan: "lookout_assured", status: "active", source: "stripe", billing_period: null },
           ],
         },
       ],

@@ -37,10 +37,21 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_BUCKETS_TO_CHECK = 100;
 
 export type CloudCheckResult =
-  | { status: "checked"; findings: Finding[]; provider: string }
+  | { status: "checked"; findings: Finding[]; provider: string; /** checkIds this run couldn't read (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "not_applicable"; note: string }
   | { status: "not_configured"; note: string }
   | { status: "error"; note: string; findings: Finding[] };
+
+// What each check couldn't read goes in `incomplete`, so a refused credential
+// or a timeout never marks last scan's findings fixed.
+const AWS_BUCKET_IDS = ["cloudPosture.awsPublicS3", "cloudPosture.awsPublicS3Policy"];
+const AZURE_IDS = ["cloudPosture.azurePublicBlob", "cloudPosture.azureHttpTraffic", "cloudPosture.azureWeakTls", "cloudPosture.azureInfraEncryption"];
+const GCP_IDS = ["cloudPosture.gcpPublicAccessPrevention", "cloudPosture.gcpUniformAccess", "cloudPosture.gcpPublicBucket"];
+const IDS_BY_PROVIDER: Record<string, string[]> = {
+  aws: [...AWS_BUCKET_IDS, "cloudPosture.awsAccountPublicAccess", "cloudPosture.awsIamPasswordPolicy"],
+  azure: AZURE_IDS,
+  gcp: GCP_IDS,
+};
 
 // ---- AWS SigV4 signing helpers ---------------------------------------------
 
@@ -127,7 +138,7 @@ export async function checkAwsPublicBuckets(credentials: {
   accessKeyId: string;
   secretAccessKey: string;
   region?: string;
-}): Promise<Finding[]> {
+}, incomplete: string[] = []): Promise<Finding[]> {
   const findings: Finding[] = [];
   const region = credentials.region || "us-east-1";
 
@@ -139,11 +150,15 @@ export async function checkAwsPublicBuckets(credentials: {
       "us-east-1",
       "s3"
     );
-    if (!listRes.ok) return findings;
+    if (!listRes.ok) {
+      incomplete.push(...AWS_BUCKET_IDS);
+      return findings;
+    }
     const listXml = await listRes.text();
 
     const bucketNames = extractXmlValues(listXml, "Name");
     const bucketsToCheck = bucketNames.slice(0, MAX_BUCKETS_TO_CHECK);
+    for (const b of bucketNames.slice(MAX_BUCKETS_TO_CHECK)) incomplete.push(...AWS_BUCKET_IDS.map((id) => `${id}:${b}`));
 
     // 2. For each bucket, check PublicAccessBlock and BucketPolicyStatus
     for (const bucket of bucketsToCheck) {
@@ -165,10 +180,8 @@ export async function checkAwsPublicBuckets(credentials: {
             checkId: `cloudPosture.awsPublicS3:${bucket}`,
             remediation: AWS_PUBLIC_S3_BUCKET,
           });
-          continue;
-        }
-
-        if (pabRes.ok) {
+          // Carry on to the policy: a bucket without the block is the one it matters most for.
+        } else if (pabRes.ok) {
           const pabXml = await pabRes.text();
           const blockPublicAcls = extractXmlBool(pabXml, "BlockPublicAcls");
           const blockPublicPolicy = extractXmlBool(pabXml, "BlockPublicPolicy");
@@ -188,8 +201,9 @@ export async function checkAwsPublicBuckets(credentials: {
               checkId: `cloudPosture.awsPublicS3:${bucket}`,
               remediation: AWS_PUBLIC_S3_BUCKET,
             });
-            continue;
           }
+        } else {
+          incomplete.push(`cloudPosture.awsPublicS3:${bucket}`);
         }
 
         // GetBucketPolicyStatus — check if bucket policy grants public access
@@ -212,13 +226,18 @@ export async function checkAwsPublicBuckets(credentials: {
               remediation: AWS_PUBLIC_S3_POLICY,
             });
           }
+        } else if (policyRes.status !== 404) {
+          // 404 is AWS saying the bucket has no policy.
+          incomplete.push(`cloudPosture.awsPublicS3Policy:${bucket}`);
         }
       } catch {
-        // Per-bucket errors (permissions, region mismatch) — skip silently
+        // Per-bucket errors (permissions, region mismatch): not looked at.
+        incomplete.push(...AWS_BUCKET_IDS.map((id) => `${id}:${bucket}`));
       }
     }
   } catch {
     // ListBuckets failed — credential or network issue
+    incomplete.push(...AWS_BUCKET_IDS);
   }
   return findings;
 }
@@ -229,7 +248,7 @@ export async function checkAwsAccountPublicAccess(credentials: {
   accessKeyId: string;
   secretAccessKey: string;
   region?: string;
-}): Promise<Finding[]> {
+}, incomplete: string[] = []): Promise<Finding[]> {
   const findings: Finding[] = [];
   const region = credentials.region || "us-east-1";
 
@@ -265,9 +284,12 @@ export async function checkAwsAccountPublicAccess(credentials: {
           remediation: AWS_ACCOUNT_PUBLIC_ACCESS,
         });
       }
+    } else {
+      incomplete.push("cloudPosture.awsAccountPublicAccess");
     }
   } catch {
-    // s3-control API may not be available — skip
+    // s3-control API may not be available
+    incomplete.push("cloudPosture.awsAccountPublicAccess");
   }
   return findings;
 }
@@ -283,7 +305,7 @@ export async function checkAwsPasswordPolicy(credentials: {
   accessKeyId: string;
   secretAccessKey: string;
   region?: string;
-}): Promise<Finding[]> {
+}, incomplete: string[] = []): Promise<Finding[]> {
   const findings: Finding[] = [];
   try {
     const res = await awsSignedFetch(
@@ -303,7 +325,10 @@ export async function checkAwsPasswordPolicy(credentials: {
       });
       return findings;
     }
-    if (!res.ok) return findings;
+    if (!res.ok) {
+      incomplete.push("cloudPosture.awsIamPasswordPolicy");
+      return findings;
+    }
 
     const xml = await res.text();
     const minLen = Number(extractXmlValues(xml, "MinimumPasswordLength")[0] ?? "0");
@@ -325,7 +350,8 @@ export async function checkAwsPasswordPolicy(credentials: {
       });
     }
   } catch {
-    // IAM not reachable or creds lack iam:GetAccountPasswordPolicy — stay silent.
+    // IAM not reachable or creds lack iam:GetAccountPasswordPolicy.
+    incomplete.push("cloudPosture.awsIamPasswordPolicy");
   }
   return findings;
 }
@@ -337,7 +363,7 @@ export async function checkAzurePublicStorage(credentials: {
   clientId: string;
   clientSecret: string;
   subscriptionId: string;
-}): Promise<Finding[]> {
+}, incomplete: string[] = []): Promise<Finding[]> {
   const findings: Finding[] = [];
   try {
     const tokenRes = await fetch(
@@ -354,7 +380,10 @@ export async function checkAzurePublicStorage(credentials: {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       }
     );
-    if (!tokenRes.ok) return findings;
+    if (!tokenRes.ok) {
+      incomplete.push(...AZURE_IDS);
+      return findings;
+    }
     const { access_token } = (await tokenRes.json()) as { access_token: string };
 
     const storageRes = await fetch(
@@ -364,7 +393,10 @@ export async function checkAzurePublicStorage(credentials: {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       }
     );
-    if (!storageRes.ok) return findings;
+    if (!storageRes.ok) {
+      incomplete.push(...AZURE_IDS);
+      return findings;
+    }
     const { value: accounts } = (await storageRes.json()) as {
       value: Array<{
         name: string;
@@ -423,7 +455,8 @@ export async function checkAzurePublicStorage(credentials: {
       }
     }
   } catch {
-    // credential or network issue — silent, not a finding
+    // credential or network issue: not a finding, and not a clean result
+    incomplete.push(...AZURE_IDS);
   }
   return findings;
 }
@@ -495,11 +528,14 @@ export async function getGcpAccessToken(serviceAccountKeyJson: string): Promise<
 export async function checkGcpPublicStorage(credentials: {
   projectId: string;
   serviceAccountKey: string;
-}): Promise<Finding[]> {
+}, incomplete: string[] = []): Promise<Finding[]> {
   const findings: Finding[] = [];
 
   const accessToken = await getGcpAccessToken(credentials.serviceAccountKey);
-  if (!accessToken) return findings;
+  if (!accessToken) {
+    incomplete.push(...GCP_IDS);
+    return findings;
+  }
 
   try {
     const listRes = await fetch(
@@ -509,9 +545,14 @@ export async function checkGcpPublicStorage(credentials: {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       }
     );
-    if (!listRes.ok) return findings;
+    if (!listRes.ok) {
+      incomplete.push(...GCP_IDS);
+      return findings;
+    }
     const { items } = (await listRes.json()) as { items?: Array<{ name: string }> };
-    const buckets = (items ?? []).map((b) => b.name).slice(0, MAX_BUCKETS_TO_CHECK);
+    const names = (items ?? []).map((b) => b.name);
+    const buckets = names.slice(0, MAX_BUCKETS_TO_CHECK);
+    for (const b of names.slice(MAX_BUCKETS_TO_CHECK)) incomplete.push(...GCP_IDS.map((id) => `${id}:${b}`));
 
     for (const bucket of buckets) {
       try {
@@ -551,6 +592,8 @@ export async function checkGcpPublicStorage(credentials: {
               remediation: GCP_UNIFORM_ACCESS,
             });
           }
+        } else {
+          incomplete.push(`cloudPosture.gcpPublicAccessPrevention:${bucket}`, `cloudPosture.gcpUniformAccess:${bucket}`);
         }
 
         const iamRes = await fetch(
@@ -577,13 +620,17 @@ export async function checkGcpPublicStorage(credentials: {
               remediation: GCP_PUBLIC_BUCKET,
             });
           }
+        } else {
+          incomplete.push(`cloudPosture.gcpPublicBucket:${bucket}`);
         }
       } catch {
-        // Per-bucket errors (permissions, deleted bucket) — skip silently
+        // Per-bucket errors (permissions, deleted bucket): not looked at.
+        incomplete.push(...GCP_IDS.map((id) => `${id}:${bucket}`));
       }
     }
   } catch {
     // ListBuckets failed — credential or network issue
+    incomplete.push(...GCP_IDS);
   }
 
   return findings;
@@ -596,16 +643,18 @@ export async function runCloudPostureChecks(
   ownerId: string
 ): Promise<CloudCheckResult> {
   try {
-    const { data: creds } = await supabaseAdmin
+    const { data: creds, error } = await supabaseAdmin
       .from("cloud_credentials")
       .select("provider, credentials_encrypted")
       .eq("owner", ownerId);
+    if (error) return { status: "error", note: "The stored cloud credentials couldn't be read.", findings: [] };
 
     if (!creds || creds.length === 0) {
       return { status: "not_configured", note: "No cloud credentials stored" };
     }
 
     const allFindings: Finding[] = [];
+    const incomplete: string[] = [];
 
     for (const cred of creds) {
       let credentials: Record<string, string>;
@@ -614,26 +663,36 @@ export async function runCloudPostureChecks(
       } catch {
         // Can't decrypt (CREDENTIALS_ENC_KEY missing or rotated) — skip this
         // credential rather than failing the whole scan or exposing anything.
+        incomplete.push(...(IDS_BY_PROVIDER[cred.provider] ?? []));
         continue;
       }
       if (cred.provider === "aws" && credentials.accessKeyId) {
         const awsCreds = credentials as Parameters<typeof checkAwsPublicBuckets>[0];
         const [bucketFindings, accountFindings, passwordPolicyFindings] = await Promise.all([
-          checkAwsPublicBuckets(awsCreds),
-          checkAwsAccountPublicAccess(awsCreds),
-          checkAwsPasswordPolicy(awsCreds),
+          checkAwsPublicBuckets(awsCreds, incomplete),
+          checkAwsAccountPublicAccess(awsCreds, incomplete),
+          checkAwsPasswordPolicy(awsCreds, incomplete),
         ]);
         allFindings.push(...bucketFindings, ...accountFindings, ...passwordPolicyFindings);
       } else if (cred.provider === "azure" && credentials.tenantId) {
-        const f = await checkAzurePublicStorage(credentials as Parameters<typeof checkAzurePublicStorage>[0]);
+        const f = await checkAzurePublicStorage(credentials as Parameters<typeof checkAzurePublicStorage>[0], incomplete);
         allFindings.push(...f);
       } else if (cred.provider === "gcp" && credentials.serviceAccountKey) {
-        const f = await checkGcpPublicStorage(credentials as Parameters<typeof checkGcpPublicStorage>[0]);
+        const f = await checkGcpPublicStorage(credentials as Parameters<typeof checkGcpPublicStorage>[0], incomplete);
         allFindings.push(...f);
+      } else {
+        // A stored credential missing the fields its check needs was not used.
+        incomplete.push(...(IDS_BY_PROVIDER[cred.provider] ?? []));
       }
     }
 
-    return { status: "checked", findings: allFindings, provider: creds.map((c) => c.provider).join(",") };
+    const provider = creds.map((c) => c.provider).join(",");
+    const unread = new Set(incomplete);
+    const all = creds.flatMap((c) => IDS_BY_PROVIDER[c.provider] ?? []);
+    if (all.length > 0 && all.every((id) => unread.has(id))) {
+      return { status: "error", note: `Nothing could be read from the connected cloud account (${provider}). Check the stored credentials are still valid.`, findings: [] };
+    }
+    return { status: "checked", findings: allFindings, provider, ...(unread.size ? { incompleteChecks: [...unread] } : {}) };
   } catch (err) {
     return { status: "error", note: (err as Error).message, findings: [] };
   }

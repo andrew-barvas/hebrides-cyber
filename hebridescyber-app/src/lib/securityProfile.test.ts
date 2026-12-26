@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { Finding } from "./scanners";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildPublicProfile, isProfileSlug, loadLatestScanForProfile, newProfileSlug, renderBadgeSvg } from "./securityProfile";
+import { memoryDb } from "./threatWatch/testDb";
 
 const NOW = new Date("2026-11-14T12:00:00Z");
 const f = (checkId: string): Finding => ({ checkId, severity: "high", title: "t", detail: "d" });
@@ -69,6 +70,23 @@ describe("loadLatestScanForProfile", () => {
   it("doesn't let a badge claim email protection when the DMARC lookup got no answer", async () => {
     const scan = await loadLatestScanForProfile(db(scans, result({ status: "checked", incompleteChecks: ["dns.dmarc-missing"] })), row);
     expect(scan!.evaluated.dns).toBe(false);
+  });
+
+  it("finds the site's scan however many newer scans the account has", async () => {
+    const many = memoryDb({
+      scans: [
+        ...Array.from({ length: 60 }, (_, i) => ({ id: `n${i}`, owner: "o1", status: "completed", target_url: `https://site${i}.example`, created_at: `2026-11-13T00:00:${String(i).padStart(2, "0")}Z` })),
+        { id: "s1", owner: "o1", status: "completed", target_url: "https://a.example/", created_at: "2026-11-12T00:00:00Z" },
+      ],
+      scan_results: [{ scan_id: "s1", ...result({ status: "checked" }) }],
+    });
+    expect((await loadLatestScanForProfile(many.client, row))?.score).toBe(90);
+  });
+
+  it.each(["scans", "scan_results"])("throws, rather than say the site wasn't checked, when %s can't be read", async (table) => {
+    const db = memoryDb({ scans: [{ id: "s1", owner: "o1", status: "completed", target_url: "https://a.example/", created_at: "2026-11-12T00:00:00Z" }], scan_results: [] });
+    db.fail({ table, op: "select", message: "down" });
+    await expect(loadLatestScanForProfile(db.client, row)).rejects.toThrow(/down/);
   });
 
   it("is null when the host has no completed scan, or no stored result", async () => {

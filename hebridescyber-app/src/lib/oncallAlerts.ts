@@ -31,6 +31,7 @@
 // this runs inside executeScan's post-completion phase where a failure must
 // not affect a scan that has already succeeded and been recorded.
 import crypto from "crypto";
+import { readForSure } from "./saveForSure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createOpsgenieAlert, createPagerDutyIncident, resolveOpsgenieAlert, resolvePagerDutyIncident } from "./oncallIntegrations";
 import { ticketHostOf } from "./ticketLinks";
@@ -58,11 +59,13 @@ export function computeOncallDedupKey(ownerId: string, targetHost: string, check
 }
 
 async function fetchOncallIntegrations(supabaseAdmin: SupabaseClient, ownerId: string): Promise<OncallIntegrationRow[]> {
-  const { data } = await supabaseAdmin
-    .from("ticket_integrations")
-    .select("provider, pagerduty_routing_key, opsgenie_api_key, region")
-    .eq("owner", ownerId)
-    .in("provider", ["pagerduty", "opsgenie"]);
+  const data = await readForSure("the on-call connections", () =>
+    supabaseAdmin
+      .from("ticket_integrations")
+      .select("provider, pagerduty_routing_key, opsgenie_api_key, region")
+      .eq("owner", ownerId)
+      .in("provider", ["pagerduty", "opsgenie"])
+  );
   // Keys are stored encrypted (legacy plaintext passes through). One that can't
   // be decrypted — key missing or rotated — is skipped, never sent as-is.
   const rows = (data as OncallIntegrationRow[] | null) ?? [];

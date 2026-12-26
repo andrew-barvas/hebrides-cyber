@@ -87,14 +87,18 @@ export default function DomainVerification() {
   const [check, setCheck] = useState<CheckResponse | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [listFailed, setListFailed] = useState(false);
 
   const loadKnown = useCallback(async () => {
-    const { data } = await supabase.from("verifications").select("domain, verified_at, expires_at").order("created_at", { ascending: false });
+    const { data, error: loadError } = await supabase.from("verifications").select("domain, verified_at, expires_at").order("created_at", { ascending: false });
     const rows = (data ?? []) as { domain: string; verified_at: string | null; expires_at?: string | null }[];
     // The site they checked before signing up, unless it's already on the list.
     const site = checkedSite();
     if (site && rows.some((v) => v.domain === new URL(site).hostname)) forgetCheckedSite();
     else if (site) setTargetUrl((typed) => typed || site);
+    // Without the list a verified domain looks as if it still needs proof.
+    setListFailed(Boolean(loadError));
+    if (loadError) return;
     setKnown(
       rows.map((v) => {
         const verified = isVerificationCurrent(v);
@@ -175,6 +179,8 @@ export default function DomainVerification() {
             : "They don't send attack input, but they make more requests than a dashboard scan and can set off security alerts."}{" "}
           For lighter checks, choose the Safe or Exposure scan profile under Monitored sites.
         </p>
+
+        {listFailed && <Alert variant="warning">We couldn&apos;t load the domains you have already verified. Reload the page to see them.</Alert>}
 
         {known.length > 0 && (
           <ul aria-label="Your domains" className="divide-y divide-cyberborder rounded-md border border-cyberborder text-sm">

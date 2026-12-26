@@ -25,6 +25,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { hostOf } from "./findingLifecycle";
 import { readAllRows } from "./pagedRead";
+import { readForSure } from "./saveForSure";
 
 export const TRIAGE_STATES = ["accepted_risk", "false_positive", "snoozed", "not_applicable"] as const;
 export type TriageState = (typeof TRIAGE_STATES)[number];
@@ -239,7 +240,15 @@ export async function loadTriageIndexForTarget(
 ): Promise<{ host: string | null; index: TriageIndex }> {
   const host = hostOf(targetUrl);
   if (!host) return { host: null, index: EMPTY_TRIAGE_INDEX };
-  const loaded = await loadTriageForHost(supabaseAdmin, ownerId, host);
-  if (loaded.error) console.error(`[findingTriage] load failed for account ${ownerId}:`, loaded.error);
-  return { host, index: buildTriageIndex(loaded.rows, now) };
+  // Tried again first: one failed read would alert on, and score, findings the owner has already dealt with.
+  try {
+    const rows = await readForSure("triage", async () => {
+      const loaded = await loadTriageForHost(supabaseAdmin, ownerId, host);
+      return { data: loaded.rows, error: loaded.error ? { message: loaded.error } : null };
+    });
+    return { host, index: buildTriageIndex(rows ?? [], now) };
+  } catch (err) {
+    console.error(`[findingTriage] load failed for account ${ownerId}:`, (err as Error).message);
+    return { host, index: EMPTY_TRIAGE_INDEX };
+  }
 }

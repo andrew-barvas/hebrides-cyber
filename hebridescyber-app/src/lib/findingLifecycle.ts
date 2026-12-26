@@ -56,6 +56,9 @@ export type ScanCoverage = {
    *  Matches the id itself or any `id:key` beneath it. Optional: coverage
    *  built by hand (tests, older callers) has none. */
   incompleteBaseChecks?: Set<string>;
+  /** Paths the crawl asked for and couldn't read: a `crawl.*` or `malware.*`
+   *  finding about one of them stays open. */
+  unreadPaths?: Set<string>;
   /** Templates of the customer's own that ran, in custom checks that finished
    *  (customChecks.ts). Only these can vouch for a custom-nuclei:* finding: a
    *  deleted, disabled or refused template looked at nothing. Absent means none. */
@@ -72,7 +75,8 @@ export function normaliseToolKey(name: string): string {
 // of its subject (scriptInventory.ts without the headless browser lists the
 // HTML's scripts but not runtime-injected ones), so its silence about a
 // finding isn't a fix either.
-const BASE_NOT_RUN = new Set(["error", "not_configured", "partial"]);
+// "not_verified" is HIBP refusing to answer for the domain (hibp.ts).
+const BASE_NOT_RUN = new Set(["error", "not_configured", "partial", "not_verified"]);
 
 /**
  * From a scan's `extended` results object (absent for passive scans) and its
@@ -107,14 +111,17 @@ export function scanCoverage(
   }
   const failedBaseChecks = new Set<string>();
   const incompleteBaseChecks = new Set<string>();
+  const unreadPaths = new Set<string>();
   for (const [key, value] of Object.entries(base ?? {})) {
     if (key === "extended" || !value || typeof value !== "object") continue;
     const status = (value as { status?: unknown }).status;
     if (typeof status === "string" && BASE_NOT_RUN.has(status)) failedBaseChecks.add(normaliseToolKey(key));
     const incomplete = (value as { incompleteChecks?: unknown }).incompleteChecks;
     if (Array.isArray(incomplete)) for (const id of incomplete) if (typeof id === "string") incompleteBaseChecks.add(id);
+    const unread = key === "crawl" ? (value as { unreadPaths?: unknown }).unreadPaths : null;
+    if (Array.isArray(unread)) for (const path of unread) if (typeof path === "string") unreadPaths.add(path);
   }
-  return { extendedRan: completedTools.size > 0, completedTools, heldBackTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun };
+  return { extendedRan: completedTools.size > 0, completedTools, heldBackTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun, ...(unreadPaths.size ? { unreadPaths } : {}) };
 }
 
 /** Whether `checkId` is, or extends with ":…", one of the ids a check reported it could not evaluate. */
@@ -173,6 +180,8 @@ export function isCovered(source: string, coverage: ScanCoverage, checkId?: stri
   if (isIncomplete(checkId, coverage.incompleteChecks)) return false;
   // A check that moved out of the base suite: rows from before still say "base".
   if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId, passive);
+  // An error page we could read is where an error disclosure would be, so its silence counts (crawler.ts names the ones it couldn't).
+  if (source === "base" && checkId && coverage.unreadPaths?.size && baseCheckKey(checkId) === "crawl" && !checkId.startsWith("crawl.error-disclosure:") && coverage.unreadPaths.has(checkId.slice(checkId.indexOf(":") + 1))) return false;
   if (source === "base") return !checkId || (!coverage.failedBaseChecks.has(baseCheckKey(checkId)) && !isIncomplete(checkId, coverage.incompleteBaseChecks));
   if (source === "extended") return coverage.extendedRan;
   if (coverage.heldBackTools?.has(source) && !passive) return false;
@@ -354,7 +363,7 @@ async function loadHistory(
   host: string,
   scanAt: string
 ): Promise<HistoricalScan[]> {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("scans")
     .select("id, target_url, created_at, scan_results(results)")
     .eq("owner", ownerId)
@@ -363,6 +372,8 @@ async function loadHistory(
     .lt("created_at", scanAt)
     .order("created_at", { ascending: false })
     .limit(BACKFILL_SCAN_LIMIT);
+  // Read as "no history", every finding would be saved as first seen today, for good.
+  if (error) throw new Error(`could not read earlier scans: ${error.message}`);
 
   const history: HistoricalScan[] = [];
   for (const scan of (data ?? []) as Array<{

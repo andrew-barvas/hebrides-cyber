@@ -20,6 +20,7 @@ import {
   kitWatchAllowed,
   recordSeenKitAlerts,
   runKitWatchCheck,
+  eolNoticeDue,
   saveKitEvaluation,
   type KitDeps,
   type KitItemRow,
@@ -218,6 +219,39 @@ describe("saveKitEvaluation", () => {
     const clear = calls.find((c) => c.table === "emerging_threat_alerts" && c.op === "update")!;
     expect(clear.values).toEqual({ cleared_at: NOW.toISOString() });
     expect(has(clear, "in", "id", ["old-version"])).toBe(true);
+  });
+
+  describe("an alert the customer marked updated", () => {
+    const match = { cveId: "CVE-1", tier: "affected" as const, reason: "version_in_range" as const, vulnerabilityName: null, dateAdded: null, ransomware: false };
+    const reopened = async (version: string | null, detected: string | null, tier: "affected" | "possibly_affected" = "affected") => {
+      const { client, calls } = fakeSupabase((c) => (c.table === "emerging_threat_alerts" && c.op === "select" ? { data: [{ id: "a1", cve_id: "CVE-1", detected_version: detected, patched_on: "2026-11-20", cleared_at: null }] } : {}));
+      expect(await saveKitEvaluation(client, row({ version }), ev({ matches: [{ ...match, tier }] }), NOW)).toBeNull();
+      return calls.filter((c) => c.table === "emerging_threat_alerts" && c.op === "update").map((c) => c.values);
+    };
+
+    it("opens again when the new version they gave still has the flaw", async () => {
+      expect(await reopened("7.2.5", "7.2.3")).toEqual([{ patched_on: null, resolution_note: null, resolved_at: null, resolved_by: null }]);
+    });
+
+    it("stays marked when they gave no new version, or we can't be sure", async () => {
+      expect(await reopened("7.2.3", "7.2.3")).toEqual([]);
+      expect(await reopened(null, "7.2.3")).toEqual([]);
+      expect(await reopened("7.2", "7.2.3", "possibly_affected")).toEqual([]);
+    });
+  });
+
+  it("forgets the end-of-life notice once the item is on a supported version, so the next one is sent", async () => {
+    const told = { eol_notified_at: "2026-01-01T00:00:00Z", eol: { product: "fortios", cycle: "7.0", state: "unsupported" as const, eolDate: "2025-09-30" } };
+    const saved = async (eol: KitEvaluation["eol"]) => {
+      const { client, calls } = fakeSupabase();
+      await saveKitEvaluation(client, row(told), ev({ eol }), NOW);
+      return calls[0].values as Record<string, unknown>;
+    };
+    expect(await saved({ product: "fortios", cycle: "7.4", state: "supported", eolDate: null })).toMatchObject({ eol_notified_at: null });
+    expect(await saved({ product: "fortios", cycle: "7.2", state: "unsupported", eolDate: "2026-09-30" })).toMatchObject({ eol_notified_at: null });
+    expect(await saved(told.eol)).not.toHaveProperty("eol_notified_at");
+    expect(eolNoticeDue({ eol: told.eol, eol_notified_at: told.eol_notified_at }, told.eol)).toBe(false);
+    expect(eolNoticeDue({ eol: told.eol, eol_notified_at: told.eol_notified_at }, { ...told.eol, cycle: "7.2" })).toBe(true);
   });
 
   it("never clears after a check that didn't complete, and keeps the last end-of-life verdict", async () => {

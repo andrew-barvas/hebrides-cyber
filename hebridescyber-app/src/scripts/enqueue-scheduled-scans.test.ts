@@ -102,6 +102,12 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
     expect((state.db as MemoryDb).rows("scan_jobs")).toEqual([]);
   });
 
+  // A scan starts minutes to hours after the run that queued it. The next
+  // night's run once found it "not a day old yet" and skipped every other night.
+  it.each(["2026-12-15T03:04:00Z", "2026-12-15T05:30:00Z"])("queues a daily site every night: last night's scan started at %s", async (started) => {
+    expect(await run({ scans: [scan("last-night", started)] })).toHaveLength(1);
+  });
+
   it("skips a site whose own scan is recent", async () => {
     expect(await run({ scans: [FULL, RECENT] })).toHaveLength(0);
   });

@@ -21,6 +21,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { readAllRows } from "../pagedRead";
 import type { CveTechRanges, KevAddition } from "../emergingThreats";
 import { recordLikelihood, scoresOf } from "./likelihood";
 import type { EpssIndex, ExploitDbIndex, KevIndex, PocIndex } from "../scanners/threatIntel";
@@ -311,13 +312,15 @@ export function intelUpdate(
 }
 
 export async function refreshIntel(supabase: SupabaseClient, sources: IntelSources, now: Date, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
-  const { data, error } = await supabase.from("threat_cves").select("id, threat_id, cve_id, public_exploit_seen_at, epss_alert_base, threats!inner(status)").in("threats.status", ["draft", "published"]).limit(2000);
-  if (error) {
-    if (isMissingSchemaError(error)) summary.migrationPending = true;
-    else summary.errors.push(`intel refresh: ${error.message}`);
+  const read = await readAllRows<CveIntelRow>(() =>
+    supabase.from("threat_cves").select("id, threat_id, cve_id, public_exploit_seen_at, epss_alert_base, threats!inner(status)").in("threats.status", ["draft", "published"])
+  );
+  if (!read.ok) {
+    if (isMissingSchemaError(read.error)) summary.migrationPending = true;
+    else summary.errors.push(`intel refresh: ${read.error.message}`);
     return;
   }
-  const rows = (data ?? []) as unknown as CveIntelRow[];
+  const rows = read.rows;
   if (rows.length === 0) return;
   const cveIds = [...new Set(rows.map((r) => r.cve_id))];
   const [epss, exploitDb, poc] = await Promise.all([sources.loadEpss(cveIds), sources.loadExploitDb(), sources.loadPocIndex()]);

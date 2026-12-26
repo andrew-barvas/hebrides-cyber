@@ -189,9 +189,10 @@ describe("deepTls post-quantum key exchange (FS_KEMs)", () => {
 });
 
 describe("deepTls incompleteChecks", () => {
-  it("flags the post-quantum check only when the run can't vouch for it", () => {
+  it("vouches for nothing in a run that was cut short, except the post-quantum check when it was reached", () => {
+    const cutShort = ["deep-tls.finding", "deep-tls.weak-cipher-suites"];
     expect(incompleteChecksFor([], true)).toEqual({});
-    expect(incompleteChecksFor([], false)).toEqual({ incompleteChecks: [PQ_KEX_CHECK_ID] });
-    expect(incompleteChecksFor([{ id: "FS_KEMs", severity: "LOW", finding: "No KEMs offered" }], false)).toEqual({});
+    expect(incompleteChecksFor([], false)).toEqual({ incompleteChecks: [PQ_KEX_CHECK_ID, ...cutShort] });
+    expect(incompleteChecksFor([{ id: "FS_KEMs", severity: "LOW", finding: "No KEMs offered" }], false)).toEqual({ incompleteChecks: cutShort });
   });
 });

@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const { getSessionMock, getMfaMock, replaceMock, subscriptionRow, authListener } = vi.hoisted(() => ({
+const { getSessionMock, getMfaMock, replaceMock, subscriptionRow, subscriptionError, authListener } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
   getMfaMock: vi.fn(),
   replaceMock: vi.fn(),
   subscriptionRow: { current: null as Record<string, unknown> | null },
+  subscriptionError: { current: [] as boolean[] },
   authListener: { current: null as ((event: string, session: unknown) => void) | null },
 }));
 
@@ -28,10 +29,15 @@ vi.mock("@/lib/supabaseClient", () => ({
       },
     },
     from: () => ({
-      select: () => ({ maybeSingle: () => Promise.resolve({ data: subscriptionRow.current }) }),
+      select: () => ({ maybeSingle: () => Promise.resolve(subscriptionError.current.shift() ? { data: null, error: { message: "timeout" } } : { data: subscriptionRow.current, error: null }) }),
     }),
   },
 }));
+
+vi.mock("@/lib/saveForSure", async (original) => {
+  const real = await original<typeof import("@/lib/saveForSure")>();
+  return { ...real, readForSure: (what: string, read: Parameters<typeof real.readForSure>[1]) => real.readForSure(what, read, async () => {}) };
+});
 
 import AppShell, { effectivePlan, useAppSession } from "./AppShell";
 
@@ -50,6 +56,7 @@ beforeEach(() => {
   getSessionMock.mockReset().mockResolvedValue(session);
   getMfaMock.mockReset().mockResolvedValue({ currentLevel: "aal1", nextLevel: "aal1" });
   replaceMock.mockReset();
+  subscriptionError.current = [];
   subscriptionRow.current = { plan: "pro", status: "active", slack_webhook_url: "https://hooks.slack.com/x", ms_teams_webhook_url: null };
 });
 
@@ -62,6 +69,39 @@ describe("effectivePlan", () => {
 });
 
 describe("AppShell", () => {
+  it("doesn't treat a paying customer as having no plan when the read fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    subscriptionError.current = [true, true, true];
+    render(
+      <AppShell>
+        <SessionProbe />
+      </AppShell>
+    );
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.queryByTestId("probe")).toBeNull();
+    expect(screen.queryByText("Your session has ended")).toBeNull();
+    act(() => retry.click());
+    expect(await screen.findByTestId("probe")).toHaveTextContent("|pro|pro|active|");
+  });
+
+  it("keeps the plan it has when a later refresh fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    function Refresh() {
+      const s = useAppSession();
+      return <button onClick={() => void s.refreshSubscription()}>{`refresh ${s.plan}`}</button>;
+    }
+    render(
+      <AppShell>
+        <Refresh />
+      </AppShell>
+    );
+    const button = await screen.findByRole("button", { name: "refresh pro" });
+    subscriptionError.current = [true, true, true];
+    fireEvent.click(button);
+    await waitFor(() => expect(subscriptionError.current).toEqual([]));
+    expect(screen.getByRole("button", { name: "refresh pro" })).toBeInTheDocument();
+  });
+
   it("provides the session and subscription to every page inside it", async () => {
     render(
       <AppShell>

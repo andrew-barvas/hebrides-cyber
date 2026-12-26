@@ -48,7 +48,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const customer = found.customer.id;
     const end = new Date();
     const start = new Date(end.getTime() - body.period_days * 86_400_000);
-    const { items, summary, threats } = await loadDraftInputs(supabaseAdmin, customer, body.period_days);
+    let inputs;
+    try {
+      inputs = await loadDraftInputs(supabaseAdmin, customer, body.period_days);
+    } catch (err) {
+      return res.status(500).json({ error: `No draft was made: ${(err as Error).message}. Try again.` });
+    }
+    const { items, summary, threats } = inputs;
     // Held while the findings are written, so a half-built report can't be published.
     const token = new Date().toISOString();
     const { data: report, error } = await supabaseAdmin

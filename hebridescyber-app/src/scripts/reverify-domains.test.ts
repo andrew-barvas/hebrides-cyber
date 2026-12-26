@@ -12,11 +12,14 @@ vi.mock("../lib/ownership", () => ({ verifyDomain: m.verify }));
 vi.mock("../lib/audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("../lib/email", async (original) => ({ ...(await original<typeof import("../lib/email")>()), sendEmail: m.send }));
 
+let exit: ReturnType<typeof vi.spyOn>;
+let updates: Array<Record<string, unknown>> = [];
 function fakeDb(rows: unknown[], email: string | null) {
   return {
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const name of ["select", "update", "not", "is", "gte", "lte", "order", "eq"]) b[name] = () => b;
+      for (const name of ["select", "not", "is", "gte", "lte", "order", "eq"]) b[name] = () => b;
+      b.update = (patch: Record<string, unknown>) => (updates.push(patch), b);
       b.range = async () => ({ data: rows, error: null });
       b.maybeSingle = async () => ({ data: table === "users" ? { email } : null, error: null });
       b.then = (resolve: (v: unknown) => void) => resolve({ error: null });
@@ -43,6 +46,7 @@ async function run(rows: unknown[], email: string | null): Promise<string> {
       lines.push(args.map(String).join(" "));
     });
   }
+  exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
   m.db.current = fakeDb(rows, email);
   vi.resetModules();
   await import("./reverify-domains");
@@ -55,6 +59,15 @@ describe("reverify-domains", () => {
     vi.restoreAllMocks();
     m.verify.mockReset();
     m.send.mockReset();
+    updates = [];
+  });
+
+  it("leaves a refused notice to be sent the next day, and fails the run", async () => {
+    m.verify.mockResolvedValue({ verified: false });
+    m.send.mockResolvedValue({ ok: false, error: "refused" });
+    await run([row("v1", 2)], EMAIL);
+    expect(updates.at(-1)).toEqual({ expiry_notice_stage: null });
+    await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
   });
 
   it("never logs a customer's domain or email, whatever happens to the row", async () => {

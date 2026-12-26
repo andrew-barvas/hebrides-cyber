@@ -185,7 +185,12 @@ export async function settleRecheckForJob(supabase: SupabaseClient, jobId: strin
   const recheck = rcData as RecheckRow | null;
   if (error || !recheck || recheck.status !== "queued") return null;
 
-  const { data: jobData } = await supabase.from("scan_jobs").select("status, scan_id, last_error").eq("id", jobId).maybeSingle();
+  const { data: jobData, error: jobError } = await supabase.from("scan_jobs").select("status, scan_id, last_error").eq("id", jobId).maybeSingle();
+  if (jobError) {
+    // Left open for the 6-hourly sweep: settling it now would throw away a result that may say the site is fine.
+    console.error(`[kev-recheck] recheck ${recheck.id}: could not read its job: ${jobError.message}`);
+    return null;
+  }
   const job = jobData as { status: string; scan_id: string | null; last_error: string | null } | null;
   if (job && job.status !== "completed" && job.status !== "failed") return null;
   if (!job || job.status === "failed" || !job.scan_id) {

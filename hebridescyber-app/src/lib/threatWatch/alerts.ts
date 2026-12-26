@@ -30,6 +30,7 @@ import { NO_CHANNEL, TOO_LATE } from "./alertHistoryText";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent, type AuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { chunk, readAllRows } from "../pagedRead";
 import { AGENT_AVAILABLE } from "../deviceAgent/agentRelease";
 import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
 import { escapeHtml, sendEmail, type SendEmailInput, type SendEmailResult } from "../email";
@@ -589,18 +590,21 @@ async function sendUnsent(
   deps: AlertDeps
 ): Promise<{ messages: number; notified: number; gaveUp: number; errors: string[] }> {
   const out = { messages: 0, notified: 0, gaveUp: 0, errors: [] as string[] };
-  const { data, error } = await supabase.from("threat_alerts").select(LEDGER_SELECT).is("notified_at", null).is("gave_up_at", null).order("created_at", { ascending: true }).limit(2000);
-  if (error) throw new Error(`Could not read unsent alerts: ${error.message}`);
-  const rows = ((data ?? []) as LedgerRow[]).filter((r) => owners.has(r.owner));
+  // All of them: alerts for accounts that have left stay on this list, and would fill a first page for good.
+  const unsent = await readAllRows<LedgerRow>(() => supabase.from("threat_alerts").select(LEDGER_SELECT).is("notified_at", null).is("gave_up_at", null));
+  if (!unsent.ok) throw new Error(`Could not read unsent alerts: ${unsent.error.message}`);
+  const rows = unsent.rows.filter((r) => owners.has(r.owner)).sort((a, b) => a.created_at.localeCompare(b.created_at));
   if (rows.length === 0) return out;
 
   const nowIso = now.toISOString();
   const tooOld = new Date(now.getTime() - UNSENT_MAX_DAYS * DAY_MS).toISOString();
   const stale = rows.filter((r) => r.created_at < tooOld);
   if (stale.length > 0) {
-    const { error: e } = await supabase.from("threat_alerts").update({ gave_up_at: nowIso, last_error: TOO_LATE }).in("id", stale.map((r) => r.id));
-    if (e) out.errors.push(`Could not give up on old alerts: ${e.message}`);
-    else out.gaveUp += stale.length;
+    for (const ids of chunk(stale.map((r) => r.id))) {
+      const { error: e } = await supabase.from("threat_alerts").update({ gave_up_at: nowIso, last_error: TOO_LATE }).in("id", ids);
+      if (e) out.errors.push(`Could not give up on old alerts: ${e.message}`);
+      else out.gaveUp += ids.length;
+    }
   }
   const fresh = rows.filter((r) => r.created_at >= tooOld);
   if (fresh.length === 0) return out;
@@ -712,19 +716,17 @@ async function escalate(
 ): Promise<{ escalations: number; errors: string[] }> {
   const out = { escalations: 0, errors: [] as string[] };
   const minAge = new Date(now.getTime() - HOUR_MS).toISOString();
-  const { data, error } = await supabase
-    .from("threat_alerts")
-    .select(LEDGER_SELECT)
-    .eq("route", "urgent")
-    .is("escalated_second_at", null)
-    .lt("notified_at", minAge)
-    .order("notified_at", { ascending: true })
-    .limit(1000);
-  if (error) throw new Error(`Could not read alerts to escalate: ${error.message}`);
-  const rows = ((data ?? []) as LedgerRow[]).filter((r) => {
-    const o = owners.get(r.owner);
-    return Boolean(o && accessFor(o).escalation && r.notified_at);
-  });
+  // All of them: one whose exposure was fixed in time is never escalated, so it stays on this list.
+  const waiting = await readAllRows<LedgerRow>(() =>
+    supabase.from("threat_alerts").select(LEDGER_SELECT).eq("route", "urgent").is("escalated_second_at", null).lt("notified_at", minAge)
+  );
+  if (!waiting.ok) throw new Error(`Could not read alerts to escalate: ${waiting.error.message}`);
+  const rows = waiting.rows
+    .filter((r) => {
+      const o = owners.get(r.owner);
+      return Boolean(o && accessFor(o).escalation && r.notified_at);
+    })
+    .sort((a, b) => a.notified_at!.localeCompare(b.notified_at!));
   if (rows.length === 0) return out;
 
   const exposures = new Map((await selectIn<ExposureRow>(supabase, "threat_exposures", EXPOSURE_SELECT, "id", rows.map((r) => r.exposure_id))).map((e) => [e.id, e]));
