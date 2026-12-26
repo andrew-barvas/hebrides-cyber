@@ -99,3 +99,24 @@ test("an owner with a repository not linked to a site is prompted to link it", a
   await expect(page.getByText(/acme\/site/).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Choose its site" })).toHaveAttribute("href", /integrations/);
 });
+
+test("several sites are added at once, after the list has been seen", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION], monitored_targets: [] });
+  await mockApi(page, { "POST /api/asset-register/site": { json: { ok: true } } });
+  const added: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && r.url().includes("/rest/v1/monitored_targets")) added.push(r.postDataJSON().target_url);
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/dashboard/assets");
+  await page.getByText("Add several at once").click();
+  await page.getByLabel("Choose a CSV file of sites").setInputFiles({ name: "sites.csv", mimeType: "text/csv", buffer: Buffer.from("Client,Site\nAcme,acme.example.com\nLong,a-rather-long-staging-name.preview.example.com\n") });
+  await expect(page.getByLabel("Sites, one on each line")).toHaveValue(/acme/);
+  await page.getByRole("button", { name: "Check the list" }).click();
+  await expect(page.getByRole("list", { name: "What will happen" }).getByText("Will be added")).toHaveCount(2);
+  expect(added).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: "Add 2 sites" }).click();
+  await expect(page.getByText("2 sites added.")).toBeVisible();
+  expect(added).toEqual(["https://acme.example.com", "https://a-rather-long-staging-name.preview.example.com"]);
+});

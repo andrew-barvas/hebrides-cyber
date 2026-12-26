@@ -196,6 +196,7 @@ const ID_ELSEWHERE: Case[] = [
   account("findings/history", { host: HOST, checkId: FINDING.checkId }),
   account("findings/index"),
   account("pulse"),
+  account("pulse", { tag: "none" }),
   account("pulse/summary-pdf"),
   account("threats/coverage"),
   account("threats/exposures/index"),

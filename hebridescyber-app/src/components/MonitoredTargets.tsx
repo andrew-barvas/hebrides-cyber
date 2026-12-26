@@ -11,6 +11,7 @@ import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
+import { AddManySites } from "./AddManySites";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
 import { ScanFrequencyConfig } from "./ScanFrequencyConfig";
@@ -251,6 +252,7 @@ export default function MonitoredTargets() {
           Add site
         </button>
       </form>
+      {!loading && <AddManySites existing={targets.filter((t) => !theirs.has(t.id)).map((t) => t.target_url)} room={cap === null ? null : cap - (targets.length - theirs.size)} onAdded={(url) => void notifyRegister(url)} onDone={load} />}
 
       {error && <p className="mb-2 text-sm text-red-400">{error}</p>}
 

@@ -1,0 +1,157 @@
+"use client";
+
+// "Add several at once" on the monitored sites card: paste a list or choose a
+// CSV, see what would happen to each line, then add them. Each is added the
+// same way as one typed by hand, so the plan's limit is the database's to keep.
+import { useId, useState } from "react";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/input";
+import { MAX_SITE_LINES, readSiteList, type SiteLineState, type SiteList } from "@/lib/siteList";
+import { supabase } from "@/lib/supabaseClient";
+
+const MAX_FILE_BYTES = 1024 * 1024;
+const WORDS: Record<SiteLineState, string> = {
+  add: "Will be added",
+  already: "Already on your list",
+  repeat: "On this list twice",
+  no_room: "Over your plan's limit",
+  not_a_site: "Not a site address",
+};
+
+export function AddManySites({ existing, room, onAdded, onDone }: { existing: string[]; room: number | null; onAdded: (url: string) => void; onDone: () => Promise<void> }) {
+  const id = useId();
+  const [text, setText] = useState("");
+  const [preview, setPreview] = useState<SiteList | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [result, setResult] = useState<{ added: number; failed: string[]; full: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function change(next: string) {
+    setText(next);
+    setPreview(null);
+    setResult(null);
+    setError(null);
+  }
+
+  async function chooseFile(file: File | undefined) {
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES) {
+      setError("That file is too big. Choose one smaller than 1 MB.");
+      return;
+    }
+    try {
+      change(await file.text());
+    } catch {
+      setError("We couldn't read that file.");
+    }
+  }
+
+  const toAdd = (preview?.lines ?? []).filter((l) => l.state === "add").map((l) => l.url!);
+
+  async function add() {
+    setError(null);
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      setError("We couldn't confirm you're signed in. Nothing was added. Reload the page and try again.");
+      return;
+    }
+    const failed: string[] = [];
+    let added = 0;
+    let full = false;
+    // One at a time: the database counts what's already there before each one.
+    for (const [i, url] of toAdd.entries()) {
+      setProgress(`Adding ${i + 1} of ${toAdd.length}`);
+      const { error: insertError } = await supabase.from("monitored_targets").insert({ owner: user.id, target_url: url });
+      if (!insertError) {
+        added++;
+        onAdded(url);
+      } else if (insertError.code === "42501") {
+        full = true;
+        failed.push(...toAdd.slice(i));
+        break;
+      } else failed.push(url);
+    }
+    setProgress(null);
+    setPreview(null);
+    // What wasn't added stays in the box, ready to try again.
+    setText(failed.join("\n"));
+    setResult({ added, failed, full });
+    await onDone();
+  }
+
+  return (
+    <details className="mb-4 text-sm text-cybertext">
+      <summary className="cursor-pointer text-xs text-cybermuted hover:text-neon max-md:py-3">Add several at once</summary>
+      <div className="mt-3 space-y-3">
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-list`}>Sites, one on each line</Label>
+          <textarea
+            id={`${id}-list`}
+            rows={5}
+            value={text}
+            disabled={progress !== null}
+            onChange={(e) => change(e.target.value)}
+            placeholder={"client-one.co.uk\nhttps://client-two.com"}
+            aria-describedby={`${id}-help`}
+            className="w-full rounded-md border border-cyberborder bg-cyberbg px-3 py-2 font-mono text-xs text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40"
+          />
+          <p id={`${id}-help`} className="text-xs text-cybermuted">
+            Or choose a CSV file. Other columns are ignored. At most {MAX_SITE_LINES} lines. Nothing is added until you&apos;ve seen the list.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="file"
+            accept=".csv,.txt,text/csv,text/plain"
+            aria-label="Choose a CSV file of sites"
+            disabled={progress !== null}
+            onChange={(e) => {
+              void chooseFile(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+            className="max-w-full text-xs text-cybermuted"
+          />
+          <Button size="sm" disabled={!text.trim() || progress !== null} onClick={() => setPreview(readSiteList(text, existing, room))}>
+            Check the list
+          </Button>
+        </div>
+
+        {error && <Alert variant="danger">{error}</Alert>}
+
+        {preview && (
+          <div className="space-y-3">
+            {preview.tooMany && <Alert variant="warning">Only the first {MAX_SITE_LINES} lines were read. Add the rest separately.</Alert>}
+            {preview.lines.length === 0 ? (
+              <p className="text-cybermuted">There are no site addresses in that list.</p>
+            ) : (
+              <ul aria-label="What will happen" className="max-h-64 divide-y divide-cyberborder overflow-y-auto rounded-md border border-cyberborder text-xs">
+                {preview.lines.map((l) => (
+                  <li key={l.line} className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-3 py-2">
+                    <span className="min-w-0 break-all font-mono">{l.url ?? l.text.slice(0, 120)}</span>
+                    <span className={l.state === "add" ? "text-neon" : "text-cybermuted"}>{WORDS[l.state]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-cybermuted">Adding a site doesn&apos;t prove it&apos;s yours. We don&apos;t scan it on a schedule until you&apos;ve proved you control its domain.</p>
+            <Button size="sm" disabled={toAdd.length === 0 || progress !== null} onClick={() => void add()}>
+              {`Add ${toAdd.length} site${toAdd.length === 1 ? "" : "s"}`}
+            </Button>
+          </div>
+        )}
+
+        <p role="status" className="text-xs text-cybermuted">
+          {progress ?? (result && `${result.added} site${result.added === 1 ? "" : "s"} added.`)}
+        </p>
+        {result && result.failed.length > 0 && (
+          <Alert variant="warning">
+            {result.failed.length} {result.failed.length === 1 ? "site wasn't" : "sites weren't"} added{result.full ? " because your plan's limit was reached" : ""}. {result.failed.length === 1 ? "It's" : "They're"} still in the box above.
+          </Alert>
+        )}
+      </div>
+    </details>
+  );
+}

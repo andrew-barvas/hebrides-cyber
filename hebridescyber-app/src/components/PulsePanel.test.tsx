@@ -101,6 +101,24 @@ describe("PulsePanel", () => {
     });
   });
 
+  it("shows one tag at a time, says so, and never calls a part all clear", async () => {
+    const tags = [{ id: "t1", name: "Client A" }];
+    const empty = { monitored: 0, checkedRecently: 0, notChecked: 0, foundNotMonitored: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => (url === "/api/findings/accounts" ? { accounts: [] } : { ...pulse(url.includes("tag=") ? { filtered: true, sites: empty } : {}), tags }) })));
+    render(<PulsePanel token="tok" />);
+    const chooser = await screen.findByLabelText("Tag");
+    expect(within(chooser).getAllByRole("option").map((o) => o.textContent)).toEqual(["Everything", "Client A", "No tag"]);
+    expect(screen.getByRole("button", { name: "One-page summary (PDF)" })).toBeInTheDocument();
+    fireEvent.change(chooser, { target: { value: "t1" } });
+    expect(await screen.findByText(/Only what carries this tag/)).toBeInTheDocument();
+    expect(fetch).toHaveBeenLastCalledWith("/api/pulse?tag=t1", expect.anything());
+    expect(screen.getByText("Nothing urgent in the parts we could check.")).toBeInTheDocument();
+    // The PDF is of everything, so it isn't offered beside a part.
+    expect(screen.queryByRole("button", { name: "One-page summary (PDF)" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "" } });
+    expect(await screen.findByText("Nothing urgent in what we checked.")).toBeInTheDocument();
+  });
+
   it("says how much of the asset list was seen", async () => {
     answer(pulse({ assets: { known: 9, byKind: [{ kind: "web_host", known: 7, seenRecently: 5 }, { kind: "kit_item", known: 2, seenRecently: null }] } }));
     render(<PulsePanel token="tok" />);

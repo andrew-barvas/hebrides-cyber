@@ -9,6 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
 import { POSTGREST_BIN, startPostgrest, type Postgrest } from "./postgrest";
 import { loadPulse } from "../../src/lib/pulse";
+import { loadPulseScope, pulseTags, UNTAGGED } from "../../src/lib/pulseTags";
 
 const enabled = DB_TESTS_ENABLED && !!POSTGREST_BIN;
 
@@ -66,5 +67,20 @@ describe.skipIf(!enabled)("Pulse against real PostgREST + Postgres", () => {
     expect(pulse.timeToFix).toMatchObject({ cases: 1 });
     expect(pulse.timeToFix?.medianDays).toBeCloseTo(10, 2);
     expect(pulse.assets).toEqual({ known: 1, byKind: [{ kind: "web_host", known: 1, seenRecently: 1 }] });
+  });
+
+  it("splits by tag, and the parts add up", async () => {
+    await q("insert into uptime_monitors (owner, target_url, provider, external_id, last_status, last_checked_at) values ($1, 'https://shop.test', 'uptimerobot', '1', 'down', now()), ($1, 'https://quiet.test', 'uptimerobot', '2', 'down', now())", [OWNER]);
+    const tag = (await q("insert into account_tags (owner, name) values ($1, 'Client A') returning id", [OWNER])).rows[0].id as string;
+    await q("insert into account_tags (owner, name) values ($1, 'Theirs')", [OTHER]);
+    await q("insert into asset_tags (owner, asset_id, tag_id) select $1, id, $2 from assets where owner = $1 and asset_key = 'shop.test'", [OWNER, tag]);
+    expect(await pulseTags(client, OWNER)).toMatchObject([{ id: tag, name: "Client A" }]);
+    const part = async (which: string) => {
+      const pulse = await loadPulse(client, OWNER, new Date(), { scope: await loadPulseScope(client, OWNER, which) });
+      expect(pulse.couldNotCheck).toEqual([]);
+      return [pulse.sites?.monitored, pulse.uptime?.down, pulse.change?.found, pulse.assets?.known, pulse.certificates?.expiringSoon];
+    };
+    expect(await part(tag)).toEqual([1, 1, 1, 1, 1]);
+    expect(await part(UNTAGGED)).toEqual([1, 1, 0, 0, 0]);
   });
 });
