@@ -26,6 +26,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import TermsPrompt from "@/components/TermsPrompt";
 import { AppMobileNav, AppSidebar } from "./AppNav";
+import { EngagementBanner, showTestingLink, useEngagements } from "./EngagementBanner";
 
 export type AppSession = {
   userId: string;
@@ -145,15 +146,19 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     };
   }, [identity, sub, refreshSubscription]);
 
+  const engagements = useEngagements(identity?.accessToken, pathname);
+  const testing = showTestingLink(engagements);
+
   const summary = sub ? { plan: effectivePlan(sub.billingPlan, sub.planStatus), billingPlan: sub.billingPlan, planStatus: sub.planStatus } : null;
 
   return (
     <div className="relative bg-cyberbg text-cybertext print:bg-white">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-20 print:hidden" aria-hidden="true" />
       <div className="relative mx-auto flex max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:py-10 print:block print:max-w-none print:p-0">
-        <AppSidebar summary={summary} threatWatch={threatWatch} className="hidden lg:block print:hidden" />
+        <AppSidebar summary={summary} threatWatch={threatWatch} testing={testing} className="hidden lg:block print:hidden" />
         <div className="min-w-0 flex-1">
-          <AppMobileNav summary={summary} threatWatch={threatWatch} className="mb-6 lg:hidden print:hidden" />
+          <AppMobileNav summary={summary} threatWatch={threatWatch} testing={testing} className="mb-6 lg:hidden print:hidden" />
+          <EngagementBanner engagements={engagements} pathname={pathname} />
           {status === "loading" && <ShellLoading />}
           {status === "signed-out" && (
             <EmptyState

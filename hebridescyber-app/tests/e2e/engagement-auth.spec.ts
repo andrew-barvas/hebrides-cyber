@@ -126,6 +126,41 @@ test("the stop button asks once, sends the reason, and the page then shows the e
   expect(abort.body).toEqual({ reason: "the site is slow" });
 });
 
+for (const width of [1280, 375]) {
+  test(`the stop button is two clicks from another page at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await mockSupabase(page, { subscriptions: [], scans: [], scan_results: [] });
+    await mockApi(page, {
+      "GET /api/engagements": { json: { engagements: [view("in_window").engagement] } },
+      [`GET /api/engagements/${ID}`]: { json: view("in_window") },
+    });
+    const stop = page.getByRole("button", { name: "Stop testing now" });
+
+    // By the banner, with no plan at all.
+    await page.goto("/dashboard/scans");
+    await page.getByRole("link", { name: "Go to the stop button" }).click();
+    await expect(stop).toBeVisible();
+    await expect(page.getByRole("link", { name: "Go to the stop button" })).toHaveCount(0);
+
+    // By the menu.
+    await page.goto("/dashboard/scans");
+    await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Testing engagements" }).click();
+    await page.getByRole("link", { name: /ENG-2026-001/ }).click();
+    await expect(stop).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
+test("someone with no engagement sees neither the menu link nor the banner", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [], scans: [], scan_results: [] });
+  const api = await mockApi(page, { "GET /api/engagements": { json: { engagements: [] } } });
+  await page.goto("/dashboard/scans");
+  await expect.poll(() => api.to("GET", "/api/engagements").length).toBeGreaterThan(0);
+  await expect(page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Scans" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Testing engagements" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Go to the stop button" })).toHaveCount(0);
+});
+
 test("cancelling the stop sends nothing", async ({ page }) => {
   const api = await open(page, "authorised");
   await page.getByRole("button", { name: "Stop testing now" }).click();
