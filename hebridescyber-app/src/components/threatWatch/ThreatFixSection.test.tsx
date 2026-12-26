@@ -13,7 +13,7 @@ const asset = (n: number, timeline: Partial<ReportAsset["timeline"]> = {}, over:
   statusLabel: "Open",
   dueAt: null,
   acceptedUntil: null,
-  checkFailingSince: null,
+  checkFailingSince: null, lastCheckedAt: "2026-12-20T06:00:00Z",
   timeline: {
     openedAt: "2026-12-10T09:00:00Z",
     alertedAt: "2026-12-10T10:00:00Z",

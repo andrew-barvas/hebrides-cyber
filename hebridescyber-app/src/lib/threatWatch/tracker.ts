@@ -268,6 +268,7 @@ export type ReportAsset = {
   acceptedUntil: string | null;
   /** When checks started failing, while we show the last result we could confirm. */
   checkFailingSince: string | null;
+  lastCheckedAt: string;
 };
 
 export type ThreatReportItem = {
@@ -375,6 +376,7 @@ export async function loadThreatReports(
       dueAt: closed ? null : r.due_at,
       acceptedUntil: r.status === "risk_accepted" ? r.accepted_until : null,
       checkFailingSince: closed ? null : (r.check_error?.at ?? (r.verdict === "error" ? r.last_changed_at : null)),
+      lastCheckedAt: r.last_checked_at,
     };
     const mine = grouped.get(r.owner) ?? new Map<string, ReportAsset[]>();
     mine.set(r.threat_id, [...(mine.get(r.threat_id) ?? []), item]);

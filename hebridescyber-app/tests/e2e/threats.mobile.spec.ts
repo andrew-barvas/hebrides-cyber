@@ -49,7 +49,7 @@ const tracker: { tracker: TrackerView } = {
 const report: ThreatReportItem = {
   threatId: "t", slug: "nemesiis", name: "NemesIIS", severity: "critical", cves: ["CVE-2026-142748"], dates: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", publishedAt: "2026-12-10" },
   metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, notAffected: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, firstAlertedAt: opened, late: 0, medianTimeToFixMs: 172_800_000 },
-  assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kindLabel: "Website", verdict: "exposed", status: "open", statusLabel: "Open", timeline, dueAt: null, acceptedUntil: null, checkFailingSince: null })),
+  assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kindLabel: "Website", verdict: "exposed", status: "open", statusLabel: "Open", timeline, dueAt: null, acceptedUntil: null, checkFailingSince: null, lastCheckedAt: "2026-12-20T06:00:00Z" })),
 };
 // The exposures page (§3.8): the same rows with what only it shows.
 const listed = (n: number, label: string) => ({
