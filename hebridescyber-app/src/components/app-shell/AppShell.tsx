@@ -26,6 +26,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import TermsPrompt from "@/components/TermsPrompt";
 import { AppMobileNav, AppSidebar } from "./AppNav";
+import { EngagementBanner, showTestingLink, useEngagements } from "./EngagementBanner";
 
 export type AppSession = {
   userId: string;
@@ -41,6 +42,8 @@ export type AppSession = {
   planStatus: string | null;
   /** Set while a failed payment is in its grace period: when the plan pauses. */
   graceUntil: string | null;
+  /** The last day of a plan we gave them, YYYY-MM-DD (planEnd.ts). */
+  planEndsOn: string | null;
   slackWebhookUrl: string;
   teamsWebhookUrl: string;
   refreshSubscription: () => Promise<void>;
@@ -55,7 +58,7 @@ export function useAppSession(): AppSession {
 }
 
 type Identity = { userId: string; email: string | null; accessToken: string };
-type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
+type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; planEndsOn: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
 
 export function effectivePlan(billingPlan: Plan, planStatus: string | null): Plan {
   return planStatus === "active" ? billingPlan : "none";
@@ -74,12 +77,13 @@ export default function AppShell({ children, threatWatch = false }: { children: 
   // customer's features and saved channels would vanish until a reload.
   const loadSubscription = useCallback(async () => {
     const data = await readForSure("the subscription", () =>
-      supabase.from("subscriptions").select("plan, status, grace_until, slack_webhook_url, ms_teams_webhook_url").maybeSingle()
+      supabase.from("subscriptions").select("plan, status, source, grace_until, plan_ends_on, slack_webhook_url, ms_teams_webhook_url").maybeSingle()
     );
     setSub({
       billingPlan: ((data?.plan as Plan | undefined) ?? "none"),
       planStatus: (data?.status as string | undefined) ?? null,
       graceUntil: data?.status === "active" ? ((data?.grace_until as string | null) ?? null) : null,
+      planEndsOn: data?.status === "active" && data?.source === "admin" ? ((data?.plan_ends_on as string | null) ?? null) : null,
       slackWebhookUrl: (data?.slack_webhook_url as string | null) ?? "",
       teamsWebhookUrl: (data?.ms_teams_webhook_url as string | null) ?? "",
     });
@@ -142,15 +146,19 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     };
   }, [identity, sub, refreshSubscription]);
 
+  const engagements = useEngagements(identity?.accessToken, pathname);
+  const testing = showTestingLink(engagements);
+
   const summary = sub ? { plan: effectivePlan(sub.billingPlan, sub.planStatus), billingPlan: sub.billingPlan, planStatus: sub.planStatus } : null;
 
   return (
     <div className="relative bg-cyberbg text-cybertext print:bg-white">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-20 print:hidden" aria-hidden="true" />
       <div className="relative mx-auto flex max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:py-10 print:block print:max-w-none print:p-0">
-        <AppSidebar summary={summary} threatWatch={threatWatch} className="hidden lg:block print:hidden" />
+        <AppSidebar summary={summary} threatWatch={threatWatch} testing={testing} className="hidden lg:block print:hidden" />
         <div className="min-w-0 flex-1">
-          <AppMobileNav summary={summary} threatWatch={threatWatch} className="mb-6 lg:hidden print:hidden" />
+          <AppMobileNav summary={summary} threatWatch={threatWatch} testing={testing} className="mb-6 lg:hidden print:hidden" />
+          <EngagementBanner engagements={engagements} pathname={pathname} />
           {status === "loading" && <ShellLoading />}
           {status === "signed-out" && (
             <EmptyState
