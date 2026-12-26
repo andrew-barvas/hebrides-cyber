@@ -108,6 +108,9 @@ describe("compareVersions", () => {
   it("can't place a partial version or an unorderable scheme", () => {
     expect(compareVersions("2.4", "2.4.49")).toBe("unknown");
     expect(compareVersions("r22", "1.0")).toBe("unknown");
+    // A release candidate isn't the release, however many zeros come before the "rc".
+    expect(compareVersions("2.4.0-rc1", "2.4")).toBe("unknown");
+    expect(compareVersions("2.4.0", "2.4")).toBe("eq");
     expect(compareVersions("1.0", "99999999999999999999")).toBe("unknown");
   });
 });

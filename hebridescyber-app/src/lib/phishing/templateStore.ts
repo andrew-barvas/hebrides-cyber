@@ -147,16 +147,20 @@ export async function updateTemplate(
 
 /** How many of our engineers there are (for the sole-engineer exception). */
 export async function engineerCount(sb: SupabaseClient): Promise<number> {
-  const { count } = await sb.from("users").select("id", { count: "exact", head: true }).eq("is_admin", true);
-  return count ?? 1;
+  const { count, error } = await sb.from("users").select("id", { count: "exact", head: true }).eq("is_admin", true);
+  // Never "only one": that is what lets someone approve their own template.
+  if (error || count === null) throw new Error(`could not count the engineers: ${error?.message ?? "no count"}`);
+  return count;
 }
 
 /** The account owner and their team admins: the people who can approve that account's templates. */
 export async function customerApprovers(sb: SupabaseClient, owner: string): Promise<string[]> {
   const ids = new Set([owner]);
-  const { data: team } = await sb.from("teams").select("id").eq("owner_id", owner).maybeSingle();
+  const { data: team, error } = await sb.from("teams").select("id").eq("owner_id", owner).maybeSingle();
+  if (error) throw new Error(`could not read the team: ${error.message}`);
   if (team) {
-    const { data: admins } = await sb.from("team_members").select("user_id").eq("team_id", (team as { id: string }).id).eq("role", "admin");
+    const { data: admins, error: adminsError } = await sb.from("team_members").select("user_id").eq("team_id", (team as { id: string }).id).eq("role", "admin");
+    if (adminsError) throw new Error(`could not read the team's admins: ${adminsError.message}`);
     for (const a of (admins ?? []) as Array<{ user_id: string }>) ids.add(a.user_id);
   }
   return [...ids];

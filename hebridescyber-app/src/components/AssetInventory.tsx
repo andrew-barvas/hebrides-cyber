@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { ReviewState } from "@/lib/hostReview";
+import { readAllRows } from "@/lib/pagedRead";
 import { supabase } from "@/lib/supabaseClient";
 
 type AssetRow = {
@@ -52,13 +53,10 @@ export default function AssetInventory({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const { data, error: readError } = await supabase
-      .from("asset_inventory")
-      .select("id, target_url, hostname, kind, cms_type, cloud_hints, last_seen_at, review_state")
-      .order("target_url", { ascending: true })
-      .order("kind", { ascending: true }); // "domain" < "subdomain" — parent row first within each group
-    setLoadFailed(Boolean(readError));
-    if (data) setRows(data as AssetRow[]);
+    const read = await readAllRows<AssetRow>(() => supabase.from("asset_inventory").select("id, target_url, hostname, kind, cms_type, cloud_hints, last_seen_at, review_state"));
+    setLoadFailed(!read.ok);
+    // "domain" < "subdomain": the parent row comes first within each group.
+    if (read.ok) setRows(read.rows.sort((a, b) => a.target_url.localeCompare(b.target_url) || a.kind.localeCompare(b.kind)));
     setLoading(false);
   }, []);
 

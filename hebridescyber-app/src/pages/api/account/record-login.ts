@@ -108,7 +108,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // decrypted is an error, never a silent login attempt without MFA.
   let totpSecret = suppliedTotp;
   if (totpSecret === undefined) {
-    const { data: stored } = await supabaseAdmin.from("target_auth_credentials").select("totp_secret").eq("monitored_target_id", monitoredTargetId).maybeSingle();
+    const { data: stored, error: storedError } = await supabaseAdmin.from("target_auth_credentials").select("totp_secret").eq("monitored_target_id", monitoredTargetId).maybeSingle();
+    // Read as "none", the save below would wipe the stored secret.
+    if (storedError) return respondInternalError(res, "account/record-login", storedError);
     if (stored?.totp_secret) {
       const revealed = revealSecrets({ totp_secret: stored.totp_secret as string }, ["totp_secret"]);
       if (!revealed) return res.status(500).json({ error: "The stored TOTP secret can't be decrypted — enter it again." });

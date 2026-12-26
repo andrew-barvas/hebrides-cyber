@@ -14,10 +14,12 @@ function client(tables: Record<string, R>) {
   return {
     from: (t: string) => {
       const r = tables[t] ?? { data: [], error: null };
+      let past = false; // the page after the last row is empty
       const q: Record<string, unknown> = {
         select: () => q, eq: () => q, neq: () => q, order: () => q, limit: () => q,
+        gt: () => ((past = true), q),
         maybeSingle: async () => r,
-        then: (res: (v: unknown) => void) => res(r),
+        then: (res: (v: unknown) => void) => res(past ? { data: [], error: null } : r),
       };
       return q;
     },
@@ -76,7 +78,7 @@ describe("loadEstateMap", () => {
   it("builds the map from inventory, the latest scans and open findings", async () => {
     const out = await loadEstateMap(
       client({
-        asset_inventory: { data: [{ hostname: "www.example.com", kind: "domain", first_seen_at: "2026-10-01T00:00:00Z", last_seen_at: "2026-11-19T00:00:00Z" }], error: null },
+        asset_inventory: { data: [{ id: "i1", hostname: "www.example.com", kind: "domain", first_seen_at: "2026-10-01T00:00:00Z", last_seen_at: "2026-11-19T00:00:00Z" }], error: null },
         scans: { data: [{ id: "s1", target_url: "https://www.example.com", created_at: "2026-11-19T00:00:00Z", scan_results: [{ httpx: [{ url: "https://www.example.com", host: "www.example.com", status_code: 200, title: "Shop" }], tls: { status: "checked", certificateExpiresAt: "2026-12-01T00:00:00Z", daysUntilExpiry: 11, issuer: "LE" } }] }], error: null },
       }),
       "o"

@@ -13,6 +13,7 @@ import {
   type HistoricalScan,
   type LifecycleDbRow,
 } from "./findingLifecycle";
+import { memoryDb } from "./threatWatch/testDb";
 
 const SCAN_AT = "2026-09-27T09:00:00.000Z";
 const daysBefore = (n: number) => new Date(Date.parse(SCAN_AT) - n * 86_400_000).toISOString();
@@ -173,6 +174,12 @@ describe("planLifecycleSync", () => {
     expect(row).toMatchObject({ resolved_at: null, first_seen_at: daysBefore(20), sla_warned_at: daysBefore(5) });
   });
 
+  it("counts the seventh day itself as recent", () => {
+    const back = (resolvedAt: string) => plan([existing({ resolved_at: resolvedAt })], [f("headers.csp-absent")])[0].first_seen_at;
+    expect(back(daysBefore(7))).toBe(daysBefore(20));
+    expect(back(new Date(Date.parse(daysBefore(7)) - 1).toISOString())).toBe(SCAN_AT);
+  });
+
   it("starts a fresh occurrence when it comes back long after being fixed", () => {
     const [row] = plan(
       [existing({ resolved_at: daysBefore(30), sla_warned_at: daysBefore(35), sla_breach_notified_at: daysBefore(32) })],
@@ -306,6 +313,26 @@ describe("syncFindingLifecycle", () => {
   });
 });
 
+describe("over real rows", () => {
+  const host = "shop.example";
+  const past = (id: string, owner: string, at: string) => ({ id, owner, status: "completed", target_url: `https://${host}`, created_at: at, scan_results: [{ results: { findings: [f("headers.csp-absent")] } }] });
+  const run = (db: ReturnType<typeof memoryDb>) => syncFindingLifecycle(db.client, { ownerId: "o1", scanId: "now", targetUrl: `https://${host}`, scanAt: SCAN_AT, findings: [{ severity: "high", title: "CSP missing", detail: "d", checkId: "headers.csp-absent" }], extendedCheckIds: new Set(), extended: undefined });
+
+  it("dates a finding from this owner's earlier scans only, never a later one", async () => {
+    const db = memoryDb({ finding_lifecycle: [], audit_logs: [], scans: [past("a", "o1", daysBefore(4)), past("b", "o2", daysBefore(9)), past("later", "o1", daysBefore(-1))] });
+    await run(db);
+    expect(db.rows("finding_lifecycle")).toMatchObject([{ owner: "o1", first_seen_at: daysBefore(4) }]);
+  });
+
+  it("leaves another account's findings on the same site alone", async () => {
+    const theirs = { id: "x", ...existing({ owner: "o2", target_host: host, check_id: "headers.other" }) };
+    const db = memoryDb({ finding_lifecycle: [{ ...theirs }], audit_logs: [], scans: [] });
+    await run(db);
+    expect(db.rows("finding_lifecycle").filter((r) => r.owner === "o2")).toEqual([expect.objectContaining(theirs)]);
+    expect(db.rows("finding_lifecycle").filter((r) => r.check_id === "headers.other")).toHaveLength(1);
+  });
+});
+
 describe("signed-in crawl coverage", () => {
   it("attributes crawl.auth.* findings to authCheck", () => {
     expect(findingSource("crawl.auth.mixed-content:/app", true, ["authCheck", "nuclei"])).toBe("authcheck");
@@ -318,6 +345,19 @@ describe("signed-in crawl coverage", () => {
     expect(covered({ status: "checked" })).toBe(true);
     expect(covered({ status: "error" })).toBe(false);
     expect(covered({ status: "partial" })).toBe(false);
+  });
+});
+
+describe("a tool held to its passive mode", () => {
+  it("can't show that an active finding is fixed", () => {
+    const ran = (off: boolean) => scanCoverage({ nuclei: { status: "completed", ...(off ? { activeTestingOff: true } : {}) } });
+    expect(isCovered("nuclei", ran(false), "nuclei.x")).toBe(true);
+    expect(isCovered("nuclei", ran(true), "nuclei.x")).toBe(false);
+  });
+
+  it("isn't a base check that saw only part", () => {
+    expect(isCovered("base", scanCoverage(null, { sourceMaps: { status: "partial" } }), "sourceMaps.exposed")).toBe(false);
+    expect(isCovered("base", scanCoverage(null, { sourceMaps: { status: "checked" } }), "sourceMaps.exposed")).toBe(true);
   });
 });
 
@@ -386,6 +426,7 @@ describe("a customer's own checks (custom-nuclei:<template>)", () => {
   const cases: Array<[string, Record<string, unknown> | undefined, boolean]> = [
     ["a scan that ran no deep checks", undefined, false],
     ["a scan stored before this was recorded", { nuclei: { status: "completed" } }, false],
+    ["custom checks that stopped part-way", { nuclei: { status: "completed" }, customNuclei: { status: "error", templatesRun: ["internal-admin"] } }, false],
     ["custom checks that errored", { nuclei: { status: "completed" }, customNuclei: { status: "error", note: "x" } }, false],
     ["custom checks that were paused", { nuclei: { status: "completed" }, customNuclei: { status: "paused" } }, false],
     ["custom checks that were off", { nuclei: { status: "completed" }, customNuclei: { status: "not_configured" } }, false],

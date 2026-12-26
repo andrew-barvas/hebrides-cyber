@@ -10,6 +10,7 @@ import { sendEmail, escapeHtml } from "./email";
 import type { ScanReport } from "./scanReport";
 import { shouldNotify, type NotificationPrefs } from "./notificationRules";
 import { forPublicLog } from "./publicLog";
+import { readForSure } from "./saveForSure";
 
 export async function sendScanCompletionEmail(
   supabaseAdmin: SupabaseClient,
@@ -17,11 +18,9 @@ export async function sendScanCompletionEmail(
   report: ScanReport
 ): Promise<void> {
   try {
-    const { data: sub } = await supabaseAdmin
-      .from("subscriptions")
-      .select("status, notify_email, notify_score_threshold, notify_severity_min")
-      .eq("owner", ownerId)
-      .maybeSingle();
+    const sub = await readForSure("the subscription", () =>
+      supabaseAdmin.from("subscriptions").select("status, notify_email, notify_score_threshold, notify_severity_min").eq("owner", ownerId).maybeSingle()
+    );
 
     if (!sub || sub.status !== "active") return;
     if (!sub.notify_email) return;
@@ -33,11 +32,7 @@ export async function sendScanCompletionEmail(
 
     if (!shouldNotify(report, prefs)) return;
 
-    const { data: userRow } = await supabaseAdmin
-      .from("users")
-      .select("email")
-      .eq("id", ownerId)
-      .maybeSingle();
+    const userRow = await readForSure("the owner's email", () => supabaseAdmin.from("users").select("email").eq("id", ownerId).maybeSingle());
 
     const toEmail = userRow?.email;
     if (!toEmail) return;

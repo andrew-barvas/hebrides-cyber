@@ -64,17 +64,27 @@ export default function DiffView({ scans, initialScanId }: { scans: ScanListEntr
   const [afterFindings, setAfterFindings] = useState<ViewFinding[] | null>(null);
   const [afterResults, setAfterResults] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(false);
+  const [unread, setUnread] = useState(false);
 
   useEffect(() => {
     if (!beforeId || !afterId) return;
+    // Ignores a slow answer for a pair that is no longer the one chosen. A scan
+    // that can't be read isn't one with no findings: that would show every old one as fixed.
+    let current = true;
     setLoading(true);
     Promise.all([findScanForDiff(beforeId), findScanForDiff(afterId)])
       .then(([before, after]) => {
-        setBeforeFindings(before?.findings ?? []);
-        setAfterFindings(after?.findings ?? []);
+        if (!current) return;
+        setBeforeFindings(before?.findings ?? null);
+        setAfterFindings(after?.findings ?? null);
         setAfterResults(after?.results ?? null);
+        setUnread(!before || !after);
       })
-      .finally(() => setLoading(false));
+      .catch(() => current && setUnread(true))
+      .finally(() => current && setLoading(false));
+    return () => {
+      current = false;
+    };
   }, [beforeId, afterId]);
 
   if (scans.length < 2) {
@@ -94,6 +104,10 @@ export default function DiffView({ scans, initialScanId }: { scans: ScanListEntr
         <p className="font-mono text-sm text-cybermuted">// comparing…</p>
       ) : beforeId === afterId ? (
         <p className="text-sm text-cybertext/50">Pick two different scans to compare.</p>
+      ) : unread ? (
+        <p role="alert" className="text-sm text-danger">
+          We couldn&apos;t read the findings of one of these scans, so there is nothing to compare. Try again, or pick another scan.
+        </p>
       ) : diff ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>

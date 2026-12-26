@@ -5,6 +5,7 @@ import { parseBody } from "@/lib/validate";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { planGate } from "@/lib/planAccess";
 import { respondInternalError } from "@/lib/apiError";
+import { dueAtNewFrequency } from "@/lib/scheduledReports";
 
 // "pdf" (the default here and in migration 032) is attached as a real PDF by
 // send-scheduled-reports.ts; CSV and JSON go inline in the email body.
@@ -97,7 +98,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (body.enabled !== undefined) updates.enabled = body.enabled;
-    if (body.frequency) updates.frequency = body.frequency;
+    if (body.frequency) {
+      const due = await dueAtNewFrequency(supabaseAdmin, { id: body.id, ownerId: caller.ownerId, kind: "scan" }, body.frequency);
+      if (!due.ok) return respondInternalError(res, "account/scheduled-reports", due.error);
+      Object.assign(updates, due.patch);
+    }
     if (body.format) updates.format = body.format;
     if (body.recipients) updates.recipients = body.recipients;
 

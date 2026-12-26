@@ -13,6 +13,7 @@
 // for webhook fan-out is acceptable, an unbounded retry loop blocking the
 // response is not.
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { readForSure } from "./saveForSure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanReport } from "./scanReport";
 import { validateNoSsrf } from "./ownership";
@@ -169,11 +170,7 @@ export async function dispatchScanCompletedWebhooks(
   report: ScanReport
 ): Promise<void> {
   try {
-    const { data: webhooks } = await supabaseAdmin
-      .from("webhooks")
-      .select("*")
-      .eq("owner", ownerId)
-      .is("disabled_at", null);
+    const webhooks = await readForSure("the webhooks", () => supabaseAdmin.from("webhooks").select("*").eq("owner", ownerId).is("disabled_at", null));
 
     // A webhook subscribed only to Threat Watch events doesn't get this one.
     const subscribed = ((webhooks ?? []) as WebhookRow[]).filter((w) => !Array.isArray(w.events) || w.events.includes("scan.completed"));

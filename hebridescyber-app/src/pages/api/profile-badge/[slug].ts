@@ -5,6 +5,7 @@
 // An unknown or unpublished slug gets a 404, never a placeholder grade.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { supabaseAdmin } from "@/lib/apiAuth";
+import { respondInternalError } from "@/lib/apiError";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { ratingFor } from "@/lib/executiveReport";
 import { buildPublicProfile, loadLatestScanForProfile, loadProfileBySlug, renderBadgeSvg } from "@/lib/securityProfile";
@@ -20,7 +21,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const slug = String(req.query.slug ?? "").replace(/\.svg$/, "");
   const row = await loadProfileBySlug(supabaseAdmin, slug);
   if (!row) return res.status(404).json({ error: "Not found" });
-  const profile = buildPublicProfile({ host: row.target_host, scan: await loadLatestScanForProfile(supabaseAdmin, row) });
+  let scan;
+  try {
+    scan = await loadLatestScanForProfile(supabaseAdmin, row);
+  } catch (err) {
+    // Not a "not checked recently" badge, which would then be cached for an hour.
+    return respondInternalError(res, "profile-badge", err as Error);
+  }
+  const profile = buildPublicProfile({ host: row.target_host, scan });
   res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
   res.setHeader("Cache-Control", "public, max-age=3600");
   return res.status(200).send(renderBadgeSvg(profile, ratingFor(profile.score)));

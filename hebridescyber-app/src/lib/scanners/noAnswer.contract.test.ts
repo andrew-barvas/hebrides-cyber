@@ -95,7 +95,7 @@ const PAGE = `<html><link href="/wp-content/themes/acme/style.css"><script src="
 
 const page = () => Object.defineProperty(new Response(PAGE, { headers: { "content-type": "text/html" } }), "url", { value: `${SITE}/` });
 
-type Failure = "dropped" | 429 | 502 | 503 | 504 | null;
+type Failure = "dropped" | 408 | 429 | 502 | 503 | 504 | 522 | null;
 /** The front page (and `also`) loads; every other request ends in `failure`, or a plain 404 when null. */
 function serve(failure: Failure, also: Record<string, string> = {}) {
   vi.stubGlobal(
@@ -185,7 +185,7 @@ afterEach(() => {
 
 describe("a web request that got no answer", () => {
   for (const c of WEB) {
-    it.each(["dropped", 429, 502, 503, 504] as const)(`${c.check}: leaves the open finding alone when requests end in %s`, async (failure) => {
+    it.each(["dropped", 408, 429, 502, 503, 504, 522] as const)(`${c.check}: leaves the open finding alone when requests end in %s`, async (failure) => {
       serve(failure, c.also);
       const result = await c.run();
       expect(c.open.filter((id) => couldSee(c.key, result, id))).toEqual([]);

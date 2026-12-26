@@ -27,11 +27,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
 
     // Look up the Stripe customer ID from the subscriptions table.
-    const { data: sub } = await supabaseAdmin
+    const { data: sub, error: subError } = await supabaseAdmin
       .from("subscriptions")
       .select("stripe_customer_id")
       .eq("owner", userData.user.id)
       .maybeSingle();
+    if (subError) return respondInternalError(res, "stripe/customer-portal", subError, { publicMessage: "We couldn't open billing. Please try again, or contact us if it keeps happening." });
 
     if (!sub?.stripe_customer_id) {
       return res.status(404).json({ error: "No active subscription found. Subscribe first from the pricing page." });

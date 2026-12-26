@@ -38,11 +38,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const limit = await checkRateLimit(caller.ownerId, "uptime-sync", { max: 30, windowSeconds: 60 * 60 });
       if (limit.allowed) {
         const outcome = await syncOwnerMonitors(supabaseAdmin, caller.ownerId, integration.id, integration.provider);
-        if (outcome.ok) {
-          for (const alert of outcome.alerts) await sendUptimeAlert(supabaseAdmin, caller.ownerId, alert.kind, alert.targetUrl);
-        } else {
-          refreshError = outcome.error;
-        }
+        if (!outcome.ok) refreshError = outcome.error;
+        for (const alert of outcome.alerts ?? []) await sendUptimeAlert(supabaseAdmin, caller.ownerId, alert.kind, alert.targetUrl);
       }
     }
   }

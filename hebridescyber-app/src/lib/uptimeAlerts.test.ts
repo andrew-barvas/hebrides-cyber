@@ -52,7 +52,7 @@ describe("sendUptimeAlert", () => {
 
   it("still sends the other channels when one fails, and never throws", async () => {
     m.slack.mockRejectedValue(new Error("slack down"));
-    await expect(sendUptimeAlert(db({ slack_webhook_url: "https://hooks.slack.com/x" }, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk")).resolves.toBeUndefined();
+    await expect(sendUptimeAlert(db({ slack_webhook_url: "https://hooks.slack.com/x" }, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk")).resolves.toBe(true);
     expect(m.email).toHaveBeenCalledTimes(1);
   });
 
@@ -63,7 +63,7 @@ describe("sendUptimeAlert", () => {
   });
 
   it("does nothing, quietly, when there is nowhere to send", async () => {
-    await expect(sendUptimeAlert(db(null, null), "o1", "down", "https://shop.example.co.uk")).resolves.toBeUndefined();
+    await expect(sendUptimeAlert(db(null, null), "o1", "down", "https://shop.example.co.uk")).resolves.toBe(true);
     expect(m.email).not.toHaveBeenCalled();
   });
 });

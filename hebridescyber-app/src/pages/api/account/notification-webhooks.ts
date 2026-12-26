@@ -75,14 +75,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: "That isn't a Teams webhook link. Copy the webhook URL from the workflow's details page in Teams." });
   }
 
-  const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", caller.ownerId).maybeSingle();
+  const { data: user, error: userError } = await supabaseAdmin.from("users").select("is_admin").eq("id", caller.ownerId).maybeSingle();
+  if (userError) return respondInternalError(res, "account/notification-webhooks", userError);
   const isAdmin = Boolean(user?.is_admin);
 
-  const { data: existing } = await supabaseAdmin
+  const { data: existing, error: existingError } = await supabaseAdmin
     .from("subscriptions")
     .select("owner")
     .eq("owner", caller.ownerId)
     .maybeSingle();
+  if (existingError) return respondInternalError(res, "account/notification-webhooks", existingError);
 
   const webhookFields = {
     ...(slackWebhookUrl !== undefined && { slack_webhook_url: slackWebhookUrl || null }),

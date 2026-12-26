@@ -66,7 +66,9 @@ export async function generateAiRemediation(
     if (!res.ok) {
       return { status: "error", message: `Azure OpenAI returned ${res.status}` };
     }
-    const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const body = (await res.json()) as { choices?: Array<{ finish_reason?: string; message?: { content?: string } }> };
+    // Half a config block or command is worse than none.
+    if (body.choices?.[0]?.finish_reason === "length") return { status: "error", message: "Azure OpenAI's answer was cut off" };
     const guidance = body.choices?.[0]?.message?.content?.trim();
     if (!guidance) return { status: "error", message: "Azure OpenAI returned an empty response" };
     return { status: "ok", guidance };

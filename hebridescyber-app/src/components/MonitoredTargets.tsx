@@ -596,11 +596,17 @@ function ScanProfileConfig({
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function setProfile(profile: string) {
     setBusy(true);
-    await supabase.from("monitored_targets").update({ scan_profile: profile }).eq("id", monitoredTargetId);
+    setFailed(false);
+    const { error } = await supabase.from("monitored_targets").update({ scan_profile: profile }).eq("id", monitoredTargetId);
     setBusy(false);
+    if (error) {
+      setFailed(true);
+      return;
+    }
     setOpen(false);
     await onChange();
   }
@@ -621,6 +627,11 @@ function ScanProfileConfig({
       <p className="text-[11px] text-cybertext/50">
         Choose which extended tools run on this target&apos;s scheduled scans.
       </p>
+      {failed && (
+        <p role="alert" className="text-xs text-danger">
+          That didn&apos;t save, so scans still use the {label} profile. Please try again.
+        </p>
+      )}
       <div className="flex flex-wrap gap-1.5">
         {PROFILE_OPTIONS.map((p) => (
           <button
