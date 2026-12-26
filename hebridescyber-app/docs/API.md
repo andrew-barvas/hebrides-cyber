@@ -1513,6 +1513,18 @@ while the board is paused, and 600 requests an hour per account (`429` with
   records a change to the caller's own two-factor sign-in, if Supabase's list
   of their authenticators agrees (`409` if not). The page sends it after the
   change; a change made without our page isn't recorded.
+- `GET /api/account/sessions` lists where the caller is signed in: `{ id, device,
+  signed_in, last_active, two_step, current }`. `device` is null until the
+  browser first renews the sign-in, within the hour. `DELETE` with `{ session }`
+  ends one, and with `{ others: true }` every one but this. The API and the
+  database both refuse an ended sign-in from its next request. Signed-in
+  sessions only.
+- `PATCH /api/team` `{ two_step_days: 0 | 7 | 14 | 30 | null }` is for a team's
+  owner, who must have two-factor sign-in themself (`409` if not). That many days
+  later, members without a verified authenticator lose access to the team's data
+  until they set one up. `null` turns it off. Members who still need it are
+  emailed once, when it's turned on. It covers the pages, the API (their API keys
+  too), the database's own rules and Threat Watch emails.
 - `GET /api/account/audit-export?area=|prefix=threat|webhook|api_key&format=csv|json&from=&to=&cursor=&account=`
   is the same log as a file: all of it, one `area`, or one of the older
   prefixes. The same people, dates and details as above. 5,000 events a request;

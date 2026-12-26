@@ -25,6 +25,7 @@
 //    on-call integration; still open at escalate_second_hours, again.
 //
 // Copy is defensive only: the threat, what we saw, and where the fix is.
+import { membersTurnedAway } from "../teamTwoStep";
 import { NO_CHANNEL, TOO_LATE } from "./alertHistoryText";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent, type AuditEvent } from "../audit";
@@ -205,12 +206,14 @@ export async function recipientsFor(supabase: SupabaseClient, ownerId: string, w
   // A failed read throws: "couldn't look up who to tell" must never read as "nobody to tell".
   const ids = new Set<string>([ownerId]);
   if (withAdmins || extra.length > 0) {
-    const { data: team, error: teamError } = await supabase.from("teams").select("id").eq("owner_id", ownerId).maybeSingle();
+    const { data: team, error: teamError } = await supabase.from("teams").select("id, two_step_required_from").eq("owner_id", ownerId).maybeSingle();
     if (teamError) throw new Error(`could not read the team: ${teamError.message}`);
     if (team) {
       const { data: members, error: memberError } = await supabase.from("team_members").select("user_id, role").eq("team_id", (team as { id: string }).id);
       if (memberError) throw new Error(`could not read team members: ${memberError.message}`);
+      const away = await membersTurnedAway(supabase, team as { id: string; two_step_required_from: string | null });
       for (const m of (members ?? []) as Array<{ user_id: string; role: string }>) {
+        if (away.has(m.user_id)) continue;
         if ((withAdmins && m.role === "admin") || extra.includes(m.user_id)) ids.add(m.user_id);
       }
     }
