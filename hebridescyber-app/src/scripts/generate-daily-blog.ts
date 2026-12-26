@@ -35,7 +35,7 @@
 //
 // Before saving, saveGuardedBlogPost (src/lib/blogPublishGuard.ts) scrubs the
 // post and checks it against every verified customer domain. A post that
-// names one is saved as a draft and the owner is emailed. A draft for the day
+// names one, or that the AI wrote, is saved as a draft and the owner is emailed. A draft for the day
 // counts as "already written", so the later runs that day don't regenerate
 // it and email again.
 //
