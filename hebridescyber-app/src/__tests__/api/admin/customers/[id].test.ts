@@ -145,15 +145,18 @@ describe("/api/admin/customers/[id]", () => {
   });
 
   it.each([
-    [1, 1, 0],
-    [2, 2, 0],
-    [3, 3, 1],
-  ])("counts free scans as the limit itself does: %i started, %i failed, %i used", async (started, failed, used) => {
+    [1, 1, 0, 0],
+    [2, 2, 0, 0],
+    [3, 3, 0, 1],
+    [0, 0, 1, 1],
+    [1, 0, 2, 3],
+  ])("counts free scans as the limit itself does: %i started, %i failed, %i deleted, %i used", async (started, failed, deleted, used) => {
     requireAdminMock.mockResolvedValue("admin-1");
     mock.setQueues({
       users: [{ data: { id: "owner-1", email: "a@example.com", company_name: null, is_admin: false, created_at: "2026-01-01" }, error: null }],
       subscriptions: [{ data: null, error: null }],
       scans: [{ data: [], error: null }, { count: started, error: null }, { count: started, error: null }, { count: failed, error: null }],
+      scan_jobs: [{ count: deleted, error: null }, { count: 0, error: null }],
       monitored_targets: [{ count: 0, error: null }],
       teams: [{ data: null, error: null }],
     });

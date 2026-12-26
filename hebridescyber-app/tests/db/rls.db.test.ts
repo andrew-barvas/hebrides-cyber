@@ -707,6 +707,20 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       });
     });
 
+    // freeTier.ts counts these: deleting a scan must not give another free one.
+    it("keeps the job of a scan its owner deletes, without a scan_id", async () => {
+      await asActor(db, asA, async (c) => {
+        const mine = "select count(*)::int as n from scan_jobs where owner = $1 and scan_id is null";
+        await c.query("reset role");
+        await c.query("insert into scan_jobs (owner, target_url, scan_id, status) values ($1, 'https://a.test', $2, 'completed')", [A, SCAN_A]);
+        const before = (await c.query(mine, [A])).rows[0].n;
+        await c.query("set local role authenticated");
+        expect((await attempt(c, "delete from scans where id = $1", [SCAN_A])).rowCount).toBe(1);
+        expect((await c.query(mine, [A])).rows[0].n).toBe(before + 1);
+        expect((await attempt(c, "delete from scan_jobs where owner = $1", [A])).rowCount ?? 0).toBe(0);
+      });
+    });
+
     it("cannot delete or update another owner's scan", async () => {
       await asActor(db, asA, async (c) => {
         expect((await attempt(c, "delete from scans where id = $1", [SCAN_B])).rowCount).toBe(0);
