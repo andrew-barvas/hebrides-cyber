@@ -5,7 +5,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 const { authenticateApiRequestMock, planGateMock, state } = vi.hoisted(() => ({
   authenticateApiRequestMock: vi.fn(),
   planGateMock: vi.fn(),
-  state: { tables: {} as Record<string, unknown[]>, upserts: [] as unknown[], updates: [] as unknown[], deletes: [] as string[] },
+  state: { tables: {} as Record<string, unknown[]>, upserts: [] as unknown[], updates: [] as unknown[], deletes: [] as string[], hasTwoStep: { data: false, error: null } as unknown },
 }));
 
 function builder(table: string) {
@@ -23,7 +23,7 @@ function builder(table: string) {
   return b;
 }
 
-vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authenticateApiRequestMock, supabaseAdmin: { from: (t: string) => builder(t) } }));
+vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authenticateApiRequestMock, supabaseAdmin: { from: (t: string) => builder(t), rpc: async () => state.hasTwoStep } }));
 const { logAuditEventMock } = vi.hoisted(() => ({ logAuditEventMock: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: logAuditEventMock }));
 vi.mock("@/lib/planAccess", () => ({ planGate: planGateMock }));
@@ -142,5 +142,22 @@ describe("POST /api/team/invites/accept", () => {
     expect((await accept())._getStatusCode()).toBe(401);
     authenticateApiRequestMock.mockResolvedValue({ ownerId: "user-sam", via: "api_key" });
     expect((await accept())._getStatusCode()).toBe(403);
+  });
+
+  it("says when the team requires two-factor sign-in and this person doesn't have it", async () => {
+    const asks = (from: string | null) => [{ data: { id: "team-1", name: "Harbour Digital", owner_id: "owner-1", two_step_required_from: from }, error: null }];
+    const answer = async (action: string, from: string | null) => {
+      state.tables = { team_invites: [{ data: INVITE, error: null }], users: [{ data: { email: "sam@example.com" }, error: null }], teams: asks(from) };
+      return (await accept({ token, action }))._getJSONData() as { needsTwoStep?: boolean };
+    };
+    const from = "2026-01-01T00:00:00Z";
+    state.hasTwoStep = { data: false, error: null };
+    expect((await answer("view", from)).needsTwoStep).toBe(true);
+    expect((await answer("accept", from)).needsTwoStep).toBe(true);
+    expect((await answer("view", null)).needsTwoStep).toBeUndefined();
+    state.hasTwoStep = { data: null, error: { message: "down" } };
+    expect((await answer("view", from)).needsTwoStep).toBe(true);
+    state.hasTwoStep = { data: true, error: null };
+    expect((await answer("view", from)).needsTwoStep).toBeUndefined();
   });
 });

@@ -14,6 +14,7 @@ import { PLAN_LABELS, planIncludes } from "@/lib/planAccess";
 import RequestAudit from "@/components/RequestAudit";
 import TeamSection from "@/components/TeamSection";
 import TwoFactor from "@/components/TwoFactor";
+import SignedInDevices from "@/components/SignedInDevices";
 import BrandingSection from "@/components/BrandingSection";
 import AccountDeletion from "@/components/AccountDeletion";
 import AccountExport from "@/components/AccountExport";
@@ -106,6 +107,8 @@ export default function AccountPage() {
       <TeamSection token={accessToken} currentUserId={userId} />
 
       <TwoFactor />
+
+      <SignedInDevices token={accessToken} />
 
       <RequestAudit token={accessToken} />
 

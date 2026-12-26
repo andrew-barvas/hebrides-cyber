@@ -10,6 +10,10 @@ out/
 .env.local
 .env.*.local
 
+# Database backups: encrypted, but still every customer's data
+*.hcbackup
+*.hcbackup.partial
+
 # Playwright
 /test-results/
 /playwright-report/

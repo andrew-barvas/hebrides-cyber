@@ -9,6 +9,7 @@ const { authenticateApiRequestMock, logAuditEventMock } = vi.hoisted(() => ({
 
 type QueueMap = Record<string, unknown[]>;
 let queues: QueueMap = {};
+let hasTwoStep = true;
 let inserts: Array<{ table: string; row: unknown }> = [];
 
 function makeBuilder(table: string) {
@@ -30,7 +31,7 @@ function makeBuilder(table: string) {
 
 vi.mock("@/lib/apiAuth", () => ({
   authenticateApiRequest: authenticateApiRequestMock,
-  supabaseAdmin: { from: (table: string) => makeBuilder(table) },
+  supabaseAdmin: { from: (table: string) => makeBuilder(table), rpc: async () => ({ data: hasTwoStep, error: null }) },
 }));
 
 vi.mock("@/lib/audit", () => ({ logAuditEvent: logAuditEventMock }));
@@ -210,5 +211,27 @@ describe("changing and removing members", () => {
     queues.users = [{ data: { is_admin: false }, error: null }, { data: { id: INVITEE_ID, email: "ann@example.com" }, error: null }];
     queues.team_members = [{ data: null, error: null }, down, { data: null, error: null }];
     expect((await call("POST", { email: "ann@example.com" })).status).toBe(500);
+  });
+});
+
+describe("an admin of a team that requires two-factor sign-in", () => {
+  const ADMIN = "55555555-5555-5555-5555-555555555555";
+  const as = (role: string) => ({ data: { team_id: TEAM_ID, user_id: ADMIN, role }, error: null });
+  const team = { data: { id: TEAM_ID, owner_id: OWNER_ID, two_step_required_from: "2026-01-01T00:00:00Z" }, error: null };
+  const run = async (method: RequestMethod, body: Record<string, unknown>, members: unknown[]) => {
+    authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: ADMIN, via: "session" });
+    queues = { teams: [team], team_members: members };
+    const { req, res } = mockReqRes(method, { team_id: TEAM_ID, ...body });
+    await handler(req, res);
+    return res._getStatusCode();
+  };
+
+  it("can't manage it without their own, but can still leave", async () => {
+    hasTwoStep = false;
+    expect(await run("POST", { email: "new@example.com" }, [as("admin")])).toBe(403);
+    expect(await run("DELETE", { user_id: INVITEE_ID }, [as("admin"), as("member")])).toBe(403);
+    expect(await run("DELETE", { user_id: ADMIN }, [as("admin"), as("admin"), { data: null, error: null }])).toBe(200);
+    hasTwoStep = true;
+    expect(await run("DELETE", { user_id: INVITEE_ID }, [as("admin"), as("member"), { data: null, error: null }])).toBe(200);
   });
 });

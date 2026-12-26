@@ -863,17 +863,17 @@ policies need that. **(owner-held)** policy number and claims line.
 | Scenario | RPO (data we can lose) | RTO (time to recover) | Status |
 |---|---|---|---|
 | Bad deploy | none | minutes (revert, 6.3) | in place |
-| Database row or table damaged | up to 24 h on the free plan's daily backup; seconds with point-in-time recovery (paid plan, not enabled) | hours | **never drilled** (OT-12) |
-| Supabase project lost | up to 24 h (last daily backup, if it survives with the project) | hours to a day | **not drilled**; backups may die with the project |
+| Database row or table damaged | everything since the last `backup:create`: the free plan has no automatic backups. 24 h on Pro; seconds with point-in-time recovery (paid, not enabled) | hours | practised with made-up data only (OT-12) |
+| Supabase project lost | everything since the last `backup:create`. Supabase's own backups go when the project does | hours to a day | practised with made-up data only |
 | Azure SWA or resource group lost | none (no data lives there) | a few hours: recreate the SWA, redeploy, redo DNS | procedure below, **not drilled** |
 | GitHub repository or account lost | the repository itself, unless there is another copy | days | **gap**: no off-GitHub mirror |
 | Domain lost | none | days (depends on the registrar) | owner-held |
 | Encryption key lost | stored third-party credentials | customers re-enter them | key backup is the only protection |
 | Total loss of everything | as above | days | section 8.8 |
 
-The free plan's daily backup and the "minutes once initiated" restore time are
-what `BACKUP-RESTORE.md` states; **no restore has been proven yet**, so treat
-these as hopes until the drill (8.9) is done.
+Supabase's free plan takes no automatic backups, so these depend on how often
+someone runs `backup:create` (`BACKUP-RESTORE.md`). **No restore of the live data
+has been proven yet**, so treat them as hopes until the drill (8.9) is done.
 
 ### 8.2 What is, and is not, in the repository
 
@@ -885,7 +885,7 @@ documentation; the Dockerfile; the Azure CLI scripts (`azure/cli-scripts/`).
 
 | Item | Where it is | Recovery source |
 |---|---|---|
-| All customer and application **data** | Supabase | Supabase backups (8.3) |
+| All customer and application **data** | Supabase | our own encrypted copies, and Supabase's on a paid plan (8.3) |
 | **Secrets** | GitHub secrets, Azure settings | a password manager (keep a current copy of every secret in 7.2) |
 | `CREDENTIALS_ENC_KEY` | GitHub, Azure | password manager; no other copy |
 | Supabase **Auth settings**: Site URL, redirect URLs, providers (Google), email templates, MFA settings, SMTP | Supabase dashboard | record them (8.10); they are not restored by a data backup |
@@ -901,17 +901,14 @@ documentation; the Dockerfile; the Azure CLI scripts (`azure/cli-scripts/`).
 
 Never restore over production first.
 
-1. **Scratch project.** Create a new Supabase project (free tier is fine).
-2. **Restore into it.** On the *source* project: Dashboard → Database → Backups →
-   pick the backup. Use the option to restore, or download it if your plan offers
-   that **(verify what your plan offers; the free plan may only allow restoring in
-   place)**. If only an in-place restore is possible, take a manual export of the
-   current state first (`pg_dump` of the production database using
-   `DATABASE_URL`) so you can undo it.
+1. **Copy what's there now**, damaged or not: `npm run backup:create` (`BACKUP-RESTORE.md`).
+2. **Restore the last good copy somewhere else.** To look at it: `npm run backup:check`
+   proves it opens and matches. To recover: a new Supabase project, migrations
+   applied, then `npm run backup:restore`.
 3. **Compare.** Check row counts and the newest rows in `scans`, `scan_results`,
    `subscriptions`, `users`, `findings`/lifecycle tables against what you expect.
 4. **Decide:** copy back the affected rows, or do a full restore (below).
-5. **Full restore (in place)** : Dashboard → Database → Backups → **Restore** at
+5. **Full restore (in place, paid plan only)**: Dashboard → Database → Backups → **Restore** at
    the chosen timestamp, or **PITR** to a timestamp if enabled. This replaces the
    whole database and **the migration ledger comes back with it**, so the ledger
    and the schema stay consistent.
@@ -1072,7 +1069,7 @@ An untested recovery plan is a guess. Schedule and record each.
 
 | Drill | How | How often | Proves |
 |---|---|---|---|
-| **Restore drill** (OT-12) | follow `BACKUP-RESTORE.md` "Testing the restore procedure" in a scratch project; time it; record the result in that file | once now, then every 6 months | the RPO and RTO above |
+| **Restore drill** (OT-12) | `npm run backup:create`, then `npm run backup:check` on the file; record the result in `BACKUP-RESTORE.md` | once now, then every 6 months | the RPO and RTO above |
 | **Rebuild drill** | stand up a throwaway Supabase project + SWA from the repository using 8.5, point a test subdomain at it | yearly | 8.5 is complete and ordered right |
 | **Rollback drill** | revert a harmless commit and watch the redeploy | after any pipeline change | 6.3 |
 | **Secret rotation drill** | rotate a low-risk key (the Sentry DSN) through 7.2 | yearly | that every place is listed |

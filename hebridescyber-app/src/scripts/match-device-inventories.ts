@@ -28,7 +28,7 @@ async function main() {
       } catch (err) {
         console.error("CVE index store unavailable:", (err as Error).message);
       }
-      return { cveIndex, queryOsvBatch, fetchOsvVulnDetails: (ids) => fetchOsvVulnDetails(ids), fetchEolProduct, now };
+      return { cveIndex, queryOsvBatch, fetchOsvVulnDetails: (ids) => fetchOsvVulnDetails(ids, { concurrency: 25 }), fetchEolProduct, now };
     },
     { dryRun, limit: Number.isInteger(limit) && limit! > 0 ? limit : undefined }
   );
