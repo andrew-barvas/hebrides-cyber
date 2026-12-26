@@ -112,7 +112,7 @@ describe("PulsePanel", () => {
     fireEvent.change(chooser, { target: { value: "t1" } });
     expect(await screen.findByText(/Only what carries the chosen tag/)).toBeInTheDocument();
     expect(fetch).toHaveBeenLastCalledWith("/api/pulse?tag=t1", expect.anything());
-    expect(screen.getByText("Nothing urgent in the parts we could check.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing urgent in the parts we could check.")).toBeInTheDocument();
     // The PDF is of everything, so it isn't offered beside a part.
     expect(screen.queryByRole("button", { name: "One-page summary (PDF)" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "none" } });
