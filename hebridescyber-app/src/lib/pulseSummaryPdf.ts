@@ -5,7 +5,7 @@ import { escapeHtml as e } from "./email";
 import { REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { CERT_EXPIRING_DAYS, RECENT_CHECK_DAYS, type Pulse } from "./pulse";
 import type { PulseTrend } from "./pulseHistory";
-import { SECTION_WORDS, dayWords, trendWords } from "./pulseText";
+import { SECTION_WORDS, SHARED_NOTE, coverageLines, dayWords, trendWords } from "./pulseText";
 
 export const SUMMARY_CHANGE_DAYS = 30;
 const TOP = 3;
@@ -21,11 +21,10 @@ export function renderPulseSummaryHtml({ pulse: p, trend, company }: PulseSummar
   const c = p.certificates;
   const noCerts = c && p.sites && p.sites.monitored > 0 && c.unknown >= p.sites.monitored;
   const u = p.uptime;
-  // This page has no asset figures, so a failed read of them isn't missing from it.
-  const unread = p.couldNotCheck.filter((s) => s !== "assets");
 
   const rows: Array<[string, string] | null> = [
     p.sites && ["Sites monitored", `${p.sites.monitored}, of which ${p.sites.checkedRecently} scanned in the last ${RECENT_CHECK_DAYS} days`],
+    p.assets && p.assets.known > 0 ? ["Asset list", coverageLines(p.assets).join(". ")] : null,
     f && ["Open findings", `${least}${f.open}: ${f.critical} critical, ${f.high} high, ${Math.max(0, f.open - f.critical - f.high - f.info)} lower${f.info > 0 ? `, ${f.info} for information only` : ""}`],
     f && f.overdue !== null ? ["Past their fix deadline", `${least}${f.overdue}`] : null,
     f && ["Accepted rather than fixed", `${least}${f.accepted}`],
@@ -37,7 +36,7 @@ export function renderPulseSummaryHtml({ pulse: p, trend, company }: PulseSummar
     p.tests && ["Penetration tests", `${p.tests.active} authorised or under way`],
   ];
 
-  const whole = unread.length === 0 && f?.complete === true && (c?.unknown ?? 0) === 0 && (u?.notKnown ?? 0) === 0 && (p.threats?.unsettled ?? 0) === 0;
+  const whole = !p.shared && p.couldNotCheck.length === 0 && f?.complete === true && (c?.unknown ?? 0) === 0 && (u?.notKnown ?? 0) === 0 && (p.threats?.unsettled ?? 0) === 0;
   const first = p.attention.slice(0, TOP);
   const more = p.attention.length - first.length;
   const changed = [
@@ -45,8 +44,9 @@ export function renderPulseSummaryHtml({ pulse: p, trend, company }: PulseSummar
     trend && f?.complete ? trendWords(f.open, trend) : null,
   ].filter(Boolean);
   const missing = [
-    unread.length > 0 && `We couldn't read these when this was made: ${unread.map((s) => SECTION_WORDS[s]).join(", ")}.`,
+    p.couldNotCheck.length > 0 && `We couldn't read these when this was made: ${p.couldNotCheck.map((s) => SECTION_WORDS[s]).join(", ")}.`,
     least && "Some open findings couldn't be read, so the finding counts are minimums.",
+    p.shared && SHARED_NOTE,
   ].filter((m): m is string => Boolean(m));
 
   return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8" /><title>Security summary</title>

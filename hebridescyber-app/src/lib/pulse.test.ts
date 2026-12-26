@@ -209,6 +209,19 @@ describe("loadPulse", () => {
     });
   });
 
+  it("leaves out what only the owner may see when a team member reads it", async () => {
+    const db = seed();
+    db.tables.uptime_monitors.push({ id: "u1", owner: ME, last_status: "down", last_checked_at: daysFrom(0) });
+    db.tables.engagements.push({ id: "g2", owner: ME, state: "in_window" });
+    db.tables.assets = [{ id: "d1", owner: ME, kind: "device", status: "active" }, { id: "w1", owner: ME, kind: "web_host", status: "active" }];
+    vi.stubEnv("ASSET_REGISTER_ENABLED", "true");
+    const pulse = await loadPulse(db.client, ME, now, { shared: true });
+    expect(pulse).toMatchObject({ shared: true, uptime: null, tests: null, assets: { known: 1 }, sites: { monitored: 2 }, couldNotCheck: [] });
+    const own = await loadPulse(db.client, ME, now);
+    expect(own).toMatchObject({ uptime: { down: 1 }, tests: { active: 1 }, assets: { known: 2 } });
+    expect(own).not.toHaveProperty("shared");
+  });
+
   it("counts outages and tests under way once the account has them", async () => {
     const db = seed();
     db.tables.uptime_monitors.push({ id: "u1", owner: ME, last_status: "down", last_checked_at: daysFrom(0) }, { id: "u2", owner: ME, last_status: "seems_down", last_checked_at: daysFrom(0) });

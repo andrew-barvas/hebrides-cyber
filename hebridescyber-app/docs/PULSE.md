@@ -45,11 +45,19 @@ once there is one at least 7 days old. Rules:
 
 "One-page summary (PDF)" on the panel gives `GET /api/pulse/summary-pdf`
 (`src/lib/pulseSummaryPdf.ts`), for a director who doesn't sign in. The same
-figures as the panel except assets, with what changed over 30 days instead of 7, the first three
+figures as the panel, with what changed over 30 days instead of 7, the first three
 things needing attention, and how many findings someone accepted, snoozed or dismissed. If the plan or
 the deadline policy can't be read, "fix deadlines" is named as not read.
 What couldn't be read is named at the top. The monthly digest email says where to
 find it. It isn't emailed to anyone, and nothing is stored.
+
+## For a team
+
+Someone on another account's team can switch the panel and the PDF to it
+(`?account=<owner id>`, a signed-in session only, the same rule as Findings).
+Anyone not on that team gets a 404. Uptime, penetration tests and devices are the
+owner's alone, so they are left out, the panel says so, and it never says "nothing
+urgent in what we checked". A line links only to pages that can open that account.
 
 ## The order of "needs attention"
 
@@ -90,5 +98,4 @@ flaw is in lines 1 and 6.
 
 ## Not built
 
-Another account's Pulse for a team member, charts of the daily counts, and a view across clients.
-The response has no account parameter: it always answers for the caller.
+Charts of the daily counts, and a view across clients.

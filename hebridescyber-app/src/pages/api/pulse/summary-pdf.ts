@@ -1,8 +1,9 @@
 // GET /api/pulse/summary-pdf — Pulse as a one-page PDF (src/lib/pulseSummaryPdf.ts),
-// for the signed-in owner's own account. The same figures as GET /api/pulse.
+// with the same figures and the same ?account= as GET /api/pulse.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
+import { resolveFindingAccount } from "@/lib/findingAccess";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
 import { loadPulse } from "@/lib/pulse";
 import { loadPulseTrend } from "@/lib/pulseHistory";
@@ -24,14 +25,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
+    const account = await resolveFindingAccount(supabaseAdmin, caller, req.query.account, "view");
+    if (!account.ok) return res.status(account.status).json({ error: account.error });
+    const { ownerId } = account;
+    const shared = ownerId !== caller.ownerId;
     const [pulse, trend, profile] = await Promise.all([
-      loadPulse(supabaseAdmin, caller.ownerId, new Date(), SUMMARY_CHANGE_DAYS),
+      loadPulse(supabaseAdmin, ownerId, new Date(), { changeDays: SUMMARY_CHANGE_DAYS, shared }),
       // Only a comparison and a name: the page still answers without them.
-      loadPulseTrend(supabaseAdmin, caller.ownerId).catch((err: Error) => {
+      loadPulseTrend(supabaseAdmin, ownerId).catch((err: Error) => {
         console.error("[pulse/summary-pdf] trend could not be read:", err.message);
         return null;
       }),
-      supabaseAdmin.from("users").select("company_name").eq("id", caller.ownerId).maybeSingle(),
+      supabaseAdmin.from("users").select("company_name").eq("id", ownerId).maybeSingle(),
     ]);
     if (profile.error) console.error("[pulse/summary-pdf] company name could not be read:", profile.error.message);
     const company = (profile.data as { company_name: string | null } | null)?.company_name?.trim() || null;

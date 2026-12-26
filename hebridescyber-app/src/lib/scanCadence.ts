@@ -30,6 +30,19 @@ export type Plan = SubscriptionPlan;
 
 export const SCAN_INTERVAL_DAYS: Record<Plan, number> = perPlan("scanIntervalDays");
 
+/** What a customer can choose for one site (migration 147), beside their plan's own. Not longer: after 14 days without a scan Pulse calls a site not checked. */
+export const SITE_INTERVAL_CHOICES = [3, 7] as const;
+
+/** A site can be scanned less often than its plan allows, never more. */
+export const scanIntervalDays = (plan: Plan, chosen: number | null | undefined): number => Math.max(SCAN_INTERVAL_DAYS[plan], chosen ?? 0);
+
+/**
+ * The nightly run starts at a different time each day (GitHub delays it by
+ * hours), so a full day between scans would skip a daily site whenever a run
+ * started earlier than the last. There is one nightly run, so this can't scan twice.
+ */
+export const NIGHTLY_SLACK_MS = 6 * 60 * 60 * 1000;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
@@ -41,10 +54,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * for `lastCompletedScanAt` and just passes the result in, so this function
  * (and the interval policy above) can be unit-tested without touching
  * Supabase at all. `slackMs` brings it forward for a site with a scan window
- * (scanWindows.ts's windowSlackMs).
+ * (scanWindows.ts's windowSlackMs), or for the nightly run. `chosenDays` is the
+ * customer's own choice for the site.
  */
-export function isScanDue(plan: Plan, lastCompletedScanAt: string | null, now: Date, slackMs = 0): boolean {
+export function isScanDue(plan: Plan, lastCompletedScanAt: string | null, now: Date, slackMs = 0, chosenDays: number | null = null): boolean {
   if (!lastCompletedScanAt) return true;
   const elapsedMs = now.getTime() - new Date(lastCompletedScanAt).getTime();
-  return elapsedMs >= SCAN_INTERVAL_DAYS[plan] * DAY_MS - slackMs;
+  return elapsedMs >= scanIntervalDays(plan, chosenDays) * DAY_MS - slackMs;
 }

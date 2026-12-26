@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const m = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), load: vi.fn(), trend: vi.fn(), render: vi.fn(), profile: vi.fn(), eq: vi.fn() }));
+const m = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), load: vi.fn(), trend: vi.fn(), render: vi.fn(), profile: vi.fn(), account: vi.fn(), eq: vi.fn() }));
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: m.auth, supabaseAdmin: { from: () => ({ select: () => ({ eq: (...a: unknown[]) => (m.eq(...a), { maybeSingle: m.profile }) }) }) } }));
+vi.mock("@/lib/findingAccess", () => ({ resolveFindingAccount: m.account }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: m.rate }));
 vi.mock("@/lib/pulse", () => ({ loadPulse: m.load }));
 vi.mock("@/lib/pulseHistory", () => ({ loadPulseTrend: m.trend }));
@@ -21,6 +22,7 @@ async function call(method: RequestMethod = "GET") {
 beforeEach(() => {
   m.auth.mockReset().mockResolvedValue({ ownerId: "me" });
   m.rate.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+  m.account.mockReset().mockResolvedValue({ ok: true, ownerId: "me", canAct: true });
   m.load.mockReset().mockResolvedValue({ generatedAt: "2026-12-26T09:00:00Z" });
   m.trend.mockReset().mockResolvedValue(null);
   m.render.mockReset().mockReturnValue("<p>x</p>");
@@ -35,9 +37,20 @@ describe("GET /api/pulse/summary-pdf", () => {
     expect(res._getStatusCode()).toBe(200);
     expect(res.getHeader("Content-Type")).toBe("application/pdf");
     expect(res.getHeader("Cache-Control")).toBe("private, no-store");
-    expect(m.load).toHaveBeenCalledWith(expect.anything(), "me", expect.any(Date), 30);
+    expect(m.load).toHaveBeenCalledWith(expect.anything(), "me", expect.any(Date), { changeDays: 30, shared: false });
     expect(m.eq).toHaveBeenCalledWith("id", "me");
     expect(m.render).toHaveBeenCalledWith(expect.objectContaining({ company: "Ann & Co" }));
+  });
+
+  it("gives a team's account to someone on that team, and nothing to anyone else", async () => {
+    m.account.mockResolvedValue({ ok: true, ownerId: "boss", canAct: false });
+    expect((await call())._getStatusCode()).toBe(200);
+    expect(m.load).toHaveBeenCalledWith(expect.anything(), "boss", expect.any(Date), { changeDays: 30, shared: true });
+    expect(m.eq).toHaveBeenCalledWith("id", "boss");
+    m.load.mockClear();
+    m.account.mockResolvedValue({ ok: false, status: 404, error: "No such account on your teams." });
+    expect((await call())._getStatusCode()).toBe(404);
+    expect(m.load).not.toHaveBeenCalled();
   });
 
   it("does without the trend and the name when only they can't be read", async () => {

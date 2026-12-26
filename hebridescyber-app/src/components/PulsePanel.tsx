@@ -3,7 +3,8 @@
 // Dashboard overview: the whole estate at a glance (src/lib/pulse.ts). The
 // scan summary further down is about one site; this is about all of them.
 //
-// Hidden until the account monitors a site. A failed load, and any part that
+// Someone on another account's team can switch to it. Hidden until there is a
+// site to show. A failed load, and any part that
 // couldn't be read, is said in words: a blank or a zero would read as "fine".
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -12,9 +13,10 @@ import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { downloadFile } from "@/lib/downloadFile";
-import type { AttentionKey, Pulse, PulseChange } from "@/lib/pulse";
+import { AccountSelect, useTeamAccounts } from "@/components/threatWatch/AccountPicker";
+import type { AttentionItem, AttentionKey, Pulse, PulseChange } from "@/lib/pulse";
 import type { PulseTrend } from "@/lib/pulseHistory";
-import { SECTION_WORDS, dayWords, trendWords } from "@/lib/pulseText";
+import { SECTION_WORDS, SHARED_NOTE, coverageLines, dayWords, trendWords } from "@/lib/pulseText";
 import { cn } from "@/lib/utils";
 
 const URGENT: ReadonlySet<AttentionKey> = new Set(["exploited", "threats", "certs_expired", "sites_down", "overdue", "critical"]);
@@ -51,51 +53,102 @@ function WeekChange({ change }: { change: PulseChange }) {
   );
 }
 
+function AttentionRow({ item, href }: { item: AttentionItem; href: string | null }) {
+  const row = "flex min-h-11 items-center gap-3 py-2 text-sm text-cybertext";
+  const inside = (
+    <>
+      <TriangleAlert className={cn("size-4 shrink-0", URGENT.has(item.key) ? "text-danger" : "text-warning")} aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        <strong className="tabular-nums">{item.count}</strong> {item.text}
+      </span>
+    </>
+  );
+  if (!href) return <div className={row}>{inside}</div>;
+  return (
+    <Link href={href} className={cn(row, "hover:text-neon")}>
+      {inside}
+      <ChevronRight className="size-4 shrink-0 text-cybermuted" aria-hidden="true" />
+    </Link>
+  );
+}
+
 const joined = (parts: Array<string | false | null>) => parts.filter(Boolean).join(", ");
 
 type PanelData = Pulse & { trend?: PulseTrend | null };
 
+/** Only these pages can open another account; the rest would show your own. */
+const forAccount = (href: string, account: string): string | null => {
+  if (!account) return href;
+  return /^\/dashboard\/(findings|threats)(?=\?|$)/.test(href) ? `${href}${href.includes("?") ? "&" : "?"}account=${encodeURIComponent(account)}` : null;
+};
+
 export default function PulsePanel({ token }: { token: string | null }) {
-  const [pulse, setPulse] = useState<PanelData | "error" | null>(null);
+  const [answer, setAnswer] = useState<{ account: string; pulse: PanelData | "error" } | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [ownEmpty, setOwnEmpty] = useState(false);
+  const teams = useTeamAccounts(token);
+  // Someone with no sites of their own opens on a team's account, not an empty page.
+  const account = picked ?? (ownEmpty ? (teams[0]?.ownerId ?? "") : "");
   const [pdf, setPdf] = useState<"idle" | "busy" | "failed">("idle");
 
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    fetch("/api/pulse", { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`/api/pulse${account ? `?account=${encodeURIComponent(account)}` : ""}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(async (res) => (res.ok ? ((await res.json()) as PanelData) : ("error" as const)))
       .catch(() => "error" as const)
       .then((next) => {
-        if (!cancelled) setPulse(next);
+        if (cancelled) return;
+        setAnswer({ account, pulse: next });
+        if (!account && next !== "error" && next.sites?.monitored === 0) setOwnEmpty(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, account]);
 
-  if (!pulse) return null;
+  const pulse = answer?.account === account ? answer.pulse : null;
+  const picker = <AccountSelect teams={teams} account={account} onPick={setPicked} />;
+  if (!pulse || (pulse !== "error" && pulse.sites?.monitored === 0)) {
+    if (teams.length === 0 || !answer) return null;
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2">pulse</CardTitle>
+          {picker}
+        </CardHeader>
+        <p role="status" className="text-sm text-cybermuted">
+          {!pulse ? "Loading…" : account ? "This account isn't monitoring any sites." : "You aren't monitoring any sites of your own."}
+        </p>
+      </Card>
+    );
+  }
   if (pulse === "error") {
     return (
+      <div className="space-y-3">
+      {picker}
       <Alert variant="warning" title="Couldn't load your summary">
         Refresh to try again. The sections below still work.
       </Alert>
+      </div>
     );
   }
   const { sites, findings, certificates, uptime, tests, change, timeToFix, assets, attention, couldNotCheck, trend } = pulse;
-  if (sites?.monitored === 0) return null;
 
   const notSeen = (assets?.byKind ?? []).reduce((n, k) => n + (k.seenRecently === null ? 0 : k.known - k.seenRecently), 0);
   const unknownCerts = certificates?.unknown ?? 0;
   // Only say "nothing urgent" when everything we looked at was read, in full.
-  const allRead = couldNotCheck.length === 0 && findings?.complete === true && unknownCerts === 0 && (uptime?.notKnown ?? 0) === 0;
+  const allRead = !pulse.shared && couldNotCheck.length === 0 && findings?.complete === true && unknownCerts === 0 && (uptime?.notKnown ?? 0) === 0;
 
   return (
     <Card>
       <CardHeader>
         <div className="min-w-0">
           <CardTitle as="h2">pulse</CardTitle>
-          <CardDescription className="mt-1">All your monitored sites together, from the latest scan of each.</CardDescription>
+          <CardDescription className="mt-1">{pulse.shared ? "All of this account's monitored sites together, from the latest scan of each." : "All your monitored sites together, from the latest scan of each."}</CardDescription>
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+        {picker}
         <Button
           size="sm"
           variant="secondary"
@@ -103,11 +156,12 @@ export default function PulsePanel({ token }: { token: string | null }) {
           onClick={() => {
             if (!token) return;
             setPdf("busy");
-            void downloadFile("/api/pulse/summary-pdf", token, "security-summary.pdf").then((ok) => setPdf(ok ? "idle" : "failed"));
+            void downloadFile(`/api/pulse/summary-pdf${account ? `?account=${encodeURIComponent(account)}` : ""}`, token, "security-summary.pdf").then((ok) => setPdf(ok ? "idle" : "failed"));
           }}
         >
           One-page summary (PDF)
         </Button>
+        </div>
       </CardHeader>
       {pdf === "failed" && (
         <p role="alert" className="mb-3 text-sm text-danger">
@@ -119,13 +173,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
         <ul aria-label="Needs attention" className="divide-y divide-cyberborder">
           {attention.map((item) => (
             <li key={item.key}>
-              <Link href={item.href} className="group flex min-h-11 items-center gap-3 py-2 text-sm text-cybertext hover:text-neon">
-                <TriangleAlert className={cn("size-4 shrink-0", URGENT.has(item.key) ? "text-danger" : "text-warning")} aria-hidden="true" />
-                <span className="min-w-0 flex-1">
-                  <strong className="tabular-nums">{item.count}</strong> {item.text}
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-cybermuted" aria-hidden="true" />
-              </Link>
+              <AttentionRow item={item} href={forAccount(item.href, account)} />
             </li>
           ))}
         </ul>
@@ -140,6 +188,7 @@ export default function PulsePanel({ token }: { token: string | null }) {
           We couldn&apos;t check {couldNotCheck.map((s) => SECTION_WORDS[s]).join(", ")} just now. Refresh to try again.
         </p>
       )}
+      {pulse.shared && <p className="mt-3 text-sm text-cybermuted">{SHARED_NOTE}</p>}
       {findings && !findings.complete && <p className="mt-3 text-sm text-warning">Some open findings couldn&apos;t be read, so the finding counts are minimums.</p>}
 
       {change && <WeekChange change={change} />}
@@ -174,6 +223,19 @@ export default function PulsePanel({ token }: { token: string | null }) {
         {uptime && <Figure label="Sites down" value={String(uptime.down)} hint={`of ${uptime.monitored} watched for uptime${uptime.notKnown > 0 ? `, ${uptime.notKnown} not known` : ""}`} />}
         {tests && <Figure label="Penetration tests" value={String(tests.active)} hint="authorised or under way" />}
       </dl>
+      {assets && assets.known > 0 && (
+        <details className="group/seen mt-3 text-sm text-cybertext">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-3 hover:text-neon">
+            <ChevronRight className="size-4 shrink-0 text-cybermuted transition-transform group-open/seen:rotate-90" aria-hidden="true" />
+            How much of your asset list we&apos;ve seen
+          </summary>
+          <ul className="space-y-1 pb-2 text-cybermuted">
+            {coverageLines(assets).map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </Card>
   );
 }

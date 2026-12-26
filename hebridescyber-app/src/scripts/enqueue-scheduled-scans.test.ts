@@ -65,6 +65,14 @@ describe("enqueue-scheduled-scans and KEV rechecks", () => {
     expect(jobs.map((j) => j.target_url)).toEqual([URL_]);
   });
 
+  it("scans a daily site every night, and one set to weekly only when its week is up", async () => {
+    const yesterday = scan("scan-1", "2026-12-15T03:20:00Z"); // 20 minutes later in the night than this run
+    const site = { id: "t1", owner: "o1", target_url: URL_, scan_window_start: null, scan_window_end: null, scan_window_tz: null };
+    expect(await run({ scans: [yesterday] })).toHaveLength(1);
+    expect(await run({ scans: [yesterday], monitored_targets: [{ ...site, scan_every_days: 7 }] })).toHaveLength(0);
+    expect(await run({ scans: [scan("scan-1", "2026-12-09T03:20:00Z")], monitored_targets: [{ ...site, scan_every_days: 7 }] })).toHaveLength(1);
+  });
+
   it("skips a site whose own scan is recent", async () => {
     expect(await run({ scans: [FULL, RECENT] })).toHaveLength(0);
   });

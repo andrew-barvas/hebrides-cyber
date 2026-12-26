@@ -9,6 +9,7 @@
 //     is null too, and isn't named: there is nothing to check.
 //   - No estate-wide score. Averaging sites would let ten quiet ones hide a
 //     bad one, so Pulse shows counts and says what each one is.
+//   - A team member never sees what only the owner may (`shared`).
 //   - Read only. It starts no scan and contacts no customer system.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assetRegisterEnabled, assetRegisterGate, visibleKinds } from "./assetRegister/access";
@@ -102,6 +103,8 @@ export type Pulse = {
   /** Most urgent first; the order is fixed and documented. */
   attention: AttentionItem[];
   couldNotCheck: PulseSection[];
+  /** Read by a team member: uptime, tests and devices are the owner's alone, so they are left out and never called clear. */
+  shared?: true;
 };
 
 export type PulseParts = Omit<Pulse, "generatedAt" | "attention">;
@@ -189,7 +192,8 @@ const fail = (error: { message: string }): never => {
   throw new Error(error.message);
 };
 
-export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date = new Date(), changeDays: number = CHANGE_DAYS): Promise<Pulse> {
+export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date = new Date(), opts: { changeDays?: number; shared?: boolean } = {}): Promise<Pulse> {
+  const { changeDays = CHANGE_DAYS, shared = false } = opts;
   const couldNotCheck: PulseSection[] = [];
   const attempt = async <T>(section: PulseSection, load: Loader<T>): Promise<T | null> => {
     try {
@@ -266,6 +270,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       return countCertificates(monitored, expires, now);
     }),
     attempt("uptime", async () => {
+      if (shared) return null;
       const read = await readAllRows<{ id: string; last_status: string | null; last_checked_at: string | null }>(() => sb.from("uptime_monitors").select("id, last_status, last_checked_at").eq("owner", ownerId));
       if (!read.ok) return isMissingSchemaError(read.error) ? null : fail(read.error);
       return read.rows.length === 0 ? null : countUptime(read.rows, now);
@@ -280,6 +285,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       return countThreats(read.rows);
     }),
     attempt("tests", async () => {
+      if (shared) return null;
       const { count, error } = await sb.from("engagements").select("id", { count: "exact", head: true }).eq("owner", ownerId).in("state", ["authorised", "in_window"]);
       if (error) return isMissingSchemaError(error) ? null : fail(error);
       if (typeof count !== "number") return fail({ message: "no row count returned" });
@@ -303,7 +309,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       const gate = await assetRegisterGate(sb, ownerId);
       if (gate === "error") return fail({ message: "plan lookup failed" });
       if (gate === "denied") return null;
-      const { kinds, complete } = await visibleKinds(sb, ownerId, "owner");
+      const { kinds, complete } = await visibleKinds(sb, ownerId, shared ? "member" : "owner");
       if (!complete) return fail({ message: "plan lookup failed" });
       const read = await readAllRows<{ id: string; kind: AssetKind; status: string }>(() => sb.from("assets").select("id, kind, status").eq("owner", ownerId).in("kind", kinds).neq("status", "retired"));
       if (!read.ok) return isMissingSchemaError(read.error) ? null : fail(read.error);
@@ -316,5 +322,5 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
   ]);
 
   const parts: PulseParts = { sites, findings, certificates, uptime, threats, tests, change, timeToFix: fixTime, assets, couldNotCheck };
-  return { generatedAt: now.toISOString(), ...parts, attention: attentionList(parts) };
+  return { generatedAt: now.toISOString(), ...parts, attention: attentionList(parts), ...(shared && { shared: true as const }) };
 }
