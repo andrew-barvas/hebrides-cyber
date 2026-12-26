@@ -23,6 +23,20 @@ describe("visibleProducts", () => {
   });
 });
 
+describe("the prices beside each product", () => {
+  const price = (id: string) => visibleProducts({ threatWatch: true }).find((p) => p.id === id)!.price;
+
+  // The product pages write their prices out, so a change has to reach both.
+  it("match the product pages", () => {
+    expect(price("scanner")).toBe("From £20 a month");
+    expect(price("lookout")).toBe("From £149 a month");
+    const lookoutPage = readFileSync("src/app/lookout/page.tsx", "utf8");
+    expect(lookoutPage).toContain(`scanner: "${price("scanner")}"`);
+    expect(lookoutPage).toContain(`lookout: "${price("lookout")}"`);
+    expect(price("threat-watch")).toBe("Included with every paid plan");
+  });
+});
+
 describe("site menus", () => {
   it("link only to pages that exist", () => {
     const links = [...productLinks({ threatWatch: true }), FREE_CHECK_LINK, ...SOLUTION_LINKS, ...resourceLinks({ showThreats: true })];
