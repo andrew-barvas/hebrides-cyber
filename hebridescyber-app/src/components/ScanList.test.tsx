@@ -31,6 +31,12 @@ describe("ScanList", () => {
     expect(screen.queryByText(/\/100/)).not.toBeInTheDocument();
   });
 
+  it("can't delete a scan that belongs to someone else, and says it's shared", () => {
+    render(<ScanList scans={[scan({ shared: true, sharedByEmail: null }), scan({ id: "scan-2", target_url: "https://mine.example" })]} onDelete={vi.fn()} />);
+    expect(screen.getByText("shared by another account")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+  });
+
   it("labels a recheck, with no report and no score", () => {
     render(<ScanList scans={[scan({ status: "rechecked", score: null })]} />);
     expect(screen.getByText("recheck")).toBeInTheDocument();

@@ -57,6 +57,7 @@ Each key carries scopes, chosen when you create it and changeable later under
 | `findings:read` | `GET /api/v1/findings` |
 | `threats:read` | `GET /api/v1/threats` and its sub-resources (Agency and Lookout Assured) |
 | `threats:write` | `PATCH /api/v1/threats/{slug}/exposures/{id}` (opt-in, never a default) |
+| `summary:read` | `GET /api/v1/summary` (opt-in, never a default) |
 
 A new key gets `scans:read`, `scans:write`, `findings:read` and `threats:read`
 unless you choose otherwise; keys made before scopes existed were given the
@@ -122,6 +123,22 @@ Lists your scans, newest first.
 
 A scan with `status` `rechecked` only looked at one threat or one finding: its
 `score` is `null` and it has no findings. Don't read it as a clean scan.
+
+### `GET /api/v1/summary`
+
+The dashboard's Overview as counts, for the key's own account. Every plan, 60
+requests an hour. Needs the `summary:read` scope, which no key has until you
+add it: the counts cover the whole account, including tracked threats.
+
+No site, device or finding is named. A section is `null` when you don't use
+it, or when it couldn't be read; `could_not_check` names the ones that
+couldn't, so `null` there means unknown, never clear.
+`findings.complete: false` means the counts are minimums. What each number
+counts: [`PULSE.md`](PULSE.md).
+
+```bash
+curl -H "Authorization: Bearer $HC_API_KEY" https://www.hebridescyber.co.uk/api/v1/summary
+```
 
 ### `GET /api/v1/scans/{id}`
 
@@ -754,6 +771,14 @@ Stops one of your scans. The owner, a team admin or a developer.
   minute; built-in checks already under way finish first, which can take a few
   minutes. Its results aren't stored, unless it was storing them as you asked.
 - `409` when it has finished, never started, or is a recheck of one finding.
+
+### `GET /api/scans/{id}/rights`
+
+What you may do with a scan, which its page uses to leave out buttons that
+would be refused. Session only. `role` (`owner`, or your role on the owner's
+team), `ownerEmail`, `actions` (`src/lib/scanRights.ts`) and `ticketing`
+(whether the owner has a tracker connected). `404` when you can't see the scan.
+Each route still checks for itself.
 
 ### `GET /api/findings/board`
 

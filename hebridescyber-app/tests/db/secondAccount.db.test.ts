@@ -137,6 +137,7 @@ const CASES: Case[] = [
   c("questionnaires/[id]/index", "PATCH", "questionnaire", (i) => ({ action: "accept", answerIds: [i.answer] })),
   c("questionnaires/[id]/index", "DELETE", "questionnaire"),
   c("scans/[id]/benchmark", "GET", "scan"),
+  c("scans/[id]/rights", "GET", "scan"),
   c("scans/[id]/ce-readiness", "GET", "scan"),
   c("scans/[id]/screenshots/index", "GET", "scan"),
   c("scans/[id]/shares", "GET", "scan"),

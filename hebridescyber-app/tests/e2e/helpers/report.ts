@@ -6,14 +6,15 @@ import { triageApi } from "./triage";
 type Handlers = Parameters<typeof mockApi>[1];
 
 /** Opens /dashboard/scans/<SCAN_ID> with the report fixtures and a stateful
- *  triage API (or `handlers` overrides, which win), once the report has rendered. */
-export async function openReport(page: Page, handlers: Handlers = {}): Promise<ApiMock> {
+ *  triage API (or `handlers` and `tables` overrides, which win), once the report has rendered. */
+export async function openReport(page: Page, handlers: Handlers = {}, tables: Parameters<typeof mockSupabase>[1] = {}): Promise<ApiMock> {
   await mockSupabase(page, {
     subscriptions: [SUBSCRIPTION],
     scan_results: SCAN_RESULT_ROWS,
     scans: SCAN_ROWS,
     ticket_integrations: [],
     repo_connections: [],
+    ...tables,
   });
   const api = await mockApi(page, {
     ...triageApi(),

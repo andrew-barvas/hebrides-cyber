@@ -6,6 +6,7 @@
 // Adding a field to a response means adding it here: the tests fail on a field
 // the contract doesn't name.
 import { z } from "zod";
+import { SUMMARY_SECTIONS } from "../apiSummary";
 import { ASSET_KINDS, CONFIDENCES, VERDICTS } from "../threatWatch/reasons";
 import { EXPOSURE_STATUSES } from "../threatWatch/transitions";
 import { WORK_STATUS_FILTERS } from "../threatWatch/filters";
@@ -19,6 +20,38 @@ const loose = (description: string) => z.record(z.string(), z.unknown()).describ
 export const errorSchema = z.object({
   error: z.string().describe("What went wrong, in words. May change; test `code` or the status instead."),
   code: z.string().optional().describe("A fixed word for some errors, such as plan_required or insufficient_scope."),
+});
+
+// ---- Summary ---------------------------------------------------------------------------------
+
+const count = z.number().int();
+export const summarySchema = z.object({
+  generated_at: time,
+  sites: z.object({ monitored: count, checked_recently: count.describe("With a completed scan in the last 14 days."), not_checked: count, found_not_monitored: count.describe("Hostnames our scans found that you don't monitor. Found doesn't mean proved to be yours.") }).nullable(),
+  findings: z
+    .object({
+      open: count,
+      critical: count,
+      high: count,
+      info: count,
+      known_exploited: count.describe("On a flaw CISA lists as exploited somewhere, not necessarily on you."),
+      overdue: count.nullable().describe("null when your plan has no fix deadlines."),
+      in_progress: count,
+      accepted: count.describe("Accepted rather than fixed. Not in open."),
+      set_aside: count.describe("Snoozed or marked a false positive. Not in open."),
+      complete: z.boolean().describe("false means every count here is a minimum."),
+    })
+    .nullable(),
+  certificates: z.object({ expired: count, expiring_soon: count.describe("30 days or fewer left."), not_known: count }).nullable(),
+  uptime: z.object({ down: count, monitored: count, not_known: count }).nullable(),
+  threats: z.object({ exposed: count, unsettled: count.describe("Possible, accepted, waiting for a check, or the check failed.") }).nullable(),
+  tests: z.object({ active: count }).nullable().describe("Penetration tests authorised or under way."),
+  change: z.object({ since: time, found: count, fixed: count }).nullable().describe("The last 7 days."),
+  time_to_fix: z.object({ days: count, cases: count, median_days: z.number().nullable().describe("null, never 0, when nothing was fixed.") }).nullable(),
+  assets: z.object({ known: count, by_kind: z.array(z.object({ kind: z.enum(ASSET_KINDS), known: count, seen_recently: count.nullable().describe("null for kit you list yourself: nothing we run looks for it.") })) }).nullable(),
+  trend: z.object({ since: z.string().describe("A date."), open: count, critical: count }).nullable().describe("Open findings on the oldest day of the last 30 to compare with. null until there is a week of them."),
+  attention: z.array(z.object({ key: z.string().describe("A fixed word, such as certs_expired."), count, text: z.string() })).describe("What needs a person, most urgent first."),
+  could_not_check: z.array(z.enum(SUMMARY_SECTIONS)).describe("Sections we couldn't read. A null section named here isn't clear, it's unknown; one that isn't named is a section you don't use."),
 });
 
 // ---- Scans -----------------------------------------------------------------------------------

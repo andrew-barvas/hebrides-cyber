@@ -10,6 +10,7 @@
 // of all at once.
 import { useState } from "react";
 import { FindingCard, type ViewFinding, type Severity } from "./ScanReportView";
+import type { ScanAction } from "@/lib/scanRights";
 import type { FixDifficulty } from "@/lib/scanners/fixDifficulty";
 
 const DIFFICULTY_RANK: Record<FixDifficulty, number> = { trivial: 0, easy: 1, moderate: 2, hard: 3 };
@@ -33,12 +34,15 @@ export default function FixWizard({
   scanId,
   token,
   hasTicketIntegration,
+  may,
   onClose,
 }: {
   findings: ViewFinding[];
   scanId?: string;
   token?: string;
   hasTicketIntegration?: boolean;
+  /** What this person may do with the scan. Leave out for its owner. */
+  may?: (action: ScanAction) => boolean;
   onClose: () => void;
 }) {
   const open = findings.filter((f) => f.status !== "fixed");
@@ -98,7 +102,7 @@ export default function FixWizard({
       </div>
 
       <div onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
-        <FindingCard finding={current} scanId={scanId} token={token} hasTicketIntegration={hasTicketIntegration} />
+        <FindingCard finding={current} scanId={scanId} token={token} hasTicketIntegration={hasTicketIntegration} may={may} />
       </div>
 
       <div className="mt-4 flex items-center justify-between gap-2">

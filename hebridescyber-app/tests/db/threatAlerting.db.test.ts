@@ -144,6 +144,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("Threat Watch alerting tables (real Postgres)
   it("gives existing API keys the read and scan scopes, never threats:write, and refuses unknown scopes", async () => {
     const { rows } = await q("insert into api_keys (owner, name, key_hash, key_prefix) values ($1, 'k', 'hash-ta', 'hc_ta') returning scopes", [A]);
     expect(rows[0].scopes).toEqual(["scans:read", "scans:write", "findings:read", "threats:read"]);
+    // summary:read (migration 148) can be chosen, and is never given.
+    await q("update api_keys set scopes = '{summary:read}' where owner = $1", [A]);
     await expect(q("update api_keys set scopes = '{admin}' where owner = $1", [A])).rejects.toThrow(/api_keys_scopes_check/);
     await expect(q("update api_keys set scopes = '{}' where owner = $1", [A])).rejects.toThrow(/api_keys_scopes_check/);
   });

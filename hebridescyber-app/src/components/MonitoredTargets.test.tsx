@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import MonitoredTargets from "./MonitoredTargets";
 import { getSession } from "@/lib/auth";
 import { ENTITLEMENTS } from "@/lib/entitlements";
@@ -20,6 +20,7 @@ const { getUserMock, fromMock, rpcMock, insertMock, state } = vi.hoisted(() => (
     paused: [] as string[],
     pausesFail: false,
     theirs: [] as string[],
+    removeFails: false,
     plan: "basic",
   },
 }));
@@ -32,6 +33,7 @@ vi.mock("@/lib/supabaseClient", () => ({
   },
 }));
 
+vi.mock("@/lib/useSessionToken", () => ({ useSessionToken: () => "token" }));
 vi.mock("@/lib/auth", () => ({
   getSession: vi.fn().mockResolvedValue(null),
 }));
@@ -42,6 +44,7 @@ beforeEach(() => {
   state.paused = [];
   state.pausesFail = false;
   state.theirs = [];
+  state.removeFails = false;
   state.plan = "basic";
   getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } } });
   rpcMock.mockImplementation(() => Promise.resolve({ data: state.cap, error: null }));
@@ -57,9 +60,9 @@ beforeEach(() => {
             :
           columns === "id, owner, paused_at"
             ? Promise.resolve(state.pausesFail ? { data: null, error: { message: "down" } } : { data: state.targets.map((t) => ({ id: t.id, owner: state.theirs.includes(t.id) ? "someone" : "user-1", paused_at: state.paused.includes(t.id) ? "2027-01-01T00:00:00Z" : null })), error: null })
-            : { order: () => Promise.resolve({ data: state.targets, error: null }) },
+            : { order: () => Promise.resolve({ data: state.targets.map((t) => ({ owner: state.theirs.includes(t.id) ? "someone" : "user-1", ...t })), error: null }) },
         insert: insertMock,
-        delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
+        delete: () => ({ eq: (_c: string, id: string) => ({ select: () => Promise.resolve({ data: state.removeFails ? [] : [{ id }], error: null }) }) }),
       };
     }
     if (table === "subscriptions") return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { plan: state.plan }, error: null }) }) }) };
@@ -120,6 +123,30 @@ describe("MonitoredTargets", () => {
     state.pausesFail = true;
     render(<MonitoredTargets />);
     expect(await screen.findByText(/couldn't check whether any of your sites are paused/)).toBeInTheDocument();
+  });
+
+  it("offers no control over a site that belongs to a team's owner, and doesn't count it against your own plan", async () => {
+    state.targets = [
+      { id: "t1", target_url: "https://mine.example", created_at: "2026-01-01T00:00:00Z" },
+      { id: "t2", target_url: "https://theirs.example", created_at: "2026-01-01T00:00:00Z" },
+    ];
+    state.theirs = ["t2"];
+    state.cap = 2;
+    render(<MonitoredTargets />);
+    expect(await screen.findByText(/1 of 2 sites used/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add site" })).toBeEnabled();
+    const row = screen.getByText("https://theirs.example").closest("li")!;
+    expect(row).toHaveTextContent("Belongs to another account");
+    expect(within(row).queryAllByRole("button")).toEqual([]);
+    expect(within(screen.getByText("https://mine.example").closest("li")!).getByRole("button", { name: "Remove" })).toBeInTheDocument();
+  });
+
+  it("says so when a site wasn't removed", async () => {
+    state.targets = [{ id: "t1", target_url: "https://mine.example", created_at: "2026-01-01T00:00:00Z" }];
+    state.removeFails = true;
+    render(<MonitoredTargets />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("We couldn't remove that site. Please try again.")).toBeInTheDocument();
   });
 
   it("uses singular 'site' when the cap is 1", async () => {
@@ -354,7 +381,7 @@ describe("MonitoredTargets criticality (067)", () => {
               : { order: () => Promise.resolve({ data: state.targets, error: null }) },
           update: updateMock,
           insert: insertMock,
-          delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
+          delete: () => ({ eq: (_c: string, id: string) => ({ select: () => Promise.resolve({ data: [{ id }], error: null }) }) }),
         };
       }
       if (table === "subscriptions") return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) };
@@ -383,6 +410,21 @@ describe("MonitoredTargets criticality (067)", () => {
     const [, init] = fetchMock.mock.calls.find(([url, i]) => url === "/api/asset-register/site" && i.method === "PUT")!;
     expect(JSON.parse(init.body)).toEqual({ monitoredTargetId: "t1", criticality: "low", environment: null });
     expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it("lets a team admin set how important the owner's site is, and no other role", async () => {
+    state.targets = [{ id: "t1", owner: "boss", target_url: "https://shop.example", created_at: "2026-01-01T00:00:00Z" } as (typeof state.targets)[number]];
+    const as = (role: string) => fetchMock.mockResolvedValue({ status: 200, ok: true, json: async () => ({ accounts: [{ ownerId: "boss", email: "boss@x.test", own: false, role }] }) });
+    as("admin");
+    const page = render(<MonitoredTargets />);
+    expect(await screen.findByRole("button", { name: /criticality/ })).toBeInTheDocument();
+    expect(screen.getByText(/Belongs to boss@x.test/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+    page.unmount();
+    as("developer");
+    render(<MonitoredTargets />);
+    await screen.findByText(/Belongs to boss@x.test/);
+    expect(screen.queryByRole("button", { name: /criticality/ })).toBeNull();
   });
 
   it("explains a refusal for a team member who isn't an admin", async () => {
