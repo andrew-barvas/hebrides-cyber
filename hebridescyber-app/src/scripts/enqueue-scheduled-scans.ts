@@ -200,9 +200,12 @@ async function main() {
         unreadable(target.id, "scans", lastScansError);
         continue;
       }
+      // Only for a site without a window, which just the nightly run looks at:
+      // the hourly runs would scan an all-day window every 18 hours.
+      const slackMs = windowMinutes(window) === null ? NIGHTLY_SLACK_MS : windowSlackMs(window);
       const lastScan = (lastScans ?? []).find((s) => !rechecks.scanIds.has(s.id));
 
-      if (!isScanDue(plan, lastScan?.created_at ?? null, new Date(), windowSlackMs(window) || NIGHTLY_SLACK_MS, everyDays.get(target.id) ?? null)) {
+      if (!isScanDue(plan, lastScan?.created_at ?? null, new Date(), slackMs, everyDays.get(target.id) ?? null)) {
         skippedTooRecent++;
         continue;
       }

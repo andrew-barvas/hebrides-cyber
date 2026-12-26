@@ -117,7 +117,6 @@ describe("enqueue-scheduled-scans and scan windows", () => {
   it("doesn't let the start drift out of the window: 20 hours after last night's scan counts as due", async () => {
     const last = { ...scan("s1", "2026-12-15T07:00:00Z"), target_url: "https://open.test/" };
     expect(await run({ monitored_targets: [OPEN], scans: [last] })).toHaveLength(1);
-    expect(await run({ monitored_targets: [{ ...ANY, target_url: "https://open.test/" }], scans: [last] })).toHaveLength(0);
   });
 
   it.each([
@@ -126,6 +125,12 @@ describe("enqueue-scheduled-scans and scan windows", () => {
   ])("%s", async (_name, created_at, queued) => {
     const failed = { id: "job-f", owner: "o1", target_url: "https://open.test/", status: "failed", created_at };
     expect((await run({ monitored_targets: [OPEN], scan_jobs: [failed] })).filter((j) => j.id !== "job-f")).toHaveLength(queued);
+  });
+
+  it("gives an all-day window, looked at every hour, no slack", async () => {
+    const allDay = site("t-all", "https://open.test/", "03:00:00", "02:59:00");
+    const last = { ...scan("s1", "2026-12-15T07:00:00Z"), target_url: "https://open.test/" };
+    expect(await run({ monitored_targets: [allDay], scans: [last] })).toHaveLength(0);
   });
 
   it("doesn't scan twice in one window", async () => {

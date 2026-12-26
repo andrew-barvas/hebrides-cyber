@@ -347,7 +347,9 @@ describe("MonitoredTargets criticality (067)", () => {
       if (table === "monitored_targets") {
         return {
           select: (cols: string) =>
-            cols.includes("criticality")
+            cols === "id, scan_every_days"
+              ? { eq: () => Promise.resolve({ data: [], error: null }) }
+              : cols.includes("criticality")
               ? Promise.resolve(importance.result)
               : { order: () => Promise.resolve({ data: state.targets, error: null }) },
           update: updateMock,
@@ -355,6 +357,7 @@ describe("MonitoredTargets criticality (067)", () => {
           delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
         };
       }
+      if (table === "subscriptions") return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) };
       if (table === "target_auth_credentials") return { select: () => ({ in: () => Promise.resolve({ data: [], error: null }) }) };
       throw new Error(`unexpected table in test: ${table}`);
     });
