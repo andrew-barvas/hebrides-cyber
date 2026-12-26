@@ -10,6 +10,7 @@ const post = (over: Partial<BlogPostDraft> = {}): BlogPostDraft => ({
   slug: "cyber-brief-2026-12-18",
   title: "Cyber Security Brief — 2026-12-18",
   excerpt: "Today's brief: a new Fortinet flaw, plus more from the last few days.",
+  aiWritten: false,
   body: "CISA added CVE-2026-1234 to KEV (see https://www.cisa.gov/known-exploited-vulnerabilities-catalog).\n\nMost common issues:\n1. Missing HSTS header (seen 4x)",
   ...over,
 });
@@ -47,19 +48,33 @@ describe("guardBlogPost", () => {
     expect(decision.holdReasons).toEqual([`the ${field} names a customer domain (${CUSTOMER})`]);
   });
 
+  it("holds every AI-written post for a person to approve, even a clean one", () => {
+    expect(guardBlogPost(post({ aiWritten: true }), DOMAINS).holdReasons).toEqual(["it was written by AI, so a person must check and approve it first"]);
+  });
+
+  it("gives every reason when an AI-written post also names a customer", () => {
+    expect(guardBlogPost(post({ aiWritten: true, title: `About ${CUSTOMER}` }), DOMAINS).holdReasons).toHaveLength(2);
+    expect(guardBlogPost(post({ aiWritten: true }), null).holdReasons).toHaveLength(2);
+  });
+
   it("holds every post when the customer domains couldn't be read", () => {
     expect(guardBlogPost(post(), null).holdReasons).toHaveLength(1);
   });
 });
 
 /** A verifications reader answering pages in turn, and a blog_posts upsert recorder. */
-function fakeDb(pages: ({ data: { domain: string | null }[] | null; error: unknown } | Error)[], upsertError: unknown = null) {
+function fakeDb(
+  pages: ({ data: { domain: string | null }[] | null; error: unknown } | Error)[],
+  upsertError: unknown = null,
+  existing: { data: { status: string } | null; error: unknown } = { data: null, error: null },
+) {
   const upserts: Record<string, unknown>[] = [];
   const ranges: [number, number][] = [];
   const db = {
     from: (table: string) => {
       if (table === "blog_posts") {
         return {
+          select: () => ({ eq: () => ({ maybeSingle: async () => existing }) }),
           upsert: async (row: Record<string, unknown>) => {
             upserts.push(row);
             return { error: upsertError };
@@ -134,6 +149,35 @@ describe("saveGuardedBlogPost", () => {
     expect(upserts[0]).toMatchObject({ status: "draft", published_at: null });
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: "owner@example.com", subject: expect.stringContaining("Held for review") }));
     expect(send.mock.calls[0][0].html).toContain(CUSTOMER);
+  });
+
+  it("saves a clean AI-written post as a draft and asks the owner to approve it", async () => {
+    vi.stubEnv("ALERT_EMAIL", "owner@example.com");
+    const { db, upserts } = fakeDb([{ data: [{ domain: CUSTOMER }], error: null }]);
+    const result = await saveGuardedBlogPost(db, post({ aiWritten: true }), "2026-12-18T07:00:00.000Z", "daily brief", send);
+    expect(result).toMatchObject({ ok: true, published: false });
+    expect(upserts[0]).toMatchObject({ status: "draft", published_at: null });
+    expect(send.mock.calls[0][0].html).toContain("written by AI");
+  });
+
+  it("never sends the AI marker to the database, which has no column for it", async () => {
+    const { db, upserts } = fakeDb([{ data: [], error: null }]);
+    await saveGuardedBlogPost(db, post(), "2026-12-18T07:00:00.000Z", "daily brief", send);
+    expect(upserts[0]).not.toHaveProperty("aiWritten");
+  });
+
+  it.each(["published", "scheduled"])("leaves a %s post alone when a later run writes an AI version of it", async (status) => {
+    const { db, upserts } = fakeDb([{ data: [], error: null }], null, { data: { status }, error: null });
+    const result = await saveGuardedBlogPost(db, post({ aiWritten: true }), "2026-12-18T07:00:00.000Z", "weekly newsletter", send);
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("already " + status) });
+    expect(upserts).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when it can't tell whether an AI version would replace an approved post", async () => {
+    const { db, upserts } = fakeDb([{ data: [], error: null }], null, { data: null, error: { message: "db down" } });
+    expect(await saveGuardedBlogPost(db, post({ aiWritten: true }), "2026-12-18T07:00:00.000Z", "weekly newsletter", send)).toEqual({ ok: false, error: "db down" });
+    expect(upserts).toEqual([]);
   });
 
   it("holds the post when the domains can't be read", async () => {

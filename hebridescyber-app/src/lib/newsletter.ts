@@ -13,7 +13,8 @@
 // incident. Falls back to a deterministic templated post (still built from
 // the real fetched data, just without AI prose) if Azure OpenAI isn't
 // configured — a post should never fail to publish just because a model
-// call did. Every external fetch (CISA, NVD, RSS feeds) follows the same
+// call did. An AI-written post is marked aiWritten, and blogPublishGuard.ts
+// keeps it as a draft until a person approves it. Every external fetch (CISA, NVD, RSS feeds) follows the same
 // contract: any failure degrades to an empty result, never a thrown error,
 // so one dead source can't block publishing.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -30,6 +31,8 @@ export type NewsletterPost = {
   title: string;
   excerpt: string;
   body: string;
+  /** True when the AI wrote the body, false when it is the template's. */
+  aiWritten: boolean;
 };
 
 type AggregateStats = {
@@ -667,7 +670,7 @@ export async function generateDailyBlogPost(
   const slug = dailyBriefSlug(dateLabel);
 
   const hasRealEventContent = kevMatches.length > 0 || nvdCves.length > 0 || news.length > 0;
-  const drafted = await draftBody(stats, kevMatches, nvdCves, news, stories, "daily", catchUpDate);
+  const { text: drafted, aiWritten } = await draftBody(stats, kevMatches, nvdCves, news, stories, "daily", catchUpDate);
   const briefBody = catchUpDate ? `${catchUpNote(catchUpDate, new Date().toISOString().slice(0, 10))}\n\n${drafted}` : drafted;
   // Our own advisories first published the day before: fixed text, never passed to the AI.
   const advisories = newAdvisoriesSection(options.newAdvisories ?? []);
@@ -680,7 +683,7 @@ export async function generateDailyBlogPost(
       ? `Catch-up brief for ${dateLabel}: no new exploited or high-severity vulnerabilities that day.`
       : `A quiet day for major security news — here's how our own customers' sites are doing instead.`;
 
-  return { slug, title, excerpt, body };
+  return { slug, title, excerpt, body, aiWritten };
 }
 
 /** A post already published, as far as the next one needs to know. */
@@ -789,11 +792,11 @@ export async function generateWeeklyNewsletterPost(supabaseAdmin: SupabaseClient
   const weekLabel = new Date().toISOString().slice(0, 10);
   const slug = `week-of-${weekLabel}`;
 
-  const body = await draftBody(stats, kevMatches, nvdCves, news, stories, "weekly");
+  const { text: body, aiWritten } = await draftBody(stats, kevMatches, nvdCves, news, stories, "weekly");
   const title = briefTitle(stories, { date: weekLabel, weekly: true });
   const excerpt = leadParagraph(stories) || `The week's security stories, and what ${stats.totalScans} of our own scans found.`;
 
-  return { slug, title, excerpt, body };
+  return { slug, title, excerpt, body, aiWritten };
 }
 
 async function draftBody(
@@ -804,8 +807,8 @@ async function draftBody(
   stories: Story[],
   cadence: "daily" | "weekly",
   catchUpDate?: string
-): Promise<string> {
-  const fallback = buildDeterministicPost(stats, kevMatches, nvdCves, news, stories, cadence, catchUpDate);
+): Promise<{ text: string; aiWritten: boolean }> {
+  const fallback = { text: buildDeterministicPost(stats, kevMatches, nvdCves, news, stories, cadence, catchUpDate), aiWritten: false };
 
   const endpoint = process.env.AZURE_OPENAI_ENDPOINT;
   const apiKey = process.env.AZURE_OPENAI_KEY;
@@ -899,7 +902,8 @@ async function draftBody(
     );
     if (!res.ok) return fallback;
     const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return json.choices?.[0]?.message?.content?.trim() || fallback;
+    const text = json.choices?.[0]?.message?.content?.trim();
+    return text ? { text, aiWritten: true } : fallback;
   } catch {
     return fallback;
   }
