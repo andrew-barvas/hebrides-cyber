@@ -21,6 +21,7 @@ import { recheckTools } from "@/lib/findingRetest";
 import { getAttackRefs, getCweIds, type AttackRef } from "@/lib/scanners/attackMap";
 import { computeCriticalPaths, computeChokepoints, type CriticalPath } from "@/lib/attackPathAnalysis";
 import type { FixDifficulty } from "@/lib/scanners/fixDifficulty";
+import { rightsFor, type AccountRights } from "@/lib/accountRights";
 import { TRIAGE_STATE_LABELS } from "@/lib/findingTriage";
 import { corroboratingTools, findingCheckIds } from "@/lib/findingConsolidation";
 import { TriageMenu, UndoTriageButton, describeTriage, type ViewTriage } from "./FindingTriage";
@@ -633,6 +634,7 @@ export function FindingCard({
   token,
   hasTicketIntegration,
   onTriaged,
+  can = rightsFor("owner"),
 }: {
   finding: ViewFinding;
   /** Owner-only — omit on the public share page. Enables the AI-tailored-fix button. */
@@ -642,6 +644,8 @@ export function FindingCard({
   hasTicketIntegration?: boolean;
   /** Owner-only, and only once finding triage is confirmed available. Enables "Mark as…". */
   onTriaged?: (checkId: string, triage: ViewTriage | null) => void;
+  /** What the reader may do on this account; a team member may do less than its owner. */
+  can?: AccountRights;
 }) {
   const meta = SEVERITY_META[finding.severity] ?? SEVERITY_META.info;
 
@@ -797,10 +801,10 @@ export function FindingCard({
           <div className="mt-3 border-l-2 border-cyberborder pl-3 print:border-slate-300">
             <RemediationBody markdown={finding.remediation} />
           </div>
-          {scanId && token && finding.checkId && (
+          {scanId && token && finding.checkId && can.aiFix && (
             <AiTailoredFix scanId={scanId} token={token} checkId={finding.checkId} />
           )}
-          {scanId && token && finding.checkId && hasTicketIntegration && (
+          {scanId && token && finding.checkId && hasTicketIntegration && can.ticket && (
             <CreateTicketButton scanId={scanId} token={token} checkId={finding.checkId} />
           )}
         </details>
@@ -809,8 +813,8 @@ export function FindingCard({
       {/* Out in the open, not inside the remediation details: the moment
           someone has fixed something is when they look for this, and a
           finding with no remediation text had no button at all. */}
-      {scanId && token && finding.checkId && <RetestFindingButton scanId={scanId} token={token} checkId={finding.checkId} />}
-      {scanId && token && finding.checkId && isExtendedToolFinding(finding.checkId) && (
+      {scanId && token && finding.checkId && can.retest && <RetestFindingButton scanId={scanId} token={token} checkId={finding.checkId} />}
+      {scanId && token && finding.checkId && can.retest && isExtendedToolFinding(finding.checkId) && (
         <p className="mt-1 text-xs text-cybermuted print:hidden">
           {recheckTools(findingCheckIds({ checkId: finding.checkId, corroboratedBy: finding.corroboratedBy }))
             ? "This came from a deep check. Rechecking it runs only that check, on this site."
@@ -818,7 +822,7 @@ export function FindingCard({
         </p>
       )}
 
-      {scanId && token && finding.checkId && onTriaged && !finding.triage && (
+      {scanId && token && finding.checkId && onTriaged && can.triage && !finding.triage && (
         <TriageMenu
           scanId={scanId}
           token={token}
@@ -840,11 +844,13 @@ export function TriagedFindings({
   scanId,
   token,
   onTriaged,
+  can = rightsFor("owner"),
 }: {
   findings: ViewFinding[];
   scanId?: string;
   token?: string;
   onTriaged?: (checkId: string, triage: ViewTriage | null) => void;
+  can?: AccountRights;
 }) {
   const triaged = findings.filter((f): f is ViewFinding & { triage: ViewTriage } => Boolean(f.triage));
   if (triaged.length === 0) return null;
@@ -873,7 +879,7 @@ export function TriagedFindings({
               <p className="text-sm font-medium text-cybertext">{f.title}</p>
               <p className="mt-1 whitespace-pre-line text-xs text-cybertext/80">{f.triage.reason}</p>
               <p className="mt-1 text-xs text-cybermuted">{describeTriage(f.triage)}</p>
-              {scanId && token && f.checkId && onTriaged && (
+              {scanId && token && f.checkId && onTriaged && can.triage && (
                 <div className="mt-2">
                   <UndoTriageButton scanId={scanId} token={token} checkId={f.checkId} onUndone={() => onTriaged(f.checkId as string, null)} />
                 </div>

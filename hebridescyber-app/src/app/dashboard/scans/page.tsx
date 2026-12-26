@@ -64,6 +64,7 @@ export default function ScansPage() {
         created_at: s.created_at,
         score: s.scan_results?.[0]?.score ?? null,
         cancelled: cancelledIds.has(s.id),
+        shared: s.owner !== userId,
         sharedByEmail: s.owner !== userId ? emailByOwner.get(s.owner) ?? null : null,
       }));
     },

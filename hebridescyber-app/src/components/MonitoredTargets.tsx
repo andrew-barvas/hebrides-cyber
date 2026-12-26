@@ -4,6 +4,8 @@ import { activeTestingEnabled } from "@/lib/activeTesting";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { getSession } from "@/lib/auth";
+import { rightsFor } from "@/lib/accountRights";
+import { loadSharedAccounts } from "@/lib/useAccountRights";
 import { SCAN_INTERVAL_DAYS, type Plan } from "@/lib/scanCadence";
 import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
@@ -14,7 +16,7 @@ import { PausedSites } from "./PausedSites";
 import { ScanFrequencyConfig } from "./ScanFrequencyConfig";
 import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
-type Target = { id: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
+type Target = { id: string; owner?: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
 type AuthStatus = { auth_type: "cookie" | "basic" };
 type Importance = { criticality: Criticality; environment: Environment | null };
 
@@ -87,6 +89,9 @@ export default function MonitoredTargets() {
   /** How often each of your own sites is scanned (migration 147). null hides the control: it couldn't be read, or a weekly plan has nothing to choose. */
   const [frequency, setFrequency] = useState<Record<string, number | null> | null>(null);
 
+  /** Sites on a team's account, by id, with this person's role there (null: not known). They only see these: the settings are the owner's. */
+  const [theirs, setTheirs] = useState<ReadonlyMap<string, string | null>>(new Map());
+
   async function load() {
     const {
       data: { user },
@@ -94,10 +99,14 @@ export default function MonitoredTargets() {
 
     const { data, error: fetchError } = await supabase
       .from("monitored_targets")
-      .select("id, target_url, created_at, scan_profile, scan_window_start, scan_window_end, scan_window_tz")
+      .select("id, owner, target_url, created_at, scan_profile, scan_window_start, scan_window_end, scan_window_tz")
       .order("created_at", { ascending: false });
     if (fetchError) setError(fetchError.message);
     const list = (data ?? []) as Target[];
+    const shared = list.filter((t) => t.owner && t.owner !== user?.id);
+    const session = shared.length > 0 ? await getSession() : null;
+    const accounts = session ? await loadSharedAccounts(session.access_token) : null;
+    setTheirs(new Map(shared.map((t) => [t.id, accounts?.get(t.owner as string)?.role ?? null])));
     setTargets(list);
 
     // Separate from the main select so a database without migration 067
@@ -188,7 +197,7 @@ export default function MonitoredTargets() {
     await load();
   }
 
-  const atCap = cap !== null && targets.length >= cap;
+  const atCap = cap !== null && targets.length - theirs.size >= cap;
 
   async function removeTarget(id: string) {
     const removed = targets.find((t) => t.id === id);
@@ -205,7 +214,7 @@ export default function MonitoredTargets() {
         {cap !== null && (
           <>
             {" "}
-            — {targets.length - paused.size} of {cap} site{cap === 1 ? "" : "s"} used.
+            — {targets.length - theirs.size - paused.size} of {cap} site{cap === 1 ? "" : "s"} used.
           </>
         )}
       </p>
@@ -264,30 +273,38 @@ export default function MonitoredTargets() {
                       </span>
                     )}
                   </span>
-                  <button
-                    onClick={() => removeTarget(t.id)}
-                    className="text-xs text-cybermuted hover:text-red-400 transition-colors"
-                  >
-                    Remove
-                  </button>
+                  {!theirs.has(t.id) && (
+                    <button
+                      onClick={() => removeTarget(t.id)}
+                      className="text-xs text-cybermuted hover:text-red-400 transition-colors"
+                    >
+                      Remove
+                    </button>
+                  )}
                 </div>
-                <AuthenticatedScanConfig
-                  monitoredTargetId={t.id}
-                  status={authStatus[t.id] ?? null}
-                  onChange={load}
-                />
-                <ScanProfileConfig
-                  monitoredTargetId={t.id}
-                  currentProfile={t.scan_profile ?? "full"}
-                  onChange={load}
-                />
-                {frequency && t.id in frequency && <ScanFrequencyConfig targetUrl={t.target_url} everyDays={frequency[t.id]} onChange={load} />}
-                <ScanWindowConfig
-                  targetUrl={t.target_url}
-                  current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}
-                  onChange={load}
-                />
-                {importance && (
+                {theirs.has(t.id) ? (
+                  <p className="mt-1 text-[11px] text-cybermuted">Shared by a team you&apos;re on. Its owner looks after its settings.</p>
+                ) : (
+                  <>
+                    <AuthenticatedScanConfig
+                      monitoredTargetId={t.id}
+                      status={authStatus[t.id] ?? null}
+                      onChange={load}
+                    />
+                    <ScanProfileConfig
+                      monitoredTargetId={t.id}
+                      currentProfile={t.scan_profile ?? "full"}
+                      onChange={load}
+                    />
+                    {frequency && t.id in frequency && <ScanFrequencyConfig targetUrl={t.target_url} everyDays={frequency[t.id]} onChange={load} />}
+                    <ScanWindowConfig
+                      targetUrl={t.target_url}
+                      current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}
+                      onChange={load}
+                    />
+                  </>
+                )}
+                {importance && (!theirs.has(t.id) || rightsFor(theirs.get(t.id) ?? null).siteImportance) && (
                   <CriticalityConfig
                     monitoredTargetId={t.id}
                     targetUrl={t.target_url}

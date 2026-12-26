@@ -57,7 +57,7 @@ beforeEach(() => {
             :
           columns === "id, owner, paused_at"
             ? Promise.resolve(state.pausesFail ? { data: null, error: { message: "down" } } : { data: state.targets.map((t) => ({ id: t.id, owner: state.theirs.includes(t.id) ? "someone" : "user-1", paused_at: state.paused.includes(t.id) ? "2027-01-01T00:00:00Z" : null })), error: null })
-            : { order: () => Promise.resolve({ data: state.targets, error: null }) },
+            : { order: () => Promise.resolve({ data: state.targets.map((t) => ({ ...t, owner: state.theirs.includes(t.id) ? "someone" : "user-1" })), error: null }) },
         insert: insertMock,
         delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
       };
@@ -416,6 +416,24 @@ describe("MonitoredTargets criticality (067)", () => {
     render(<MonitoredTargets />);
     expect(await screen.findByText("https://shop.example")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /criticality/ })).toBeNull();
+  });
+});
+
+describe("a team's sites, seen by a member", () => {
+  it("are listed without the owner's settings, and don't use up the member's own places", async () => {
+    state.targets = [
+      { id: "t1", target_url: "https://mine.test", created_at: "2026-01-01T00:00:00Z" },
+      { id: "t2", target_url: "https://theirs.test", created_at: "2026-01-01T00:00:00Z" },
+    ];
+    state.theirs = ["t2"];
+    state.cap = 2;
+    render(<MonitoredTargets />);
+    const theirs = (await screen.findByText("https://theirs.test")).closest("li") as HTMLElement;
+    expect(theirs.querySelectorAll("button, select, input")).toHaveLength(0);
+    expect(theirs).toHaveTextContent("Shared by a team you're on");
+    expect(screen.getAllByRole("button", { name: "Remove" })).toHaveLength(1);
+    expect(await screen.findByText(/1 of 2 sites used/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add site" })).toBeEnabled();
   });
 });
 

@@ -26,6 +26,13 @@ describe("ScanList", () => {
     expect(screen.getByText("completed")).toBeInTheDocument();
   });
 
+  it("offers Delete on your own scans, not on one a team shares with you", () => {
+    render(<ScanList scans={[scan(), scan({ id: "scan-2", shared: true, sharedByEmail: null })]} onDelete={vi.fn()} />);
+    expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+    // Said even when we can't name them.
+    expect(screen.getByText("shared by a team you're on")).toBeInTheDocument();
+  });
+
   it("shows a dash instead of a score badge when the scan has no score yet", () => {
     render(<ScanList scans={[scan({ score: null, status: "running" })]} />);
     expect(screen.queryByText(/\/100/)).not.toBeInTheDocument();
