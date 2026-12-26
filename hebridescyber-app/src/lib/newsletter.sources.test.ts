@@ -512,7 +512,7 @@ describe("who wrote the post", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
-        if (ai && url.startsWith("https://ai.example")) return ai();
+        if (ai && new URL(url).hostname === "ai.example") return ai();
         throw new Error("offline");
       }),
     );
