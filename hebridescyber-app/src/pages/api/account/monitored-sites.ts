@@ -24,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     result = await chooseMonitoredSites(supabaseAdmin, caller.ownerId, body.keep);
   } catch (err) {
-    return respondInternalError(res, "account/monitored-sites", err, { publicMessage: "Couldn't save which sites to scan." });
+    return respondInternalError(res, "account/monitored-sites", err as Error, { publicMessage: "Couldn't save which sites to scan." });
   }
   if (result.status === "no_plan") return res.status(403).json({ error: "You need an active plan to scan sites on a schedule." });
   if (result.status === "not_found") return res.status(404).json({ error: "One of those isn't one of your monitored sites. Reload the page and try again." });
