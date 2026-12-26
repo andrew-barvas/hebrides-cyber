@@ -8,7 +8,7 @@
 // false positive, snoozed) are never proposed as fixes. It's an estimate from
 // the scan's stored score; the next scan sets the real one.
 import type { NextApiRequest, NextApiResponse } from "next";
-import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import type { Finding } from "@/lib/scanners";
 import { applyTriage, loadTriageIndexForTarget } from "@/lib/findingTriage";
@@ -25,8 +25,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(405).json({ error: "Method not allowed" });
   }
 
-  const caller = await authenticateApiRequest(req, "scans:read");
-  if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
+  const caller = await requireApiScope(req, res, "scans:read");
+  if (!caller) return;
 
   const targetKey = typeof req.query.target === "string" ? req.query.target.toLowerCase() : undefined;
   if (targetKey !== undefined && !TARGET_BY_KEY[targetKey]) {

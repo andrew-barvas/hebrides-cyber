@@ -12,7 +12,7 @@
 // clientScanHistory.ts does: two scans of "the same" site aren't guaranteed
 // byte-identical strings (protocol, trailing slash, case).
 import type { NextApiRequest, NextApiResponse } from "next";
-import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 
 type ScanCandidate = {
@@ -23,8 +23,8 @@ type ScanCandidate = {
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
-  const caller = await authenticateApiRequest(req, "scans:read");
-  if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
+  const caller = await requireApiScope(req, res, "scans:read");
+  if (!caller) return;
 
   const hostParam = req.query.host;
   const host = (typeof hostParam === "string" ? hostParam : "").toLowerCase().trim();

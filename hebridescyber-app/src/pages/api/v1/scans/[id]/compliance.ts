@@ -5,7 +5,7 @@
 // COMPLIANCE_REPORT_DISCLAIMER — see complianceReport.ts for why the wording
 // is "no issues found", never "pass".
 import type { NextApiRequest, NextApiResponse } from "next";
-import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import type { Finding } from "@/lib/scanners";
 import {
@@ -22,8 +22,8 @@ type Format = (typeof FORMATS)[number];
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
-  const caller = await authenticateApiRequest(req, "scans:read");
-  if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
+  const caller = await requireApiScope(req, res, "scans:read");
+  if (!caller) return;
 
   const requested = ((req.query.format as string | undefined) ?? "md").toLowerCase();
   if (!(FORMATS as readonly string[]).includes(requested)) {

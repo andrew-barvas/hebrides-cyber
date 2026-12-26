@@ -13,6 +13,7 @@ import { pickRepoForTarget, type RepoConnectionRow } from "./repoTargets";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { runAllChecks, summariseResults, scoreFromFindings, generateAiSummary, enrichFindingsWithCvss, enrichFindingsWithThreatIntel, type Finding } from "./scanners";
 import { buildScanReport, findPreviousFindings, type ScanReport } from "./scanReport";
+import { queueNewFindings } from "./scanEvents";
 import { dispatchScanCompletedWebhooks } from "./webhooks";
 import { sendSlackAlert } from "./slack";
 import { sendTeamsAlert } from "./msTeams";
@@ -1513,6 +1514,7 @@ export async function executeScan(
   // the whole phase keeps it that way even if that ever changes.
   try {
     await dispatchScanCompletedWebhooks(supabaseAdmin, ownerId, report);
+    await queueNewFindings(supabaseAdmin, ownerId, report);
     await sendChangeAlertIfDue(supabaseAdmin, ownerId, report, findings);
     await sendCriticalAlertEmail(supabaseAdmin, ownerId, report);
     await sendScanCompletionEmail(supabaseAdmin, ownerId, report);

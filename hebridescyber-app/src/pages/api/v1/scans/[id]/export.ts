@@ -12,7 +12,7 @@
 // export time, not scan time: the owner's current decision for each finding,
 // as triage_* columns (CSV) or a `triage` object, null when untriaged (JSON).
 import type { NextApiRequest, NextApiResponse } from "next";
-import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import type { Finding } from "@/lib/scanners";
 import { csvCell } from "@/lib/csv";
@@ -60,8 +60,8 @@ function findingsToCsv(findings: Array<Finding & { triage: FindingTriage | null 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
-  const caller = await authenticateApiRequest(req, "scans:read");
-  if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
+  const caller = await requireApiScope(req, res, "scans:read");
+  if (!caller) return;
 
   const scanId = req.query.id as string;
   const requested = (req.query.format as string | undefined)?.toLowerCase();

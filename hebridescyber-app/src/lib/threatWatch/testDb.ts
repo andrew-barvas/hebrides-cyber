@@ -91,6 +91,7 @@ const ONE_OPEN: Record<string, { key: string; open: (r: Row) => boolean }> = {
 };
 
 const DEFAULTS: Record<string, () => Row> = {
+  monitored_targets: () => ({ criticality: "normal", environment: null, paused_at: null }),
   threat_eval_jobs: () => ({ status: "pending", attempts: 0, claimed_by: null, claimed_at: null, finished_at: null, last_error: null }),
   threat_watch_runs: () => ({ last_success_at: null, last_started_at: null, last_error: null }),
   threat_exposures: () => ({ check_error: null, verified_at: null, priority: 0, priority_reason: "" }),

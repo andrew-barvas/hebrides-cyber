@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sweepScanFailures } from "./scanFailureEmail";
 import { settleFailedJob } from "./scanJobFailure";
 import { memoryDb } from "./threatWatch/testDb";
 
@@ -13,6 +14,8 @@ const world = (job: Record<string, unknown> = {}) =>
     threat_rechecks: [],
     subscriptions: [],
     users: [{ id: "o", email: "o@example.com" }],
+    webhooks: [{ id: "w", owner: "o", events: ["scan.failed"], disabled_at: null }],
+    webhook_deliveries: [],
   });
 const settle = (d: ReturnType<typeof world>, offensive: () => Promise<boolean> = async () => false) =>
   settleFailedJob(d.client, JOB, "it broke", { failure: { code: "temporary", temporary: true }, offensive, siteUrl: "https://www.example.com", now: () => Date.parse("2026-12-26T10:00:00Z") });
@@ -30,6 +33,27 @@ describe("settleFailedJob", () => {
     expect((await settle(d)).retryAt).not.toBeNull();
     expect(d.rows("scan_jobs")[0]).toMatchObject({ status: "pending", retry_count: 1 });
     expect(d.rows("scans")[0].status).toBe("queued");
+  });
+
+  it("tells a scan.failed webhook once, when it has given up, with emails switched off", async () => {
+    const retried = world();
+    await settle(retried);
+    expect(retried.rows("webhook_deliveries")).toEqual([]);
+
+    const d = world({ retry_count: 2 });
+    d.rows("subscriptions").push({ id: "sub", owner: "o", notify_email: false });
+    await settle(d);
+    await sweepScanFailures(d.client, "https://www.example.com");
+    expect(d.rows("webhook_deliveries")).toHaveLength(1);
+    expect(d.rows("webhook_deliveries")[0]).toMatchObject({ event_type: "scan.failed", payload: { data: { scan_id: "s", target_url: JOB.target_url, reason: "temporary" } } });
+  });
+
+  it("sends no scan.failed for a scan its owner cancelled, or for a recheck", async () => {
+    const cancelled = world({ status: "failed", failure_code: "cancelled" });
+    await sweepScanFailures(cancelled.client, "https://www.example.com");
+    const recheck = world({ retry_count: 2, retest_check_ids: ["headers.csp"] });
+    await settle(recheck);
+    expect([...cancelled.rows("webhook_deliveries"), ...recheck.rows("webhook_deliveries")]).toEqual([]);
   });
 
   it("never repeats a run marked not to be, and says that is why", async () => {

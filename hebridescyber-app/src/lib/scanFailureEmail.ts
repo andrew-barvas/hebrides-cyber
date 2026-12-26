@@ -1,4 +1,5 @@
-// The one email an owner gets when a scan has finally failed (S2).
+// The one email an owner gets when a scan has finally failed (S2), and the
+// scan.failed webhook event that goes with it.
 //
 // One per site, too: once an email about a site has gone out, later failures of
 // it are silent until a scan of it finishes. Without that, a site that is down
@@ -11,6 +12,7 @@
 // (the Actions logs are public).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
+import { queueScanFailed } from "./scanEvents";
 import { MAX_AUTO_RETRIES, customerFailureText } from "./scanFailure";
 
 export type FailedJob = { id: string; owner: string; target_url: string; scan_id: string | null; failure_code: string | null; retry_count: number | null };
@@ -34,6 +36,9 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
 
     // Rechecks report their own outcome (kevRecheck, threatWatch/recheck, the finding itself).
     if (await isRecheck(supabase, job.id)) return false;
+
+    // Every failure, whatever the email switch says: a webhook has its own subscription.
+    await queueScanFailed(supabase, job);
 
     const { data: sub } = await supabase.from("subscriptions").select("notify_email").eq("owner", job.owner).maybeSingle();
     if (sub?.notify_email === false) return false;

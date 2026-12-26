@@ -27,7 +27,11 @@ function makeQueryBuilder(result: unknown) {
 let supabaseTables: Record<string, unknown> = {};
 
 vi.mock("@/lib/apiAuth", () => ({
-  authenticateApiRequest: authenticateApiRequestMock,
+  requireApiScope: async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
+    const caller = await authenticateApiRequestMock(req, scope);
+    if (!caller) res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return caller;
+  },
   supabaseAdmin: {
     from: (table: string) => makeQueryBuilder(supabaseTables[table]),
   },

@@ -57,11 +57,19 @@ export function respondAuthFailure(res: NextApiResponse, auth: Exclude<ScopedAut
   res.status(403).json({ error: `This API key doesn't have the ${needed} scope. Add it to the key under Integrations, API keys.`, code: "insufficient_scope" });
 }
 
+/** For /api/v1 routes: the caller, or null once the 401 or 403 has been sent. */
+export async function requireApiScope(req: NextApiRequest, res: NextApiResponse, scope: RequiredScope): Promise<ApiCaller | null> {
+  const auth = await authenticateApiScope(req, scope);
+  if (auth.ok) return auth.caller;
+  respondAuthFailure(res, auth);
+  return null;
+}
+
 /**
  * The caller, or null when unauthenticated. `scope` defaults to "legacy":
  * routes that predate scopes need a key with every legacy scope, so a key
  * narrowed to (say) threats:read gets the same 401 here as an unknown key.
- * Routes that must answer 403 for a missing scope use authenticateApiScope.
+ * Routes that must answer 403 for a missing scope use requireApiScope.
  */
 export async function authenticateApiRequest(req: NextApiRequest, scope: RequiredScope = "legacy"): Promise<ApiCaller | null> {
   const auth = await authenticateApiScope(req, scope);
