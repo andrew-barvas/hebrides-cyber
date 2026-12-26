@@ -20,7 +20,7 @@ async function openAs(page: Page, role: string) {
   const api = await mockApi(page, {
     ...triage,
     "GET /api/findings/accounts": {
-      json: { accounts: [{ ownerId: TEST_USER.id, email: null, role: "owner", own: true }, { ownerId: OWNER_ID, email: "boss@example.com", role, own: false }] },
+      json: { accounts: [{ ownerId: TEST_USER.id, email: null, role: "owner", own: true }, { ownerId: OWNER_ID, email: "boss@example.com", role, own: false, ...(role === "developer" ? { ticketing: true } : {}) }] },
     },
   });
   await page.goto(`/dashboard/scans/${SCAN_ID}`);
@@ -46,6 +46,9 @@ test("a developer can rescan and work on findings, but not export or share", asy
   const api = await openAs(page, "developer");
   await expect(page.getByRole("button", { name: /replay|rescan/i })).toBeVisible();
   await expect(page.getByRole("button", { name: /mark as/i }).first()).toBeVisible();
+  // The owner's tracker counts, though this person has none of their own.
+  await page.locator("summary", { hasText: "How to fix" }).first().click();
+  await expect(page.getByRole("button", { name: /ticket/i }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /csv|json|sarif/i })).toHaveCount(0);
   expect(api.to("GET", `/api/scans/${SCAN_ID}/shares`)).toEqual([]);
 });

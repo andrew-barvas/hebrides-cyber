@@ -14,7 +14,6 @@ const ALLOWED = {
   retest: ACTING_ROLES,
   triage: ACTING_ROLES,
   ticket: ACTING_ROLES,
-  fixPlan: ACTING_ROLES,
   /** How much a monitored site matters (assetRegister/access.ts). */
   siteImportance: new Set(["admin"]),
   // The owner's alone.
@@ -23,6 +22,8 @@ const ALLOWED = {
   /** Opens a pull request in the owner's repository. */
   fixPr: new Set<string>(),
   share: new Set<string>(),
+  /** The route lets an acting role make one, but it lists only your own plans, so they'd never see it again. */
+  fixPlan: new Set<string>(),
   deleteScan: new Set<string>(),
   /** The site's settings, public profile and trust documents. */
   siteSettings: new Set<string>(),

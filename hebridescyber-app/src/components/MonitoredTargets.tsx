@@ -201,8 +201,11 @@ export default function MonitoredTargets() {
 
   async function removeTarget(id: string) {
     const removed = targets.find((t) => t.id === id);
-    await supabase.from("monitored_targets").delete().eq("id", id);
-    if (removed) void notifyRegister(removed.target_url);
+    setError(null);
+    // A delete the database refuses isn't an error: it just removes no rows.
+    const { data: gone, error: removeError } = await supabase.from("monitored_targets").delete().eq("id", id).select("id");
+    if (removeError || !gone?.length) setError("We couldn't remove that site. Please try again.");
+    else if (removed) void notifyRegister(removed.target_url);
     await load();
   }
 

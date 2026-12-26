@@ -491,6 +491,8 @@ export default function ScanDetailPage() {
   const [scanOwner, setScanOwner] = useState<string | null>(null);
   const access = useAccountRights(scanOwner, userId, sessionToken);
   const { can } = access;
+  // On a team's scan a ticket goes to the owner's tracker, not this person's own.
+  const canTicket = access.state === "own" ? hasTicketIntegration : access.ticketing;
 
   // ?wizard=1 opens the Fix Wizard directly — read via window.location
   // rather than next/navigation's useSearchParams() to avoid that hook's
@@ -869,7 +871,7 @@ export default function ScanDetailPage() {
               findings={untriagedOrdered}
               scanId={result.scan_id}
               token={sessionToken ?? undefined}
-              hasTicketIntegration={hasTicketIntegration}
+              hasTicketIntegration={canTicket}
               can={can}
               onClose={() => setWizardModeAndUrl(false)}
             />
@@ -910,7 +912,7 @@ export default function ScanDetailPage() {
                       finding={f}
                       scanId={result.scan_id}
                       token={sessionToken ?? undefined}
-                      hasTicketIntegration={hasTicketIntegration}
+                      hasTicketIntegration={canTicket}
                       onTriaged={triageAvailable ? handleTriaged : undefined}
                       can={can}
                     />

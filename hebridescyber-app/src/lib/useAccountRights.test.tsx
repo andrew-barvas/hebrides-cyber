@@ -14,15 +14,15 @@ const answer = (accounts: object[]) => fetchMock.mockResolvedValue({ ok: true, j
 describe("what someone may do on an account", () => {
   it("is everything on their own, without asking", () => {
     const { result } = renderHook(() => useAccountRights("me", "me", "tok"));
-    expect(result.current).toEqual({ state: "own", role: "owner", ownerEmail: null, can: rightsFor("owner") });
+    expect(result.current).toEqual({ state: "own", role: "owner", ownerEmail: null, ticketing: false, can: rightsFor("owner") });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("is their role's on a team's account, and nothing until that's known", async () => {
-    answer([{ ownerId: "me", role: "owner", email: null, own: true }, { ownerId: "boss", role: "developer", email: "boss@example.test", own: false }]);
+    answer([{ ownerId: "me", role: "owner", email: null, own: true }, { ownerId: "boss", role: "developer", email: "boss@example.test", own: false, ticketing: true }]);
     const { result } = renderHook(() => useAccountRights("boss", "me", "tok"));
     expect(result.current.can).toEqual(rightsFor(null));
-    await waitFor(() => expect(result.current).toEqual({ state: "shared", role: "developer", ownerEmail: "boss@example.test", can: rightsFor("developer") }));
+    await waitFor(() => expect(result.current).toEqual({ state: "shared", role: "developer", ownerEmail: "boss@example.test", ticketing: true, can: rightsFor("developer") }));
     expect(fetchMock).toHaveBeenCalledWith("/api/findings/accounts", { headers: { Authorization: "Bearer tok" } });
   });
 

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { rightsFor, type AccountRights } from "./accountRights";
 
-export type SharedAccount = { ownerId: string; email: string | null; role: string };
+export type SharedAccount = { ownerId: string; email: string | null; role: string; ticketing?: boolean };
 
 /** The team accounts this person is on, by owner, or null when they couldn't be read. */
 export async function loadSharedAccounts(token: string): Promise<Map<string, SharedAccount> | null> {
@@ -22,6 +22,8 @@ export type AccountAccess = {
   state: "own" | "shared" | "loading" | "unknown";
   role: string | null;
   ownerEmail: string | null;
+  /** On a shared account: its owner has a ticket tracker connected. */
+  ticketing: boolean;
   can: AccountRights;
 };
 
@@ -45,8 +47,8 @@ export function useAccountRights(ownerId: string | null, userId: string, token: 
     };
   }, [shared, ownerId, token]);
 
-  if (!shared) return { state: "own", role: "owner", ownerEmail: null, can: rightsFor("owner") };
-  if (found?.ownerId !== ownerId) return { state: "loading", role: null, ownerEmail: null, can: rightsFor(null) };
-  if (!found.account) return { state: "unknown", role: null, ownerEmail: null, can: rightsFor(null) };
-  return { state: "shared", role: found.account.role, ownerEmail: found.account.email, can: rightsFor(found.account.role) };
+  if (!shared) return { state: "own", role: "owner", ownerEmail: null, ticketing: false, can: rightsFor("owner") };
+  if (found?.ownerId !== ownerId) return { state: "loading", role: null, ownerEmail: null, ticketing: false, can: rightsFor(null) };
+  if (!found.account) return { state: "unknown", role: null, ownerEmail: null, ticketing: false, can: rightsFor(null) };
+  return { state: "shared", role: found.account.role, ownerEmail: found.account.email, ticketing: found.account.ticketing === true, can: rightsFor(found.account.role) };
 }
