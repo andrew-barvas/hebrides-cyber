@@ -25,7 +25,7 @@ const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle:
 /** A night missed, and some hours over. */
 const STALE_MS = 50 * 3_600_000;
 
-/** What the nightly check of every entry's fingerprint found (migration 150). */
+/** What the nightly check of every entry's fingerprint found (migration 151). */
 function CheckNote({ check }: { check: AuditCheck | null | "unknown" }) {
   const [now] = useState(() => Date.now());
   if (!check) return null;

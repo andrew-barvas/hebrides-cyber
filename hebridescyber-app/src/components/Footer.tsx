@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { CookieSettingsButton } from "./CookieConsent";
 import { statusPageUrl } from "@/lib/statusPage";
-import { FOOTER_SOLUTION_LINKS, FREE_CHECK_LINK, productLinks, resourceLinks, type NavLink } from "@/lib/siteNav";
+import { FREE_CHECK_LINK, SOLUTION_LINKS, productLinks, resourceLinks, type NavLink } from "@/lib/siteNav";
 
 // Layout follows the pattern security vendors' sites share (Intruder,
 // Detectify, Pentest-Tools, Huntress, compared 2026-11-02): a brand block with
 // a one-line description and a contact address, a few titled link columns,
 // and a bottom bar with the copyright and the legal links. The links are shared
-// with the header (src/lib/siteNav.ts). The sector landing pages (/tourism,
-// /churches, /local-trades) are left out on purpose; the header's Solutions menu
-// reaches them.
+// with the header (src/lib/siteNav.ts).
 
 const companyLinks: NavLink[] = [
   { href: "/contact", label: "Contact" },
@@ -72,7 +70,7 @@ export default function Footer({ showThreats = false, threatWatch = false }: { s
           </a>
         </div>
         <LinkColumn title="Products" links={[...productLinks({ threatWatch }), FREE_CHECK_LINK, { href: "/pricing", label: "Pricing" }]} />
-        <LinkColumn title="Solutions" links={FOOTER_SOLUTION_LINKS} />
+        <LinkColumn title="Solutions" links={SOLUTION_LINKS} />
         <LinkColumn title="Resources" links={resourceLinks({ showThreats })} />
         <LinkColumn title="Company" links={companyLinks} />
       </div>

@@ -10,6 +10,8 @@
 //   - No estate-wide score. Averaging sites would let ten quiet ones hide a
 //     bad one, so Pulse shows counts and says what each one is.
 //   - A team member never sees what only the owner may (`shared`).
+//   - With a tag, every count is of that part alone, and a section that can't be
+//     split by tag is left out.
 //   - Read only. It starts no scan and contacts no customer system.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assetRegisterEnabled, assetRegisterGate, visibleKinds } from "./assetRegister/access";
@@ -19,6 +21,7 @@ import { isMissingSchemaError } from "./dbErrors";
 import { driftEvents, loadFindingHistory, type DriftEvent } from "./estateDrift";
 import { applyFilters, DEFAULT_FILTERS, loadFindingsView, type FindingRow } from "./findingsView";
 import { hostOf } from "./findingLifecycle";
+import { inScope, type PulseScope } from "./pulseTags";
 import { chunk, readAllRows } from "./pagedRead";
 import { planGate } from "./planAccess";
 import { THREAT_EXPOSURES_TIER, threatWatchEnabled } from "./threatWatch/config";
@@ -105,6 +108,8 @@ export type Pulse = {
   couldNotCheck: PulseSection[];
   /** Read by a team member: uptime, tests and devices are the owner's alone, so they are left out and never called clear. */
   shared?: true;
+  /** Only what carries one tag, or none. Penetration tests can't be split by tag, so they are left out. */
+  filtered?: true;
 };
 
 export type PulseParts = Omit<Pulse, "generatedAt" | "attention">;
@@ -192,8 +197,8 @@ const fail = (error: { message: string }): never => {
   throw new Error(error.message);
 };
 
-export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date = new Date(), opts: { changeDays?: number; shared?: boolean } = {}): Promise<Pulse> {
-  const { changeDays = CHANGE_DAYS, shared = false } = opts;
+export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date = new Date(), opts: { changeDays?: number; shared?: boolean; scope?: PulseScope | null } = {}): Promise<Pulse> {
+  const { changeDays = CHANGE_DAYS, shared = false, scope = null } = opts;
   const couldNotCheck: PulseSection[] = [];
   const attempt = async <T>(section: PulseSection, load: Loader<T>): Promise<T | null> => {
     try {
@@ -214,7 +219,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
     ]);
     if (!targets.ok) return fail(targets.error);
     if (!scans.ok) return fail(scans.error);
-    const monitored = new Set(targets.rows.flatMap((t) => hostOf(t.target_url)?.toLowerCase() ?? []));
+    const monitored = new Set(targets.rows.filter((t) => inScope(scope, t.target_url)).flatMap((t) => hostOf(t.target_url)?.toLowerCase() ?? []));
     const newest = new Map<string, ScanRow>();
     for (const scan of scans.rows) {
       const host = hostOf(scan.target_url)?.toLowerCase();
@@ -230,7 +235,8 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
   const history = (async () => {
     const loaded = await loadFindingHistory(sb, ownerId, new Date(now.getTime() - TIME_TO_FIX_DAYS * DAY_MS), now);
     if (!loaded.ok) return fail({ message: loaded.error });
-    return loaded.available ? loaded : null;
+    if (!loaded.available) return null;
+    return scope ? { ...loaded, lifecycle: loaded.lifecycle.filter((r) => scope.hasHost(r.target_host)) } : loaded;
   })();
   history.catch(() => {}); // reported by each section that needs it
 
@@ -239,7 +245,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       const { monitored, newest } = await estate;
       const found = await readAllRows<{ id: string; hostname: string }>(() => sb.from("asset_inventory").select("id, hostname").eq("owner", ownerId).neq("review_state", "rejected"));
       if (!found.ok) return fail(found.error);
-      return countSites(monitored, new Set(newest.keys()), found.rows.map((r) => r.hostname));
+      return countSites(monitored, new Set(newest.keys()), found.rows.filter((r) => !scope || scope.hasHost(r.hostname)).map((r) => r.hostname));
     }),
     attempt("findings", async () => {
       const [view, total] = await Promise.all([
@@ -252,7 +258,7 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       if (view.data.deadlinesUnread) couldNotCheck.push("deadlines");
       // The list can stop early on a large account, so compare it with a plain count.
       const complete = view.data.detailComplete && !view.data.truncated && typeof total.count === "number" && view.data.rows.length >= total.count;
-      return countFindings(view.data.rows, { slaEnabled: view.data.slaEnabled, complete });
+      return countFindings(scope ? view.data.rows.filter((r) => scope.hasHost(r.host)) : view.data.rows, { slaEnabled: view.data.slaEnabled, complete });
     }),
     attempt("certificates", async () => {
       const { monitored, newest } = await estate;
@@ -271,21 +277,26 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
     }),
     attempt("uptime", async () => {
       if (shared) return null;
-      const read = await readAllRows<{ id: string; last_status: string | null; last_checked_at: string | null }>(() => sb.from("uptime_monitors").select("id, last_status, last_checked_at").eq("owner", ownerId));
+      const read = await readAllRows<{ id: string; target_url: string; last_status: string | null; last_checked_at: string | null }>(() => sb.from("uptime_monitors").select("id, target_url, last_status, last_checked_at").eq("owner", ownerId));
       if (!read.ok) return isMissingSchemaError(read.error) ? null : fail(read.error);
-      return read.rows.length === 0 ? null : countUptime(read.rows, now);
+      const watched = read.rows.filter((r) => inScope(scope, r.target_url));
+      return watched.length === 0 ? null : countUptime(watched, now);
     }),
     attempt("threats", async () => {
       if (!threatWatchEnabled()) return null;
       const gate = await planGate(sb, ownerId, THREAT_EXPOSURES_TIER);
       if (gate === "error") return fail({ message: "plan lookup failed" });
       if (gate === "denied") return null;
-      const read = await readAllRows<{ id: string; verdict: string; status: string | null }>(() => sb.from("threat_exposures").select("id, verdict, status").eq("owner", ownerId).neq("verdict", "not_seen"));
+      const read = await readAllRows<{ id: string; asset_id: string; verdict: string; status: string | null }>(() => sb.from("threat_exposures").select("id, asset_id, verdict, status").eq("owner", ownerId).neq("verdict", "not_seen"));
       if (!read.ok) return isMissingSchemaError(read.error) ? null : fail(read.error);
-      return countThreats(read.rows);
+      if (!scope) return countThreats(read.rows);
+      const assets = await readAllRows<{ id: string; kind: string; asset_key: string }>(() => sb.from("threat_assets").select("id, kind, asset_key").eq("owner", ownerId));
+      if (!assets.ok) return fail(assets.error);
+      const inside = new Set(assets.rows.filter(scope.hasThreatAsset).map((a) => a.id));
+      return countThreats(read.rows.filter((r) => inside.has(r.asset_id)));
     }),
     attempt("tests", async () => {
-      if (shared) return null;
+      if (shared || scope) return null;
       const { count, error } = await sb.from("engagements").select("id", { count: "exact", head: true }).eq("owner", ownerId).in("state", ["authorised", "in_window"]);
       if (error) return isMissingSchemaError(error) ? null : fail(error);
       if (typeof count !== "number") return fail({ message: "no row count returned" });
@@ -313,14 +324,15 @@ export async function loadPulse(sb: SupabaseClient, ownerId: string, now: Date =
       if (!complete) return fail({ message: "plan lookup failed" });
       const read = await readAllRows<{ id: string; kind: AssetKind; status: string }>(() => sb.from("assets").select("id, kind, status").eq("owner", ownerId).in("kind", kinds).neq("status", "retired"));
       if (!read.ok) return isMissingSchemaError(read.error) ? null : fail(read.error);
+      const listed = scope ? read.rows.filter((a) => scope.hasAsset(a.id)) : read.rows;
       const byKind = kinds.flatMap((kind) => {
-        const own = read.rows.filter((a) => a.kind === kind);
+        const own = listed.filter((a) => a.kind === kind);
         return own.length === 0 ? [] : [{ kind, known: own.length, seenRecently: STALE_DAYS[kind] === null ? null : own.filter((a) => a.status === "active").length }];
       });
-      return { known: read.rows.length, byKind };
+      return { known: listed.length, byKind };
     }),
   ]);
 
   const parts: PulseParts = { sites, findings, certificates, uptime, threats, tests, change, timeToFix: fixTime, assets, couldNotCheck };
-  return { generatedAt: now.toISOString(), ...parts, attention: attentionList(parts), ...(shared && { shared: true as const }) };
+  return { generatedAt: now.toISOString(), ...parts, attention: attentionList(parts), ...(shared && { shared: true as const }), ...(scope && { filtered: true as const }) };
 }

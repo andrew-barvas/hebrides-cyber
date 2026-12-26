@@ -157,6 +157,14 @@ three," never a forced mapping.
   criticality (and whether a site is production or staging). Accepted,
   false-positive and snoozed findings drop out. Also
   `GET /api/v1/findings?sort=priority`.
+- **Add several sites at once** — under Assets → monitored sites, paste a list or
+  choose a CSV. You see what would happen to every line before anything is
+  added. Adding a site doesn't prove it's yours: each domain still needs proof
+  before scheduled scans run.
+- **One tag at a time** — with the asset register, the Tag box on the Overview
+  counts only what carries that tag, or none (`docs/PULSE.md`).
+- **What our scans send** — `/scan-traffic` is a public page for whoever reads
+  a site's logs.
 - **Shareable, read-only report links** and a **score badge** for embedding.
 - **White-label branding** (Agency) — a customer's own logo/name on PDF
   reports.

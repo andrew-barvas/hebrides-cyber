@@ -1,4 +1,4 @@
-// The activity log's nightly seal and check (migration 150). Run by
+// The activity log's nightly seal and check (migration 151). Run by
 // src/scripts/cleanup-retention.ts, whose log is public: only days, kinds of
 // problem, seals and how many entries were erased go into the lines here.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -38,7 +38,7 @@ export async function sealAndCheckAuditLog(db: SupabaseClient, copy: SealCopy | 
   for (let call = 0; ; call++) {
     const sealed = await db.rpc("seal_audit_log");
     // PGRST202: no such function, which is how a migration not yet applied looks to rpc().
-    if (sealed.error && (isMissingSchemaError(sealed.error) || sealed.error.code === "PGRST202")) return { ok: true, lines: ["activity log: not sealed, migration 150 isn't applied"], keep: null };
+    if (sealed.error && (isMissingSchemaError(sealed.error) || sealed.error.code === "PGRST202")) return { ok: true, lines: ["activity log: not sealed, migration 151 isn't applied"], keep: null };
     if (sealed.error) return failed(`sealing failed: ${sealed.error.message}`);
     if (sealed.data === 0) break;
     if (call >= MOST_CALLS) return failed("sealing didn't finish");

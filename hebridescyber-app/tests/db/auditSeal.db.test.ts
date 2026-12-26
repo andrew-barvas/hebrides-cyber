@@ -1,4 +1,4 @@
-// The activity log's fingerprints, seals and check (migration 150) on real
+// The activity log's fingerprints, seals and check (migration 151) on real
 // Postgres: what the triggers refuse, and what the check still sees when
 // someone with the owner's rights gets past them.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";

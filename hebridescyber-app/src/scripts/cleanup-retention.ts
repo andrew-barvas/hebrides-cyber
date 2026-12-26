@@ -141,7 +141,7 @@ async function main() {
     console.log(`[retention] deleted ${audit.deleted} audit_logs row(s) older than ${AUDIT_LOG_RETENTION_DAYS} days.`);
   }
 
-  // After the deletions, so the check sees the log as it now stands (migration 150).
+  // After the deletions, so the check sees the log as it now stands (migration 151).
   // AUDIT_SEAL_FILE holds the last seal, kept between runs outside the database.
   const sealFile = process.env.AUDIT_SEAL_FILE;
   const seal = await sealAndCheckAuditLog(supabaseAdmin, sealFile && existsSync(sealFile) ? readSealCopy(readFileSync(sealFile, "utf8")) : null);

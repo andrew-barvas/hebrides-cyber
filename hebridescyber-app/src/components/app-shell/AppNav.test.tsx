@@ -69,6 +69,14 @@ describe("AppSidebar", () => {
   });
 });
 
+describe("testing engagements", () => {
+  it("is near the top for someone who has one, and absent otherwise", () => {
+    expect(navItems().map((i) => i.label)).not.toContain("Testing engagements");
+    expect(navItems({ testing: true }).map((i) => i.label).slice(0, 4)).toEqual(["Overview", "Work list", "Testing engagements", "Scans"]);
+    expect(activeNavHref("/dashboard/engagements/e1", navItems({ testing: true }))).toBe("/dashboard/engagements");
+  });
+});
+
 describe("AppSidebar groups", () => {
   const listed = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("link").map((a) => a.textContent);
 
@@ -107,6 +115,26 @@ describe("AppMobileNav", () => {
       state.pathname = "/elsewhere";
       render(<AppMobileNav />);
       expect(screen.getByRole("navigation").scrollLeft).toBe(0);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+});
+
+describe("AppMobileNav when a link arrives late", () => {
+  it("centres the current page again, since the new link pushes it along", () => {
+    let left = 700;
+    const rect = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return (this.tagName === "NAV" ? { left: 0, width: 360 } : { left, width: 100 }) as DOMRect;
+    });
+    try {
+      state.pathname = "/dashboard/integrations";
+      const { rerender } = render(<AppMobileNav />);
+      const row = screen.getByRole("navigation");
+      expect(row.scrollLeft).toBe(570);
+      left = 330;
+      rerender(<AppMobileNav testing />);
+      expect(row.scrollLeft).toBe(770);
     } finally {
       rect.mockRestore();
     }

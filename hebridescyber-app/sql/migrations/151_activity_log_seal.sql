@@ -1,4 +1,4 @@
--- 150_activity_log_seal.sql
+-- 151_activity_log_seal.sql
 --
 -- PL-33: an activity log entry can't be changed without it showing.
 --

@@ -45,7 +45,7 @@ jobs:
       - name: Install dependencies
         working-directory: hebridescyber-app
         run: npm ci
-      # The activity log's last seal (migration 150), kept here so that seals
+      # The activity log's last seal (migration 151), kept here so that seals
       # rewritten in the database don't match. Holds a date and a fingerprint.
       # Saved only when the job succeeds, so a mismatch keeps the older copy.
       - name: Fetch the last activity log seal

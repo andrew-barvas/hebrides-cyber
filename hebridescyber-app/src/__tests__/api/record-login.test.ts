@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { authenticateApiRequestMock, checkRateLimitMock, logAuditEventMock, recordLoginMock, isDomainVerifiedMock } = vi.hoisted(() => ({
+const { authenticateApiRequestMock, checkRateLimitMock, logAuditEventMock, recordLoginMock, isDomainVerifiedMock, validateNoSsrfMock } = vi.hoisted(() => ({
+  validateNoSsrfMock: vi.fn(),
   isDomainVerifiedMock: vi.fn(),
   authenticateApiRequestMock: vi.fn(),
   checkRateLimitMock: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock("@/lib/apiAuth", () => ({
 }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: checkRateLimitMock }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: logAuditEventMock }));
-vi.mock("@/lib/ownership", () => ({ isDomainVerified: isDomainVerifiedMock }));
+vi.mock("@/lib/ownership", () => ({ isDomainVerified: isDomainVerifiedMock, validateNoSsrf: validateNoSsrfMock }));
 vi.mock("@/lib/scanners/loginRecorder", () => ({ recordLogin: recordLoginMock, playwrightLoginRun: vi.fn() }));
 
 import handler from "@/pages/api/account/record-login";
@@ -71,6 +72,33 @@ describe("POST /api/account/record-login", () => {
     logAuditEventMock.mockReset().mockResolvedValue(undefined);
     recordLoginMock.mockReset();
     isDomainVerifiedMock.mockReset().mockResolvedValue(true);
+    validateNoSsrfMock.mockReset().mockResolvedValue("https://app.example.com");
+  });
+
+  describe("where the browser may be sent", () => {
+    const ready = () => {
+      queues.monitored_targets = [{ data: { id: TARGET_ID, owner: OWNER_ID, target_url: "https://app.example.com" }, error: null }];
+      queues.subscriptions = [{ data: { plan: "agency", status: "active" }, error: null }];
+      recordLoginMock.mockResolvedValue({ status: "recorded", cookieValue: "a=b" });
+    };
+
+    it("refuses a site the account hasn't proved it controls", async () => {
+      ready();
+      isDomainVerifiedMock.mockResolvedValue(false);
+      const { req, res } = mockReqRes("POST", validBody());
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(403);
+      expect(recordLoginMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses a name that leads to a private address", async () => {
+      ready();
+      validateNoSsrfMock.mockRejectedValue(new Error("app.example.com resolves to restricted IP address 10.0.0.1"));
+      const { req, res } = mockReqRes("POST", validBody());
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(400);
+      expect(recordLoginMock).not.toHaveBeenCalled();
+    });
   });
 
   it("rejects non-POST methods with 405", async () => {
