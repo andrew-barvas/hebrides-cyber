@@ -1261,11 +1261,13 @@ Answers `404` while `THREAT_WATCH_ENABLED` isn't `true`, and
 `503 { code: "paused" }` while the board's kill switch is off. Responses are
 `Cache-Control: private, no-store`.
 
-- `GET /api/threats` returns `{ threats }`: every published threat, newest
+- `GET /api/threats` returns `{ threats, check }`: every published threat, newest
   first, from its published snapshot, with live CVE intel (`kevDateAdded`,
   `kevRansomware`, `epss`, `epssPercentile`, `publicExploit`: `yes`,
-  `no` or `unknown`).
-- `GET /api/threats/{slug}` returns `{ threat }`; `404` for a draft,
+  `no` or `unknown`). `check` is `{ lastFinishedAt, late, failed }`: when the
+  check of customers' systems last finished, whether that is over 12 hours
+  ago, and whether the latest attempt had a problem; `null` if unknown.
+- `GET /api/threats/{slug}` returns `{ threat, check }`; `404` for a draft,
   retired or unknown slug.
 - Admin (work whether or not the flag is on): `GET /POST /api/admin/threats`
   (list with kill switches; create a draft), `GET /PUT /api/admin/threats/{id}`,

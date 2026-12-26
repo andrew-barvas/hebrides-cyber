@@ -70,6 +70,26 @@ describe("ThreatBoard", () => {
     expect(within(card).getByRole("link", { name: "NemesIIS" })).toHaveFocus();
   });
 
+  it("warns above the board, and on a threat's page, when the check is running late", async () => {
+    const check = { lastFinishedAt: new Date(Date.now() - 30 * 3_600_000).toISOString(), late: true, failed: true };
+    respond(200, { threats: [threat()], check });
+    const { unmount } = render(<ThreatBoard token="t" />);
+    expect(await screen.findByText("Threat checks are running late")).toBeInTheDocument();
+    expect(screen.getByText(/last complete check was 30 hours ago, and the latest attempt had a problem/)).toBeInTheDocument();
+    expect(screen.getByText(/last complete check was 30 hours ago, later than it should be/)).toBeInTheDocument();
+    unmount();
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ threat: threat(), check, exposures: [], nextCursor: null }) });
+    render(<ThreatDetail token="t" slug="nemesiis" />);
+    expect(await screen.findByText("Threat checks are running late")).toBeInTheDocument();
+  });
+
+  it("says nothing about lateness when the check is on time", async () => {
+    respond(200, { threats: [threat()], check: { lastFinishedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(), late: false, failed: true } });
+    render(<ThreatBoard token="t" />);
+    expect(await screen.findByText(/last complete check was 2 hours ago/)).toBeInTheDocument();
+    expect(screen.queryByText("Threat checks are running late")).toBeNull();
+  });
+
   it("puts the CVE being exploited now first, then the likeliest to be, and says how many more a phone hides", async () => {
     const [known] = threat().cves;
     const cve = (cveId: string, over: Partial<typeof known>) => ({ ...known, cveId, ...over });

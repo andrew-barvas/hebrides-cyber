@@ -20,6 +20,8 @@ import type { CveIntel, ThreatCard } from "@/lib/threatWatch/board";
 import { movedText } from "@/lib/threatWatch/likelihoodText";
 import { affectsYou } from "@/lib/threatWatch/reasons";
 import { AmIAffected, statusSentence } from "./ExposureTable";
+import { timeAgo } from "./timeAgo";
+import type { CheckRun } from "@/lib/threatWatch/watermark";
 import { ThreatTimeline } from "./ThreatTimeline";
 import type { ThreatSeverity } from "@/lib/threatWatch/catalogue";
 import { cn } from "@/lib/utils";
@@ -132,13 +134,24 @@ function LoadError({ message, retry }: { message: string; retry: () => void }) {
   );
 }
 
+/** Shown while the exposure check is overdue: every answer below may be old. */
+function LateCheckNotice({ check }: { check?: CheckRun | null }) {
+  if (!check?.late) return null;
+  return (
+    <Alert variant="warning" title="Threat checks are running late">
+      {check.lastFinishedAt ? `The last complete check was ${timeAgo(check.lastFinishedAt)}` : "No check has finished yet"}
+      {check.failed && ", and the latest attempt had a problem"}. Answers about your systems may be out of date, and newer threats may not have been checked yet.
+    </Alert>
+  );
+}
+
 /** The caller's counts on a board card: "Affects you" first, in words. */
-function YourStatusLine({ threat }: { threat: ThreatCard }) {
+function YourStatusLine({ threat, check }: { threat: ThreatCard; check?: CheckRun | null }) {
   const affected = affectsYou(threat);
   return (
     <div className={cn("rounded-lg border px-3 py-2 text-sm", affected ? "border-danger/40 bg-danger/10" : "border-cyberborder")}>
       <h3 className="font-mono text-xs uppercase tracking-wide text-cybermuted">{affected ? "Affects you" : "Your systems"}</h3>
-      <p className={affected ? "font-medium text-cybertext" : "text-cybermuted"}>{statusSentence(threat.yourStatus, threat.checks)}</p>
+      <p className={affected ? "font-medium text-cybertext" : "text-cybermuted"}>{statusSentence(threat.yourStatus, threat.checks, check)}</p>
     </div>
   );
 }
@@ -146,7 +159,7 @@ function YourStatusLine({ threat }: { threat: ThreatCard }) {
 /** ?account=<owner id> when looking at a team's threats rather than your own. */
 const forAccount = (account?: string) => (account ? `?account=${encodeURIComponent(account)}` : "");
 
-function ThreatSummaryCard({ threat, account }: { threat: ThreatCard; account?: string }) {
+function ThreatSummaryCard({ threat, check, account }: { threat: ThreatCard; check?: CheckRun | null; account?: string }) {
   const headingId = `threat-${threat.slug}`;
   const href = `${BOARD_PATH}/${threat.slug}${forAccount(account)}`;
   return (
@@ -163,7 +176,7 @@ function ThreatSummaryCard({ threat, account }: { threat: ThreatCard; account?: 
         <SeverityBadge severity={threat.severity} />
       </div>
       <p className="text-sm text-cybertext">{threat.summary}</p>
-      <YourStatusLine threat={threat} />
+      <YourStatusLine threat={threat} check={check} />
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
           <h3 className="font-mono text-xs uppercase tracking-wide text-cybermuted">Exploitation</h3>
@@ -198,11 +211,11 @@ function ThreatSummaryCard({ threat, account }: { threat: ThreatCard; account?: 
 }
 
 export function ThreatBoard({ token, account }: { token: string; account?: string }) {
-  const { load, retry } = useThreatApi<{ threats: ThreatCard[] }>(`/api/threats${forAccount(account)}`, token);
+  const { load, retry } = useThreatApi<{ threats: ThreatCard[]; check?: CheckRun | null }>(`/api/threats${forAccount(account)}`, token);
   if (load.state === "loading") return <BoardSkeleton />;
   if (load.state === "paused") return <Alert title="The threat board is paused">{load.message}</Alert>;
   if (load.state === "error" || load.state === "missing") return <LoadError message={load.state === "error" ? load.message : "The board isn't available."} retry={retry} />;
-  const threats = load.data.threats;
+  const { threats, check } = load.data;
   if (threats.length === 0) {
     return (
       <EmptyState
@@ -213,13 +226,16 @@ export function ThreatBoard({ token, account }: { token: string; account?: strin
     );
   }
   return (
-    <ul className="space-y-4" aria-label="Major threats, the ones affecting you first, then newest first">
-      {threats.map((t) => (
-        <li key={t.slug}>
-          <ThreatSummaryCard threat={t} account={account} />
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-4">
+      <LateCheckNotice check={check} />
+      <ul className="space-y-4" aria-label="Major threats, the ones affecting you first, then newest first">
+        {threats.map((t) => (
+          <li key={t.slug}>
+            <ThreatSummaryCard threat={t} check={check} account={account} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -249,7 +265,7 @@ function Steps({ steps, ordered }: { steps: ThreatCard["guidance"]["fix"]; order
 const SOURCE_KIND: Record<string, string> = { vendor: "Vendor advisory", cisa: "CISA", ncsc: "NCSC", nvd: "NVD", blog: "Briefing" };
 
 export function ThreatDetail({ token, slug, account }: { token: string; slug: string; account?: string }) {
-  const { load, retry } = useThreatApi<{ threat: ThreatCard }>(`/api/threats/${encodeURIComponent(slug)}${forAccount(account)}`, token);
+  const { load, retry } = useThreatApi<{ threat: ThreatCard; check?: CheckRun | null }>(`/api/threats/${encodeURIComponent(slug)}${forAccount(account)}`, token);
   const back = (
     <Link href={`${BOARD_PATH}${forAccount(account)}`} className="inline-flex min-h-6 items-center gap-1.5 text-sm text-neon max-md:min-h-11 hover:underline">
       <ArrowLeft className="size-4" aria-hidden="true" />
@@ -302,7 +318,8 @@ export function ThreatDetail({ token, slug, account }: { token: string; slug: st
         <p className="text-sm text-cybertext">{t.affectedText}</p>
       </Card>
 
-      <AmIAffected token={token} slug={t.slug} status={t.yourStatus} checks={t.checks} account={account} />
+      <LateCheckNotice check={load.data.check} />
+      <AmIAffected token={token} slug={t.slug} status={t.yourStatus} checks={t.checks} check={load.data.check} account={account} />
 
       <Card className="space-y-3">
         <CardTitle>The fix</CardTitle>
