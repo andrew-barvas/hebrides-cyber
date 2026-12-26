@@ -65,7 +65,7 @@ const sla = {
 
 type Screen = { name: string; path: string; ready: (page: Page) => ReturnType<Page["getByText"]>; api?: Parameters<typeof mockApi>[1] };
 const SCREENS: Screen[] = [
-  { name: "Overview", path: "/dashboard", ready: (p) => p.getByText("An old TLS version is still accepted").first(), api: { "GET /api/emerging-threats": { json: { available: true, alerts: [] } }, "GET /api/pulse": { json: { generatedAt: "2026-12-24T09:00:00.000Z", ...pulse, attention: attentionList(pulse) } } } },
+  { name: "Overview", path: "/dashboard", ready: (p) => p.getByText("2 found, 5 fixed in the last 7 days"), api: { "GET /api/emerging-threats": { json: { available: true, alerts: [] } }, "GET /api/pulse": { json: { generatedAt: "2026-12-24T09:00:00.000Z", ...pulse, attention: attentionList(pulse) } } } },
   { name: "Work list", path: "/dashboard/work", ready: (p) => p.getByText("Old TLS version accepted"), api: { "GET /api/work": { json: { items: work, counts: { total: 2, scan: 1, threat: 0, test: 1, todo: 2, waiting: 0 }, matching: 2, page: 1, pages: 2, people: [{ id: "sam", email: EMAIL, role: "developer" }], me: "me", complete: false, couldNotCheck: ["tickets"] } } } },
   { name: "Scans", path: "/dashboard/scans", ready: (p) => p.getByRole("link", { name: "View report →" }).first() },
   { name: "Scan report", path: `/dashboard/scans/${SCAN_ID}`, ready: (p) => p.getByText("Exposed .env file").first(), api: { ...triageApi(), [`GET /api/scans/${SCAN_ID}/shares`]: { json: { shares: [] } } } },
@@ -74,6 +74,7 @@ const SCREENS: Screen[] = [
   { name: "SLAs", path: "/dashboard/sla", ready: (p) => p.getByText("Exposed .env file").first(), api: { "GET /api/account/sla": { json: sla } } },
   { name: "Cyber Essentials", path: "/dashboard/cyber-essentials", ready: (p) => p.getByRole("button", { name: "Download evidence pack" }) },
   { name: "Integrations", path: "/dashboard/integrations", ready: (p) => p.getByRole("button", { name: "Save preferences" }), api: { "GET /api/account/notification-prefs": { json: { notify_email: true, notify_score_threshold: null, notify_severity_min: null, notify_weekly_fix: true, alerts_off: [] } } } },
+  { name: "Alerts", path: "/dashboard/alerts", ready: (p) => p.getByText("Monthly score digest") },
   { name: "Account", path: "/account", ready: (p) => p.getByRole("heading", { level: 1 }) },
 ];
 
@@ -90,6 +91,8 @@ for (const screen of SCREENS) {
       await page.setViewportSize({ width, height: 800 });
       if (width === 360) await page.goto(screen.path);
       await expect(screen.ready(page)).toBeVisible();
+      // What starts closed is checked too.
+      await page.evaluate(() => document.querySelectorAll<HTMLDetailsElement>("main details").forEach((d) => (d.open = true)));
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${screen.name.replace(/ /g, "-")}-${width}.png`, fullPage: true });
       expect.soft(await phoneProblems(page, "main"), `${width}px`).toEqual([]);
     }
