@@ -37,7 +37,8 @@ export default function PrivacyPage() {
             {COMPANY} (&ldquo;we&rdquo;, &ldquo;us&rdquo;, &ldquo;our&rdquo;) provides automated security scanning,
             penetration testing advisory, and CI/CD hardening services. We are based in the {COMPANY_LOCATION}.
             For data protection purposes we act as the <strong>data controller</strong> of the personal data
-            we collect via this website.
+            we collect via this website. The exception is device agent data about your staff, where you are the
+            controller and we are your <strong>data processor</strong> (see 2j).
           </p>
           <p>
             Questions about this policy: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
@@ -146,7 +147,14 @@ export default function PrivacyPage() {
             the report is sent.
           </p>
           <p>
-            To find known vulnerabilities on Linux computers, we look up package names and versions in{" "}
+            If you install the agent on your staff&apos;s computers, you are the data controller for what it
+            reports about them, and we are your data processor: we use it only to provide the service to you.
+            It is for you to tell your staff that the agent is installed and what it reports. If one of them
+            asks us about their data, we will pass the request to you.
+          </p>
+          <p>
+            To find known vulnerabilities on Linux computers, we look up package names and versions, and the
+            Linux release they are for, in{" "}
             <a href="https://osv.dev" target="_blank" rel="noreferrer">OSV.dev</a>, a public database. We do
             not tell it which customer or computer they came from.
           </p>
@@ -168,7 +176,7 @@ export default function PrivacyPage() {
               <tr><td>Error reports</td><td>Finding and fixing faults</td><td>Legitimate interests</td></tr>
               <tr><td>Audit log</td><td>Security and accountability</td><td>Legitimate interests</td></tr>
               <tr><td>Webhook delivery logs</td><td>Delivering events and fixing failed deliveries</td><td>Contract</td></tr>
-              <tr><td>Device agent data</td><td>Checking devices for missing updates and known threats</td><td>Contract; legitimate interests for your staff&apos;s devices</td></tr>
+              <tr><td>Device agent data</td><td>Checking devices for missing updates and known threats</td><td>Contract; for your staff&apos;s devices, you decide the basis as controller (see 2j)</td></tr>
             </tbody>
           </table>
           </div>
