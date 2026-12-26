@@ -26,12 +26,16 @@ const {
 // fetch-then-update sequence within a single request.
 type QueueMap = Record<string, unknown[]>;
 let queues: QueueMap = {};
+let jobInserts: unknown[] = [];
 
 function makeBuilder(table: string) {
   const next = () => Promise.resolve(queues[table]?.shift() ?? { data: null, error: null });
   const builder: Record<string, unknown> = {
     select: () => builder,
-    insert: () => builder,
+    insert: (row: unknown) => {
+      if (table === "scan_jobs") jobInserts.push(row);
+      return builder;
+    },
     update: () => builder,
     eq: () => builder,
     in: () => builder,
@@ -73,6 +77,7 @@ function mockReqRes(body: Record<string, unknown> = {}) {
 
 describe("POST /api/run-scan", () => {
   beforeEach(() => {
+    jobInserts = [];
     queues = {};
     authenticateApiRequestMock.mockReset();
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true });
@@ -343,6 +348,18 @@ describe("POST /api/run-scan", () => {
 
       expect(res._getStatusCode()).toBe(500);
       expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
+    });
+
+    it("queues a passive scan that stays passive if the customer deletes it first", async () => {
+      queues.scans = [
+        { data: { id: "scan-1", owner: "owner-1", target_url: "https://example.com", status: "pending" }, error: null },
+        { data: [{ id: "scan-1" }], error: null },
+      ];
+      queues.scan_jobs = [{ error: null }];
+      const { req, res } = mockReqRes({ scanId: "scan-1" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(202);
+      expect(jobInserts).toEqual([{ owner: "owner-1", target_url: "https://example.com", scan_id: "scan-1", scan_profile: "safe", status: "pending" }]);
     });
 
     // Regression: scans.status rejected 'queued' (until migration 050), the
