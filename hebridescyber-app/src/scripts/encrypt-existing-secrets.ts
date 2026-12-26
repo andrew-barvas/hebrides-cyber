@@ -2,16 +2,20 @@
 // rest existed (ticket-tracker and on-call tokens, authenticated-scan cookies
 // and passwords, cloud credentials). The logic is src/lib/secretMigration.ts.
 //
+// While the key is being changed (docs/RUNBOOK.md 7.4) it also seals again, with
+// CREDENTIALS_ENC_KEY, what only CREDENTIALS_ENC_KEY_SECOND opens.
+//
 // Dry run by default: it reports what it would rewrite and changes nothing.
 // Pass --confirm to write. Idempotent: re-running skips what is already
-// encrypted. Exits 1 if any row could not be rewritten.
+// encrypted. Exits 1 if any row could not be
+// rewritten or opened, or was saved again meanwhile.
 //
 // Run with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... CREDENTIALS_ENC_KEY=... npm run secrets:encrypt-existing [-- --confirm]
 // or from GitHub: Actions -> "Encrypt stored secrets" -> Run workflow.
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
-import { isCredentialEncryptionConfigured } from "../lib/credentialEncryption";
+import { isCredentialEncryptionConfigured, secondKeyState } from "../lib/credentialEncryption";
 import { encryptExistingSecrets } from "../lib/secretMigration";
 
 async function main() {
@@ -21,20 +25,30 @@ async function main() {
     process.exit(1);
   }
 
+  const second = secondKeyState();
+  if (second === "invalid") {
+    console.error("CREDENTIALS_ENC_KEY_SECOND isn't a 32-byte key, or is the same as CREDENTIALS_ENC_KEY. Nothing was read.");
+    process.exit(1);
+  }
+  console.log(second === "ready" ? "A second key is set: anything still on it is sealed again with the current one." : "No second key is set.");
+
   const db = createScriptSupabase();
   console.log(dryRun ? "DRY RUN — nothing will be changed. Pass --confirm to encrypt." : "Encrypting legacy plaintext secrets…");
 
   const results = await encryptExistingSecrets(db, { dryRun });
   let failed = 0;
+  let left = 0;
   for (const r of results) {
     if (r.missing) {
       console.log(`${r.table}: table doesn't exist yet — skipped`);
       continue;
     }
-    failed += r.failed;
+    failed += r.failed + (r.unreadable ?? 0) + (r.changed ?? 0);
+    left += r.resealed ?? 0;
     const verb = dryRun ? "would rewrite" : "rewrote";
-    console.log(`${r.table}: ${r.scanned} rows, ${verb} ${r.rewritten}, already secure ${r.alreadySecure}${r.failed ? `, FAILED ${r.failed}` : ""}`);
+    console.log(`${r.table}: ${r.scanned} rows, ${verb} ${r.rewritten}, already secure ${r.alreadySecure}${r.resealed ? `, of which ${r.resealed} on the second key` : ""}${r.unreadable ? `, OPENED BY NEITHER KEY ${r.unreadable}` : ""}${r.changed ? `, saved again meanwhile ${r.changed}` : ""}${r.failed ? `, FAILED ${r.failed}` : ""}`);
   }
+  if (second === "ready" && dryRun) console.log(failed === 0 && left === 0 ? "Nothing needs the second key any more: it can be removed." : "The second key is still needed.");
   if (failed > 0) process.exit(1);
 }
 

@@ -16,6 +16,8 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:3000",
     trace: "on-first-retry",
+    // The offline page's worker would sit between a page and the mocks. Its own spec turns it on.
+    serviceWorkers: "block",
   },
   expect: {
     // Default Playwright expectTimeout is 5 s — too short for pages with async

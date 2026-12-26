@@ -212,6 +212,7 @@ jobs:
           # one of them is skipped as undecryptable. Must be the same value as
           # the app's CREDENTIALS_ENC_KEY.
           CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
+          CREDENTIALS_ENC_KEY_SECOND: ${{ secrets.CREDENTIALS_ENC_KEY_SECOND }}
           # Our Microsoft app registration, which reads the settings of the tenants
           # customers connect (m365Graph.ts). Without both, every scan skips them.
           M365_CLIENT_ID: ${{ secrets.M365_CLIENT_ID }}

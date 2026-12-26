@@ -11,6 +11,11 @@
 // supplied as base64 (recommended) or hex. Generate one with:
 //   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 //
+// Changing it (docs/RUNBOOK.md 7.4): CREDENTIALS_ENC_KEY_SECOND is a second key
+// that is only ever read with. The stored form names no key: the GCM tag says
+// whether a key is the right one, so a value can be tried with both, and an app
+// or worker a release behind still reads everything.
+//
 // Fail-closed: if the key is unset, writes refuse (the API returns 503) rather
 // than silently storing plaintext again. Legacy plaintext rows written before
 // this remain readable (decrypt passes them through) until they are re-saved.
@@ -20,11 +25,22 @@ const ALGO = "aes-256-gcm";
 
 export type EncryptedBlob = { v: 1; iv: string; tag: string; data: string };
 
-function getKey(): Buffer | null {
-  const raw = process.env.CREDENTIALS_ENC_KEY;
+function parseKey(raw: string | undefined): Buffer | null {
   if (!raw) return null;
   const key = /^[0-9a-fA-F]{64}$/.test(raw) ? Buffer.from(raw, "hex") : Buffer.from(raw, "base64");
   return key.length === 32 ? key : null;
+}
+
+/** The key everything is sealed with. */
+const getKey = () => parseKey(process.env.CREDENTIALS_ENC_KEY);
+/** While the key is being changed: the other one, to read with. */
+const getSecondKey = () => parseKey(process.env.CREDENTIALS_ENC_KEY_SECOND);
+
+/** "invalid" when CREDENTIALS_ENC_KEY_SECOND is set but isn't a 32-byte key, or is the same key again. */
+export function secondKeyState(): "none" | "ready" | "invalid" {
+  if (!process.env.CREDENTIALS_ENC_KEY_SECOND) return "none";
+  const second = getSecondKey();
+  return second && !getKey()?.equals(second) ? "ready" : "invalid";
 }
 
 /** Whether a valid 32-byte CREDENTIALS_ENC_KEY is configured. */
@@ -66,10 +82,40 @@ export function decryptCredentials(stored: unknown): Record<string, string> {
   }
   const key = getKey();
   if (!key) throw new Error("CREDENTIALS_ENC_KEY is not set — cannot decrypt stored credentials");
+  try {
+    return openBlob(stored, key);
+  } catch (err) {
+    const second = getSecondKey();
+    if (!second) throw err;
+    return openBlob(stored, second);
+  }
+}
+
+function openBlob(stored: EncryptedBlob, key: Buffer): Record<string, string> {
   const decipher = createDecipheriv(ALGO, key, Buffer.from(stored.iv, "base64"));
   decipher.setAuthTag(Buffer.from(stored.tag, "base64"));
   const out = Buffer.concat([decipher.update(Buffer.from(stored.data, "base64")), decipher.final()]);
   return JSON.parse(out.toString("utf8")) as Record<string, string>;
+}
+
+/** Which key opens a sealed value, so a key change can find what is left on the old one. */
+export function sealedWith(stored: EncryptedBlob | string): "current" | "second" | "neither" {
+  let blob: EncryptedBlob;
+  if (typeof stored === "string") {
+    const [iv, tag, data] = stored.slice(SECRET_PREFIX.length).split(":");
+    if (!iv || !tag || !data) return "neither";
+    blob = { v: 1, iv, tag, data };
+  } else blob = stored;
+  for (const [name, key] of [["current", getKey()], ["second", getSecondKey()]] as const) {
+    if (!key) continue;
+    try {
+      openBlob(blob, key);
+      return name;
+    } catch {
+      // Not this key, or the value is damaged.
+    }
+  }
+  return "neither";
 }
 
 // ---- Single-string secrets (API tokens, passwords, session cookies) ---------

@@ -9,6 +9,8 @@ import {
   isEncryptedSecret,
   sealSecrets,
   revealSecrets,
+  sealedWith,
+  secondKeyState,
 } from "./credentialEncryption";
 
 // 32-byte base64 key for the suite.
@@ -48,6 +50,31 @@ describe("credentialEncryption", () => {
     const blob = encryptCredentials({ secret: "value" });
     const tampered = { ...blob, data: Buffer.from("tampered").toString("base64") };
     expect(() => decryptCredentials(tampered)).toThrow();
+  });
+
+  it("reads with the second key too, and only ever writes with the first", () => {
+    const old = encryptSecret("s");
+    const oldBlob = encryptCredentials({ a: "b" });
+    const NEXT = Buffer.alloc(32, 9).toString("base64");
+    try {
+      process.env.CREDENTIALS_ENC_KEY = NEXT;
+      expect(() => decryptSecret(old)).toThrow();
+      expect(sealedWith(old)).toBe("neither");
+      expect(secondKeyState()).toBe("none");
+      process.env.CREDENTIALS_ENC_KEY_SECOND = TEST_KEY;
+      expect(secondKeyState()).toBe("ready");
+      expect(decryptSecret(old)).toBe("s");
+      expect(decryptCredentials(oldBlob)).toEqual({ a: "b" });
+      expect([sealedWith(old), sealedWith(oldBlob), sealedWith(encryptSecret("n")), sealedWith("enc:v1:bad")]).toEqual(["second", "second", "current", "neither"]);
+      const bytes = { ...oldBlob, data: Buffer.from("tampered").toString("base64") };
+      expect(() => decryptCredentials(bytes)).toThrow();
+      for (const bad of ["short", NEXT]) {
+        process.env.CREDENTIALS_ENC_KEY_SECOND = bad;
+        expect(secondKeyState()).toBe("invalid");
+      }
+    } finally {
+      delete process.env.CREDENTIALS_ENC_KEY_SECOND;
+    }
   });
 
   it("reports configured / not configured correctly", () => {

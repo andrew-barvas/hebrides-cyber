@@ -7,7 +7,7 @@
 // without it every encrypted credential is skipped as undecryptable. Without
 // the M365 pair a customer can connect Microsoft 365 and have nothing checked.
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 const WORKFLOWS = path.resolve(process.cwd(), "../.github/workflows");
@@ -24,7 +24,7 @@ function stepText(file: string, name: string): string {
 describe.each(["scheduled-scans.yml", "on-demand-scan.yml"])("%s scan worker", (file) => {
   const step = stepText(file, "Work the scan job queue");
 
-  it.each(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY", "CREDENTIALS_ENC_KEY", "M365_CLIENT_ID", "M365_CLIENT_SECRET"])("passes %s from the secret store", (name) => {
+  it.each(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY", "CREDENTIALS_ENC_KEY", "CREDENTIALS_ENC_KEY_SECOND", "M365_CLIENT_ID", "M365_CLIENT_SECRET"])("passes %s from the secret store", (name) => {
     expect(step).toContain(`${name}: \${{ secrets.${name} }}`);
   });
 
@@ -41,4 +41,14 @@ describe.each(["scheduled-scans.yml", "on-demand-scan.yml"])("%s scan worker", (
   it("runs the queue worker", () => {
     expect(step).toContain("run: npm run queue:run-worker");
   });
+});
+
+// A job given only one of the two keys would fail to read half the stored
+// secrets while the key is being changed (RUNBOOK.md 7.4).
+it("gives every job that has the encryption key the second one too", () => {
+  for (const file of readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml"))) {
+    const text = readFileSync(path.join(WORKFLOWS, file), "utf8");
+    const count = (name: string) => text.split(`${name}: \${{ secrets.${name} }}`).length - 1;
+    expect(count("CREDENTIALS_ENC_KEY_SECOND"), file).toBe(count("CREDENTIALS_ENC_KEY"));
+  }
 });

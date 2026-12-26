@@ -718,7 +718,7 @@ Web App's application settings (**owner-held**).
 | `STRIPE_SECRET_KEY` | Azure | Stripe → Developers → API keys → roll | Checkout and portal fail until updated |
 | `STRIPE_WEBHOOK_SECRET` | Azure | Stripe → Webhooks → roll the signing secret | Webhooks are rejected until updated; resend missed events |
 | `RESEND_API_KEY` | GH, Azure | Resend → API keys | Emails stop until updated (6.10) |
-| `CREDENTIALS_ENC_KEY` | GH, Azure (same value) | see 7.4 | **Rotating makes stored third-party credentials unreadable** |
+| `CREDENTIALS_ENC_KEY` | GH, Azure (same value) | see 7.4 | **Follow 7.4: replacing it outright makes stored credentials unreadable** |
 | `GH_PAT` | GH | GitHub → Developer settings → tokens | On-demand scans stop dispatching until updated |
 | `JOB_CLOCK_SECRET` | Azure, and Supabase Vault as `job_clock_secret` (same value) | make a new one, set it in Azure, then `select vault.update_secret((select id from vault.secrets where name = 'job_clock_secret'), 'NEW')` | The job clock is refused until both match; jobs fall back to GitHub's schedule (6.19) |
 | `GH_APP_PRIVATE_KEY` / `GH_APP_ID` | GH | the GitHub App's settings → generate a new private key | Customer-repo features fail until updated |
@@ -784,11 +784,27 @@ third-party credential unrecoverable.
 - **Missing or wrong key:** a value that cannot be decrypted is skipped with a
   logged error; the key is never used as a credential. Saving a new secret
   returns 503 until the key is set.
-- **There is no re-key tool in the repository.** The "Encrypt stored secrets"
-  workflow only encrypts values that are still plaintext. If you must rotate the
-  key (after a confirmed compromise), assume every stored credential becomes
-  unreadable: tell affected customers to re-enter them. **(verify)** before
-  rotating whether a re-encryption script has been added since this was written.
+
+**Changing it.** Everything can be read with either of two keys, and is written
+with `CREDENTIALS_ENC_KEY`. Do the steps in order, in GitHub **and** Azure each
+time, so the site and the scan workers never hold a value the other can't read.
+
+1. Take a backup (`BACKUP-RESTORE.md`). Make the new key and save it in the
+   password manager. Keep the old one: older backups need it.
+2. Set `CREDENTIALS_ENC_KEY_SECOND` to the **new** key in both places. Nothing is
+   written with it yet; now both sides can read it.
+3. In both places, set `CREDENTIALS_ENC_KEY` to the **new** key and
+   `CREDENTIALS_ENC_KEY_SECOND` to the **old** one. Let any scan that is running
+   finish.
+4. Run "Encrypt stored secrets" without the tick, then with it, then without it
+   again. The last run must end "Nothing needs the second key any more".
+5. Remove `CREDENTIALS_ENC_KEY_SECOND` from both places.
+
+It can stop at any step, and step 4 can be run again. "Opened by neither key"
+means a value was sealed with some other key: don't remove anything until you
+know why, or ask that customer to enter it again. If the old key has leaked,
+the credentials themselves may have been read: ask customers to replace them too.
+Not yet done on a real system.
 
 ### 7.5 Telling people
 
