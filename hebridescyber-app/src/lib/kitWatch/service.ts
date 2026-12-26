@@ -99,6 +99,8 @@ export type DeviceGroup = {
   osEol: { cycle: string; state: string; eolDate: string | null } | null;
   failing: number;
   neverReported: number;
+  /** Reported, but their vulnerability check hasn't run, didn't finish or covered none of their software. */
+  unchecked: number;
 };
 
 export type KitView = {
@@ -175,18 +177,22 @@ type DeviceRow = {
   os_name: string | null;
   os_version: string | null;
   patch_status: string;
-  last_match: { cves?: Array<{ id?: string; cveIds?: string[] }>; osEol?: { cycle?: string; state?: string; eolDate?: string | null } | null } | null;
+  last_match: { status?: string; coverage?: { softwareTotal?: number; softwareChecked?: number } | null; cves?: Array<{ id?: string; cveIds?: string[] }>; osEol?: { cycle?: string; state?: string; eolDate?: string | null } | null } | null;
 };
+
+/** Whether finding no known-exploited CVE on this device means anything. */
+const fullyChecked = (match: DeviceRow["last_match"]) => match?.status === "checked" && (match.coverage?.softwareChecked ?? 0) > 0;
 
 /** The device agent's inventory, grouped by operating system. Its matching is the agent's; this only counts and flags KEV ids. */
 export function groupDevices(rows: DeviceRow[], kev: KevIndex | null): DeviceGroup[] {
   const groups = new Map<string, DeviceGroup>();
   for (const r of rows) {
     const os = [r.os_name, r.os_version].filter(Boolean).join(" ") || "Not reported yet";
-    const g = groups.get(os) ?? { os, count: 0, kevCves: kev ? [] : null, osEol: null, failing: 0, neverReported: 0 };
+    const g = groups.get(os) ?? { os, count: 0, kevCves: kev ? [] : null, osEol: null, failing: 0, neverReported: 0, unchecked: 0 };
     g.count++;
     if (r.patch_status === "fails") g.failing++;
     if (r.patch_status === "never_reported") g.neverReported++;
+    else if (!fullyChecked(r.last_match)) g.unchecked++;
     const eol = r.last_match?.osEol;
     if (eol?.state && eol.cycle) g.osEol = { cycle: eol.cycle, state: eol.state, eolDate: eol.eolDate ?? null };
     if (kev && g.kevCves) {
