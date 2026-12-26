@@ -7,12 +7,12 @@ What was run: the prompt in [BUG-HUNT-PROMPT.md](BUG-HUNT-PROMPT.md), on commit 
 - 35 bugs confirmed, fixed and tested: 14 P1 and 21 P2. No P0 was found.
 - The worst pattern: a check that got no answer was stored as "nothing found". Open findings were then marked fixed, their tickets closed and the score raised, when nobody had looked.
 - The next worst: a failed database read treated as "there isn't any", in 37 places that earlier fixes had missed.
-- Daily scans of a site with no scan window ran every other night. They now run every night, so expect more scans.
+- Daily scans of a site with no scan window ran every other night. They now run every night, so expect more scans. Master fixed this too (#493) while the hunt was under way; its version is the one kept, and likewise for old uptime answers (part of B30).
 - Billing: late Stripe events could bring back a cancelled plan, and a second open checkout could also be paid.
 - 10 past fixes were undone one at a time. The tests caught all ten. Three had left the same cause elsewhere (section 5).
 - 79 deliberate faults were made in critical code. 23 went unnoticed at first; tests now catch 20, and the other 3 change nothing.
 - 14 items are left for a decision or a larger change (section 4).
-- Security items reported privately: 4.
+- Security items reported privately: 4. All four are fixed in this change.
 
 ## 2. Baseline and final checks
 
@@ -38,7 +38,7 @@ Each has a test that was seen failing on the old code and passing on the new. P1
 
 | ID | Product | Priority | What went wrong | Where | Test |
 |---|---|---|---|---|---|
-| B01 | Scheduling | P1 | A site set to scan daily with no scan window was scanned every other night, because last night's scan was a few minutes "too recent" | `src/lib/scanWindows.ts:75` | `enqueue-scheduled-scans.test.ts`, `scanWindows` |
+| B01 | Scheduling | P1 | A site set to scan daily with no scan window was scanned every other night, because last night's scan was a few minutes "too recent" | `src/lib/scanCadence.ts` (`NIGHTLY_SLACK_MS`, from #493) | `enqueue-scheduled-scans.test.ts`, `scanWindows` |
 | B02 | Scanner | P1 | A check that got no answer (timeout, outage page, 429, 5xx, Cloudflare 52x) was stored as "checked, nothing found", so open findings were marked fixed and their tickets closed: headers, crawl, browser, recon, takeover, deep TLS, sessions, tokens, badsecrets | `src/lib/scanners/httpProbe.ts:94`, `headers.ts:358`, `crawler.ts:124`, `playwright.ts:167`, `recon.ts:152`, `takeover.ts:183`, `deepTls.ts:695`, `src/worker/tools/sessionCheck.ts:83`, `jwtAnalysis.ts:219`, `badsecrets.ts:170` | `unreadIsNotClean.test.ts`, `noAnswer.contract.test.ts` |
 | B03 | Scanner | P1 | A tool that stopped early or left a damaged report counted as a clean run: nuclei, WPScan, nmap, gitleaks | `src/worker/tools/nuclei.ts:261`, `wpscan.ts:122`, `nmap.ts:104`, `networkExposure.ts:202`, `src/lib/scanners/secretScan.ts:369` | `unreadIsNotClean.test.ts`, `secretScan.test.ts` |
 | B04 | Scanner | P1 | A refused cloud credential, or one unreadable lockfile, read as a clean account or repository | `src/lib/scanners/cloudPosture.ts:141`, `dependencyManifest.ts:438`, `dockerBaseImage.ts:318` | `unreadIsNotClean.test.ts`, `cloudPosture.test.ts` |
@@ -67,7 +67,7 @@ Each has a test that was seen failing on the old code and passing on the new. P1
 | B27 | Kit watch | P2 | Only the first end-of-life notice was ever sent; devices never checked were described as having no known issues | `src/lib/kitWatch/job.ts:111`, `service.ts:188` | `kitWatch/job.test.ts`, `service.test.ts` |
 | B28 | Device agent | P1 | The 14-day patching clock started again after any failed update listing; an operating system we couldn't place "passed" | `src/lib/deviceAgent/patchRule.ts:119`, `matching.ts:377` | `patchRule.test.ts` |
 | B29 | Questionnaires | P1 | "Yes, we found no problems" was drafted when the findings couldn't be read; an answer about data in transit was reused for data at rest | `src/lib/questionnaire/evidence.ts:110`, `reuse.ts:43` | `questionnaire/evidence.test.ts`, `reuse.test.ts` |
-| B30 | Pulse, assets | P2 | Uptime answers days old were shown as now; certificate days were counted from the scan, not today | `src/lib/pulse.ts:241`, `estateMap.ts:46` | `pulse.test.ts`, `estateMap.test.ts` |
+| B30 | Pulse, assets | P2 | Uptime answers days old were shown as now; certificate days were counted from the scan, not today | `src/lib/pulse.ts` (`countUptime`, from #493), `estateMap.ts:46` | `pulse.test.ts`, `estateMap.test.ts` |
 | B31 | Public profile | P2 | A site was "not checked recently" when the account had 50 newer scans of other sites, or when the read failed | `src/lib/securityProfile.ts:90` | `securityProfile.test.ts` |
 | B32 | Trust documents | P2 | Two clicks could both decide a request and both send an email | `src/pages/api/trust-documents/requests/[id].ts:45` | `trust-documents/owner.test.ts` |
 | B33 | AI wording | P2 | A suggested fix that was cut off part-way was shown as complete | `src/lib/aiRemediation.ts:69` | `aiRemediation.test.ts` |
@@ -128,7 +128,7 @@ About 180 commits in the history are fixes. These ten were chosen as the most re
 
 | Family | Looked at | Outcome |
 |---|---|---|
-| A. A failed read treated as "nothing there" | Every read in `lib`, `worker`, `scripts` and `pages/api` that ignores its error (127), plus the dashboard's own reads | 37 fixed and the count lowered to 90 in `ignoredReadErrors.baseline.json`. The other 90 were ranked by harm, not proved one by one |
+| A. A failed read treated as "nothing there" | Every read in `lib`, `worker`, `scripts` and `pages/api` that ignores its error (127), plus the dashboard's own reads | 37 fixed and the count lowered to 85 in `ignoredReadErrors.baseline.json`. The other 85 were ranked by harm, not proved one by one |
 | B. "Couldn't check" treated as "clean" | Every base check and the extended tools' result handling: 20 leads | 19 fixed. Left: identity changes in the look-alike package check |
 | C. Row limits | Unpaged reads of tables that grow | Phishing, Threat Watch, devices, reports, questionnaires, assets and admin income fixed. Some kit watch and admin counts left (P3) |
 | D. Ownership | Routes taking an ID, with the second-account tests | Security findings go to the owner, not in this file |
@@ -174,7 +174,7 @@ Tests with generated input (`generatedFindings.test.ts`, 5 rules with 400 rounds
 
 1. The Go device agent has had no fault testing.
 2. Many API tests use fakes that ignore filters. The second-account database tests cover ownership, but need PostgREST, so only CI runs them.
-3. 90 reads still ignore their error.
+3. 85 reads still ignore their error.
 4. Scripts and admin tabs are outside the coverage figure. Only the ones listed in section 3 were tested.
 5. No test runs a nightly job twice at once, apart from scan claiming.
 
@@ -182,13 +182,13 @@ Tests with generated input (`generatedFindings.test.ts`, 5 rules with 400 rounds
 
 | # | What | Why | Product | How to verify |
 |---|---|---|---|---|
-| 1 | Read the items reported to the owner | Security findings are kept out of this file | All | With the owner |
-| 2 | Review and merge this change | 14 P1 fixes are waiting | All | CI, and the first nightly run |
+| 1 | Merge and deploy this change in one sitting | It includes security fixes, and the repository is public | All | The checks in section 2, then CI |
+| 2 | Read the first nightly run's log | 14 P1 fixes change what jobs and scans record | All | No warnings about sites that couldn't be read |
 | 3 | Watch the first night's scans | Sites with no window now scan every night, so there will be more scans | Scanner | Count scans per daily site after two nights |
 | 4 | Look for customers with two live subscriptions | An old double checkout can't be seen from here | Billing | A Stripe search |
 | 5 | Decide what happens to gifted plans when Stripe sends an event | Section 4 | Billing | Webhook test |
 | 6 | Fix the Go agent's failed-update report before release | It can say "up to date" unchecked | Device agent | `go test` |
 | 7 | Add a "sent" marker for the monthly digest | A rerun repeats the email | Reports | Run it twice |
 | 8 | Add a "not applicable" state for kit alerts | Wrong products leave alerts open | Kit watch | Change a product and look |
-| 9 | Work through the other 90 ignored read errors | Same cause as most of this report | All | The count in `ignoredReadErrors.baseline.json` falls |
+| 9 | Work through the other 85 ignored read errors | Same cause as most of this report | All | The count in `ignoredReadErrors.baseline.json` falls |
 | 10 | Rerun the deliberate faults after each big change to billing or finding history | It shows what the tests can't see | All | No surviving faults |

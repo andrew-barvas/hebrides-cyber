@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   deadlineWording,
   cancelSubscriptionOnce,
+  deleteOwnerBlobs,
   eraseAccount,
   findAccount,
   planErasure,
@@ -217,6 +218,43 @@ describe("eraseAccount", () => {
     expect(order).toEqual(["deleteDocs", "clearAudit", "deleteUser:u1", "clearAudit", "update:deletion_requests"]);
     expect(docs).toHaveBeenCalledWith("u1");
     expect(result.trustDocumentsDeleted).toBe(3);
+  });
+
+  describe("logos and host screenshots", () => {
+    const ME = "11111111-1111-4111-8111-111111111111";
+    const OTHER = "22222222-2222-4222-8222-222222222222";
+    const container = (names: string[], exists = true) => {
+      const left = new Set(names);
+      return {
+        left,
+        exists: async () => exists,
+        listBlobsFlat: async function* ({ prefix }: { prefix: string }) {
+          for (const name of [...left]) if (name.startsWith(prefix)) yield { name };
+        },
+        deleteBlob: async (name: string) => left.delete(name),
+      };
+    };
+
+    it("deletes this person's files and nobody else's", async () => {
+      const c = container([`branding/${ME}/a.png`, `branding/${ME}/old.png`, `branding/${OTHER}/b.png`, "blog/c.png"]);
+      expect(await deleteOwnerBlobs(c, "branding/", ME)).toBe(2);
+      expect([...c.left]).toEqual([`branding/${OTHER}/b.png`, "blog/c.png"]);
+      expect(await deleteOwnerBlobs(container([], false), "branding/", ME)).toBe(0);
+    });
+
+    it("refuses an empty id, which would match everyone's files", async () => {
+      const c = container([`branding/${OTHER}/b.png`]);
+      await expect(deleteOwnerBlobs(c, "branding/", "")).rejects.toThrow(/user id/);
+      expect(c.left.size).toBe(1);
+    });
+
+    it("go before the user does, and a failure keeps the account", async () => {
+      const { db, deleteUser } = fakeDb({ deletion_requests: [{}] });
+      const reports = async () => ({ deleted: 0, skipped: false });
+      await expect(eraseAccount(db, { ...plan, stripeToCancel: null }, { deleteReportBlobs: reports, deleteStoredImages: async () => Promise.reject(new Error("storage down")) })).rejects.toThrow("storage down");
+      expect(deleteUser).not.toHaveBeenCalled();
+      expect((await eraseAccount(db, { ...plan, stripeToCancel: null }, { deleteReportBlobs: reports, deleteStoredImages: async () => 4, now: NOW })).imagesDeleted).toBe(4);
+    });
   });
 
   it("keeps the account if deleting profile document files fails", async () => {
