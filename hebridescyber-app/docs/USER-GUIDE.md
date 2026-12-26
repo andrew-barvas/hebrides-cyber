@@ -294,9 +294,14 @@ does.
   when: the team and roles, keys and connections, sites and scans, findings,
   testing and reports. Pick a part and a period, and download it as CSV or JSON.
   The owner can read it, and so can the team's admins and auditors. Entries are
-  kept for 12 months. Phishing tests aren't in it, as a reader could be one of
+  kept for 12 months and can't be edited: each gets a fingerprint when it's
+  written, and the page says when we last checked them all and what we found.
+  Phishing tests aren't in it, as a reader could be one of
   the people tested. Two-factor changes appear when made on the account page.
 
+- **Penetration-test report for a board.** On a test's page, "Board summary
+  (PDF)" gives the short version: the summary, how many findings are fixed and
+  open, and why each open one matters. "Download PDF" is the full report.
 - **Where you're signed in.** Account lists each browser you're signed in on.
   Sign out one, or everything but the one you're using. It loses access straight
   away.

@@ -1520,7 +1520,7 @@ while the board is paused, and 600 requests an hour per account (`429` with
   Teams, webhooks and escalation on Pro and up, SIEM on Agency and up.
   Audited as `threat_alert_route.updated`.
 - `GET /api/account/activity?area=&from=&to=&cursor=&account=` →
-  `{ events, next_cursor }`: the **activity log** on `/account/activity`, 50
+  `{ events, next_cursor, check }`: the **activity log** on `/account/activity`, 50
   events at a time, newest first. Each has `created_at`, `action`, `area`,
   `what` (the action in words), `who`, `actor`, `actor_email`,
   `resource_type`, `resource_id` and `metadata`. `area` is one of `account`,
@@ -1528,6 +1528,14 @@ while the board is paused, and 600 requests an hour per account (`429` with
   `reports`, `training`. For the account owner, and admins and auditors of its
   team with `?account=<owner id>` (anyone else gets `404`). At most 366 days a
   request (default the last 30); 300 requests an hour. Reading isn't recorded.
+  `check` comes with the first page: `{ checked_at, ok }` from the last nightly
+  check of the whole log, `null` before the first, `"unknown"` if it couldn't be
+  read.
+- `GET /api/engagements/{id}/report-pdf?version=board` → the published report as
+  a board summary: the summary, counts, what is still open and why it matters,
+  without the systems, evidence or fixes. Left out or `full` gives the full
+  report; anything else is `400`. Admins preview either with
+  `GET /api/admin/engagement-report-pdf?id=&version=`.
   `src/lib/auditCatalogue.ts` lists every action, whether customers see it, and
   which details go out. Web addresses are cut to their site, our staff appear as
   "Hebrides Cyber", and phishing tests are left out, because a member of the

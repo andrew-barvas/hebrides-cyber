@@ -10,7 +10,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import { chunk, readAllRows } from "../pagedRead";
 import type { Evidence } from "./engine";
-import { ASSET_KIND_LABELS, CONFIDENCE_LABELS, NOT_SEEN_CAVEAT, VERDICT_LABELS, confidenceText, isReason, reasonText, type AssetKind, type Confidence, type Verdict } from "./reasons";
+import { ASSET_KIND_LABELS, CONFIDENCE_LABELS, NOT_SEEN_CAVEAT, VERDICT_LABELS, confidenceText, isReason, nextStepText, reasonText, type AssetKind, type Confidence, type Verdict } from "./reasons";
 import type { CheckError } from "./reconcile";
 import { STATUS_LABELS, type ExposureStatus } from "./transitions";
 
@@ -45,6 +45,8 @@ export type ExposureView = {
   reason: string;
   /** The reason in plain words. */
   reasonText: string;
+  /** What would settle it or put it right; null when the reason says so itself. */
+  nextStep: string | null;
   /** "That isn't proof it's absent..." on every Not seen row. */
   caveat: string | null;
   evidence: Evidence;
@@ -90,6 +92,7 @@ export function toExposureView(row: ExposureDbRow, asset: { kind: AssetKind; lab
     confidenceText: row.verdict === "error" ? "We couldn't read the evidence this time." : confidenceText(row.confidence, source),
     reason: row.reason,
     reasonText: isReason(row.reason) ? reasonText(row.reason, ctx) : "",
+    nextStep: isReason(row.reason) ? nextStepText(row.reason) : null,
     caveat: row.verdict === "not_seen" ? NOT_SEEN_CAVEAT : null,
     evidence,
     status: row.status,

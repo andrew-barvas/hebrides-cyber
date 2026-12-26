@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -124,6 +124,8 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   asset_list_checks: { sql: "insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", param: A },
   job_clock: { sql: "insert into job_clock (workflow, slot) values ('uptime.yml' || $1, now())", param: A },
   agent_retired_tokens: { sql: "insert into agent_retired_tokens (token_hash, device_id) values (repeat('c', 64), $1)", param: A },
+  audit_log_seals: { sql: "insert into audit_log_seals (day, entries, digest, seal) values (current_date, 0, repeat('a', 64), repeat($1::text, 64))", param: "b" },
+  audit_log_check: { sql: "insert into audit_log_check (checked_at, ok) values (now(), $1::boolean)", param: "true" },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 

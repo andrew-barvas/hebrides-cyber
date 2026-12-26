@@ -11,15 +11,33 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Label } from "@/components/ui/input";
 import { ACTIVITY_AREAS } from "@/lib/activityAreas";
 import type { ActivityRow } from "@/lib/activityLog";
+import type { AuditCheck } from "@/lib/auditSeal";
 import { activityDetails } from "@/lib/activityText";
 
 const PERIODS = { "30": "Last 30 days", "90": "Last 90 days", "365": "Last 12 months" };
 const SELECT = "h-9 min-w-0 max-w-full rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40 max-md:h-11";
 const NOT_ALLOWED = "You can't open this account's activity log. Its owner, or an admin or auditor on its team, can.";
 
-type Page = { events: ActivityRow[]; next_cursor: string | null };
+type Page = { events: ActivityRow[]; next_cursor: string | null; check?: AuditCheck | null | "unknown" };
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+
+/** What the nightly check of every entry's fingerprint found (migration 150). */
+function CheckNote({ check }: { check: AuditCheck | null | "unknown" }) {
+  if (!check) return null;
+  if (check === "unknown") return <p className="text-xs text-cybermuted">We couldn&apos;t read the last check of this log. Refresh to try again.</p>;
+  if (!check.ok)
+    return (
+      <Alert variant="warning" title="Our check of the log found a problem">
+        When we checked the whole log on {when(check.checked_at)}, something didn&apos;t match what was first recorded. It may not be in your account&apos;s entries. We&apos;re told each time this happens and will look into it.
+      </Alert>
+    );
+  return (
+    <p className="text-xs text-cybermuted">
+      Entries can&apos;t be edited. Each one gets a fingerprint when it&apos;s written, and we check them all daily. Last checked {when(check.checked_at)}: none had been changed. When a person&apos;s account is erased, their details are removed from old entries.
+    </p>
+  );
+}
 
 /** Every part of a download, joined: one heading row, or one list. */
 async function wholeFile(url: string, token: string, format: "csv" | "json"): Promise<Blob> {
@@ -51,6 +69,7 @@ export function ActivityLog({ token, account }: { token: string; account?: strin
   const [days, setDays] = useState<keyof typeof PERIODS>("30");
   const [events, setEvents] = useState<ActivityRow[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
+  const [check, setCheck] = useState<AuditCheck | null | "unknown">(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +92,7 @@ export function ActivityLog({ token, account }: { token: string; account?: strin
         const got = body.events;
         setEvents((shown) => (cursor ? [...(shown ?? []), ...got] : got));
         setNext(body.next_cursor ?? null);
+        if (!cursor) setCheck(body.check ?? null);
       } catch (err) {
         if (mine === latest.current) setError((err as Error).message);
       } finally {
@@ -172,6 +192,7 @@ export function ActivityLog({ token, account }: { token: string; account?: strin
           {busy ? "Loading…" : "Show more"}
         </Button>
       )}
+      <CheckNote check={check} />
       <p className="text-xs text-cybermuted">
         Entries are kept for 12 months. Before this page existed, many entries didn&apos;t record which account they belonged to, so older ones may be missing.
       </p>

@@ -36,6 +36,33 @@ describe("ActivityLog", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 
+  it("says what the last check of the log found, and keeps saying it on later pages", async () => {
+    const at = "2026-12-26T04:00:00Z";
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: "c1", check: { checked_at: at, ok: true } })).mockResolvedValueOnce(reply({ events: [event(2)], next_cursor: null }));
+    const first = render(<ActivityLog token="t" />);
+    expect(await screen.findByText(/none had been changed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await screen.findByText("person2@example.test");
+    expect(screen.getByText(/none had been changed/)).toBeTruthy();
+    first.unmount();
+
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: null, check: { checked_at: at, ok: false } }));
+    const bad = render(<ActivityLog token="t" />);
+    expect(await screen.findByText("Our check of the log found a problem")).toBeTruthy();
+    expect(screen.queryByText(/none had been changed/)).toBeNull();
+    bad.unmount();
+
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: null, check: "unknown" }));
+    const unread = render(<ActivityLog token="t" />);
+    expect(await screen.findByText(/couldn't read the last check/)).toBeTruthy();
+    unread.unmount();
+
+    fetchMock.mockResolvedValueOnce(reply({ events: [event(1)], next_cursor: null, check: null }));
+    render(<ActivityLog token="t" />);
+    await screen.findByText("person1@example.test");
+    expect(screen.queryByText(/none had been changed|found a problem|couldn't read/)).toBeNull();
+  });
+
   it("asks for one area of a team's account", async () => {
     fetchMock.mockImplementation(async () => reply({ events: [event(1)], next_cursor: null }));
     render(<ActivityLog token="t" account="acc" />);

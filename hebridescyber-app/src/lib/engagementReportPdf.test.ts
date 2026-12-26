@@ -6,7 +6,7 @@ import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
 import { fullCoverage } from "./engagementCoverage";
 import type { ActivityEntry } from "./engagementProgress";
-import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, renderEngagementReportHtml, type EngagementPdfInput, type EngagementPdfItem } from "./engagementReportPdf";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderEngagementBoardReportHtml, renderEngagementReportHtml, type EngagementPdfInput, type EngagementPdfItem } from "./engagementReportPdf";
 
 function item(over: Partial<EngagementPdfItem> = {}): EngagementPdfItem {
   return {
@@ -39,6 +39,70 @@ function input(over: Partial<EngagementPdfInput> = {}): EngagementPdfInput {
     ...over,
   };
 }
+
+describe("renderEngagementBoardReportHtml", () => {
+  const text = (over: Partial<EngagementPdfInput> = {}) => renderEngagementBoardReportHtml(input(over)).replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+  it("says why each open finding matters, and leaves the systems, evidence and fixes to the full report", () => {
+    const page = text({ items: [item({ analyst_note: "Seen twice.", cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", retest_note: "Same again.", attack_refs: [{ id: "T1190", name: "Exploit Public-Facing Application" }] })] });
+    expect(page).toContain("Two issues need attention.");
+    expect(page).toContain("Missing HSTS");
+    expect(page).toContain("Visitors can be downgraded to plain HTTP.");
+    for (const left of ["a.example", "legacy.example", "No Strict-Transport-Security", "Send the header", "Seen twice.", "Same again.", "CVSS", "T1190"]) expect(page).not.toContain(left);
+    expect(page).toContain("1 system was in scope, and 1 was agreed to be left out.");
+    expect(page).toContain("shorter version of the full report");
+  });
+
+  it("counts what is fixed and open, and doesn't count a false positive as a risk", () => {
+    const page = text({
+      items: [
+        item({ title: "Open one", severity: "high" }),
+        item({ title: "Fixed one", severity: "high", priority: 2, retest_status: "fixed" }),
+        item({ title: "Never real", severity: "critical", priority: 3, outcome: "false_positive" }),
+        item({ title: "Unproven one", severity: "low", priority: 4, outcome: "not_confirmed" }),
+      ],
+    });
+    expect(page).toContain("high 2 1 1");
+    expect(page).toContain("low 1 0 1");
+    expect(page).not.toContain("critical");
+    expect(page).toContain("Open one");
+    expect(page).not.toContain("Fixed one");
+    expect(page).toMatch(/Unproven one Not confirmed/);
+  });
+
+  it("shows ten and says how many more there are", () => {
+    const page = text({ items: Array.from({ length: 13 }, (_, i) => item({ title: `Finding ${i + 1}.`, priority: i + 1 })) });
+    expect(page).toContain("Finding 10.");
+    expect(page).not.toContain("Finding 11.");
+    expect(page).toContain("And 3 more, in the full report.");
+  });
+
+  it("says when nothing was found, marks a draft, escapes markup and keeps an agency's brand", () => {
+    expect(text({ items: [] })).toContain("Nothing is open.");
+    const html = renderEngagementBoardReportHtml(input({ report: { status: "draft", summary: "<script>x</script>", published_at: null, acknowledged_at: null }, items: [item({ title: "<img src=x>", business_impact: "<b>y</b>" })], branding: { name: "Acme Security" } }));
+    expect(html).toContain("DRAFT");
+    expect(html).not.toContain("<script>x");
+    expect(html).not.toContain("<img src=x>");
+    expect(html).not.toContain("<b>y</b>");
+    expect(html).toContain("Acme Security");
+    expect(html).not.toContain("Hebrides Cyber");
+  });
+
+  it("reports testing by area, leaving out what doesn't apply", () => {
+    const coverage = fullCoverage([]).map((c, i) => ({ ...c, status: i === 0 ? ("not_applicable" as const) : i < 3 ? ("done" as const) : ("not_started" as const) }));
+    expect(text({ coverage })).toContain(`Testing finished in 2 of the ${coverage.length - 1} areas that applied.`);
+  });
+
+  it("prints", async () => {
+    expect((await renderHtmlPdf(renderEngagementBoardReportHtml(input()))).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+
+  it("knows its versions and names the file for each", () => {
+    expect([undefined, "full", "board", "engineer", ["board"]].map(readReportVersionFor)).toEqual(["full", "full", "board", null, null]);
+    expect(engagementPdfFileName("ENG-1", "board")).toBe("security-testing-board-summary-eng-1.pdf");
+    expect(engagementPdfFileName("ENG-1")).toBe("security-testing-report-eng-1.pdf");
+  });
+});
 
 describe("renderEngagementReportHtml", () => {
   it("escapes markup in every analyst and finding field", () => {

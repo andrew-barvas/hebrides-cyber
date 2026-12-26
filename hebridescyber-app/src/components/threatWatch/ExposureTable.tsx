@@ -51,6 +51,7 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
         </td>
         <td className={cn(cell, "max-w-md")} data-label="Why">
           <p className="text-sm text-cybertext">{row.reasonText}</p>
+          {row.nextStep && <p className="mt-1 text-sm text-cybertext"><span className="font-medium">Next step:</span> {row.nextStep}</p>}
           {row.caveat && row.reason !== "not_seen" && row.reason !== "not_applicable" && <p className="mt-1 text-xs text-cybermuted">{row.caveat}</p>}
           {row.checkError && (
             <p className="mt-1 text-xs text-warning">

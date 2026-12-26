@@ -29,6 +29,7 @@ import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
+import { sealAndCheckAuditLog } from "../lib/auditSeal";
 import { forPublicLog } from "../lib/publicLog";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
@@ -138,6 +139,11 @@ async function main() {
   } else {
     console.log(`[retention] deleted ${audit.deleted} audit_logs row(s) older than ${AUDIT_LOG_RETENTION_DAYS} days.`);
   }
+
+  // After the deletions, so the check sees the log as it now stands (migration 150).
+  const seal = await sealAndCheckAuditLog(supabaseAdmin);
+  for (const line of seal.lines) (seal.ok ? console.log : console.error)(`[retention] ${line}`);
+  if (!seal.ok) hadError = true;
 
   if (hadError) process.exit(1);
 }
