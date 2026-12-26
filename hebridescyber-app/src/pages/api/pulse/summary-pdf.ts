@@ -1,8 +1,9 @@
 // GET /api/pulse/summary-pdf — Pulse as a one-page PDF (src/lib/pulseSummaryPdf.ts),
-// for the signed-in owner's own account. The same figures as GET /api/pulse.
+// with the same figures and the same ?account= as GET /api/pulse.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
+import { resolveFindingAccount } from "@/lib/findingAccess";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
 import { loadPulse } from "@/lib/pulse";
 import { loadPulseTrend } from "@/lib/pulseHistory";
@@ -24,21 +25,28 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
+    const account = await resolveFindingAccount(supabaseAdmin, caller, req.query.account, "view");
+    if (!account.ok) return res.status(account.status).json({ error: account.error });
+    const { ownerId } = account;
+    const shared = ownerId !== caller.ownerId;
     const [pulse, trend, profile] = await Promise.all([
-      loadPulse(supabaseAdmin, caller.ownerId, new Date(), SUMMARY_CHANGE_DAYS),
+      loadPulse(supabaseAdmin, ownerId, new Date(), { changeDays: SUMMARY_CHANGE_DAYS, shared }),
       // Only a comparison and a name: the page still answers without them.
-      loadPulseTrend(supabaseAdmin, caller.ownerId).catch((err: Error) => {
+      loadPulseTrend(supabaseAdmin, ownerId).catch((err: Error) => {
         console.error("[pulse/summary-pdf] trend could not be read:", err.message);
         return null;
       }),
-      supabaseAdmin.from("users").select("company_name").eq("id", caller.ownerId).maybeSingle(),
+      supabaseAdmin.from("users").select("company_name, email").eq("id", ownerId).maybeSingle(),
     ]);
+    // A team member can hold several accounts' copies: one that can't say whose it is isn't given out.
+    if (profile.error && shared) throw new Error(profile.error.message);
     if (profile.error) console.error("[pulse/summary-pdf] company name could not be read:", profile.error.message);
-    const company = (profile.data as { company_name: string | null } | null)?.company_name?.trim() || null;
+    const owner = profile.data as { company_name: string | null; email: string | null } | null;
+    const company = owner?.company_name?.trim() || (shared ? (owner?.email ?? null) : null);
     const pdf = await renderHtmlPdf(renderPulseSummaryHtml({ pulse, trend, company }));
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${summaryFileName(pulse.generatedAt)}"`);
+    res.setHeader("Content-Disposition", `attachment; filename="${summaryFileName(pulse.generatedAt, shared ? (company ?? undefined) : undefined)}"`);
     return res.status(200).send(pdf);
   } catch (err) {
     return respondInternalError(res, "pulse/summary-pdf", err as Error, { publicMessage: "Could not produce the PDF. Try again in a minute." });

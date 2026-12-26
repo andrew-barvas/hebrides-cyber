@@ -18,13 +18,14 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/enqueue-scheduled-scans.ts
 
 import { appendFileSync } from "node:fs";
+import { isMissingSchemaError } from "../lib/dbErrors";
 import { readAllRows } from "../lib/pagedRead";
 import { lapseExpiredGrace } from "../lib/paymentGrace";
 import { filterConsole, forPublicLog } from "../lib/publicLog";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { applySiteLimits, readRunningSites } from "../lib/siteLimits";
-import { isScanDue, type Plan } from "../lib/scanCadence";
+import { NIGHTLY_SLACK_MS, isScanDue, type Plan } from "../lib/scanCadence";
 import { isWithinScanWindow, windowMinutes, windowOpenedAt, windowSlackMs, type ScanWindow } from "../lib/scanWindows";
 import { recentRecheckRuns, type RecheckRuns } from "../lib/threatWatch/recheckRuns";
 
@@ -89,6 +90,18 @@ async function main() {
     console.error("Failed to fetch monitored targets:", (err as Error).message);
     return process.exit(1);
   }
+
+  // Its own read, so a database without migration 147 still scans everything on
+  // the plan's schedule. Any other failure stops the run: scanning a site more
+  // often than its owner chose isn't a safe guess.
+  const chosen = await readAllRows<{ id: string; scan_every_days: number }>(() =>
+    supabaseAdmin.from("monitored_targets").select("id, scan_every_days").not("scan_every_days", "is", null)
+  );
+  if (!chosen.ok && !isMissingSchemaError(chosen.error)) {
+    console.error("Failed to read how often sites are scanned:", chosen.error.message);
+    return process.exit(1);
+  }
+  const everyDays = new Map(chosen.ok ? chosen.rows.map((r) => [r.id, r.scan_every_days]) : []);
 
   // A recheck (Threat Watch's or E-79's) is a narrowed look at one asset:
   // neither a queued one nor a finished one stands in for the site's own scan.
@@ -187,9 +200,12 @@ async function main() {
         unreadable(target.id, "scans", lastScansError);
         continue;
       }
+      // Only for a site without a window, which just the nightly run looks at:
+      // the hourly runs would scan an all-day window every 18 hours.
+      const slackMs = windowMinutes(window) === null ? NIGHTLY_SLACK_MS : windowSlackMs(window);
       const lastScan = (lastScans ?? []).find((s) => !rechecks.scanIds.has(s.id));
 
-      if (!isScanDue(plan, lastScan?.created_at ?? null, new Date(), windowSlackMs(window))) {
+      if (!isScanDue(plan, lastScan?.created_at ?? null, new Date(), slackMs, everyDays.get(target.id) ?? null)) {
         skippedTooRecent++;
         continue;
       }

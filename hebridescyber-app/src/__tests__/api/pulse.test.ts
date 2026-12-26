@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const m = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), load: vi.fn(), trend: vi.fn(), db: { marker: "db" } }));
+const m = vi.hoisted(() => ({ auth: vi.fn(), rate: vi.fn(), load: vi.fn(), trend: vi.fn(), account: vi.fn(), db: { marker: "db" } }));
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: m.auth, supabaseAdmin: m.db }));
+vi.mock("@/lib/findingAccess", () => ({ resolveFindingAccount: m.account }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: m.rate }));
 vi.mock("@/lib/pulse", () => ({ loadPulse: m.load }));
 vi.mock("@/lib/pulseHistory", () => ({ loadPulseTrend: m.trend }));
@@ -19,17 +20,30 @@ async function call(method: RequestMethod = "GET", query: Record<string, string>
 beforeEach(() => {
   m.auth.mockReset().mockResolvedValue({ ownerId: "me" });
   m.rate.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+  m.account.mockReset().mockResolvedValue({ ok: true, ownerId: "me", canAct: true });
   m.load.mockReset().mockResolvedValue({ attention: [] });
   m.trend.mockReset().mockResolvedValue(null);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 describe("GET /api/pulse", () => {
-  it("answers for the caller's own account, whatever account the address names", async () => {
-    const res = await call("GET", { account: "someone-else", owner: "someone-else" });
+  it("answers for the caller's own account", async () => {
+    const res = await call("GET", { owner: "someone-else" });
     expect(res._getStatusCode()).toBe(200);
-    expect(m.load).toHaveBeenCalledWith(m.db, "me");
+    expect(m.load).toHaveBeenCalledWith(m.db, "me", expect.any(Date), { shared: false });
     expect(res.getHeader("Cache-Control")).toBe("private, no-store");
+  });
+
+  it("answers for a team's account only when the caller is on that team", async () => {
+    m.account.mockResolvedValue({ ok: true, ownerId: "boss", canAct: false });
+    await call("GET", { account: "boss" });
+    expect(m.account).toHaveBeenCalledWith(m.db, { ownerId: "me" }, "boss", "view");
+    expect(m.load).toHaveBeenCalledWith(m.db, "boss", expect.any(Date), { shared: true });
+    expect(m.trend).toHaveBeenCalledWith(m.db, "boss");
+    m.load.mockClear();
+    m.account.mockResolvedValue({ ok: false, status: 404, error: "No such account on your teams." });
+    expect((await call("GET", { account: "stranger" }))._getStatusCode()).toBe(404);
+    expect(m.load).not.toHaveBeenCalled();
   });
 
   it("adds the trend, and still answers when only that can't be read", async () => {

@@ -99,6 +99,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "domain_verification.renewed": show("sites", "Site ownership proof renewed", [], "system"),
   "domain_verification.lapsed": show("sites", "Site ownership proof ran out", [], "system"),
   "scan_window.updated": show("sites", "Scan times changed", ["start", "end", "tz"]),
+  "scan_frequency.updated": show("sites", "How often a site is scanned changed", ["every_days"]),
   "scan.started": show("sites", "Scan started running", ["target_url", "scan_profile"], "system"),
   "scan.completed": show("sites", "Scan finished", ["target_url", "score"], "system"),
   "scan.failed": show("sites", "Scan failed", ["target_url"], "system"),

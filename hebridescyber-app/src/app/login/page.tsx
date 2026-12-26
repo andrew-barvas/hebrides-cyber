@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getSession, signInWithMagicLink, signInWithPassword } from "@/lib/auth";
+import { getUser, signInWithMagicLink, signInWithPassword } from "@/lib/auth";
 import { safeNextPath } from "@/lib/safeRedirect";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
 import { showsDeveloperHints } from "@/lib/siteEnv";
@@ -34,8 +34,10 @@ function LoginForm() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    getSession().then((session) => {
-      if (session) router.replace(redirectTo);
+    // Ask the server: a saved sign-in may have been ended from another device,
+    // and forwarding on that would only bounce back here.
+    getUser().then((user) => {
+      if (user) router.replace(redirectTo);
     });
   }, [router, redirectTo]);
 
@@ -50,7 +52,9 @@ function LoginForm() {
       if (signInError) {
         setError(signInError.message);
       } else {
-        router.replace(redirectTo);
+        // A full page load: the router may still hold a redirect back to this page
+        // from before they signed in, and would reuse it.
+        window.location.assign(redirectTo);
       }
       return;
     }

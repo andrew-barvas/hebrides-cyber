@@ -4,12 +4,14 @@ import { activeTestingEnabled } from "@/lib/activeTesting";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { getSession } from "@/lib/auth";
+import { SCAN_INTERVAL_DAYS, type Plan } from "@/lib/scanCadence";
 import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
+import { ScanFrequencyConfig } from "./ScanFrequencyConfig";
 import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
 type Target = { id: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
@@ -82,6 +84,9 @@ export default function MonitoredTargets() {
   /** A team member can also see the sites of the account they belong to, which aren't theirs to choose between. */
   const [own, setOwn] = useState<ReadonlySet<string>>(new Set());
 
+  /** How often each of your own sites is scanned (migration 147). null hides the control: it couldn't be read, or a weekly plan has nothing to choose. */
+  const [frequency, setFrequency] = useState<Record<string, number | null> | null>(null);
+
   async function load() {
     const {
       data: { user },
@@ -114,6 +119,14 @@ export default function MonitoredTargets() {
     setPaused(new Set(mine.filter((r) => r.paused_at).map((r) => r.id)));
 
     if (user) {
+      const [{ data: often, error: oftenError }, { data: sub, error: subError }] = await Promise.all([
+        supabase.from("monitored_targets").select("id, scan_every_days").eq("owner", user.id),
+        supabase.from("subscriptions").select("plan").eq("owner", user.id).maybeSingle(),
+      ]);
+      const plan = (sub as { plan: Plan } | null)?.plan;
+      const choice = !oftenError && !subError && plan && SCAN_INTERVAL_DAYS[plan] < 7;
+      setFrequency(choice ? Object.fromEntries(((often ?? []) as Array<{ id: string; scan_every_days: number | null }>).map((r) => [r.id, r.scan_every_days])) : null);
+
       // On error (e.g. migration 018 not yet applied to this database —
       // the function doesn't exist), leave cap as null ("unknown") rather
       // than defaulting to 0, which would wrongly disable the add-site
@@ -268,6 +281,7 @@ export default function MonitoredTargets() {
                   currentProfile={t.scan_profile ?? "full"}
                   onChange={load}
                 />
+                {frequency && t.id in frequency && <ScanFrequencyConfig targetUrl={t.target_url} everyDays={frequency[t.id]} onChange={load} />}
                 <ScanWindowConfig
                   targetUrl={t.target_url}
                   current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}

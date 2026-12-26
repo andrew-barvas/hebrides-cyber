@@ -20,6 +20,7 @@ const { getUserMock, fromMock, rpcMock, insertMock, state } = vi.hoisted(() => (
     paused: [] as string[],
     pausesFail: false,
     theirs: [] as string[],
+    plan: "basic",
   },
 }));
 
@@ -41,6 +42,7 @@ beforeEach(() => {
   state.paused = [];
   state.pausesFail = false;
   state.theirs = [];
+  state.plan = "basic";
   getUserMock.mockResolvedValue({ data: { user: { id: "user-1" } } });
   rpcMock.mockImplementation(() => Promise.resolve({ data: state.cap, error: null }));
   insertMock.mockReset();
@@ -50,6 +52,9 @@ beforeEach(() => {
     if (table === "monitored_targets") {
       return {
         select: (columns: string) =>
+          columns === "id, scan_every_days"
+            ? { eq: (column: string, value: string) => Promise.resolve({ data: state.targets.filter((t) => column === "owner" && value === (state.theirs.includes(t.id) ? "someone" : "user-1")).map((t) => ({ id: t.id, scan_every_days: 7 })), error: null }) }
+            :
           columns === "id, owner, paused_at"
             ? Promise.resolve(state.pausesFail ? { data: null, error: { message: "down" } } : { data: state.targets.map((t) => ({ id: t.id, owner: state.theirs.includes(t.id) ? "someone" : "user-1", paused_at: state.paused.includes(t.id) ? "2027-01-01T00:00:00Z" : null })), error: null })
             : { order: () => Promise.resolve({ data: state.targets, error: null }) },
@@ -57,6 +62,7 @@ beforeEach(() => {
         delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
       };
     }
+    if (table === "subscriptions") return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: { plan: state.plan }, error: null }) }) }) };
     if (table === "target_auth_credentials") {
       return {
         select: () => ({
@@ -69,6 +75,22 @@ beforeEach(() => {
 });
 
 describe("MonitoredTargets", () => {
+  it("lets a daily plan choose how often each of its own sites is scanned, and offers a weekly plan nothing", async () => {
+    state.targets = [
+      { id: "t1", target_url: "https://example.com", created_at: "2026-01-01T00:00:00Z" },
+      { id: "t2", target_url: "https://theirs.test", created_at: "2026-01-01T00:00:00Z" },
+    ];
+    state.theirs = ["t2"];
+    state.plan = "pro";
+    const { unmount } = render(<MonitoredTargets />);
+    expect((await screen.findAllByLabelText(/^Scanned/)).map((s) => (s as HTMLSelectElement).value)).toEqual(["7"]);
+    unmount();
+    state.plan = "basic";
+    render(<MonitoredTargets />);
+    await screen.findByText("https://example.com");
+    expect(screen.queryByLabelText(/^Scanned/)).toBeNull();
+  });
+
   it("shows how many of the plan's site cap are used", async () => {
     state.targets = [{ id: "t1", target_url: "https://example.com", created_at: "2026-01-01T00:00:00Z" }];
     state.cap = 3;
@@ -325,7 +347,9 @@ describe("MonitoredTargets criticality (067)", () => {
       if (table === "monitored_targets") {
         return {
           select: (cols: string) =>
-            cols.includes("criticality")
+            cols === "id, scan_every_days"
+              ? { eq: () => Promise.resolve({ data: [], error: null }) }
+              : cols.includes("criticality")
               ? Promise.resolve(importance.result)
               : { order: () => Promise.resolve({ data: state.targets, error: null }) },
           update: updateMock,
@@ -333,6 +357,7 @@ describe("MonitoredTargets criticality (067)", () => {
           delete: () => ({ eq: () => Promise.resolve({ error: null }) }),
         };
       }
+      if (table === "subscriptions") return { select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }) };
       if (table === "target_auth_credentials") return { select: () => ({ in: () => Promise.resolve({ data: [], error: null }) }) };
       throw new Error(`unexpected table in test: ${table}`);
     });
