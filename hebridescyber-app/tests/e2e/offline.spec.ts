@@ -19,7 +19,7 @@ test("with no connection, a signed-in page says so and shows nothing old", async
 
   await context.setOffline(true);
   await page.goto("/dashboard/findings", { waitUntil: "load" });
-  await expect(page.getByRole("heading", { name: "You're not connected" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "We can't reach Hebrides Cyber" })).toBeVisible();
 
   const stored = await page.evaluate(async () => {
     const out: string[] = [];
@@ -30,7 +30,7 @@ test("with no connection, a signed-in page says so and shows nothing old", async
 
   await context.setOffline(false);
   await page.getByRole("link", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { name: "You're not connected" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "We can't reach Hebrides Cyber" })).toHaveCount(0);
   await expect(page).toHaveURL(/\/dashboard\/findings$/);
 });
 

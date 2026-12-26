@@ -56,6 +56,16 @@ describe("/api/account/aws-role-credential", () => {
     expect(decryptCredentials(stored.credentials_encrypted)).toMatchObject({ authMode: "role", externalId: json.externalId, roleArn: "" });
   });
 
+  it("leaves a saved role alone when it can't be opened, rather than giving it a new external id", async () => {
+    await call("POST", { label: "prod" });
+    rowsRef.rows = [{ id: "c1", label: "prod", credentials_encrypted: upsertMock.mock.calls[0][0].credentials_encrypted }];
+    upsertMock.mockClear();
+    process.env.CREDENTIALS_ENC_KEY = Buffer.alloc(32, 8).toString("base64");
+    expect((await call("POST", { label: "prod" })).status).toBe(409);
+    expect(upsertMock).not.toHaveBeenCalled();
+    expect((await call("POST", { label: "other" })).status).toBe(200);
+  });
+
   it("step 2 keeps the same external id when the role ARN is saved", async () => {
     const first = await call("POST", { label: "prod" });
     rowsRef.rows = [{ id: "r1", label: "prod", credentials_encrypted: upsertMock.mock.calls[0][0].credentials_encrypted }];

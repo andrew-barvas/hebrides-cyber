@@ -19,7 +19,7 @@
 // Fail-closed: if the key is unset, writes refuse (the API returns 503) rather
 // than silently storing plaintext again. Legacy plaintext rows written before
 // this remain readable (decrypt passes them through) until they are re-saved.
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 const ALGO = "aes-256-gcm";
 
@@ -41,6 +41,15 @@ export function secondKeyState(): "none" | "ready" | "invalid" {
   if (!process.env.CREDENTIALS_ENC_KEY_SECOND) return "none";
   const second = getSecondKey();
   return second && !getKey()?.equals(second) ? "ready" : "invalid";
+}
+
+/**
+ * A short code for each key, to check that two places hold the same one. The
+ * keys are random, so the code says nothing about them.
+ */
+export function keyCodes(): { current: string | null; second: string | null } {
+  const code = (key: Buffer | null) => key && createHash("sha256").update("hc-key-code:").update(key).digest("hex").slice(0, 8);
+  return { current: code(getKey()), second: code(getSecondKey()) };
 }
 
 /** Whether a valid 32-byte CREDENTIALS_ENC_KEY is configured. */

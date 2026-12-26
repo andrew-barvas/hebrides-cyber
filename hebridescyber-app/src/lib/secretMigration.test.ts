@@ -2,31 +2,37 @@ import { execFileSync } from "node:child_process";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decryptCredentials, decryptSecret, encryptCredentials, encryptSecret, isEncryptedBlob, isEncryptedSecret } from "./credentialEncryption";
-import { STRING_SECRET_TARGETS, encryptExistingSecrets } from "./secretMigration";
+import { STRING_SECRET_TARGETS, allOnCurrentKey, encryptExistingSecrets } from "./secretMigration";
 
 const TEST_KEY = Buffer.alloc(32, 7).toString("base64");
 
 type Row = Record<string, unknown> & { id: string };
 
 /** A tiny in-memory stand-in for the three calls the migration makes. */
-function fakeDb(tables: Record<string, Row[]>, opts: { failUpdatesFor?: string[]; missing?: string[]; beforeUpdate?: (row: Row) => void } = {}) {
+function fakeDb(tables: Record<string, Row[]>, opts: { failUpdatesFor?: string[]; missing?: string[]; beforeUpdate?: (row: Row) => void; afterPage?: (table: string) => void; cap?: number } = {}) {
   const updates: Array<{ table: string; id: string; patch: Record<string, unknown> }> = [];
   const db = {
     from(table: string) {
       return {
         select() {
-          let from = 0;
-          let to = Infinity;
+          let after = "";
+          let count = Infinity;
           const q = {
             order: () => q,
-            range: (f: number, t: number) => {
-              from = f;
-              to = t;
+            gt: (_col: string, id: string) => {
+              after = id;
+              return q;
+            },
+            limit: (n: number) => {
+              count = Math.min(n, opts.cap ?? Infinity);
               return q;
             },
             then: (resolve: (v: unknown) => void) => {
               if (opts.missing?.includes(table)) return resolve({ data: null, error: { code: "42P01", message: "no such table" } });
-              resolve({ data: (tables[table] ?? []).slice(from, to + 1), error: null });
+              // Copies, as a real answer is: a later save doesn't change what was read.
+              const page = (tables[table] ?? []).filter((r) => r.id > after).slice(0, count).map((r) => ({ ...r }));
+              opts.afterPage?.(table);
+              resolve({ data: page, error: null });
             },
           };
           return q;
@@ -44,6 +50,16 @@ function fakeDb(tables: Record<string, Row[]>, opts: { failUpdatesFor?: string[]
             like: (col: string, pattern: string) => {
               expect(pattern.endsWith(":%")).toBe(true);
               tests.push((row) => String(row[col]).startsWith(pattern.slice(0, -1)));
+              return q;
+            },
+            not: (col: string, op: string, pattern: string) => {
+              expect([op, pattern]).toEqual(["like", "enc:v1:%"]);
+              tests.push((row) => typeof row[col] === "string" && !String(row[col]).startsWith("enc:v1:")); // NULL never matches
+              return q;
+            },
+            is: (col: string, value: null) => {
+              const [name, key] = col.split("->>");
+              tests.push((row) => ((row[name] as Record<string, unknown>)[key] ?? null) === value);
               return q;
             },
             select: async () => {
@@ -162,6 +178,40 @@ describe("encryptExistingSecrets", () => {
     expect(report[0].rewritten).toBe(2);
   });
 
+  it("never writes an old plaintext value over one saved while it ran", async () => {
+    const tables = seed();
+    const saved = encryptSecret("newer");
+    const { db } = fakeDb(tables, {
+      beforeUpdate: (row) => {
+        if (row.id === "t1") row.github_token = saved;
+        if (row.id === "a2") row.basic_password = null; // switched to a cookie
+        if (row.id === "c1") row.credentials_encrypted = encryptCredentials({ clientSecret: "newer" });
+      },
+    });
+    const report = await encryptExistingSecrets(db, { dryRun: false });
+    expect(tables.ticket_integrations[0].github_token).toBe(saved);
+    expect(tables.target_auth_credentials[1].basic_password).toBeNull();
+    expect(decryptCredentials(tables.cloud_credentials[0].credentials_encrypted)).toEqual({ clientSecret: "newer" });
+    expect(report.map((r) => r.changed ?? 0)).toEqual([1, 1, 0, 0, 0, 1]);
+  });
+
+  it("reads every row when one is deleted meanwhile, or the server sends short pages", async () => {
+    const many: Row[] = Array.from({ length: 1203 }, (_, i) => ({ id: `r${String(i).padStart(5, "0")}`, github_token: `tok-${i}` }));
+    let deleted = false;
+    const { db } = fakeDb({ ticket_integrations: many }, {
+      cap: 100,
+      afterPage: () => {
+        if (!deleted) many.splice(0, 1);
+        deleted = true;
+      },
+      beforeUpdate: () => undefined,
+      failUpdatesFor: ["r00000"],
+    });
+    const report = await encryptExistingSecrets(db, { dryRun: false });
+    expect(report[0].scanned).toBe(1203);
+    expect(many.every((r) => isEncryptedSecret(r.github_token))).toBe(true);
+  });
+
   it("pages through more rows than one request returns", async () => {
     const many: Row[] = Array.from({ length: 1203 }, (_, i) => ({ id: `r${String(i).padStart(5, "0")}`, provider: "github", github_token: `tok-${i}` }));
     const tables = { ticket_integrations: many, target_auth_credentials: [] as Row[], cloud_credentials: [] as Row[] };
@@ -242,6 +292,14 @@ describe("changing the key", () => {
     expect(updates).toHaveLength(0);
     expect(report.map((r) => r.unreadable ?? 0)).toEqual([1, 1, 0, 0, 2, 1]);
     expect(report.every((r) => r.alreadySecure === 0)).toBe(true);
+  });
+
+  it("says the second key can go only when every table was read and nothing is left on it", async () => {
+    const tables = sealedWithOld();
+    expect(allOnCurrentKey(await encryptExistingSecrets(fakeDb(tables).db, { dryRun: true }))).toBe(false);
+    await encryptExistingSecrets(fakeDb(tables).db, { dryRun: false });
+    expect(allOnCurrentKey(await encryptExistingSecrets(fakeDb(tables).db, { dryRun: true }))).toBe(true);
+    expect(allOnCurrentKey(await encryptExistingSecrets(fakeDb(tables, { missing: ["engagement_secrets"] }).db, { dryRun: true }))).toBe(false);
   });
 
   // A key change would leave a forgotten one unreadable. If this fails, add the

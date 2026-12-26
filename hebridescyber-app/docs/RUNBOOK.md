@@ -786,24 +786,31 @@ third-party credential unrecoverable.
   returns 503 until the key is set.
 
 **Changing it.** Everything can be read with either of two keys, and is written
-with `CREDENTIALS_ENC_KEY`. Do the steps in order, in GitHub **and** Azure each
-time, so the site and the scan workers never hold a value the other can't read.
+with `CREDENTIALS_ENC_KEY`. "Both places" means GitHub and Azure, and the
+Container Apps scan-worker job too if it has been set up. Both show a short code
+for each key they have: the "Encrypt stored secrets" job prints GitHub's, and
+the admin Overview shows the website's. Keep to the order below.
 
 1. Take a backup (`BACKUP-RESTORE.md`). Make the new key and save it in the
    password manager. Keep the old one: older backups need it.
 2. Set `CREDENTIALS_ENC_KEY_SECOND` to the **new** key in both places. Nothing is
-   written with it yet; now both sides can read it.
-3. In both places, set `CREDENTIALS_ENC_KEY` to the **new** key and
-   `CREDENTIALS_ENC_KEY_SECOND` to the **old** one. Let any scan that is running
-   finish.
-4. Run "Encrypt stored secrets" without the tick, then with it, then without it
-   again. The last run must end "Nothing needs the second key any more".
+   written with it yet; it lets both sides read it. Run "Encrypt stored secrets"
+   without the tick and check both codes match the admin Overview. Then wait for
+   every scan that was already running to finish: it still has only the old key.
+3. In GitHub, set `CREDENTIALS_ENC_KEY_SECOND` to the **old** key **first**, then
+   `CREDENTIALS_ENC_KEY` to the **new** one. In Azure, swap the two in one save.
+4. Run it without the tick again and check both codes match the admin Overview.
+   **Don't go on until they do.** Wait for running scans once more, then run it
+   with the tick, then without. The last run must end "Every stored value is on
+   key", followed by the **new** key's code.
 5. Remove `CREDENTIALS_ENC_KEY_SECOND` from both places.
 
 It can stop at any step, and step 4 can be run again. "Opened by neither key"
 means a value was sealed with some other key: don't remove anything until you
 know why, or ask that customer to enter it again. If the old key has leaked,
 the credentials themselves may have been read: ask customers to replace them too.
+After restoring a backup made before the change, set the old key as
+`CREDENTIALS_ENC_KEY_SECOND` in both places and repeat steps 4 and 5.
 Not yet done on a real system.
 
 ### 7.5 Telling people

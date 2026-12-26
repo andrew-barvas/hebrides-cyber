@@ -15,8 +15,8 @@
 // or from GitHub: Actions -> "Encrypt stored secrets" -> Run workflow.
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
-import { isCredentialEncryptionConfigured, secondKeyState } from "../lib/credentialEncryption";
-import { encryptExistingSecrets } from "../lib/secretMigration";
+import { isCredentialEncryptionConfigured, keyCodes, secondKeyState } from "../lib/credentialEncryption";
+import { allOnCurrentKey, encryptExistingSecrets } from "../lib/secretMigration";
 
 async function main() {
   const dryRun = !process.argv.includes("--confirm");
@@ -30,25 +30,24 @@ async function main() {
     console.error("CREDENTIALS_ENC_KEY_SECOND isn't a 32-byte key, or is the same as CREDENTIALS_ENC_KEY. Nothing was read.");
     process.exit(1);
   }
-  console.log(second === "ready" ? "A second key is set: anything still on it is sealed again with the current one." : "No second key is set.");
+  const codes = keyCodes();
+  console.log(`Current key: ${codes.current ?? "not set"}. Second key: ${codes.second ?? "not set"}. The admin Overview shows the same codes for the website's keys.`);
 
   const db = createScriptSupabase();
   console.log(dryRun ? "DRY RUN — nothing will be changed. Pass --confirm to encrypt." : "Encrypting legacy plaintext secrets…");
 
   const results = await encryptExistingSecrets(db, { dryRun });
   let failed = 0;
-  let left = 0;
   for (const r of results) {
     if (r.missing) {
       console.log(`${r.table}: table doesn't exist yet — skipped`);
       continue;
     }
     failed += r.failed + (r.unreadable ?? 0) + (r.changed ?? 0);
-    left += r.resealed ?? 0;
     const verb = dryRun ? "would rewrite" : "rewrote";
     console.log(`${r.table}: ${r.scanned} rows, ${verb} ${r.rewritten}, already secure ${r.alreadySecure}${r.resealed ? `, of which ${r.resealed} on the second key` : ""}${r.unreadable ? `, OPENED BY NEITHER KEY ${r.unreadable}` : ""}${r.changed ? `, saved again meanwhile ${r.changed}` : ""}${r.failed ? `, FAILED ${r.failed}` : ""}`);
   }
-  if (second === "ready" && dryRun) console.log(failed === 0 && left === 0 ? "Nothing needs the second key any more: it can be removed." : "The second key is still needed.");
+  if (dryRun) console.log(allOnCurrentKey(results) ? `Every stored value is on key ${codes.current}.` : "Not every stored value is on the current key, or a table couldn't be read.");
   if (failed > 0) process.exit(1);
 }
 

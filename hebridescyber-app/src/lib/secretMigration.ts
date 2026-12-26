@@ -1,8 +1,7 @@
 // Seals the secrets that aren't sealed with today's key: ones still on the second
 // key while the key is being changed (docs/RUNBOOK.md 7.4), and ones saved before
-// they were stored encrypted. About the second kind: encrypt the secrets that were saved before they were stored
-// encrypted. New saves are encrypted by the API routes (credentialEncryption.ts);
-// legacy rows stay readable as plaintext until they are re-saved, which a
+// they were stored encrypted. New saves are encrypted by the API routes
+// (credentialEncryption.ts); legacy rows stay readable as plaintext until they are re-saved, which a
 // customer who never touches their integration never does. This rewrites them.
 //
 // Idempotent and safe to re-run: a value that is already encrypted is left
@@ -26,6 +25,8 @@ export const STRING_SECRET_TARGETS: ReadonlyArray<{ table: string; fields: reado
 ];
 
 const PAGE_SIZE = 500;
+/** What every sealed string starts with, for a filter. */
+const SEALED = "enc:v1:%";
 
 export type TableOutcome = {
   table: string;
@@ -49,24 +50,26 @@ export type TableOutcome = {
 
 type Row = Record<string, unknown> & { id: string };
 
+// Pages on the id, not an offset, which skips a row when an earlier one is
+// deleted meanwhile, and ends only at an empty page: a short one may just mean
+// the server sends fewer (see pagedRead.ts).
 async function forEachRow(
   db: SupabaseClient,
   table: string,
   visit: (row: Row) => Promise<void>
 ): Promise<{ missing: boolean }> {
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await db
-      .from(table)
-      .select("*")
-      .order("id", { ascending: true })
-      .range(from, from + PAGE_SIZE - 1);
+  for (let after: string | null = null; ; ) {
+    let q = db.from(table).select("*");
+    if (after) q = q.gt("id", after);
+    const { data, error } = await q.order("id", { ascending: true }).limit(PAGE_SIZE);
     if (error) {
       if (isMissingSchemaError(error)) return { missing: true };
       throw new Error(`${table}: ${error.message}`);
     }
     const rows = (data ?? []) as Row[];
+    if (rows.length === 0) return { missing: false };
     for (const row of rows) await visit(row);
-    if (rows.length < PAGE_SIZE) return { missing: false };
+    after = rows[rows.length - 1].id;
   }
 }
 
@@ -99,11 +102,15 @@ async function rewriteStringSecrets(db: SupabaseClient, table: string, fields: r
       return;
     }
     if (!dryRun) {
-      // Only over the sealed values just read: someone may have saved a new one
-      // since. Matched by its start, which holds the random IV, as a whole
-      // recorded sign-in is too long for a web address.
+      // Only over the values just read: someone may have saved a new one since.
+      // A sealed one is matched by its start, which holds the random IV, as a
+      // whole recorded sign-in is too long for a web address. Every save seals,
+      // so one read as plaintext is unchanged only if it still isn't sealed.
       let q = db.from(table).update(patch).eq("id", row.id);
-      for (const f of Object.keys(patch)) if (isEncryptedSecret(row[f])) q = q.like(f, `${row[f].split(":").slice(0, 3).join(":")}:%`);
+      for (const f of Object.keys(patch)) {
+        const v = row[f];
+        q = isEncryptedSecret(v) ? q.like(f, `${v.split(":").slice(0, 3).join(":")}:%`) : q.not(f, "like", SEALED);
+      }
       const { data, error } = await q.select("id");
       if (error) return void out.failed++;
       if ((data ?? []).length === 0) return void (out.changed = (out.changed ?? 0) + 1);
@@ -124,12 +131,11 @@ async function rewriteCloudCredentials(db: SupabaseClient, dryRun: boolean): Pro
     if (state === "neither") return void (out.unreadable = (out.unreadable ?? 0) + 1);
     if (state === "current") return void out.alreadySecure++;
     if (!dryRun) {
-      let q = db
+      const q = db
         .from("cloud_credentials")
         .update({ credentials_encrypted: encryptCredentials(decryptCredentials(value)) })
         .eq("id", row.id);
-      if (isEncryptedBlob(value)) q = q.eq("credentials_encrypted->>iv", value.iv);
-      const { data, error } = await q.select("id");
+      const { data, error } = await (isEncryptedBlob(value) ? q.eq("credentials_encrypted->>iv", value.iv) : q.is("credentials_encrypted->>iv", null)).select("id");
       if (error) return void out.failed++;
       if ((data ?? []).length === 0) return void (out.changed = (out.changed ?? 0) + 1);
     }
@@ -138,6 +144,11 @@ async function rewriteCloudCredentials(db: SupabaseClient, dryRun: boolean): Pro
   });
   if (missing) out.missing = true;
   return out;
+}
+
+/** Whether a dry run found every stored value on the current key, with every table read. */
+export function allOnCurrentKey(results: TableOutcome[]): boolean {
+  return results.every((r) => !r.missing && r.rewritten + r.failed + (r.unreadable ?? 0) + (r.changed ?? 0) === 0);
 }
 
 /** Encrypts every legacy plaintext secret, and seals again whatever is on the second key. With `dryRun`, only reports what it would change. */

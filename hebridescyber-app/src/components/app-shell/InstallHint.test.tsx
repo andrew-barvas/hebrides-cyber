@@ -1,16 +1,21 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setOffer } from "@/lib/installOffer";
 import InstallHint from "./InstallHint";
+import InstallOffer from "./InstallOffer";
 
 const agent = (ua: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X)";
 let standalone = false;
+let phone = true;
 
 beforeEach(() => {
   localStorage.clear();
   standalone = false;
+  phone = true;
+  setOffer(null);
   vi.useFakeTimers();
-  vi.stubGlobal("matchMedia", () => ({ matches: standalone }));
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("standalone") ? standalone : phone }));
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -19,7 +24,7 @@ afterEach(() => {
 });
 
 const show = () => {
-  const view = render(<InstallHint />);
+  const view = render(<><InstallOffer /><InstallHint /></>);
   act(() => void vi.runAllTimers());
   return view;
 };
@@ -37,6 +42,23 @@ describe("InstallHint", () => {
     expect(event.defaultPrevented).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     expect(event.prompt).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
+  it("keeps an offer that came before the dashboard opened, and across pages", () => {
+    const { rerender } = render(<InstallOffer />);
+    offer();
+    rerender(<><InstallOffer /><InstallHint /></>);
+    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+    rerender(<InstallOffer />);
+    rerender(<><InstallOffer /><InstallHint /></>);
+    expect(screen.getByRole("button", { name: "Add" })).toBeTruthy();
+  });
+
+  it("leaves the browser's own prompt alone where our hint won't show", () => {
+    phone = false;
+    show();
+    expect(offer().defaultPrevented).toBe(false);
     expect(screen.queryByRole("region")).toBeNull();
   });
 
