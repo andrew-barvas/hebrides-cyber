@@ -1528,18 +1528,19 @@ while the board is paused, and 600 requests an hour per account (`429` with
   `reports`, `training`. For the account owner, and admins and auditors of its
   team with `?account=<owner id>` (anyone else gets `404`). At most 366 days a
   request (default the last 30); 300 requests an hour. Reading isn't recorded.
-  `check` comes with the first page: `{ checked_at, ok }` from the last nightly
-  check of the whole log, `null` before the first, `"unknown"` if it couldn't be
+  `check` comes with the first page: `{ checked_at, ok, explained }` from the last
+  nightly check of the whole log (`explained`: days with a problem already looked
+  into), `null` before the first, `"unknown"` if it couldn't be
   read.
+  `src/lib/auditCatalogue.ts` lists every action, whether customers see it, and
+  which details go out. Web addresses are cut to their site, our staff appear as
+  "Hebrides Cyber", and phishing tests are left out, because a member of the
+  team could be one of the people tested.
 - `GET /api/engagements/{id}/report-pdf?version=board` → the published report as
   a board summary: the summary, counts, what is still open and why it matters,
   without the systems, evidence or fixes. Left out or `full` gives the full
   report; anything else is `400`. Admins preview either with
   `GET /api/admin/engagement-report-pdf?id=&version=`.
-  `src/lib/auditCatalogue.ts` lists every action, whether customers see it, and
-  which details go out. Web addresses are cut to their site, our staff appear as
-  "Hebrides Cyber", and phishing tests are left out, because a member of the
-  team could be one of the people tested.
 - `POST /api/account/two-factor` `{ change: "enabled" | "removed", factorId }`
   records a change to the caller's own two-factor sign-in, if Supabase's list
   of their authenticators agrees (`409` if not). The page sends it after the

@@ -22,20 +22,29 @@ type Page = { events: ActivityRow[]; next_cursor: string | null; check?: AuditCh
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
+/** A night missed, and some hours over. */
+const STALE_MS = 50 * 3_600_000;
+
 /** What the nightly check of every entry's fingerprint found (migration 150). */
 function CheckNote({ check }: { check: AuditCheck | null | "unknown" }) {
+  const [now] = useState(() => Date.now());
   if (!check) return null;
   if (check === "unknown") return <p className="text-xs text-cybermuted">We couldn&apos;t read the last check of this log. Refresh to try again.</p>;
   if (!check.ok)
     return (
       <Alert variant="warning" title="Our check of the log found a problem">
-        When we checked the whole log on {when(check.checked_at)}, something didn&apos;t match what was first recorded. It may not be in your account&apos;s entries. We&apos;re told each time this happens and will look into it.
+        When we checked the whole log on {when(check.checked_at)}, something didn&apos;t match its fingerprint. It may not be in your account&apos;s entries. We&apos;ll look into it.
       </Alert>
     );
+  const stale = now - new Date(check.checked_at).getTime() > STALE_MS;
   return (
-    <p className="text-xs text-cybermuted">
-      Entries can&apos;t be edited. Each one gets a fingerprint when it&apos;s written, and we check them all daily. Last checked {when(check.checked_at)}: none had been changed. When a person&apos;s account is erased, their details are removed from old entries.
-    </p>
+    <>
+      {stale && <Alert variant="warning">This log hasn&apos;t been checked since {when(check.checked_at)}. It should be checked every night.</Alert>}
+      <p className="text-xs text-cybermuted">
+        Entries can&apos;t be edited. We keep a fingerprint of each one and compare them all each night. Last compared {when(check.checked_at)}:{" "}
+        {check.explained > 0 ? `they matched, apart from ${check.explained} ${check.explained === 1 ? "day" : "days"} we've looked into. Contact us to ask about it.` : "they all matched."} When a person&apos;s account is erased, their details are removed from old entries.
+      </p>
+    </>
   );
 }
 

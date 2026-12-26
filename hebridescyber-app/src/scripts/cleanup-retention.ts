@@ -29,7 +29,8 @@ import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
-import { sealAndCheckAuditLog } from "../lib/auditSeal";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readSealCopy, sealAndCheckAuditLog } from "../lib/auditSeal";
 import { forPublicLog } from "../lib/publicLog";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
@@ -141,7 +142,10 @@ async function main() {
   }
 
   // After the deletions, so the check sees the log as it now stands (migration 150).
-  const seal = await sealAndCheckAuditLog(supabaseAdmin);
+  // AUDIT_SEAL_FILE holds the last seal, kept between runs outside the database.
+  const sealFile = process.env.AUDIT_SEAL_FILE;
+  const seal = await sealAndCheckAuditLog(supabaseAdmin, sealFile && existsSync(sealFile) ? readSealCopy(readFileSync(sealFile, "utf8")) : null);
+  if (sealFile && seal.keep) writeFileSync(sealFile, JSON.stringify(seal.keep));
   for (const line of seal.lines) (seal.ok ? console.log : console.error)(`[retention] ${line}`);
   if (!seal.ok) hadError = true;
 

@@ -10,7 +10,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("activity log seal (real Postgres)", () => {
   let db: TestDb;
   const q = (sql: string, p: unknown[] = []) => db.pool.query(sql, p);
   const seal = async () => (await q("select public.seal_audit_log() as n")).rows[0].n as number;
-  const check = async () => (await q("select public.check_audit_log() as r")).rows[0].r as { sealed_through: string | null; seal: string | null; problems: Array<{ kind: string; day: string }> };
+  const check = async (copy?: { day: string; seal: string }) => (await q("select public.check_audit_log($1, $2) as r", [copy?.day ?? null, copy?.seal ?? null])).rows[0].r as { sealed_through: string | null; seal: string | null; problems: Array<{ kind: string; day: string }> };
   const kinds = async () => (await check()).problems.map((p) => p.kind);
   /** An entry `days` ago, at midday UTC. */
   const entry = async (days: number, note = "x") =>
@@ -29,7 +29,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("activity log seal (real Postgres)", () => {
     await db?.drop();
   });
   beforeEach(async () => {
-    await q("truncate audit_logs, audit_log_seals, audit_log_check");
+    await q("truncate audit_logs, audit_log_seals, audit_log_check, audit_log_explained");
     await q("delete from auth.users");
     await q("insert into auth.users (id, email) values ($1, 'ann@seal.test')", [ANN]);
   });
@@ -67,7 +67,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("activity log seal (real Postgres)", () => {
 
   it("has nothing to say about an empty log", async () => {
     expect(await seal()).toBe(0);
-    expect(await check()).toEqual({ sealed_through: null, seal: null, problems: [] });
+    expect(await check()).toEqual({ sealed_through: null, seal: null, problems: [], explained: 0, redacted: 0 });
   });
 
   it("sees an edit made round the triggers, today's as well", async () => {
@@ -78,6 +78,68 @@ describe.skipIf(!DB_TESTS_ENABLED)("activity log seal (real Postgres)", () => {
     const { problems } = await check();
     expect(problems.map((p) => p.kind)).toEqual(["entry", "entry"]);
     expect((await q("select ok from audit_log_check")).rows).toEqual([{ ok: false }]);
+
+    // Marking it as an erased person's entry doesn't hide it.
+    await behindTheTriggers("audit_logs", "update audit_logs set redacted_at = now()");
+    expect(await kinds()).toEqual(["entry", "entry"]);
+  });
+
+  it("lets an erasure remove things, never write something else", async () => {
+    const id = await entry(2, "ann@seal.test did it");
+    const c = await db.pool.connect();
+    const attempt = async (set: string) => {
+      await c.query("begin");
+      await c.query("set local hebrides.erasing = 'on'");
+      const result = await c.query(`update audit_logs set ${set} where id = $1`, [id]).then(() => "allowed", () => "refused");
+      await c.query("rollback");
+      return result;
+    };
+    try {
+      expect(await attempt(`metadata = '{"note": "[erased] did it"}'`)).toBe("allowed");
+      expect(await attempt("metadata = null, actor = null, owner = null, actor_email = null")).toBe("allowed");
+      expect(await attempt(`metadata = '{"note": "somebody else did it"}'`)).toBe("refused");
+      expect(await attempt("actor = gen_random_uuid()")).toBe("refused");
+      expect(await attempt("actor_email = 'bob@seal.test'")).toBe("refused");
+      expect(await attempt("target = '[erased]'")).toBe("refused"); // there was none
+      expect(await attempt("action = 'other.thing', metadata = null")).toBe("refused");
+    } finally {
+      c.release();
+    }
+  });
+
+  it("sees a day rebuilt from an altered log, from the copy kept outside", async () => {
+    const id = await entry(1);
+    await entry(1, "y");
+    await seal();
+    const kept = await check();
+    const copy = { day: kept.sealed_through!, seal: kept.seal! };
+    expect((await check(copy)).problems).toEqual([]);
+    await behindTheTriggers("audit_logs", "delete from audit_logs where id = $1", [id]);
+    await behindTheTriggers("audit_log_seals", "delete from audit_log_seals");
+    await seal();
+    expect((await check()).problems).toEqual([]); // from the inside it looks fine
+    expect((await check(copy)).problems).toEqual([{ kind: "copy", day: copy.day }]);
+  });
+
+  it("stops reporting a problem once it has been looked into, and still reports the next", async () => {
+    const id = await entry(3);
+    const other = await entry(2);
+    await seal();
+    await behindTheTriggers("audit_logs", "update audit_logs set metadata = '{}' where id = $1", [id]);
+    const { problems } = await check();
+    await q("insert into audit_log_explained (kind, day, note) values ('entry', $1, 'Changed by hand while testing')", [problems[0].day]);
+    expect((await check()).problems).toEqual([]);
+    expect((await q("select ok, explained from audit_log_check")).rows).toEqual([{ ok: true, explained: 1 }]);
+    await behindTheTriggers("audit_logs", "update audit_logs set metadata = '{}' where id = $1", [other]);
+    expect(await kinds()).toEqual(["entry"]);
+  });
+
+  it("seals a long history in parts", async () => {
+    await entry(40);
+    expect(await seal()).toBe(31);
+    expect(await seal()).toBe(9);
+    expect(await seal()).toBe(0);
+    expect(await kinds()).toEqual([]);
   });
 
   it("sees an entry removed, slipped in, or edited with its fingerprint redone", async () => {
@@ -122,7 +184,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("activity log seal (real Postgres)", () => {
     expect((await q("select public.clear_audit_identity($1, 'ann@seal.test', true) as n", [ANN])).rows[0].n).toBe(1);
     const row = (await q("select actor, actor_email, owner, metadata, entry_salt, entry_hash, redacted_at is not null as marked from audit_logs where id = $1", [id])).rows[0];
     expect(row).toEqual({ actor: null, actor_email: null, owner: null, metadata: null, entry_salt: null, entry_hash: kept, marked: true });
-    expect(await kinds()).toEqual([]);
+    expect(await check()).toMatchObject({ problems: [], redacted: 1 });
+    await behindTheTriggers("audit_logs", "update audit_logs set metadata = '{}' where id = $1", [id]);
+    expect(await kinds()).toEqual(["entry"]);
     // The way through closes again behind it, in the same transaction too.
     const c = await db.pool.connect();
     try {

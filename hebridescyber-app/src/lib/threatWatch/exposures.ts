@@ -92,7 +92,7 @@ export function toExposureView(row: ExposureDbRow, asset: { kind: AssetKind; lab
     confidenceText: row.verdict === "error" ? "We couldn't read the evidence this time." : confidenceText(row.confidence, source),
     reason: row.reason,
     reasonText: isReason(row.reason) ? reasonText(row.reason, ctx) : "",
-    nextStep: isReason(row.reason) ? nextStepText(row.reason) : null,
+    nextStep: isReason(row.reason) ? nextStepText(row.reason, kind) : null,
     caveat: row.verdict === "not_seen" ? NOT_SEEN_CAVEAT : null,
     evidence,
     status: row.status,

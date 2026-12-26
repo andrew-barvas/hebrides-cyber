@@ -65,6 +65,10 @@ describe("renderEngagementBoardReportHtml", () => {
     expect(page).toContain("high 2 1 1");
     expect(page).toContain("low 1 0 1");
     expect(page).not.toContain("critical");
+    expect(page).toContain("1 finding turned out to be a false positive and isn't counted here.");
+    const none = text({ items: [item({ outcome: "false_positive" }), item({ outcome: "false_positive" })] });
+    expect(none).toContain("No findings need attention. 2 findings turned out to be false positives and aren't counted here.");
+    expect(none).not.toContain("No findings were recorded");
     expect(page).toContain("Open one");
     expect(page).not.toContain("Fixed one");
     expect(page).toMatch(/Unproven one Not confirmed/);

@@ -171,18 +171,20 @@ export function renderEngagementBoardReportHtml(input: EngagementPdfInput): stri
   const { brandName } = brandOf(input.branding);
   // A false positive isn't a risk; the full report keeps it on record.
   const real = input.items.filter((i) => i.outcome !== "false_positive").sort((a, b) => a.priority - b.priority);
+  const falsePositives = input.items.length - real.length;
   const open = real.filter((i) => i.retest_status !== "fixed");
   const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
   const counts = SEVERITIES.map((sev) => [sev, real.filter((i) => i.severity === sev)] as const).filter(([, list]) => list.length > 0);
   const table = counts.length
-    ? `<table><thead><tr><th>Severity</th><th>Found</th><th>Fixed on retest</th><th>Still open</th></tr></thead><tbody>${counts
+    ? `<table><thead><tr><th>Severity</th><th>Recorded</th><th>Fixed on retest</th><th>Still open</th></tr></thead><tbody>${counts
         .map(([sev, list]) => {
           const fixed = list.filter((i) => i.retest_status === "fixed").length;
           return `<tr><td><b>${e(sev)}</b></td><td>${list.length}</td><td>${fixed}</td><td><b>${list.length - fixed}</b></td></tr>`;
         })
         .join("")}</tbody></table>
        <p class="muted">"Still open" means not yet confirmed fixed by a retest. Some may have been fixed since.</p>`
-    : '<p class="muted">No findings were recorded in this engagement.</p>';
+    : `<p class="muted">${falsePositives ? "No findings need attention." : "No findings were recorded in this engagement."}</p>`;
+  const setAside = falsePositives ? `<p class="muted">${n(falsePositives, "finding")} turned out to be ${falsePositives === 1 ? "a false positive and isn't" : "false positives and aren't"} counted here.</p>` : "";
   const first = open
     .slice(0, BOARD_FINDINGS)
     .map(
@@ -208,6 +210,7 @@ ${STYLE}</head>
 
   <h2>Where things stand</h2>
   ${table}
+  ${setAside}
 
   <h2>What still needs a decision</h2>
   ${first || '<p class="muted">Nothing is open.</p>'}

@@ -128,10 +128,12 @@ export function reasonText(reason: Reason, ctx: ReasonContext = {}, agentAvailab
  * What would settle it, or put it right: one step. Null when the reason already
  * says what to do, or when there is nothing to do.
  */
-export function nextStepText(reason: Reason): string | null {
+export function nextStepText(reason: Reason, kind?: AssetKind): string | null {
   switch (reason) {
     case "version_in_range":
     case "kb_missing":
+      // Kit is known only from the version the customer listed.
+      if (kind === "kit_item") return "Install the fix, then update the version you've listed for this kit.";
       return "Install the fix, then check again to confirm it.";
     case "feature_present":
       return "Follow the fix on the threat's page, then check again.";

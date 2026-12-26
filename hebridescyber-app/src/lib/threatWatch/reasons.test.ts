@@ -40,6 +40,7 @@ describe("reasons", () => {
       if (REASONS[reason] === "not_seen" || inTheReason.includes(reason)) expect(step, reason).toBeNull();
       else expect(step, reason).toMatch(/^[A-Z].{20,}\.$/);
     }
+    expect(nextStepText("version_in_range", "kit_item")).toContain("update the version you've listed");
     for (const reason of inTheReason as Reason[]) expect(reasonText(reason), reason).toMatch(/[Cc]heck|Update it/);
   });
 

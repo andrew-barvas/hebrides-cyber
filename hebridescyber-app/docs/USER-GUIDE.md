@@ -294,8 +294,8 @@ does.
   when: the team and roles, keys and connections, sites and scans, findings,
   testing and reports. Pick a part and a period, and download it as CSV or JSON.
   The owner can read it, and so can the team's admins and auditors. Entries are
-  kept for 12 months and can't be edited: each gets a fingerprint when it's
-  written, and the page says when we last checked them all and what we found.
+  kept for 12 months and can't be edited: we keep a fingerprint of each, compare them all
+  every night, and the page says when we last did and what we found.
   Phishing tests aren't in it, as a reader could be one of
   the people tested. Two-factor changes appear when made on the account page.
 
