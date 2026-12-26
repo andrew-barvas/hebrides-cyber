@@ -18,7 +18,7 @@ customer page has no menu link or marketing copy yet (OT-82). Updated 2026-12-12
 customer-written templates (§6.7) and training rules, including required
 training after a click (§6.8), at the owner's request. Owner decisions are marked ⚑ and
 listed together at the end, with the owner-only steps raised as OT-59 to
-OT-61 in [`OWNER-TODO.md`](OWNER-TODO.md). Working name "Phishing awareness";
+OT-61 in [`OWNER-TODO.md`](PRIVATE-DOCS.md). Working name "Phishing awareness";
 the product name is a decision (⚑ D1).
 
 ## 1. The idea in one paragraph

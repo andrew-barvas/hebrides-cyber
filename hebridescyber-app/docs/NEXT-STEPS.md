@@ -45,7 +45,7 @@ Every workflow and what its failure means: [`WORKFLOWS.md`](WORKFLOWS.md).
 
 - **24 PRs merged from 2026-11-18 to 2026-11-20** (#246 to #280, plus the
   Dependabot updates #215 and #244; all listed in the changelog). They finished the "next 10" batch from
-  [`IMPROVEMENT-REVIEW-2026-11.md`](IMPROVEMENT-REVIEW-2026-11.md): finding
+  [`IMPROVEMENT-REVIEW-2026-11.md`](PRIVATE-DOCS.md): finding
   assignment and the team view, the Lookout PDF and gallery, lookalikes and
   breached accounts in Lookout reports, the weekly fix email, the audit fixes,
   the evidence pack, the estate map and repository-link reminders.
@@ -195,7 +195,7 @@ Still open:
 Found today:
 - **nuclei integration test:** it now hits its 120-second limit on master. It passed on 2026-11-09, and no code changed since. Likely cause: the public interactsh server, because the test doesn't set `DISABLE_OAST`. Not yet confirmed.
 
-**Next batch (written after these landed):** the next 10 dev tasks, five ideas per product, platform lessons and UX fixes are in [`IMPROVEMENT-REVIEW-2026-11.md`](IMPROVEMENT-REVIEW-2026-11.md). The list below is the plan this batch worked through.
+**Next batch (written after these landed):** the next 10 dev tasks, five ideas per product, platform lessons and UX fixes are in [`IMPROVEMENT-REVIEW-2026-11.md`](PRIVATE-DOCS.md). The list below is the plan this batch worked through.
 
 ### Next dev tasks, in order
 
@@ -520,7 +520,7 @@ Not doing: MFA bypass, JWT forging, CSRF bypass, gRPC fuzzing (attacks, not scan
 
 ## Owner actions pending (not code)
 
-**The tracked list is now [`OWNER-TODO.md`](OWNER-TODO.md)** (IDs, how-to, raised and actioned dates, verified status as of 2026-10-27). The list below is the original context it was built from; add new owner steps there, not here.
+**The tracked list is now [`OWNER-TODO.md`](PRIVATE-DOCS.md)** (IDs, how-to, raised and actioned dates, verified status as of 2026-10-27). The list below is the original context it was built from; add new owner steps there, not here.
 
 In order of impact:
 

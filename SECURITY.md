@@ -42,6 +42,6 @@ written agreement.
 
 Consistent with this project's "describe reality, including what's broken" doc
 rule, current platform security gaps are tracked openly in
-[`docs/PRODUCT-REVIEW-2026-10.md`](hebridescyber-app/docs/PRODUCT-REVIEW-2026-10.md)
+[`docs/PRODUCT-REVIEW-2026-10.md`](hebridescyber-app/docs/PRIVATE-DOCS.md)
 (Phase 6) and `docs/security.md`. Notable items in-flight: cloud-credential
 encryption-at-rest, SSRF-guard hardening, and SHA-pinning of CI Actions.
