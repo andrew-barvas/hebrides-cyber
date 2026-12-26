@@ -13,7 +13,8 @@ const PASS = "a passphrase for tests only";
 const ANN = "aaaaaaaa-0000-0000-0000-0000000000b1";
 const BOB = "bbbbbbbb-0000-0000-0000-0000000000b1";
 
-describe.skipIf(!DB_TESTS_ENABLED)("database backup (real Postgres)", () => {
+// Each restore builds the whole schema again: 12 seconds alone, over 60 beside a build.
+describe.skipIf(!DB_TESTS_ENABLED)("database backup (real Postgres)", { timeout: 180_000 }, () => {
   let source: TestDb;
   let dir: string;
   let file: string;
