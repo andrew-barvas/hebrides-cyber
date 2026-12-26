@@ -139,6 +139,42 @@ beforeEach(() => {
   });
 });
 
+describe("a finished scan whose status can't be saved", () => {
+  const failing = (times: number) => {
+    const { client, scanUpdates } = fakeSupabase();
+    const from = (client as unknown as { from: (t: string) => Record<string, unknown> }).from;
+    let left = times;
+    return {
+      scanUpdates,
+      client: {
+        from: (table: string) => {
+          const b = from(table);
+          const update = b.update as (v: Record<string, unknown>) => unknown;
+          b.update = (v: Record<string, unknown>) => {
+            update(v);
+            if (table !== "scans" || v.status !== "completed" || left-- <= 0) return b;
+            return { eq: () => Promise.resolve({ data: null, error: { message: "db down" } }) };
+          };
+          return b;
+        },
+      } as never,
+    };
+  };
+
+  it("is saved on a later try", async () => {
+    const { client, scanUpdates } = failing(1);
+    expect(await executeScan(client, "scan-1", "owner-1", "https://shop.example")).toMatchObject({ ok: true });
+    expect(scanUpdates.filter((u) => u.status === "completed")).toHaveLength(2);
+  });
+
+  it("is tried again later rather than announced as finished", async () => {
+    const result = await executeScan(failing(9).client, "scan-1", "owner-1", "https://shop.example", { leaveFailureToCaller: true });
+    expect(result).toMatchObject({ ok: false });
+    expect(classifyScanFailure((result as { error: string }).error)).toMatchObject({ temporary: true });
+    expect(calls).not.toContain("sendScanCompletionEmail");
+  });
+});
+
 describe("executeScan wiring", () => {
   it("completes, then records the inventory before the attack-surface alerts, which run last", async () => {
     const { client, scanUpdates } = fakeSupabase();

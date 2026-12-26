@@ -28,6 +28,7 @@ import EngagementRequestsPanel from "./EngagementRequestsPanel";
 import EngagementRetestPanel from "./EngagementRetestPanel";
 import EngagementTotalsBar from "./EngagementTotalsBar";
 import RecheckPlanPanel from "./RecheckPlanPanel";
+import RepeatEngagementPanel from "./RepeatEngagementPanel";
 import ScopePicker from "./ScopePicker";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
@@ -220,7 +221,19 @@ export default function EngagementsTab({ token }: { token: string }) {
         </div>
       )}
 
-      {openId && <EngagementDetail key={openId} token={token} id={openId} onChanged={refresh} />}
+      {openId && (
+        <EngagementDetail
+          key={openId}
+          token={token}
+          id={openId}
+          onChanged={refresh}
+          onRepeated={(id, text, complete) => {
+            setNotice({ variant: complete ? "success" : "warning", text });
+            setOpenId(id);
+            refresh();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -285,7 +298,7 @@ function CreateForm({ token, customer, onCreated, onError }: { token: string; cu
 type ContactDraft = { kind: ContactKind; name: string; role: string; email: string; phone: string };
 type WindowDraft = { startsAt: string; endsAt: string };
 
-function EngagementDetail({ token, id, onChanged }: { token: string; id: string; onChanged: () => void }) {
+function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string; id: string; onChanged: () => void; onRepeated: (id: string, text: string, complete: boolean) => void }) {
   const [view, setView] = useState<EngagementView | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -427,6 +440,8 @@ function EngagementDetail({ token, id, onChanged }: { token: string; id: string;
       </Section>
 
       <EngagementRetestPanel engagementId={id} token={token} />
+
+      <RepeatEngagementPanel token={token} engagement={e} onBooked={onRepeated} />
     </Card>
   );
 }

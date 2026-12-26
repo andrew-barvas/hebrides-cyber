@@ -28,20 +28,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 }
 
 async function getTeamInfo(res: NextApiResponse, userId: string) {
-  const { data: owned } = await supabaseAdmin
+  // "You have no team" and "nobody is on it" are only said when they were read.
+  const unread = (error: { message: string }) => respondInternalError(res, "team", error, { publicMessage: "Could not load your team. Try again." });
+  const { data: owned, error: ownedError } = await supabaseAdmin
     .from("teams")
     .select("id, name, created_at")
     .eq("owner_id", userId)
     .maybeSingle();
 
+  if (ownedError) return unread(ownedError);
+
   let members: Array<{ user_id: string; email: string; role: string; joined_at: string }> = [];
   if (owned) {
-    const { data: memberRows } = await supabaseAdmin
+    const { data: memberRows, error: memberError } = await supabaseAdmin
       .from("team_members")
       .select("user_id, role, joined_at")
       .eq("team_id", owned.id)
       .order("joined_at", { ascending: true });
 
+    if (memberError) return unread(memberError);
     const userIds = (memberRows ?? []).map((m) => m.user_id);
     const { data: profiles } = userIds.length
       ? await supabaseAdmin.from("users").select("id, email").in("id", userIds)
@@ -57,11 +62,12 @@ async function getTeamInfo(res: NextApiResponse, userId: string) {
   }
 
   // Teams this user belongs to as a member of someone else's team.
-  const { data: membershipRows } = await supabaseAdmin
+  const { data: membershipRows, error: membershipError } = await supabaseAdmin
     .from("team_members")
     .select("team_id, role, joined_at, teams(name, owner_id)")
     .eq("user_id", userId);
 
+  if (membershipError) return unread(membershipError);
   const ownerIds = (membershipRows ?? [])
     .map((m) => (m.teams as unknown as { owner_id: string } | null)?.owner_id)
     .filter((id): id is string => Boolean(id));
@@ -103,7 +109,8 @@ async function createTeam(req: NextApiRequest, res: NextApiResponse, userId: str
   const teamName = parsed.name.trim();
   if (!teamName) return res.status(400).json({ error: "name is required" });
 
-  const { data: existing } = await supabaseAdmin.from("teams").select("id").eq("owner_id", userId).maybeSingle();
+  const { data: existing, error: existingError } = await supabaseAdmin.from("teams").select("id").eq("owner_id", userId).maybeSingle();
+  if (existingError) return respondInternalError(res, "team", existingError);
   if (existing) return res.status(400).json({ error: "You already have a team. Each account can own one team." });
 
   const { data, error } = await supabaseAdmin

@@ -130,6 +130,14 @@ describe("POST /api/run-scan", () => {
       expect(res._getJSONData()).toEqual({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
     });
 
+    it("starts nothing when it can't tell whether a scan is already running", async () => {
+      queues.scans = [{ data: null, error: { message: "down" } }];
+      const { req, res } = mockReqRes({ targetUrl: "https://example.com" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+      expect(checkRateLimitMock).not.toHaveBeenCalled();
+    });
+
     it("returns 500, not 'subscribe', when the plan can't be read", async () => {
       isFreeTierExhaustedMock.mockRejectedValue(new Error("connection reset"));
       const { req, res } = mockReqRes({ targetUrl: "https://example.com" });

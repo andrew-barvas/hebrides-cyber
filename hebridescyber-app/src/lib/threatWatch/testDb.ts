@@ -265,6 +265,11 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       },
       or: (expr: string) => (filters.push(logicFilter(expr)), b),
       not: (c: string, op: string, v: unknown) => {
+        if (op === "in") {
+          const out = String(v).replace(/^\(|\)$/g, "").split(",");
+          filters.push((r) => (r[c] ?? null) !== null && !out.includes(String(r[c])));
+          return b;
+        }
         if (op !== "is" || v !== null) throw new Error(`testDb: not(${op}) isn't supported`);
         filters.push((r) => (r[c] ?? null) !== null);
         return b;

@@ -168,6 +168,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 | Table / column | What | Access |
 |---|---|---|
 | `threat_alert_routes` | One row per account: channels per route (`urgent`, `exposed`, `possibly`), extra email recipients from the team, escalation hours, and whether to send change alerts (`change_alerts`, 123). No row means the defaults | The owner reads. No client writes |
+| `threat_searches` (142) | A person's saved searches of the public threat list: the filters, what each has listed before, and when it was last in an email | Service role only; read and changed through `/api/threat-searches` |
 | `threat_changes` (123) | One row per change to a published threat: a CVE's EPSS score jumped, or a source changed its fix advice. Unique per threat, CVE, kind and new value | Service role only |
 | `threat_change_alerts` (123) | Who was told about a change, per channel, with attempts | Service role only |
 | `threat_alerts` | The dedupe ledger: unique per owner, threat, asset and verdict level (1 Possibly exposed, 2 Exposed), with the channels delivered, attempts, `notified_at`, `gave_up_at` and the escalation stamps | The owner reads. No client writes |
@@ -213,6 +214,7 @@ erDiagram
     users ||--o{ exploitability_assessments : owns
     scans ||--o{ exploitability_assessments : assessed
     engagements ||--o{ engagement_scope_hosts : scopes
+    engagements o|--o{ engagements : "repeated as"
     engagements ||--o{ exploit_chains : maps
     engagements ||--o{ exploit_simulations : plans
     engagements ||--o{ engagement_contacts : contacts

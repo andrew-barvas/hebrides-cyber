@@ -177,6 +177,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "threat_ticket.created": show("threats", "Ticket created for an exposure", "all"),
   "threat_ticket.closed": show("threats", "Exposure ticket closed", "all"),
   "threat_ticket.resolved": show("threats", "Exposure ticket resolved", "all"),
+  "threat_search.saved": show("threats", "Search saved for email updates"),
+  "threat_search.removed": show("threats", "Saved search removed"),
   "threat_view.created": show("threats", "Saved view created", "all"),
   "threat_view.updated": show("threats", "Saved view changed", "all"),
   "threat_view.deleted": show("threats", "Saved view deleted", "all"),

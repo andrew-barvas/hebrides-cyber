@@ -8,12 +8,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { listPublicAdvisories, publicAdvisoriesEnabled, type PublicAdvisory } from "@/lib/threatWatch/publicAdvisories";
-import { advisoryDateTime, firstSentence } from "@/lib/threatWatch/advisoryText";
+import { listPublicAdvisories, publicAdvisoriesEnabled } from "@/lib/threatWatch/publicAdvisories";
+import { advisoryDateTime } from "@/lib/threatWatch/advisoryText";
+import { advisoryItem } from "@/lib/threatWatch/publicItems";
 import { autoListEnabled, listIsLate, listVulns, reviewedByCve, vulnItem } from "@/lib/threatWatch/publicVulns";
 import { filterFromParams } from "@/lib/threatWatch/vulnFilter";
-import { kindOf } from "@/lib/threatWatch/vulnKinds";
-import ThreatBrowser, { type AdvisoryItem } from "@/components/threatWatch/ThreatBrowser";
+import ThreatBrowser from "@/components/threatWatch/ThreatBrowser";
 import { KEV_CATALOG_URL } from "@/components/threatWatch/VulnPage";
 
 // Rendered on every request: Azure Static Web Apps never refreshes a revalidated page (see feed.xml/route.ts).
@@ -28,29 +28,6 @@ export const metadata: Metadata = {
 };
 
 const LINK = "text-atlantic underline-offset-2 hover:underline dark:text-neon";
-
-function advisoryItem(a: PublicAdvisory): AdvisoryItem {
-  return {
-    key: a.slug,
-    href: `/threats/${a.slug}`,
-    cves: a.cves.map((c) => c.cveId),
-    product: a.name,
-    vendor: null,
-    name: a.name,
-    kind: kindOf(`${a.name} ${a.summary}`).id,
-    date: a.versionPublishedAt.slice(0, 10),
-    exploited: a.cves.some((c) => c.kevDateAdded),
-    ransomware: a.cves.some((c) => c.kevRansomware),
-    critical: a.severity === "critical",
-    score: null,
-    cwes: [],
-    epss: null,
-    sources: ["ours"],
-    severity: a.severity,
-    summary: firstSentence(a.summary),
-    retired: a.status === "retired",
-  };
-}
 
 type Props = { searchParams?: Promise<Record<string, string | string[] | undefined>> };
 

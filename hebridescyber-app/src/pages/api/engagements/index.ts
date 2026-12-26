@@ -9,7 +9,7 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { authenticateApiRequest } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { isMissingSchemaError } from "@/lib/dbErrors";
-import { ENGAGEMENT_COLUMNS, accountExists, listOwnerEngagements, sendEngagementFailure } from "@/lib/engagements";
+import { ENGAGEMENT_COLUMNS, accountExists, copyFromPrevious, listOwnerEngagements, loadEngagement, sendEngagementFailure, type EngagementRow } from "@/lib/engagements";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "engagements";
@@ -23,6 +23,8 @@ const bodySchema = z
     windowEnd: z.string().datetime().optional(),
     expiresAt: z.string().datetime().optional(),
     customerName: z.string().trim().min(1).max(200).optional(),
+    // The finished engagement this one repeats: its systems and contacts are copied, and nothing anyone signed.
+    previousEngagementId: z.string().uuid().optional(),
   })
   .refine((b) => !b.windowStart || !b.windowEnd || Date.parse(b.windowEnd) > Date.parse(b.windowStart), { message: "windowEnd must be after windowStart" })
   .refine((b) => !b.expiresAt || !b.windowEnd || Date.parse(b.expiresAt) >= Date.parse(b.windowEnd), { message: "expiresAt can't be before windowEnd" });
@@ -45,6 +47,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (account.status !== "ok") return sendEngagementFailure(res, ROUTE, account);
   if (!account.data) return res.status(400).json({ error: "No account with that id." });
 
+  let previous: EngagementRow | null = null;
+  if (body.previousEngagementId) {
+    const loaded = await loadEngagement(supabaseAdmin, body.previousEngagementId);
+    if (loaded.status !== "ok") return sendEngagementFailure(res, ROUTE, loaded);
+    if (loaded.data.owner !== body.owner) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
+    if (loaded.data.state !== "reported" && loaded.data.state !== "closed") return res.status(409).json({ error: "Only a finished engagement can be repeated." });
+    previous = loaded.data;
+  }
+
   const { data, error } = await supabaseAdmin
     .from("engagements")
     .insert({
@@ -54,7 +65,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       window_start: body.windowStart ?? null,
       window_end: body.windowEnd ?? null,
       expires_at: body.expiresAt ?? null,
-      customer_name: body.customerName ?? null,
+      customer_name: body.customerName ?? previous?.customer_name ?? null,
+      ...(previous ? { previous_engagement_id: previous.id } : {}),
       created_by: adminId,
     })
     .select(ENGAGEMENT_COLUMNS)
@@ -71,9 +83,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     action: "engagement.created",
     resourceType: "engagement",
     resourceId: engagement.id,
-    metadata: { reference: body.reference, owner: body.owner },
+    metadata: { reference: body.reference, owner: body.owner, ...(previous ? { repeats: previous.id } : {}) },
   });
-  return res.status(201).json({ engagement: data });
+  if (!previous) return res.status(201).json({ engagement: data });
+  // The engagement exists from here, so a problem copying is reported, not failed.
+  const copied = await copyFromPrevious(supabaseAdmin, { id: engagement.id, owner: body.owner }, previous.id, adminId);
+  return res.status(201).json({ engagement: data, ...copied });
 }
 
 async function list(req: NextApiRequest, res: NextApiResponse) {
