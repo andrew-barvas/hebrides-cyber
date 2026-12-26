@@ -33,6 +33,11 @@ paste: the scripts never ask for it or print it.
 Look at the device in the dashboard after `report`, compare it with the counts
 the script prints, and revoke it when you finish.
 
+Read each `Sent:` line too: the scripts check that the site accepted the report,
+not that its verdict is right. The verdict can change between reports, because
+the site matches vulnerabilities in an hourly job, and Ubuntu installs security
+updates by itself each morning.
+
 | | |
 |---|---|
 | Cost | About 1.3p an hour in UK South (B1s, public address and disk, December 2026), before VAT, until `down` |
