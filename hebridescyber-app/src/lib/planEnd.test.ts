@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { send } = vi.hoisted(() => ({ send: vi.fn() }));
 vi.mock("./email", async (original) => ({ ...(await original<typeof import("./email")>()), sendEmail: send }));
 
-import { endFinishedPlans, isPlanEndDate, planEndDate, ukToday } from "./planEnd";
+import { endFinishedPlans } from "./planEnd";
+import { isPlanEndDate, planEndDate, ukToday } from "./planEndDate";
 import { subscriptionGrants } from "./planAccess";
 import { memoryDb } from "./threatWatch/testDb";
 

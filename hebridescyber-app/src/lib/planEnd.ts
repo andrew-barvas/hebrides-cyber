@@ -9,23 +9,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isSubscriptionPlan, PLAN_LABELS } from "./planAccess";
 import { sendPlainEmail } from "./plainEmail";
-
-/** Today's date in the UK, as YYYY-MM-DD. */
-export function ukToday(now: Date = new Date()): string {
-  return now.toLocaleDateString("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
-}
-
-/** A real calendar day written YYYY-MM-DD, today or later. */
-export function isPlanEndDate(value: string, now: Date = new Date()): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const t = Date.parse(`${value}T12:00:00Z`);
-  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value && value >= ukToday(now);
-}
-
-/** "20 February 2027". */
-export function planEndDate(day: string): string {
-  return new Date(`${day}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-}
+import { ukToday } from "./planEndDate";
 
 /** Ends every given plan whose last day has passed, and tells each person once. How many it ended. */
 export async function endFinishedPlans(db: SupabaseClient, now: Date = new Date()): Promise<number> {

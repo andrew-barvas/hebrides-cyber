@@ -1,4 +1,4 @@
-import { planEndDate } from "@/lib/planEnd";
+import { planEndDate } from "@/lib/planEndDate";
 
 /** For a plan we gave someone with a last day: when it ends, and that it costs nothing. */
 export default function PlanEndNote({ endsOn }: { endsOn: string | null }) {

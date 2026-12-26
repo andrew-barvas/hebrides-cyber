@@ -24,7 +24,7 @@ import { createClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../lib/audit";
 import { findAuthUserByEmail } from "../lib/authUsers";
 import { SUBSCRIPTION_PLANS, type SubscriptionPlan } from "../lib/planAccess";
-import { isPlanEndDate } from "../lib/planEnd";
+import { isPlanEndDate } from "../lib/planEndDate";
 
 const VALID_PLANS = SUBSCRIPTION_PLANS;
 type Plan = SubscriptionPlan;

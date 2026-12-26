@@ -10,7 +10,7 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
 import { SUBSCRIPTION_PLANS } from "@/lib/planAccess";
-import { isPlanEndDate } from "@/lib/planEnd";
+import { isPlanEndDate } from "@/lib/planEndDate";
 
 const patchSchema = z.object({
   ownerId: z.string().uuid(),

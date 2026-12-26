@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Customer, CustomerDetail, statusBadge, reltime, apiFetch, UsageRow, AdminInput, AdminSelect } from "../_shared";
-import { planEndDate } from "@/lib/planEnd";
+import { planEndDate } from "@/lib/planEndDate";
 import { SUBSCRIPTION_PLANS } from "@/lib/planAccess";
 
 export default function CustomersTab({ token }: { token: string }) {
