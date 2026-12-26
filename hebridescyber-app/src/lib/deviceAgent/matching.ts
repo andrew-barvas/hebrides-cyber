@@ -11,6 +11,8 @@
 //   programs whose installed version string is the version NVD uses. A
 //   program not on the list is not matched (counted in `coverage`), never
 //   mapped by guesswork.
+//   It also scores the CVEs in AlmaLinux and Rocky Linux notices, which
+//   often carry only the vendor's one-word rating.
 // - endoflife.date (endOfLife.ts) for the operating system.
 //
 // EVIDENCE RULES (CLAUDE.md rule 7): a source that fails makes the match
@@ -93,11 +95,24 @@ export function osvEcosystemFor(os: InventoryOs): string | null {
   return null;
 }
 
+/**
+ * AlmaLinux and Rocky Linux keep the last few kernels installed. The one that
+ * runs is the one that's vulnerable or not, so where a package is installed in
+ * several versions and one is the running kernel's, the others don't count. A
+ * newer kernel waiting for a restart is one of those others.
+ */
+function idleKernels(inv: DeviceInventory): Set<DeviceInventory["software"][number]> {
+  const isRunning = (s: DeviceInventory["software"][number]) => s.source === "rpm" && inv.os.kernel === `${s.version}.${s.arch}`;
+  const running = new Set(inv.software.filter(isRunning).map((s) => s.name));
+  return new Set(inv.software.filter((s) => s.source === "rpm" && running.has(s.name) && !isRunning(s)));
+}
+
 /** OSV queries for a Linux inventory, one per (source) package. */
 export function osvQueriesFor(inv: DeviceInventory, ecosystem: string): Array<OsvBatchQuery & { label: string }> {
   const byName = new Map<string, OsvBatchQuery & { label: string }>();
+  const idle = idleKernels(inv);
   for (const s of inv.software) {
-    if (s.source !== "dpkg" && s.source !== "rpm") continue;
+    if ((s.source !== "dpkg" && s.source !== "rpm") || idle.has(s)) continue;
     // Debian/Ubuntu advisories name source packages; Alma/Rocky name binaries.
     const useSource = s.source === "dpkg" && s.source_name;
     const name = useSource ? s.source_name : s.name;
@@ -211,9 +226,21 @@ function severityFromScore(score: number | null): string | null {
 
 // ---- OSV helpers -----------------------------------------------------------------
 
-/** The advisory's rating: osv.ts's reading, else a distro priority (Ubuntu's). */
+const SEVERITIES = ["low", "medium", "high", "critical"];
+const higherOf = (a: string | null, b: string | null) => (SEVERITIES.indexOf(a ?? "") >= SEVERITIES.indexOf(b ?? "") ? a : b);
+
+/** AlmaLinux and Rocky Linux open a notice's title with Red Hat's rating:
+ *  "Important: glibc security update". AlmaLinux gives it nowhere else. */
+function titleRating(detail: OsvVulnDetail): string | null {
+  if (!/^(ALSA|RLSA)-/.test(detail.id)) return null;
+  const word = /^(Critical|Important|Moderate|Low):/.exec(detail.summary ?? "")?.[1];
+  return word ? { Critical: "critical", Important: "high", Moderate: "medium", Low: "low" }[word] ?? null : null;
+}
+
+/** The advisory's rating: the higher of osv.ts's reading and the notice's
+ *  title, since the 14-day rule counts either; else Ubuntu's own priority. */
 export function osvRating(detail: OsvVulnDetail): string | null {
-  const rated = osvSeverity(detail);
+  const rated = higherOf(osvSeverity(detail), titleRating(detail));
   if (rated) return rated;
   for (const s of detail.severity ?? []) {
     const score = String(s.score ?? "").toLowerCase();
@@ -258,6 +285,48 @@ function fixReleasedAt(detail: OsvVulnDetail, notices: OsvVulnDetail[], ecosyste
   return dates.filter((d): d is string => typeof d === "string").sort()[0] ?? null;
 }
 
+/**
+ * Whether a notice is for another version line of software this device has.
+ * AlmaLinux and Rocky Linux ship some software in parallel lines ("modules"),
+ * each patched on its own, and name the line in the title: "Important:
+ * nodejs:20 security update". OSV compares only versions, so it returns that
+ * notice for a fully patched Node.js 18 too. When the line can't be told, the
+ * notice counts.
+ */
+function isForAnotherLine(detail: OsvVulnDetail, inv: DeviceInventory): boolean {
+  const [, module, line] = /^\w+: ([\w.+-]+):(\d+(?:\.\d+)*) /.exec(detail.summary ?? "") ?? [];
+  if (!module) return false;
+  const rpms = inv.software.filter((s) => s.source === "rpm");
+  const named = rpms.filter((s) => s.name === module);
+  const installed = named.length > 0 ? named : rpms.filter((s) => s.source_name === module);
+  return installed.length > 0 && !installed.some((s) => `${s.version.replace(/^\d+:/, "").split("-")[0]}.`.startsWith(`${line}.`));
+}
+
+/**
+ * Rates AlmaLinux and Rocky Linux notices by the CVEs they fix. A "Moderate"
+ * notice can fix a CVE scoring 7 or more, which the 14-day rule counts whatever
+ * the vendor's word for it. Notices already rated high need no lookup.
+ */
+async function scoreNotices(cves: DeviceCve[], cveIndex: CveIndex | null, notes: string[]): Promise<void> {
+  const isHigh = (c: DeviceCve) => c.severity === "high" || c.severity === "critical";
+  const unsure = cves.filter((c) => c.fixAvailable && c.cveIds && !isHigh(c));
+  if (unsure.length > 0) {
+    const res = (await cveIndex?.scores(unsure.flatMap((c) => c.cveIds ?? []))) ?? { status: "error" as const, note: "it couldn't be opened" };
+    if (res.status === "error") {
+      notes.push(`CVE index unavailable (${res.note}), so the scores behind ${unsure.length} lower-rated updates are unknown.`);
+    } else {
+      for (const c of unsure) {
+        const scores = (c.cveIds ?? []).flatMap((id) => res.scores.get(id) ?? []);
+        if (scores.length === 0) continue;
+        c.cvssScore = Math.max(c.cvssScore ?? 0, ...scores);
+        c.severity = higherOf(c.severity, severityFromScore(c.cvssScore));
+      }
+    }
+  }
+  const unrated = cves.filter((c) => c.fixAvailable && c.severity === null && c.cvssScore === null).length;
+  if (unrated > 0) notes.push(`${unrated} available updates have no published rating, so whether the 14-day rule covers them is unknown.`);
+}
+
 // ---- Matching --------------------------------------------------------------------
 
 async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps, notes: string[]): Promise<{ cves: DeviceCve[]; checked: number }> {
@@ -289,6 +358,7 @@ async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps
     for (const advisoryId of batch.vulnIds[i]) {
       const detail = details.get(advisoryId);
       if (detail?.withdrawn) continue;
+      if (detail && !hasCveRecords(ecosystem) && isForAnotherLine(detail, inv)) continue;
       const id = cveOfRecord(advisoryId) ?? (detail && cveIdsOf([detail])[0]) ?? advisoryId;
       // Distributions name a notice's CVEs in `upstream`, not `aliases`.
       const noticeCves = detail && !hasCveRecords(ecosystem) ? cveIdsOf([detail, ...(detail.upstream ?? []).map((u) => ({ id: u }))]) : [];
@@ -313,6 +383,7 @@ async function matchOsv(inv: DeviceInventory, ecosystem: string, deps: MatchDeps
       });
     }
   });
+  if (!hasCveRecords(ecosystem)) await scoreNotices(cves, deps.cveIndex, notes);
   return { cves, checked: queries.length };
 }
 
