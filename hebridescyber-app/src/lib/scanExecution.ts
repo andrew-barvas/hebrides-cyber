@@ -1497,7 +1497,9 @@ export async function executeScan(
   // remediation-SLA alerts built on it. Both never throw and no-op before
   // migration 043; kept out of Phase 2's try so a notification failure can't
   // skip the bookkeeping.
+  const opened = new Set<string>();
   const syncedHost = await syncFindingLifecycle(supabaseAdmin, {
+    opened,
     ownerId,
     scanId,
     targetUrl,
@@ -1514,7 +1516,7 @@ export async function executeScan(
   // the whole phase keeps it that way even if that ever changes.
   try {
     await dispatchScanCompletedWebhooks(supabaseAdmin, ownerId, report);
-    await queueNewFindings(supabaseAdmin, ownerId, report);
+    await queueNewFindings(supabaseAdmin, ownerId, report, syncedHost ? opened : null);
     await sendChangeAlertIfDue(supabaseAdmin, ownerId, report, findings);
     await sendCriticalAlertEmail(supabaseAdmin, ownerId, report);
     await sendScanCompletionEmail(supabaseAdmin, ownerId, report);

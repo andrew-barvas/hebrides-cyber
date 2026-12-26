@@ -104,8 +104,9 @@ export default function PrivacyPage() {
             of the action, such as the email address of someone you invite.
           </p>
           <p>
-            If you set up webhooks for Threat Watch, we keep a log of each event we send: its content (which
-            can include the name of the affected website or device), the delivery status, your server&apos;s
+            If you set up webhooks for Threat Watch, failed scans or new findings, we keep a log of each event
+            we send for 30 days: its content (which can include the address of the affected website, the name of
+            a device and the titles of findings), the delivery status, your server&apos;s
             response code, any error and the timing.
           </p>
 

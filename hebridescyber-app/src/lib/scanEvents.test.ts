@@ -21,7 +21,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("queueNewFindings", () => {
   it("queues one event with the new findings, worst first, for the owner's subscribed webhooks", async () => {
     const d = world(["findings.new"]);
-    await queueNewFindings(d.client, "o1", report([finding(), finding({ status: "unchanged", title: "Old" }), finding({ severity: "critical", title: "Bad", cve_ids: ["CVE-2026-1"], check_id: "x.y" })]));
+    await queueNewFindings(d.client, "o1", report([finding(), finding({ status: "unchanged", title: "Old" }), finding({ severity: "critical", title: "Bad", cve_ids: ["CVE-2026-1"], check_id: "x.y" })]), null);
     expect(sent(d)).toHaveLength(1);
     const [row] = sent(d);
     expect(row).toMatchObject({ webhook_id: "w1", event_type: "findings.new" });
@@ -38,8 +38,8 @@ describe("queueNewFindings", () => {
 
   it("queues the same scan once, however often it is told", async () => {
     const d = world(["findings.new"]);
-    await queueNewFindings(d.client, "o1", report([finding()]));
-    await queueNewFindings(d.client, "o1", report([finding()]));
+    await queueNewFindings(d.client, "o1", report([finding()]), null);
+    await queueNewFindings(d.client, "o1", report([finding()]), null);
     expect(sent(d)).toHaveLength(1);
   });
 
@@ -49,23 +49,55 @@ describe("queueNewFindings", () => {
     ["what's new is already triaged", report([finding({ triage: { state: "accepted_risk", reason: "ok", expires_at: null, triaged_at: "t" } as Found["triage"] })])],
   ])("says nothing when %s", async (_why, r) => {
     const d = world(["findings.new"]);
-    await queueNewFindings(d.client, "o1", r);
+    await queueNewFindings(d.client, "o1", r, null);
     expect(sent(d)).toEqual([]);
+  });
+
+  it("leaves out what was only missing from the scan before because that one couldn't look", async () => {
+    const d = world(["findings.new"]);
+    const r = report([finding({ check_id: "nuclei.old" }), finding({ check_id: "headers.csp" })]);
+    await queueNewFindings(d.client, "o1", r, new Set(["headers.csp"]));
+    expect(sent(d)[0].payload.data).toMatchObject({ new_finding_count: 1, findings: [{ check_id: "headers.csp" }] });
+    const none = world(["findings.new"]);
+    await queueNewFindings(none.client, "o1", r, new Set());
+    expect(sent(none)).toEqual([]);
+  });
+
+  it("never cuts a character in half, which the database refuses", async () => {
+    const d = world(["findings.new"]);
+    await queueNewFindings(d.client, "o1", report([finding({ title: `${"a".repeat(199)}😀` })]), null);
+    expect((sent(d)[0].payload.data.findings as Array<{ title: string }>)[0].title).toBe("a".repeat(199));
+  });
+
+  it("tries again when the queue can't be reached for a moment", async () => {
+    vi.useFakeTimers();
+    try {
+      const d = world(["findings.new"]);
+      d.fail({ table: "webhooks", op: "select", message: "blip", once: true });
+      const done = queueNewFindings(d.client, "o1", report([finding()]), null);
+      await vi.runAllTimersAsync();
+      await done;
+      expect(sent(d)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("isn't sent to a webhook that only wants finished scans", async () => {
     const d = world(["scan.completed"]);
-    await queueNewFindings(d.client, "o1", report([finding()]));
+    await queueNewFindings(d.client, "o1", report([finding()]), null);
     expect(sent(d)).toEqual([]);
   });
 
   it("stays inside the queue's 64 KB row, and says it was cut", async () => {
     const d = world(["findings.new"]);
-    const many = Array.from({ length: 400 }, (_, i) => finding({ title: "é".repeat(5000), check_id: `c.${i}`.padEnd(3000, "x"), cve_ids: Array.from({ length: 200 }, (_, n) => `CVE-2026-${10000 + n}`) }));
-    await queueNewFindings(d.client, "o1", report(many));
+    const many = Array.from({ length: 400 }, (_, i) => finding({ title: "漢".repeat(5000), check_id: `c.${i}`.padEnd(3000, "漢"), cve_ids: Array.from({ length: 200 }, (_, n) => `CVE-2026-${10000 + n}`) }));
+    await queueNewFindings(d.client, "o1", report(many), null);
     const { payload } = sent(d)[0];
     expect(payload.data).toMatchObject({ new_finding_count: 400, truncated: true });
-    expect(payload.data.findings).toHaveLength(MAX_EVENT_FINDINGS);
+    const listed = payload.data.findings as unknown[];
+    expect(listed.length).toBeGreaterThan(10);
+    expect(listed.length).toBeLessThanOrEqual(MAX_EVENT_FINDINGS);
     expect(Buffer.byteLength(JSON.stringify(payload))).toBeLessThan(60_000);
   });
 
@@ -74,7 +106,7 @@ describe("queueNewFindings", () => {
     vi.spyOn(d.client, "from").mockImplementation(() => {
       throw new Error("https://shop.example.com is down");
     });
-    await expect(queueNewFindings(d.client, "o1", report([finding()]))).resolves.toBeUndefined();
+    await expect(queueNewFindings(d.client, "o1", report([finding()]), null)).resolves.toBeUndefined();
     expect(errors).toHaveBeenCalled();
     expect(JSON.stringify(errors.mock.calls)).not.toContain("shop.example.com");
   });

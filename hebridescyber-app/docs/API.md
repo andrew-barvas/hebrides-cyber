@@ -179,7 +179,7 @@ Starts monitoring a site. Needs `sites:write`. The body is
 `{ "target_url": "https://www.example.com" }`: an `https` address with nothing
 after the name. Answers `201 { "added": true, "site": { … } }`, or `200` with
 `"added": false` when it's already monitored, so a script can safely repeat
-itself. `example.com` and `www.example.com` count as one site when you've proved
+itself (a paused site answers `409`). `example.com` and `www.example.com` count as one site when you've proved
 both, so `site` can be the other one.
 
 **You must have proved the site is yours in the dashboard first.** A key can't
@@ -189,7 +189,7 @@ do that, so a leaked one can't point the scanner at somewhere new.
 |---|---|---|
 | `403` | `not_verified` | No current proof for this exact hostname |
 | `403` | `plan_required` | No active plan |
-| `409` | `site_limit` | Your plan's sites are all in use |
+| `409` | `site_limit` | Your plan's sites are all in use, or this one is on your list but paused for that reason |
 | `409` | `by_arrangement` | Lookout: your sites are agreed with you |
 
 Adding one is recorded in the activity log. There's no route to remove a site:
@@ -1054,7 +1054,10 @@ finding. `reason` is a fixed word and `message` says it in plain words.
 `findings.new` is one event per scan, with the new findings worst first. It
 isn't sent for a site's first scan, which has nothing to compare with, and
 leaves out findings you've already accepted, snoozed or marked a false positive.
-It lists at most 50; `new_finding_count` has them all and `truncated` says when
+It also leaves out anything we'd already found on the site that the scan before
+missed, because that was a lighter scan or a check didn't finish. So
+`new_finding_count` here can be lower than in the scan's own report.
+It lists at most 50, fewer when their text is long; `new_finding_count` has them all and `truncated` says when
 some were left out. Read the scan for the detail and the fix:
 
 ```json

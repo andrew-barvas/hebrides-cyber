@@ -1433,9 +1433,8 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     - `audit_logs` gained an `owner` column: engine events have no actor, and
       the export filters on it. Rows from before 094 have none and aren't
       exported (no backfill).
-    - A key without the scope gets `403 insufficient_scope` on the Threat
-      Watch routes; the older `/api/v1` routes answer `401` for a missing
-      scope, as they do for a bad key.
+    - A key without the scope gets `403 insufficient_scope`. The older
+      `/api/v1` routes answered `401` until December 2026.
     - `PATCH /api/v1/threats/{slug}/exposures/{id}` (`threats:write`, opt-in)
       came forward from phase 5; risk acceptance stays in the dashboard.
     - Alert runs hold a 20-minute lease on the `alerts` run row, so the two

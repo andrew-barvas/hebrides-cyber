@@ -87,7 +87,7 @@ const makeCursor = (createdAt: string, id: string) => Buffer.from(`${createdAt}|
 function readCursor(value: string | string[]): { createdAt: string; id: string } | undefined {
   if (typeof value !== "string" || value.length > 200) return undefined;
   const m = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d))\|([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(Buffer.from(value, "base64url").toString("utf8"));
-  return m ? { createdAt: m[1], id: m[2] } : undefined;
+  return m && !Number.isNaN(Date.parse(m[1])) ? { createdAt: m[1], id: m[2] } : undefined;
 }
 
 async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: string) {

@@ -61,7 +61,7 @@ describe("GET /api/v1/scans, page by page", () => {
 
   it("refuses a cursor it didn't make, rather than starting again", async () => {
     const forged = (s: string) => Buffer.from(s).toString("base64url");
-    for (const cursor of ["nonsense", "", forged("2026-12-26|x"), forged(`x"),owner.eq.someone|${uuid(1)}`), forged(`${time(1)}|${uuid(1)},owner.eq.x`)]) {
+    for (const cursor of ["nonsense", "", forged("2026-12-26|x"), forged(`2026-99-99T99:99:99Z|${uuid(1)}`), forged(`x"),owner.eq.someone|${uuid(1)}`), forged(`${time(1)}|${uuid(1)},owner.eq.x`)]) {
       expect((await page({ cursor })).status, cursor).toBe(400);
     }
   });
