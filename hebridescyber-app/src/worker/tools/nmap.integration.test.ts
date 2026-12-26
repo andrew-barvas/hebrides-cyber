@@ -63,14 +63,11 @@ describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1")("nmap against a local 
     expect(found!.service.length).toBeGreaterThan(0);
   }, 180_000);
 
-  it("is completed-with-no-ports (not an error) for a host with none of those ports open", async () => {
-    // 192.0.2.0/24 is TEST-NET-1 (RFC 5737) — guaranteed unroutable, so nmap
-    // finds nothing open. That is a clean, evidenced "nothing open", never an
-    // error (CLAUDE.md evidence discipline: a failed lookup is status "error",
-    // but a successful scan that finds nothing is "completed" with no ports).
+  it("is an error, not a clean result, for a host that never answers", async () => {
+    // 192.0.2.0/24 is TEST-NET-1 (RFC 5737), guaranteed unroutable. nmap exits 0
+    // with "0 hosts up", having checked no port, so it can't say none is open.
     const result = await runNmap("http://192.0.2.1/");
-    expect(result.status).toBe("completed");
-    if (result.status === "completed") expect(result.ports).toEqual([]);
+    expect(result).toMatchObject({ status: "error", ports: [], note: expect.stringContaining("no port was checked") });
   }, 180_000);
 });
 
