@@ -31,7 +31,7 @@ function fakeDb(queues: Record<string, Reply[]>, deleteUserError: { message: str
       return Promise.resolve({ data: r.data ?? null, error: r.error ?? null });
     };
     const builder: Record<string, unknown> = {};
-    for (const op of ["select", "eq", "lte", "in", "insert", "update"]) {
+    for (const op of ["select", "eq", "gt", "order", "limit", "lte", "in", "insert", "update"]) {
       builder[op] = (...args: unknown[]) => {
         calls.push({ table, op, args });
         if (op === "update" || op === "insert") order.push(`${op}:${table}`);
@@ -136,6 +136,19 @@ describe("findAccount", () => {
 const ACCOUNT = { id: "u1", email: "jo@example.com", fullName: null };
 
 describe("planErasure", () => {
+  // The plan names the report PDFs to delete, and the scans that name them go
+  // with the account, so a scan left out here is a report nobody can find again.
+  it("lists every scan of an account with more than one page of them", async () => {
+    const ids = Array.from({ length: 1000 }, (_, i) => ({ id: `s${String(i).padStart(4, "0")}` }));
+    const { db, calls } = fakeDb({ subscriptions: [{}], scans: [{ data: ids }, { data: [{ id: "s1000" }] }], deletion_requests: [{}] });
+
+    const plan = await planErasure(db, ACCOUNT);
+
+    expect(plan.scanIds).toHaveLength(1001);
+    expect(plan.scanIds.at(-1)).toBe("s1000");
+    expect(calls.filter((c) => c.table === "scans" && c.op === "gt").map((c) => c.args)).toEqual([["id", "s0999"], ["id", "s1000"]]);
+  });
+
   it("lists scans, the subscription to cancel and the pending request", async () => {
     const { db, calls } = fakeDb({
       subscriptions: [{ data: { plan: "pro", status: "past_due", stripe_subscription_id: "sub_1" } }],

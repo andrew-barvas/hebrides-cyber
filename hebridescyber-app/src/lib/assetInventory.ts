@@ -15,6 +15,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanResults } from "./scanners";
 import { getCmsType } from "./scanners/fingerprint";
+import { forPublicLog } from "./publicLog";
 
 type AssetRow = {
   owner: string;
@@ -70,6 +71,6 @@ export async function syncAssetInventory(
     const { error } = await supabaseAdmin.from("asset_inventory").upsert(rows, { onConflict: "owner,hostname" });
     if (error) throw new Error(error.message);
   } catch (err) {
-    console.error(`[assetInventory] sync failed for ${targetUrl}:`, (err as Error).message);
+    console.error(`[assetInventory] sync failed for account ${ownerId}:`, forPublicLog((err as Error).message));
   }
 }

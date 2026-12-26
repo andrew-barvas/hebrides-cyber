@@ -3,14 +3,16 @@
 // Pricing copy sourced from marketing/03-pricing-page.md.
 // Subscription buttons call /api/stripe/create-checkout-session (real
 // Stripe Checkout) — see that file's TODO about setting real Price IDs.
-// One-off audit "buttons" stay as a mailto/contact link since those are
-// scoped, invoiced engagements, not self-serve subscriptions.
+// The one-off audit button stays a contact link since that is
+// a scoped, invoiced engagement, not a self-serve subscription.
 
+import { cadenceLabel, priceLabel, sitesLabel } from "@/lib/entitlements";
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import LookoutCheckout from "@/components/LookoutCheckout";
+import { AUDIT_TIERS } from "@/lib/auditTiers";
 
 class CheckoutError extends Error {
   constructor(message: string, readonly code?: string) {
@@ -51,12 +53,6 @@ function CheckoutCancelledNotice() {
   );
 }
 
-const oneOff = [
-  { name: "Small Website Audit", price: "£300", desc: "Automated scan, headers & TLS checks, dependency scan, 1-page Security Score." },
-  { name: "Standard Web App Audit", price: "£800", desc: "OWASP Top 10 manual testing, API testing, auth/session checks, 8–12 page report." },
-  { name: "Full SaaS Audit", price: "£1,800", desc: "Full manual pen test, CI/CD review, cloud permissions review, 20+ page report." },
-];
-
 // Tier A is deliberately not sold here (SPRINT-PLAN H6: hidden). Every
 // feature it would add (strix, cairn, credential spraying) is `not_configured`,
 // and there is no customer path to the offensive profile; owner decision
@@ -73,11 +69,11 @@ const subscriptions: Array<{
   {
     id: "basic",
     name: "Basic",
-    price: "£20/mo",
+    price: priceLabel("basic"),
     tagline: "Continuous monitoring for a single site.",
     features: [
-      "1 monitored site",
-      "Weekly automated scans",
+      sitesLabel("basic"),
+      cadenceLabel("basic"),
       "Monthly Security Score email",
       "Critical-finding alerts",
     ],
@@ -85,11 +81,11 @@ const subscriptions: Array<{
   {
     id: "pro",
     name: "Pro",
-    price: "£35/mo",
+    price: priceLabel("pro"),
     tagline: "Everything in Basic, plus faster scans and integrations.",
     features: [
-      "Up to 3 monitored sites",
-      "Daily automated scans",
+      sitesLabel("pro"),
+      cadenceLabel("pro"),
       "Dependency & CI/CD scanning",
       "Slack & Microsoft Teams alerts",
       "Uptime alerts via your UptimeRobot account",
@@ -100,10 +96,10 @@ const subscriptions: Array<{
   {
     id: "agency",
     name: "Agency",
-    price: "£75/mo",
+    price: priceLabel("agency"),
     tagline: "Everything in Pro, plus team & client-facing tools.",
     features: [
-      "Up to 15 monitored sites",
+      sitesLabel("agency"),
       "Team collaboration & roles",
       "White-label PDF reports",
       "Authenticated (logged-in) scanning",
@@ -157,40 +153,24 @@ export default function PricingPage() {
           </p>
           <h1 className="text-4xl font-bold text-cybertext">Pricing</h1>
           <p className="mx-auto mt-4 max-w-xl text-cybertext/70">
-            Transparent pricing for predictable security. Choose a one-off audit
-            or a monthly plan for continuous protection.
+            Choose a monthly plan and cancel when you like, or have a single
+            check done for you.
           </p>
+          <ul className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm">
+            <li><a href="#scanner" className="inline-flex items-center text-neon hover:underline">Scanner, from £20 a month</a></li>
+            <li><a href="#lookout" className="inline-flex items-center text-neon hover:underline">Lookout, from £149 a month</a></li>
+            <li><a href="#audits" className="inline-flex items-center text-neon hover:underline">One-off check, £300</a></li>
+          </ul>
         </div>
       </section>
 
       <div className="mx-auto max-w-5xl px-6 pb-20 pt-12">
-        {/* One-off audits */}
-        <h2 className="mb-6 font-mono text-xs uppercase tracking-widest text-cybertext/70">
-          One-off audits
-        </h2>
-        <div className="mb-14 grid gap-5 sm:grid-cols-3">
-          {oneOff.map((p) => (
-            <div
-              key={p.name}
-              className="flex flex-col rounded-xl border border-cyberborder bg-cyberpanel p-6"
-            >
-              <h3 className="text-base font-semibold text-cybertext">{p.name}</h3>
-              <p className="my-3 font-mono text-3xl font-bold text-neon">{p.price}</p>
-              <p className="flex-1 text-sm text-cybertext/60">{p.desc}</p>
-              <Link
-                href="/contact"
-                className="mt-5 rounded-md border border-neon px-4 py-2 text-center text-sm font-semibold text-neon hover:bg-neon hover:text-cyberbg transition-colors"
-              >
-                Enquire
-              </Link>
-            </div>
-          ))}
-        </div>
-
         {/* Monthly subscriptions */}
-        <h2 className="mb-6 font-mono text-xs uppercase tracking-widest text-cybertext/70">
-          Monthly subscriptions — Security Score
-        </h2>
+        <h2 id="scanner" className="mb-2 scroll-mt-16 text-2xl font-bold text-cybertext">Scanner plans</h2>
+        <p className="mb-6 text-sm text-cybermuted">
+          Self-serve monitoring of your own websites, billed monthly. Your first scan is free, before you choose a plan.{" "}
+          <Link href="/scanner" className="text-neon">What Scanner does</Link>
+        </p>
         <Suspense fallback={null}>
           <CheckoutCancelledNotice />
           <ResumeCheckout onResume={subscribe} />
@@ -203,6 +183,14 @@ export default function PricingPage() {
                 {" "}
                 <Link href="/contact" className="font-semibold text-neon hover:underline">
                   Contact us
+                </Link>
+              </>
+            )}
+            {error.code === "already_subscribed" && (
+              <>
+                {" "}
+                <Link href="/account" className="font-semibold text-neon hover:underline">
+                  Your account
                 </Link>
               </>
             )}
@@ -220,7 +208,7 @@ export default function PricingPage() {
             >
               {p.highlight && (
                 <span className="mb-3 self-start rounded-full border border-neon px-2 py-0.5 font-mono text-[10px] text-neon">
-                  Most popular
+                  Recommended
                 </span>
               )}
               <h3 className="text-base font-semibold text-cybertext">{p.name}</h3>
@@ -285,14 +273,39 @@ export default function PricingPage() {
             other path (the checkout API included) and carries no sign-in
             session, so /lookout's plan buttons link here instead. */}
         <section id="lookout" aria-labelledby="lookout-heading" className="mt-16 scroll-mt-16">
-          <h2 id="lookout-heading" className="mb-2 font-mono text-xs uppercase tracking-widest text-cybertext/70">
-            Lookout — managed exposure review
+          <h2 id="lookout-heading" className="mb-2 text-2xl font-bold text-cybertext">
+            Lookout plans
           </h2>
           <p className="mb-6 text-sm text-cybermuted">
             The same checks across your whole estate, reviewed by an engineer, with a written report and review calls.{" "}
-            <Link href="/lookout">What Lookout includes</Link>
+            <Link href="/lookout" className="text-neon">What Lookout includes</Link>
           </p>
           <LookoutCheckout />
+        </section>
+
+        <section id="audits" aria-labelledby="one-off-heading" className="mt-16 scroll-mt-16">
+          <h2 id="one-off-heading" className="mb-6 font-mono text-xs uppercase tracking-widest text-cybertext/70">
+            One-off check
+          </h2>
+          {AUDIT_TIERS.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-col gap-4 rounded-xl border border-cyberborder bg-cyberpanel p-6 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div>
+                <h3 className="text-base font-semibold text-cybertext">
+                  {p.name} <span className="ml-2 font-mono text-neon">{p.price}</span>
+                </h3>
+                <p className="mt-1 text-sm text-cybertext/60">{p.desc}</p>
+              </div>
+              <Link
+                href="/contact"
+                className="shrink-0 rounded-md border border-neon px-4 py-2 text-center text-sm font-semibold text-neon hover:bg-neon hover:text-cyberbg transition-colors"
+              >
+                Enquire
+              </Link>
+            </div>
+          ))}
         </section>
       </div>
     </div>

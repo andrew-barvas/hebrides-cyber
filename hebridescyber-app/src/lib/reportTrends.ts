@@ -13,14 +13,15 @@
 // renderTrendSvg returns an inline SVG built only from numbers and fixed
 // strings, so it is safe in report HTML and fetches nothing.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readAllRows } from "./pagedRead";
 
 export type ScorePoint = { at: string; score: number };
 export type SiteTrend = { host: string; start: number | null; end: number | null; change: number | null };
-export type ReportTrends = { available: boolean; sites: SiteTrend[]; average: ScorePoint[] };
+/** `failed`: the read broke, so no history says nothing. */
+export type ReportTrends = { available: boolean; sites: SiteTrend[]; average: ScorePoint[]; failed?: true };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
-const MAX_SCANS = 3000;
 const ID_CHUNK = 200;
 
 function endOfDay(date: string): number {
@@ -125,21 +126,21 @@ function hostOfUrl(url: string): string | null {
  */
 export async function loadScoreHistory(db: SupabaseClient, ownerId: string, since: Date, until: Date): Promise<Map<string, ScorePoint[]> | null> {
   const [targets, scans] = await Promise.all([
-    db.from("monitored_targets").select("target_url").eq("owner", ownerId),
-    db
-      .from("scans")
-      .select("id, target_url, created_at")
-      .eq("owner", ownerId)
-      .eq("status", "completed")
-      .gte("created_at", since.toISOString())
-      .lte("created_at", until.toISOString())
-      .order("created_at", { ascending: false })
-      .limit(MAX_SCANS),
+    readAllRows<{ id: string; target_url: string }>(() => db.from("monitored_targets").select("id, target_url").eq("owner", ownerId)),
+    readAllRows<{ id: string; target_url: string; created_at: string }>(() =>
+      db
+        .from("scans")
+        .select("id, target_url, created_at")
+        .eq("owner", ownerId)
+        .eq("status", "completed")
+        .gte("created_at", since.toISOString())
+        .lte("created_at", until.toISOString())
+    ),
   ]);
-  if (targets.error || scans.error) return null;
+  if (!targets.ok || !scans.ok) return null;
 
-  const monitored = new Set(((targets.data ?? []) as Array<{ target_url: string }>).map((t) => hostOfUrl(t.target_url)).filter((h): h is string => Boolean(h)));
-  const rows = ((scans.data ?? []) as Array<{ id: string; target_url: string; created_at: string }>)
+  const monitored = new Set(targets.rows.map((t) => hostOfUrl(t.target_url)).filter((h): h is string => Boolean(h)));
+  const rows = scans.rows
     .map((s) => ({ ...s, host: hostOfUrl(s.target_url) }))
     .filter((s): s is typeof s & { host: string } => Boolean(s.host) && (monitored.size === 0 || monitored.has(s.host as string)));
 
@@ -171,8 +172,8 @@ export async function loadReportTrends(db: SupabaseClient, ownerId: string, peri
     const endMs = endOfDay(periodEnd);
     if (Number.isNaN(startMs) || Number.isNaN(endMs)) return { available: false, sites: [], average: [] };
     const history = await loadScoreHistory(db, ownerId, new Date(startMs - 90 * DAY_MS), new Date(endMs));
-    return history ? buildReportTrends(history, periodStart, periodEnd) : { available: false, sites: [], average: [] };
+    return history ? buildReportTrends(history, periodStart, periodEnd) : { available: false, failed: true, sites: [], average: [] };
   } catch {
-    return { available: false, sites: [], average: [] };
+    return { available: false, failed: true, sites: [], average: [] };
   }
 }

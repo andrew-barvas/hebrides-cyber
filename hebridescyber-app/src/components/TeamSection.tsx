@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import TeamTwoStep from "@/components/TeamTwoStep";
 
 type TeamRole = "admin" | "developer" | "auditor" | "member";
-type Member = { user_id: string; email: string; role: TeamRole; joined_at: string };
-type OwnedTeam = { id: string; name: string; created_at: string; members: Member[] };
-type Membership = { team_id: string; team_name: string; owner_email: string; role: TeamRole; joined_at: string };
+type Member = { user_id: string; email: string; role: TeamRole; joined_at: string; two_step?: boolean };
+type OwnedTeam = { id: string; name: string; created_at: string; two_step_required_from?: string | null; members: Member[] };
+type Membership = { team_id: string; team_name: string; owner_email: string; role: TeamRole; joined_at: string; two_step_required_from?: string | null; two_step_ready?: boolean };
 
 // Q4 #18 (docs/24-FEATURE-EXPANSION-SPEC.md) — shown next to the role select
 // so "developer" and "auditor" aren't cryptic labels; the API routes
@@ -20,6 +21,8 @@ const ROLE_LABELS: Record<TeamRole, string> = {
 export default function TeamSection({ token, currentUserId }: { token: string; currentUserId: string }) {
   const [ownedTeam, setOwnedTeam] = useState<OwnedTeam | null>(null);
   const [memberships, setMemberships] = useState<Membership[]>([]);
+  /** When the team was read, to tell whether its two-factor date has passed. */
+  const [readAt, setReadAt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,7 +32,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<TeamRole>("member");
   const [inviting, setInviting] = useState(false);
-  /** The one-time link for an invite to someone with no account yet (migration 074). */
+  /** The one-time link to send the person just invited (migration 074). */
   const [inviteLink, setInviteLink] = useState<{ email: string; url: string } | null>(null);
   const [pendingInvites, setPendingInvites] = useState<Array<{ id: string; email: string; role: string; expires_at: string }>>([]);
 
@@ -38,6 +41,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
       const res = await fetch("/api/team", { headers: { Authorization: `Bearer ${token}` } });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not load team");
+      setReadAt(Date.now());
       setOwnedTeam(body.owned_team);
       setMemberships(body.memberships ?? []);
       if (body.owned_team?.id) {
@@ -89,7 +93,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
         body: JSON.stringify({ team_id: ownedTeam.id, email: inviteEmail, role: inviteRole }),
       });
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error ?? "Could not add member");
+      if (!res.ok) throw new Error(body.error ?? "Could not create the invitation");
       setInviteLink(body.invited === "pending" && body.inviteUrl ? { email: body.email, url: body.inviteUrl } : null);
       setInviteEmail("");
       setInviteRole("member");
@@ -193,6 +197,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                   required
                   value={inviteEmail}
                   onChange={(e) => setInviteEmail(e.target.value)}
+                  aria-label="Email to invite"
                   placeholder="colleague@example.com"
                   className="min-w-0 w-full sm:min-w-[200px] flex-1 rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-sm text-cybertext placeholder-cybertext/30 focus:border-neon focus:outline-hidden transition-colors"
                 />
@@ -210,13 +215,13 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                   disabled={inviting || !inviteEmail.trim()}
                   className="rounded-md bg-neon px-4 py-2 text-sm font-semibold text-cyberbg shadow-glowsm hover:opacity-90 disabled:opacity-40 transition-opacity"
                 >
-                  {inviting ? "Adding…" : "Add"}
+                  {inviting ? "Inviting…" : "Invite"}
                 </button>
               </form>
               {inviteLink && (
                 <div className="mb-4 rounded-md border border-neon/30 bg-neon/10 p-3 text-sm">
                   <p className="text-cybertext">
-                    {inviteLink.email} doesn&apos;t have an account yet. Send them this one-time link (it works for that address only and expires in 14 days):
+                    Send {inviteLink.email} this one-time link. They join only if they accept. It works for that address only and expires in 14 days.
                   </p>
                   <label htmlFor="invite-link" className="sr-only">Invitation link</label>
                   <input id="invite-link" readOnly value={inviteLink.url} onFocus={(e) => e.currentTarget.select()} className="mt-2 w-full rounded-md border border-cyberborder bg-cyberbg px-2 py-1 font-mono text-xs text-cybertext" />
@@ -239,7 +244,7 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                 </div>
               )}
               <p className="mb-4 -mt-2 text-xs text-cybermuted">
-                Someone without an account gets a one-time invitation link to send them.
+                You get a one-time link to send them. Nobody joins until they accept it.
               </p>
 
               {ownedTeam.members.length === 0 ? (
@@ -248,7 +253,10 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                 <ul className="divide-y divide-cyberborder rounded-lg border border-cyberborder">
                   {ownedTeam.members.map((m) => (
                     <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                      <p className="text-sm text-cybertext/80 break-all">{m.email}</p>
+                      <div>
+                        <p className="text-sm text-cybertext/80 break-all">{m.email}</p>
+                        {m.two_step === false && <p className="text-xs text-cybermuted">No two-factor sign-in</p>}
+                      </div>
                       <div className="flex shrink-0 items-center gap-3">
                         <select
                           value={m.role}
@@ -271,13 +279,14 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                   ))}
                 </ul>
               )}
+              <TeamTwoStep token={token} readAt={readAt} from={ownedTeam.two_step_required_from ?? null} waiting={ownedTeam.members.filter((m) => m.two_step === false).length} onChange={load} />
             </div>
           )}
 
           {memberships.length > 0 && (
             <div className={ownedTeam ? "mt-5 pt-5 border-t border-cyberborder" : ""}>
               <p className="mb-2 text-xs font-semibold text-cybertext/50 uppercase tracking-wide">
-                Teams you&apos;ve been added to
+                Teams you&apos;ve joined
               </p>
               <ul className="divide-y divide-cyberborder rounded-lg border border-cyberborder">
                 {memberships.map((m) => (
@@ -287,6 +296,13 @@ export default function TeamSection({ token, currentUserId }: { token: string; c
                       <p className="text-xs text-cybermuted">
                         owned by {m.owner_email} · {m.role}
                       </p>
+                      {m.two_step_required_from && !m.two_step_ready && (
+                        <p className="mt-1 text-xs text-warning">
+                          {Date.parse(m.two_step_required_from) <= readAt
+                            ? "This team requires two-factor sign-in. Set it up below to see its scans and reports."
+                            : `This team requires two-factor sign-in from ${new Date(m.two_step_required_from).toLocaleDateString("en-GB")}. Set it up below before then.`}
+                        </p>
+                      )}
                     </div>
                     <button
                       onClick={() => removeMember(m.team_id, currentUserId)}

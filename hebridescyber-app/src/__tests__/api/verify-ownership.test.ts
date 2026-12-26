@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { authenticateApiRequestMock, verifyDomainMock, logAuditEventMock, checkRateLimitMock } = vi.hoisted(() => ({
+const { authenticateApiRequestMock, verifyDomainMock, logAuditEventMock, checkRateLimitMock, startMonitoringMock } = vi.hoisted(() => ({
+  startMonitoringMock: vi.fn(),
   authenticateApiRequestMock: vi.fn(),
   verifyDomainMock: vi.fn(),
   logAuditEventMock: vi.fn(),
@@ -57,6 +58,9 @@ vi.mock("@/lib/ownership", async (importOriginal) => {
 
 vi.mock("@/lib/audit", () => ({ logAuditEvent: logAuditEventMock }));
 
+// Its own rules are tested in src/lib/startMonitoring.test.ts.
+vi.mock("@/lib/startMonitoring", () => ({ startMonitoring: startMonitoringMock }));
+
 import handler from "@/pages/api/verify-ownership";
 
 function mockReqRes(body: Record<string, unknown>) {
@@ -71,6 +75,7 @@ describe("POST /api/verify-ownership", () => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: "owner-1", via: "session" });
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
     verifyDomainMock.mockReset();
+    startMonitoringMock.mockReset().mockResolvedValue({ status: "monitored", added: ["example.com"], limit: 1 });
     logAuditEventMock.mockReset().mockResolvedValue(undefined);
   });
 
@@ -211,7 +216,35 @@ describe("POST /api/verify-ownership", () => {
       await handler(req, res);
 
       expect(res._getStatusCode()).toBe(200);
-      expect(res._getJSONData()).toEqual({ verified: true, alreadyVerified: true });
+      expect(res._getJSONData()).toEqual({ verified: true, alreadyVerified: true, expiresAt: null });
+      expect(verifyDomainMock).not.toHaveBeenCalled();
+    });
+
+    // Migration 107: a lapsed verification is checked again like a new one.
+    it("re-checks a lapsed verification, and a pass gives it a fresh 90-day expiry", async () => {
+      queues.verifications = [{ data: { id: "v1", token: "tok", verified_at: "2026-01-01T00:00:00Z", expires_at: "2026-02-01T00:00:00Z" }, error: null }];
+      verifyDomainMock.mockResolvedValue({ verified: true, method: "file" });
+      const { req, res } = mockReqRes({ action: "check", targetUrl: "https://example.com" });
+
+      await handler(req, res);
+
+      expect(res._getJSONData()).toEqual({ verified: true, method: "file", monitoring: { status: "monitored", limit: 1 } });
+      expect(verifyDomainMock).toHaveBeenCalledWith("example.com", "tok");
+      const patch = updated[0].payload as { expires_at: string; expiry_notice_stage: null };
+      const days = (Date.parse(patch.expires_at) - Date.now()) / 86_400_000;
+      expect(days).toBeGreaterThan(89);
+      expect(days).toBeLessThanOrEqual(90);
+      expect(patch.expiry_notice_stage).toBeNull();
+    });
+
+    it("still short-circuits a verification that hasn't lapsed, giving its expiry", async () => {
+      const expiresAt = new Date(Date.now() + 10 * 86_400_000).toISOString();
+      queues.verifications = [{ data: { id: "v1", token: "tok", verified_at: "2026-01-01T00:00:00Z", expires_at: expiresAt }, error: null }];
+      const { req, res } = mockReqRes({ action: "check", targetUrl: "https://example.com" });
+
+      await handler(req, res);
+
+      expect(res._getJSONData()).toEqual({ verified: true, alreadyVerified: true, expiresAt });
       expect(verifyDomainMock).not.toHaveBeenCalled();
     });
 
@@ -223,13 +256,26 @@ describe("POST /api/verify-ownership", () => {
       await handler(req, res);
 
       expect(res._getStatusCode()).toBe(200);
-      expect(res._getJSONData()).toEqual({ verified: true, method: "dns" });
+      expect(res._getJSONData()).toEqual({ verified: true, method: "dns", monitoring: { status: "monitored", limit: 1 } });
+      expect(startMonitoringMock).toHaveBeenCalledWith(expect.anything(), "owner-1", { via: "proof", domain: "example.com" });
       expect(updated).toHaveLength(1);
       expect(updated[0].payload).toMatchObject({ method: "dns" });
       expect(logAuditEventMock).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ action: "domain_verification.succeeded" })
       );
+    });
+
+    it("still reports the proof when monitoring couldn't be started", async () => {
+      queues.verifications = [{ data: { id: "v1", token: "tok", verified_at: null }, error: null }];
+      verifyDomainMock.mockResolvedValue({ verified: true, method: "dns" });
+      startMonitoringMock.mockRejectedValue(new Error("relation monitored_targets"));
+      const { req, res } = mockReqRes({ action: "check", targetUrl: "https://example.com" });
+
+      await handler(req, res);
+
+      expect(res._getStatusCode()).toBe(200);
+      expect(res._getJSONData()).toEqual({ verified: true, method: "dns", monitoring: { status: "failed" } });
     });
 
     it("does not update the row and logs a failure audit event when verification fails", async () => {
@@ -247,6 +293,7 @@ describe("POST /api/verify-ownership", () => {
       expect(body.hints[0]).toMatch(/^DNS: no TXT record on example\.com yet/);
       expect(body.hints[1]).toMatch(/redirects elsewhere.*verify that host instead/);
       expect(updated).toHaveLength(0);
+      expect(startMonitoringMock).not.toHaveBeenCalled();
       expect(logAuditEventMock).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ action: "domain_verification.failed" })

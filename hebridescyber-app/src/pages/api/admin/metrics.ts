@@ -1,12 +1,14 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
+import { countCancelReasons } from "@/lib/cancelReasons";
+import { readAllRows } from "@/lib/pagedRead";
 import { computeMrr, churnRatePct } from "@/lib/revenueMetrics";
 
 // scans.status's check constraint (sql/migrations/001_init.sql) — used to
 // get an exact per-status count via 4 small head queries instead of the
 // former single .limit(500) fetch, which silently reported an incomplete
 // breakdown (and a capped totalScans) once scan volume passed 500 rows.
-const SCAN_STATUSES = ["pending", "running", "completed", "failed"] as const;
+const SCAN_STATUSES = ["pending", "running", "completed", "rechecked", "failed"] as const;
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).end();
@@ -22,7 +24,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const [{ count: totalCustomers }, { data: subscriptions }, { data: recentSignups }] = await Promise.all([
     supabaseAdmin.from("users").select("*", { count: "exact", head: true }),
-    supabaseAdmin.from("subscriptions").select("plan, status, source"),
+    supabaseAdmin.from("subscriptions").select("plan, status, source, grace_until, billing_period"),
     supabaseAdmin
       .from("users")
       .select("id, email, company_name, created_at")
@@ -47,7 +49,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const allSubs = subscriptions ?? [];
   const activeSubscriptions = allSubs.filter((s) => s.status === "active");
-  const pastDueCount = allSubs.filter((s) => s.status === "past_due").length;
+  // Includes a failed payment still in its grace period, whose row is active.
+  const pastDueCount = allSubs.filter((s) => s.status === "past_due" || (s.status === "active" && s.grace_until)).length;
   const planBreakdown: Record<string, number> = {};
   for (const s of activeSubscriptions) {
     planBreakdown[s.plan] = (planBreakdown[s.plan] ?? 0) + 1;
@@ -68,6 +71,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select("id", { count: "exact", head: true })
     .eq("action", "stripe.subscription.deleted")
     .gte("created_at", thirtyDaysAgo);
+
+  const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const cancelled = await readAllRows<{ id: string; metadata: Record<string, unknown> | null }>(() =>
+    supabaseAdmin.from("audit_logs").select("id, metadata").eq("action", "stripe.subscription.deleted").gte("created_at", ninetyDaysAgo)
+  );
+  if (!cancelled.ok) console.error("[admin/metrics] cancellation reasons could not be read:", cancelled.error.message);
 
   // Only include statuses that actually occur, matching the previous
   // behaviour of building this object incrementally from real rows.
@@ -101,10 +110,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       payingCount: mrr.payingCount,
       compedCount: mrr.compedCount,
       bespokeCount: mrr.bespokeCount,
+      unknownPeriodCount: mrr.unknownPeriodCount,
       byPlan: mrr.byPlan,
       pastDueCount,
       newSubs30d: newCount,
       cancellations30d: cancelCount,
+      // null when they couldn't be read, never an empty list.
+      cancelReasons90d: cancelled.ok ? countCancelReasons(cancelled.rows.map((r) => r.metadata)) : null,
       churnRatePct: churnRatePct(cancelCount, activeAtWindowStart),
     },
     recentSignups: recentSignups ?? [],

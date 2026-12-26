@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "Cyber Essentials readiness scan — Hebrides Cyber",
   description:
     "Check your website and internet-facing services against the five Cyber Essentials controls before you apply. An automated indicator, mapped control by control.",
+  alternates: { canonical: "/cyber-essentials" },
 };
 
 type Control = {
@@ -63,7 +64,7 @@ export default function CyberEssentialsPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run your free scan
@@ -155,7 +156,7 @@ export default function CyberEssentialsPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run your free scan

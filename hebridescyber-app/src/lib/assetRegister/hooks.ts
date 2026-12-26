@@ -6,6 +6,7 @@ import type { ScanResults } from "../scanners";
 import { webHostKey } from "./keys";
 import { compact, observeInventoryHost, type InventoryRow } from "./observe";
 import { recordObservations } from "./store";
+import { forPublicLog } from "../publicLog";
 
 /**
  * The hostnames one scan's own lists cover, as syncAssetInventory() stores
@@ -54,7 +55,7 @@ export function reachedHosts(root: string | null, results: Pick<ScanResults, "he
 async function readInventoryRows(sb: SupabaseClient, owner: string, hostnames: string[]): Promise<InventoryRow[]> {
   const rows: InventoryRow[] = [];
   for (let i = 0; i < hostnames.length; i += 200) {
-    const { data, error } = await sb.from("asset_inventory").select("id, hostname, last_seen_at").eq("owner", owner).in("hostname", hostnames.slice(i, i + 200));
+    const { data, error } = await sb.from("asset_inventory").select("id, hostname, first_seen_at, last_seen_at").eq("owner", owner).in("hostname", hostnames.slice(i, i + 200));
     if (error) throw new Error(`asset_inventory: ${error.message}`);
     rows.push(...((data ?? []) as InventoryRow[]));
   }
@@ -84,7 +85,7 @@ export async function registerScanHosts(
     );
     await recordObservations(sb, owner, observations, { now, context: "scan hosts" });
   } catch (err) {
-    console.error(`[assetRegister] scan hosts failed for ${targetUrl}:`, (err as Error).message);
+    console.error(`[assetRegister] scan hosts failed for account ${owner}:`, forPublicLog((err as Error).message));
   }
 }
 
@@ -96,6 +97,6 @@ export async function registerEasmHosts(sb: SupabaseClient, owner: string, found
     const observations = compact(rows.map((r) => observeInventoryHost(r, "easm", found.get(r.hostname) ?? null)));
     await recordObservations(sb, owner, observations, { now, context: "easm hosts" });
   } catch (err) {
-    console.error("[assetRegister] EASM hosts failed:", (err as Error).message);
+    console.error("[assetRegister] EASM hosts failed:", forPublicLog((err as Error).message));
   }
 }

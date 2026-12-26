@@ -1,5 +1,7 @@
 "use client";
 
+import { CANCEL_REASON_LABELS } from "@/lib/cancelReasons";
+import { ENTITLEMENTS } from "@/lib/entitlements";
 import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
 import SentryTestCard from "./SentryTestCard";
@@ -29,7 +31,7 @@ export default function OverviewTab({ token }: { token: string }) {
         <StatCard
           label="Paying MRR"
           value={`£${metrics.revenue.payingMrrGbp.toLocaleString()}`}
-          sub={`${metrics.revenue.payingCount} paying · basic £20 · pro £35 · agency £75`}
+          sub={`${metrics.revenue.payingCount} paying · basic £${ENTITLEMENTS.basic.priceGbpPerMonth} · pro £${ENTITLEMENTS.pro.priceGbpPerMonth} · agency £${ENTITLEMENTS.agency.priceGbpPerMonth}`}
         />
       </div>
 
@@ -57,6 +59,20 @@ export default function OverviewTab({ token }: { token: string }) {
             <p className="text-xs text-cybertext/50">Cancelled (30d)</p>
           </div>
         </div>
+        {metrics.revenue.cancelReasons90d === null ? (
+          <p className="mt-3 text-xs text-warning">Couldn&apos;t read why people cancelled.</p>
+        ) : (
+          metrics.revenue.cancelReasons90d.length > 0 && (
+            <p className="mt-3 text-xs text-cybermuted">
+              Why they left (90d): {metrics.revenue.cancelReasons90d.map((r) => `${CANCEL_REASON_LABELS[r.reason] ?? r.reason} ${r.count}`).join(" · ")}
+            </p>
+          )
+        )}
+        {metrics.revenue.unknownPeriodCount > 0 && (
+          <p className="mt-3 text-xs text-warning">
+            {metrics.revenue.unknownPeriodCount} Lookout not in MRR: how often they pay isn&apos;t recorded. Check Stripe.
+          </p>
+        )}
         {(metrics.revenue.compedCount > 0 || metrics.revenue.bespokeCount > 0 || metrics.revenue.pastDueCount > 0) && (
           <p className="mt-3 border-t border-cyberborder/50 pt-3 text-xs text-cybermuted">
             {metrics.revenue.pastDueCount > 0 && <span className="text-amber-400">{metrics.revenue.pastDueCount} past-due (at risk)</span>}

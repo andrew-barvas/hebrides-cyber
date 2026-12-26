@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "Security for Local Trades — Hebrides Cyber",
   description:
     "Plain-English security scanning for Highland and Islands electricians, plumbers, joiners, and small retailers — quote forms, invoice fraud, and Google Business Profile hygiene, with no IT department required.",
+  alternates: { canonical: "/local-trades" },
 };
 
 // Concerns are framed around the real Security Score scan (see
@@ -96,7 +97,7 @@ export default function LocalTradesPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -147,13 +148,13 @@ export default function LocalTradesPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// ready?</p>
           <h2 className="mb-2 text-2xl font-bold">Find out where your site stands, for free</h2>
           <p className="mb-6 text-cybertext/70">
-            Free automated scan, one-page report in 24 hours, no commitment. Ongoing monitoring from
+            Free automated scan, usually ready within minutes of proving you own the site. No commitment. Ongoing monitoring from
             £20/month, or a one-off Small Website Audit from £300 if you&apos;d rather it was done once and done
             properly.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan

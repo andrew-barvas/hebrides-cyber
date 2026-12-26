@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { renderHtmlPdf } from "./htmlPdf";
+import { escapeHtml } from "./executiveReport";
+import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
+import { fakeDb } from "@/__tests__/helpers/fakeDb";
+import { fullCoverage } from "./engagementCoverage";
+import type { ActivityEntry } from "./engagementProgress";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, renderEngagementReportHtml, type EngagementPdfInput, type EngagementPdfItem } from "./engagementReportPdf";
+
+function item(over: Partial<EngagementPdfItem> = {}): EngagementPdfItem {
+  return {
+    host: "a.example",
+    check_id: "headers.hsts",
+    severity: "medium",
+    title: "Missing HSTS",
+    priority: 1,
+    outcome: "confirmed",
+    exploitability_band: "likely",
+    evidence: "No Strict-Transport-Security header on /",
+    business_impact: "Visitors can be downgraded to plain HTTP.",
+    remediation: "Send the header on every response.",
+    analyst_note: "",
+    attack_refs: [],
+    retest_status: "not_retested",
+    retested_at: null,
+    ...over,
+  };
+}
+
+function input(over: Partial<EngagementPdfInput> = {}): EngagementPdfInput {
+  return {
+    engagement: { reference: "ENG-2026-01", customer_name: "Acme Ltd", window_start: "2026-12-01T09:00:00Z", window_end: "2026-12-05T17:00:00Z", roe_document_ref: "RoE v2", roe_signed_at: "2026-11-28T10:00:00Z" },
+    report: { status: "published", summary: "Two issues need attention.", published_at: "2026-12-10T10:00:00Z", acknowledged_at: null },
+    items: [item()],
+    inScope: ["a.example"],
+    outOfScope: ["legacy.example"],
+    now: new Date("2026-12-18T00:00:00Z"),
+    ...over,
+  };
+}
+
+describe("renderEngagementReportHtml", () => {
+  it("escapes markup in every analyst and finding field", () => {
+    const html = renderEngagementReportHtml(
+      input({
+        report: { status: "published", summary: "<script>alert(1)</script>", published_at: null, acknowledged_at: null },
+        items: [item({ title: "<img src=x onerror=alert(1)>", evidence: "<b>x</b>", analyst_note: "<i>y</i>" })],
+      }),
+    );
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+  });
+
+  it("marks a draft", () => {
+    expect(renderEngagementReportHtml(input({ report: { status: "draft", summary: "", published_at: null, acknowledged_at: null } }))).toContain("DRAFT");
+    expect(renderEngagementReportHtml(input())).not.toContain("DRAFT");
+  });
+
+  it("names Hebrides Cyber only without Agency branding", () => {
+    expect(renderEngagementReportHtml(input())).toContain("Hebrides Cyber");
+    const branded = renderEngagementReportHtml(input({ branding: { name: "Island IT", logoUrl: "https://cdn.example/logo.png" } }));
+    expect(branded).toContain("Island IT");
+    expect(branded).toContain("https://cdn.example/logo.png");
+    expect(branded).not.toMatch(/hebrides/i);
+  });
+
+  it("drops a logo that isn't a plain https URL", () => {
+    expect(renderEngagementReportHtml(input({ branding: { name: "Island IT", logoUrl: "javascript:alert(1)" } }))).not.toContain("javascript:");
+  });
+
+  it("counts findings by severity and outcome, and how many were fixed on retest", () => {
+    const html = renderEngagementReportHtml(
+      input({
+        items: [
+          item({ priority: 1, severity: "high", outcome: "confirmed", retest_status: "fixed" }),
+          item({ priority: 2, severity: "high", outcome: "not_tested" }),
+          item({ priority: 3, severity: "low", outcome: "false_positive" }),
+        ],
+      }),
+    );
+    expect(html).toContain("<tr><td><b>high</b></td><td>1</td><td>0</td><td>1</td><td>0</td><td><b>2</b></td></tr>");
+    expect(html).toContain("1 of 3 findings confirmed fixed on retest.");
+  });
+
+  it("lists out-of-scope systems and the rules of engagement", () => {
+    const html = renderEngagementReportHtml(input());
+    expect(html).toContain("legacy.example");
+    expect(html).toContain("RoE v2");
+  });
+
+  it("credits MITRE only when a finding carries ATT&CK references", () => {
+    expect(renderEngagementReportHtml(input())).not.toContain(escapeHtml(ATTACK_ATTRIBUTION));
+    const html = renderEngagementReportHtml(input({ items: [item({ attack_refs: [{ id: "T1190", name: "Exploit Public-Facing Application" }] })] }));
+    expect(html).toContain("T1190 Exploit Public-Facing Application");
+    expect(html).toContain(escapeHtml(ATTACK_ATTRIBUTION));
+  });
+
+  it("keeps the line breaks in an item's evidence, fix and note", () => {
+    const html = renderEngagementReportHtml(input({ items: [item({ remediation: "1. Update the server.\n2. Restart it.", evidence: "Seen on /a\nSeen on /b", analyst_note: "One\r\nTwo" })] }));
+    expect(html).toContain("1. Update the server.<br>2. Restart it.");
+    expect(html).toContain("Seen on /a<br>Seen on /b");
+    expect(html).toContain("One<br>Two");
+  });
+
+  it("says so when nothing was found", () => {
+    expect(renderEngagementReportHtml(input({ items: [] }))).toContain("No findings were recorded");
+  });
+
+  it("prints to a PDF with non-Latin text and emoji in it", async () => {
+    const pdf = await renderHtmlPdf(renderEngagementReportHtml(input({ items: [item({ analyst_note: "Zoë ✓ 漢字 🙂" })] })));
+    expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+  });
+});
+
+describe("what was tested, and whether defences noticed", () => {
+  const entry = (over: Partial<ActivityEntry>): ActivityEntry => ({
+    id: "a1", host: "a.example", area: "ATHN", kind: "manual", description: "Repeated failed sign-ins", source_ip: null, started_at: "2026-12-02T09:00:00+00:00", ended_at: null,
+    shared_at: "2026-12-05T00:00:00Z", response: null, noticed_at: null, response_note: "", responded_at: null, ...over,
+  });
+
+  it("lists every area, with the reason one doesn't apply and none left looking tested", () => {
+    const html = renderEngagementReportHtml(input({ coverage: fullCoverage([{ area: "ATHN", status: "done", note: "" }, { area: "APIT", status: "not_applicable", note: "There is <no> API" }]) }));
+    expect(html).toContain("What was tested");
+    expect(html).toContain("There is &lt;no&gt; API");
+    expect(html).toContain("Not tested");
+    expect(renderEngagementReportHtml(input())).not.toContain("What was tested");
+  });
+
+  it("puts each list under its own heading, naming its guide", () => {
+    const one = renderEngagementReportHtml(input({ coverage: fullCoverage([]) }));
+    expect(one).toContain("By area, following the OWASP Web Security Testing Guide.");
+    expect(one).not.toContain("<h3>Web application</h3>");
+    const two = renderEngagementReportHtml(input({ coverage: fullCoverage([], ["web", "cloud"]) }));
+    expect(two).toContain("<h3>Web application</h3>");
+    expect(two).toContain("<h3>Cloud account</h3>");
+    expect(two).toContain("following the main areas of the CIS Foundations Benchmarks.");
+  });
+
+  it("gives the result and what to improve, once the customer has answered", () => {
+    expect(renderEngagementReportHtml(input({ activity: [entry({})] }))).not.toContain("Did your defences notice?");
+    const html = renderEngagementReportHtml(input({ activity: [entry({ response: "alerted", noticed_at: "2026-12-02T09:20:00Z" }), entry({ response: "not_noticed", description: "<b>x</b>" }), entry({})] }));
+    expect(html).toContain("noticed 1 of the 2 tests you could check (50%). Half were noticed within 20 minutes.");
+    expect(html).toContain("1 still to be checked.");
+    expect(html).toContain("2026-12-02 09:00");
+    expect(html).toContain("Where to improve first");
+    expect(html).toContain("&lt;b&gt;x&lt;/b&gt;");
+    expect(renderEngagementReportHtml(input({ activity: [entry({ response: "unsure" })] }))).toContain("None of the answers could be scored.");
+  });
+
+  it("shows a CVSS score only for a vector it can read", () => {
+    expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" })] }))).toContain("CVSS 3.1 9.8");
+    expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "nonsense" })] }))).not.toContain("CVSS");
+  });
+
+  it("prints with both sections in", async () => {
+    const pdf = await renderHtmlPdf(renderEngagementReportHtml(input({ coverage: fullCoverage([]), activity: [entry({ response: "logged" })] })));
+    expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+  });
+});
+
+describe("loadEngagementReportForPdf", () => {
+  const seeded = () =>
+    fakeDb({
+      engagement_reports: [{ id: "r1", engagement_id: "e1", owner: "o1", status: "published", summary: "S", published_at: null, acknowledged_at: null }],
+      engagements: [{ id: "e1", reference: "ENG-1" }],
+      engagement_scope_hosts: [{ engagement_id: "e1", host: "b.example", included: true, removed_at: null }, { engagement_id: "e1", host: "a.example", included: true, removed_at: null }, { engagement_id: "e1", host: "x.example", included: false, removed_at: null }],
+      engagement_report_items: [{ report_id: "r1", included: true, priority: 1, title: "In", attack_refs: null }, { report_id: "r1", included: false, priority: 2, title: "Out" }],
+      engagement_coverage: [{ engagement_id: "e1", area: "ATHN", status: "done", note: "" }],
+      engagement_activity: [{ id: "a1", engagement_id: "e1", started_at: "2026-12-02T09:00:00Z", shared_at: null, response: null }],
+    });
+  const load = (db: ReturnType<typeof fakeDb>, id = "r1") => loadEngagementReportForPdf(db as unknown as SupabaseClient, id);
+
+  it("gathers included items, sorted scope, coverage, and only shared log entries", async () => {
+    const got = await load(seeded());
+    expect(got).toMatchObject({ owner: "o1", inScope: ["a.example", "b.example"], outOfScope: ["x.example"], activity: [], items: [{ title: "In", attack_refs: [] }] });
+    expect(got?.coverage?.find((c) => c.area === "ATHN")?.status).toBe("done");
+    expect(await load(seeded(), "none")).toBeNull();
+  });
+
+  it.each(["engagement_reports", "engagements", "engagement_coverage", "engagement_activity"])("throws when %s can't be read, rather than printing a report with a hole in it", async (table) => {
+    const db = seeded();
+    db.failing[table] = { message: "down" };
+    await expect(load(db)).rejects.toThrow("down");
+  });
+});
+
+describe("engagementPdfFileName", () => {
+  it("makes the reference filename-safe", () => {
+    expect(engagementPdfFileName("ENG 2026/01 (Acme)")).toBe("security-testing-report-eng-2026-01-acme.pdf");
+    expect(engagementPdfFileName("///")).toBe("security-testing-report.pdf");
+  });
+});
+
+describe("loadReportBranding", () => {
+  function db(row: unknown) {
+    const b: Record<string, unknown> = { select: () => b, eq: () => b, maybeSingle: async () => ({ data: row, error: null }) };
+    return { from: () => b } as unknown as SupabaseClient;
+  }
+
+  it("brands an active Agency account that has set a name or logo", async () => {
+    expect(await loadReportBranding(db({ plan: "agency", status: "active", brand_logo_url: null, brand_name: "Island IT" }), "o")).toEqual({ logoUrl: undefined, name: "Island IT" });
+  });
+
+  it("doesn't brand a lapsed Agency account, a Pro account, or one with nothing set", async () => {
+    expect(await loadReportBranding(db({ plan: "agency", status: "past_due", brand_logo_url: null, brand_name: "Island IT" }), "o")).toBeUndefined();
+    expect(await loadReportBranding(db({ plan: "pro", status: "active", brand_logo_url: null, brand_name: "Island IT" }), "o")).toBeUndefined();
+    expect(await loadReportBranding(db({ plan: "agency", status: "active", brand_logo_url: null, brand_name: null }), "o")).toBeUndefined();
+  });
+});

@@ -129,6 +129,8 @@ describe("/api/admin/threats", () => {
         { name: "threat_watch.webhooks", disabled: false },
         { name: "threat_watch.advisory_seed", disabled: false },
         { name: "threat_watch.safe_checks", disabled: false },
+        { name: "threat_watch.public_pages", disabled: false },
+        { name: "threat_watch.auto_list", disabled: false },
       ],
     });
     state.respond = () => ({ error: { message: "x" } });
@@ -150,6 +152,10 @@ describe("/api/admin/threats", () => {
 
 describe("/api/admin/threats/[id]", () => {
   it("loads a threat with its publish problems", async () => {
+    const fact = { cve_id: "CVE-2026-1", feed: "msrc", score: "9.8" };
+    state.respond = (c) => (c.table === "threat_advisory_facts" ? { data: [fact] } : { data: [] });
+    store.loadThreatForAdmin.mockResolvedValue({ ok: true, row: { id: ID }, draft: { ...draft, sources: [] }, cves: [{ cve_id: "CVE-2026-1" }], versions: [] });
+    expect(json(await call(idHandler, "GET"))).toMatchObject({ facts: [{ ...fact, score: 9.8 }], factsNote: null });
     store.loadThreatForAdmin.mockResolvedValue({ ok: true, row: { id: ID }, draft: { ...draft, sources: [] }, cves: [], versions: [] });
     const res = await call(idHandler, "GET");
     expect(json(res)).toMatchObject({ threat: { id: ID }, cves: [], versions: [], safeCheckAllowlist: ["builtin.web-version", "builtin.service-version"] });
@@ -206,7 +212,7 @@ describe("/api/admin/threats/switches", () => {
     const res = await call(switchesHandler, "PATCH", { name: "threat_watch.board", disabled: true });
     expect(res._getStatusCode()).toBe(200);
     expect(state.calls[0]).toMatchObject({ table: "tool_kill_switches", op: "upsert", values: { tool_name: "threat_watch.board", disabled: true, updated_by: "admin-1" } });
-    expect(auditMock).toHaveBeenCalledWith(expect.anything(), { actorId: "admin-1", action: "admin.tool_disabled", resourceType: "threat_watch_switch", resourceId: "threat_watch.board" });
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), { actorId: "admin-1", ownerId: null, action: "admin.tool_disabled", resourceType: "threat_watch_switch", resourceId: "threat_watch.board" });
     await call(switchesHandler, "PATCH", { name: "threat_watch.board", disabled: false });
     expect(auditMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ action: "admin.tool_enabled" }));
   });

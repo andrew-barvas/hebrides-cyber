@@ -35,7 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const ownerId = state.ownerId;
 
   if (param(req.query.error)) {
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "workspace_connection.consent_declined", resourceType: "workspace_connection", metadata: { error: param(req.query.error)?.slice(0, 100) } });
+    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "workspace_connection.consent_declined", resourceType: "workspace_connection", metadata: { error: param(req.query.error)?.slice(0, 100) } });
     return finish(res, "declined");
   }
   const code = param(req.query.code);
@@ -45,7 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!token.ok) return finish(res, "error");
   const missing = missingScopes(token.scope);
   if (missing.length > 0) {
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "workspace_connection.consent_failed", resourceType: "workspace_connection", metadata: { missing } });
+    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "workspace_connection.consent_failed", resourceType: "workspace_connection", metadata: { missing } });
     return finish(res, "missing_permissions");
   }
   if (!token.refreshToken) return finish(res, "no_refresh_token");
@@ -57,6 +57,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     console.error("[workspace-callback] upsert failed");
     return finish(res, "error");
   }
-  await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "workspace_connection.connected", resourceType: "workspace_connection" });
+  await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "workspace_connection.connected", resourceType: "workspace_connection" });
   return finish(res, "connected");
 }

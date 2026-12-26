@@ -14,7 +14,18 @@ on:
       # Modules whose PostgREST query shapes only these tests can check.
       - "hebridescyber-app/src/lib/attackSurfaceMonitor.ts"
       - "hebridescyber-app/src/lib/findingsView.ts"
+      - "hebridescyber-app/src/lib/pulse.ts"
       - "hebridescyber-app/src/lib/threatWatch/**"
+      # Who may open what (secondAccount.db.test.ts), new routes included.
+      - "hebridescyber-app/src/pages/api/**"
+      - "hebridescyber-app/src/lib/*Access.ts"
+      # Whole engagements, and the stop (engagementRehearsal.db.test.ts).
+      - "hebridescyber-app/src/lib/engagement*.ts"
+      - "hebridescyber-app/src/lib/offensive*.ts"
+      - "hebridescyber-app/src/lib/toolHalt.ts"
+      # Backup and restore (backup.db.test.ts).
+      - "hebridescyber-app/src/lib/backupFile.ts"
+      - "hebridescyber-app/src/scripts/databaseBackup.ts"
       - ".github/workflows/db-tests.yml"
   push:
     branches: [master]
@@ -25,7 +36,18 @@ on:
       # Modules whose PostgREST query shapes only these tests can check.
       - "hebridescyber-app/src/lib/attackSurfaceMonitor.ts"
       - "hebridescyber-app/src/lib/findingsView.ts"
+      - "hebridescyber-app/src/lib/pulse.ts"
       - "hebridescyber-app/src/lib/threatWatch/**"
+      # Who may open what (secondAccount.db.test.ts), new routes included.
+      - "hebridescyber-app/src/pages/api/**"
+      - "hebridescyber-app/src/lib/*Access.ts"
+      # Whole engagements, and the stop (engagementRehearsal.db.test.ts).
+      - "hebridescyber-app/src/lib/engagement*.ts"
+      - "hebridescyber-app/src/lib/offensive*.ts"
+      - "hebridescyber-app/src/lib/toolHalt.ts"
+      # Backup and restore (backup.db.test.ts).
+      - "hebridescyber-app/src/lib/backupFile.ts"
+      - "hebridescyber-app/src/scripts/databaseBackup.ts"
       - ".github/workflows/db-tests.yml"
   workflow_dispatch: {}
 

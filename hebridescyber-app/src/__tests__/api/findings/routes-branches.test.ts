@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   assignees: vi.fn(),
   audit: vi.fn(),
   email: vi.fn(),
-  db: { selectError: null as unknown, deleteError: null as unknown, upsertError: null as unknown },
+  db: { selectError: null as unknown, deleteError: null as unknown, upsertError: null as unknown, trackers: [] as Array<{ owner: string }>, askedOwners: [] as string[] },
 }));
 
 vi.mock("@/lib/apiAuth", () => ({
@@ -22,6 +22,7 @@ vi.mock("@/lib/apiAuth", () => ({
     from: () => {
       const q: Record<string, unknown> = {
         select: () => q, eq: () => q,
+        in: (column: string, owners: string[]) => (column === "owner" ? ((m.db.askedOwners = owners), q) : Promise.resolve({ data: m.db.trackers.filter((t) => m.db.askedOwners.includes(t.owner)), error: null })),
         limit: async () => ({ data: [], error: m.db.selectError }),
         delete: () => {
           const d: Record<string, unknown> = { eq: () => d, then: (r: (v: unknown) => void) => r({ error: m.db.deleteError }) };
@@ -73,6 +74,13 @@ describe("GET /api/findings/accounts", () => {
     m.auth.mockResolvedValueOnce({ ownerId: ME, via: "api_key" });
     expect((await call(accounts, "GET")).body).toEqual({ accounts: [{ ownerId: ME, email: null, role: "owner", own: true }] });
     expect(m.list).not.toHaveBeenCalled();
+  });
+
+  it("says whether an owner has a ticket tracker only to a role that can raise a ticket there", async () => {
+    m.db.trackers = [{ owner: BOSS }, { owner: DEV }];
+    m.list.mockResolvedValue([{ ownerId: BOSS, email: "boss@x.test", role: "developer" }, { ownerId: DEV, email: null, role: "auditor" }]);
+    const { accounts: list } = (await call(accounts, "GET")).body as { accounts: Array<{ ownerId: string; ticketing?: boolean }> };
+    expect(list.map((a) => [a.ownerId, a.ticketing])).toEqual([[ME, undefined], [BOSS, true], [DEV, undefined]]);
   });
 });
 

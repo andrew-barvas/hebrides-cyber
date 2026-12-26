@@ -5,8 +5,9 @@
 // that into the whatwaf.* findings. When the binary is absent, returns
 // { status: "not_configured" } so the worker continues gracefully.
 //
-// Evidence discipline: "no WAF" is a medium finding, so it needs WhatWaf's own
-// final verdict. Empty output, a traceback or any output without one of the
+// Evidence discipline: "no WAF" needs WhatWaf's own final verdict, and a WAF it
+// names is checked by wafEvidence.ts before it is reported, because WhatWaf's
+// text patterns match ordinary pages. Empty output, a traceback or any output without one of the
 // verdict lines below is "error" (not run), never a clean "no WAF". WhatWaf
 // reports no confidence score, so none is invented here; `evidence` quotes
 // the verdict line.
@@ -33,6 +34,7 @@
 // the real-binary integration run, not in a recorded fixture yet.
 
 import { execTool } from "../../lib/execTool";
+import { gatherWafEvidence } from "./wafEvidence";
 
 const execFileAsync = execTool;
 
@@ -45,7 +47,7 @@ export const WHATWAF_ARGS = ["--ra", "--throttle", "1", "--skip"] as const;
 export type WhatWafResult =
   | {
       status: "completed";
-      /** The WAF WhatWaf identified; null only when it reported there is none. */
+      /** The confirmed WAF; null when WhatWaf reported none, or named one our own check disproved. */
       waf: string | null;
       vendor: string | null;
       /** What WhatWaf reported, quoted into the finding. */
@@ -87,6 +89,17 @@ export function parseWhatWafOutput(stdout: string): Exclude<WhatWafResult, { sta
   return { status: "error", note: "whatwaf output had no verdict line, so it says nothing about a WAF" };
 }
 
+/** Reports a WAF WhatWaf named only when our own requests bear it out. */
+async function checked(targetUrl: string, verdict: Exclude<WhatWafResult, { status: "not_configured" }>): Promise<WhatWafResult> {
+  if (verdict.status !== "completed" || verdict.waf === null) return verdict;
+  const proof = await gatherWafEvidence(targetUrl);
+  if (proof.status === "unknown") return { status: "error", note: `whatwaf named ${verdict.waf}, but it couldn't be confirmed: ${proof.note}` };
+  const evidence = `${verdict.evidence} ${proof.evidence}`;
+  return proof.status === "confirmed"
+    ? { ...verdict, waf: proof.name ?? verdict.waf, evidence }
+    : { ...verdict, waf: null, evidence: `${evidence} So WhatWaf's match was most likely a coincidence in the page's text.` };
+}
+
 export async function runWhatWaf(targetUrl: string): Promise<WhatWafResult> {
   try {
     const { stdout } = await execFileAsync(
@@ -94,7 +107,7 @@ export async function runWhatWaf(targetUrl: string): Promise<WhatWafResult> {
       ["-u", targetUrl, ...WHATWAF_ARGS],
       { timeout: WHATWAF_TIMEOUT_MS }
     );
-    return parseWhatWafOutput(stdout);
+    return await checked(targetUrl, parseWhatWafOutput(stdout));
   } catch (err) {
     const error = err as NodeJS.ErrnoException & { stdout?: unknown; killed?: boolean };
     if (error.code === "ENOENT") {
@@ -102,7 +115,7 @@ export async function runWhatWaf(targetUrl: string): Promise<WhatWafResult> {
     }
     if (!error.killed && typeof error.stdout === "string") {
       const verdict = parseWhatWafOutput(error.stdout);
-      if (verdict.status === "completed" && verdict.waf !== null) return verdict;
+      if (verdict.status === "completed" && verdict.waf !== null) return checked(targetUrl, verdict);
     }
     return {
       status: "error",

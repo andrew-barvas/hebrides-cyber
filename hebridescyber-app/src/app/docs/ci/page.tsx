@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   title: "CI/CD security scans: GitHub, GitLab, Jenkins, Azure DevOps, Bitbucket — Hebrides Cyber",
   description:
     "Scan your site from any CI pipeline and fail the build only on new findings. Templates for GitHub Actions, GitLab, Jenkins, Azure DevOps and Bitbucket.",
+  alternates: { canonical: "/docs/ci" },
 };
 
 const SETTINGS: { name: string; desc: string }[] = [
@@ -178,7 +179,11 @@ export default function CiDocsPage() {
           <Link href="/dashboard/integrations" className="text-neon hover:underline">
             webhook
           </Link>{" "}
-          you have registered.
+          you have registered. For your own tools, the whole API is described in{" "}
+          <a href="/openapi.json" className="text-neon hover:underline">
+            an OpenAPI file
+          </a>
+          .
         </p>
       </div>
     </div>

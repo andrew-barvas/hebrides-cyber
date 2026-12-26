@@ -17,11 +17,14 @@ export const THREAT_BOARD_TIER: PlanTier = "basic";
 /** "Am I affected?" per host, with evidence, the fix tracker, timeline and "Check it's fixed" are Pro and up (§14). */
 export const THREAT_EXPOSURES_TIER: PlanTier = "pro";
 
+/** Every client's threats on one page, and its CSV: Agency and Lookout Assured (§14), on the plan of the person looking. */
+export const THREAT_PORTFOLIO_TIER: PlanTier = "agency";
+
 export function threatWatchEnabled(env: Record<string, string | undefined> = process.env): boolean {
   return env.THREAT_WATCH_ENABLED === "true";
 }
 
-export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks", "threat_watch.advisory_seed", "threat_watch.safe_checks"] as const;
+export const THREAT_SWITCHES = ["threat_watch.board", "threat_watch.kev_seed", "threat_watch.alerts", "threat_watch.webhooks", "threat_watch.advisory_seed", "threat_watch.safe_checks", "threat_watch.public_pages", "threat_watch.auto_list"] as const;
 export type ThreatSwitch = (typeof THREAT_SWITCHES)[number];
 
 export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: string }> = {
@@ -48,6 +51,14 @@ export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: s
   "threat_watch.safe_checks": {
     label: "Check it's fixed",
     help: "Off: customers can't ask for a recheck, and rechecks already queued end as Couldn't check. Regular scans aren't affected.",
+  },
+  "threat_watch.public_pages": {
+    label: "Public advisory pages",
+    help: "Off: /threats and every advisory page return 404, and advisories leave the RSS feed, sitemap and daily brief.",
+  },
+  "threat_watch.auto_list": {
+    label: "Automatic vulnerability list",
+    help: "Off: automatic entries (CISA, Microsoft, Oracle, NCSC) leave /threats, the RSS feed and the sitemap, and their CVE pages return 404. Our own advisories stay up.",
   },
 };
 

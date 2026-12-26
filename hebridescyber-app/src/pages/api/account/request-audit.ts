@@ -1,5 +1,5 @@
-// POST /api/account/request-audit — lets a logged-in user request one of the
-// three one-off audit tiers (src/lib/auditTiers.ts) from the dashboard,
+// POST /api/account/request-audit — lets a logged-in user request a
+// one-off audit (src/lib/auditTiers.ts) from the dashboard,
 // instead of leaving the app to fill in the public /contact form. Reuses
 // that same pipeline rather than inventing a second one: it writes an
 // ordinary contact_enquiries row (so it shows up in the existing admin
@@ -11,11 +11,11 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { sendEmail, escapeHtml } from "@/lib/email";
 import { checkRateLimit } from "@/lib/rateLimit";
-import { getAuditTier } from "@/lib/auditTiers";
+import { getAuditTier, isAuditTierId, type AuditTierId } from "@/lib/auditTiers";
 import { parseBody } from "@/lib/validate";
 
 const bodySchema = z.object({
-  tier: z.enum(["small", "standard", "full"]),
+  tier: z.custom<AuditTierId>(isAuditTierId, "Unknown audit"),
   targetUrl: z.string().url().optional().or(z.literal("")),
   notes: z.string().optional(),
 });
@@ -74,7 +74,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(500).json({ error: "Failed to save your request — please try again." });
   }
 
-  const toEmail = process.env.CONTACT_EMAIL ?? "hello@hebridescyber.co.uk";
+  const toEmail = process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk";
   const result = await sendEmail({
     to: toEmail,
     subject: `Dashboard audit request: ${auditTier.name} from ${profile.email}`,

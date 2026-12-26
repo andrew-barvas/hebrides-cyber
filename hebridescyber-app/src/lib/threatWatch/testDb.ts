@@ -8,7 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Row = Record<string, unknown>;
 type Filter = (r: Row) => boolean;
-type Failure = { table: string; op: string; message: string; code?: string; once?: boolean };
+type Failure = { table: string; op: string; message: string; code?: string; once?: boolean; /** Let this many matching calls through first: 1 fails the second page. */ after?: number };
 
 /** PostgREST's or=(...) logic tree, enough for col.op.value and and(...) terms. */
 function logicFilter(expr: string): Filter {
@@ -31,6 +31,8 @@ function logicFilter(expr: string): Filter {
     if (t.startsWith("and(") && t.endsWith(")")) return andOf(t.slice(4, -1));
     const isNull = /^([a-z_]+)\.is\.null$/.exec(t);
     if (isNull) return (r) => (r[isNull[1]] ?? null) === null;
+    const isTrue = /^([a-z_]+)\.is\.true$/.exec(t);
+    if (isTrue) return (r) => r[isTrue[1]] === true;
     const m = /^([a-z_]+)\.(eq|lt|lte|gt|gte)\.(.*)$/.exec(t);
     if (!m) throw new Error(`testDb: unsupported filter ${t}`);
     const [, col, op, raw] = m;
@@ -50,6 +52,18 @@ function andOf(expr: string): Filter {
   return (r) => terms.every((f) => f(r));
 }
 
+/** One selected column: a name, or alias:column->key->key into its JSON. */
+function pick(r: Row, column: string): [string, unknown] {
+  // A joined row is seeded whole, under its table's name.
+  const joined = /^([a-z_]+)!inner\(/.exec(column);
+  if (joined) return [joined[1], r[joined[1]] ?? null];
+  const m = /^([a-z_]+):([a-z_]+)((?:->[A-Za-z_]+)+)$/.exec(column);
+  if (!m) return [column, r[column] ?? null];
+  let value: unknown = r[m[2]];
+  for (const key of m[3].split("->").slice(1)) value = (value as Row | null | undefined)?.[key];
+  return [m[1], value ?? null];
+}
+
 /** Unique keys per table (besides id). */
 const UNIQUE: Record<string, string[][]> = {
   threat_assets: [["owner", "kind", "asset_key"]],
@@ -58,9 +72,16 @@ const UNIQUE: Record<string, string[][]> = {
   threat_eval_jobs: [["job_key"]],
   threat_watch_runs: [["job"]],
   threat_alerts: [["owner", "threat_id", "asset_id", "verdict_rank"]],
+  threat_changes: [["threat_id", "cve_id", "kind", "change_key"]],
+  threat_change_alerts: [["change_id", "owner"]],
   webhook_deliveries: [["webhook_id", "event_id"]],
   threat_checklist_progress: [["exposure_id", "item_position"]],
   threat_rechecks: [["scan_job_id"]],
+  assets: [["owner", "kind", "asset_key"]],
+  account_tags: [["owner", "name"]],
+  asset_tags: [["asset_id", "tag_id"]],
+  saved_views: [["owner", "created_by", "scope", "name"]],
+  pulse_days: [["owner", "day"]],
 };
 
 /** Migration 097's partial unique indexes: one open row per key. */
@@ -72,12 +93,31 @@ const ONE_OPEN: Record<string, { key: string; open: (r: Row) => boolean }> = {
 const DEFAULTS: Record<string, () => Row> = {
   threat_eval_jobs: () => ({ status: "pending", attempts: 0, claimed_by: null, claimed_at: null, finished_at: null, last_error: null }),
   threat_watch_runs: () => ({ last_success_at: null, last_started_at: null, last_error: null }),
-  threat_exposures: () => ({ check_error: null, verified_at: null }),
+  threat_exposures: () => ({ check_error: null, verified_at: null, priority: 0, priority_reason: "" }),
+  assets: () => ({ status: "active", criticality: "normal", environment: null, internet_facing_manual: null, internet_facing_derived: null, internet_facing_derived_at: null }),
+  saved_views: () => ({ shared: false, is_default: false, updated_at: "2026-12-14T00:00:00.000Z" }),
+  threat_exposure_mitigations: () => ({ removed_at: null, removed_by: null }),
   threat_alerts: () => ({ channels_sent: [], attempts: 0, last_error: null, notified_at: null, gave_up_at: null, escalated_first_at: null, escalated_second_at: null }),
   threat_risk_acceptances: () => ({ decision: null, approver: null, decided_at: null, decision_note: null, self_approved: false, expires_at: null, expired_at: null }),
   threat_rechecks: () => ({ status: "queued", scan_id: null, outcome: null, note: null, settled_at: null }),
   webhook_deliveries: () => ({ status: "pending", attempt: 0, response_code: null, error: null, duration_ms: null, claimed_by: null, claimed_at: null, delivered_at: null, redelivered_at: null }),
 };
+
+/**
+ * For a hand-written fake client: a query that answers these rows, then the
+ * empty page readAllRows (pagedRead.ts) stops at. Rows without an id get one.
+ */
+export function pagedAnswer(rows: Row[] | null, error: { code?: string; message: string } | null = null) {
+  let after = false;
+  const q = {
+    gt: () => ((after = true), q),
+    order: () => q,
+    limit: () => q,
+    then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+      Promise.resolve({ data: after ? [] : (rows?.map((r, i) => ({ id: `row-${i}`, ...r })) ?? null), error }).then(resolve, reject),
+  };
+  return q;
+}
 
 export type MemoryDb = {
   client: SupabaseClient;
@@ -87,15 +127,21 @@ export type MemoryDb = {
   fail: (f: Failure) => void;
   /** Writes per table, to assert a re-run wrote nothing. */
   writes: Record<string, number>;
+  /** Rows one select may return, whatever it asks for: Supabase's max-rows (1,000 by default), which it applies silently. */
+  maxRows: number | null;
   /** The clock claim_threat_eval_jobs() and created_at use. */
   setNow: (iso: string) => void;
+  /** Answers for SQL functions that only a real Postgres runs, by name. */
+  functions: Record<string, (args: Record<string, unknown>) => unknown>;
 };
 
 export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
   const tables: Record<string, Row[]> = {};
-  for (const [t, rows] of Object.entries(seed)) tables[t] = rows.map((r) => ({ ...r }));
+  // Every real table read in pages has an id, so a seeded row without one gets it.
+  for (const [t, rows] of Object.entries(seed)) tables[t] = rows.map((r, i) => (r.id === undefined && t !== "threat_exposure_events" ? { id: `seed-${String(i).padStart(6, "0")}`, ...r } : { ...r }));
   const failures: Failure[] = [];
   const writes: Record<string, number> = {};
+  const functions: MemoryDb["functions"] = {};
   let seq = 0;
   let now = "2026-12-14T00:00:00.000Z";
   const table = (name: string) => (tables[name] ??= []);
@@ -106,6 +152,10 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
     const i = failures.findIndex((f) => f.table === t && (f.op === op || f.op === "*"));
     if (i < 0) return null;
     const f = failures[i];
+    if (f.after) {
+      f.after--;
+      return null;
+    }
     if (f.once) failures.splice(i, 1);
     return { message: f.message, code: f.code ?? "XX000" };
   };
@@ -186,7 +236,8 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       if (order.length > 0) out = [...out].sort((a, b) => { for (const o of order) { const c = cmp(a[o.col], b[o.col]); if (c !== 0) return o.asc ? c : -c; } return 0; });
       if (range) out = out.slice(range[0], range[1] + 1);
       if (limit !== null) out = out.slice(0, limit);
-      const project = (r: Row) => (columns ? Object.fromEntries(columns.map((c) => [c, r[c] ?? null])) : r);
+      if (op === "select" && db.maxRows !== null) out = out.slice(0, db.maxRows);
+      const project = (r: Row) => (columns ? Object.fromEntries(columns.map((c) => pick(r, c))) : r);
       const copies = out.map((r) => structuredClone(project(r)));
       if (single) {
         if (copies.length > 1) return { data: null, error: { message: "more than one row", code: "PGRST116" } };
@@ -215,6 +266,11 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       },
       or: (expr: string) => (filters.push(logicFilter(expr)), b),
       not: (c: string, op: string, v: unknown) => {
+        if (op === "in") {
+          const out = String(v).replace(/^\(|\)$/g, "").split(",");
+          filters.push((r) => (r[c] ?? null) !== null && !out.includes(String(r[c])));
+          return b;
+        }
         if (op !== "is" || v !== null) throw new Error(`testDb: not(${op}) isn't supported`);
         filters.push((r) => (r[c] ?? null) !== null);
         return b;
@@ -248,6 +304,7 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
       for (const d of claimable) Object.assign(d, { status: "delivering", claimed_by: args.p_worker, claimed_at: now });
       return Promise.resolve({ data: claimable.map((d) => structuredClone(d)), error: null });
     }
+    if (functions[fn]) return Promise.resolve({ data: structuredClone(functions[fn](args)), error: null });
     if (fn !== "claim_threat_eval_jobs") return Promise.resolve({ data: null, error: { message: `unknown function ${fn}`, code: "42883" } });
     const stale = new Date(Date.parse(now) - 30 * 60_000).toISOString();
     const limit = Math.max(1, Math.min(500, args.p_limit));
@@ -259,14 +316,17 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
     return Promise.resolve({ data: claimable.map((j) => structuredClone(j)), error: null });
   };
 
-  return {
+  const db: MemoryDb = {
     client: { from, rpc } as unknown as SupabaseClient,
     tables,
     rows: (name) => table(name),
     fail: (f) => failures.push(f),
     writes,
+    maxRows: null,
+    functions,
     setNow: (iso) => {
       now = iso;
     },
   };
+  return db;
 }

@@ -24,6 +24,8 @@ const OUTCOME_TEXT: Record<string, { variant: "success" | "warning" | "danger"; 
   connected: { variant: "success", text: "Microsoft 365 connected. The next full or Lookout scan will check its settings." },
   declined: { variant: "warning", text: "Consent wasn't granted, so nothing was connected." },
   missing_permissions: { variant: "warning", text: "Consent was granted without every permission the checks need. Ask a Global Administrator to connect again and accept all of them." },
+  not_tenant_admin: { variant: "danger", text: "We couldn't confirm you're an administrator of that Microsoft 365 tenant, so it wasn't connected. Sign in with an administrator account and try again." },
+  tenant_in_use: { variant: "danger", text: "That Microsoft 365 tenant is already connected to another account. Contact us if that isn't one you know about." },
   consent_not_found: { variant: "danger", text: "Microsoft didn't confirm the consent for that tenant. Try connecting again." },
   invalid_state: { variant: "danger", text: "That connection link had expired or was opened in a different browser. Start again from this page." },
   invalid_tenant: { variant: "danger", text: "Microsoft returned an unexpected tenant. Nothing was connected." },
@@ -137,6 +139,10 @@ export default function M365Config() {
               </Button>
               <p className="text-xs text-cybermuted">
                 You&apos;ll be sent to Microsoft to sign in as a Global Administrator and approve read-only access.
+              </p>
+              <p className="text-xs text-cybermuted">
+                If your Microsoft 365 was bought through GoDaddy or another reseller, your admin account may not be a Global Administrator, and
+                Microsoft will say &quot;Need admin approval&quot;. Ask the reseller for that role first.
               </p>
             </div>
           )

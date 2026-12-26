@@ -11,15 +11,19 @@
 // jsonb, which the public share API (src/lib/scanReport.ts's ScanReport) never
 // includes — only score/summary/counts/findings. The public view is a reduced
 // view by design, not a 1:1 mirror of the owner's dashboard.
+import { scoreLabel } from "@/lib/scanners/riskScore";
+import Link from "next/link";
 import { useState } from "react";
 import type { DiffStatus, FindingsDiff } from "@/lib/findingsDiff";
 import { COMPLIANCE_FRAMEWORK_LABELS, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceRef, type ComplianceFramework } from "@/lib/scanners/compliance";
 import { isExtendedToolFinding } from "@/lib/extendedToolCheckIds";
+import { recheckTools } from "@/lib/findingRetest";
 import { getAttackRefs, getCweIds, type AttackRef } from "@/lib/scanners/attackMap";
 import { computeCriticalPaths, computeChokepoints, type CriticalPath } from "@/lib/attackPathAnalysis";
 import type { FixDifficulty } from "@/lib/scanners/fixDifficulty";
+import { rightsFor, type AccountRights } from "@/lib/accountRights";
 import { TRIAGE_STATE_LABELS } from "@/lib/findingTriage";
-import { corroboratingTools } from "@/lib/findingConsolidation";
+import { corroboratingTools, findingCheckIds } from "@/lib/findingConsolidation";
 import { TriageMenu, UndoTriageButton, describeTriage, type ViewTriage } from "./FindingTriage";
 
 export type { ViewTriage } from "./FindingTriage";
@@ -175,11 +179,10 @@ export const SEVERITY_META: Record<Severity, { label: string; bg: string; text: 
 export function ScoreGauge({ score }: { score: number }) {
   const colour = score >= 80 ? "text-neon" : score >= 60 ? "text-yellow-400" : score >= 40 ? "text-orange-400" : "text-red-400";
   const ring   = score >= 80 ? "border-neon" : score >= 60 ? "border-yellow-400" : score >= 40 ? "border-orange-400" : "border-red-400";
-  const label  = score >= 80 ? "Good" : score >= 60 ? "Fair" : score >= 40 ? "Poor" : "Critical";
   return (
     <div className={`inline-flex flex-col items-center justify-center rounded-full border-4 ${ring} h-28 w-28 shrink-0`}>
       <span className={`text-4xl font-bold ${colour}`}>{score}</span>
-      <span className="text-xs text-cybermuted">/100 · {label}</span>
+      <span className="text-xs text-cybermuted">/100 · {scoreLabel(score)}</span>
     </div>
   );
 }
@@ -456,14 +459,13 @@ function CreateTicketButton({ scanId, token, checkId }: { scanId: string; token:
  * THIS finding specifically came back fixed, without making the customer
  * navigate away and compare two full reports themselves.
  *
- * Not rendered at all for an extended-tool finding (nuclei/sqlmap/
- * commix/etc. — see src/lib/extendedToolCheckIds.ts) — the on-demand path
- * never runs those tools, so "retesting" one of their findings this way
- * would silently claim "fixed" without ever re-checking it. The parent
- * guard below enforces this; the API route enforces it again server-side.
+ * A deep check's finding (nuclei/ZAP/nmap/etc. — src/lib/extendedToolCheckIds.ts)
+ * isn't covered by that quick path. Where its own tool can answer, the API runs
+ * only that (mode "tool"), which takes minutes. Otherwise it queues the site's
+ * own full scan (scanId null); there is nothing to wait for on the page.
  */
 function RetestFindingButton({ scanId, token, checkId }: { scanId: string; token: string; checkId: string }) {
-  const [state, setState] = useState<"idle" | "checking" | "fixed" | "still-present" | "error">("idle");
+  const [state, setState] = useState<"idle" | "checking" | "queued" | "later" | "fixed" | "still-present" | "not-checked" | "error">("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [newScanId, setNewScanId] = useState<string | null>(null);
 
@@ -479,36 +481,40 @@ function RetestFindingButton({ scanId, token, checkId }: { scanId: string; token
       const startBody = await startRes.json();
       if (!startRes.ok) throw new Error(startBody.error ?? "Could not start recheck");
 
+      if (!startBody.scanId) return setState("queued");
       const targetScanId = startBody.scanId as string;
-      setNewScanId(targetScanId);
+      const oneTool = startBody.mode === "tool";
+      // A single tool's recheck keeps no report to link to.
+      setNewScanId(oneTool ? null : targetScanId);
+      if (oneTool) setMessage("Running just the check that found this. It can take up to half an hour; you can leave this page.");
 
-      // Same interval/timeout budget as startScan() in src/app/dashboard/page.tsx.
-      const POLL_INTERVAL_MS = 4_000;
-      const MAX_POLLS = 45;
+      // Same interval/timeout budget as startScan() in src/app/dashboard/page.tsx,
+      // or 45 minutes for one deep tool.
+      const POLL_INTERVAL_MS = oneTool ? 15_000 : 4_000;
+      const MAX_POLLS = oneTool ? 180 : 45;
 
-      async function poll(): Promise<{ status: string; findings?: Array<{ check_id: string | null }>; fixed_findings?: Array<{ check_id: string | null }> }> {
-        const res = await fetch(`/api/v1/scans/${targetScanId}`, { headers: { Authorization: `Bearer ${token}` } });
+      async function poll(): Promise<string> {
+        const res = await fetch(`/api/scans/${targetScanId}/retest-finding?checkId=${encodeURIComponent(checkId)}`, { headers: { Authorization: `Bearer ${token}` } });
         if (!res.ok) throw new Error(`Recheck status check failed (${res.status})`);
-        return res.json();
+        return ((await res.json()) as { outcome: string }).outcome;
       }
 
-      let report = await poll();
+      let outcome = await poll();
       let polls = 0;
-      while ((report.status === "pending" || report.status === "running") && polls < MAX_POLLS) {
+      while (outcome === "running" && polls < MAX_POLLS) {
         await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-        report = await poll();
+        outcome = await poll();
         polls++;
       }
 
-      if (report.status === "pending" || report.status === "running") {
+      if (outcome === "running" && oneTool) return setState("later");
+      if (outcome === "running") {
         setMessage("Still running — check back in a minute.");
         setState("idle");
         return;
       }
-      if (report.status === "failed") throw new Error("Recheck scan failed — try again.");
-
-      const stillPresent = (report.findings ?? []).some((f) => f.check_id === checkId);
-      setState(stillPresent ? "still-present" : "fixed");
+      if (outcome === "failed") throw new Error("Recheck scan failed — try again.");
+      setState(outcome === "still_present" ? "still-present" : outcome === "fixed" ? "fixed" : "not-checked");
     } catch (err) {
       setMessage((err as Error).message);
       setState("error");
@@ -524,6 +530,35 @@ function RetestFindingButton({ scanId, token, checkId }: { scanId: string; token
   }
   if (state === "checking") {
     return <p className="mt-3 text-xs text-cybermuted print:hidden">{message}</p>;
+  }
+  if (state === "queued") {
+    return (
+      <p role="status" className="mt-3 text-xs text-cybermuted print:hidden">
+        A full scan of this site is queued. Deep checks can take an hour or more; the result will be in{" "}
+        <Link href="/dashboard/scans" className="text-neon underline hover:no-underline">
+          your scans
+        </Link>
+        .
+      </p>
+    );
+  }
+  if (state === "later") {
+    return (
+      <p role="status" className="mt-3 text-xs text-cybermuted print:hidden">
+        Still checking. The answer will show on{" "}
+        <Link href="/dashboard/findings" className="text-neon underline hover:no-underline">
+          your findings
+        </Link>
+        .
+      </p>
+    );
+  }
+  if (state === "not-checked") {
+    return (
+      <p role="status" className="mt-3 text-xs text-warning print:hidden">
+        We couldn&apos;t recheck this: the check that found it didn&apos;t finish this time. That doesn&apos;t mean it&apos;s fixed.
+      </p>
+    );
   }
   if (state === "error") {
     return (
@@ -599,6 +634,7 @@ export function FindingCard({
   token,
   hasTicketIntegration,
   onTriaged,
+  can = rightsFor("owner"),
 }: {
   finding: ViewFinding;
   /** Owner-only — omit on the public share page. Enables the AI-tailored-fix button. */
@@ -608,6 +644,8 @@ export function FindingCard({
   hasTicketIntegration?: boolean;
   /** Owner-only, and only once finding triage is confirmed available. Enables "Mark as…". */
   onTriaged?: (checkId: string, triage: ViewTriage | null) => void;
+  /** What the reader may do on this account; a team member may do less than its owner. */
+  can?: AccountRights;
 }) {
   const meta = SEVERITY_META[finding.severity] ?? SEVERITY_META.info;
 
@@ -763,10 +801,10 @@ export function FindingCard({
           <div className="mt-3 border-l-2 border-cyberborder pl-3 print:border-slate-300">
             <RemediationBody markdown={finding.remediation} />
           </div>
-          {scanId && token && finding.checkId && (
+          {scanId && token && finding.checkId && can.aiFix && (
             <AiTailoredFix scanId={scanId} token={token} checkId={finding.checkId} />
           )}
-          {scanId && token && finding.checkId && hasTicketIntegration && (
+          {scanId && token && finding.checkId && hasTicketIntegration && can.ticket && (
             <CreateTicketButton scanId={scanId} token={token} checkId={finding.checkId} />
           )}
         </details>
@@ -775,14 +813,16 @@ export function FindingCard({
       {/* Out in the open, not inside the remediation details: the moment
           someone has fixed something is when they look for this, and a
           finding with no remediation text had no button at all. */}
-      {scanId && token && finding.checkId && !isExtendedToolFinding(finding.checkId) && (
-        <RetestFindingButton scanId={scanId} token={token} checkId={finding.checkId} />
-      )}
-      {scanId && token && finding.checkId && isExtendedToolFinding(finding.checkId) && (
-        <p className="mt-3 text-xs text-cybermuted print:hidden">Fixed this? Deep checks like this one are confirmed at the next scheduled scan.</p>
+      {scanId && token && finding.checkId && can.retest && <RetestFindingButton scanId={scanId} token={token} checkId={finding.checkId} />}
+      {scanId && token && finding.checkId && can.retest && isExtendedToolFinding(finding.checkId) && (
+        <p className="mt-1 text-xs text-cybermuted print:hidden">
+          {recheckTools(findingCheckIds({ checkId: finding.checkId, corroboratedBy: finding.corroboratedBy }))
+            ? "This came from a deep check. Rechecking it runs only that check, on this site."
+            : "This came from a deep check, so rechecking it runs a full scan of the site."}
+        </p>
       )}
 
-      {scanId && token && finding.checkId && onTriaged && !finding.triage && (
+      {scanId && token && finding.checkId && onTriaged && can.triage && !finding.triage && (
         <TriageMenu
           scanId={scanId}
           token={token}
@@ -804,11 +844,13 @@ export function TriagedFindings({
   scanId,
   token,
   onTriaged,
+  can = rightsFor("owner"),
 }: {
   findings: ViewFinding[];
   scanId?: string;
   token?: string;
   onTriaged?: (checkId: string, triage: ViewTriage | null) => void;
+  can?: AccountRights;
 }) {
   const triaged = findings.filter((f): f is ViewFinding & { triage: ViewTriage } => Boolean(f.triage));
   if (triaged.length === 0) return null;
@@ -837,7 +879,7 @@ export function TriagedFindings({
               <p className="text-sm font-medium text-cybertext">{f.title}</p>
               <p className="mt-1 whitespace-pre-line text-xs text-cybertext/80">{f.triage.reason}</p>
               <p className="mt-1 text-xs text-cybermuted">{describeTriage(f.triage)}</p>
-              {scanId && token && f.checkId && onTriaged && (
+              {scanId && token && f.checkId && onTriaged && can.triage && (
                 <div className="mt-2">
                   <UndoTriageButton scanId={scanId} token={token} checkId={f.checkId} onUndone={() => onTriaged(f.checkId as string, null)} />
                 </div>

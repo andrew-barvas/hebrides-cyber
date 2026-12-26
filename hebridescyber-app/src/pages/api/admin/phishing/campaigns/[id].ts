@@ -47,13 +47,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const r = await recordReport(supabaseAdmin, body.recipientId, "engineer", config);
       if (r.status === "error") return res.status(500).json({ error: "Could not record the report." });
       if (r.status === "recorded") {
-        await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "phishing_event.reported", resourceType: "phishing_recipient", resourceId: body.recipientId, metadata: { campaign_id: id, source: "engineer", thanked: r.thanked } });
+        await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: null, action: "phishing_event.reported", resourceType: "phishing_recipient", resourceId: body.recipientId, metadata: { campaign_id: id, source: "engineer", thanked: r.thanked } });
       }
       return res.status(200).json(r);
     }
     const r = await changeCampaignStatus(supabaseAdmin, campaign, body.action, config);
     if (!r.ok) return res.status(r.status).json({ error: r.error });
-    await logAuditEvent(supabaseAdmin, { actorId: adminId, action: `phishing_campaign.${PAST[body.action]}`, resourceType: "phishing_campaign", resourceId: id, metadata: { owner: campaign.owner, from: campaign.status, to: r.value.status } });
+    await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: campaign.owner, action: `phishing_campaign.${PAST[body.action]}`, resourceType: "phishing_campaign", resourceId: id, metadata: { owner: campaign.owner, from: campaign.status, to: r.value.status } });
     return res.status(200).json({ campaign: r.value });
   }
 

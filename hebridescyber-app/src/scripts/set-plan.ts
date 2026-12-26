@@ -87,6 +87,7 @@ async function main() {
       source: "admin",
       granted_by: null, // the operator CLI has no acting admin; the admin route records one. Provenance is in the audit metadata (via: set-plan.ts).
       grant_reason: reason,
+      grace_until: null,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "owner" }
@@ -95,6 +96,7 @@ async function main() {
 
   await logAuditEvent(supabaseAdmin, {
     actorId: null,
+    ownerId: authUser.id,
     action: "admin.subscription_overridden",
     resourceType: "subscription",
     resourceId: authUser.id,

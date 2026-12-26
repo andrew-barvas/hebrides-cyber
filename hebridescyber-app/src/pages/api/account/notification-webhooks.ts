@@ -1,6 +1,8 @@
 // POST /api/account/notification-webhooks — saves slack_webhook_url/
 // ms_teams_webhook_url on the caller's own subscriptions row.
 //
+// GET lists the channels whose last alert wasn't accepted (chatAlertHealth.ts).
+//
 // Replaces two raw browser-side `supabase.from("subscriptions").update(...)`
 // calls (src/app/dashboard/page.tsx's saveSlackWebhook/saveTeamsWebhook)
 // that relied on 002_improvements.sql's now-removed client UPDATE policy —
@@ -25,8 +27,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
-import { isValidSlackWebhookUrl, isValidTeamsWebhookUrl } from "@/lib/webhookUrlValidation";
+import { isRetiredTeamsWebhookUrl, isValidSlackWebhookUrl, isValidTeamsWebhookUrl, RETIRED_TEAMS_URL_MESSAGE } from "@/lib/webhookUrlValidation";
 import { parseBody } from "@/lib/validate";
+import { clearChatFailure } from "@/lib/chatAlertHealth";
 import { respondInternalError } from "@/lib/apiError";
 
 const bodySchema = z.object({
@@ -35,12 +38,19 @@ const bodySchema = z.object({
 });
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
+  if (req.method !== "POST" && req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
   const caller = await authenticateApiRequest(req);
   if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
   if (caller.via !== "session") {
     return res.status(403).json({ error: "Notification webhooks can only be managed from a logged-in session, not with an API key." });
+  }
+
+  if (req.method === "GET") {
+    const { data, error } = await supabaseAdmin.from("chat_alert_failures").select("channel, last_failed_at").eq("owner", caller.ownerId);
+    if (error) return respondInternalError(res, "account/notification-webhooks", error);
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).json({ failures: data ?? [] });
   }
 
   const parsed = parseBody(bodySchema, req.body, res);
@@ -58,8 +68,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (slackWebhookUrl && !isValidSlackWebhookUrl(slackWebhookUrl)) {
     return res.status(400).json({ error: "slackWebhookUrl must be a hooks.slack.com https:// URL" });
   }
+  if (msTeamsWebhookUrl && isRetiredTeamsWebhookUrl(msTeamsWebhookUrl)) {
+    return res.status(400).json({ error: RETIRED_TEAMS_URL_MESSAGE });
+  }
   if (msTeamsWebhookUrl && !isValidTeamsWebhookUrl(msTeamsWebhookUrl)) {
-    return res.status(400).json({ error: "msTeamsWebhookUrl must be a Microsoft Teams webhook https:// URL" });
+    return res.status(400).json({ error: "That isn't a Teams webhook link. Copy the webhook URL from the workflow's details page in Teams." });
   }
 
   const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", caller.ownerId).maybeSingle();
@@ -76,6 +89,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ...(msTeamsWebhookUrl !== undefined && { ms_teams_webhook_url: msTeamsWebhookUrl || null }),
   };
 
+  // A new or removed link starts afresh.
+  const clearFailures = async () => {
+    if (slackWebhookUrl !== undefined) await clearChatFailure(supabaseAdmin, caller.ownerId, "slack");
+    if (msTeamsWebhookUrl !== undefined) await clearChatFailure(supabaseAdmin, caller.ownerId, "teams");
+  };
+
   if (!existing) {
     if (!isAdmin) {
       return res.status(409).json({ error: "An active subscription is required before configuring alert webhooks." });
@@ -89,10 +108,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       ...webhookFields,
     });
     if (error) return respondInternalError(res, "account/notification-webhooks", error);
+    await clearFailures();
     return res.status(200).json({ ok: true });
   }
 
   const { error } = await supabaseAdmin.from("subscriptions").update(webhookFields).eq("owner", caller.ownerId);
   if (error) return respondInternalError(res, "account/notification-webhooks", error);
+  await clearFailures();
   return res.status(200).json({ ok: true });
 }

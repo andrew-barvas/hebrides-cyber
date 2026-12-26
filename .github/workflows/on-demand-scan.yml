@@ -37,6 +37,7 @@ name: On-Demand Scan
 #   HIBP_API_KEY                              - optional, breach exposure check
 #   RESEND_API_KEY                            - post-scan emails (alerts, scan complete)
 #   CREDENTIALS_ENC_KEY                       - decrypts stored customer credentials (same value as the app's)
+#   M365_CLIENT_ID, M365_CLIENT_SECRET        - optional, Microsoft 365 checks (same values as the app's)
 # Every one of the optional secrets degrades to its own "not_configured"
 # result when unset — never blocks or fails the job.
 
@@ -94,6 +95,7 @@ jobs:
           AI_TRIAGE: ${{ vars.AI_TRIAGE }}
           # Threat Watch section of each scan report (threatWatch/scanSnapshotLoad.ts): off unless the repo variable is "true".
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          ONE_ASSET_LIST: ${{ vars.ONE_ASSET_LIST }}
           # Out-of-band (interactsh) for nuclei's ssrf/oast templates: blank keeps the public
           # pool, a host uses a self-hosted server, DISABLE_OAST=1 turns it off (nuclei.ts).
           INTERACTSH_SERVER: ${{ vars.INTERACTSH_SERVER }}
@@ -105,6 +107,9 @@ jobs:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           # Decrypts stored customer credentials; see scheduled-scans.yml.
           CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
+          # Microsoft 365 checks; see scheduled-scans.yml.
+          M365_CLIENT_ID: ${{ secrets.M365_CLIENT_ID }}
+          M365_CLIENT_SECRET: ${{ secrets.M365_CLIENT_SECRET }}
           WORKER_ID: gha-ondemand-${{ github.run_id }}
           WPSCAN_API_TOKEN: ${{ secrets.WPSCAN_API_TOKEN }}
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}

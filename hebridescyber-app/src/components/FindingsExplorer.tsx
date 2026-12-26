@@ -15,6 +15,7 @@ import { Download, ShieldCheck } from "lucide-react";
 import { ExploitabilityChip, ExploitabilityPanel } from "@/components/ExploitabilityDetails";
 import { FindingWorkPanel, SeverityBadge, StatusBadge } from "@/components/FindingWorkflow";
 import { Alert } from "@/components/ui/alert";
+import { ReviewDateField, canHaveReviewDate } from "@/components/ReviewDateField";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -23,9 +24,12 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { SNOOZE_PRESET_DAYS, TRIAGE_BULK_MAX, TRIAGE_REASON_MAX, TRIAGE_REASON_MIN, TRIAGE_STATE_LABELS, reasonLength } from "@/lib/findingTriage";
+import { SavedViews, savedKey, type ViewKey } from "@/components/SavedViews";
 import type { Priority } from "@/lib/estatePriority";
+import { EMPTY_FINDING_FILTERS, STARTER_FINDING_VIEWS, type FindingViewFilters, type FindingViewSpec, type SavedFindingView } from "@/lib/findingViewSpec";
 import type { Facets, FindingGroup, FindingRow, FindingSeverity } from "@/lib/findingsView";
 import { FINDING_STATUS_LABELS, WORK_STATUSES, isWorkStatus } from "@/lib/findingStatus";
+import { callApi, withAccount } from "@/components/threatWatch/api";
 import { cn } from "@/lib/utils";
 
 export type ViewMode = "grouped" | "rows" | "priority";
@@ -57,20 +61,7 @@ type FindingsResponse = {
   pageCount: number;
 };
 
-type Filters = {
-  site: string;
-  severity: "" | FindingSeverity;
-  kev: boolean;
-  epssMin: string;
-  category: string;
-  triage: string;
-  sla: string;
-  minAgeDays: string;
-  /** "" = anyone, "unassigned", or a user id (migration 078). */
-  assignee: string;
-  /** "" = any, "open" (no status) or a work status (migration 091). */
-  status: string;
-};
+type Filters = FindingViewFilters;
 
 /** "3 Nov 2026", or the raw value when it isn't a date (never "Invalid Date"). */
 export function formatFirstSeen(iso: string): string {
@@ -78,7 +69,7 @@ export function formatFirstSeen(iso: string): string {
   return Number.isNaN(t) ? iso : new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-const DEFAULT_FILTERS: Filters = { site: "", severity: "", kev: false, epssMin: "", category: "", triage: "open", sla: "", minAgeDays: "", assignee: "", status: "" };
+const DEFAULT_FILTERS: Filters = EMPTY_FINDING_FILTERS;
 
 type Assignee = { id: string; email: string | null; role: string };
 type Account = { ownerId: string; email: string | null; role: string; own: boolean };
@@ -164,6 +155,8 @@ function FilterSelect({
             {o.label}
           </option>
         ))}
+        {/* A saved view can filter on something with nothing open now. Say so, rather than show "All". */}
+        {value !== "" && !options.some((o) => o.value === value) && <option value={value}>{value}</option>}
       </select>
     </div>
   );
@@ -361,7 +354,7 @@ function BulkBar({
   count: number;
   disabled: boolean;
   status: BulkStatus;
-  onApply: (choice: BulkChoice, reason: string, snoozeDays: number) => void;
+  onApply: (choice: BulkChoice, reason: string, endsInDays: number | null) => void;
   onClear: () => void;
   /** Empty when assigning isn't available on this server. */
   assignees: Assignee[];
@@ -372,6 +365,7 @@ function BulkBar({
   const [choice, setChoice] = useState<BulkChoice | null>(null);
   const [reason, setReason] = useState("");
   const [days, setDays] = useState<number>(SNOOZE_PRESET_DAYS[1]);
+  const [reviewDays, setReviewDays] = useState<number | null>(null);
   const length = reasonLength(reason.trim());
   const reasonOk = length >= TRIAGE_REASON_MIN && length <= TRIAGE_REASON_MAX;
   const saving = status.kind === "saving";
@@ -430,7 +424,7 @@ function BulkBar({
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            if (reasonOk) onApply(choice, reason.trim(), days);
+            if (reasonOk) onApply(choice, reason.trim(), choice === "snoozed" ? days : canHaveReviewDate(choice) ? reviewDays : null);
           }}
         >
           <p className="text-xs text-cybermuted">
@@ -439,6 +433,7 @@ function BulkBar({
             {choice === "not_applicable" && "Real, but they don't apply here. The findings leave your open list and SLAs, but still count towards the score."}
             {choice === "snoozed" && "Hidden until the date, then back in your open list with their original SLA deadline."}
           </p>
+          {canHaveReviewDate(choice) && <ReviewDateField value={reviewDays} onChange={setReviewDays} />}
           {choice === "snoozed" && (
             <div className="max-w-xs space-y-1.5">
               <Label htmlFor={`${id}-days`}>Snooze for</Label>
@@ -499,6 +494,12 @@ export default function FindingsExplorer({
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulk, setBulk] = useState<BulkStatus>({ kind: "idle" });
   const [exportError, setExportError] = useState<string | null>(null);
+  // The view the list was opened from. Null views = they couldn't be read.
+  const [views, setViews] = useState<SavedFindingView[] | null>([]);
+  const [viewKey, setViewKey] = useState<ViewKey>("");
+  const [opened, setOpened] = useState<FindingViewSpec>({ filters, list: initialView });
+  // A default view opens only on a plain visit, and never over a choice already made.
+  const mayOpenDefault = useRef(initialView === "grouped" && !initialAssignee);
   const [reloads, setReloads] = useState(0);
   // After a status change the finding may leave the filtered list, taking
   // keyboard focus with it: then focus lands on the confirmation instead.
@@ -538,6 +539,28 @@ export default function FindingsExplorer({
 
   useEffect(() => {
     if (!token) return;
+    let cancelled = false;
+    callApi<{ views?: SavedFindingView[] }>(token, withAccount("/api/findings/views", account)).then((r) => {
+      if (cancelled) return;
+      const list = r.ok && Array.isArray(r.body.views) ? r.body.views : null;
+      setViews(list);
+      const first = list?.find((v) => v.isDefault && v.broken === null);
+      if (!first || !mayOpenDefault.current) return;
+      mayOpenDefault.current = false;
+      setFilters(first.filters);
+      setView(first.list);
+      setPage(1);
+      setSelected(new Set());
+      setOpened({ filters: first.filters, list: first.list });
+      setViewKey(savedKey(first.id));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, account]);
+
+  useEffect(() => {
+    if (!token) return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -561,7 +584,20 @@ export default function FindingsExplorer({
   const rowsOnPage = useMemo(() => (data ? (data.view === "grouped" ? data.groups.flatMap((g) => g.rows) : data.items) : []), [data]);
   const byKey = useMemo(() => new Map(rowsOnPage.map((r) => [r.key, r])), [rowsOnPage]);
 
+  function openView(key: ViewKey, next: FindingViewSpec) {
+    mayOpenDefault.current = false;
+    setViewKey(key);
+    setOpened(next);
+    setFilters(next.filters);
+    setView(next.list);
+    setPage(1);
+    // A hidden row must never be acted on.
+    setSelected(new Set());
+    setBulk({ kind: "idle" });
+  }
+
   function updateFilter<K extends keyof Filters>(name: K, value: Filters[K]) {
+    mayOpenDefault.current = false;
     setFilters((f) => ({ ...f, [name]: value }));
     setPage(1);
     setSelected(new Set());
@@ -569,6 +605,7 @@ export default function FindingsExplorer({
   }
 
   const toggleRow = useCallback((key: string) => {
+    mayOpenDefault.current = false;
     setSelected((prev) => {
       const next = new Set(prev);
       if (!next.delete(key)) next.add(key);
@@ -577,6 +614,7 @@ export default function FindingsExplorer({
   }, []);
 
   const toggleGroup = useCallback((group: FindingGroup) => {
+    mayOpenDefault.current = false;
     setSelected((prev) => {
       const next = new Set(prev);
       const all = group.rows.every((r) => next.has(r.key));
@@ -588,10 +626,10 @@ export default function FindingsExplorer({
     });
   }, []);
 
-  async function applyBulk(choice: BulkChoice, reason: string, snoozeDays: number) {
+  async function applyBulk(choice: BulkChoice, reason: string, endsInDays: number | null) {
     if (!token) return;
     const rows = [...selected].map((k) => byKey.get(k)).filter((r): r is FindingRow => Boolean(r));
-    const expiresAt = choice === "snoozed" ? new Date(Date.now() + snoozeDays * DAY_MS).toISOString() : null;
+    const expiresAt = endsInDays === null ? null : new Date(Date.now() + endsInDays * DAY_MS).toISOString();
     setBulk({ kind: "saving" });
     try {
       for (let i = 0; i < rows.length; i += TRIAGE_BULK_MAX) {
@@ -681,7 +719,12 @@ export default function FindingsExplorer({
     const next = own && value === own.ownerId ? "" : value;
     setAccount(next);
     // On a team's account the useful default is "what's mine to fix".
-    setFilters({ ...DEFAULT_FILTERS, assignee: next ? "me" : "" });
+    const start = { ...DEFAULT_FILTERS, assignee: next ? "me" : "" };
+    setFilters(start);
+    setViews([]);
+    setViewKey("");
+    setOpened({ filters: start, list: view });
+    mayOpenDefault.current = false;
     setPage(1);
     setSelected(new Set());
     setBulk({ kind: "idle" });
@@ -706,6 +749,25 @@ export default function FindingsExplorer({
           You&apos;re viewing {viewing?.email ?? "a team owner"}&apos;s findings as a team member. Only they can triage or assign them.
         </Alert>
       )}
+      {token && (
+        <SavedViews<FindingViewSpec, SavedFindingView>
+          key={account}
+          api="/api/findings/views"
+          allLabel="All findings"
+          starters={STARTER_FINDING_VIEWS}
+          specOf={(s) => ({ filters: s.filters, list: s.list })}
+          cleared={(s) => ({ ...s, filters: DEFAULT_FILTERS })}
+          token={token}
+          account={account || undefined}
+          views={views}
+          current={viewKey}
+          changed={JSON.stringify({ filters, list: view }) !== JSON.stringify(opened)}
+          spec={{ filters, list: view }}
+          canShare={!account || ["owner", "admin", "developer"].includes(viewing?.role ?? "")}
+          onOpen={openView}
+          onViews={setViews}
+        />
+      )}
       <section aria-label="Filters" className="space-y-3">
         <div className="flex flex-wrap gap-3">
           <FilterSelect
@@ -724,7 +786,7 @@ export default function FindingsExplorer({
           <FilterSelect
             label="Triage"
             value={filters.triage}
-            onChange={(v) => updateFilter("triage", v)}
+            onChange={(v) => updateFilter("triage", v as Filters["triage"])}
             options={[
               { value: "open", label: "Not triaged" },
               { value: "triaged", label: "Any triage" },
@@ -739,7 +801,7 @@ export default function FindingsExplorer({
             <FilterSelect
               label="Work status"
               value={filters.status}
-              onChange={(v) => updateFilter("status", v)}
+              onChange={(v) => updateFilter("status", v as Filters["status"])}
               options={[
                 { value: "", label: "Any" },
                 { value: "open", label: "Not started" },
@@ -785,7 +847,7 @@ export default function FindingsExplorer({
             <FilterSelect
               label="SLA"
               value={filters.sla}
-              onChange={(v) => updateFilter("sla", v)}
+              onChange={(v) => updateFilter("sla", v as Filters["sla"])}
               options={[
                 { value: "", label: "Any" },
                 { value: "breached", label: "Breached" },
@@ -809,6 +871,7 @@ export default function FindingsExplorer({
             aria-label="Group findings"
             value={view}
             onChange={(v) => {
+              mayOpenDefault.current = false;
               setView(v);
               setPage(1);
               setSelected(new Set());
@@ -853,7 +916,7 @@ export default function FindingsExplorer({
       )}
       {data?.truncated && (
         <Alert variant="warning" title="Showing part of your findings">
-          You have more open findings than one view can hold. Filter by site to see the rest.
+          You have more open findings than one view can hold, so the least severe are left out, here and in the CSV export.
         </Alert>
       )}
 

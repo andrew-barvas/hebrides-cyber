@@ -1,9 +1,15 @@
+import { activeTestingEnabled } from "@/lib/activeTesting";
 import type { NextApiRequest, NextApiResponse } from "next";
 import type Stripe from "stripe";
 import { buffer } from "node:stream/consumers";
+import { cancelReason } from "@/lib/cancelReasons";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { PLAN_LABELS, isLookoutPlan, isSubscriptionPlan, type SubscriptionPlan } from "@/lib/planAccess";
+import { billingPeriodOf, isBillingPeriod, planForPriceId, type BillingPeriod } from "@/lib/stripePrices";
+import { sendPaymentFailedEmail, startGrace } from "@/lib/paymentGrace";
+import { sendPlainEmail } from "@/lib/plainEmail";
+import { startMonitoring, type MonitoringResult } from "@/lib/startMonitoring";
 
 export const config = {
   api: { bodyParser: false },
@@ -31,6 +37,16 @@ async function isAlreadyProcessed(eventId: string): Promise<boolean> {
   }
 }
 
+/**
+ * Throws when a write failed, so the event is answered with a 500 and Stripe
+ * sends it again. A Supabase client reports a failed write in its result
+ * rather than throwing, and an ignored one here means a customer who has paid
+ * and has no plan.
+ */
+function mustSucceed(what: string, { error }: { error: { message: string } | null }): void {
+  if (error) throw new Error(`could not ${what}: ${error.message}`);
+}
+
 async function markProcessed(
   eventId: string,
   action: string,
@@ -41,6 +57,8 @@ async function markProcessed(
     resource_type: "stripe_event",
     resource_id: eventId,
     actor: extra?.actor ?? null,
+    // Whoever pays is the account, so its own activity log shows the event.
+    ...(extra?.actor ? { owner: extra.actor } : {}),
     // admin/audit.ts's search UI filters on actor_email — populate it here
     // too (from the caller's already-fetched profile, where available)
     // rather than leaving Stripe-originated entries unsearchable by that
@@ -55,59 +73,64 @@ async function markProcessed(
  * stripe_subscription_id, not the owner directly — this resolves both owner
  * and email in one query so those audit_logs entries stay attributable
  * (checkout.completed gets this for free, already has `owner` in scope).
+ * For the audit entry a failed read only loses the name: answering 500 would
+ * have Stripe send an old event again later, over a newer one. `strict` throws.
  */
-async function lookupSubscriptionOwner(stripeSubscriptionId: string): Promise<{ owner: string | null; email: string | null }> {
-  const { data: sub } = await supabaseAdmin
+async function lookupSubscriptionOwner(stripeSubscriptionId: string, { strict = false } = {}): Promise<{ owner: string | null; email: string | null }> {
+  const { data: sub, error } = await supabaseAdmin
     .from("subscriptions")
     .select("owner")
     .eq("stripe_subscription_id", stripeSubscriptionId)
     .maybeSingle();
+  if (strict) mustSucceed("read whose subscription it is", { error });
   if (!sub?.owner) return { owner: null, email: null };
 
   // Two queries, not an embed: subscriptions.owner references auth.users,
   // not public.users, so there's no FK path for PostgREST to follow a
   // subscriptions.select("owner, users(email)")-style embed through.
-  const { data: profile } = await supabaseAdmin.from("users").select("email").eq("id", sub.owner).maybeSingle();
+  const { data: profile, error: profileError } = await supabaseAdmin.from("users").select("email").eq("id", sub.owner).maybeSingle();
+  if (strict) mustSucceed("read who to email", { error: profileError });
   return { owner: sub.owner, email: profile?.email ?? null };
 }
 
-async function sendWelcomeEmail(email: string, plan: SubscriptionPlan) {
-  const key = process.env.SENDGRID_API_KEY;
-  if (!key) return;
-  const from = process.env.SENDGRID_FROM_EMAIL ?? "hello@hebridescyber.co.uk";
-  // Was hardcoded to hebridescyber.com (never-registered domain) instead of
-  // reading NEXT_PUBLIC_SITE_URL like every other outbound-link site in this
-  // codebase does — fixed alongside the real hebridescyber.co.uk domain going
-  // live.
+/** Whether it was sent. False when email isn't configured, so it isn't recorded as sent. */
+async function sendWelcomeEmail(email: string, plan: SubscriptionPlan, monitoring: MonitoringResult): Promise<boolean> {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
-  await fetch("https://api.sendgrid.com/v3/mail/send", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      personalizations: [{ to: [{ email }] }],
-      from: { email: from, name: "Hebrides Cyber" },
-      subject: `Welcome to Hebrides Cyber — ${PLAN_LABELS[plan]} Plan`,
-      content: [
-        {
-          type: "text/plain",
-          value: isLookoutPlan(plan) ? lookoutWelcome(PLAN_LABELS[plan], siteUrl) : `Hi,
+  const text = isLookoutPlan(plan) ? lookoutWelcome(PLAN_LABELS[plan], siteUrl) : scannerWelcome(PLAN_LABELS[plan], siteUrl, monitoring);
+  return sendPlainEmail(email, `Welcome to Hebrides Cyber — ${PLAN_LABELS[plan]} Plan`, text);
+}
 
-Thanks for subscribing to the Hebrides Cyber ${PLAN_LABELS[plan]} plan.
+/** Starts the grace period for a failed payment, with one email however many events report it. */
+async function paymentFailed(stripeSubscriptionId: string): Promise<void> {
+  // Read first: grace starts once, so a failure after it would lose the email for good.
+  const { email } = await lookupSubscriptionOwner(stripeSubscriptionId, { strict: true });
+  const grace = await startGrace(supabaseAdmin, stripeSubscriptionId);
+  if (!grace) return;
+  if (email) await sendPaymentFailedEmail(email, grace.plan, grace.until);
+}
 
-Your first automated security scan will run within the next 24 hours. You'll receive a Security Score report by email once it's complete.
+// What happens next depends on whether they had proved a site before paying:
+// if so its scans are already set up, and if not that is the one step left.
+function scannerWelcome(planLabel: string, siteUrl: string, { status, added }: MonitoringResult): string {
+  const next =
+    added.length > 0
+      ? `Your scans are set up. We'll scan ${added.join(", ")} automatically, starting within a day.${status === "at_limit" ? " Your plan's monitored sites are now all in use, so not every site you've proved is included." : ""} ${activeTestingEnabled() ? "Scheduled scans send test attack input, as our terms explain. " : ""}To stop scanning a site or choose lighter checks: ${siteUrl}/dashboard/assets`
+      : status === "monitored" || status === "at_limit"
+        ? `Your monitored sites are here: ${siteUrl}/dashboard/assets`
+        : `To start your scans, prove a site is yours. We'll then scan it automatically: ${siteUrl}/dashboard/assets`;
+  return `Hi,
 
-In the meantime, you can:
-- Add sites to monitor: ${siteUrl}/dashboard
-- View your scan history: ${siteUrl}/dashboard/scans
-- Manage your billing: ${siteUrl}/dashboard (click "Manage billing")
+Thanks for subscribing to the Hebrides Cyber ${planLabel} plan.
 
-If you have any questions, just reply to this email.
+${next}
 
-— Andrew & the Hebrides Cyber team`,
-        },
-      ],
-    }),
-  }).catch((err) => console.error("[webhook] welcome email failed:", err.message));
+Your scan history is here: ${siteUrl}/dashboard/scans
+
+To change or cancel your plan, open Manage billing here: ${siteUrl}/account
+
+If you have any questions, get in touch: ${siteUrl}/contact
+
+— Andrew & the Hebrides Cyber team`;
 }
 
 // Lookout starts with people, not a scan: nothing is checked until the
@@ -125,7 +148,7 @@ Before the call, you can add and verify your domains here: ${siteUrl}/dashboard/
 
 Lookout is not a penetration test: there is no exploitation and no test payloads.
 
-If you have any questions, just reply to this email.
+If you have any questions, get in touch: ${siteUrl}/contact
 
 — Andrew & the Hebrides Cyber team`;
 }
@@ -192,28 +215,35 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
         let currentPeriodEnd: string | null = null;
         let stripeSubscriptionId: string | null = null;
+        const chosen = session.metadata?.period;
+        let billingPeriod: BillingPeriod | null = isBillingPeriod(chosen) ? chosen : null;
         if (typeof session.subscription === "string") {
           stripeSubscriptionId = session.subscription;
           const sub = await getStripe().subscriptions.retrieve(session.subscription);
           currentPeriodEnd = new Date(sub.current_period_end * 1000).toISOString();
+          const paid = billingPeriodOf(sub.items?.data[0]?.price);
+          if (paid !== undefined) billingPeriod = paid;
         }
 
         const stripeCustomerId = typeof session.customer === "string" ? session.customer : null;
 
-        await supabaseAdmin.from("subscriptions").upsert(
+        const saved = await supabaseAdmin.from("subscriptions").upsert(
           {
             owner,
             stripe_customer_id: stripeCustomerId,
             stripe_subscription_id: stripeSubscriptionId,
             plan,
             status: "active",
+            grace_until: null,
             // A real checkout always supersedes a prior admin plan override.
             source: "stripe",
             current_period_end: currentPeriodEnd,
+            billing_period: billingPeriod,
             updated_at: new Date().toISOString(),
           },
           { onConflict: "owner" }
         );
+        mustSucceed("save the subscription", saved);
 
         // Mirror stripe_customer_id onto users table for portal lookups.
         if (stripeCustomerId) {
@@ -223,24 +253,25 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
             .eq("id", owner);
         }
 
+        // Sites proved before paying start being scanned now (SC-13). Throws on
+        // failure, so Stripe sends the event again; everything here can repeat.
+        const monitoring = await startMonitoring(supabaseAdmin, owner, { via: "checkout" });
+
         // Send welcome email (once per user — flag prevents duplicates on retry).
-        const { data: profile } = await supabaseAdmin
+        const { data: profile, error: profileError } = await supabaseAdmin
           .from("users")
           .select("email, onboarding_email_sent")
           .eq("id", owner)
           .maybeSingle();
 
+        if (profileError) console.error("[stripe] no welcome email, as the account couldn't be read:", profileError.message);
+
         if (profile && !profile.onboarding_email_sent) {
-          await sendWelcomeEmail(profile.email, plan);
-          await supabaseAdmin
-            .from("users")
-            .update({ onboarding_email_sent: true })
-            .eq("id", owner);
+          if (await sendWelcomeEmail(profile.email, plan, monitoring)) {
+            await supabaseAdmin.from("users").update({ onboarding_email_sent: true }).eq("id", owner);
+          }
         }
 
-        // The billing period (monthly/quarterly/annual, Lookout only) lives on
-        // the Stripe price; it is recorded here for support, not stored on
-        // the subscription row, since nothing gates on it.
         await markProcessed(event.id, "stripe.checkout.completed", {
           actor: owner,
           metadata: { plan, period: session.metadata?.period ?? null },
@@ -250,8 +281,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       case "customer.subscription.updated": {
         const sub = event.data.object as Stripe.Subscription;
+        // The price first: the metadata still names the plan first bought after
+        // a change in the billing portal (stripePrices.ts).
         const rawPlan = sub.metadata?.plan;
-        const plan = isSubscriptionPlan(rawPlan) ? rawPlan : undefined;
+        const plan = planForPriceId(sub.items?.data[0]?.price?.id) ?? (isSubscriptionPlan(rawPlan) ? rawPlan : undefined);
+        const period = billingPeriodOf(sub.items?.data[0]?.price);
         const status = sub.status === "active" ? "active"
           : sub.status === "past_due" ? "past_due"
           : sub.status === "canceled" ? "cancelled"
@@ -261,10 +295,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         // current_period_end — never default to "basic", which would silently
         // downgrade a Pro/Agency/Tier-A customer on renewal or proration.
         // Omitting plan/source means the existing values are preserved.
+        // A payment that failed doesn't change the status here: the plan stays
+        // on until the grace period ends (paymentGrace.ts).
         const updatePayload: Record<string, unknown> = {
-          status,
+          ...(status === "past_due" ? {} : { status, grace_until: null }),
           current_period_end: new Date(sub.current_period_end * 1000).toISOString(),
           updated_at: new Date().toISOString(),
+          // Read from the price, so a change made in the billing portal counts.
+          ...(period === undefined ? {} : { billing_period: period }),
         };
         if (plan !== undefined) {
           updatePayload.plan = plan;
@@ -273,10 +311,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
           updatePayload.source = "stripe";
         }
 
-        await supabaseAdmin
-          .from("subscriptions")
-          .update(updatePayload)
-          .eq("stripe_subscription_id", sub.id);
+        mustSucceed("update the subscription", await supabaseAdmin.from("subscriptions").update(updatePayload).eq("stripe_subscription_id", sub.id));
+        if (status === "past_due") await paymentFailed(sub.id);
 
         {
           const { owner, email } = await lookupSubscriptionOwner(sub.id);
@@ -294,10 +330,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const subId = typeof invoice.subscription === "string" ? invoice.subscription : null;
         if (!subId) break;
 
-        await supabaseAdmin
-          .from("subscriptions")
-          .update({ status: "past_due", updated_at: new Date().toISOString() })
-          .eq("stripe_subscription_id", subId);
+        await paymentFailed(subId);
 
         {
           const { owner, email } = await lookupSubscriptionOwner(subId);
@@ -308,14 +341,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       case "customer.subscription.deleted": {
         const sub = event.data.object as Stripe.Subscription;
-        await supabaseAdmin
-          .from("subscriptions")
-          .update({ status: "cancelled", updated_at: new Date().toISOString() })
-          .eq("stripe_subscription_id", sub.id);
+        mustSucceed(
+          "mark the subscription cancelled",
+          await supabaseAdmin.from("subscriptions").update({ status: "cancelled", grace_until: null, updated_at: new Date().toISOString() }).eq("stripe_subscription_id", sub.id)
+        );
 
         {
           const { owner, email } = await lookupSubscriptionOwner(sub.id);
-          await markProcessed(event.id, "stripe.subscription.deleted", { actor: owner, actorEmail: email });
+          await markProcessed(event.id, "stripe.subscription.deleted", { actor: owner, actorEmail: email, metadata: { cancel_reason: cancelReason(sub.cancellation_details) } });
         }
         break;
       }

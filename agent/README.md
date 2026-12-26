@@ -39,12 +39,13 @@ hebrides-agent version
 | macOS | `/Library/Application Support/HebridesCyber/agent.json` |
 | Linux | `/etc/hebrides-agent/agent.json` |
 
-The file holds the server origin and the device token, written `0600`. Run
+The file holds the server origin, the device token and the one before it (see
+"Token renewal"), written `0600`. Run
 `enrol` and `report` as Administrator/root: the uninstall keys under HKLM,
 `softwareupdate` and the config path all need it.
 
 Exit codes: `0` sent, `1` failed (network, server error, bad config), `2` usage
-error, `3` the server rejected the token (revoked or unknown: issue a new one).
+error, `3` the server rejected the token (revoked, expired, replaced or unknown: issue a new one).
 
 ## Supported systems
 
@@ -94,13 +95,21 @@ root can't see other people's folders.
 
 ## Running it daily
 
-Run `report` once a day from the OS scheduler. Templates are in `packaging/`:
+The Linux packages set this up (`INSTALL.md`). Otherwise, run `report` once a day
+from the OS scheduler. Templates are in `packaging/`; the systemd service expects
+the binary in `/usr/bin`:
 
 - Linux: `packaging/linux/hebrides-agent.service` + `.timer` (systemd).
 - macOS: `packaging/macos/uk.co.hebridescyber.agent.plist` (launchd).
 - Windows: `packaging/windows/register-task.ps1` (Task Scheduler, as SYSTEM).
 
-The installers that will lay these down are an owner step (see `SIGNING.md`).
+## Releases
+
+`.github/workflows/agent-release.yml` publishes a signed release when a tag
+`agent-vX.Y.Z` is pushed, and does a dry run on every pull request that touches
+the agent. `INSTALL.md` is for customers: checking a download, installing,
+upgrading, removing. `SIGNING.md` is for the owner: cutting a release, and the
+credentials that switch on Windows and macOS.
 
 ## Protocol
 
@@ -112,10 +121,25 @@ the same limits; the agent trims to them before sending (5,000 software items,
 plain `http` (except `localhost` with `--allow-insecure-localhost`) and never
 follows a redirect, so the token can't be carried to another host.
 
-Server answers: `200` with `{device_id, patch_status, summary}`; `401` token
+Server answers: `200` with `{device_id, patch_status, summary}`, and `new_token`
+when it renewed the token; `401` token
 rejected (permanent); `403` the account's plan doesn't include it; `400`/`413`
 payload refused (permanent); `429`/`5xx` retried with backoff, honouring
 `Retry-After`.
+
+### Token renewal
+
+The agent sends `Agent-Token-Renewal: 1`, and the answer carries the token for
+the next report. The agent saves it with the old one behind it
+(`previous_token`). The server keeps the old one working until the new one is
+first used, so a lost answer or a failed save costs nothing: the next report uses
+the old one and gets another. If the server refuses the saved token, the agent
+tries the previous one once. That covers two runs at the same moment.
+
+A replaced token works for one more hour, then is refused. If it's used after
+that, the account owner is warned, because only a copy still has it. A token with
+no accepted report for 30 days expires. Only the server's clock counts. An agent
+that doesn't send the header keeps the token it has.
 
 ## Developing
 

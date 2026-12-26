@@ -57,6 +57,14 @@ const post = (issues: string, footer = true) =>
       : "Hebrides Cyber's own (anonymised) scan data.*",
   ].join("\n");
 
+describe("publicFindingTitle and scanner codes", () => {
+  it("drops a raw scanner code, which means nothing to a reader", () => {
+    expect(publicFindingTitle("cert_trust_wildcard")).toBeNull();
+    expect(publicFindingTitle("[testssl] FS_TLS12_sig_algs")).toBeNull();
+    expect(publicFindingTitle("DNSSEC not detected")).toBe("DNSSEC not detected");
+  });
+});
+
 describe("scrubBlogBody", () => {
   it("removes per-site and noise lines, takes tool names off, and removes the developer note", () => {
     const issues = [

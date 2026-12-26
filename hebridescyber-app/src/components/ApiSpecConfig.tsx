@@ -1,5 +1,6 @@
 "use client";
 
+import { activeTestingEnabled } from "@/lib/activeTesting";
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -136,9 +137,10 @@ export default function ApiSpecConfig() {
       </div>
 
       <p className="text-xs text-cybertext/50 mb-4">
-        Import an OpenAPI or Swagger spec to enable spec-aware security testing. The scanner will
-        test every documented endpoint for auth bypass, method confusion, schema violations,
-        injection vulnerabilities, and excessive data exposure.
+        Import the OpenAPI or Swagger file for a monitored site. Every scan then checks up to 20 endpoints that read
+        data, and 20 that change it, for missing sign-in and exposed fields, without sending anything that could change
+        your data. Each report lists what was and wasn&apos;t checked. {activeTestingEnabled() &&
+          " The Full and API scan profiles also send test input, which can create records: use a test site if that matters."}
       </p>
 
       {message && (

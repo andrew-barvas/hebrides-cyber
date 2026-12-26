@@ -5,11 +5,13 @@
 // period's changes), edit the summary and each item's note, impact and
 // order, then publish. The customer reads it at /dashboard/lookout/<id>.
 import { useCallback, useEffect, useState } from "react";
+import { SIGN_OFF_BLOCKED, type SignOffState } from "@/lib/reportSignOff";
 import { apiFetch } from "../_shared";
+import { LookoutReportsDue } from "./LookoutReportsDue";
 
 type ReportRow = { id: string; customer: string; customer_email?: string | null; period_start: string; period_end: string; status: string; published_at: string | null; acknowledged_at: string | null };
 type Item = { id: string; host: string; check_id: string; severity: string; title: string; included: boolean; priority: number; analyst_note: string; business_impact: string; fix_owner: string };
-type Detail = { report: ReportRow & { summary: string }; items: Item[] };
+type Detail = { report: ReportRow & { summary: string; updated_at?: string }; items: Item[]; sign_off?: SignOffState };
 
 const FIX_OWNERS: Array<[string, string]> = [
   ["customer", "Customer"],
@@ -23,6 +25,8 @@ export default function LookoutReportsTab({ token }: { token: string }) {
   const [periodDays, setPeriodDays] = useState<7 | 30 | 90>(30);
   const [reports, setReports] = useState<ReportRow[]>([]);
   const [detail, setDetail] = useState<Detail | null>(null);
+  // Changed since it was opened. Only matters when a second person has to publish.
+  const [dirty, setDirty] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -40,6 +44,7 @@ export default function LookoutReportsTab({ token }: { token: string }) {
   async function open(id: string) {
     setMessage(null);
     setDetail(await apiFetch<Detail>(`/api/admin/lookout/reports/${id}`, token));
+    setDirty(false);
   }
 
   async function create() {
@@ -63,11 +68,16 @@ export default function LookoutReportsTab({ token }: { token: string }) {
     try {
       await apiFetch(`/api/admin/lookout/reports/${detail.report.id}`, token, {
         method: "PATCH",
-        body: JSON.stringify({
-          summary: detail.report.summary,
-          items: detail.items.map(({ id, included, priority, analyst_note, business_impact, fix_owner }) => ({ id, included, priority, analyst_note, business_impact, fix_owner })),
-          ...(status ? { status } : {}),
-        }),
+        // A second person publishes exactly what they read, so nothing else goes with it.
+        body: JSON.stringify(
+          status && detail.sign_off?.required
+            ? { status, seen_updated_at: detail.report.updated_at }
+            : {
+                summary: detail.report.summary,
+                items: detail.items.map(({ id, included, priority, analyst_note, business_impact, fix_owner }) => ({ id, included, priority, analyst_note, business_impact, fix_owner })),
+                ...(status ? { status } : {}),
+              }
+        ),
       });
       // Reopen first: open() clears the message, which wiped this
       // confirmation the moment it appeared (found by the admin e2e spec).
@@ -99,11 +109,19 @@ export default function LookoutReportsTab({ token }: { token: string }) {
     }
   }
 
-  const setItem = (id: string, patch: Partial<Item>) => setDetail((d) => (d ? { ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) } : d));
+  const setItem = (id: string, patch: Partial<Item>) => {
+    setDirty(true);
+    setDetail((d) => (d ? { ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...patch } : i)) } : d));
+  };
+  const needsSecond = detail?.sign_off?.required === true;
+  const blocked = detail?.sign_off?.blocked ?? null;
+  // With a second person required, a published report is corrected by taking it back to draft first.
+  const locked = detail?.report.status === "acknowledged" || (needsSecond && detail?.report.status === "published");
   const frozen = detail?.report.status === "acknowledged";
 
   return (
     <div className="space-y-6">
+      <LookoutReportsDue token={token} reloadKey={detail?.report.id + ":" + detail?.report.status} onPick={setCustomer} />
       <div className="flex flex-wrap items-end gap-3">
         <label className="text-sm">
           <span className="block text-cybermuted">Customer email or user id</span>
@@ -162,24 +180,27 @@ export default function LookoutReportsTab({ token }: { token: string }) {
           {frozen && <p className="text-sm text-warning">The customer has acknowledged this report, so it can no longer be changed.</p>}
           <label className="block text-sm">
             <span className="text-cybermuted">Summary for the customer</span>
-            <textarea value={detail.report.summary} disabled={frozen} onChange={(e) => setDetail({ ...detail, report: { ...detail.report, summary: e.target.value } })} rows={5} className="mt-1 w-full rounded-md border border-cyberborder bg-cyberbg p-2 text-cybertext" />
+            <textarea value={detail.report.summary} disabled={locked} onChange={(e) => {
+                setDirty(true);
+                setDetail({ ...detail, report: { ...detail.report, summary: e.target.value } });
+              }} rows={5} className="mt-1 w-full rounded-md border border-cyberborder bg-cyberbg p-2 text-cybertext" />
           </label>
           <ol className="space-y-3">
             {detail.items.map((i) => (
               <li key={i.id} className="rounded-md border border-cyberborder p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-3">
-                  <input type="number" min={1} value={i.priority} disabled={frozen} onChange={(e) => setItem(i.id, { priority: Number(e.target.value) || 1 })} className="w-16 rounded-md border border-cyberborder bg-cyberbg px-1 text-cybertext" aria-label={`Priority for ${i.title}`} />
+                  <input type="number" min={1} value={i.priority} disabled={locked} onChange={(e) => setItem(i.id, { priority: Number(e.target.value) || 1 })} className="w-16 rounded-md border border-cyberborder bg-cyberbg px-1 text-cybertext" aria-label={`Priority for ${i.title}`} />
                   <label className="flex items-center gap-1">
-                    <input type="checkbox" checked={i.included} disabled={frozen} onChange={(e) => setItem(i.id, { included: e.target.checked })} /> include
+                    <input type="checkbox" checked={i.included} disabled={locked} onChange={(e) => setItem(i.id, { included: e.target.checked })} /> include
                   </label>
                   <span className="font-mono text-[11px] uppercase">{i.severity}</span>
                   <span className="font-semibold">{i.title}</span>
                   <span className="break-all text-xs text-cybermuted">{i.host}</span>
                 </div>
-                <textarea value={i.analyst_note} disabled={frozen} onChange={(e) => setItem(i.id, { analyst_note: e.target.value })} rows={2} placeholder="What this means for them and what to do" className="mt-2 w-full rounded-md border border-cyberborder bg-cyberbg p-2 text-cybertext" />
+                <textarea value={i.analyst_note} disabled={locked} onChange={(e) => setItem(i.id, { analyst_note: e.target.value })} rows={2} placeholder="What this means for them and what to do" className="mt-2 w-full rounded-md border border-cyberborder bg-cyberbg p-2 text-cybertext" />
                 <div className="mt-2 flex flex-wrap gap-3">
-                  <input value={i.business_impact} disabled={frozen} onChange={(e) => setItem(i.id, { business_impact: e.target.value })} placeholder="Business impact, in one line" className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-2 py-1 text-cybertext" />
-                  <select value={i.fix_owner} disabled={frozen} onChange={(e) => setItem(i.id, { fix_owner: e.target.value })} className="rounded-md border border-cyberborder bg-cyberbg px-2 text-cybertext" aria-label={`Who fixes ${i.title}`}>
+                  <input value={i.business_impact} disabled={locked} onChange={(e) => setItem(i.id, { business_impact: e.target.value })} placeholder="Business impact, in one line" className="flex-1 rounded-md border border-cyberborder bg-cyberbg px-2 py-1 text-cybertext" />
+                  <select value={i.fix_owner} disabled={locked} onChange={(e) => setItem(i.id, { fix_owner: e.target.value })} className="rounded-md border border-cyberborder bg-cyberbg px-2 text-cybertext" aria-label={`Who fixes ${i.title}`}>
                     {FIX_OWNERS.map(([v, l]) => (
                       <option key={v} value={v}>
                         {l}
@@ -195,14 +216,17 @@ export default function LookoutReportsTab({ token }: { token: string }) {
               Preview PDF (saved version)
             </button>
           </div>
+          {needsSecond && detail.report.status === "draft" && (dirty || blocked) && (
+            <p className="text-sm text-warning">{dirty ? "Save your changes. Someone else then has to read the report and publish it." : SIGN_OFF_BLOCKED[blocked!]}</p>
+          )}
           {!frozen && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => save()} disabled={busy} className="rounded-md border border-cyberborder px-3 py-1.5 text-sm">
+              <button type="button" onClick={() => save()} disabled={busy || locked} className="rounded-md border border-cyberborder px-3 py-1.5 text-sm">
                 Save
               </button>
               {detail.report.status === "draft" ? (
-                <button type="button" onClick={() => save("published")} disabled={busy} className="rounded-md bg-neon px-3 py-1.5 text-sm font-semibold text-cyberbg">
-                  Save and publish
+                <button type="button" onClick={() => save("published")} disabled={busy || blocked !== null || (needsSecond && dirty)} className="rounded-md bg-neon px-3 py-1.5 text-sm font-semibold text-cyberbg disabled:opacity-50">
+                  {needsSecond ? "Publish" : "Save and publish"}
                 </button>
               ) : (
                 <button type="button" onClick={() => save("draft")} disabled={busy} className="rounded-md border border-warning px-3 py-1.5 text-sm text-warning">

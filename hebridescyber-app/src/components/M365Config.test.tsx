@@ -27,7 +27,9 @@ describe("M365Config", () => {
     fetchMock.mockResolvedValueOnce(json({ configured: true, connected: false, tenantId: null, consentedAt: null, lastCheckedAt: null }));
     fetchMock.mockResolvedValueOnce(json({ url: "https://login.microsoftonline.com/organizations/v2.0/adminconsent?x=1" }));
     render(<M365Config />);
-    fireEvent.click(await screen.findByRole("button", { name: "Connect Microsoft 365" }));
+    const button = await screen.findByRole("button", { name: "Connect Microsoft 365" });
+    expect(screen.getByText(/bought through GoDaddy or another reseller/)).toHaveTextContent("Need admin approval");
+    fireEvent.click(button);
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://login.microsoftonline.com/organizations/v2.0/adminconsent?x=1"));
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST", headers: { Authorization: "Bearer tok" } });
   });
@@ -39,6 +41,7 @@ describe("M365Config", () => {
     render(<M365Config />);
     expect(await screen.findByText("2222-t")).toBeInTheDocument();
     expect(screen.getByText("Not checked yet.")).toBeInTheDocument();
+    expect(screen.queryByText(/another reseller/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     expect(await screen.findByText(/Delete the app in Entra\./)).toBeInTheDocument();
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "DELETE" });

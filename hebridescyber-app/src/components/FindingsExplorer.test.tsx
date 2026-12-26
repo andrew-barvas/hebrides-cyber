@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import FindingsExplorer, { formatFirstSeen } from "./FindingsExplorer";
+import { EMPTY_FINDING_FILTERS } from "@/lib/findingViewSpec";
 import { buildFacets, groupFindings, type FindingRow } from "@/lib/findingsView";
 
 const row = (over: Partial<FindingRow> = {}): FindingRow => ({
@@ -46,6 +47,71 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("saved views", () => {
+  const saved = (over: Record<string, unknown> = {}) => ({
+    id: "v1", name: "Shop criticals", shared: false, isDefault: false, mine: true, canEdit: true, broken: null, updatedAt: "2026-12-25T00:00:00Z",
+    filters: { ...EMPTY_FINDING_FILTERS, severity: "critical", site: "gone.example" }, list: "rows", ...over,
+  });
+  const withViews = (views: unknown[] | null) =>
+    fetchMock.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url.startsWith("/api/findings/views")) return init?.method === "PATCH" ? json(200, { view: saved(JSON.parse(init.body!)) }) : init?.method === "POST" ? json(201, { view: saved({ ...JSON.parse(init.body!), id: "v2" }) }) : views ? json(200, { views }) : json(500, { error: "no" });
+      return json(200, listBody());
+    });
+  const listCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/findings?"));
+
+  it("opening one puts its filters on, and names a site that has nothing open now", async () => {
+    withViews([saved()]);
+    render(<FindingsExplorer token="t" />);
+    await screen.findByRole("option", { name: "Shop criticals" });
+    fireEvent.change(screen.getByLabelText("View"), { target: { value: "saved:v1" } });
+    await waitFor(() => expect(listCalls().at(-1)).toMatch(/site=gone\.example&severity=critical.*view=rows/));
+    expect((screen.getByLabelText("Site") as HTMLSelectElement).selectedOptions[0].textContent).toBe("gone.example");
+  });
+
+  it("the default opens by itself, but not over an address that asked for something", async () => {
+    withViews([saved({ isDefault: true })]);
+    const { unmount } = render(<FindingsExplorer token="t" />);
+    await waitFor(() => expect(listCalls().at(-1)).toContain("severity=critical"));
+    unmount();
+    fetchMock.mockClear();
+    render(<FindingsExplorer token="t" initialView="priority" />);
+    await screen.findByRole("option", { name: /Shop criticals/ });
+    expect(listCalls().join()).not.toContain("severity=critical");
+  });
+
+  it("saves the list as it is now", async () => {
+    withViews([]);
+    render(<FindingsExplorer token="t" />);
+    fireEvent.change(await screen.findByLabelText("Severity"), { target: { value: "high" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save as a view" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "High" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved High.");
+    const post = fetchMock.mock.calls.find((c) => c[1]?.method === "POST")!;
+    expect(JSON.parse(post[1].body)).toEqual({ name: "High", shared: false, filters: { ...EMPTY_FINDING_FILTERS, severity: "high" }, list: "grouped" });
+  });
+
+  it("after saving a change, going back to the old filters is a change again", async () => {
+    withViews([saved()]);
+    render(<FindingsExplorer token="t" />);
+    await screen.findByRole("option", { name: "Shop criticals" });
+    fireEvent.change(screen.getByLabelText("View"), { target: { value: "saved:v1" } });
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "high" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull());
+    fireEvent.change(screen.getByLabelText("Severity"), { target: { value: "critical" } });
+    expect(await screen.findByRole("button", { name: "Save changes" })).toBeTruthy();
+  });
+
+  it("says so when they can't be read, and the list still works", async () => {
+    withViews(null);
+    render(<FindingsExplorer token="t" />);
+    expect(await screen.findByText(/couldn't load your saved views/)).toBeTruthy();
+    expect((await screen.findAllByText("Missing HSTS")).length).toBeGreaterThan(0);
+  });
 });
 
 const listCalls = () => fetchMock.mock.calls.map((c) => c[0] as string).filter((u) => u.startsWith("/api/findings?"));
@@ -193,6 +259,19 @@ describe("FindingsExplorer", () => {
     // Reloaded, selection cleared.
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(1));
     expect(screen.queryByText(/selected/)).not.toBeInTheDocument();
+  });
+
+  it("gives accepted risks the end date chosen", async () => {
+    render(<FindingsExplorer token="tok" />);
+    await screen.findByText("Old Apache");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all 1 findings for Old Apache" }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept / authorise" }));
+    fireEvent.change(screen.getByLabelText("Look at this again"), { target: { value: "180" } });
+    fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: "Agreed with Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply to 1 finding" }));
+    await screen.findByText("1 finding marked as accepted / authorised.");
+    const sent = JSON.parse((fetchMock.mock.calls.find((c) => (c[1] as { method?: string } | undefined)?.method === "PUT")?.[1] as { body: string }).body);
+    expect(Math.round((Date.parse(sent.items[0].expiresAt) - Date.now()) / 86_400_000)).toBe(180);
   });
 
   it("marks false positives and snoozes with an expiry", async () => {
@@ -416,6 +495,8 @@ describe("FindingsExplorer", () => {
     render(<FindingsExplorer token="tok" />);
     expect(await screen.findByText("Some detail is missing")).toBeInTheDocument();
     expect(screen.getByText("Showing part of your findings")).toBeInTheDocument();
+    // The list is cut before any filter runs, so a filter can't bring the rest back.
+    expect(screen.getByText(/the least severe are left out/)).toBeInTheDocument();
   });
 
   it("exports the filtered list as a CSV download", async () => {

@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import InstantCheck from "@/components/InstantCheck";
 
 export const metadata: Metadata = {
   title: "Free website security check — no signup — Hebrides Cyber",
   description: "Enter a web address and get an instant check of its HTTPS, security headers and email authentication. No account needed.",
+  alternates: { canonical: "/check" },
 };
 
 export default async function CheckPage({ searchParams }: { searchParams: Promise<{ url?: string | string[] }> }) {
@@ -18,6 +20,10 @@ export default async function CheckPage({ searchParams }: { searchParams: Promis
         home page and look up DNS records, the same as a browser or mail server would.
       </p>
       <InstantCheck initialUrl={initialUrl} />
+      <p className="mt-8 text-sm text-cybermuted">
+        Own the site? <Link href="/scanner" className="text-neon">See what a scan of your own site adds</Link>, or{" "}
+        <Link href="/what-we-check" className="text-neon">read the full list of checks</Link>.
+      </p>
     </div>
   );
 }

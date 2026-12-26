@@ -36,6 +36,7 @@ import { createOpsgenieAlert, createPagerDutyIncident, resolveOpsgenieAlert, res
 import { ticketHostOf } from "./ticketLinks";
 import { revealSecrets } from "./credentialEncryption";
 import type { ScanReport } from "./scanReport";
+import { forPublicLog } from "./publicLog";
 
 type OncallIntegrationRow = {
   provider: "pagerduty" | "opsgenie";
@@ -110,7 +111,7 @@ export async function triggerOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
             detailsUrl,
           });
           if (!result.ok) {
-            console.error(`[oncallAlerts] PagerDuty trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id}: ${result.error}`);
+            console.error(`[oncallAlerts] PagerDuty trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}: ${forPublicLog(result.error)}`);
           }
         } else {
           if (!integration.opsgenie_api_key) continue;
@@ -122,7 +123,7 @@ export async function triggerOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
             sourceUrl: report.target_url,
           });
           if (!result.ok) {
-            console.error(`[oncallAlerts] Opsgenie trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id}: ${result.error}`);
+            console.error(`[oncallAlerts] Opsgenie trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}: ${forPublicLog(result.error)}`);
           }
         }
       }
@@ -155,13 +156,13 @@ export async function resolveOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
           if (!integration.pagerduty_routing_key) continue;
           const ok = await resolvePagerDutyIncident(integration.pagerduty_routing_key, dedupKey);
           if (!ok) {
-            console.error(`[oncallAlerts] PagerDuty resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id}`);
+            console.error(`[oncallAlerts] PagerDuty resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}`);
           }
         } else {
           if (!integration.opsgenie_api_key) continue;
           const ok = await resolveOpsgenieAlert(integration.opsgenie_api_key, integration.region ?? "us", dedupKey);
           if (!ok) {
-            console.error(`[oncallAlerts] Opsgenie resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id}`);
+            console.error(`[oncallAlerts] Opsgenie resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}`);
           }
         }
       }

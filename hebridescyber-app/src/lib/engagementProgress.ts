@@ -1,0 +1,288 @@
+// What happens during an engagement (migration 111): the analyst's coverage
+// checklist, the findings confirmed so far, and the log of what was run that the
+// customer checks against their own monitoring. Database reads and writes only:
+// nothing here sends traffic to a target or starts a scan.
+//
+// The customer's view (loadCustomerProgress) is built from an explicit list of
+// columns and never includes a draft finding, a log entry not yet shared, or who
+// on our side did what.
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isMissingSchemaError } from "./dbErrors";
+import { fullCoverage, readLists, type CoverageEntry, type CoverageListId, type CoverageRow } from "./engagementCoverage";
+import { summariseDefence, type DefenceResponse, type DefenceSummary } from "./engagementDefence";
+import { MAX_REPORT_ITEMS, draftReportItems, loadEngagementFindings, loadEngagementScans, type DraftEngagementItem } from "./engagementReports";
+import type { EngagementRow } from "./engagements";
+import type { FindingSeverity } from "./findingsView";
+import type { EngagementState } from "./exploitability/types";
+
+/** A database read or write that either worked or says why it didn't. */
+export type Loaded<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message: string } };
+type EngagementRef = Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">;
+
+/** Most entries one engagement's findings list, or its test log, holds. */
+export const MAX_ENTRIES = 500;
+/** Imports stop here, so there is always room to add what was found by hand. */
+export const MAX_IMPORTED = 400;
+export const LIST_FULL = `This list holds ${MAX_ENTRIES} at most, and it's full.`;
+
+export async function countEntries(admin: SupabaseClient, table: "engagement_findings" | "engagement_activity", engagementId: string): Promise<Loaded<number>> {
+  const { data, error } = await admin.from(table).select("id").eq("engagement_id", engagementId).limit(MAX_ENTRIES);
+  return error ? { ok: false, error } : { ok: true, data: (data ?? []).length };
+}
+
+const RECORDABLE: ReadonlySet<EngagementState> = new Set(["in_window", "reported", "aborted"]);
+
+/** Findings and the test log can be written once testing could have started, until the engagement is closed. */
+export function canRecordProgress(state: EngagementState): boolean {
+  return RECORDABLE.has(state);
+}
+
+export type LiveFinding = {
+  id: string;
+  source: "scan" | "manual";
+  host: string;
+  check_id: string;
+  area: string | null;
+  severity: FindingSeverity;
+  cvss_vector: string | null;
+  title: string;
+  evidence: string;
+  business_impact: string;
+  remediation: string;
+  attack_refs: Array<{ id: string; name: string }>;
+  status: "draft" | "confirmed" | "withdrawn";
+  withdrawn_reason: string | null;
+  scan_id: string | null;
+  found_at: string;
+  confirmed_at: string | null;
+  updated_at: string;
+  /** SHA-256 of the evidence (migration 121): now, when the customer was first shown it, and when it last changed after that. */
+  evidence_sha256: string | null;
+  evidence_shown_sha256: string | null;
+  evidence_changed_at: string | null;
+};
+
+export type ActivityEntry = {
+  id: string;
+  host: string;
+  area: string | null;
+  kind: "automated" | "manual";
+  description: string;
+  source_ip: string | null;
+  started_at: string;
+  ended_at: string | null;
+  shared_at: string | null;
+  response: DefenceResponse | null;
+  noticed_at: string | null;
+  response_note: string;
+  responded_at: string | null;
+};
+
+const FINDING_COLUMNS = "id, source, host, check_id, area, severity, cvss_vector, title, evidence, business_impact, remediation, attack_refs, status, withdrawn_reason, scan_id, found_at, confirmed_at, updated_at, evidence_sha256, evidence_shown_sha256, evidence_changed_at";
+const ACTIVITY_COLUMNS = "id, host, area, kind, description, source_ip, started_at, ended_at, shared_at, response, noticed_at, response_note, responded_at";
+const SEVERITY_ORDER: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+
+/** The lists of test areas this engagement is measured against. Before migration 134 that is the web list. */
+export async function loadCoverageLists(admin: SupabaseClient, engagementId: string): Promise<Loaded<CoverageListId[]>> {
+  const { data, error } = await admin.from("engagements").select("coverage_lists").eq("id", engagementId).maybeSingle();
+  if (error && !isMissingSchemaError(error)) return { ok: false, error };
+  return { ok: true, data: readLists((data as { coverage_lists?: unknown } | null)?.coverage_lists) };
+}
+
+export async function loadCoverage(admin: SupabaseClient, engagementId: string): Promise<Loaded<CoverageEntry[]>> {
+  const [lists, { data, error }] = await Promise.all([loadCoverageLists(admin, engagementId), admin.from("engagement_coverage").select("area, status, note").eq("engagement_id", engagementId)]);
+  if (!lists.ok) return lists;
+  if (error) return { ok: false, error };
+  return { ok: true, data: fullCoverage((data ?? []) as CoverageRow[], lists.data) };
+}
+
+export async function saveCoverageLists(admin: SupabaseClient, engagementId: string, lists: readonly CoverageListId[]): Promise<Loaded<null>> {
+  const { error } = await admin.from("engagements").update({ coverage_lists: lists }).eq("id", engagementId);
+  return error ? { ok: false, error } : { ok: true, data: null };
+}
+
+export async function saveCoverage(admin: SupabaseClient, engagementId: string, actorId: string, rows: readonly CoverageRow[]): Promise<Loaded<null>> {
+  const now = new Date().toISOString();
+  const { error } = await admin
+    .from("engagement_coverage")
+    .upsert(rows.map((r) => ({ engagement_id: engagementId, area: r.area, status: r.status, note: r.note, updated_by: actorId, updated_at: now })), { onConflict: "engagement_id,area" });
+  return error ? { ok: false, error } : { ok: true, data: null };
+}
+
+/** Worst first, then by system. `customer` leaves out drafts. */
+export async function loadLiveFindings(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Loaded<LiveFinding[]>> {
+  let query = admin.from("engagement_findings").select(FINDING_COLUMNS).eq("engagement_id", engagementId);
+  if (audience === "customer") query = query.in("status", ["confirmed", "withdrawn"]);
+  const { data, error } = await query.order("created_at", { ascending: true }).limit(MAX_ENTRIES);
+  if (error) return { ok: false, error };
+  const rows = (data ?? []) as unknown as LiveFinding[];
+  return { ok: true, data: [...rows].sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || a.host.localeCompare(b.host)) };
+}
+
+export async function loadActivity(admin: SupabaseClient, engagementId: string, audience: "analyst" | "customer"): Promise<Loaded<ActivityEntry[]>> {
+  let query = admin.from("engagement_activity").select(ACTIVITY_COLUMNS).eq("engagement_id", engagementId);
+  if (audience === "customer") query = query.not("shared_at", "is", null);
+  const { data, error } = await query.order("started_at", { ascending: true }).limit(MAX_ENTRIES);
+  if (error) return { ok: false, error };
+  return { ok: true, data: (data ?? []) as unknown as ActivityEntry[] };
+}
+
+/** The status of the engagement's report, or null when none has been drafted. */
+export async function loadReportStatus(admin: SupabaseClient, engagementId: string): Promise<Loaded<"draft" | "published" | "acknowledged" | null>> {
+  const { data, error } = await admin.from("engagement_reports").select("status").eq("engagement_id", engagementId).maybeSingle();
+  if (error) return { ok: false, error };
+  return { ok: true, data: (data as { status: "draft" | "published" | "acknowledged" } | null)?.status ?? null };
+}
+
+/** Is this one of the engagement's current in-scope systems? */
+export async function isIncludedHost(admin: SupabaseClient, engagementId: string, host: string): Promise<Loaded<boolean>> {
+  const { data, error } = await admin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagementId).eq("host", host).eq("included", true).is("removed_at", null).maybeSingle();
+  if (error) return { ok: false, error };
+  return { ok: true, data: Boolean(data) };
+}
+
+/**
+ * Adds every finding from the window's scans that isn't already listed, as a
+ * draft for the analyst to check. Findings already listed are left exactly as
+ * they are, so importing again never undoes an edit. `leftOut` counts the ones
+ * there was no room for, the least severe first.
+ */
+export async function importScanFindings(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Loaded<{ added: number; leftOut: number }>> {
+  const found = await loadEngagementFindings(admin, engagement);
+  if (!found.ok) return { ok: false, error: { message: found.error } };
+  const listed = await admin.from("engagement_findings").select("host, check_id").eq("engagement_id", engagement.id).limit(MAX_ENTRIES);
+  if (listed.error) return { ok: false, error: listed.error };
+  const have = ((listed.data ?? []) as Array<{ host: string; check_id: string }>).map((f) => `${f.host} ${f.check_id}`);
+  const known = new Set(have);
+  const fresh = found.findings.filter((f) => !known.has(`${f.host} ${f.checkId}`));
+  const { items } = draftReportItems(fresh.slice(0, Math.max(0, MAX_IMPORTED - have.length)));
+  const leftOut = fresh.length - items.length;
+  if (items.length === 0) return { ok: true, data: { added: 0, leftOut } };
+  const { data, error } = await admin
+    .from("engagement_findings")
+    .upsert(
+      items.map((i) => ({
+        engagement_id: engagement.id,
+        owner: engagement.owner,
+        source: "scan",
+        host: i.host,
+        check_id: i.check_id,
+        severity: i.severity,
+        title: i.title.slice(0, 300),
+        evidence: i.evidence,
+        remediation: i.remediation,
+        attack_refs: i.attack_refs,
+        scan_id: i.scan_id,
+        found_at: i.found_at,
+        created_by: actorId,
+      })),
+      { onConflict: "engagement_id,host,check_id", ignoreDuplicates: true },
+    )
+    .select("id");
+  if (error) return { ok: false, error };
+  return { ok: true, data: { added: data?.length ?? 0, leftOut } };
+}
+
+/** Adds one log entry per completed scan of an in-scope system in the window. Scans already logged are skipped. */
+export async function importScanActivity(admin: SupabaseClient, engagement: EngagementRef, actorId: string): Promise<Loaded<{ added: number; leftOut: number }>> {
+  const loaded = await loadEngagementScans(admin, engagement);
+  if (!loaded.ok) return { ok: false, error: { message: loaded.error } };
+  const listed = await admin.from("engagement_activity").select("scan_id").eq("engagement_id", engagement.id).limit(MAX_ENTRIES);
+  if (listed.error) return { ok: false, error: listed.error };
+  const have = (listed.data ?? []) as Array<{ scan_id: string | null }>;
+  const known = new Set(have.map((a) => a.scan_id));
+  const fresh = loaded.scans.filter((s) => !known.has(s.id));
+  const scans = fresh.slice(0, Math.max(0, MAX_IMPORTED - have.length));
+  const leftOut = fresh.length - scans.length;
+  if (scans.length === 0) return { ok: true, data: { added: 0, leftOut } };
+  const { data, error } = await admin
+    .from("engagement_activity")
+    .upsert(
+      scans.map((s) => {
+        const started = s.startedAt ?? s.createdAt;
+        const ended = s.completedAt && Date.parse(s.completedAt) >= Date.parse(started) ? s.completedAt : null;
+        return {
+          engagement_id: engagement.id,
+          owner: engagement.owner,
+          host: s.host,
+          kind: "automated",
+          description: "Automated checks of this system",
+          started_at: started,
+          ended_at: ended,
+          scan_id: s.id,
+          created_by: actorId,
+        };
+      }),
+      { onConflict: "engagement_id,scan_id", ignoreDuplicates: true },
+    )
+    .select("id");
+  if (error) return { ok: false, error };
+  return { ok: true, data: { added: data?.length ?? 0, leftOut } };
+}
+
+export type CustomerFinding = Omit<LiveFinding, "source" | "scan_id" | "check_id">;
+export type CustomerProgress = { coverage: CoverageEntry[]; findings: CustomerFinding[]; activity: ActivityEntry[]; defence: DefenceSummary };
+
+/** Everything the customer may see about the test so far. A failed read is a failure, never an empty list. */
+export async function loadCustomerProgress(admin: SupabaseClient, engagementId: string): Promise<Loaded<CustomerProgress>> {
+  const [coverage, findings, activity] = await Promise.all([loadCoverage(admin, engagementId), loadLiveFindings(admin, engagementId, "customer"), loadActivity(admin, engagementId, "customer")]);
+  if (!coverage.ok) return coverage;
+  if (!findings.ok) return findings;
+  if (!activity.ok) return activity;
+  return {
+    ok: true,
+    data: {
+      // The analyst's working note stays ours until the area is ruled out, when it is the reason why.
+      coverage: coverage.data.map((c) => (c.status === "not_applicable" ? c : { ...c, note: "" })),
+      findings: findings.data.map(customerFinding),
+      activity: activity.data,
+      defence: summariseDefence(activity.data),
+    },
+  };
+}
+
+/** A withdrawn finding keeps its title and the reason, not the detail we no longer stand behind. */
+function customerFinding(f: LiveFinding): CustomerFinding {
+  const { source: _source, scan_id: _scan, check_id: _check, ...shown } = f;
+  return f.status === "withdrawn" ? { ...shown, evidence: "", business_impact: "", remediation: "", cvss_vector: null, attack_refs: [] } : shown;
+}
+
+/**
+ * Puts the analyst's own findings into a report draft. A confirmed finding
+ * replaces the scan's copy of the same one and comes first; a withdrawn one stays
+ * on the list as a false positive, left out; a draft changes nothing. At most
+ * MAX_REPORT_ITEMS; `dropped` counts what didn't fit.
+ */
+export function mergeLiveFindings(drafted: { items: DraftEngagementItem[]; dropped: number }, live: readonly LiveFinding[]): { items: (DraftEngagementItem & { cvss_vector: string | null })[]; dropped: number } {
+  const key = (host: string, checkId: string) => `${host} ${checkId}`;
+  const byKey = new Map(live.map((f) => [key(f.host, f.check_id), f]));
+  const confirmed = live
+    .filter((f) => f.status === "confirmed")
+    .map((f) => ({
+      host: f.host,
+      check_id: f.check_id,
+      severity: f.severity,
+      title: f.title,
+      included: true,
+      priority: 1,
+      outcome: "confirmed" as const,
+      exploitability_band: drafted.items.find((i) => i.host === f.host && i.check_id === f.check_id)?.exploitability_band ?? null,
+      evidence: f.evidence,
+      business_impact: f.business_impact,
+      remediation: f.remediation,
+      analyst_note: "",
+      attack_refs: f.attack_refs,
+      retest_status: "not_retested" as const,
+      scan_id: f.scan_id,
+      found_at: f.found_at,
+      cvss_vector: f.cvss_vector,
+    }));
+  const rest = drafted.items
+    .filter((i) => byKey.get(key(i.host, i.check_id))?.status !== "confirmed")
+    .map((i) => {
+      const withdrawn = byKey.get(key(i.host, i.check_id))?.status === "withdrawn";
+      return { ...i, cvss_vector: null, ...(withdrawn ? { included: false, outcome: "false_positive" as const } : {}) };
+    });
+  const all = [...confirmed, ...rest];
+  return { items: all.slice(0, MAX_REPORT_ITEMS).map((i, n) => ({ ...i, priority: n + 1 })), dropped: drafted.dropped + Math.max(0, all.length - MAX_REPORT_ITEMS) };
+}

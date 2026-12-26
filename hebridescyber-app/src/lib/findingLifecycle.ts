@@ -15,10 +15,14 @@
 // Identity is checkId, same as findingsDiff.ts; findings without one can't
 // be tracked across scans and are skipped.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { logAuditEvent } from "./audit";
 import { isMissingSchemaError } from "./dbErrors";
+import { readAllRows } from "./pagedRead";
 import type { Finding } from "./scanners";
 import { findingCheckIds } from "./findingConsolidation";
-import { isExtendedToolFinding } from "./extendedToolCheckIds";
+import { customTemplateOf, isExtendedToolFinding } from "./extendedToolCheckIds";
+import { ACTIVE_TESTING_OFF_SINCE } from "./activeTesting";
+import { EXTENDED_TOOL_NAMES, type ExtendedToolName } from "./scanProfiles";
 
 /** A finding resolved this recently that shows up again is the same
  *  occurrence (a flapping check, a transient scanner error), not a new one:
@@ -31,6 +35,8 @@ export const BACKFILL_SCAN_LIMIT = 45;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ScanCoverage = {
+  /** Tools held to their passive mode this scan because active testing is off (activeTesting.ts). */
+  heldBackTools?: Set<string>;
   /** Any extended tool completed. */
   extendedRan: boolean;
   /** Normalised keys of the extended tools that completed. */
@@ -50,6 +56,10 @@ export type ScanCoverage = {
    *  Matches the id itself or any `id:key` beneath it. Optional: coverage
    *  built by hand (tests, older callers) has none. */
   incompleteBaseChecks?: Set<string>;
+  /** Templates of the customer's own that ran, in custom checks that finished
+   *  (customChecks.ts). Only these can vouch for a custom-nuclei:* finding: a
+   *  deleted, disabled or refused template looked at nothing. Absent means none. */
+  customTemplatesRun?: Set<string>;
 };
 
 export function normaliseToolKey(name: string): string {
@@ -76,13 +86,22 @@ export function scanCoverage(
 ): ScanCoverage {
   const completedTools = new Set<string>();
   const incompleteChecks = new Set<string>();
+  const customTemplatesRun = new Set<string>();
+  const heldBackTools = new Set<string>();
   for (const [key, value] of Object.entries(extended ?? {})) {
     const status = (value as { status?: unknown } | null)?.status;
+    // Kept apart from completedTools: the customer's templates say nothing about any other finding.
+    if (key === "customNuclei") {
+      const ran = (value as { templatesRun?: unknown } | null)?.templatesRun;
+      if (status === "completed" && Array.isArray(ran)) for (const id of ran) if (typeof id === "string") customTemplatesRun.add(id);
+      continue;
+    }
     // "checked" is cloud posture's word for it.
     // The signed-in crawl rides on authCheck: if it didn't finish (credential
     // rejected, budget hit), its silence about crawl.auth.* findings isn't a fix.
     const crawlStatus = normaliseToolKey(key) === "authcheck" ? (value as { crawl?: { status?: unknown } } | null)?.crawl?.status : undefined;
     if ((status === "completed" || status === "checked") && (crawlStatus === undefined || crawlStatus === "checked")) completedTools.add(normaliseToolKey(key));
+    if ((value as { activeTestingOff?: unknown } | null)?.activeTestingOff === true) heldBackTools.add(normaliseToolKey(key));
     const incomplete = (value as { incompleteChecks?: unknown } | null)?.incompleteChecks;
     if (Array.isArray(incomplete)) for (const prefix of incomplete) if (typeof prefix === "string" && prefix) incompleteChecks.add(prefix);
   }
@@ -95,7 +114,7 @@ export function scanCoverage(
     const incomplete = (value as { incompleteChecks?: unknown }).incompleteChecks;
     if (Array.isArray(incomplete)) for (const id of incomplete) if (typeof id === "string") incompleteBaseChecks.add(id);
   }
-  return { extendedRan: completedTools.size > 0, completedTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks };
+  return { extendedRan: completedTools.size > 0, completedTools, heldBackTools, failedBaseChecks, incompleteChecks, incompleteBaseChecks, customTemplatesRun };
 }
 
 /** Whether `checkId` is, or extends with ":…", one of the ids a check reported it could not evaluate. */
@@ -122,17 +141,41 @@ function baseCheckKey(checkId: string): string {
  */
 export function findingSource(checkId: string, fromExtended: boolean, extendedToolKeys: string[]): string {
   if (!fromExtended) return "base";
-  // crawl.auth.* is produced by the authCheck tool, not the anonymous crawl.
-  const prefix = normaliseToolKey(checkId.startsWith("crawl.auth.") ? "auth-check" : checkId.split(".")[0]);
+  // crawl.auth.* is produced by the authCheck tool, not the anonymous crawl,
+  // and the customer's own checks run wherever nuclei does.
+  const namespace = customTemplateOf(checkId) !== null ? "nuclei" : checkId.startsWith("crawl.auth.") ? "auth-check" : checkId.split(".")[0];
+  const prefix = normaliseToolKey(namespace);
   const key = TOOL_ALIASES[prefix] ?? prefix;
   return extendedToolKeys.some((k) => normaliseToolKey(k) === key) ? key : "extended";
 }
 
-/** Could a scan with this coverage have detected `checkId`, a finding from `source`? */
-export function isCovered(source: string, coverage: ScanCoverage, checkId?: string): boolean {
+/** The scan tool that produced an extended finding, or null when the finding is a base check's or its tool is retired. */
+export function extendedToolOf(checkId: string): ExtendedToolName | null {
+  if (!isExtendedToolFinding(checkId)) return null;
+  const source = findingSource(checkId, true, [...EXTENDED_TOOL_NAMES]);
+  return EXTENDED_TOOL_NAMES.find((t) => normaliseToolKey(t) === source) ?? null;
+}
+
+/** Is there proof that a passive run can see this finding: one found it, or it was seen since active testing went off? */
+function seenPassively(finding: { metadata?: Record<string, unknown>; lastSeenAt?: string | null }): boolean {
+  return finding.metadata?.foundWithoutActiveTesting === true || (finding.lastSeenAt ? Date.parse(finding.lastSeenAt) >= Date.parse(ACTIVE_TESTING_OFF_SINCE) : false);
+}
+
+/**
+ * Could a scan with this coverage have detected `checkId`, a finding from
+ * `source`? A tool held to its passive mode (activeTesting.ts) only counts for a
+ * finding a passive run is known to see (`passive`).
+ */
+export function isCovered(source: string, coverage: ScanCoverage, checkId?: string, passive = false): boolean {
+  // Whatever the source says: rows from before this was tracked say "extended".
+  const customTemplate = customTemplateOf(checkId);
+  if (customTemplate !== null) return coverage.customTemplatesRun?.has(customTemplate) ?? false;
   if (isIncomplete(checkId, coverage.incompleteChecks)) return false;
+  // A check that moved out of the base suite: rows from before still say "base".
+  if (source === "base" && isExtendedToolFinding(checkId)) return isCovered(findingSource(checkId!, true, [...EXTENDED_TOOL_NAMES]), coverage, checkId, passive);
   if (source === "base") return !checkId || (!coverage.failedBaseChecks.has(baseCheckKey(checkId)) && !isIncomplete(checkId, coverage.incompleteBaseChecks));
   if (source === "extended") return coverage.extendedRan;
+  if (coverage.heldBackTools?.has(source) && !passive) return false;
   return coverage.completedTools.has(source);
 }
 
@@ -143,11 +186,11 @@ export function isCovered(source: string, coverage: ScanCoverage, checkId?: stri
  * tools, and a base check that errored looked at nothing. Findings with no
  * checkId can't be matched at all, so they stay as they were (detectable).
  */
-export function canDetectFromResults(results: Record<string, unknown> | null | undefined): (finding: { checkId?: string }) => boolean {
+export function canDetectFromResults(results: Record<string, unknown> | null | undefined): (finding: { checkId?: string; metadata?: Record<string, unknown>; lastSeenAt?: string | null }) => boolean {
   const extended = (results?.extended ?? null) as Record<string, unknown> | null;
   const coverage = scanCoverage(extended, results);
   const toolKeys = Object.keys(extended ?? {});
-  return (finding) => !finding.checkId || isCovered(findingSource(finding.checkId, isExtendedToolFinding(finding.checkId), toolKeys), coverage, finding.checkId);
+  return (finding) => !finding.checkId || isCovered(findingSource(finding.checkId, isExtendedToolFinding(finding.checkId), toolKeys), coverage, finding.checkId, seenPassively(finding));
 }
 
 export type LifecycleDbRow = {
@@ -287,7 +330,7 @@ export function planLifecycleSync(input: {
       out.push({ ...prior, resolved_at: scanAt });
       continue;
     }
-    if (isCovered(prior.source, coverage, prior.check_id)) out.push({ ...prior, resolved_at: scanAt });
+    if (isCovered(prior.source, coverage, prior.check_id, seenPassively({ lastSeenAt: prior.last_seen_at }))) out.push({ ...prior, resolved_at: scanAt });
   }
 
   return out;
@@ -339,6 +382,15 @@ async function loadHistory(
   return history;
 }
 
+/** The row forgets when a finding was last fixed once it comes back, so its history (findingHistory.ts) keeps it. */
+async function logReopened(supabase: SupabaseClient, ownerId: string, host: string, scanAt: string, before: LifecycleDbRow[], after: LifecycleDbRow[]): Promise<void> {
+  const open = new Set(after.filter((r) => !r.resolved_at).map((r) => r.check_id));
+  const items = before
+    .filter((r) => r.resolved_at && open.has(r.check_id))
+    .map((r) => ({ owner: ownerId, host, check_id: r.check_id, first_seen_at: r.first_seen_at, resolved_at: r.resolved_at, found_at: scanAt }));
+  if (items.length > 0) await logAuditEvent(supabase, { ownerId, action: "finding.reopened", resourceType: "finding", metadata: { count: items.length, items } });
+}
+
 /**
  * Records this scan's findings against the site's lifecycle rows. Never
  * throws, and does nothing before migration 043 — the scan has already
@@ -362,13 +414,13 @@ export async function syncFindingLifecycle(
     const host = hostOf(input.targetUrl);
     if (!host) return null;
 
-    const { data: existing, error } = await supabaseAdmin
-      .from("finding_lifecycle")
-      .select(LIFECYCLE_COLUMNS)
-      .eq("owner", input.ownerId)
-      .eq("target_host", host);
-    if (error) {
-      if (!isMissingSchemaError(error)) console.error(`[findingLifecycle] load failed for ${host}:`, error.message);
+    // Every row, or none: a row left out would look like a new finding, and
+    // be written back with today as its first-seen date.
+    const existing = await readAllRows<LifecycleDbRow & { id: string }>(() =>
+      supabaseAdmin.from("finding_lifecycle").select(`id, ${LIFECYCLE_COLUMNS}`).eq("owner", input.ownerId).eq("target_host", host)
+    );
+    if (!existing.ok) {
+      if (!isMissingSchemaError(existing.error)) console.error(`[findingLifecycle] load failed for scan ${input.scanId}:`, existing.error.message);
       return null;
     }
 
@@ -387,7 +439,13 @@ export async function syncFindingLifecycle(
       for (const c of f.corroboratedBy ?? []) if (f.checkId) merged.set(c.checkId, f.checkId);
     }
 
-    const rows = (existing ?? []) as LifecycleDbRow[];
+    // Without the id: these rows are upserted beside new ones that have none,
+    // and every row in one upsert must have the same columns.
+    const rows = existing.rows.map((row): LifecycleDbRow => {
+      const copy: LifecycleDbRow & { id?: string } = { ...row };
+      delete copy.id;
+      return copy;
+    });
     const backfill =
       rows.length === 0
         ? backfillFirstSeen(current, await loadHistory(supabaseAdmin, input.ownerId, input.scanId, host, input.scanAt), input.scanAt)
@@ -410,10 +468,11 @@ export async function syncFindingLifecycle(
         .from("finding_lifecycle")
         .upsert(upserts.slice(i, i + 500), { onConflict: "owner,target_host,check_id" });
       if (upsertError) {
-        console.error(`[findingLifecycle] upsert failed for ${host}:`, upsertError.message);
+        console.error(`[findingLifecycle] upsert failed for scan ${input.scanId}:`, upsertError.message);
         return null;
       }
     }
+    await logReopened(supabaseAdmin, input.ownerId, host, input.scanAt, rows, upserts);
     return host;
   } catch (err) {
     console.error("[findingLifecycle] sync threw:", (err as Error).message);

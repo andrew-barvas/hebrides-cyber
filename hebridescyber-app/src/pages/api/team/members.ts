@@ -15,12 +15,14 @@ import { planGate } from "@/lib/planAccess";
 import { logAuditEvent } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
-import { inviteUrl, newInviteToken } from "@/lib/teamInvites";
+import { turnsAway } from "@/lib/teamTwoStep";
+import { MAX_TEAM_MEMBERS, inviteUrl, newInviteToken } from "@/lib/teamInvites";
 
 type TeamRole = "admin" | "developer" | "auditor" | "member";
-type TeamRow = { id: string; owner_id: string };
+type TeamRow = { id: string; owner_id: string; two_step_required_from?: string | null };
 type MemberRow = { team_id: string; user_id: string; role: TeamRole };
 
+const NEEDS_TWO_STEP = "This team asks for two-factor sign-in. Set it up on your account page first.";
 const TEAM_ROLES = ["admin", "developer", "auditor", "member"] as const;
 
 const inviteSchema = z.object({
@@ -35,18 +37,22 @@ const setRoleSchema = z.object({
 });
 const removeSchema = z.object({ team_id: z.string().min(1), user_id: z.string().min(1) });
 
+// Both throw on a failed read, which the handler answers with a 500: it is
+// neither "no such team" nor "not on the team".
 async function getTeam(teamId: string): Promise<TeamRow | null> {
-  const { data } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
+  const { data, error } = await supabaseAdmin.from("teams").select("id, owner_id, two_step_required_from").eq("id", teamId).maybeSingle();
+  if (error) throw new Error(error.message);
   return data;
 }
 
 async function getMembership(teamId: string, userId: string): Promise<MemberRow | null> {
-  const { data } = await supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from("team_members")
     .select("team_id, user_id, role")
     .eq("team_id", teamId)
     .eq("user_id", userId)
     .maybeSingle();
+  if (error) throw new Error(error.message);
   return data;
 }
 
@@ -57,10 +63,21 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(403).json({ error: "Team members can only be managed from a logged-in session, not with an API key." });
   }
 
-  if (req.method === "POST") return invite(req, res, caller.ownerId);
-  if (req.method === "PATCH") return setRole(req, res, caller.ownerId);
-  if (req.method === "DELETE") return remove(req, res, caller.ownerId);
+  try {
+    if (req.method === "POST") return await invite(req, res, caller.ownerId);
+    if (req.method === "PATCH") return await setRole(req, res, caller.ownerId);
+    if (req.method === "DELETE") return await remove(req, res, caller.ownerId);
+  } catch (err) {
+    return respondInternalError(res, "team/members", err as Error);
+  }
   return res.status(405).json({ error: "Method not allowed" });
+}
+
+/** The address goes in the log, so it still says who once they're gone. A failed read only leaves it out. */
+async function emailOf(userId: string): Promise<string | null> {
+  const { data, error } = await supabaseAdmin.from("users").select("email").eq("id", userId).maybeSingle();
+  if (error) console.error("[team/members] could not read an address for the audit log:", error.message);
+  return (data as { email: string | null } | null)?.email ?? null;
 }
 
 async function invite(req: NextApiRequest, res: NextApiResponse, callerId: string) {
@@ -77,6 +94,7 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
   if (!isOwner && membership?.role !== "admin") {
     return res.status(403).json({ error: "Only the team owner or an admin can invite members" });
   }
+  if (!isOwner && (await turnsAway(supabaseAdmin, team, callerId))) return res.status(403).json({ error: NEEDS_TWO_STEP });
 
   // E-02 (docs/ENHANCEMENTS.md): team collaboration is advertised as an
   // Agency feature (team.ts already gates creation the same way). Checked
@@ -92,66 +110,56 @@ async function invite(req: NextApiRequest, res: NextApiResponse, callerId: strin
   }
 
   const normalizedEmail = email.trim().toLowerCase();
-  const { data: invitee } = await supabaseAdmin
+  const { data: invitee, error: inviteeError } = await supabaseAdmin
     .from("users")
     .select("id, email")
-    .ilike("email", normalizedEmail)
+    // ilike for case, escaped: "_" is a wildcard and common in addresses.
+    .ilike("email", normalizedEmail.replace(/[\\%_]/g, (c) => `\\${c}`))
     .maybeSingle();
 
-  if (!invitee) {
-    // No account yet: a pending invite with a one-time link (migration 074).
-    // Email isn't sent from here, so the inviter shares the link; a new
-    // invite to the same address replaces any earlier pending one.
-    const { token, hash } = newInviteToken();
-    await supabaseAdmin.from("team_invites").delete().eq("team_id", teamId).eq("email", normalizedEmail).is("accepted_at", null);
-    const { data: created, error: inviteError } = await supabaseAdmin
-      .from("team_invites")
-      .insert({ team_id: teamId, email: normalizedEmail, role: memberRole, token_hash: hash, invited_by: callerId })
-      .select("id, expires_at")
-      .single();
-    if (inviteError || !created) return respondInternalError(res, "team/members", inviteError ?? new Error("invite not created"));
-    await logAuditEvent(supabaseAdmin, {
-      actorId: callerId,
-      action: "team.invite_created",
-      resourceType: "team",
-      resourceId: teamId,
-      metadata: { email: normalizedEmail, role: memberRole },
-    });
-    return res.status(201).json({
-      invited: "pending",
-      email: normalizedEmail,
-      role: memberRole,
-      inviteUrl: inviteUrl(token),
-      expiresAt: (created as { expires_at: string }).expires_at,
-    });
-  }
-  if (invitee.id === team.owner_id) {
+  if (inviteeError) return respondInternalError(res, "team/members", inviteeError);
+
+  if (invitee?.id === team.owner_id) {
     return res.status(400).json({ error: "That's you — the team owner is already on the team." });
   }
-
-  const existing = await getMembership(teamId, invitee.id);
-  if (existing) return res.status(400).json({ error: `${normalizedEmail} is already on this team.` });
-
-  const { data: existingCount } = await supabaseAdmin.from("team_members").select("user_id").eq("team_id", teamId);
-  if ((existingCount?.length ?? 0) >= 25) {
-    return res.status(400).json({ error: "Team member limit reached (25)." });
+  if (invitee && (await getMembership(teamId, invitee.id))) {
+    return res.status(400).json({ error: `${normalizedEmail} is already on this team.` });
   }
 
-  const { error } = await supabaseAdmin
-    .from("team_members")
-    .insert({ team_id: teamId, user_id: invitee.id, role: memberRole });
+  const { data: existingCount, error: countError } = await supabaseAdmin.from("team_members").select("user_id").eq("team_id", teamId);
+  if (countError) return respondInternalError(res, "team/members", countError);
+  if ((existingCount?.length ?? 0) >= MAX_TEAM_MEMBERS) {
+    return res.status(400).json({ error: `Team member limit reached (${MAX_TEAM_MEMBERS}).` });
+  }
 
-  if (error) return respondInternalError(res, "team/members", error);
-
+  // Everyone gets a pending invite with a one-time link (migration 074) and
+  // joins only by accepting it (invites/accept.ts). From here on the answer
+  // must not depend on `invitee`: it would tell the inviter who has an account.
+  // Email isn't sent from here, so the inviter shares the link; a new invite
+  // to the same address replaces any earlier pending one.
+  const { token, hash } = newInviteToken();
+  await supabaseAdmin.from("team_invites").delete().eq("team_id", teamId).eq("email", normalizedEmail).is("accepted_at", null);
+  const { data: created, error: inviteError } = await supabaseAdmin
+    .from("team_invites")
+    .insert({ team_id: teamId, email: normalizedEmail, role: memberRole, token_hash: hash, invited_by: callerId })
+    .select("id, expires_at")
+    .single();
+  if (inviteError || !created) return respondInternalError(res, "team/members", inviteError ?? new Error("invite not created"));
   await logAuditEvent(supabaseAdmin, {
     actorId: callerId,
-    action: "team_member.invited",
+    ownerId: team.owner_id,
+    action: "team.invite_created",
     resourceType: "team",
     resourceId: teamId,
-    metadata: { invited_user_id: invitee.id, invited_email: invitee.email, role: memberRole },
+    metadata: { email: normalizedEmail, role: memberRole },
   });
-
-  return res.status(201).json({ user_id: invitee.id, email: invitee.email, role: memberRole });
+  return res.status(201).json({
+    invited: "pending",
+    email: normalizedEmail,
+    role: memberRole,
+    inviteUrl: inviteUrl(token),
+    expiresAt: (created as { expires_at: string }).expires_at,
+  });
 }
 
 async function setRole(req: NextApiRequest, res: NextApiResponse, callerId: string) {
@@ -165,20 +173,24 @@ async function setRole(req: NextApiRequest, res: NextApiResponse, callerId: stri
     return res.status(403).json({ error: "Only the team owner can change a member's role" });
   }
 
-  const { error } = await supabaseAdmin
+  const before = await getMembership(teamId, userId);
+  const { data: changed, error } = await supabaseAdmin
     .from("team_members")
     .update({ role })
     .eq("team_id", teamId)
-    .eq("user_id", userId);
+    .eq("user_id", userId)
+    .select("user_id");
 
   if (error) return respondInternalError(res, "team/members", error);
+  if (!changed?.length) return res.status(404).json({ error: "That user is not on this team" });
 
   await logAuditEvent(supabaseAdmin, {
     actorId: callerId,
+    ownerId: team.owner_id,
     action: "team_member.role_changed",
     resourceType: "team",
     resourceId: teamId,
-    metadata: { target_user_id: userId, new_role: role },
+    metadata: { target_user_id: userId, email: await emailOf(userId), from: before?.role ?? null, new_role: role },
   });
 
   return res.status(200).json({ ok: true });
@@ -207,16 +219,19 @@ async function remove(req: NextApiRequest, res: NextApiResponse, callerId: strin
   if (!allowed) {
     return res.status(403).json({ error: "You don't have permission to remove this member" });
   }
+  // Leaving is always open to them.
+  if (!isOwner && !isSelf && (await turnsAway(supabaseAdmin, team, callerId))) return res.status(403).json({ error: NEEDS_TWO_STEP });
 
   const { error } = await supabaseAdmin.from("team_members").delete().eq("team_id", teamId).eq("user_id", userId);
   if (error) return respondInternalError(res, "team/members", error);
 
   await logAuditEvent(supabaseAdmin, {
     actorId: callerId,
+    ownerId: team.owner_id,
     action: isSelf ? "team_member.left" : "team_member.removed",
     resourceType: "team",
     resourceId: teamId,
-    metadata: isSelf ? null : { removed_user_id: userId },
+    metadata: isSelf ? null : { removed_user_id: userId, email: await emailOf(userId) },
   });
 
   return res.status(200).json({ ok: true });

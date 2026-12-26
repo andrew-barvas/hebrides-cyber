@@ -8,6 +8,8 @@ import { hashApiKey, mintApiKey } from "@/lib/apiKeys";
 import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
 import { buildSnapshot, threatDraftSchema } from "@/lib/threatWatch/catalogue";
 import { STARTER_THREATS } from "@/lib/threatWatch/starters";
+import { allExposuresSchema, errorSchema, exposureListSchema, exposureUpdatedSchema, threatListSchema, threatSchema } from "@/lib/apiContract/schemas";
+import { expectContract } from "@/lib/apiContract/testContract";
 
 const { holder, rateMock } = vi.hoisted(() => ({ holder: { db: null as MemoryDb | null }, rateMock: vi.fn() }));
 
@@ -30,7 +32,9 @@ vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
 import listHandler from "@/pages/api/v1/threats/index";
 import oneHandler from "@/pages/api/v1/threats/[slug]/index";
 import exposuresHandler from "@/pages/api/v1/threats/[slug]/exposures/index";
+import allExposuresHandler from "@/pages/api/v1/threats/exposures/index";
 import patchHandler from "@/pages/api/v1/threats/[slug]/exposures/[id]";
+import vexHandler from "@/pages/api/v1/threats/[slug]/vex";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as any;
@@ -110,6 +114,8 @@ describe("/api/v1/threats scopes and gates", () => {
       [listHandler, {}],
       [oneHandler, { slug: "nemesiis" }],
       [exposuresHandler, { slug: "nemesiis" }],
+      [allExposuresHandler, {}],
+      [vexHandler, { slug: "nemesiis" }],
     ] as const) {
       const res = await call(handler, noThreatsKey.plaintext, { query });
       expect(res._getStatusCode()).toBe(403);
@@ -147,6 +153,7 @@ describe("GET /api/v1/threats/{slug}/exposures", () => {
     const res = await call(exposuresHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
     expect(res._getStatusCode()).toBe(200);
     const body = json(res);
+    expectContract(exposureListSchema, body);
     expect(body.exposures.map((e: { id: string }) => e.id)).toEqual([EXPOSURE]);
     expect(body.exposures[0]).toMatchObject({ asset: { kind: "web_host", label: "shop.example" }, verdict: "exposed", status: "open", reason: "version_in_range" });
     expect(body.exposures[0].reason_text).toContain("Microsoft IIS 10.0");
@@ -164,10 +171,38 @@ describe("GET /api/v1/threats/{slug}/exposures", () => {
   });
 });
 
+describe("GET /api/v1/threats/{slug}/vex", () => {
+  it("is a CycloneDX 1.5 document of the caller's assets only", async () => {
+    holder.db!.tables.threats[0] = { ...holder.db!.tables.threats[0], name: "NemesIIS", severity: "high", summary: "" };
+    holder.db!.tables.threat_cves = [{ threat_id: THREAT, cve_id: "CVE-2026-1111" }];
+    const res = await call(vexHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
+    expect(res._getStatusCode()).toBe(200);
+    expect(String(res.getHeader("Content-Type"))).toContain("application/vnd.cyclonedx+json");
+    const bom = JSON.parse(res._getData());
+    expect(bom).toMatchObject({ bomFormat: "CycloneDX", specVersion: "1.5" });
+    expect(bom.components.map((c: { name: string }) => c.name)).toEqual(["shop.example"]);
+    expect(bom.vulnerabilities).toHaveLength(1);
+    expect(bom.vulnerabilities[0]).toMatchObject({ id: "CVE-2026-1111", analysis: { state: "exploitable" } });
+    expect(JSON.stringify(bom)).not.toContain("other.example");
+  });
+
+  it("is 404 for an unknown threat, Agency only, and a failed read is a 500, not an empty document", async () => {
+    expect((await call(vexHandler, readKey.plaintext, { query: { slug: "nope" } }))._getStatusCode()).toBe(404);
+    expect((await call(vexHandler, readKey.plaintext, { query: { slug: "NOT A SLUG" } }))._getStatusCode()).toBe(404);
+    holder.db!.fail({ table: "threat_exposures", op: "select", message: "relation leaked", once: true });
+    const failed = await call(vexHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
+    expect(failed._getStatusCode()).toBe(500);
+    expect(failed._getData()).not.toContain("leaked");
+    seed("pro");
+    expect(json(await call(vexHandler, readKey.plaintext, { query: { slug: "nemesiis" } })).code).toBe("plan_required");
+  });
+});
+
 describe("PATCH /api/v1/threats/{slug}/exposures/{id}", () => {
   it("moves the status through the state machine, with history and audit", async () => {
     const res = await call(patchHandler, writeKey.plaintext, { method: "PATCH", query: { slug: "nemesiis", id: EXPOSURE }, body: { status: "in_progress" } });
     expect(res._getStatusCode()).toBe(200);
+    expectContract(exposureUpdatedSchema, json(res));
     expect(json(res).exposure.status).toBe("in_progress");
     const db = holder.db!;
     expect(db.rows("threat_exposure_events")).toEqual([expect.objectContaining({ exposure_id: EXPOSURE, kind: "status_changed", from_value: "open", to_value: "in_progress", actor: OWNER })]);
@@ -179,6 +214,7 @@ describe("PATCH /api/v1/threats/{slug}/exposures/{id}", () => {
     const res = await call(patchHandler, writeKey.plaintext, { method: "PATCH", query: { slug: "nemesiis", id: EXPOSURE }, body: { status: "in_progress" } });
     expect(res._getStatusCode()).toBe(409);
     expect(json(res).code).toBe("invalid_transition");
+    expectContract(errorSchema, json(res));
   });
 
   it("answers 404, never 403, for another account's exposure", async () => {
@@ -222,6 +258,7 @@ describe("GET /api/v1/threats with published threats", () => {
     publish();
     const res = await call(listHandler, readKey.plaintext);
     expect(res._getStatusCode()).toBe(200);
+    expectContract(threatListSchema, json(res));
     const [t] = json(res).threats;
     expect(t).toMatchObject({ slug: "nemesiis", name: "NemesIIS", kev: true, affects_you: true, your_status: { exposed: 1, possibly_exposed: 0, couldnt_check: 0 } });
     expect(json(await call(listHandler, readKey.plaintext, { query: { status: "affects_me" } })).threats).toHaveLength(1);
@@ -252,6 +289,7 @@ describe("GET /api/v1/threats with published threats", () => {
     publish();
     const res = await call(oneHandler, readKey.plaintext, { query: { slug: "nemesiis" } });
     expect(res._getStatusCode()).toBe(200);
+    expectContract(threatSchema, json(res));
     const { threat } = json(res);
     expect(threat).toMatchObject({ slug: "nemesiis", affects_you: true });
     expect(threat.cves[0]).toMatchObject({ kev_date_added: "2026-12-10", epss: 0.5, public_exploit: "unknown" });
@@ -272,5 +310,40 @@ describe("GET /api/v1/threats with published threats", () => {
 
     const post = await call(listHandler, readKey.plaintext, { method: "POST" });
     expect([post._getStatusCode(), post._getHeaders().allow]).toEqual([405, "GET"]);
+  });
+});
+
+describe("GET /api/v1/threats/exposures", () => {
+  const row = {
+    id: EXPOSURE, sort_key: "72", threat_slug: "nemesiis", threat_name: "NemesIIS", threat_severity: "critical", threat_kev: true, threat_epss: "0.5",
+    asset_id: "a1", asset_kind: "web_host", asset_label: "shop.example", register_asset_id: null, criticality: "high", environment: null, tags: [{ id: "t1", name: "Finance" }], mitigated: true,
+    verdict: "exposed", confidence: "high", reason: "version_in_range", evidence: null, status: "open", check_error: null, assignee: null, priority: 72, priority_reason: "Critical severity",
+    due_at: "2026-01-01T00:00:00Z", first_seen_at: "2025-12-18T00:00:00Z", last_checked_at: "2026-12-14T00:00:00Z", last_changed_at: "2026-12-14T00:00:00Z",
+  };
+
+  it("takes the page's filters, for the key's own account", async () => {
+    let asked: Record<string, unknown> = {};
+    holder.db!.functions.threat_exposure_page = (a) => ((asked = a), [row, { ...row, id: OTHER_EXPOSURE, sort_key: "70" }]);
+    const res = await call(allExposuresHandler, readKey.plaintext, { query: { status: "mitigated", assignee: "me", kev: "yes", sort: "priority", limit: "1" } });
+    expect(res._getStatusCode()).toBe(200);
+    expect(asked).toMatchObject({ p_owner: OWNER, p_filters: { status: ["open+mitigated"], assignee: OWNER, kev: true }, p_sort: "priority", p_limit: 2 });
+    expectContract(allExposuresSchema, json(res));
+    expect(json(res).exposures).toHaveLength(1);
+    expect(json(res).exposures[0]).toMatchObject({ id: EXPOSURE, threat: { slug: "nemesiis" }, status: "open", workflow_status: "mitigated", mitigated: true, priority: 72, overdue: true, criticality: "high", tags: ["Finance"] });
+    const cursor = json(res).next_cursor as string;
+    await call(allExposuresHandler, readKey.plaintext, { query: { cursor } });
+    expect(asked).toMatchObject({ p_after: { k: "72", id: EXPOSURE } });
+  });
+
+  it("refuses what it doesn't know", async () => {
+    for (const query of [{ colour: "red" }, { group: "tag" }, { status: "verified_fixed" }, { limit: "0" }, { cursor: "nope" }, { account: OTHER }] as Record<string, string>[]) {
+      const res = await call(allExposuresHandler, readKey.plaintext, { query });
+      expect([query, res._getStatusCode()]).toEqual([query, 400]);
+    }
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    holder.db!.fail({ table: "rpc", op: "threat_exposure_page", message: "secret_table broke" });
+    const res = await call(allExposuresHandler, readKey.plaintext);
+    expect(res._getStatusCode()).toBe(500);
+    expect(JSON.stringify(json(res))).not.toContain("secret_table");
   });
 });

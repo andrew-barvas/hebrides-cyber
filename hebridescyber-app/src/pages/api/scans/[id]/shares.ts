@@ -84,6 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // src/pages/api/reports/[token].ts), unlike everything else here.
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "share_link.created",
       resourceType: "scan",
       resourceId: scanId,
@@ -108,6 +109,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "share_link.revoked",
       resourceType: "scan",
       resourceId: scanId,

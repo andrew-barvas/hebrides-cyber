@@ -14,6 +14,7 @@
 // be an admin), matching every other scan-scoped route in this codebase.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { hasTwoFactorSession } from "@/lib/adminAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { subscriptionGrants } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
@@ -55,7 +56,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const owner = (scanResult.scans as { owner?: string } | null)?.owner;
   if (owner !== caller.ownerId) {
     const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", caller.ownerId).maybeSingle();
-    if (!user?.is_admin) return res.status(403).json({ error: "You do not own this scan" });
+    // Reading another tenant's report is an admin power, so it needs the
+    // same two-factor session as the admin panel (requireAdmin), never an
+    // API key or a one-factor session.
+    if (!user?.is_admin || !hasTwoFactorSession(req, caller.via)) {
+      return res.status(403).json({ error: "You do not own this scan" });
+    }
   }
 
   // Branded on the SCAN OWNER's plan, not the caller's — an admin viewing

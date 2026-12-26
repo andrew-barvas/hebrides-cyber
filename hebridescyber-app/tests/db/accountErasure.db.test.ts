@@ -113,10 +113,59 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       expect((await q("select 1 from threat_exposure_events")).rowCount).toBe(0);
     });
 
+    it("succeeds for a team member who tagged, mitigated and shared a view, and keeps the account's work", async () => {
+      await exposureEvent(BOB, ANN);
+      await q("insert into threat_exposure_mitigations (owner, exposure_id, description, recorded_by, removed_by) select owner, id, 'Blocked at the firewall', $1, $1 from threat_exposures", [ANN]);
+      const { rows: [asset] } = await q("insert into assets (owner, kind, asset_key, label) values ($1, 'web_host', 'a.test', 'a.test') returning id", [BOB]);
+      const { rows: [tag] } = await q("insert into account_tags (owner, name, created_by) values ($1, 'Accounts', $2) returning id", [BOB, ANN]);
+      await q("insert into asset_tags (asset_id, tag_id, owner, tagged_by) values ($1, $2, $3, $4)", [asset.id, tag.id, BOB, ANN]);
+      await q("insert into saved_views (owner, created_by, scope, name, shared, is_default, sort) values ($1, $2, 'threat_exposures', 'Ours', true, true, 'priority')", [BOB, ANN]);
+
+      await q("delete from auth.users where id = $1", [ANN]);
+
+      expect((await q("select recorded_by, removed_by from threat_exposure_mitigations")).rows).toEqual([{ recorded_by: null, removed_by: null }]);
+      expect((await q("select g.created_by, a.tagged_by from account_tags g join asset_tags a on a.tag_id = g.id")).rows).toEqual([{ created_by: null, tagged_by: null }]);
+      expect((await q("select name, created_by from saved_views")).rows).toEqual([{ name: "Ours", created_by: null }]);
+    });
+
     it("succeeds for a curator who published a threat, and keeps the version", async () => {
       await threat(STAFF);
       await q("delete from auth.users where id = $1", [STAFF]);
       expect((await q("select version, published_by from threat_versions")).rows).toEqual([{ version: 1, published_by: null }]);
+    });
+
+    const testedEngagement = async (owner: string, tester: string) => {
+      const { rows: [eng] } = await q("insert into engagements (owner, reference, created_by) values ($1, 'one', $2) returning id", [owner, tester]);
+      const { rows: [report] } = await q("insert into engagement_reports (engagement_id, owner, created_by) values ($1, $2, $3) returning id", [eng.id, owner, tester]);
+      await q("insert into engagement_report_versions (report_id, engagement_id, owner, version, content, sha256, published_at, created_by) values ($1, $2, $3, 1, '{}', repeat('a', 64), now(), $4)", [report.id, eng.id, owner, tester]);
+      await q("insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title, evidence, status, created_by, confirmed_by) values ($1, $2, 'manual', 'a.test', 'manual:1', 'high', 'T', 'Seen', 'confirmed', $3, $3)", [eng.id, owner, tester]);
+    };
+
+    it("succeeds for a tester who published a report, keeping the copy and not marking the evidence as changed", async () => {
+      await testedEngagement(BOB, STAFF);
+      await q("delete from auth.users where id = $1", [STAFF]);
+      expect((await q("select version, content, created_by from engagement_report_versions")).rows).toEqual([{ version: 1, content: "{}", created_by: null }]);
+      expect((await q("select evidence, created_by, confirmed_by, evidence_changed_at from engagement_findings")).rows).toEqual([{ evidence: "Seen", created_by: null, confirmed_by: null, evidence_changed_at: null }]);
+    });
+
+    it("succeeds for the customer of a tested engagement, and takes the kept reports with it", async () => {
+      await testedEngagement(ANN, STAFF);
+      await q("delete from auth.users where id = $1", [ANN]);
+      expect((await q("select 1 from engagement_report_versions")).rowCount).toBe(0);
+    });
+
+    const lookoutReport = async (customer: string, analyst: string) => {
+      const { rows: [r] } = await q("insert into lookout_reports (customer, period_start, period_end, last_edited_by) values ($1, current_date - 30, current_date, $2) returning id", [customer, analyst]);
+      await q("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at, created_by) values ($1, $2, 1, '{}', repeat('a', 64), now(), $3)", [r.id, customer, analyst]);
+    };
+
+    it("succeeds for whoever published a Lookout report, keeping the copy, and takes the copies with the customer", async () => {
+      await lookoutReport(BOB, STAFF);
+      await q("delete from auth.users where id = $1", [STAFF]);
+      expect((await q("select version, content, created_by from lookout_report_versions")).rows).toEqual([{ version: 1, content: "{}", created_by: null }]);
+      expect((await q("select last_edited_by from lookout_reports")).rows).toEqual([{ last_edited_by: null }]);
+      await q("delete from auth.users where id = $1", [BOB]);
+      expect((await q("select 1 from lookout_report_versions")).rowCount).toBe(0);
     });
 
     it("still refuses to change that history directly, even to remove a name", async () => {
@@ -124,6 +173,16 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       await expect(q("update threat_exposure_events set actor = null")).rejects.toThrow(/append-only/);
       await expect(q("update threat_exposure_events set kind = 'other'")).rejects.toThrow(/append-only/);
       await expect(q("update threat_versions set published_by = null")).rejects.toThrow(/immutable/);
+    });
+
+    it("removes what rechecks read from the person's sites, and nobody else's", async () => {
+      for (const [owner, host] of [[ANN, "ann.test"], [BOB, "bob.test"]]) {
+        const { rows: [scan] } = await q("insert into scans (owner, target_url, status) values ($1, $2, 'rechecked') returning id", [owner, `https://${host}`]);
+        await q("insert into version_reads (scan_id, owner, evidence) values ($1, $2, $3)", [scan.id, owner, { target_url: `https://${host}` }]);
+      }
+      await q("delete from auth.users where id = $1", [ANN]);
+      expect((await q("select owner, evidence from version_reads")).rows).toEqual([{ owner: BOB, evidence: { target_url: "https://bob.test" } }]);
+      expect((await q("select owner from scans")).rows).toEqual([{ owner: BOB }]);
     });
 
     it("knows every table whose triggers could refuse to let go of a user", async () => {
@@ -134,7 +193,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
             and not t.tgisinternal and (t.tgtype & 16) <> 0
           order by 1`,
       );
-      expect(rows.map((r) => r.tbl), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["threat_exposure_events", "threat_versions"]);
+      expect(rows.map((r) => r.tbl), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["engagement_findings", "engagement_report_versions", "lookout_report_versions", "threat_exposure_events", "threat_versions"]);
     });
 
     it("has no column that a foreign key sets null but that can't be null", async () => {

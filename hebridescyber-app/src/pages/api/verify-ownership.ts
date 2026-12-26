@@ -20,6 +20,8 @@ import { logAuditEvent } from "@/lib/audit";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
+import { startMonitoring, type MonitoringResult } from "@/lib/startMonitoring";
+import { freshExpiry, isVerificationCurrent } from "@/lib/verificationExpiry";
 
 const START_RATE_LIMIT = { max: 20, windowSeconds: 60 * 60 };
 const CHECK_RATE_LIMIT = { max: 30, windowSeconds: 60 * 60 };
@@ -65,7 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (action === "check") {
     const { data: existing, error: fetchError } = await supabaseAdmin
       .from("verifications")
-      .select("id, token, verified_at")
+      .select("id, token, verified_at, expires_at")
       .eq("owner", caller.ownerId)
       .eq("domain", domain)
       .maybeSingle();
@@ -74,15 +76,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(404).json({ error: "No pending verification for this domain — call action=start first" });
     }
 
-    if (existing.verified_at) {
-      return res.status(200).json({ verified: true, alreadyVerified: true });
+    // A lapsed verification (migration 107) is checked again like a new one.
+    if (isVerificationCurrent(existing)) {
+      return res.status(200).json({ verified: true, alreadyVerified: true, expiresAt: existing.expires_at ?? null });
     }
 
     const result = await verifyDomain(domain, existing.token);
     if (result.verified) {
+      const now = new Date();
       await supabaseAdmin
         .from("verifications")
-        .update({ verified_at: new Date().toISOString(), method: result.method })
+        .update({ verified_at: now.toISOString(), method: result.method, expires_at: freshExpiry(now), last_checked_at: now.toISOString(), expiry_notice_stage: null })
         .eq("id", existing.id);
     }
 
@@ -91,15 +95,30 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // control), not just successes.
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: result.verified ? "domain_verification.succeeded" : "domain_verification.failed",
       resourceType: "domain",
       resourceId: domain,
       metadata: { method: result.method },
     });
 
+    // Proved and paid for means scanned, with nothing more to click (SC-13).
+    // The proof stands whatever happens here, so a failure is only reported.
+    let monitoring: Pick<MonitoringResult, "status" | "limit"> | { status: "failed" } | undefined;
+    if (result.verified) {
+      try {
+        const { status, limit: siteLimit } = await startMonitoring(supabaseAdmin, caller.ownerId, { via: "proof", domain });
+        monitoring = { status, limit: siteLimit };
+      } catch (err) {
+        console.error("[verify-ownership] could not start monitoring:", (err as Error).message);
+        monitoring = { status: "failed" };
+      }
+    }
+
     return res.status(200).json({
       verified: result.verified,
       method: result.method,
+      ...(monitoring ? { monitoring } : {}),
       ...(result.verified ? {} : { hints: verificationHints(domain, existing.token, result) }),
     });
   }
@@ -107,7 +126,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Default / "start": create-or-return the verification token for this domain.
   const { data: existing } = await supabaseAdmin
     .from("verifications")
-    .select("token, verified_at")
+    .select("token, verified_at, expires_at")
     .eq("owner", caller.ownerId)
     .eq("domain", domain)
     .maybeSingle();
@@ -126,7 +145,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   return res.status(200).json({
     domain,
     token,
-    verified: Boolean(existing?.verified_at),
+    verified: isVerificationCurrent(existing),
     // For a www host this is the bare domain: www is usually a CNAME, which
     // can't hold a TXT record (ownership.ts dnsTxtNames).
     dnsRecord: { type: "TXT", name: preferredDnsTxtName(domain), value: `${VERIFICATION_PREFIX}=${token}` },

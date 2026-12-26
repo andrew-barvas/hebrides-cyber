@@ -85,7 +85,13 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     return res.status(429).json({ error: "Rate limit exceeded", retry_after_seconds: limit.retryAfterSeconds });
   }
 
-  if (await isFreeTierExhausted(supabaseAdmin, ownerId)) {
+  let freeScansUsedUp: boolean;
+  try {
+    freeScansUsedUp = await isFreeTierExhausted(supabaseAdmin, ownerId);
+  } catch (err) {
+    return respondInternalError(res, "v1/scans", err as Error, { publicMessage: "Could not check your plan. Try again." });
+  }
+  if (freeScansUsedUp) {
     return res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
   }
 
@@ -143,7 +149,7 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     .single();
 
   if (createErr || !scan) {
-    return res.status(500).json({ error: createErr?.message ?? "Failed to create scan" });
+    return respondInternalError(res, "v1/scans", createErr, { publicMessage: "Failed to create scan" });
   }
 
   // Enqueue rather than call executeScan() directly — see this file's header

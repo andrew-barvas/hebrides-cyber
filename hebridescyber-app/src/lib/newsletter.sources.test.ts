@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   catchUpNote,
+  correlateKevWithFingerprint,
   citedCveIds,
   cveRankScore,
   extractCvssScore,
   fetchCvesByIds,
   generateDailyBlogPost,
+  generateWeeklyNewsletterPost,
   MAX_STATUS_ITEMS,
   withCitedCves,
   fetchRecentHighSeverityCves,
@@ -19,6 +21,7 @@ import {
   resolveBriefDate,
   scoreNewsArticle,
 } from "./newsletter";
+import { memoryDb } from "./threatWatch/testDb";
 
 const NOW = Date.parse("2026-10-23T12:00:00Z");
 const iso = (hoursAgo: number) => new Date(NOW - hoursAgo * 3_600_000).toISOString();
@@ -277,8 +280,8 @@ describe("generateDailyBlogPost (end to end, offline)", () => {
         throw new Error("dead feed");
       }),
     );
-    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: [] }) }) }) };
-    const post = await generateDailyBlogPost(supabase as never);
+    const supabase = memoryDb().client;
+    const post = await generateDailyBlogPost(supabase);
     expect(post.body).toContain("CVE-2026-109618");
     expect(post.body).toContain("PHP2Shell");
     expect(post.body).toContain("europe-west2");
@@ -378,26 +381,31 @@ describe("generateDailyBlogPost (catch-up)", () => {
         throw new Error("feed gone");
       })
     );
-    const lte = vi.fn(() => Promise.resolve({ data: [] }));
-    const supabase = { from: () => ({ select: () => ({ gte: () => ({ lte }) }) }) };
+    // One scan on the missed day, one after it: the brief is written as things stood that day.
+    const supabase = memoryDb({
+      scan_results: [
+        { id: "on-the-day", created_at: "2026-12-01T20:00:00.000Z", results: { findings: [] } },
+        { id: "since-then", created_at: "2026-12-02T08:00:00.000Z", results: { findings: [] } },
+      ],
+    }).client;
 
-    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-01", catchUp: true });
+    const post = await generateDailyBlogPost(supabase, { date: "2026-12-01", catchUp: true });
 
     expect(post.slug).toBe("cyber-brief-2026-12-01");
-    expect(post.title).toContain("2026-12-01");
+    expect(post.title).toBe("Small business security check-in, 1 December 2026");
     expect(post.body.startsWith("*Catch-up brief: our scheduled run missed 2026-12-01")).toBe(true);
     expect(post.body).not.toContain("Nothing major broke in the news");
     expect(post.excerpt).toContain("Catch-up brief for 2026-12-01");
-    expect(lte).toHaveBeenCalledWith("created_at", "2026-12-01T23:59:59.000Z");
+    expect(post.body).toContain("We ran **1** Security Score scans");
   });
 
   it("uses the date it is given for an ordinary run, so a run crossing midnight can't write the next day", async () => {
     vi.stubEnv("NVD_PAUSE_MS", "0");
     delete process.env.AZURE_OPENAI_ENDPOINT;
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ vulnerabilities: [] }))));
-    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: [] }) }) }) };
+    const supabase = memoryDb().client;
 
-    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-14" });
+    const post = await generateDailyBlogPost(supabase, { date: "2026-12-14" });
 
     expect(post.slug).toBe("cyber-brief-2026-12-14");
     expect(post.body).not.toContain("Catch-up brief");
@@ -424,10 +432,10 @@ describe("generateDailyBlogPost (what our scan stats may say in public)", () => 
       { severity: "medium", title: "[ZAP] Missing Anti-clickjacking Header" },
       { severity: "low", title: "DNSSEC not detected" },
     ];
-    const rows = [{ results: { findings } }, { results: { findings } }];
-    const supabase = { from: () => ({ select: () => ({ gte: () => Promise.resolve({ data: rows }) }) }) };
+    const created_at = new Date().toISOString();
+    const supabase = memoryDb({ scan_results: [{ id: "r1", created_at, results: { findings } }, { id: "r2", created_at, results: { findings } }] }).client;
 
-    const post = await generateDailyBlogPost(supabase as never, { date: "2026-12-14" });
+    const post = await generateDailyBlogPost(supabase, { date: "2026-12-14" });
 
     expect(post.body).not.toContain("example-church");
     expect(post.body).not.toContain("[ZAP]");
@@ -435,7 +443,110 @@ describe("generateDailyBlogPost (what our scan stats may say in public)", () => 
     expect(post.body).not.toContain("AZURE_OPENAI");
     expect(post.body).toContain("Missing Anti-clickjacking Header (seen 2x)");
     expect(post.body).toContain("DNSSEC not detected (seen 2x)");
-    // Severity totals still count every finding.
-    expect(post.body).toContain("**info**: 4");
+    // Severity totals still count every finding, worst first.
+    expect(post.body).toContain("2 medium, 2 low and 4 for information only");
+  });
+});
+
+describe("generateDailyBlogPost (what a reader gets)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const recent = new Date(Date.now() - 2 * 3_600_000).toUTCString();
+  const item = (title: string, id: string) => `<item><title>${title}</title><link>https://n.example/${id}</link><pubDate>${recent}</pubDate><description>What happened to ${id}. The post ${title} appeared first on Wire.</description></item>`;
+  const run = (options: Parameters<typeof generateDailyBlogPost>[1] = {}) => {
+    vi.stubEnv("NVD_PAUSE_MS", "0");
+    delete process.env.AZURE_OPENAI_ENDPOINT;
+    const cve = (id: string, value: string) => ({ cve: { id, published: "2026-12-20T00:00:00Z", descriptions: [{ lang: "en", value }], metrics: { cvssMetricV31: [{ cvssData: { baseScore: 9.8 } }] } } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("cisa.gov")) return new Response(JSON.stringify({ vulnerabilities: [] }));
+        if (url.includes("nvd.nist.gov")) return new Response(JSON.stringify({ vulnerabilities: [cve("CVE-2026-1111", "LinkPi missing authentication in /link/upgrade.php and firewall.so"), cve("CVE-2026-2222", "A WordPress plugin allows takeover")] }));
+        if (url.includes("bleepingcomputer")) return new Response(`<rss><channel>${item("Attackers exploit Barracuda ESG flaw", "barracuda")}${item("Coinbase data breach exposes customers", "coinbase")}${item("Hackers exploit Drupal flaw", "drupal")}${item("Quest Diagnostics Data Breach Impacts Many", "quest")}</channel></rss>`);
+        throw new Error("dead feed");
+      }),
+    );
+    const supabase = memoryDb().client;
+    return generateDailyBlogPost(supabase, { date: "2026-12-21", ...options });
+  };
+
+  it("has a title and summary about the day's stories, and says what to do", async () => {
+    const post = await run();
+    expect(post.title).toBe("Barracuda and Drupal flaws under attack, plus Coinbase data breach");
+    expect(post.excerpt).toContain("Attackers are exploiting flaws in Barracuda and Drupal.");
+    expect(post.body.startsWith("Attackers are exploiting")).toBe(true);
+    expect(post.body).toContain("## What to do");
+    expect(post.body).not.toContain("appeared first on");
+    expect(post.body).not.toContain("not filler");
+  });
+
+  it("lists new CVEs only for software a small business is likely to run", async () => {
+    const { body } = await run();
+    expect(body).toContain("CVE-2026-2222");
+    expect(body).not.toContain("CVE-2026-1111");
+  });
+
+  it("doesn't repeat what the last few briefs already covered", async () => {
+    const { title, body } = await run({ recentPosts: [{ title: "Barracuda flaw under attack", body: "[a](https://n.example/barracuda) CVE-2026-2222" }] });
+    expect(title).toBe("Drupal flaw under attack, plus Coinbase and Quest Diagnostics data breaches");
+    expect(body).not.toContain("n.example/barracuda");
+    expect(body).not.toContain("CVE-2026-2222");
+  });
+});
+
+describe("who wrote the post", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  /** Every source is down; the AI answers as given, or isn't set up when null. */
+  const setUp = (ai: (() => Response) | null) => {
+    vi.stubEnv("NVD_PAUSE_MS", "0");
+    vi.stubEnv("AZURE_OPENAI_ENDPOINT", ai ? "https://ai.example" : "");
+    vi.stubEnv("AZURE_OPENAI_KEY", ai ? "test-key" : "");
+    vi.stubEnv("AZURE_OPENAI_DEPLOYMENT", ai ? "writer" : "");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (ai && new URL(url).hostname === "ai.example") return ai();
+        throw new Error("offline");
+      }),
+    );
+    return memoryDb().client;
+  };
+  const writes = { daily: generateDailyBlogPost, weekly: generateWeeklyNewsletterPost };
+
+  it.each(["daily", "weekly"] as const)("marks a %s post the AI wrote", async (kind) => {
+    const post = await writes[kind](setUp(() => Response.json({ choices: [{ message: { content: "Words from the model." } }] })));
+    expect(post.body).toContain("Words from the model.");
+    expect(post.aiWritten).toBe(true);
+  });
+
+  it.each([
+    ["the AI isn't set up", null],
+    ["the AI fails", () => new Response("no", { status: 500 })],
+    ["the AI answers with nothing", () => Response.json({ choices: [{ message: { content: "  " } }] })],
+  ])("doesn't mark the template post when %s", async (_why, ai) => {
+    const db = setUp(ai);
+    expect((await generateDailyBlogPost(db)).aiWritten).toBe(false);
+    expect((await generateWeeklyNewsletterPost(db)).aiWritten).toBe(false);
+  });
+});
+
+describe("feed text", () => {
+  it("decodes numbered character references, once", () => {
+    const xml = `<rss><channel><item><title>Devices&#8217; logs &#x2014; fixed</title><link>https://n.example/a</link><pubDate>${new Date().toUTCString()}</pubDate><description>x</description></item></channel></rss>`;
+    expect(parseFeedItems(xml, "Wire", 3)[0].title).toBe("Devices\u2019 logs \u2014 fixed");
+  });
+});
+
+describe("correlateKevWithFingerprint", () => {
+  it("names the product, not its maker, when we can detect both", () => {
+    const entry = { cveId: "CVE-2025-29927", vendorProject: "Vercel", product: "Next.js", vulnerabilityName: "x", shortDescription: "", dateAdded: "2026-12-16", dueDate: null };
+    expect(correlateKevWithFingerprint([entry])[0].matchedTech).toBe("Next.js");
   });
 });

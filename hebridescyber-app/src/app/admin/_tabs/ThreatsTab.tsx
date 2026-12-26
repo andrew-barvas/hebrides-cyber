@@ -3,7 +3,9 @@
 // Admin Threats tab (docs/THREAT-WATCH.md §4.1): curate the Threat Watch
 // catalogue. KEV and vendor-advisory auto-drafts (§20, newest first), then published and retired
 // threats; an editor for the draft; a dry run (counts only); publish, which
-// snapshots an immutable version; retire; and the kill switches.
+// snapshots an immutable version; retire; and the kill switches. The list
+// shows each threat's sources, vendor score and whether it is exploited, and
+// the editor shows what each advisory says (§20.10), for the curator only.
 //
 // Curator rule: no exploit, payload or attack detail in any field, and no
 // link to exploit code (the server refuses exploit-archive links).
@@ -13,7 +15,11 @@ import { apiFetch } from "../_shared";
 import type { ThreatListItem, ThreatCveRow, ThreatRow, VersionRow } from "@/lib/threatWatch/store";
 import type { ThreatDraft } from "@/lib/threatWatch/catalogue";
 import type { DryRunCounts } from "@/lib/threatWatch/dryRun";
+import { NO_FILTER, filterThreats, type AdvisoryFactRow, type ListFilter } from "@/lib/threatWatch/advisoryFacts";
+import { draftDue, dueText } from "@/lib/threatWatch/draftDue";
+import { AdvisoryFactsPanel } from "@/components/threatWatch/AdvisoryFactsPanel";
 import { EMPTY_FORM, draftFromForm, formFromDraft, type EditorForm } from "@/lib/threatWatch/editorText";
+import { advisoryUrl } from "@/lib/threatWatch/advisoryText";
 
 type Switch = { name: string; label: string; help: string; disabled: boolean };
 type ListResponse = {
@@ -21,10 +27,12 @@ type ListResponse = {
   switches: Switch[];
   switchesReadable: boolean;
   threats: ThreatListItem[];
+  /** Why the vendor scores are missing, when they couldn't be read. */
+  factsNote?: string | null;
   /** The exposure engine's last run (null before migration 093). */
   engine?: { stale: boolean; message: string; lastError: string | null } | null;
 };
-type Detail = { threat: ThreatRow; draft: ThreatDraft; cves: ThreatCveRow[]; versions: VersionRow[]; problems: string[]; safeCheckAllowlist: string[] };
+type Detail = { threat: ThreatRow; draft: ThreatDraft; cves: ThreatCveRow[]; versions: VersionRow[]; problems: string[]; safeCheckAllowlist: string[]; facts: AdvisoryFactRow[]; factsNote: string | null };
 
 const STATUS_HEADINGS: Record<ThreatListItem["status"], string> = { draft: "Drafts", published: "Published", retired: "Retired" };
 const inputClass = "w-full max-md:min-h-11 rounded-md border border-cyberborder bg-cyberbg px-3 py-2 text-sm text-cybertext focus-visible:outline-2 focus-visible:outline-neon";
@@ -43,11 +51,20 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+function DraftDueBadge({ waitingDays, daysLeft }: { waitingDays: number; daysLeft: number }) {
+  return (
+    <span title={`Waiting ${waitingDays} day${waitingDays === 1 ? "" : "s"}`} className={`rounded border px-1.5 ${daysLeft < 0 ? "border-warning/40 bg-warning/10 text-warning" : "border-cyberborder text-cybermuted"}`}>
+      {dueText(daysLeft)}
+    </span>
+  );
+}
+
 export default function ThreatsTab({ token }: { token: string }) {
   const [list, setList] = useState<ListResponse | null>(null);
   const [selected, setSelected] = useState<string | "new" | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [form, setForm] = useState<EditorForm>(EMPTY_FORM);
+  const [filter, setFilter] = useState<ListFilter>(NO_FILTER);
   const [changeNote, setChangeNote] = useState("");
   const [retireReason, setRetireReason] = useState("");
   const [counts, setCounts] = useState<DryRunCounts | null>(null);
@@ -133,14 +150,17 @@ export default function ThreatsTab({ token }: { token: string }) {
       setCounts(c);
     });
 
-  const publish = () =>
-    run("publish", async () => {
+  // Publishing also puts the threat on the public site (docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md).
+  const publish = () => {
+    if (!confirm(`Publish this threat? It goes live for customers and on the public site at ${advisoryUrl(publicSlug)}.`)) return;
+    return run("publish", async () => {
       const { version } = await apiFetch<{ version: number }>(`/api/admin/threats/${selected}/publish`, token, { method: "POST", body: JSON.stringify({ changeNote: changeNote || null }) });
       setChangeNote("");
       loadList();
       await open(selected as string);
       setNotice(`Published as version ${version}.`);
     });
+  };
 
   const retire = () =>
     run("retire", async () => {
@@ -160,8 +180,14 @@ export default function ThreatsTab({ token }: { token: string }) {
   const set = (key: keyof EditorForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm((f) => ({ ...f, [key]: e.target.value }));
 
-  const groups = (["draft", "published", "retired"] as const).map((status) => ({ status, items: (list?.threats ?? []).filter((t) => t.status === status) }));
+  const all = list?.threats ?? [];
+  const shown = filterThreats(all, filter);
+  const groups = (["draft", "published", "retired"] as const).map((status) => ({ status, items: shown.filter((t) => t.status === status) }));
+  const now = new Date();
+  const lateDrafts = shown.filter((t) => t.status === "draft" && draftDue(t, now).daysLeft < 0).length;
+  const sourceNames = [...new Set(all.flatMap((t) => t.sources))].sort();
   const status = detail?.threat.status;
+  const publicSlug = detail?.threat.slug ?? detail?.draft.slug ?? form.slug;
 
   return (
     <div className="space-y-4">
@@ -215,15 +241,48 @@ export default function ThreatsTab({ token }: { token: string }) {
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[18rem_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
         <nav aria-label="Threats" className="space-y-4">
           <button type="button" onClick={startNew} className={`${buttonClass} w-full border-neon/40 text-neon hover:bg-neon/10`}>
             New threat
           </button>
+          <div role="search" aria-label="Filter threats" className="space-y-2">
+            <input
+              type="search"
+              aria-label="Name or CVE"
+              placeholder="Name or CVE"
+              className={inputClass}
+              value={filter.text}
+              onChange={(e) => setFilter((f) => ({ ...f, text: e.target.value }))}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select aria-label="Source" className={inputClass} value={filter.source} onChange={(e) => setFilter((f) => ({ ...f, source: e.target.value }))}>
+                <option value="">All sources</option>
+                {sourceNames.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              <select aria-label="Sort" className={inputClass} value={filter.sort} onChange={(e) => setFilter((f) => ({ ...f, sort: e.target.value as ListFilter["sort"] }))}>
+                <option value="newest">Newest first</option>
+                <option value="score">Highest score</option>
+                <option value="due">Drafts due first</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-2 max-md:min-h-11 text-sm text-cybertext">
+              <input type="checkbox" className="size-4 accent-neon" checked={filter.exploitedOnly} onChange={(e) => setFilter((f) => ({ ...f, exploitedOnly: e.target.checked }))} />
+              Exploited only
+            </label>
+            <p role="status" className="text-xs text-cybermuted">
+              Showing {shown.length} of {all.length}
+            </p>
+            {list?.factsNote && <p className="text-xs text-danger">{list.factsNote}</p>}
+          </div>
           {groups.map((g) => (
             <div key={g.status}>
               <h3 className="mb-1 font-mono text-xs uppercase tracking-wide text-cybermuted">
-                {STATUS_HEADINGS[g.status]} ({g.items.length})
+                {STATUS_HEADINGS[g.status]} ({g.items.length}){g.status === "draft" && lateDrafts > 0 ? `, ${lateDrafts} late` : ""}
               </h3>
               <ul className="space-y-1">
                 {g.items.map((t) => (
@@ -240,6 +299,16 @@ export default function ThreatsTab({ token }: { token: string }) {
                         {t.kevDateAdded ? ` · KEV ${t.kevDateAdded}` : ""}
                         {t.origin === "kev_auto" ? " · auto" : t.origin === "advisory_auto" ? " · auto (advisory)" : ""}
                         {t.current_version > 0 ? ` · v${t.current_version}` : ""}
+                      </span>
+                      <span className="mt-1 flex flex-wrap gap-1 text-xs">
+                        {t.exploited && <span className="rounded border border-danger/40 bg-danger/10 px-1.5 text-danger">Exploited</span>}
+                        {t.status === "draft" && <DraftDueBadge {...draftDue(t, now)} />}
+                        {t.score !== null && <span className="rounded border border-cyberborder px-1.5 text-cybertext">CVSS {t.score.toFixed(1)}</span>}
+                        {t.sources.map((s) => (
+                          <span key={s} className="rounded border border-cyberborder px-1.5 text-cybermuted">
+                            {s}
+                          </span>
+                        ))}
                       </span>
                     </button>
                   </li>
@@ -262,10 +331,14 @@ export default function ThreatsTab({ token }: { token: string }) {
             <p className="text-sm text-cybermuted">
               {selected === "new" ? "New curated threat (saved as a draft)." : `Status: ${status}${detail ? ` · version ${detail.threat.current_version} live` : ""}`}
             </p>
+            {detail && <AdvisoryFactsPanel cves={detail.cves} facts={detail.facts} note={detail.factsNote} />}
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name">{(id) => <input id={id} className={inputClass} value={form.name} onChange={set("name")} required maxLength={120} />}</Field>
-              <Field label="Slug" hint="The page address: lowercase letters, digits and hyphens.">
-                {(id) => <input id={id} className={inputClass} value={form.slug} onChange={set("slug")} required maxLength={80} />}
+              <Field
+                label="Slug"
+                hint={detail && detail.threat.current_version > 0 ? "Fixed once published: it is the public page's address." : "The page address: lowercase letters, digits and hyphens."}
+              >
+                {(id) => <input id={id} className={inputClass} value={form.slug} onChange={set("slug")} required maxLength={80} readOnly={Boolean(detail && detail.threat.current_version > 0)} />}
               </Field>
               <Field label="Severity">
                 {(id) => (
@@ -335,6 +408,14 @@ export default function ThreatsTab({ token }: { token: string }) {
 
             {detail && (
               <div className="space-y-4 border-t border-cyberborder pt-4">
+                <p className="rounded-md border border-warning/40 bg-warning/10 p-2 text-sm text-warning">
+                  Publishing makes this public at www.hebridescyber.co.uk/threats/{publicSlug}. Write it for anyone to read.
+                </p>
+                {status === "published" && (
+                  <a href={`/threats/${publicSlug}`} target="_blank" rel="noopener noreferrer" className="text-sm text-neon underline-offset-2 hover:underline">
+                    View public page
+                  </a>
+                )}
                 {detail.problems.length > 0 && (
                   <div className="text-sm text-warning">
                     <p className="font-medium">Before it can be published (saved draft):</p>

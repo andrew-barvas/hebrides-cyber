@@ -4,7 +4,8 @@
 // All checks are passive/safe read-only probes — no exploit code.
 import { npmPackageNameFor, lookupNpmCveIds, extractCveIdsFromText } from "./osv";
 import { compareRetireVersions, displayName, loadRetireRepository, matchRetire, type RetireRepository } from "./retireJs";
-import { type Baseline, normaliseBody, fetchBaseline, matchesBaselineHeaders, isCatchAllBody } from "./httpProbe";
+import { noSuchRecord } from "./dnsAnswer";
+import { type Baseline, normaliseBody, fetchBaseline, matchesBaselineHeaders, isCatchAllBody, isNoAnswer } from "./httpProbe";
 
 export type WebAppResult =
   | {
@@ -20,10 +21,75 @@ export type WebAppResult =
       corsReflected: CorsReflectedData;
       jsLibraries: JsLibraryFinding[];
       unprotectedResources: UnprotectedResource[];
+      /** checkIds whose request got no answer (findingLifecycle.ts). Some belong to checks fed by this one: see FED. */
+      incompleteChecks?: string[];
     }
-  | { status: "error"; note: string };
+  | { status: "error"; note: string; incompleteChecks?: string[] };
 
-export type CmsFlags = { isWordPress: boolean; isJoomla: boolean; isDrupal: boolean; isMagento: boolean; isShopify: boolean };
+export type CmsFlags = {
+  isWordPress: boolean;
+  isJoomla: boolean;
+  isDrupal: boolean;
+  isMagento: boolean;
+  isShopify: boolean;
+  /** The site's software couldn't be read, so no flag set means "unknown", not "no CMS". */
+  unread?: boolean;
+};
+
+// ── Requests that got no answer ───────────────────────────────────────────────
+// A dropped or refused request proves nothing, so the findings it could have
+// raised are collected here and reported as incomplete (CLAUDE.md rule 7).
+
+type Unread = Set<string>;
+const mark = (unread: Unread, ids: readonly string[]) => ids.forEach((id) => unread.add(id));
+
+const eolIds = (product: string) => [`eol.unsupported:${product}`, `eol.approaching:${product}`];
+
+/** Findings other checks make from what this one reads: endOfLife.ts and wpvdb.ts see only the versions found here. */
+const FED = {
+  libraries: ["jquery", "bootstrap", "angular"].flatMap(eolIds),
+  drupal: eolIds("drupal"),
+  joomla: eolIds("joomla"),
+  wordpress: ["wpvdb.plugin-vulnerability", "wpvdb.theme-vulnerability"],
+};
+/** Libraries read from scripts that endOfLife.ts also judges. Angular's version comes from the page. */
+const SCRIPT_EOL: Record<string, string> = { jQuery: "jquery", Bootstrap: "bootstrap" };
+const LIBRARY_IDS = ["webapp.vulnerable-js-lib", ...FED.libraries];
+const WP_PAGE_IDS = ["webapp.wp-plugin-detected", "webapp.wp-plugins-unversioned", ...FED.wordpress];
+const DRUPAL_VERSION_IDS = ["webapp.drupal-version-disclosed", ...FED.drupal];
+const JOOMLA_VERSION_IDS = ["webapp.joomla-version-disclosed", ...FED.joomla];
+
+/** Every finding that depends on knowing which CMS the site runs. */
+const CMS_IDS = [
+  ...["xmlrpc", "user-enum", "debug-log", "readme", "cron"].map((id) => `webapp.wp-${id}`),
+  ...WP_PAGE_IDS,
+  ...JOOMLA_VERSION_IDS,
+  "webapp.joomla-install-files",
+  ...DRUPAL_VERSION_IDS,
+  "webapp.drupal-update-php",
+  "webapp.drupal-jsonapi-exposed",
+  "webapp.drupal-uid1-enumerable",
+  "webapp.magento-env-php-exposed",
+  "webapp.magento-downloader-accessible",
+  "webapp.magento-default-admin-path",
+  "webapp.shopify-admin-token-exposed",
+];
+
+/** The response, or null when there was none worth reading: `ids` are then unread. */
+async function ask(url: string, init: RequestInit, unread: Unread, ids: readonly string[]): Promise<Response | null> {
+  const res = await fetch(url, init).catch(() => null);
+  if (res && !isNoAnswer(res.status)) return res;
+  mark(unread, ids);
+  return null;
+}
+
+/** The body, or "" when it was cut off: `ids` are then unread. */
+async function bodyOf(res: Response, unread: Unread, ids: readonly string[]): Promise<string> {
+  return res.text().catch(() => {
+    mark(unread, ids);
+    return "";
+  });
+}
 
 export type RobotsData = {
   accessible: boolean;
@@ -147,9 +213,11 @@ const INTERESTING_PATH_PATTERNS = [
   /\.env/i,   /\.git/i,    /database/i,
 ];
 
-async function checkRobots(origin: string): Promise<RobotsData | null> {
+async function checkRobots(origin: string, unread: Unread): Promise<RobotsData | null> {
+  const ids = ["webapp.robots-sensitive-paths"];
   try {
-    const res = await fetch(`${origin}/robots.txt`, { signal: AbortSignal.timeout(6_000) });
+    const res = await ask(`${origin}/robots.txt`, { signal: AbortSignal.timeout(6_000) }, unread, ids);
+    if (!res) return null;
     if (!res.ok) return { accessible: false, interestingPaths: [], allDisallowed: [], sitemapUrls: [] };
 
     const text = await res.text();
@@ -180,6 +248,7 @@ async function checkRobots(origin: string): Promise<RobotsData | null> {
 
     return { accessible: true, interestingPaths, allDisallowed: disallowed, sitemapUrls };
   } catch {
+    mark(unread, ids);
     return null;
   }
 }
@@ -188,25 +257,18 @@ async function checkRobots(origin: string): Promise<RobotsData | null> {
 
 const DANGEROUS = ["PUT", "DELETE", "TRACE", "CONNECT", "PATCH"];
 
-async function checkHttpMethods(targetUrl: string): Promise<HttpMethodsData> {
-  try {
-    const res = await fetch(targetUrl, {
-      method: "OPTIONS",
-      signal: AbortSignal.timeout(6_000),
-    });
-    // Allow only. Access-Control-Allow-Methods is a CORS preflight answer —
-    // which methods a cross-origin caller may *ask* to use — and frameworks
-    // send a permissive default list on every OPTIONS. It is not evidence the
-    // server accepts PUT/DELETE, so it must not produce this finding.
-    const allow = res.headers.get("allow");
-    if (!allow) return { allowHeader: null, dangerousMethods: [] };
+async function checkHttpMethods(targetUrl: string, unread: Unread): Promise<HttpMethodsData> {
+  const res = await ask(targetUrl, { method: "OPTIONS", signal: AbortSignal.timeout(6_000) }, unread, ["webapp.dangerous-methods"]);
+  // Allow only. Access-Control-Allow-Methods is a CORS preflight answer —
+  // which methods a cross-origin caller may *ask* to use — and frameworks
+  // send a permissive default list on every OPTIONS. It is not evidence the
+  // server accepts PUT/DELETE, so it must not produce this finding.
+  const allow = res?.headers.get("allow");
+  if (!allow) return { allowHeader: null, dangerousMethods: [] };
 
-    const methods = allow.toUpperCase().split(/[\s,]+/).map((m) => m.trim());
-    const dangerous = methods.filter((m) => DANGEROUS.includes(m));
-    return { allowHeader: allow, dangerousMethods: dangerous };
-  } catch {
-    return { allowHeader: null, dangerousMethods: [] };
-  }
+  const methods = allow.toUpperCase().split(/[\s,]+/).map((m) => m.trim());
+  const dangerous = methods.filter((m) => DANGEROUS.includes(m));
+  return { allowHeader: allow, dangerousMethods: dangerous };
 }
 
 // ── Error page disclosure ─────────────────────────────────────────────────────
@@ -229,11 +291,13 @@ export const DISCLOSURE_PATTERNS: { re: RegExp; label: string }[] = [
   { re: /Apache\/\d+\.\d+/,                        label: "Apache version in error page" },
 ];
 
-async function checkErrorDisclosure(origin: string): Promise<ErrorDisclosureData> {
+async function checkErrorDisclosure(origin: string, unread: Unread): Promise<ErrorDisclosureData> {
+  const ids = ["webapp.error-disclosure"];
   try {
     // Request a path that almost certainly doesn't exist
     const probe = `${origin}/hc-probe-${Math.random().toString(36).slice(2, 9)}`;
-    const res = await fetch(probe, { signal: AbortSignal.timeout(8_000) });
+    const res = await ask(probe, { signal: AbortSignal.timeout(8_000) }, unread, ids);
+    if (!res) return { probed: false, disclosesFramework: false, disclosedStrings: [] };
 
     // Only inspect non-redirect HTML responses
     const ct = res.headers.get("content-type") ?? "";
@@ -253,53 +317,52 @@ async function checkErrorDisclosure(origin: string): Promise<ErrorDisclosureData
       disclosedStrings: matched,
     };
   } catch {
+    mark(unread, ids);
     return { probed: false, disclosesFramework: false, disclosedStrings: [] };
   }
 }
 
 // ── WordPress deep scan ───────────────────────────────────────────────────────
 
-async function probePath(url: string): Promise<boolean> {
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(6_000) });
-    return res.ok && res.status === 200;
-  } catch {
-    return false;
-  }
+async function probePath(url: string, unread: Unread, id: string): Promise<boolean> {
+  const res = await ask(url, { signal: AbortSignal.timeout(6_000) }, unread, [id]);
+  return res?.status === 200;
 }
 
-async function checkWordPress(origin: string): Promise<WordPressData> {
+async function checkWordPress(origin: string, unread: Unread): Promise<WordPressData> {
   // Baseline is shared by the plugin readme.txt probes below — see the
   // "WordPress plugin version detection" section for why it's needed.
   const [xmlRpc, usersRes, debugLog, readme, wpCron, baseline] = await Promise.all([
-    probePath(`${origin}/xmlrpc.php`),
-    fetch(`${origin}/wp-json/wp/v2/users`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
-    probePath(`${origin}/wp-content/debug.log`),
-    probePath(`${origin}/readme.html`),
-    probePath(`${origin}/wp-cron.php`),
+    probePath(`${origin}/xmlrpc.php`, unread, "webapp.wp-xmlrpc"),
+    ask(`${origin}/wp-json/wp/v2/users`, { signal: AbortSignal.timeout(6_000) }, unread, ["webapp.wp-user-enum"]),
+    probePath(`${origin}/wp-content/debug.log`, unread, "webapp.wp-debug-log"),
+    probePath(`${origin}/readme.html`, unread, "webapp.wp-readme"),
+    probePath(`${origin}/wp-cron.php`, unread, "webapp.wp-cron"),
     fetchBaseline(origin),
   ]);
 
   let enumeratedUsers: string[] = [];
   let userEnumerationPossible = false;
   if (usersRes?.ok) {
+    const text = await bodyOf(usersRes, unread, ["webapp.wp-user-enum"]);
     try {
-      const body = (await usersRes.json()) as Array<{ name?: string; slug?: string }>;
+      const body = JSON.parse(text) as Array<{ name?: string; slug?: string }>;
       if (Array.isArray(body) && body.length > 0) {
         userEnumerationPossible = true;
         enumeratedUsers = body.map((u) => u.name ?? u.slug ?? "unknown").slice(0, 10);
       }
-    } catch { /* ignore */ }
+    } catch { /* not JSON: not the users list */ }
   }
 
   // Plugins the page itself loads assets from, not just the fixed shortlist.
-  const homepageHtml = await fetch(`${origin}/`, { signal: AbortSignal.timeout(8_000) })
-    .then((r) => (r.ok ? r.text() : ""))
-    .catch(() => "");
+  // An error page names none of them, so it counts as unread.
+  const homepage = await ask(`${origin}/`, { signal: AbortSignal.timeout(8_000) }, unread, WP_PAGE_IDS);
+  if (homepage && !homepage.ok) mark(unread, WP_PAGE_IDS);
+  const homepageHtml = homepage?.ok ? await bodyOf(homepage, unread, WP_PAGE_IDS) : "";
   const discovered = extractWpPluginSlugs(homepageHtml);
   const [{ plugins, unversioned }, themes] = await Promise.all([
-    detectPlugins(origin, baseline, discovered),
-    detectThemes(origin, baseline, extractWpThemeSlugs(homepageHtml)),
+    detectPlugins(origin, baseline, unread, discovered),
+    detectThemes(origin, baseline, unread, extractWpThemeSlugs(homepageHtml)),
   ]);
 
   return {
@@ -359,31 +422,28 @@ const PLUGIN_PROBE_CONCURRENCY = 5;
 
 const STABLE_TAG_RE = /Stable tag:\s*([\w.\-]+)/i;
 
-async function probePlugin(origin: string, candidate: PluginCandidate, baseline: Baseline): Promise<DetectedPlugin | null> {
+async function probePlugin(origin: string, candidate: PluginCandidate, baseline: Baseline, unread: Unread): Promise<DetectedPlugin | null> {
+  const ids = [`webapp.wp-plugin-detected:${candidate.slug}`, `wpvdb.plugin-vulnerability:${candidate.slug}`];
   const path = `/wp-content/plugins/${candidate.slug}/readme.txt`;
-  try {
-    const res = await fetch(origin + path, { redirect: "manual", signal: AbortSignal.timeout(6_000) });
-    if (res.status !== 200) return null;
+  const res = await ask(origin + path, { redirect: "manual", signal: AbortSignal.timeout(6_000) }, unread, ids);
+  if (res?.status !== 200) return null;
 
-    // Belt-and-suspenders: same document as the site root for every path.
-    if (matchesBaselineHeaders(baseline, res)) return null;
+  // Belt-and-suspenders: same document as the site root for every path.
+  if (matchesBaselineHeaders(baseline, res)) return null;
 
-    const text = await res.text().catch(() => "");
-    const masked = normaliseBody(text, path);
+  const text = await bodyOf(res, unread, ids);
+  const masked = normaliseBody(text, path);
 
-    // Same document as a URL we know doesn't exist — this "plugin" isn't real.
-    if (isCatchAllBody(baseline, masked)) return null;
+  // Same document as a URL we know doesn't exist — this "plugin" isn't real.
+  if (isCatchAllBody(baseline, masked)) return null;
 
-    // A genuine wp.org readme.txt always declares a stable tag. A catch-all
-    // shell (or an unrelated 200) will not — this is the decisive check, not
-    // just a version-extraction convenience.
-    const m = text.match(STABLE_TAG_RE);
-    if (!m) return null;
+  // A genuine wp.org readme.txt always declares a stable tag. A catch-all
+  // shell (or an unrelated 200) will not — this is the decisive check, not
+  // just a version-extraction convenience.
+  const m = text.match(STABLE_TAG_RE);
+  if (!m) return null;
 
-    return { slug: candidate.slug, name: candidate.name, version: m[1] };
-  } catch {
-    return null; // Network errors are not findings.
-  }
+  return { slug: candidate.slug, name: candidate.name, version: m[1] };
 }
 
 /** Most plugin slugs read from the page, so a hostile page can't make us probe hundreds. */
@@ -431,24 +491,26 @@ export function parseThemeHeader(css: string): { name: string; version: string }
   return name && version ? { name, version } : null;
 }
 
-async function detectThemes(origin: string, baseline: Baseline, slugs: string[]): Promise<DetectedPlugin[]> {
-  const results = await Promise.allSettled(
+async function detectThemes(origin: string, baseline: Baseline, unread: Unread, slugs: string[]): Promise<DetectedPlugin[]> {
+  const results = await Promise.all(
     slugs.map(async (slug): Promise<DetectedPlugin | null> => {
       const path = `/wp-content/themes/${slug}/style.css`;
-      const res = await fetch(origin + path, { redirect: "manual", signal: AbortSignal.timeout(6_000) });
-      if (res.status !== 200 || matchesBaselineHeaders(baseline, res)) return null;
-      const text = await res.text().catch(() => "");
+      const ids = [`wpvdb.theme-vulnerability:${slug}`];
+      const res = await ask(origin + path, { redirect: "manual", signal: AbortSignal.timeout(6_000) }, unread, ids);
+      if (res?.status !== 200 || matchesBaselineHeaders(baseline, res)) return null;
+      const text = await bodyOf(res, unread, ids);
       if (isCatchAllBody(baseline, normaliseBody(text, path))) return null;
       const header = parseThemeHeader(text);
       return header ? { slug, name: header.name, version: header.version } : null;
     })
   );
-  return results.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : []));
+  return results.filter((t): t is DetectedPlugin => t !== null);
 }
 
 async function detectPlugins(
   origin: string,
   baseline: Baseline,
+  unread: Unread,
   discoveredSlugs: string[] = []
 ): Promise<{ plugins: DetectedPlugin[]; unversioned: string[] }> {
   const known = new Set(PLUGIN_CANDIDATES.map((c) => c.slug));
@@ -460,10 +522,8 @@ async function detectPlugins(
   const found: DetectedPlugin[] = [];
   for (let i = 0; i < candidates.length; i += PLUGIN_PROBE_CONCURRENCY) {
     const batch = candidates.slice(i, i + PLUGIN_PROBE_CONCURRENCY);
-    const results = await Promise.allSettled(batch.map((c) => probePlugin(origin, c, baseline)));
-    for (const r of results) {
-      if (r.status === "fulfilled" && r.value) found.push(r.value);
-    }
+    const results = await Promise.all(batch.map((c) => probePlugin(origin, c, baseline, unread)));
+    for (const plugin of results) if (plugin) found.push(plugin);
   }
   // Seen loading assets but the version couldn't be read (readme blocked or
   // absent). Reported separately and never matched against a CVE database:
@@ -475,44 +535,47 @@ async function detectPlugins(
 
 // ── Joomla deep scan ───────────────────────────────────────────────────────────
 
-async function checkJoomla(origin: string): Promise<JoomlaData> {
-  const [manifestRes, htaccessTxt, webConfigTxt] = await Promise.all([
-    fetch(`${origin}/administrator/manifests/files/joomla.xml`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
-    probePath(`${origin}/htaccess.txt`),
-    probePath(`${origin}/web.config.txt`),
-  ]);
+/** Joomla's own version, from its public manifest; null when it isn't shown. */
+async function readJoomlaVersion(origin: string, unread: Unread = new Set()): Promise<string | null> {
+  const res = await ask(`${origin}/administrator/manifests/files/joomla.xml`, { signal: AbortSignal.timeout(6_000) }, unread, JOOMLA_VERSION_IDS);
+  if (!res?.ok) return null;
+  const body = await bodyOf(res, unread, JOOMLA_VERSION_IDS);
+  return body.match(/<version>([\d.]+)<\/version>/i)?.[1] ?? null;
+}
 
-  let version: string | null = null;
-  if (manifestRes?.ok) {
-    const body = await manifestRes.text().catch(() => "");
-    const m = body.match(/<version>([\d.]+)<\/version>/i);
-    if (m) version = m[1];
-  }
+async function checkJoomla(origin: string, unread: Unread): Promise<JoomlaData> {
+  const [version, htaccessTxt, webConfigTxt] = await Promise.all([
+    readJoomlaVersion(origin, unread),
+    probePath(`${origin}/htaccess.txt`, unread, "webapp.joomla-install-files"),
+    probePath(`${origin}/web.config.txt`, unread, "webapp.joomla-install-files"),
+  ]);
 
   return { version, installFilesPresent: htaccessTxt || webConfigTxt };
 }
 
 // ── Drupal deep scan ────────────────────────────────────────────────────────────
 
-async function checkDrupal(origin: string): Promise<DrupalData> {
-  const [changelogRoot, changelogCore, updatePhp, jsonApiRes, uid1Res] = await Promise.all([
-    fetch(`${origin}/CHANGELOG.txt`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
-    fetch(`${origin}/core/CHANGELOG.txt`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
-    probePath(`${origin}/update.php`),
-    fetch(`${origin}/jsonapi`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
-    fetch(`${origin}/user/1`, { redirect: "manual", signal: AbortSignal.timeout(6_000) }).catch(() => null),
-  ]);
-
-  let version: string | null = null;
-  for (const res of [changelogRoot, changelogCore]) {
+/** Drupal's own version, from its public changelog; null when it isn't shown. */
+async function readDrupalVersion(origin: string, unread: Unread = new Set()): Promise<string | null> {
+  const changelogs = await Promise.all(
+    ["/CHANGELOG.txt", "/core/CHANGELOG.txt"].map((path) => ask(`${origin}${path}`, { signal: AbortSignal.timeout(6_000) }, unread, DRUPAL_VERSION_IDS))
+  );
+  for (const res of changelogs) {
     if (!res?.ok) continue;
-    const body = await res.text().catch(() => "");
+    const body = await bodyOf(res, unread, DRUPAL_VERSION_IDS);
     const m = body.match(/Drupal (\d+\.\d+(?:\.\d+)?),/i);
-    if (m) {
-      version = m[1];
-      break;
-    }
+    if (m) return m[1];
   }
+  return null;
+}
+
+async function checkDrupal(origin: string, unread: Unread): Promise<DrupalData> {
+  const [version, updatePhp, jsonApiRes, uid1Res] = await Promise.all([
+    readDrupalVersion(origin, unread),
+    probePath(`${origin}/update.php`, unread, "webapp.drupal-update-php"),
+    ask(`${origin}/jsonapi`, { signal: AbortSignal.timeout(6_000) }, unread, ["webapp.drupal-jsonapi-exposed"]),
+    ask(`${origin}/user/1`, { redirect: "manual", signal: AbortSignal.timeout(6_000) }, unread, ["webapp.drupal-uid1-enumerable"]),
+  ]);
 
   const jsonApiExposed = Boolean(
     jsonApiRes?.ok && (jsonApiRes.headers.get("content-type") ?? "").includes("vnd.api+json")
@@ -528,11 +591,12 @@ async function checkDrupal(origin: string): Promise<DrupalData> {
 
 // ── Magento deep scan ───────────────────────────────────────────────────────────
 
-async function checkMagento(origin: string): Promise<MagentoData> {
+async function checkMagento(origin: string, unread: Unread): Promise<MagentoData> {
+  const [envId, downloaderId, adminId] = [["webapp.magento-env-php-exposed"], ["webapp.magento-downloader-accessible"], ["webapp.magento-default-admin-path"]];
   const [envPhpRes, downloaderRes, adminRes] = await Promise.all([
-    fetch(`${origin}/app/etc/env.php`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
-    fetch(`${origin}/downloader/`, { signal: AbortSignal.timeout(6_000) }).catch(() => null),
-    fetch(`${origin}/admin`, { redirect: "manual", signal: AbortSignal.timeout(6_000) }).catch(() => null),
+    ask(`${origin}/app/etc/env.php`, { signal: AbortSignal.timeout(6_000) }, unread, envId),
+    ask(`${origin}/downloader/`, { signal: AbortSignal.timeout(6_000) }, unread, downloaderId),
+    ask(`${origin}/admin`, { redirect: "manual", signal: AbortSignal.timeout(6_000) }, unread, adminId),
   ]);
 
   // A misconfigured server can 200 anything (a SPA catch-all, a generic
@@ -540,19 +604,19 @@ async function checkMagento(origin: string): Promise<MagentoData> {
   // Magento's own PHP config array, not just a successful status.
   let envPhpExposed = false;
   if (envPhpRes?.ok) {
-    const body = await envPhpRes.text().catch(() => "");
+    const body = await bodyOf(envPhpRes, unread, envId);
     envPhpExposed = /'db'\s*=>/.test(body) && /'crypt'\s*=>/.test(body);
   }
 
   let downloaderAccessible = false;
   if (downloaderRes?.ok) {
-    const body = await downloaderRes.text().catch(() => "");
+    const body = await bodyOf(downloaderRes, unread, downloaderId);
     downloaderAccessible = /Magento Connect Manager|connect\/Mage_Connect/i.test(body);
   }
 
   let defaultAdminPathAccessible = false;
   if (adminRes && (adminRes.status === 200 || adminRes.status === 302)) {
-    const body = adminRes.status === 200 ? await adminRes.text().catch(() => "") : "";
+    const body = adminRes.status === 200 ? await bodyOf(adminRes, unread, adminId) : "";
     defaultAdminPathAccessible =
       adminRes.status === 302
         ? /\/admin(\/|$)/i.test(adminRes.headers.get("location") ?? "")
@@ -572,10 +636,11 @@ async function checkMagento(origin: string): Promise<MagentoData> {
 const SHOPIFY_ADMIN_TOKEN_RE = /\b(shpat|shpca|shppa)_[a-f0-9]{32}\b/gi;
 const MAX_SHOPIFY_TOKENS = 5;
 
-async function checkShopify(targetUrl: string): Promise<ShopifyData> {
+async function checkShopify(targetUrl: string, unread: Unread): Promise<ShopifyData> {
+  const ids = ["webapp.shopify-admin-token-exposed"];
   try {
     const res = await fetch(targetUrl, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return { exposedAdminTokens: [] };
+    if (!res.ok) throw new Error(`the page answered ${res.status}`);
     const html = await res.text();
 
     const found = new Set<string>();
@@ -587,6 +652,7 @@ async function checkShopify(targetUrl: string): Promise<ShopifyData> {
     }
     return { exposedAdminTokens: [...found] };
   } catch {
+    mark(unread, ids);
     return { exposedAdminTokens: [] };
   }
 }
@@ -595,22 +661,16 @@ async function checkShopify(targetUrl: string): Promise<ShopifyData> {
 
 const TEST_ORIGIN = "https://evil.example.com";
 
-async function checkCorsReflected(targetUrl: string): Promise<CorsReflectedData> {
-  try {
-    const res = await fetch(targetUrl, {
-      headers: { Origin: TEST_ORIGIN },
-      signal: AbortSignal.timeout(6_000),
-    });
-    const acao = res.headers.get("access-control-allow-origin") ?? "";
-    const acac = res.headers.get("access-control-allow-credentials") ?? "";
+async function checkCorsReflected(targetUrl: string, unread: Unread): Promise<CorsReflectedData> {
+  const init = { headers: { Origin: TEST_ORIGIN }, signal: AbortSignal.timeout(6_000) };
+  const res = await ask(targetUrl, init, unread, ["webapp.cors-reflected", "webapp.cors-reflected-creds"]);
+  const acao = res?.headers.get("access-control-allow-origin") ?? "";
+  const acac = res?.headers.get("access-control-allow-credentials") ?? "";
 
-    const reflectsOrigin = acao === TEST_ORIGIN;
-    const credentialsAllowed = reflectsOrigin && acac.toLowerCase() === "true";
+  const reflectsOrigin = acao === TEST_ORIGIN;
+  const credentialsAllowed = reflectsOrigin && acac.toLowerCase() === "true";
 
-    return { reflectsOrigin, credentialsAllowed, testedOrigin: TEST_ORIGIN };
-  } catch {
-    return { reflectsOrigin: false, credentialsAllowed: false, testedOrigin: TEST_ORIGIN };
-  }
+  return { reflectsOrigin, credentialsAllowed, testedOrigin: TEST_ORIGIN };
 }
 
 // ── JS library version detection (Retire.js-style) ───────────────────────────
@@ -711,24 +771,54 @@ const MAX_SCRIPT_BODIES = 10;
 const MAX_SCRIPT_BYTES = 1_000_000;
 const SEVERITY_RANK = { low: 1, medium: 2, high: 3, critical: 4 } as const;
 
-async function fetchScriptBodies(urls: string[]): Promise<string[]> {
-  const bodies = await Promise.allSettled(
+/** The script bodies that could be read, and the URLs of those that gave no answer. */
+async function fetchScriptBodies(urls: string[]): Promise<{ bodies: string[]; silent: string[] }> {
+  const silent: string[] = [];
+  const bodies = await Promise.all(
     urls.slice(0, MAX_SCRIPT_BODIES).map(async (url) => {
-      const res = await fetch(url, { signal: AbortSignal.timeout(6_000) });
-      if (!res.ok) return "";
-      const text = await res.text();
-      return text.length > MAX_SCRIPT_BYTES ? text.slice(0, MAX_SCRIPT_BYTES) : text;
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(6_000) });
+        if (isNoAnswer(res.status)) silent.push(url);
+        if (!res.ok) return "";
+        const text = await res.text();
+        return text.length > MAX_SCRIPT_BYTES ? text.slice(0, MAX_SCRIPT_BYTES) : text;
+      } catch (err) {
+        // A hostname that doesn't exist is an answer: nobody can load the
+        // script, so nothing in it runs on the page.
+        if (!noSuchRecord((err as { cause?: unknown } | null)?.cause)) silent.push(url);
+        return "";
+      }
     })
   );
-  return bodies.flatMap((b) => (b.status === "fulfilled" && b.value ? [b.value] : []));
+  return { bodies: bodies.filter(Boolean), silent };
+}
+
+/**
+ * The findings that scripts with no answer leave undecided: any library not
+ * read elsewhere on the page could be in one of them. A library that was read
+ * is settled, though a silent script could hold a second, older copy:
+ * otherwise one tag that never loads would keep it open for good, and
+ * matchRetire reports one version per library even when every script loads. The
+ * exception is a silent script whose own address names the library but not its
+ * version.
+ */
+function undecidedLibraries(repo: RetireRepository, silent: string[], read: string[]): string[] {
+  if (silent.length === 0) return [];
+  const mayHoldCopy = (component: string) =>
+    silent.some((url) => url.toLowerCase().includes(component.toLowerCase().replace(/\.?js$/, "")) && !matchRetire(repo, [url]).some((m) => m.component === component));
+  const settled = new Set(read.filter((component) => !mayHoldCopy(component)).map(displayName));
+
+  const names = new Set([...Object.keys(repo).map(displayName), ...LIB_PATTERNS.map((p) => p.name)]);
+  return [...names].filter((name) => !settled.has(name)).flatMap((name) => [`webapp.vulnerable-js-lib:${name}`, ...(SCRIPT_EOL[name] ? eolIds(SCRIPT_EOL[name]) : [])]);
 }
 
 /**
  * retire.js path: every library its extractors recognise in the page's
  * script URLs and bodies, with published vulnerable ranges. Exported for
- * tests with an injected repository.
+ * tests with an injected repository. What scripts with no answer leave
+ * undecided goes in `unread`.
  */
-export async function jsLibrariesFromRetire(repo: RetireRepository, html: string, pageUrl: string): Promise<JsLibraryFinding[]> {
+export async function jsLibrariesFromRetire(repo: RetireRepository, html: string, pageUrl: string, unread: Unread = new Set()): Promise<JsLibraryFinding[]> {
   const urls: string[] = [];
   for (const { src } of extractScriptTags(html)) {
     try {
@@ -738,8 +828,9 @@ export async function jsLibrariesFromRetire(repo: RetireRepository, html: string
       /* unparseable src: skip */
     }
   }
-  const bodies = await fetchScriptBodies(urls);
+  const { bodies, silent } = await fetchScriptBodies(urls);
   const matches = matchRetire(repo, urls, bodies);
+  mark(unread, undecidedLibraries(repo, silent, matches.map((m) => m.component)));
 
   return Promise.all(
     matches.map(async (m) => {
@@ -773,65 +864,73 @@ export async function jsLibrariesFromRetire(repo: RetireRepository, html: string
   );
 }
 
-async function checkJsLibraries(targetUrl: string): Promise<JsLibraryFinding[]> {
+async function checkJsLibraries(targetUrl: string, unread: Unread): Promise<JsLibraryFinding[]> {
   try {
-    const res = await fetch(targetUrl, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return [];
-    const html = await res.text();
-
-    // retire.js data when it loads (76 libraries, published ranges); the
-    // hand-kept pattern list below otherwise, so a data outage narrows
-    // detection rather than dropping it.
-    const repo = await loadRetireRepository();
-    if (repo) return await jsLibrariesFromRetire(repo, html, targetUrl);
-
-    const findings: JsLibraryFinding[] = [];
-    const seen = new Set<string>();
-
-    for (const pattern of LIB_PATTERNS) {
-      const fromCdn = cdnVersion(html, pattern.cdnPackages);
-      const m = fromCdn ? null : html.match(pattern.re);
-      if ((!fromCdn && !m) || seen.has(pattern.name)) continue;
-      seen.add(pattern.name);
-
-      const version = fromCdn ?? m?.[1] ?? null;
-      if (!version) {
-        // Library detected but version unknown — report as info only
-        findings.push({
-          name: pattern.name,
-          version: "unknown",
-          isVulnerable: false,
-          reason: `${pattern.name} detected in page HTML (version could not be determined)`,
-        });
-        continue;
-      }
-
-      const vuln = isVersionBelow(version, pattern.vulnerableBelow);
-      findings.push({
-        name: pattern.name,
-        version,
-        isVulnerable: vuln,
-        reason: vuln ? pattern.reason : `${pattern.name} ${version} appears to be a current version`,
-      });
-    }
-
-    // CVE enrichment, in parallel, only for libraries actually flagged —
-    // no point spending a network round-trip confirming a current version
-    // has no known issues.
-    await Promise.all(
-      findings.map(async (finding) => {
-        if (!finding.isVulnerable) return;
-
-        const npmName = npmPackageNameFor(finding.name);
-        const liveIds = npmName ? await lookupNpmCveIds(npmName, finding.version) : [];
-        finding.cveIds = liveIds.length > 0 ? liveIds : extractCveIdsFromText(finding.reason);
-      })
-    );
-
-    return findings;
+    return await readJsLibraries(targetUrl, unread);
   } catch {
+    mark(unread, LIBRARY_IDS);
     return [];
   }
+}
+
+/** The page's JavaScript libraries and their versions. Throws when the page can't be read. */
+async function readJsLibraries(targetUrl: string, unread: Unread = new Set()): Promise<JsLibraryFinding[]> {
+  const res = await fetch(targetUrl, { signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`the page answered ${res.status}`);
+  const html = await res.text();
+
+  // retire.js data when it loads (76 libraries, published ranges); the
+  // hand-kept pattern list below otherwise, so a data outage narrows
+  // detection rather than dropping it. What only retire.js knows then goes
+  // unseen, so nothing it found before can be called fixed.
+  const repo = await loadRetireRepository();
+  if (repo) return await jsLibrariesFromRetire(repo, html, targetUrl, unread);
+  mark(unread, LIBRARY_IDS);
+
+  const findings: JsLibraryFinding[] = [];
+  const seen = new Set<string>();
+
+  for (const pattern of LIB_PATTERNS) {
+    const fromCdn = cdnVersion(html, pattern.cdnPackages);
+    const m = fromCdn ? null : html.match(pattern.re);
+    if ((!fromCdn && !m) || seen.has(pattern.name)) continue;
+    seen.add(pattern.name);
+
+    const version = fromCdn ?? m?.[1] ?? null;
+    if (!version) {
+      // Library detected but version unknown — report as info only
+      findings.push({
+        name: pattern.name,
+        version: "unknown",
+        isVulnerable: false,
+        reason: `${pattern.name} detected in page HTML (version could not be determined)`,
+      });
+      continue;
+    }
+
+    const vuln = isVersionBelow(version, pattern.vulnerableBelow);
+    findings.push({
+      name: pattern.name,
+      version,
+      isVulnerable: vuln,
+      reason: vuln ? pattern.reason : `${pattern.name} ${version} appears to be a current version`,
+    });
+  }
+
+  // CVE enrichment, in parallel, only for libraries actually flagged —
+  // no point spending a network round-trip confirming a current version
+  // has no known issues.
+  await Promise.all(
+    findings.map(async (finding) => {
+      if (!finding.isVulnerable) return;
+
+      const npmName = npmPackageNameFor(finding.name);
+      const liveIds = npmName ? await lookupNpmCveIds(npmName, finding.version) : [];
+      finding.cveIds = liveIds.length > 0 ? liveIds : extractCveIdsFromText(finding.reason);
+    })
+  );
+
+  return findings;
 }
 
 // ── Subresource Integrity ─────────────────────────────────────────────────────
@@ -892,10 +991,10 @@ export function extractScriptTags(html: string): ScriptTag[] {
   return tags;
 }
 
-async function checkSubresourceIntegrity(targetUrl: string): Promise<UnprotectedResource[]> {
+async function checkSubresourceIntegrity(targetUrl: string, unread: Unread): Promise<UnprotectedResource[]> {
   try {
     const res = await fetch(targetUrl, { signal: AbortSignal.timeout(10_000) });
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error(`the page answered ${res.status}`);
     const html = await res.text();
     const pageOrigin = new URL(targetUrl).origin;
 
@@ -916,6 +1015,7 @@ async function checkSubresourceIntegrity(targetUrl: string): Promise<Unprotected
 
     return unprotected;
   } catch {
+    mark(unread, ["webapp.missing-sri"]);
     return [];
   }
 }
@@ -925,23 +1025,32 @@ async function checkSubresourceIntegrity(targetUrl: string): Promise<Unprotected
 export async function checkWebApp(targetUrl: string, cms: CmsFlags): Promise<WebAppResult> {
   try {
     const origin = new URL(targetUrl).origin;
+    const unread: Unread = new Set();
 
     const [robots, httpMethods, errorDisclosure, corsReflected, jsLibraries, unprotectedResources] =
       await Promise.all([
-        checkRobots(origin),
-        checkHttpMethods(targetUrl),
-        checkErrorDisclosure(origin),
-        checkCorsReflected(targetUrl),
-        checkJsLibraries(targetUrl),
-        checkSubresourceIntegrity(targetUrl),
+        checkRobots(origin, unread),
+        checkHttpMethods(targetUrl, unread),
+        checkErrorDisclosure(origin, unread),
+        checkCorsReflected(targetUrl, unread),
+        checkJsLibraries(targetUrl, unread),
+        checkSubresourceIntegrity(targetUrl, unread),
       ]);
+    // One id per request above. The error status covers webapp.* findings; the
+    // checks this one feeds need theirs named.
+    if (["robots-sensitive-paths", "dangerous-methods", "error-disclosure", "cors-reflected", "vulnerable-js-lib", "missing-sri"].every((id) => unread.has(`webapp.${id}`))) {
+      return { status: "error", note: "The site didn't answer, so web app checks didn't run.", incompleteChecks: Object.values(FED).flat() };
+    }
+
+    const cmsKnown = cms.isWordPress || cms.isJoomla || cms.isDrupal || cms.isMagento || cms.isShopify;
+    if (cms.unread && !cmsKnown) mark(unread, CMS_IDS);
 
     const [wordpress, joomla, drupal, magento, shopify] = await Promise.all([
-      cms.isWordPress ? checkWordPress(origin) : Promise.resolve(null),
-      cms.isJoomla ? checkJoomla(origin) : Promise.resolve(null),
-      cms.isDrupal ? checkDrupal(origin) : Promise.resolve(null),
-      cms.isMagento ? checkMagento(origin) : Promise.resolve(null),
-      cms.isShopify ? checkShopify(targetUrl) : Promise.resolve(null),
+      cms.isWordPress ? checkWordPress(origin, unread) : Promise.resolve(null),
+      cms.isJoomla ? checkJoomla(origin, unread) : Promise.resolve(null),
+      cms.isDrupal ? checkDrupal(origin, unread) : Promise.resolve(null),
+      cms.isMagento ? checkMagento(origin, unread) : Promise.resolve(null),
+      cms.isShopify ? checkShopify(targetUrl, unread) : Promise.resolve(null),
     ]);
 
     return {
@@ -957,8 +1066,35 @@ export async function checkWebApp(targetUrl: string, cms: CmsFlags): Promise<Web
       corsReflected,
       jsLibraries,
       unprotectedResources,
+      ...(unread.size ? { incompleteChecks: [...unread] } : {}),
     };
   } catch (err) {
     return { status: "error", note: `Web app check failed: ${(err as Error).message}` };
+  }
+}
+
+// ── Versions only ──────────────────────────────────────────────────────────────
+
+/** The part of WebAppResult that collectTechInventory() reads. */
+export type WebVersions =
+  | { status: "checked"; jsLibraries: JsLibraryFinding[]; drupal: { version: string | null } | null; joomla: { version: string | null } | null }
+  | { status: "error"; note: string };
+
+/**
+ * The software versions a site shows, and nothing else: what a recheck runs
+ * instead of checkWebApp() (versionRecheck.ts). Only GETs the page, its scripts
+ * and the detected CMS's own version file.
+ */
+export async function readWebVersions(targetUrl: string, cms: string | null): Promise<WebVersions> {
+  try {
+    const origin = new URL(targetUrl).origin;
+    const [jsLibraries, drupal, joomla] = await Promise.all([
+      readJsLibraries(targetUrl),
+      cms === "drupal" ? readDrupalVersion(origin) : null,
+      cms === "joomla" ? readJoomlaVersion(origin) : null,
+    ]);
+    return { status: "checked", jsLibraries, drupal: cms === "drupal" ? { version: drupal } : null, joomla: cms === "joomla" ? { version: joomla } : null };
+  } catch (err) {
+    return { status: "error", note: `Could not read the site's versions: ${(err as Error).message}` };
   }
 }

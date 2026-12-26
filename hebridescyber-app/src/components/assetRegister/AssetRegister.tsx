@@ -20,6 +20,8 @@ import { CRITICALITY_LABELS, ENVIRONMENT_LABELS, KIND_LABELS, SOURCE_LABELS, STA
 import type { AssetKind } from "@/lib/assetRegister/keys";
 import type { AssetStatus, SourceKind, StatusReason } from "@/lib/assetRegister/sync";
 import type { EffectiveInternetFacing } from "@/lib/assetRegister/internetFacing";
+import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
+import { downloadFile } from "@/lib/downloadFile";
 import { cn } from "@/lib/utils";
 
 export const REGISTER_PATH = "/dashboard/assets/register";
@@ -158,7 +160,7 @@ function FilterSelect<T extends string>({ id, label, value, onChange, options }:
 
 const detailHref = (id: string, account: string) => `${REGISTER_PATH}/${id}${account ? `?account=${encodeURIComponent(account)}` : ""}`;
 
-export default function AssetRegister({ token, initialAccount = "" }: { token: string | null; initialAccount?: string }) {
+export default function AssetRegister({ token, initialAccount = "", agentAvailable = AGENT_AVAILABLE }: { token: string | null; initialAccount?: string; agentAvailable?: boolean }) {
   const [filters, setFilters] = useState<RegisterFilters>(DEFAULT_REGISTER_FILTERS);
   const [search, setSearch] = useState("");
   const [account, setAccount] = useState(initialAccount);
@@ -171,6 +173,8 @@ export default function AssetRegister({ token, initialAccount = "" }: { token: s
   const [hidden, setHidden] = useState<ReadonlySet<ColumnKey>>(new Set());
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [announce, setAnnounce] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportFailed, setExportFailed] = useState(false);
 
   const set = <K extends keyof RegisterFilters>(key: K, value: RegisterFilters[K]) => setFilters((f) => ({ ...f, [key]: value }));
 
@@ -238,6 +242,16 @@ export default function AssetRegister({ token, initialAccount = "" }: { token: s
     } finally {
       setLoadingMore(false);
     }
+  }
+
+  async function exportCsv() {
+    if (!token) return;
+    setExporting(true);
+    setExportFailed(false);
+    const query = registerQuery(filters, account, null);
+    const ok = await downloadFile(`/api/asset-register?${query ? `${query}&` : ""}format=csv`, token, "asset-register.csv");
+    setExporting(false);
+    setExportFailed(!ok);
   }
 
   const kinds = meta?.kinds ?? ["web_host"];
@@ -380,15 +394,31 @@ export default function AssetRegister({ token, initialAccount = "" }: { token: s
             title="Nothing here yet"
             description={
               <>
-                Add a site to monitor on the <Link className="text-neon underline" href="/dashboard/assets">Assets page</Link>, list your{" "}
-                <Link className="text-neon underline" href="/dashboard/cyber-essentials/kit">office kit</Link>, or install the{" "}
-                <Link className="text-neon underline" href="/dashboard/cyber-essentials/devices">device agent</Link>.
+                Add a site to monitor on the <Link className="text-neon underline" href="/dashboard/assets">Assets page</Link>{agentAvailable ? ", list your " : " or list your "}
+                <Link className="text-neon underline" href="/dashboard/cyber-essentials/kit">office kit</Link>
+                {agentAvailable && (
+                  <>
+                    , or install the <Link className="text-neon underline" href="/dashboard/cyber-essentials/devices">device agent</Link>
+                  </>
+                )}
+                .
               </>
             }
           />
         )
       ) : (
         <>
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {exportFailed && (
+              <p role="alert" className="text-sm text-danger">
+                The list couldn&apos;t be downloaded. Try again in a minute.
+              </p>
+            )}
+            <Button size="sm" variant="secondary" onClick={() => void exportCsv()} disabled={exporting}>
+              {exporting ? "Preparing…" : filtered ? "Download these as CSV" : "Download CSV"}
+            </Button>
+          </div>
+
           {/* Desktop: a table. */}
           <div className="hidden overflow-x-auto rounded-xl border border-cyberborder md:block">
             <table className="w-full text-left text-sm">

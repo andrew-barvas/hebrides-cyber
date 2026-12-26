@@ -67,5 +67,6 @@ jobs:
           CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
           NEXT_PUBLIC_SITE_URL: https://www.hebridescyber.co.uk
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          ONE_ASSET_LIST: ${{ vars.ONE_ASSET_LIST }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: npx tsx src/scripts/run-threat-watch.ts $([ "$DRY_RUN" = "true" ] && echo --dry-run)

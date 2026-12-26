@@ -139,6 +139,26 @@ describe("planExposure", () => {
   });
 });
 
+describe("planExposure: not affected statements (phase 7b)", () => {
+  const marked = (): ExposureRow => ({ ...apply(null, assess("2.4.58"), T0).row, status: "not_affected", vex_justification: "vulnerable_code_not_in_execute_path", vex_detail: "The module is never loaded." });
+
+  it("the same Exposed evidence leaves the statement standing", () => {
+    const again = apply(marked(), assess("2.4.58"), T1);
+    expect(again.row.status).toBe("not_affected");
+    expect(again.events).toEqual([]);
+  });
+
+  it("new Exposed evidence reopens it (trackerFields.ts clears the statement)", () => {
+    const reopened = apply(marked(), assess("2.4.59"), T1);
+    expect(reopened.row.status).toBe("open");
+    expect(reopened.events).toContain("reopened");
+  });
+
+  it("a failed check, Possibly exposed or Not seen never moves it", () => {
+    for (const a of [failed(), assess(null), absent(), assess("2.4.62")]) expect(apply(marked(), a, T1).row.status).toBe("not_affected");
+  });
+});
+
 describe("summarise", () => {
   it("counts verdicts, confirmed fixes and failed checks on affected records", () => {
     const c = summarise([

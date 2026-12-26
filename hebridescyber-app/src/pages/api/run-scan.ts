@@ -26,6 +26,7 @@ import { isFreeTierExhausted, FREE_TIER_EXHAUSTED_MESSAGE } from "@/lib/freeTier
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { parseBody } from "@/lib/validate";
+import { customerFailureText } from "@/lib/scanFailure";
 import { respondInternalError } from "@/lib/apiError";
 
 const bodySchema = z.object({
@@ -66,7 +67,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     return await handleScan(req, res);
   } catch (err) {
-    return res.status(500).json({ error: (err as Error).message });
+    return respondInternalError(res, "run-scan", err as Error);
   }
 }
 
@@ -94,7 +95,7 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
     // last 30 minutes so a genuinely stuck/abandoned scan never blocks a
     // fresh one, and only to states that are actually progressing.
     const inflightSince = new Date(Date.now() - 30 * 60 * 1000).toISOString();
-    const { data: inflight } = await supabaseAdmin
+    const { data: inflight, error: inflightError } = await supabaseAdmin
       .from("scans")
       .select("id, proof_token, status")
       .eq("owner", caller.ownerId)
@@ -104,6 +105,8 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    // Starting one anyway could stack a second scan on the first.
+    if (inflightError) return respondInternalError(res, "run-scan", inflightError, { publicMessage: "Could not start the scan. Try again." });
     if (inflight) {
       return res.status(200).json({
         scanId: inflight.id,
@@ -131,7 +134,13 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
       return res.status(429).json({ error: "Rate limit exceeded — try again later", retryAfterSeconds: limit.retryAfterSeconds });
     }
 
-    if (await isFreeTierExhausted(supabaseAdmin, caller.ownerId)) {
+    let freeScansUsedUp: boolean;
+    try {
+      freeScansUsedUp = await isFreeTierExhausted(supabaseAdmin, caller.ownerId);
+    } catch (err) {
+      return respondInternalError(res, "run-scan", err as Error, { publicMessage: "Could not check your plan. Try again." });
+    }
+    if (freeScansUsedUp) {
       return res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
     }
 
@@ -179,13 +188,14 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
   // again — and a scan that's mid-flight must return its current status
   // without inserting a second scan_jobs row for it.
   if (scan.status === "completed") {
-    const { data: existingResult } = await supabaseAdmin
+    const { data: existingResult, error: resultError } = await supabaseAdmin
       .from("scan_results")
       .select("score, summary")
       .eq("scan_id", scanId)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (resultError) return respondInternalError(res, "run-scan", resultError, { publicMessage: "Could not read the result. Try again." });
     return res.status(200).json({
       ok: true,
       scanId,
@@ -196,15 +206,12 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (scan.status === "failed") {
-    // scan_jobs.last_error carries the real failure reason (set by
-    // run-queued-scan-jobs.ts's failJob()) but was never read back here —
-    // the dashboard always showed a generic "try again" with no indication
-    // of what actually went wrong (e.g. SSRF rejection, target unreachable,
-    // GitHub Actions runner timeout). Most recent job row wins in case a
-    // scan was retried and failed more than once.
+    // scan_jobs.failure_code (migration 108) says why, and customerFailureText()
+    // puts it in plain words. last_error is raw internal text, for admins only.
+    // Most recent job row wins in case a scan had more than one.
     const { data: job } = await supabaseAdmin
       .from("scan_jobs")
-      .select("last_error")
+      .select("failure_code")
       .eq("scan_id", scanId)
       .order("created_at", { ascending: false })
       .limit(1)
@@ -214,7 +221,7 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
       ok: false,
       scanId,
       status: "failed",
-      error: job?.last_error ? `Scan failed: ${job.last_error}` : "Scan failed — try running it again.",
+      error: customerFailureText(job?.failure_code),
     });
   }
 

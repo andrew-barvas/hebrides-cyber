@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
-import { AmIAffected, checksPhrase, statusSentence, timeAgo } from "./ExposureTable";
+import { AmIAffected, checksPhrase, statusSentence } from "./ExposureTable";
+import { timeAgo } from "./timeAgo";
 
 const status = (over: Partial<YourStatus> = {}): YourStatus => ({ exposed: 0, possibly: 0, notSeen: 0, error: 0, fixed: 0, checkFailed: 0, updatedAt: "2026-12-14T00:00:00Z", ...over });
 
@@ -110,14 +111,19 @@ describe("AmIAffected", () => {
     expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
   });
 
-  it("keeps the rows when loading more fails", async () => {
+  it("keeps the rows when loading more fails, and says the list isn't complete", async () => {
     respond(200, { exposures: [view("a")], nextCursor: "c2" });
     render(<AmIAffected token="tok" slug="nemesiis" status={null} checks={["web_host"]} />);
     await screen.findByRole("table");
     respond(500, { error: "Something went wrong." });
     await userEvent.click(screen.getByRole("button", { name: "Show more" }));
-    expect(await screen.findByRole("button", { name: "Show more" })).toBeEnabled();
+    expect(await screen.findByRole("alert")).toHaveTextContent("This list isn't complete");
+    expect(screen.getByRole("button", { name: "Show more" })).toBeEnabled();
     expect(screen.getByText("a.example.test")).toBeInTheDocument();
+    respond(200, { exposures: [view("b")], nextCursor: null });
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    expect(await screen.findByText("b.example.test")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("points Basic accounts at the plans", async () => {
@@ -138,6 +144,16 @@ describe("AmIAffected", () => {
     respond(200, { exposures: [], nextCursor: null });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/We have nothing to check yet/)).toBeInTheDocument();
+  });
+
+  it("suggests the device agent only when it can be installed", async () => {
+    respond(200, { exposures: [], nextCursor: null });
+    const { unmount } = render(<AmIAffected token="tok" slug="nemesiis" status={null} checks={["web_host"]} agentAvailable={false} />);
+    expect(await screen.findByText("We have nothing to check yet. Add a site or list your office kit.")).toBeInTheDocument();
+    unmount();
+    respond(200, { exposures: [], nextCursor: null });
+    render(<AmIAffected token="tok" slug="nemesiis" status={null} checks={["web_host"]} agentAvailable />);
+    expect(await screen.findByText("We have nothing to check yet. Add a site, list your office kit, or install the device agent.")).toBeInTheDocument();
   });
 
   it("says so when the threat has no automatic checks", async () => {

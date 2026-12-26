@@ -16,6 +16,7 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanReport } from "./scanReport";
 import { validateNoSsrf } from "./ownership";
+import { forPublicLog } from "./publicLog";
 
 const SECRET_BYTES = 24;
 const DELIVERY_TIMEOUT_MS = 8_000;
@@ -73,6 +74,8 @@ async function attemptDelivery(url: string, body: string, signatureHeader: strin
   try {
     const res = await fetch(url, {
       method: "POST",
+      // Only this address was checked (deliverOne), not where it might redirect.
+      redirect: "manual",
       // The same identifying headers the queued Threat Watch events carry
       // (webhookQueue.ts): hc-delivery-id per endpoint, hc-event-id per event.
       headers: {
@@ -123,7 +126,7 @@ async function deliverOne(supabaseAdmin: SupabaseClient, webhook: WebhookRow, bo
       ok = await attemptDelivery(webhook.url, body, signature, ids);
     }
   } catch (err) {
-    console.error(`[webhooks] refusing to deliver to webhook ${webhook.id}:`, (err as Error).message);
+    console.error(`[webhooks] refusing to deliver to webhook ${webhook.id}:`, forPublicLog((err as Error).message));
     ok = false;
   }
 

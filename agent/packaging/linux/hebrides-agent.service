@@ -3,13 +3,17 @@ Description=HebridesCyber device patch-audit report
 Documentation=https://github.com/andrew-barvas/hebrides-cyber/tree/master/agent
 Wants=network-online.target
 After=network-online.target
+# Until `hebrides-agent enrol` has saved a token there is nothing to report:
+# skip quietly rather than leave a failed unit on the machine every day.
+ConditionPathExists=/etc/hebrides-agent/agent.json
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/hebrides-agent report
-# Read-only inventory: no writes outside its own config, no new privileges.
+ExecStart=/usr/bin/hebrides-agent report
+# Read-only inventory: no writes outside its own config folder, where each
+# report saves the renewed device token, and no new privileges.
 NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=read-only
 PrivateTmp=true
-ReadOnlyPaths=/etc/hebrides-agent
+ReadWritePaths=/etc/hebrides-agent

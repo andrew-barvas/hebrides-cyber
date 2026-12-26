@@ -19,6 +19,8 @@ function client(result: { data: unknown; error: { code?: string; message: string
     gte: (c: string, v: unknown) => (calls.push([c, v]), b),
     order: () => b,
     limit: () => b,
+    // The page after the last row (pagedRead.ts asks for it): always empty here.
+    gt: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }),
     then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => (result instanceof Error ? Promise.reject(result).then(resolve, reject) : Promise.resolve(result).then(resolve)),
   };
   return { db: { from: () => b } as unknown as SupabaseClient, calls };
@@ -52,11 +54,11 @@ describe("toFindingComment", () => {
 
 describe("loaders", () => {
   it("loads work statuses, dropping unknown values", async () => {
-    const { db, calls } = client({ data: [{ target_host: "h", check_id: "a", status: "mitigated" }, { target_host: "h", check_id: "b", status: "nope" }], error: null });
+    const { db, calls } = client({ data: [{ id: "1", target_host: "h", check_id: "a", status: "mitigated" }, { id: "2", target_host: "h", check_id: "b", status: "nope" }], error: null });
     const loaded = await loadWorkStatuses(db, "o1");
     expect(loaded).toMatchObject({ available: true, error: null });
     expect(loaded.rows).toHaveLength(1);
-    expect(calls).toEqual([["owner", "o1"]]);
+    expect(calls).toEqual([["owner", "o1"], ["owner", "o1"]]); // both pages, both for this account
   });
 
   it("reports a missing table as unavailable and other failures as errors", async () => {
@@ -72,7 +74,7 @@ describe("loaders", () => {
   });
 
   it("counts comments per finding, and none on any failure", async () => {
-    const counts = await loadCommentCounts(client({ data: [{ target_host: "H", check_id: "a" }, { target_host: "h", check_id: "a" }, { target_host: "h", check_id: "b" }], error: null }).db, "o1");
+    const counts = await loadCommentCounts(client({ data: [{ id: "1", target_host: "H", check_id: "a" }, { id: "2", target_host: "h", check_id: "a" }, { id: "3", target_host: "h", check_id: "b" }], error: null }).db, "o1");
     expect([...counts]).toEqual([["h a", 2], ["h b", 1]]);
     expect((await loadCommentCounts(client({ data: null, error: { message: "x" } }).db, "o1")).size).toBe(0);
     expect((await loadCommentCounts(client(new Error("down")).db, "o1")).size).toBe(0);

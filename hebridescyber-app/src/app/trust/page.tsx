@@ -6,10 +6,11 @@ export const metadata: Metadata = {
   title: "Trust — Hebrides Cyber",
   description:
     "What security controls Hebrides Cyber runs today, who processes your data, and a plain statement that we are not yet SOC 2 or ISO 27001 certified.",
+  alternates: { canonical: "/trust" },
 };
 
 const LAST_UPDATED = "October 2026";
-const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
+const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 
 const CONTROLS = [
   "Row Level Security isolates each customer's data in the database, with automated tests that run against a real Postgres in CI.",
@@ -22,7 +23,7 @@ const CONTROLS = [
   "Our own dependencies are audited for known vulnerabilities on every dependency change and weekly, and Dependabot proposes updates.",
   "Changes go through automated lint, type, unit, end-to-end and database tests, and database migrations are tracked and checked for drift before each release.",
   "Customer data is deleted on request, and scan results and report PDFs are removed after the retention periods in the privacy policy.",
-  "Database backups are provided by our database host; a written restore procedure is kept in our repository.",
+  "A written procedure for backing up and restoring the database is kept in our repository.",
 ];
 
 const SUBPROCESSORS = [

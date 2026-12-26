@@ -19,6 +19,7 @@ import { isMissingSchemaError } from "@/lib/dbErrors";
 import { buildTriageIndex, loadTriageForOwner } from "@/lib/findingTriage";
 import { hasSlaAccess } from "@/lib/slaAlerts";
 import { DEFAULT_SLA_POLICY, buildSlaSummary, policyFromRow, type LifecycleRow, type SlaPolicyRow } from "@/lib/slaMonitoring";
+import { readAllRows } from "@/lib/pagedRead";
 import { parseBody } from "@/lib/validate";
 
 const RESOLVED_WINDOW_DAYS = 90;
@@ -67,6 +68,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "sla_policy.updated",
       resourceType: "sla_policy",
       resourceId: caller.ownerId,
@@ -76,19 +78,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const since = new Date(Date.now() - RESOLVED_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  // Every finding, however many: these are totals.
   const [policyResult, openResult, resolvedResult, triage] = await Promise.all([
     supabaseAdmin
       .from("sla_policies")
       .select("critical_days, high_days, medium_days, low_days, warn_days, alerts_enabled")
       .eq("owner", caller.ownerId)
       .maybeSingle(),
-    supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", caller.ownerId).is("resolved_at", null),
-    supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", caller.ownerId).gte("resolved_at", since),
+    readAllRows<LifecycleRow>(() => supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", caller.ownerId).is("resolved_at", null)),
+    readAllRows<LifecycleRow>(() => supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", caller.ownerId).gte("resolved_at", since)),
     loadTriageForOwner(supabaseAdmin, caller.ownerId),
   ]);
 
-  const error = policyResult.error ?? openResult.error ?? resolvedResult.error;
-  if (error) {
+  if (policyResult.error || !openResult.ok || !resolvedResult.ok) {
+    const error = policyResult.error ?? (!openResult.ok ? openResult.error : !resolvedResult.ok ? resolvedResult.error : null);
     if (isMissingSchemaError(error)) {
       return res.status(200).json({ access: true, available: false, policy: DEFAULT_SLA_POLICY, summary: null });
     }
@@ -99,7 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (triage.error) return res.status(500).json({ error: "Could not load SLA status" });
 
   const policy = policyFromRow(policyResult.data as SlaPolicyRow | null);
-  const rows = [...(openResult.data ?? []), ...(resolvedResult.data ?? [])] as LifecycleRow[];
+  const rows = [...openResult.rows, ...resolvedResult.rows];
   const now = new Date();
   const summary = buildSlaSummary(rows, policy, now, buildTriageIndex(triage.rows, now));
   return res.status(200).json({

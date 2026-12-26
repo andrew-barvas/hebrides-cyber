@@ -9,6 +9,7 @@ import { generateAiRemediation } from "@/lib/aiRemediation";
 import { checkRateLimit } from "@/lib/rateLimit";
 import type { Finding, ScanResults } from "@/lib/scanners";
 import { parseBody } from "@/lib/validate";
+import { respondInternalError } from "@/lib/apiError";
 
 const bodySchema = z.object({
   checkId: z.string().min(1, "checkId is required"),
@@ -58,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(501).json({ error: "AI-tailored remediation is not configured on this deployment." });
   }
   if (outcome.status === "error") {
-    return res.status(502).json({ error: `AI remediation request failed: ${outcome.message}` });
+    return respondInternalError(res, "scans/[id]/ai-fix", outcome, { status: 502, publicMessage: "We couldn't write a tailored fix just now. Please try again, or use the standard fix shown with the finding." });
   }
   return res.status(200).json({ guidance: outcome.guidance });
 }

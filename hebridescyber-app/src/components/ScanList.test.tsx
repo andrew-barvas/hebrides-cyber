@@ -26,9 +26,28 @@ describe("ScanList", () => {
     expect(screen.getByText("completed")).toBeInTheDocument();
   });
 
+  it("offers Delete on your own scans, not on one a team shares with you", () => {
+    render(<ScanList scans={[scan(), scan({ id: "scan-2", shared: true, sharedByEmail: null })]} onDelete={vi.fn()} />);
+    expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+    // Said even when we can't name them.
+    expect(screen.getByText("shared by a team you're on")).toBeInTheDocument();
+  });
+
   it("shows a dash instead of a score badge when the scan has no score yet", () => {
     render(<ScanList scans={[scan({ score: null, status: "running" })]} />);
     expect(screen.queryByText(/\/100/)).not.toBeInTheDocument();
+  });
+
+  it("labels a recheck, with no report and no score", () => {
+    render(<ScanList scans={[scan({ status: "rechecked", score: null })]} />);
+    expect(screen.getByText("recheck")).toBeInTheDocument();
+    expect(screen.queryByText(/View report/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\/100/)).not.toBeInTheDocument();
+  });
+
+  it("links a failed scan to the page that says why", () => {
+    render(<ScanList scans={[scan({ status: "failed", score: null })]} />);
+    expect(screen.getByRole("link", { name: /See why/i })).toHaveAttribute("href", "/dashboard/scans/scan-1");
   });
 
   it("only shows the 'View report' link for a completed scan", () => {
@@ -140,5 +159,13 @@ describe("ScanList", () => {
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText("https://a.example.com")).toBeInTheDocument();
     expect(within(rows[1]).getByText("https://b.example.com")).toBeInTheDocument();
+  });
+});
+
+describe("a cancelled scan", () => {
+  it("says cancelled, not failed", () => {
+    render(<ScanList scans={[scan({ status: "failed", score: null, cancelled: true })]} />);
+    expect(screen.getByText("cancelled")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).toBeNull();
   });
 });

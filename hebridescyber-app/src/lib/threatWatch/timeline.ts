@@ -50,12 +50,16 @@ export function episodeStart(events: readonly TimelineEvent[]): string | null {
 
 /**
  * Where a fix stands, for reports. `patched` is the customer's word until a
- * check confirms it; `accepted` and `gone` are never fixed.
+ * check confirms it; `accepted`, `gone` and `not_affected` are never fixed.
  */
-export type FixState = "fixed" | "patched" | "open" | "accepted" | "gone";
+export type FixState = "fixed" | "patched" | "open" | "accepted" | "gone" | "not_affected";
 
-/** Fixed within 14 days of us finding it: only a confirmed fix is ever "yes". */
-export type WithinWindow = "yes" | "no" | "pending" | "unconfirmed";
+/**
+ * Fixed within 14 days of us finding it: only a confirmed fix is ever "yes".
+ * `not_applicable` is an approved "not affected" statement: there was nothing
+ * to fix, so it is in neither the on-time nor the late count.
+ */
+export type WithinWindow = "yes" | "no" | "pending" | "unconfirmed" | "not_applicable";
 
 export type ExposureTimeline = {
   openedAt: string;
@@ -89,6 +93,8 @@ export function fixState(status: ExposureStatus | null): FixState {
       return "patched";
     case "risk_accepted":
       return "accepted";
+    case "not_affected":
+      return "not_affected";
     default:
       return "open";
   }
@@ -128,6 +134,7 @@ function withinWindow(state: FixState, opened: number, patched: number | null, v
     return fixedAt === null ? "unconfirmed" : fixedAt <= limit ? "yes" : "no";
   }
   if (state === "gone") return "unconfirmed";
+  if (state === "not_affected") return "not_applicable";
   if (state === "patched") return patched !== null && patched > limit ? "no" : "unconfirmed";
   // Open, or the risk accepted: an accepted risk isn't a fix, so the clock runs on.
   return now > limit ? "no" : "pending";
@@ -155,25 +162,46 @@ export type ThreatMetrics = {
   open: number;
   accepted: number;
   gone: number;
+  /** Approved "not affected" statements: neither fixed nor open. */
+  notAffected: number;
   within14: number;
   late: number;
 };
 
+/** The middle value, ignoring unknowns. Null when there are none. */
+function median(values: ReadonlyArray<number | null>): number | null {
+  const known = values.filter((v): v is number => v !== null).sort((a, b) => a - b);
+  const mid = Math.floor(known.length / 2);
+  return known.length === 0 ? null : known.length % 2 ? known[mid] : Math.round((known[mid - 1] + known[mid]) / 2);
+}
+
 export function threatMetrics(dates: ThreatDates, timelines: readonly ExposureTimeline[]): ThreatMetrics {
-  const count = (f: (t: ExposureTimeline) => boolean) => timelines.filter(f).length;
   const firstAlertedAt = timelines.map((t) => t.firstAlertedAt).filter((a): a is string => a !== null).sort((a, b) => Date.parse(a) - Date.parse(b))[0] ?? null;
-  const fixes = timelines.map((t) => t.timeToFixMs).filter((t): t is number => t !== null).sort((a, b) => a - b);
-  const mid = Math.floor(fixes.length / 2);
+  return { timeToAlertMs: timeToAlertMs(dates, firstAlertedAt), firstAlertedAt, ...fixCounts(timelines) };
+}
+
+export type PooledMetrics = Omit<ThreatMetrics, "timeToAlertMs" | "firstAlertedAt"> & { threats: number; medianTimeToAlertMs: number | null };
+
+/**
+ * Several threats' numbers as one (a client's, or a whole portfolio's). Fix
+ * times pool every asset; the time to alert is the middle one over the
+ * threats, because each threat has one first alert per account.
+ */
+export function poolMetrics(items: ReadonlyArray<{ metrics: Pick<ThreatMetrics, "timeToAlertMs">; timelines: readonly ExposureTimeline[] }>): PooledMetrics {
+  return { threats: items.length, medianTimeToAlertMs: median(items.map((i) => i.metrics.timeToAlertMs)), ...fixCounts(items.flatMap((i) => i.timelines)) };
+}
+
+function fixCounts(timelines: readonly ExposureTimeline[]): Omit<ThreatMetrics, "timeToAlertMs" | "firstAlertedAt"> {
+  const count = (f: (t: ExposureTimeline) => boolean) => timelines.filter(f).length;
   return {
-    timeToAlertMs: timeToAlertMs(dates, firstAlertedAt),
-    firstAlertedAt,
-    medianTimeToFixMs: fixes.length === 0 ? null : fixes.length % 2 ? fixes[mid] : Math.round((fixes[mid - 1] + fixes[mid]) / 2),
+    medianTimeToFixMs: median(timelines.map((t) => t.timeToFixMs)),
     total: timelines.length,
     fixed: count((t) => t.state === "fixed"),
     patchedUnconfirmed: count((t) => t.state === "patched"),
     open: count((t) => t.state === "open"),
     accepted: count((t) => t.state === "accepted"),
     gone: count((t) => t.state === "gone"),
+    notAffected: count((t) => t.state === "not_affected"),
     within14: count((t) => t.within14 === "yes"),
     late: count((t) => t.within14 === "no"),
   };
@@ -193,6 +221,7 @@ export const WITHIN_LABELS: Record<WithinWindow, string> = {
   no: "No",
   pending: "Still inside 14 days",
   unconfirmed: "Not confirmed",
+  not_applicable: "Not applicable (marked not affected)",
 };
 
 export const FIX_STATE_LABELS: Record<FixState, string> = {
@@ -201,6 +230,7 @@ export const FIX_STATE_LABELS: Record<FixState, string> = {
   open: "Not fixed",
   accepted: "Risk accepted, not fixed",
   gone: "No longer seen, not confirmed fixed",
+  not_affected: "Not affected (approved statement), not a fix",
 };
 
 // ---- Deadlines ------------------------------------------------------------------------

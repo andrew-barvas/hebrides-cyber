@@ -142,6 +142,17 @@ describe("AssetRegister", { timeout: 15_000 }, () => {
     expect(screen.queryByRole("button", { name: "Load 50 more" })).not.toBeInTheDocument();
   });
 
+  it("downloads the filtered list as CSV, and says so when it can't", async () => {
+    on("/api/asset-register", listBody([row()]));
+    render(<AssetRegister token="tok" />);
+    await screen.findByRole("button", { name: "Download CSV" });
+    on("/api/asset-register", listBody([row()]));
+    await userEvent.selectOptions(screen.getByLabelText("Criticality", { selector: "select" }), "high");
+    await userEvent.click(await screen.findByRole("button", { name: "Download these as CSV" }));
+    expect(await screen.findByText("The list couldn't be downloaded. Try again in a minute.")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/asset-register?criticality=high&format=csv", { headers: { Authorization: "Bearer tok" } });
+  });
+
   it("hides a column on request", async () => {
     on("/api/findings/accounts", { accounts: [] });
     on("/api/estate/map", { domains: [] });
@@ -159,11 +170,21 @@ describe("AssetRegister", { timeout: 15_000 }, () => {
     on("/api/findings/accounts", { accounts: [] });
     on("/api/estate/map", { domains: [] });
     on("/api/asset-register?", listBody([]));
-    render(<AssetRegister token="t" />);
+    render(<AssetRegister token="t" agentAvailable />);
     await screen.findByText("Nothing here yet");
     expect(screen.getByRole("link", { name: "Assets page" })).toHaveAttribute("href", "/dashboard/assets");
     expect(screen.getByRole("link", { name: "office kit" })).toHaveAttribute("href", "/dashboard/cyber-essentials/kit");
     expect(screen.getByRole("link", { name: "device agent" })).toHaveAttribute("href", "/dashboard/cyber-essentials/devices");
+  });
+
+  it("leaves the device agent out while there's nothing to install", async () => {
+    on("/api/findings/accounts", { accounts: [] });
+    on("/api/estate/map", { domains: [] });
+    on("/api/asset-register?", listBody([]));
+    render(<AssetRegister token="t" agentAvailable={false} />);
+    await screen.findByText("Nothing here yet");
+    expect(screen.getByRole("link", { name: "office kit" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "device agent" })).not.toBeInTheDocument();
   });
 
   it("switches account and links detail pages to it", async () => {

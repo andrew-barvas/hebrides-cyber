@@ -18,6 +18,9 @@
 // Certificate Transparency logs, scoped to the site's registrable domain.
 import { resolve4, resolveCname } from "node:dns/promises";
 import { isWithinDomain, ownerDomain } from "./registrableDomain";
+import { hostAllowedInRun } from "../toolHalt";
+import { isNoAnswer } from "./httpProbe";
+import { noSuchRecord } from "./dnsAnswer";
 
 export type TakeoverEvidence = { kind: "nxdomain" } | { kind: "body"; marker: string };
 
@@ -43,7 +46,8 @@ export const TAKEOVER_PROVIDERS: TakeoverProvider[] = [
   { name: "Azure Blob Storage", cname: /\.blob\.core\.windows\.net$/i, evidence: NX, confidence: "high" },
   { name: "Azure CDN", cname: /\.azureedge\.net$/i, evidence: NX, confidence: "high" },
   { name: "AWS Elastic Beanstalk", cname: /\.elasticbeanstalk\.com$/i, evidence: NX, confidence: "high" },
-  { name: "Amazon S3", cname: /\.s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com$/i, evidence: { kind: "body", marker: "NoSuchBucket" }, confidence: "high" },
+  // "-" is a separator only. In the character class too, a long name with hyphens takes exponential time.
+  { name: "Amazon S3", cname: /\.s3(?:[.-][a-z0-9]+)*\.amazonaws\.com$/i, evidence: { kind: "body", marker: "NoSuchBucket" }, confidence: "high" },
   { name: "GitHub Pages", cname: /\.github\.io$/i, evidence: { kind: "body", marker: "There isn't a GitHub Pages site here." }, confidence: "high" },
   { name: "Bitbucket", cname: /\.bitbucket\.io$/i, evidence: { kind: "body", marker: "Repository not found" }, confidence: "high" },
   { name: "Pantheon", cname: /\.pantheonsite\.io$/i, evidence: { kind: "body", marker: "The gods are wise, but do not know of the site which you seek." }, confidence: "high" },
@@ -64,7 +68,7 @@ export type DanglingRecord = {
 };
 
 export type TakeoverResult =
-  | { status: "checked"; hostsChecked: number; dangling: DanglingRecord[] }
+  | { status: "checked"; hostsChecked: number; dangling: DanglingRecord[]; incompleteChecks?: string[] }
   | { status: "not_applicable"; note: string }
   | { status: "error"; note: string };
 
@@ -82,7 +86,7 @@ export function matchProvider(cname: string): TakeoverProvider | null {
 /** The hosts worth checking: the site itself plus CT-log subdomains inside
  *  its owner's domain (never a hosting platform's shared one), wildcards
  *  dropped, de-duplicated, capped. */
-export function candidateHosts(targetHost: string, subdomains: string[]): string[] {
+export function candidateHosts(targetHost: string, subdomains: string[], max = MAX_HOSTS): string[] {
   const domain = ownerDomain(targetHost);
   if (!domain) return [];
   const hosts = new Set<string>([targetHost.toLowerCase()]);
@@ -93,7 +97,7 @@ export function candidateHosts(targetHost: string, subdomains: string[]): string
       hosts.add(host);
     }
   }
-  return [...hosts].sort().slice(0, MAX_HOSTS);
+  return [...hosts].sort().slice(0, max);
 }
 
 /** node:dns/promises lookups take no AbortSignal, so bound them here. The
@@ -107,12 +111,16 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-/** True only on a definitive NXDOMAIN — every other failure is "unknown". */
+/** Thrown when a lookup or page got no answer, so the host is neither dangling nor fine. */
+class NoAnswer extends Error {}
+
+/** True only on a definitive NXDOMAIN; a failed lookup is NoAnswer. */
 async function isNxdomain(name: string): Promise<boolean> {
   try {
     await withTimeout(resolve4(name), DNS_TIMEOUT_MS);
     return false;
   } catch (err) {
+    if (!noSuchRecord(err)) throw new NoAnswer();
     return (err as NodeJS.ErrnoException).code === "ENOTFOUND";
   }
 }
@@ -120,24 +128,29 @@ async function isNxdomain(name: string): Promise<boolean> {
 async function bodyContains(host: string, marker: string): Promise<boolean> {
   // http first: an unclaimed resource usually has no certificate for the
   // customer's hostname, so https fails before the provider's page loads.
+  let answered = false;
   for (const scheme of ["http", "https"]) {
     try {
       const res = await fetch(`${scheme}://${host}/`, { redirect: "manual", signal: AbortSignal.timeout(HTTP_TIMEOUT_MS) });
       const body = (await res.text()).slice(0, BODY_LIMIT);
       if (body.includes(marker)) return true;
+      if (!isNoAnswer(res.status)) answered = true;
     } catch {
       // try the next scheme
     }
   }
+  if (!answered) throw new NoAnswer();
   return false;
 }
 
+/** Throws when a lookup or page got no answer. */
 export async function checkHost(host: string): Promise<DanglingRecord | null> {
   let cnames: string[];
   try {
     cnames = await withTimeout(resolveCname(host), DNS_TIMEOUT_MS);
-  } catch {
-    return null; // no CNAME (or unresolvable) — nothing dangling to point at
+  } catch (err) {
+    if (!noSuchRecord(err)) throw new NoAnswer();
+    return null; // no CNAME — nothing dangling to point at
   }
   for (const cname of cnames) {
     const provider = matchProvider(cname);
@@ -164,13 +177,20 @@ export async function checkTakeover(targetUrl: string, subdomains: string[]): Pr
   } catch {
     return { status: "error", note: "Invalid target URL" };
   }
-  const hosts = candidateHosts(targetHost, subdomains);
+  // An engagement run contacts only hosts in its signed scope. The rest weren't
+  // looked at, so findings about them must stay open (findingLifecycle.ts).
+  const known = candidateHosts(targetHost, subdomains, Infinity);
+  const hosts = known.filter((h) => hostAllowedInRun(h)).slice(0, MAX_HOSTS);
+  const incompleteChecks = known.some((h) => !hostAllowedInRun(h)) ? ["takeover.dangling-cname"] : [];
   if (hosts.length === 0) return { status: "not_applicable", note: "No registrable domain to check (e.g. a bare IP address)." };
 
   const dangling: DanglingRecord[] = [];
   for (let i = 0; i < hosts.length; i += CONCURRENCY) {
-    const batch = await Promise.all(hosts.slice(i, i + CONCURRENCY).map((h) => checkHost(h).catch(() => null)));
+    const batch = await Promise.all(hosts.slice(i, i + CONCURRENCY).map((h) => checkHost(h).catch(() => {
+      incompleteChecks.push(`takeover.dangling-cname:${h}`);
+      return null;
+    })));
     for (const record of batch) if (record) dangling.push(record);
   }
-  return { status: "checked", hostsChecked: hosts.length, dangling };
+  return { status: "checked", hostsChecked: hosts.length, dangling, ...(incompleteChecks.length ? { incompleteChecks } : {}) };
 }

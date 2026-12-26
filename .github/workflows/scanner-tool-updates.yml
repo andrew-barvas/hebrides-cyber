@@ -10,9 +10,10 @@ name: Scanner tool updates
 #   - stable releases only, at least 14 days old, never a downgrade;
 #   - the new asset is downloaded and hashed here, and cross-checked against
 #     GitHub's or PyPI's published digest;
+#   - docker/scan-tools.sh, which the scan workers install from, moves too;
 #   - an upstream licence change holds the update for a person to review.
-# Each PR runs tool-integration.yml, whose real-binary tests and hard install
-# checks are the gate. A broken bump (changed output, renamed flag) is fixed on
+# Each PR starts tool-integration.yml, whose real-binary tests and hard install
+# checks are the gate (sast-rules.yml for opengrep, db-tests.yml for postgrest). A broken bump (changed output, renamed flag) is fixed on
 # its branch by the weekly Claude maintenance routine or a session. Nothing is
 # merged automatically.
 #
@@ -120,7 +121,7 @@ jobs:
           branch=$(jq -r '.[0].branch' /tmp/update.json)
           title=$(jq -r '.[0].title' /tmp/update.json)
           jq -r '.[0].body' /tmp/update.json > /tmp/body.md
-          if [ "$(jq -r '.[0].status' /tmp/update.json)" != "update" ] || git diff --quiet -- ../.github/workflows; then
+          if [ "$(jq -r '.[0].status' /tmp/update.json)" != "update" ] || git diff --quiet -- ../.github/workflows docker/scan-tools.sh; then
             echo "Nothing to change for $TOOL (released or held since the check)."
             exit 0
           fi
@@ -136,9 +137,13 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add ../.github/workflows
+          git add ../.github/workflows docker/scan-tools.sh
           git commit -m "$title"
-          git push "$remote" "HEAD:refs/heads/$branch"
+          # A public repository can be read with any token, so only the push shows what this one may do.
+          if ! git push "$remote" "HEAD:refs/heads/$branch"; then
+            echo "::error::The push was refused. GH_PAT needs Contents, Pull requests and Workflows (read and write) on this repository, and must not have expired. See docs/OWNER-TODO.md OT-49."
+            exit 1
+          fi
           gh label create tool-update --color 1d76db --description "Scanner tool version bump" --force > /dev/null
           url=$(gh pr create --base "${GITHUB_REF_NAME}" --head "$branch" --title "$title" --body-file /tmp/body.md --label tool-update)
           echo "Opened $url" | tee -a "$GITHUB_STEP_SUMMARY"

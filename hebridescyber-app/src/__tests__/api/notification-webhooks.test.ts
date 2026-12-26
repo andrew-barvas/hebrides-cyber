@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { authenticateApiRequestMock } = vi.hoisted(() => ({
+const { authenticateApiRequestMock, clearMock } = vi.hoisted(() => ({
+  clearMock: vi.fn(),
   authenticateApiRequestMock: vi.fn(),
 }));
 
@@ -27,6 +28,8 @@ vi.mock("@/lib/apiAuth", () => ({
   supabaseAdmin: { from: (table: string) => makeBuilder(table) },
 }));
 
+vi.mock("@/lib/chatAlertHealth", () => ({ clearChatFailure: clearMock }));
+
 import handler from "@/pages/api/account/notification-webhooks";
 
 const OWNER_ID = "22222222-2222-2222-2222-222222222222";
@@ -38,6 +41,7 @@ function mockReqRes(method: RequestMethod, body: Record<string, unknown> = {}) {
 describe("POST /api/account/notification-webhooks", () => {
   beforeEach(() => {
     queues = {};
+    clearMock.mockReset().mockResolvedValue(undefined);
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
   });
 
@@ -63,6 +67,13 @@ describe("POST /api/account/notification-webhooks", () => {
     expect(res._getStatusCode()).toBe(400);
   });
 
+  it("explains that a retired Teams link needs replacing", async () => {
+    const { req, res } = mockReqRes("POST", { msTeamsWebhookUrl: "https://outlook.office.com/webhook/x" });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(400);
+    expect(JSON.parse(res._getData()).error).toContain("switched off this kind of Teams link");
+  });
+
   it("rejects a caller authenticated via API key rather than a session", async () => {
     authenticateApiRequestMock.mockResolvedValue({ ownerId: OWNER_ID, via: "key" });
     const { req, res } = mockReqRes("POST", { slackWebhookUrl: "https://hooks.slack.com/services/x" });
@@ -78,6 +89,31 @@ describe("POST /api/account/notification-webhooks", () => {
     expect(res._getStatusCode()).toBe(200);
   });
 
+  it("starts afresh for the channel whose link was saved, and only that one", async () => {
+    queues.users = [{ data: { is_admin: false }, error: null }];
+    queues.subscriptions = [{ data: { owner: OWNER_ID }, error: null }, { data: null, error: null }];
+    const { req, res } = mockReqRes("POST", { slackWebhookUrl: null });
+    await handler(req, res);
+    expect(clearMock.mock.calls.map((c) => c.slice(1))).toEqual([[OWNER_ID, "slack"]]);
+  });
+
+  it("lists the channels whose last alert failed", async () => {
+    const failures = [{ channel: "slack", last_failed_at: "2026-12-25T10:00:00Z" }];
+    queues.chat_alert_failures = [{ data: failures, error: null }];
+    const { req, res } = mockReqRes("GET");
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(200);
+    expect(JSON.parse(res._getData())).toEqual({ failures });
+  });
+
+  it("answers 500, not an empty list, when failures can't be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    queues.chat_alert_failures = [{ data: null, error: { message: "db" } }];
+    const { req, res } = mockReqRes("GET");
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+  });
+
   it("rejects a non-admin caller with no existing subscription, rather than silently no-op'ing", async () => {
     queues.users = [{ data: { is_admin: false }, error: null }];
     queues.subscriptions = [{ data: null, error: null }];
@@ -90,13 +126,13 @@ describe("POST /api/account/notification-webhooks", () => {
     queues.users = [{ data: { is_admin: true }, error: null }];
     queues.subscriptions = [{ data: null, error: null }];
     queues.subscriptions.push({ data: null, error: null }); // the insert() call
-    const { req, res } = mockReqRes("POST", { msTeamsWebhookUrl: "https://outlook.office.com/webhook/x" });
+    const { req, res } = mockReqRes("POST", { msTeamsWebhookUrl: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x" });
     await handler(req, res);
     expect(res._getStatusCode()).toBe(200);
   });
 
   it("rejects an unsupported HTTP method", async () => {
-    const { req, res } = mockReqRes("GET");
+    const { req, res } = mockReqRes("DELETE");
     await handler(req, res);
     expect(res._getStatusCode()).toBe(405);
   });

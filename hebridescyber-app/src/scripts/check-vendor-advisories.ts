@@ -14,6 +14,7 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { FEED_LABELS, ADVISORY_FEEDS, logSafe } from "../lib/threatWatch/advisoryFeeds";
 import { runAdvisoryIntake } from "../lib/threatWatch/advisoryJob";
 import { threatWatchEnabled } from "../lib/threatWatch/config";
+import { recordRun, RUN_JOBS } from "../lib/threatWatch/watermark";
 
 async function main() {
   if (!threatWatchEnabled()) {
@@ -22,12 +23,13 @@ async function main() {
   }
   const dryRun = process.argv.includes("--dry-run");
   const supabaseAdmin = createScriptSupabase();
+  const startedAt = new Date().toISOString();
   const s = await runAdvisoryIntake(supabaseAdmin, {}, { dryRun, log: (line) => console.log(line) });
 
   const perFeed = ADVISORY_FEEDS.map((f) => `${FEED_LABELS[f]} ${s.candidates[f]}`).join(", ");
   console.log(
     `Vendor advisories${dryRun ? " (dry run)" : ""}: qualifying ${perFeed}; ${s.drafted.length} new draft(s) [${s.drafted.map((k) => logSafe(k, 90)).join(", ")}], ` +
-      `${s.enriched.length} existing draft(s) given a source, ${s.known} already in the catalogue, ${s.errors.length} error(s).`
+      `${s.enriched.length} existing draft(s) given a source, ${s.known} already in the catalogue, details stored for ${s.factsStored}, ${s.errors.length} error(s).`
   );
   for (const e of s.enriched) console.log(`  + ${logSafe(e)}`);
   for (const f of ADVISORY_FEEDS) {
@@ -35,8 +37,17 @@ async function main() {
   }
   if (s.skipped) console.log(`  skipped: ${s.skipped}`);
   if (s.migrationPending) console.log("Migration 096 is not applied — vendor-advisory drafts did nothing.");
+  if (s.factsPending) console.log("Migration 102 is not applied — the advisory details were not stored.");
   for (const n of s.notices) console.log(`::notice::${logSafe(n, 240)}`);
   for (const err of s.errors) console.error(`  - ${logSafe(err, 240)}`);
+  // /threats says so when this check fails, because its automatic list shows these advisories.
+  if (!dryRun && !s.skipped) {
+    const recordError = await recordRun(supabaseAdmin, RUN_JOBS.vendorAdvisories, { startedAt, ...(s.errors.length > 0 ? { error: s.errors.join("; ") } : { succeededAt: new Date().toISOString(), error: null }) });
+    if (recordError) {
+      console.error(`  - ${logSafe(recordError, 240)}`);
+      process.exit(1);
+    }
+  }
   if (s.errors.length > 0) process.exit(1);
 }
 

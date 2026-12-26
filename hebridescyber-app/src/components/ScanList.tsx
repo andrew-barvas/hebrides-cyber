@@ -6,9 +6,13 @@ import Link from "next/link";
 export type Scan = {
   id: string;
   target_url: string;
-  status: "pending" | "queued" | "running" | "completed" | "failed";
+  status: "pending" | "queued" | "running" | "completed" | "failed" | "rechecked";
   created_at: string;
   score?: number | null;
+  /** Failed because someone cancelled it. */
+  cancelled?: boolean;
+  /** On a team's account, not your own: only its owner can delete it. */
+  shared?: boolean;
   sharedByEmail?: string | null;
 };
 
@@ -80,9 +84,9 @@ export default function ScanList({ scans, onDelete }: Props) {
                     table wider than its container. */}
                 <td className="block py-1 font-mono text-xs text-neon/80 break-all sm:table-cell sm:min-w-[140px] sm:px-5 sm:py-3">
                   {scan.target_url}
-                  {scan.sharedByEmail && (
+                  {(scan.shared || scan.sharedByEmail) && (
                     <span className="mt-0.5 block font-sans text-[10px] font-normal text-cybermuted">
-                      shared by {scan.sharedByEmail}
+                      shared by {scan.sharedByEmail ?? "a team you're on"}
                     </span>
                   )}
                 </td>
@@ -100,7 +104,7 @@ export default function ScanList({ scans, onDelete }: Props) {
                   data-label="Status"
                   className="flex items-center justify-between gap-3 py-1 before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:px-4 sm:py-3 sm:before:hidden"
                 >
-                  <StatusBadge status={scan.status} neverStarted={isNeverStarted(scan)} />
+                  <StatusBadge status={scan.status} neverStarted={isNeverStarted(scan)} cancelled={scan.cancelled} />
                 </td>
                 <td
                   data-label="Date"
@@ -124,6 +128,13 @@ export default function ScanList({ scans, onDelete }: Props) {
                       >
                         View report →
                       </Link>
+                    ) : scan.status === "failed" ? (
+                      <Link
+                        href={`/dashboard/scans/${scan.id}`}
+                        className="text-xs font-medium text-cybermuted hover:text-neon whitespace-nowrap"
+                      >
+                        See why →
+                      </Link>
                     ) : isNeverStarted(scan) ? (
                       <Link
                         href="/dashboard/assets#domain-verification"
@@ -132,9 +143,12 @@ export default function ScanList({ scans, onDelete }: Props) {
                         Verify domain →
                       </Link>
                     ) : (
-                      <span className="text-xs text-cybermuted">—</span>
+                      // Follow it, or cancel it, on its own page.
+                      <Link href={`/dashboard/scans/${scan.id}`} className="text-xs font-medium text-cybermuted hover:text-neon whitespace-nowrap">
+                        View →
+                      </Link>
                     )}
-                    {onDelete && (
+                    {onDelete && !scan.shared && (
                       deletingId === scan.id ? (
                         <span className="text-xs text-cybermuted">Deleting…</span>
                       ) : confirmId === scan.id ? (
@@ -197,7 +211,8 @@ export function isNeverStarted(scan: Pick<Scan, "status" | "created_at">, now: n
   return scan.status === "pending" && now - new Date(scan.created_at).getTime() > NEVER_STARTED_AFTER_MS;
 }
 
-function StatusBadge({ status, neverStarted = false }: { status: Scan["status"]; neverStarted?: boolean }) {
+function StatusBadge({ status, neverStarted = false, cancelled = false }: { status: Scan["status"]; neverStarted?: boolean; cancelled?: boolean }) {
+  if (cancelled) return <span className="inline-flex items-center rounded-full bg-cybertext/10 px-2 py-0.5 text-xs font-medium text-cybertext/60">cancelled</span>;
   if (neverStarted) {
     return (
       <span
@@ -214,6 +229,8 @@ function StatusBadge({ status, neverStarted = false }: { status: Scan["status"];
     running:   "bg-amber-400/10 text-amber-400",
     completed: "bg-neon/10 text-neon",
     failed:    "bg-red-400/10 text-red-400",
+    // A recheck of one threat (versionRecheck.ts): it has no report or score.
+    rechecked: "bg-cybertext/10 text-cybertext/60",
   };
   const labels: Record<Scan["status"], string> = {
     pending:   "pending",
@@ -221,6 +238,7 @@ function StatusBadge({ status, neverStarted = false }: { status: Scan["status"];
     running:   "scanning",
     completed: "completed",
     failed:    "failed",
+    rechecked: "recheck",
   };
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${colours[status]}`}>

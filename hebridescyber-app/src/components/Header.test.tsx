@@ -58,10 +58,10 @@ beforeEach(() => {
   signOutMock.mockReset().mockResolvedValue(undefined);
 });
 
-const MARKETING_LINKS = ["Services", "What We Check", "Pricing", "Blog", "Contact"];
+const MARKETING_LINKS = ["Products", "Solutions", "Pricing", "Resources", "Contact"];
 
 async function renderSignedOut() {
-  render(<Header />);
+  render(<Header showThreats />);
   await waitFor(() => expect(screen.getByText("Sign in")).toBeInTheDocument());
 }
 
@@ -70,7 +70,7 @@ async function renderSignedIn(pathname: string, isAdmin = false) {
   state.session = { user: { id: "user-1" } };
   state.isAdmin = isAdmin;
   document.cookie = `${SESSION_COOKIE}=x`;
-  render(<Header />);
+  render(<Header showThreats />);
   await waitFor(() => expect(screen.getByText("Sign out")).toBeInTheDocument());
 }
 
@@ -82,20 +82,20 @@ describe("Header — loading the Supabase client only when needed", () => {
   });
 
   it("picks up a sign-in on the next navigation, without a page reload", async () => {
-    const { rerender } = render(<Header />);
+    const { rerender } = render(<Header showThreats />);
     await waitFor(() => expect(screen.getByText("Sign in")).toBeInTheDocument());
 
     state.session = { user: { id: "user-1" } };
     document.cookie = `${SESSION_COOKIE}=x`;
     state.pathname = "/dashboard";
-    rerender(<Header />);
+    rerender(<Header showThreats />);
 
     await waitFor(() => expect(screen.getByText("Sign out")).toBeInTheDocument());
   });
 
   it("loads the client on a sign-in callback URL so it can finish the sign-in", async () => {
     window.history.replaceState(null, "", "/?code=abc");
-    render(<Header />);
+    render(<Header showThreats />);
     await waitFor(() => expect(onAuthStateChangeMock).toHaveBeenCalled());
   });
 
@@ -150,5 +150,92 @@ describe("Header — marketing nav vs app-shell nav", () => {
       expect(within(drawer).queryByText(label)).not.toBeInTheDocument();
     }
     expect(within(drawer).getByText("Dashboard")).toBeInTheDocument();
+  });
+});
+
+describe("Header, free check button", () => {
+  it("links signed-out visitors to the free check, in the bar and in the mobile drawer", async () => {
+    await renderSignedOut();
+    expect(screen.getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+    fireEvent.click(screen.getByLabelText("Open navigation menu"));
+    const drawer = document.getElementById("mobile-nav")!;
+    expect(within(drawer).getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+  });
+
+  it("is hidden once signed in", async () => {
+    await renderSignedIn("/blog");
+    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
+  });
+
+  it("never shows on the app shell, even before the session check answers", () => {
+    state.pathname = "/dashboard";
+    render(<Header />);
+    expect(screen.queryByText("Check my site free")).not.toBeInTheDocument();
+  });
+});
+
+describe("Header, threat advisories off", () => {
+  it("leaves the advisories and Threat Watch out, so no page links to a 404", () => {
+    render(<Header />);
+    expect(screen.queryByText("Threat advisories")).not.toBeInTheDocument();
+    expect(screen.queryByText("Threat Watch")).not.toBeInTheDocument();
+    expect(screen.getByText("Blog")).toBeInTheDocument();
+  });
+});
+
+describe("Header menus", () => {
+  const hrefs = (el: HTMLElement) => within(el).getAllByRole("link").map((a) => a.getAttribute("href"));
+
+  it("opens Products to every live product, and never to unlaunched Exploit", async () => {
+    render(<Header showThreats threatWatch />);
+    const button = screen.getByRole("button", { name: "Products" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: /^Scanner/ })).not.toBeInTheDocument();
+
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(hrefs(document.getElementById(button.getAttribute("aria-controls")!)!)).toEqual(["/scanner", "/threat-watch", "/lookout", "/check"]);
+    expect(document.querySelector('a[href*="/exploit"]')).toBeNull();
+  });
+
+  it("closes on Escape and puts focus back on the button", () => {
+    render(<Header />);
+    const button = screen.getByRole("button", { name: "Resources" });
+    fireEvent.click(button);
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveFocus();
+  });
+
+  it("closes when focus or a click moves elsewhere", () => {
+    render(<Header />);
+    const products = screen.getByRole("button", { name: "Products" });
+    fireEvent.click(products);
+    fireEvent.pointerDown(document.body);
+    expect(products).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(products);
+    fireEvent.blur(products, { relatedTarget: screen.getByRole("button", { name: "Solutions" }) });
+    expect(products).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("marks the current page", () => {
+    state.pathname = "/scanner";
+    render(<Header />);
+    fireEvent.click(screen.getByRole("button", { name: "Products" }));
+    expect(screen.getByRole("link", { name: /^Scanner/ })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("offers a new visitor the free check as well as sign-in", async () => {
+    await renderSignedOut();
+    expect(screen.getByRole("link", { name: "Check my site free" })).toHaveAttribute("href", "/check");
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+  });
+
+  it("closes the mobile menu on Escape", () => {
+    render(<Header />);
+    fireEvent.click(screen.getByLabelText("Open navigation menu"));
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.getElementById("mobile-nav")).toBeNull();
+    expect(screen.getByLabelText("Open navigation menu")).toHaveFocus();
   });
 });

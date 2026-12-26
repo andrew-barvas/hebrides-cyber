@@ -17,13 +17,25 @@
 // Run-time flags in src/worker/tools/customNuclei.ts repeat the important
 // limits (no interactsh, no code or headless, no local file access), so a
 // validator gap would still not be enough to reach the worker.
+//
+// nuclei drops a template it doesn't like without a word, so what it would
+// certainly refuse is refused here too, where the customer can be told. Those
+// rules were read from the source of the version the workers run (v3.11.1).
 import YAML from "yaml";
+import { activeTestingEnabled } from "./activeTesting";
+import { goRegexProblem } from "./goRegex";
 
 export const MAX_TEMPLATE_BYTES = 16 * 1024;
 export const MAX_TEMPLATES_PER_OWNER = 20;
 export const MAX_HTTP_BLOCKS = 5;
 export const MAX_REQUESTS_PER_TEMPLATE = 60;
 export const MAX_REDIRECTS_ALLOWED = 3;
+
+/** Told to a customer whenever they list, save or switch a check. Null while their checks do run. */
+export function customChecksNotice(): string | null {
+  if (activeTestingEnabled()) return null;
+  return "Your own checks are paused. They can send test input to a site, and active testing is switched off, so scans don't run them. You can still add and change them.";
+}
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 export type CustomSeverity = (typeof SEVERITIES)[number];
@@ -36,6 +48,18 @@ const PROTOCOL_KEYS = new Set(["code", "headless", "javascript", "network", "tcp
 const HTTP_BLOCK_KEYS = new Set(["id", "name", "method", "path", "raw", "headers", "body", "matchers", "matchers-condition", "extractors", "stop-at-first-match", "redirects", "max-redirects", "req-condition", "attack", "payloads"]);
 const MATCHER_TYPES = new Set(["word", "regex", "status", "size", "binary"]);
 const EXTRACTOR_TYPES = new Set(["regex", "kval", "json", "xpath"]);
+const INFO_KEYS = new Set(["name", "author", "tags", "description", "impact", "reference", "severity", "metadata", "classification", "remediation"]);
+const MATCHER_KEYS = ["type", "name", "condition", "match-all", "negative", "internal", "part"];
+const MATCHER_KEYS_BY_TYPE: Record<string, string[]> = {
+  status: ["status"],
+  size: ["size"],
+  word: ["words", "encoding", "case-insensitive"],
+  regex: ["regex", "encoding", "case-insensitive"],
+  binary: ["binary", "encoding", "case-insensitive"],
+};
+// A key of another matcher type is only ignored by nuclei while it is unset.
+const ALL_MATCHER_KEYS = new Set([...MATCHER_KEYS, ...Object.values(MATCHER_KEYS_BY_TYPE).flat()]);
+const EXTRACTOR_KEYS = new Set(["name", "type", "regex", "group", "kval", "json", "xpath", "attribute", "part", "internal", "case-insensitive"]);
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
 const BASE_VARIABLES = new Set(["BaseURL", "RootURL", "Hostname", "Host", "Port", "Path", "File", "Scheme", "FQDN", "RDN", "DN", "TLD", "SD"]);
@@ -49,6 +73,10 @@ const SAFE_FUNCTIONS = new Set([
 export type TemplateCheck = { ok: true; id: string; name: string; severity: CustomSeverity; requests: number } | { ok: false; errors: string[] };
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isUnset = (v: unknown) => v === null || v === undefined || v === false || v === "";
+const isScalar = (v: unknown) => !isRecord(v) && !Array.isArray(v);
+/** Text or a list of text, as nuclei reads an author or tags. */
+const isTextOrList = (v: unknown) => (Array.isArray(v) ? v.every(isScalar) : isScalar(v));
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined ? [] : [v]);
 
 /** Every `{{ ... }}` in `text` must be a known variable, a payload name, or a call to a safe helper. */
@@ -96,6 +124,21 @@ function checkRaw(raw: unknown, where: string, errors: string[]) {
   }
 }
 
+/** nuclei reads a list only from a list, even for one value. */
+function checkList(value: unknown, field: string, where: string, errors: string[]): value is unknown[] {
+  if (Array.isArray(value)) return true;
+  if (value !== undefined && value !== null) errors.push(`${where}: ${field} must be a list, such as ${field}: [...].`);
+  return false;
+}
+
+function checkRegexes(value: unknown, where: string, errors: string[]) {
+  if (!checkList(value, "regex", where, errors)) return;
+  for (const pattern of value) {
+    const problem = typeof pattern === "string" ? goRegexProblem(pattern) : null;
+    if (problem) errors.push(`${where}: the regular expression "${pattern}" can't be used, because ${problem}. Custom checks use Go's regular expressions.`);
+  }
+}
+
 /** Number of payload combinations a block expands to, or an error. */
 function payloadCombinations(payloads: unknown, where: string, attack: unknown, errors: string[]): { names: Set<string>; combos: number } {
   const names = new Set<string>();
@@ -112,6 +155,7 @@ function payloadCombinations(payloads: unknown, where: string, attack: unknown, 
       errors.push(`${where}: payload "${k}" must be an inline list. Files cannot be loaded.`);
       continue;
     }
+    if (v.length === 0) errors.push(`${where}: payload "${k}" is empty.`);
     if (v.some((x) => typeof x !== "string" && typeof x !== "number")) errors.push(`${where}: payload "${k}" may only contain text or numbers.`);
     sizes.push(Math.max(v.length, 1));
   }
@@ -128,10 +172,35 @@ function checkMatchersAndExtractors(block: Record<string, unknown>, where: strin
       errors.push(`${where}: each matcher must be a map.`);
       continue;
     }
-    if (!MATCHER_TYPES.has(String(m.type))) errors.push(`${where}: matcher type "${String(m.type)}" is not allowed. Use word, regex, status, size or binary.`);
+    const type = String(m.type);
+    if (!MATCHER_TYPES.has(type)) {
+      errors.push(`${where}: matcher type "${type}" is not allowed. Use word, regex, status, size or binary.`);
+      continue;
+    }
+    const own = [...MATCHER_KEYS, ...MATCHER_KEYS_BY_TYPE[type]];
+    for (const [key, value] of Object.entries(m)) {
+      if (!own.includes(key) && !(ALL_MATCHER_KEYS.has(key) && isUnset(value))) errors.push(`${where}: "${key}" does not belong in a ${type} matcher.`);
+    }
+    if (type !== "word" && own.includes("case-insensitive") && !isUnset(m["case-insensitive"])) {
+      errors.push(`${where}: case-insensitive only works in a word matcher.${type === "regex" ? " Start the regular expression with (?i) instead." : ""}`);
+    }
+    if (!isUnset(m.condition) && m.condition !== "and" && m.condition !== "or") errors.push(`${where}: a matcher's condition must be "and" or "or", in lower case.`);
+    if (type === "regex") checkRegexes(m.regex, where, errors);
+    else if (type === "word") checkList(m.words, "words", where, errors);
+    else if (type === "binary") {
+      if (checkList(m.binary, "binary", where, errors) && m.binary.some((b) => typeof b === "string" && !/^(?:[0-9a-f]{2})*$/i.test(b))) errors.push(`${where}: binary values must be hexadecimal, two digits for each byte, such as 504b0304.`);
+    } else if (checkList(m[type], type, where, errors) && (m[type] as unknown[]).some((n) => typeof n !== "number" && n !== null)) {
+      errors.push(`${where}: ${type} values must be whole numbers, without quotes.`);
+    }
   }
   for (const e of asArray(block.extractors)) {
     if (!isRecord(e) || !EXTRACTOR_TYPES.has(String(e.type))) errors.push(`${where}: extractor type "${isRecord(e) ? String(e.type) : "?"}" is not allowed. Use regex, kval, json or xpath.`);
+    if (!isRecord(e)) continue;
+    for (const key of Object.keys(e)) if (!EXTRACTOR_KEYS.has(key)) errors.push(`${where}: "${key}" is not allowed in an extractor.`);
+    checkRegexes(e.regex, where, errors);
+    for (const field of ["kval", "json", "xpath"]) checkList(e[field], field, where, errors);
+    if (typeof e.group === "number" && e.group < 0) errors.push(`${where}: an extractor's group can't be negative.`);
+    if (e.type !== "kval" && !isUnset(e["case-insensitive"])) errors.push(`${where}: case-insensitive only works in a kval extractor.`);
   }
 }
 
@@ -158,7 +227,7 @@ export function validateCustomTemplate(source: string): TemplateCheck {
   }
 
   const id = doc.id;
-  if (typeof id !== "string" || !/^[a-z0-9][a-z0-9-]{2,63}$/.test(id)) errors.push("id must be 3 to 64 lowercase letters, digits or hyphens, for example internal-admin-exposed.");
+  if (typeof id !== "string" || !/^(?=.{3,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) errors.push("id must be 3 to 64 lowercase letters and digits, in words joined by single hyphens, for example internal-admin-exposed.");
 
   const info = doc.info;
   let name = "";
@@ -169,9 +238,15 @@ export function validateCustomTemplate(source: string): TemplateCheck {
     else name = info.name.trim();
     if (!SEVERITIES.includes(String(info.severity).toLowerCase() as CustomSeverity)) errors.push(`info.severity must be one of ${SEVERITIES.join(", ")}.`);
     else severity = String(info.severity).toLowerCase() as CustomSeverity;
+    for (const key of Object.keys(info)) if (!INFO_KEYS.has(key)) errors.push(`info: "${key}" is not a template field. Put notes of your own under info.metadata.`);
+    // An absent or blank author is fine: see withDefaultAuthor().
+    for (const key of ["author", "tags"]) if (!isTextOrList(info[key])) errors.push(`info.${key} must be text or a list of text.`);
   }
 
-  const blocks = asArray(doc.http ?? doc[LEGACY_HTTP_KEY]);
+  if (doc.http && doc[LEGACY_HTTP_KEY]) errors.push("Use either http or requests, not both.");
+  const http = doc.http ?? doc[LEGACY_HTTP_KEY];
+  checkList(http, "http", "The template", errors);
+  const blocks = asArray(http);
   if (blocks.length === 0) errors.push("Add an http section with at least one request.");
   if (blocks.length > MAX_HTTP_BLOCKS) errors.push(`Use at most ${MAX_HTTP_BLOCKS} http blocks.`);
 
@@ -183,6 +258,7 @@ export function validateCustomTemplate(source: string): TemplateCheck {
       if (!HTTP_BLOCK_KEYS.has(key)) errors.push(`${where}: "${key}" is not allowed.${["unsafe", "race", "race_count", "pipeline", "fuzzing", "digest-username", "host-redirects", "cookie-reuse"].includes(key) ? " It could send unusual or repeated traffic." : ""}`);
     }
     if (b.method !== undefined && !METHODS.has(String(b.method).toUpperCase())) errors.push(`${where}: method "${String(b.method)}" is not allowed.`);
+    for (const field of ["path", "raw", "matchers", "extractors"]) checkList(b[field], field, where, errors);
     const paths = asArray(b.path);
     const raws = asArray(b.raw);
     if (paths.length === 0 && raws.length === 0) errors.push(`${where}: add a path or a raw request.`);
@@ -200,6 +276,12 @@ export function validateCustomTemplate(source: string): TemplateCheck {
     // matcher words legitimately contain braces.
     const sent = [...paths, ...raws, b.body, ...(isRecord(b.headers) ? Object.values(b.headers) : [])].filter((x): x is string => typeof x === "string");
     sent.forEach((s) => checkExpressions(s, where, names, errors));
+    // nuclei drops a payload list whose name appears nowhere in the block, then
+    // refuses more than one under batteringram, its default.
+    const text = JSON.stringify([b.headers, b.matchers, b.extractors, b.body, b.path, b.raw]);
+    if ([undefined, "batteringram"].includes(b.attack as string | undefined) && [...names].filter((n) => text.includes(n)).length > 1) {
+      errors.push(`${where}: several payload lists need attack: pitchfork or clusterbomb, to say how they combine.`);
+    }
     requests += Math.max(paths.length + raws.length, 1) * combos;
   });
   if (requests > MAX_REQUESTS_PER_TEMPLATE) errors.push(`This template would send ${requests} requests per scan. The limit is ${MAX_REQUESTS_PER_TEMPLATE}.`);
@@ -207,6 +289,43 @@ export function validateCustomTemplate(source: string): TemplateCheck {
   // Belt and braces, on the raw text: an out-of-band callback or file include
   // anywhere in the document, wherever a future nuclei version would read it.
   if (/interactsh|oast\./i.test(source)) errors.push("Out-of-band (interactsh) callbacks are not available in custom checks.");
+  // nuclei reads this YAML comment as "put that file's text here", before it
+  // parses anything, so the parsed document above never shows it.
+  if (/!include:/i.test(source)) errors.push('"!include:" comments are not available in custom checks. Put the whole check in this template.');
 
   return errors.length > 0 ? { ok: false, errors: [...new Set(errors)] } : { ok: true, id: id as string, name, severity, requests };
+}
+
+const DEFAULT_AUTHOR = "customer";
+
+/**
+ * The template with an info.author, which nuclei insists on and we never asked
+ * customers for. Only that one value is added, in place: writing the document
+ * out again could change others (1.10 would become 1.1). Pass a template that
+ * validateCustomTemplate() accepts, and validate what comes back.
+ */
+export function withDefaultAuthor(source: string): string {
+  const doc = YAML.parseDocument(source);
+  const info = doc.get("info");
+  if (!YAML.isMap(info)) return source;
+  const author = info.items.find((p) => YAML.isScalar(p.key) && p.key.value === "author");
+
+  if (author) {
+    const value = author.value;
+    if (!YAML.isNode(value) || !value.range) return source;
+    const js = value.toJS(doc);
+    // [""] is an author to nuclei; [null] is not.
+    const blank = Array.isArray(js) ? js.every((a) => a === null) : js === null || String(js).trim() === "";
+    if (!blank) return source;
+    const after = source.slice(value.range[1]);
+    return `${source.slice(0, value.range[0])} ${DEFAULT_AUTHOR}${after.startsWith("#") ? " " : ""}${after}`;
+  }
+
+  const first = info.items[0]?.key;
+  if (!YAML.isNode(first) || !first.range) return source;
+  const at = first.range[0];
+  const column = at - (source.lastIndexOf("\n", at - 1) + 1);
+  const separator = info.flow ? ", " : `${/\r\n/.test(source) ? "\r\n" : "\n"}${" ".repeat(column)}`;
+  // Quoted in braces, where a JSON template needs it.
+  return `${source.slice(0, at)}${info.flow ? `"author": "${DEFAULT_AUTHOR}"` : `author: ${DEFAULT_AUTHOR}`}${separator}${source.slice(at)}`;
 }

@@ -42,14 +42,15 @@ describe("GET /api/admin/metrics", () => {
   // (£20/£35/£75) — silently understating MRR on every admin panel load.
   // scans queue order matches metrics.ts's own Promise.all construction
   // order: total head-count, then one head-count per SCAN_STATUSES entry
-  // (pending, running, completed, failed), then the last-30-days head-count.
-  function scansQueue(byStatus: Partial<Record<"pending" | "running" | "completed" | "failed", number>>, last30d: number) {
+  // (pending, running, completed, rechecked, failed), then the last-30-days head-count.
+  function scansQueue(byStatus: Partial<Record<"pending" | "running" | "completed" | "rechecked" | "failed", number>>, last30d: number) {
     const total = Object.values(byStatus).reduce((sum, n) => sum + (n ?? 0), 0);
     return [
       { count: total },
       { count: byStatus.pending ?? 0 },
       { count: byStatus.running ?? 0 },
       { count: byStatus.completed ?? 0 },
+      { count: byStatus.rechecked ?? 0 },
       { count: byStatus.failed ?? 0 },
       { count: last30d },
     ];
@@ -119,6 +120,7 @@ describe("GET /api/admin/metrics", () => {
         newSubs30d: number;
         cancellations30d: number;
         churnRatePct: number | null;
+        cancelReasons90d: Array<{ reason: string; count: number }> | null;
       };
     };
     expect(body.mrrUsd).toBe(35); // only the paying pro sub
@@ -131,6 +133,27 @@ describe("GET /api/admin/metrics", () => {
     expect(body.revenue.cancellations30d).toBe(1);
     // active=3 (pro, agency-comp, tier_a), start = 3 - 2 + 1 = 2 → 1/2 = 50%
     expect(body.revenue.churnRatePct).toBe(50);
+    expect(body.revenue.cancelReasons90d).toEqual([]);
+  });
+
+  it("counts Lookout by how often it is paid, and says when that isn't recorded", async () => {
+    requireAdminMock.mockResolvedValue("admin-1");
+    mock.setQueues({
+      users: [{ count: 2 }, { data: [] }],
+      subscriptions: [
+        {
+          data: [
+            { plan: "lookout_essentials", status: "active", source: "stripe", billing_period: "quarterly" },
+            { plan: "lookout_assured", status: "active", source: "stripe", billing_period: null },
+          ],
+        },
+      ],
+      scans: scansQueue({}, 0),
+      audit_logs: [{ count: 0 }, { count: 0 }],
+    });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getJSONData()).toMatchObject({ mrrUsd: 133, revenue: { payingMrrGbp: 133, payingCount: 1, bespokeCount: 0, unknownPeriodCount: 1 } });
   });
 
   it("counts scans in the last 30 days separately from the total, using exact counts not a sampled fetch", async () => {

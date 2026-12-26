@@ -17,6 +17,8 @@
 import { execTool } from "../../lib/execTool";
 import { readFile, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { keepInScope, refuseTarget } from "./agentRun";
+import { withScopeProxy } from "./scopeProxy";
 
 const execFileAsync = execTool;
 
@@ -47,26 +49,23 @@ type StrixJsonEntry = {
 };
 
 export async function runStrix(targetUrl: string): Promise<StrixResult> {
+  const refused = refuseTarget(targetUrl);
+  if (refused) return { status: "error", findings: [], note: refused };
+
   const tmpFile = `/tmp/strix-${randomUUID()}.json`;
 
   try {
-    const env = { ...process.env };
-    if (process.env.STRIX_LLM_API_KEY) {
-      env.STRIX_API_KEY = process.env.STRIX_LLM_API_KEY;
-    }
+    const apiKey = process.env.STRIX_LLM_API_KEY ? { STRIX_API_KEY: process.env.STRIX_LLM_API_KEY } : {};
 
-    await execFileAsync(
-      "strix",
-      [
-        "scan",
-        "--target", targetUrl,
-        "--output", tmpFile,
-        "--format", "json",
-        "--mode", "deep",
-        "--no-interactive",
-      ],
-      { timeout: STRIX_TIMEOUT_MS, env }
-    );
+    const args = [
+      "scan",
+      "--target", targetUrl,
+      "--output", tmpFile,
+      "--format", "json",
+      "--mode", "deep",
+      "--no-interactive",
+    ];
+    await withScopeProxy("STRIX_", (env) => execFileAsync("strix", args, { timeout: STRIX_TIMEOUT_MS, env: { ...env, ...apiKey } }));
 
     let raw: string;
     try {
@@ -75,26 +74,28 @@ export async function runStrix(targetUrl: string): Promise<StrixResult> {
       return { status: "completed", findings: [] };
     }
 
-    const findings: StrixFinding[] = [];
+    const entries: StrixJsonEntry[] = [];
     const lines = raw.trim().split("\n").filter(Boolean);
 
     for (const line of lines) {
       try {
-        const entry: StrixJsonEntry = JSON.parse(line);
-        findings.push({
-          severity: entry.severity ?? "medium",
-          title: entry.title ?? entry.vulnerability_class ?? "Unknown finding",
-          detail:
-            entry.description ??
-            `Vulnerability found at: ${entry.matched_at ?? targetUrl}`,
-          vulnClass: entry.vulnerability_class ?? "unknown",
-          exploit: entry.exploit_proof ?? "",
-          agentRemediation: entry.remediation ?? "",
-        });
+        const entry: StrixJsonEntry | null = JSON.parse(line);
+        if (entry) entries.push(entry);
       } catch {
         // skip malformed lines
       }
     }
+
+    const findings: StrixFinding[] = keepInScope("strix", targetUrl, entries, (entry) => entry.matched_at).map((entry) => ({
+      severity: entry.severity ?? "medium",
+      title: entry.title ?? entry.vulnerability_class ?? "Unknown finding",
+      detail:
+        entry.description ??
+        `Vulnerability found at: ${entry.matched_at ?? targetUrl}`,
+      vulnClass: entry.vulnerability_class ?? "unknown",
+      exploit: entry.exploit_proof ?? "",
+      agentRemediation: entry.remediation ?? "",
+    }));
 
     return { status: "completed", findings };
   } catch (err) {

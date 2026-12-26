@@ -10,6 +10,7 @@
 //   5. sends training reminders and escalations.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmail, type SendEmailInput, type SendEmailResult } from "../email";
+import { chunk, readAllRows, type ReadAll } from "../pagedRead";
 import { AUTHORIZATION_COLUMNS, CAMPAIGN_COLUMNS, type AuthorizationRow, type CampaignRow } from "./campaignStore";
 import { liveSendingAvailable, type PhishingConfig } from "./config";
 import { lessonUrl, signAssignmentToken, signRecipientToken, trainingUrl } from "./links";
@@ -40,6 +41,12 @@ export type JobReport = {
 
 const RULE_COLUMNS = "id, owner, trigger, course_id, required, due_days, reminder_days, skip_if_reported, escalate_to_name, escalate_to_email, enabled";
 
+/** The rows of a read that worked. Throws otherwise: no rows because a read failed must never pass for "nobody clicked". */
+function rowsOf<T>(read: ReadAll<T> | { data: unknown; error: { message: string } | null }): T[] {
+  if ("error" in read && read.error) throw new Error(read.error.message);
+  return ("rows" in read ? read.rows : "data" in read ? (read.data ?? []) : []) as T[];
+}
+
 export async function runPhishingJobs(sb: SupabaseClient, config: PhishingConfig, opts: { now?: Date; send?: Send; audit?: Audit } = {}): Promise<JobReport> {
   const now = opts.now ?? new Date();
   const send = opts.send ?? sendEmail;
@@ -61,13 +68,15 @@ export async function runPhishingJobs(sb: SupabaseClient, config: PhishingConfig
   let budget = MAX_SENDS_PER_RUN;
   for (const campaign of (sending ?? []) as CampaignRow[]) {
     if (budget <= 0) break;
-    const [{ data: tpl }, { data: auth }, { data: pending, error: pErr }] = await Promise.all([
+    const [{ data: tpl, error: tErr }, { data: auth, error: aErr }, { data: pending, error: pErr }] = await Promise.all([
       sb.from("phishing_templates").select(TEMPLATE_COLUMNS).eq("id", campaign.template_id).maybeSingle(),
       sb.from("phishing_authorizations").select(AUTHORIZATION_COLUMNS).eq("id", campaign.authorization_id).maybeSingle(),
       sb.from("phishing_recipients").select("id, email, first_name, last_name, department, send_after, delivery_status").eq("campaign_id", campaign.id).eq("delivery_status", "pending").lte("send_after", iso).order("send_after", { ascending: true }).limit(budget),
     ]);
-    if (pErr) {
-      report.errors.push(`recipients of ${campaign.id}: ${pErr.message}`);
+    // An unread authorisation is not a lapsed one, which would pause the campaign.
+    const readError = pErr ?? tErr ?? aErr;
+    if (readError) {
+      report.errors.push(`campaign ${campaign.id}: ${readError.message}`);
       continue;
     }
     const template = tpl as TemplateRow | null;
@@ -104,21 +113,30 @@ export async function runPhishingJobs(sb: SupabaseClient, config: PhishingConfig
   }
 
   // 3. Close campaigns whose window has ended.
-  const { data: ending } = await sb.from("phishing_campaigns").select(CAMPAIGN_COLUMNS).in("status", ["sending", "scheduled"]).lt("window_end", iso).limit(50);
+  const { data: ending, error: eErr } = await sb.from("phishing_campaigns").select(CAMPAIGN_COLUMNS).in("status", ["sending", "scheduled"]).lt("window_end", iso).limit(50);
+  if (eErr) report.errors.push(`campaigns to finish: ${eErr.message}`);
   for (const campaign of (ending ?? []) as CampaignRow[]) {
     await sb.from("phishing_recipients").update({ delivery_status: "skipped", delivery_error: "The sending window closed first." }).eq("campaign_id", campaign.id).eq("delivery_status", "pending");
-    const [{ data: rec }, { data: ev }] = await Promise.all([
-      sb.from("phishing_recipients").select("id, department, delivery_status").eq("campaign_id", campaign.id),
-      sb.from("phishing_events").select("recipient_id, type").eq("campaign_id", campaign.id),
+    const [rec, ev] = await Promise.all([
+      readAllRows<RecipientRow>(() => sb.from("phishing_recipients").select("id, department, delivery_status").eq("campaign_id", campaign.id)),
+      readAllRows<EventRow & { id: string }>(() => sb.from("phishing_events").select("id, recipient_id, type").eq("campaign_id", campaign.id)),
     ]);
-    const summary = summariseCampaign((rec ?? []) as RecipientRow[], (ev ?? []) as EventRow[]);
+    // Left open, so the next run stores the real figures.
+    let summary: ReturnType<typeof summariseCampaign>;
+    try {
+      summary = summariseCampaign(rowsOf(rec), rowsOf(ev));
+    } catch (err) {
+      report.errors.push(`finish ${campaign.id}: ${(err as Error).message}`);
+      continue;
+    }
     const { error } = await sb.from("phishing_campaigns").update({ status: "done", completed_at: iso, updated_at: iso, summary }).eq("id", campaign.id);
     if (error) report.errors.push(`finish ${campaign.id}: ${error.message}`);
     else report.finished++;
   }
 
   // 4. Training rules for finished campaigns.
-  const { data: toEvaluate } = await sb.from("phishing_campaigns").select(CAMPAIGN_COLUMNS).eq("status", "done").is("training_evaluated_at", null).limit(20);
+  const { data: toEvaluate, error: vErr } = await sb.from("phishing_campaigns").select(CAMPAIGN_COLUMNS).eq("status", "done").is("training_evaluated_at", null).limit(20);
+  if (vErr) report.errors.push(`campaigns to assign training for: ${vErr.message}`);
   for (const campaign of (toEvaluate ?? []) as CampaignRow[]) {
     try {
       report.assigned += await assignForCampaign(sb, campaign, config, now, send, audit);
@@ -129,17 +147,21 @@ export async function runPhishingJobs(sb: SupabaseClient, config: PhishingConfig
   }
 
   // 5. Reminders and escalations.
-  const { data: open } = await sb.from("training_assignments").select(ASSIGNMENT_COLUMNS).is("completed_at", null).is("waived_at", null).order("assigned_at", { ascending: true }).limit(500);
-  const ruleCache = new Map<string, TrainingRule | null>();
+  const open = await readAllRows<AssignmentRow>(() => sb.from("training_assignments").select(ASSIGNMENT_COLUMNS).is("completed_at", null).is("waived_at", null));
+  if (!open.ok) report.errors.push(`reminders: ${open.error.message}`);
+  const ruleCache = new Map<string, TrainingRule | null | "unread">();
   const companyCache = new Map<string, string | null>();
-  for (const a of (open ?? []) as AssignmentRow[]) {
+  for (const a of open.ok ? open.rows : []) {
     let rule: TrainingRule | null = null;
     if (a.rule_id) {
       if (!ruleCache.has(a.rule_id)) {
-        const { data } = await sb.from("training_rules").select(RULE_COLUMNS).eq("id", a.rule_id).maybeSingle();
-        ruleCache.set(a.rule_id, (data as TrainingRule | null) ?? null);
+        const { data, error } = await sb.from("training_rules").select(RULE_COLUMNS).eq("id", a.rule_id).maybeSingle();
+        if (error) report.errors.push(`training rule ${a.rule_id}: ${error.message}`);
+        ruleCache.set(a.rule_id, error ? "unread" : ((data as TrainingRule | null) ?? null));
       }
-      rule = ruleCache.get(a.rule_id) ?? null;
+      const cached = ruleCache.get(a.rule_id) ?? null;
+      if (cached === "unread") continue;
+      rule = cached;
     }
     const action = nextTrainingAction(a, rule, now);
     if (!action) continue;
@@ -169,13 +191,15 @@ export async function assignForCampaign(sb: SupabaseClient, campaign: CampaignRo
   const { data: rules, error } = await sb.from("training_rules").select(RULE_COLUMNS).eq("owner", campaign.owner).eq("enabled", true);
   if (error) throw error;
   if (!rules?.length) return 0;
-  const [{ data: rec }, { data: ev }] = await Promise.all([
-    sb.from("phishing_recipients").select("id, email, first_name, last_name, delivery_status").eq("campaign_id", campaign.id).eq("delivery_status", "sent"),
-    sb.from("phishing_events").select("recipient_id, type").eq("campaign_id", campaign.id),
+  const [rec, ev] = await Promise.all([
+    readAllRows<{ id: string; email: string; first_name: string | null; last_name: string | null }>(() =>
+      sb.from("phishing_recipients").select("id, email, first_name, last_name, delivery_status").eq("campaign_id", campaign.id).eq("delivery_status", "sent")
+    ),
+    readAllRows<EventRow & { id: string }>(() => sb.from("phishing_events").select("id, recipient_id, type").eq("campaign_id", campaign.id)),
   ]);
-  const recipients = (rec ?? []) as Array<{ id: string; email: string; first_name: string | null; last_name: string | null }>;
+  const recipients = rowsOf(rec);
   if (recipients.length === 0) return 0;
-  const events = (ev ?? []) as EventRow[];
+  const events: EventRow[] = rowsOf(ev);
   const has = (id: string, t: string) => events.some((e) => e.recipient_id === id && e.type === t);
   const outcomes: RecipientOutcome[] = recipients.map((r) => ({
     email: r.email,
@@ -189,31 +213,39 @@ export async function assignForCampaign(sb: SupabaseClient, campaign: CampaignRo
   // "Repeat": each person's previous campaign, and whether they clicked in it.
   const clickedPreviously = new Set<string>();
   if ((rules as TrainingRule[]).some((r) => r.trigger === "repeat")) {
-    const { data: prevCampaigns } = await sb.from("phishing_campaigns").select("id, window_start").eq("owner", campaign.owner).eq("status", "done").lt("window_start", campaign.window_start).order("window_start", { ascending: false }).limit(24);
-    const order = ((prevCampaigns ?? []) as Array<{ id: string }>).map((c) => c.id);
+    const prevCampaigns = await sb.from("phishing_campaigns").select("id, window_start").eq("owner", campaign.owner).eq("status", "done").lt("window_start", campaign.window_start).order("window_start", { ascending: false }).limit(24);
+    const order = rowsOf<{ id: string }>(prevCampaigns).map((c) => c.id);
     if (order.length) {
-      const { data: prevRec } = await sb.from("phishing_recipients").select("id, campaign_id, email").in("campaign_id", order).in("email", emails).eq("delivery_status", "sent");
+      const prevRec: Array<{ id: string; campaign_id: string; email: string }> = [];
+      for (const part of chunk(emails)) {
+        prevRec.push(...rowsOf(await readAllRows<{ id: string; campaign_id: string; email: string }>(() => sb.from("phishing_recipients").select("id, campaign_id, email").in("campaign_id", order).in("email", part).eq("delivery_status", "sent"))));
+      }
       const latest = new Map<string, { id: string; rank: number }>();
-      for (const r of (prevRec ?? []) as Array<{ id: string; campaign_id: string; email: string }>) {
+      for (const r of prevRec) {
         const rank = order.indexOf(r.campaign_id);
         const cur = latest.get(r.email);
         if (!cur || rank < cur.rank) latest.set(r.email, { id: r.id, rank });
       }
       const ids = [...latest.values()].map((v) => v.id);
-      if (ids.length) {
-        const { data: prevEv } = await sb.from("phishing_events").select("recipient_id, type").in("recipient_id", ids).in("type", ["clicked", "submitted"]);
-        const clickedIds = new Set(((prevEv ?? []) as EventRow[]).map((e) => e.recipient_id));
-        for (const [email, v] of latest) if (clickedIds.has(v.id)) clickedPreviously.add(email);
+      const clickedIds = new Set<string>();
+      for (const part of chunk(ids)) {
+        const prevEv = await readAllRows<EventRow & { id: string }>(() => sb.from("phishing_events").select("id, recipient_id, type").in("recipient_id", part).in("type", ["clicked", "submitted"]));
+        for (const e of rowsOf(prevEv)) clickedIds.add(e.recipient_id);
       }
+      for (const [email, v] of latest) if (clickedIds.has(v.id)) clickedPreviously.add(email);
     }
   }
 
-  const { data: existing } = await sb.from("training_assignments").select("recipient_email, course_id, completed_at, waived_at").eq("owner", campaign.owner).in("recipient_email", emails);
+  type Existing = { id: string; recipient_email: string; course_id: string; completed_at: string | null; waived_at: string | null };
+  const existing: Existing[] = [];
+  for (const part of chunk(emails)) {
+    existing.push(...rowsOf(await readAllRows<Existing>(() => sb.from("training_assignments").select("id, recipient_email, course_id, completed_at, waived_at").eq("owner", campaign.owner).in("recipient_email", part))));
+  }
   const planned = evaluateTrainingRules({
     rules: rules as TrainingRule[],
     outcomes,
     clickedPreviously,
-    existing: (existing ?? []) as Array<{ recipient_email: string; course_id: string; completed_at: string | null; waived_at: string | null }>,
+    existing,
     now,
   });
   const result = await createAssignments(sb, campaign.owner, planned, { campaignId: campaign.id, assignedBy: null, config, companyName: await companyNameOf(sb, campaign.owner), now, send });

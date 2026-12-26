@@ -28,7 +28,7 @@ describe("workspaceConsent", () => {
 
   it("verifies state only with the matching nonce cookie and this app's secret", () => {
     const state = signState("owner-1", "nonce-1", config);
-    expect(verifyState(state, "nonce-1", config)).toEqual({ ok: true, ownerId: "owner-1" });
+    expect(verifyState(state, "nonce-1", config)).toEqual({ ok: true, ownerId: "owner-1", nonce: "nonce-1", tenantId: null });
     expect(verifyState(state, "other", config)).toMatchObject({ ok: false, reason: "nonce_mismatch" });
     expect(verifyState(state, "nonce-1", { ...config, clientSecret: "different" })).toMatchObject({ ok: false, reason: "bad_signature" });
   });

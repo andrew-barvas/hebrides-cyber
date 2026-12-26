@@ -4,30 +4,69 @@
 // sql/migrations/012_ms_teams_webhook.sql for why it's not called
 // teams_webhook_url).
 //
-// Uses the legacy "MessageCard" schema (@type: MessageCard), not the newer
-// Adaptive Card format Teams Workflows-based webhooks expect. This is a
-// deliberate choice, not an oversight: MessageCard is what a classic "Incoming
-// Webhook" connector — still the simplest way for a small team to get a
-// webhook URL into a channel — accepts, and it degrades gracefully (renders
-// as a plain card) even in newer Workflow-based webhook endpoints. If Teams
-// ever fully retires MessageCard rendering, this is the one thing to revisit.
+// Sends an Adaptive Card in the "message" envelope that Teams' Workflows
+// webhooks take. Microsoft retired the older connector webhooks in May 2026.
+//
+// A 2xx means the workflow accepted the request, not that the card reached the
+// channel: Power Automate posts it afterwards and doesn't report back.
 import { THREAT_ALERT_ITEM_CAP, threatItemSummary, type SlackAlertPayload, type ThreatAlertItem } from "./slack";
-import { isValidTeamsWebhookUrl } from "./webhookUrlValidation";
+import { isRetiredTeamsWebhookUrl, isValidTeamsWebhookUrl } from "./webhookUrlValidation";
 
-function severityColor(score: number): string {
-  if (score < 40) return "D93F0B"; // red
-  if (score < 70) return "F1C40F"; // amber
-  return "2ECC71"; // green
+type TextStyle = { weight?: "Bolder"; size?: "Medium"; color?: "Attention" | "Warning" | "Good"; isSubtle?: true };
+type Link = { title: string; url: string };
+
+// A TextRun is shown exactly as written. A TextBlock or FactSet reads
+// markdown, and hostnames and vulnerability names aren't our text.
+function line(text: string, style: TextStyle = {}) {
+  return { type: "RichTextBlock", inlines: [{ type: "TextRun", text, ...style }] };
 }
 
-export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayload): Promise<void> {
+const heading = (text: string, color?: TextStyle["color"]) => line(text, { weight: "Bolder", size: "Medium", ...(color && { color }) });
+
+function scoreColor(score: number): TextStyle["color"] {
+  if (score < 40) return "Attention";
+  if (score < 70) return "Warning";
+  return "Good";
+}
+
+/** Posts one card. Throws unless the workflow accepted it. */
+async function postCard(webhookUrl: string, summary: string, body: object[], links: Link[]): Promise<void> {
+  if (isRetiredTeamsWebhookUrl(webhookUrl)) {
+    throw new Error("Refusing to send Teams alert: Microsoft has retired this kind of webhook");
+  }
   // SSRF guard: webhookUrl is customer-supplied (subscriptions.ms_teams_webhook_url)
   // and this fetch runs server-side, so refuse anything that isn't a real
   // Teams webhook host rather than trusting the "https://" check alone.
   if (!isValidTeamsWebhookUrl(webhookUrl)) {
     throw new Error("Refusing to send Teams alert: URL is not a recognised Teams webhook host");
   }
+  const res = await fetch(webhookUrl, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      type: "message",
+      summary,
+      attachments: [
+        {
+          contentType: "application/vnd.microsoft.card.adaptive",
+          content: {
+            $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+            type: "AdaptiveCard",
+            version: "1.4",
+            body,
+            actions: links.map((link) => ({ type: "Action.OpenUrl", ...link })),
+          },
+        },
+      ],
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Teams responded ${res.status}`);
+}
 
+/** New findings after a scan. Throws if it wasn't accepted, as the others do. */
+export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayload): Promise<void> {
   const {
     scanId,
     targetUrl,
@@ -45,12 +84,12 @@ export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayl
 
   const facts = hasChangeData
     ? [
-        { name: "New findings", value: String(newFindingsCount) },
-        { name: "Fixed since last scan", value: String(fixedFindingsCount ?? 0) },
+        { title: "New findings", value: String(newFindingsCount) },
+        { title: "Fixed since last scan", value: String(fixedFindingsCount ?? 0) },
       ]
     : [
-        { name: "Critical", value: String(criticalCount) },
-        { name: "High", value: String(highCount) },
+        { title: "Critical", value: String(criticalCount) },
+        { title: "High", value: String(highCount) },
       ];
 
   // "summary" is the plain-text preview Teams shows in notification toasts —
@@ -60,50 +99,25 @@ export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayl
     ? `Hebrides Cyber — ${targetUrl} scored ${score}/100, ${newFindingsCount} new finding${newFindingsCount === 1 ? "" : "s"}`
     : `Hebrides Cyber — ${targetUrl} scored ${score}/100 (${findingsCount} finding${findingsCount === 1 ? "" : "s"})`;
 
-  const body = {
-    "@type": "MessageCard",
-    "@context": "http://schema.org/extensions",
-    themeColor: severityColor(score),
-    summary: summaryLine,
-    sections: [
-      {
-        activityTitle: hasChangeData ? "Hebrides Cyber — New findings detected" : "Hebrides Cyber — Scan complete",
-        activitySubtitle: targetUrl,
-        facts: [{ name: "Score", value: `${score}/100` }, ...facts],
-        markdown: true,
-      },
+  await postCard(
+    webhookUrl,
+    summaryLine,
+    [
+      heading(hasChangeData ? "Hebrides Cyber: new findings detected" : "Hebrides Cyber: scan complete"),
+      line(targetUrl),
+      line(`Score ${score}/100`, { weight: "Bolder", color: scoreColor(score) }),
+      { type: "FactSet", facts },
     ],
-    potentialAction: [
-      {
-        "@type": "OpenUri",
-        name: "View full report",
-        targets: [{ os: "default", uri: reportUrl }],
-      },
-    ],
-  };
-
-  const res = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10_000),
-  });
-
-  if (!res.ok) {
-    console.error(`[ms-teams] alert failed: ${res.status} ${await res.text()}`);
-  }
+    [{ title: "View full report", url: reportUrl }],
+  );
 }
 
 /**
  * Emerging-threat alert (src/lib/emergingThreatAlerts.ts), parity with
  * slack.ts's sendSlackThreatAlert. Throws on a non-2xx response so the caller
- * only marks an alert delivered after a send that actually succeeded.
- * markdown is off: the vulnerability names are CISA's text, not ours.
+ * only marks an alert delivered after a send that was accepted.
  */
 export async function sendTeamsThreatAlert(webhookUrl: string, items: ThreatAlertItem[], dashboardUrl: string): Promise<void> {
-  if (!isValidTeamsWebhookUrl(webhookUrl)) {
-    throw new Error("Refusing to send Teams alert: URL is not a recognised Teams webhook host");
-  }
   if (items.length === 0) return;
 
   const shown = items.slice(0, THREAT_ALERT_ITEM_CAP);
@@ -111,59 +125,31 @@ export async function sendTeamsThreatAlert(webhookUrl: string, items: ThreatAler
     items.length === 1
       ? "Hebrides Cyber: a newly exploited vulnerability matches your site"
       : `Hebrides Cyber: ${items.length} newly exploited vulnerabilities match your sites`;
-  const facts = shown.map((item) => ({
-    name: `${item.cveId} on ${item.host}`,
-    value: `${item.vulnerabilityName ? `${item.vulnerabilityName}. ` : ""}${threatItemSummary(item)}.`,
-  }));
-  if (items.length > shown.length) facts.push({ name: "More", value: `${items.length - shown.length} more in the email` });
+  const lines = shown.flatMap((item) => [
+    line(`${item.cveId} on ${item.host}`, { weight: "Bolder" }),
+    line(`${item.vulnerabilityName ? `${item.vulnerabilityName}. ` : ""}${threatItemSummary(item)}.`),
+  ]);
+  if (items.length > shown.length) lines.push(line(`${items.length - shown.length} more in the email`));
 
-  const res = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      "@type": "MessageCard",
-      "@context": "http://schema.org/extensions",
-      themeColor: "D93F0B",
-      summary: title,
-      sections: [
-        {
-          activityTitle: title,
-          activitySubtitle: "CISA has added these to its Known Exploited Vulnerabilities catalog: attackers are using them now.",
-          facts,
-          markdown: false,
-        },
-      ],
-      potentialAction: [
-        { "@type": "OpenUri", name: "Open dashboard", targets: [{ os: "default", uri: `${dashboardUrl}/dashboard` }] },
-        ...(items.length === 1 ? [{ "@type": "OpenUri", name: "Latest report", targets: [{ os: "default", uri: items[0].reportUrl }] }] : []),
-      ],
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`Teams responded ${res.status}`);
+  await postCard(
+    webhookUrl,
+    title,
+    [
+      heading(title, "Attention"),
+      line("CISA has added these to its Known Exploited Vulnerabilities catalog: attackers are using them now.", { isSubtle: true }),
+      ...lines,
+    ],
+    [
+      { title: "Open dashboard", url: `${dashboardUrl}/dashboard` },
+      ...(items.length === 1 ? [{ title: "Latest report", url: items[0].reportUrl }] : []),
+    ],
+  );
 }
 
 /**
  * A titled list of lines with a dashboard link: for change notices
- * (attackSurfaceMonitor.ts). markdown is off, so the lines are shown as
- * written. Throws on a non-2xx response.
+ * (attackSurfaceMonitor.ts). Throws on a non-2xx response.
  */
 export async function sendTeamsNotice(webhookUrl: string, title: string, lines: string[], dashboardUrl: string): Promise<void> {
-  if (!isValidTeamsWebhookUrl(webhookUrl)) {
-    throw new Error("Refusing to send Teams alert: URL is not a recognised Teams webhook host");
-  }
-  const res = await fetch(webhookUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      "@type": "MessageCard",
-      "@context": "http://schema.org/extensions",
-      themeColor: "F1C40F",
-      summary: title,
-      sections: [{ activityTitle: title, text: lines.join("\n\n"), markdown: false }],
-      potentialAction: [{ "@type": "OpenUri", name: "Open dashboard", targets: [{ os: "default", uri: dashboardUrl }] }],
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`Teams responded ${res.status}`);
+  await postCard(webhookUrl, title, [heading(title), ...lines.map((text) => line(text))], [{ title: "Open dashboard", url: dashboardUrl }]);
 }

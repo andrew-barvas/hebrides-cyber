@@ -19,8 +19,13 @@
 // - A pending update with no vendor release date is aged from the day this
 //   device first reported it. That understates its age (it may have been
 //   released earlier) and the dashboard says so.
+// - A distribution's CVE is aged from the notice that released its fix, which
+//   can be weeks after the CVE was published. With no notice, it is aged from
+//   the day this device first reported an update to that package; with neither
+//   there is no evidence it is late, so it is listed and never fails. NVD gives
+//   no release date, so other software still counts from publication.
 import type { DeviceInventory, InventoryPendingUpdate } from "./inventorySchema";
-import type { DeviceMatch } from "./matching";
+import type { DeviceCve, DeviceMatch } from "./matching";
 
 export const PATCH_WINDOW_DAYS = 14;
 /** A device that hasn't reported for this long is shown as stale. */
@@ -89,6 +94,19 @@ function windowItem(base: Omit<PatchItem, "dueBy" | "overdue">, now: Date): Patc
   return { ...base, dueBy, overdue: dueBy < ymd(now) };
 }
 
+/** The day a CVE's 14 days run from, and how we know (see EVIDENCE RULES). */
+function cveSince(c: DeviceCve, inventory: DeviceInventory, pendingFirstSeen: Record<string, string>): Pick<PatchItem, "since" | "sinceBasis"> {
+  if (c.source !== "osv") return c.publishedAt ? { since: c.publishedAt.slice(0, 10), sinceBasis: "cve_published" } : { since: null, sinceBasis: null };
+  if (c.fixReleasedAt) return { since: c.fixReleasedAt.slice(0, 10), sinceBasis: "vendor_release" };
+  // Debian and Ubuntu CVEs name the source package; updates name what it builds.
+  const packages = new Set([c.software, ...inventory.software.filter((s) => s.source_name === c.software).map((s) => s.name)]);
+  const firstSeen = inventory.pending_updates
+    .filter((u) => packages.has(u.id))
+    .map((u) => pendingFirstSeen[`${u.source}:${u.id}`])
+    .sort()[0];
+  return firstSeen ? { since: firstSeen, sinceBasis: "first_reported" } : { since: null, sinceBasis: null };
+}
+
 export type EvaluateInput = {
   inventory: DeviceInventory;
   previousFirstSeen: Record<string, string>;
@@ -144,7 +162,6 @@ export function evaluatePatchRule({ inventory, previousFirstSeen, match, now }: 
       // that exists. With no fix there is nothing to install within 14 days.
       const high = (c.cvssScore ?? 0) >= 7 || c.severity === "high" || c.severity === "critical";
       if (!high || c.fixAvailable !== true) continue;
-      const since = c.publishedAt ? c.publishedAt.slice(0, 10) : null;
       items.push(
         windowItem(
           {
@@ -153,8 +170,7 @@ export function evaluatePatchRule({ inventory, previousFirstSeen, match, now }: 
             title: `${c.id} in ${c.software} ${c.version}`,
             subject: c.software,
             severity: c.cvssScore !== null ? `CVSS ${c.cvssScore.toFixed(1)}` : c.severity,
-            since,
-            sinceBasis: since ? "cve_published" : null,
+            ...cveSince(c, inventory, pendingFirstSeen),
             detail: c.fixedVersion ? `Fixed in ${c.fixedVersion}` : c.summary,
           },
           now

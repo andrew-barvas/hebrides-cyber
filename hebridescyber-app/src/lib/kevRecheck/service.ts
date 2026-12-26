@@ -21,6 +21,8 @@
 // and worker hook do nothing.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { chunk, readAllRows } from "../pagedRead";
+import { loadScanEvidence } from "../scanEvidence";
 import { deliver, ledgerRow, type AlertItem, type OwnerContext } from "../emergingThreatAlerts";
 import type { EvidenceTier, KevAddition, MatchReason, VersionRange } from "../emergingThreats";
 import { recheckVerdict, type RecheckVerdict, type StoredResults } from "./match";
@@ -189,8 +191,15 @@ export async function settleRecheckForJob(supabase: SupabaseClient, jobId: strin
   if (!job || job.status === "failed" || !job.scan_id) {
     return finishRecheck(supabase, recheck, { failed: job?.last_error || "the recheck scan did not run" }, opts);
   }
-  const { data: resultRow } = await supabase.from("scan_results").select("results").eq("scan_id", job.scan_id).maybeSingle();
-  return finishRecheck(supabase, recheck, { scanId: job.scan_id, results: ((resultRow as { results?: StoredResults } | null)?.results ?? null) as StoredResults }, opts);
+  let results: StoredResults;
+  try {
+    results = (await loadScanEvidence<NonNullable<StoredResults>>(supabase, [job.scan_id])).get(job.scan_id) ?? null;
+  } catch (err) {
+    // Left open: the 6-hourly sweep tries again, and gives up as "couldn't check".
+    console.error(`[kev-recheck] recheck ${recheck.id}: could not read its result: ${(err as Error).message}`);
+    return null;
+  }
+  return finishRecheck(supabase, recheck, { scanId: job.scan_id, results }, opts);
 }
 
 type LedgerMatchRow = { id: string; cve_id: string; target_host: string; match_tech: string | null; match_ranges: VersionRange[] | null };
@@ -291,14 +300,11 @@ async function loadOwnerContext(supabase: SupabaseClient, ownerId: string): Prom
 
 export async function sendKevAlertIfReady(supabase: SupabaseClient, ownerId: string, cveId: string, opts: SendOptions): Promise<SendOutcome> {
   const errors: string[] = [];
-  const { data, error } = await supabase
-    .from("emerging_threat_alerts")
-    .select(ALERT_ROW_COLUMNS)
-    .eq("owner", ownerId)
-    .eq("cve_id", cveId)
-    .is("kit_item_id", null);
-  if (error) return { outcome: "failed", errors: [`owner ${ownerId}: could not read ${cveId} matches: ${error.message}`] };
-  const rows = (data ?? []) as AlertRow[];
+  const read = await readAllRows<AlertRow>(() =>
+    supabase.from("emerging_threat_alerts").select(ALERT_ROW_COLUMNS).eq("owner", ownerId).eq("cve_id", cveId).is("kit_item_id", null)
+  );
+  if (!read.ok) return { outcome: "failed", errors: [`owner ${ownerId}: could not read ${cveId} matches: ${read.error.message}`] };
+  const rows = read.rows;
   const decision = alertDecision(rows);
   if (!decision.send) return { outcome: decision.reason === "waiting" ? "waiting" : "not_needed", errors };
 
@@ -346,7 +352,7 @@ export async function sendKevAlertIfReady(supabase: SupabaseClient, ownerId: str
   const at = opts.now.toISOString();
   const { error: stampError } = await supabase.from("kev_alerts").update({ notified_at: at }).eq("id", claim.id);
   if (stampError) errors.push(`owner ${ownerId}: ${cveId} alert delivered but could not be marked as sent: ${stampError.message}`);
-  await supabase.from("emerging_threat_alerts").update({ notified_at: at }).in("id", alertRows.map((r) => r.id));
+  for (const ids of chunk(alertRows.map((r) => r.id))) await supabase.from("emerging_threat_alerts").update({ notified_at: at }).in("id", ids);
   return { outcome: "sent", errors };
 }
 

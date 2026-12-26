@@ -10,7 +10,9 @@ function client(tables: Record<string, R | (() => never)>) {
       if (typeof entry === "function") entry();
       const r = (entry ?? { data: [], error: null }) as R;
       const q: Record<string, unknown> = {
-        select: () => q, eq: () => q, in: () => q,
+        select: () => q, eq: () => q, in: () => q, order: () => q, limit: () => q,
+        // The page after the last row (pagedRead.ts asks for it): always empty here.
+        gt: () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) }),
         maybeSingle: async () => r,
         then: (res: (v: unknown) => void) => res(r),
       };
@@ -57,7 +59,7 @@ describe("loadAssignees", () => {
 
 describe("loadAssignments", () => {
   it("returns the rows, says unavailable before migration 078, and flags other errors", async () => {
-    const rows = [{ target_host: "a", check_id: "c", assignee: "u", assigned_at: "t" }];
+    const rows = [{ id: "1", target_host: "a", check_id: "c", assignee: "u", assigned_at: "t" }];
     expect(await loadAssignments(client({ finding_assignments: { data: rows, error: null } }), "o")).toEqual({ available: true, rows, error: false });
     expect(await loadAssignments(client({ finding_assignments: { data: null, error: MISSING } }), "o")).toEqual({ available: false, rows: [], error: false });
     expect(await loadAssignments(client({ finding_assignments: { data: null, error: { message: "boom" } } }), "o")).toEqual({ available: true, rows: [], error: true });

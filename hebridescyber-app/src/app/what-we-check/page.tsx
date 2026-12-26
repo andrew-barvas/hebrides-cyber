@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { activeTestingEnabled } from "@/lib/activeTesting";
 
 export const metadata: Metadata = {
   title: "What We Check — Hebrides Cyber",
   description:
     "Every automated check Hebrides Cyber's Security Score scan runs, in full technical detail — TLS, headers, DNS, exposed files, cloud misconfig, CMS deep scans, and more.",
+  alternates: { canonical: "/what-we-check" },
 };
 
 // Content mirrors the check categories in src/lib/scanners/index.ts's
@@ -14,7 +16,7 @@ type CheckCategory = {
   id: string;
   icon: string;
   name: string;
-  badge?: "Runs on every scan" | "Runs when detected" | "Optional (ZAP)" | "Optional (Agency)" | "Connected repository";
+  badge?: "Runs on every scan" | "Runs when detected" | "Scheduled scans" | "Optional (Agency)" | "Connected repository";
   desc: string;
   checks: string[];
 };
@@ -230,10 +232,12 @@ const categories: CheckCategory[] = [
   {
     id: "zap",
     icon: "⚡",
-    name: "Active Application Scanning (OWASP ZAP)",
-    badge: "Optional (ZAP)",
-    desc: "Where a ZAP instance is configured, an active spider/scan can be triggered against the target for deeper coverage than passive checks alone. Off by default — active scanning sends real attack payloads, so it only runs where explicitly enabled for a verified target.",
-    checks: ["Spidering and active vulnerability scanning via a connected ZAP daemon"],
+    name: activeTestingEnabled() ? "Active Application Scanning (OWASP ZAP)" : "Application Crawl (OWASP ZAP)",
+    badge: "Scheduled scans",
+    desc: activeTestingEnabled()
+      ? "Crawls the site, then sends test attack input to its pages and forms to find weaknesses passive checks can't see. Part of the default scheduled scan, so it only runs on domains you've proved you control. To leave it out, choose the Safe or Exposure scan type for that site."
+      : "Crawls the site and checks what its pages return for weaknesses, without sending attack input. Part of the default scheduled scan, so it only runs on domains you've proved you control.",
+    checks: [activeTestingEnabled() ? "Spidering and active vulnerability scanning via a connected ZAP daemon" : "Crawl and passive checks with OWASP ZAP"],
   },
   {
     id: "sast",
@@ -326,11 +330,15 @@ export default function WhatWeCheckPage() {
           <p className="mx-auto mt-4 max-w-2xl text-cybertext/70">
             Every check listed here runs automatically as part of a Security Score scan. Nothing is
             hidden behind &ldquo;proprietary methodology&rdquo; — this is the actual list, kept in sync
-            with the scanner code.
+            with the scanner code. See also{" "}
+            <Link href="/how-scoring-works" className="text-neon underline hover:no-underline">
+              how scoring works
+            </Link>
+            .
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -350,9 +358,11 @@ export default function WhatWeCheckPage() {
         <div className="mb-8">
           <p className="mb-1 font-mono text-xs text-neon/60">// scan categories</p>
           <p className="text-sm text-cybertext/50">
-            Every check is read-only and passive by default — no exploit payloads, no destructive
-            requests. The one exception is the optional ZAP active scan, which only runs where
-            it&apos;s explicitly configured against a domain you&apos;ve already verified you own.
+            A scan you start from the dashboard is read-only: at most it sends a few harmless test
+            requests, never an attack payload.{" "}
+            {activeTestingEnabled()
+              ? "Scheduled scans go further: by default they include active testing, which sends test attack input to your site, so they only run on a domain you've proved you control. You can choose a scan type without active testing for any site."
+              : "Scheduled scans go further, with open port, software version and TLS checks and a wider crawl, so they only run on a domain you've proved you control. They don't send attack input either, so they can't find every flaw that only shows up when it is attacked, such as many SQL injection flaws."}
           </p>
         </div>
 
@@ -593,10 +603,20 @@ export default function WhatWeCheckPage() {
               <li className="flex gap-3">
                 <span className="shrink-0 text-amber-400">▸</span>
                 <span>
-                  <strong className="text-cybertext">Real active scanning, most of the time</strong> —
-                  nmap/nuclei/a real ZAP active scan only run on the scheduled monitoring path,
-                  where domain ownership has already been verified. An on-demand dashboard scan is
-                  passive/read-only checks only.
+                  {activeTestingEnabled() ? (
+                    <>
+                      <strong className="text-cybertext">Real active scanning, most of the time</strong> —
+                      nmap/nuclei/a real ZAP active scan only run on the scheduled monitoring path,
+                      where domain ownership has already been verified. An on-demand dashboard scan is
+                      passive/read-only checks only.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-cybertext">Flaws that only show up under attack</strong> —
+                      we don&apos;t send attack input to your forms and pages, so we can miss injection
+                      and access-control flaws that need it.
+                    </>
+                  )}
                 </span>
               </li>
               <li className="flex gap-3">
@@ -609,11 +629,8 @@ export default function WhatWeCheckPage() {
               </li>
             </ul>
             <p className="mt-5 text-xs text-cybertext/50">
-              For the things on this list, see{" "}
-              <Link href="/services" className="text-neon underline hover:text-cybertext">
-                manual penetration testing
-              </Link>{" "}
-              — a human tester, not a scanner, is what actually finds these.
+              Finding most of these takes a person, not a scanner: a penetration tester for the technical
+              ones, and your own policies and training for the rest.
             </p>
           </div>
         </div>
@@ -642,10 +659,10 @@ export default function WhatWeCheckPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// ready?</p>
           <h2 className="mb-2 text-2xl font-bold">See it run against your own site</h2>
           <p className="mb-6 text-cybertext/70">
-            Free scan, one-page report in 24 hours, no commitment.
+            Free automated scan, usually ready within minutes of proving you own the site. No commitment.
           </p>
           <Link
-            href="/dashboard"
+            href="/signup"
             className="inline-block rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
           >
             Run a free scan

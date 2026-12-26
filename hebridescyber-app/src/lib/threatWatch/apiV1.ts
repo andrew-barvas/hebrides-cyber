@@ -15,6 +15,7 @@ import { planGate, type PlanTier } from "../planAccess";
 import { checkRateLimit } from "../rateLimit";
 import type { ThreatCard } from "./board";
 import { readThreatSwitches, threatWatchEnabled } from "./config";
+import type { ListedExposure } from "./exposureList";
 import type { ExposureView, YourStatus } from "./exposures";
 import { BOARD_PAUSED } from "./http";
 
@@ -158,5 +159,24 @@ export function apiExposure(v: ExposureView) {
     last_checked_at: v.lastCheckedAt,
     last_changed_at: v.lastChangedAt,
     check_error: v.checkError,
+  };
+}
+
+/** A row of GET /api/v1/threats/exposures: the same fields as one threat's list, and what that list leaves to the threat. */
+export function apiListedExposure(v: ListedExposure) {
+  return {
+    ...apiExposure(v),
+    threat: v.threat,
+    /** The finding workflow's word, which the status filter takes. `status` is the exact one. */
+    workflow_status: v.workStatus,
+    mitigated: v.mitigated,
+    priority: v.priority.score,
+    priority_reason: v.priority.reason,
+    assignee: v.assignee,
+    due_at: v.dueAt,
+    overdue: v.overdue,
+    criticality: v.context.criticality,
+    environment: v.context.environment,
+    tags: v.context.tags.map((t) => t.name),
   };
 }

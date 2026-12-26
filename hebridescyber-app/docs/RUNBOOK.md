@@ -96,7 +96,7 @@ it is the scan or report job):
 | `scheduled-reports.yml` | hourly :15 | send due scheduled reports |
 | `publish-scheduled-posts.yml` | hourly :12 | publish scheduled blog posts |
 | `emerging-threats.yml` | every 6 h (:40) | emerging-threat alerts |
-| `easm-discovery.yml` | every 6 h (:25) | new-hostname sweep and alerts |
+| `easm-discovery.yml` | every 6 h (:25) | new-hostname sweep and alerts, and alerts for hosts gone from DNS |
 | `data-retention-cleanup.yml` | daily 04:00 | enforce published retention windows |
 | `deletion-requests.yml` | daily 06:47 | alert before the 30-day erasure deadline |
 | `daily-blog.yml` | daily 07:00 | generate the daily post |
@@ -217,8 +217,12 @@ app itself, so a web outage and a scan outage are independent.
    twice (`041_reset_stale_scan_jobs.sql`). It runs at the start of every worker
    run. To run it now: Admin → Queue → **Recover stuck jobs**. **Do not shorten
    the threshold** to speed recovery: it causes duplicate results, alerts,
-   pages and tickets.
-4. **One job failed:** Admin → Queue → **Retry** on that job.
+   pages and tickets. Since migration 108 it fails, rather than resets, a job
+   that asked for an offensive-only tool or was already retried twice.
+4. **One job failed:** a temporary failure retries itself, after 2 and then 10
+   minutes; `scan_jobs.retry_count` and `run_after` show where it is, and
+   `failure_code` and `last_error` why it finally failed. To run it again
+   anyway: Admin → Queue → **Retry** on that job.
 5. **Every scan is slow or one tool is in every error:** switch that tool off
    (6.4) so the rest complete.
 6. **Actions minutes or runners exhausted:** see 6.13.
@@ -331,8 +335,16 @@ drains.
 ### 6.6 The deploy pipeline is failing
 
 The gate is lint, type-check, unit tests with a coverage floor, and Playwright
-end-to-end; then, on `master` pushes, **Apply migrations + verify schema**,
-**Deploy to Azure Static Web Apps**, and the health check.
+end-to-end; then, on `master` pushes, **Approve the release**, **Apply
+migrations + verify schema**, **Deploy to Azure Static Web Apps**, and the
+health check.
+
+**"Waiting" is not a failure.** When the GitHub environment `prod` has a
+required reviewer, each release stops at **Approve the release** before it
+touches the live database or site. Open the run, choose **Review deployments**,
+tick `prod`, then **Approve and deploy**. Not approving leaves the live site as
+it was. A newer merge cancels the waiting release and includes its changes. An
+urgent fix or a revert waits too, so approve it straight away.
 
 | Failing step | Usual cause | Do |
 |---|---|---|
@@ -344,8 +356,9 @@ end-to-end; then, on `master` pushes, **Apply migrations + verify schema**,
 | Deploy (SWA) | an expired `AZURE_STATIC_WEB_APPS_API_TOKEN`, or an Azure outage | regenerate the token in the portal, update the secret (7.2); check Azure status |
 | Health check warns | the new build is unhealthy | 6.3 |
 
-Branch protection on `master` (OT-07) is not yet enabled, so a red check does
-not physically block a merge. The discipline is: merge only when green.
+`master` is protected (OT-07): a change needs a pull request and a green "Lint,
+typecheck, test". The other checks don't block a merge, so merge only when all
+are green.
 
 ### 6.7 A migration broke something, failed, or drifted
 
@@ -388,6 +401,10 @@ records each file in the `schema_migrations` ledger with a checksum.
   sets the status and leaves `plan` unchanged, and every gate honours
   `status === "active"` only. If features persist, a gate is comparing `plan`
   alone: that is a code bug (`planAccess.ts` is the one place to gate).
+- **Why a customer left:** Admin → Overview counts the reasons for the last 90
+  days, from Stripe's own list (`src/lib/cancelReasons.ts`). Stripe asks only if
+  "Collect a cancellation reason" is on in the customer portal settings. What they
+  typed is kept in Stripe only.
 - **Lapsed Tier A and the others:** Tier A includes Agency and Pro; check a
   customer with Admin → Customers before reasoning about their access.
 - **Manual override** (comps, pilots, goodwill): Admin → Customers plan override.
@@ -465,7 +482,8 @@ occasionally skipped.
    - retention, deletion deadlines: the next daily run. **A missed
      `deletion-requests` run matters** because erasure requests have a 30-day
      legal deadline; check Admin → GDPR for anything close.
-5. Do not run a workflow twice in a hurry if it sends email; check its log first.
+5. **Is the job clock on, and has it stopped?** See 6.19.
+6. Do not run a workflow twice in a hurry if it sends email; check its log first.
 
 ### 6.13 GitHub-side problems
 
@@ -569,7 +587,7 @@ LOCKED, so a job never runs twice); its scans come from GitHub's addresses.
    ```sql
    create role keda_queue_reader login password '<generate one>';
    grant usage on schema public to keda_queue_reader;
-   grant select (id, status) on public.scan_jobs to keda_queue_reader;
+   grant select (id, status, run_after) on public.scan_jobs to keda_queue_reader;
    create policy "KEDA counts the scan queue" on public.scan_jobs
      for select to keda_queue_reader using (true);
    ```
@@ -624,6 +642,52 @@ true`; scans queued for hours; job executions failing.
 **Verify:** a test scan completes from the job, and
 `checks.queue.oldestWaitSeconds` falls back to minutes.
 
+### 6.19 Job clock
+
+The clock starts the frequent jobs on time (`docs/WORKFLOWS.md`, "The job
+clock"). Without it they still run on GitHub's schedule, hours late.
+
+**Turn it on** (once migration 132 is live):
+
+1. Make a secret of 48 random characters, for example `openssl rand -hex 24`.
+   Set it as `JOB_CLOCK_SECRET` in the Azure Static Web App's environment
+   variables. `GITHUB_PAT` must be there too: "Run scan" already uses it.
+2. In Supabase, SQL Editor, run this with the same secret in place of `SECRET`:
+
+   ```sql
+   create extension if not exists pg_cron;
+   create extension if not exists pg_net;
+   create extension if not exists pgcrypto with schema extensions;
+   select vault.create_secret('SECRET', 'job_clock_secret');
+   select cron.schedule('job-clock', '*/2 * * * *', 'select public.job_clock_tick()');
+   select cron.schedule('job-clock-history', '7 3 * * *',
+     $$delete from cron.job_run_details where end_time < now() - interval '2 days'$$);
+   ```
+
+3. Within a few minutes `select * from job_clock` shows a row for each job, with
+   `started_at` filled in, and Actions shows runs started by
+   `workflow_dispatch`. Each job starts once straight away; that's expected.
+4. Set the GitHub repository variable `JOB_CLOCK_ENABLED` to `true`, so the
+   watchdog reports a clock that stops.
+
+**Turn it off:** `select cron.unschedule('job-clock');` and set
+`JOB_CLOCK_ENABLED` to `false`. Nothing else changes.
+
+**It has stopped:**
+
+1. `select status, return_message, start_time from cron.job_run_details order by
+   start_time desc limit 5;` An error about `job_clock_secret` means the Vault
+   secret is missing. No rows means the schedule is gone: run step 2's
+   `cron.schedule` lines again.
+2. `select status_code, content, created from net._http_response order by
+   created desc limit 5;`
+   - `401`: the two secrets differ.
+   - `503`: `JOB_CLOCK_SECRET` isn't set in Azure, or is shorter than 32.
+   - `502`: a job couldn't be started. Usually `GITHUB_PAT` has expired or can't
+     write to Actions; the site's log says which job.
+   - nothing recent: pg_net isn't sending, or the site didn't answer in 30
+     seconds.
+
 ## 7. Security incidents
 
 Treat any of these as **SEV1** until proven otherwise.
@@ -656,6 +720,7 @@ Web App's application settings (**owner-held**).
 | `RESEND_API_KEY` | GH, Azure | Resend → API keys | Emails stop until updated (6.10) |
 | `CREDENTIALS_ENC_KEY` | GH, Azure (same value) | see 7.4 | **Rotating makes stored third-party credentials unreadable** |
 | `GH_PAT` | GH | GitHub → Developer settings → tokens | On-demand scans stop dispatching until updated |
+| `JOB_CLOCK_SECRET` | Azure, and Supabase Vault as `job_clock_secret` (same value) | make a new one, set it in Azure, then `select vault.update_secret((select id from vault.secrets where name = 'job_clock_secret'), 'NEW')` | The job clock is refused until both match; jobs fall back to GitHub's schedule (6.19) |
 | `GH_APP_PRIVATE_KEY` / `GH_APP_ID` | GH | the GitHub App's settings → generate a new private key | Customer-repo features fail until updated |
 | `AZURE_STATIC_WEB_APPS_API_TOKEN` | GH | Azure portal → the SWA → reset deployment token | Deploys fail until updated |
 | `AZURE_CREDENTIALS` | GH | Azure (service principal) | Only the Container Apps paths use it; images go to ghcr.io with the workflow's own token |
@@ -707,6 +772,8 @@ action).
 and on lockfile changes (`dependency-audit.yml`). If one lands: pin or remove it,
 rotate any secret the build could read, and rebuild.
 
+**Something goes wrong during a customer's test.** Use 7.6.
+
 ### 7.4 The credential-encryption key
 
 `CREDENTIALS_ENC_KEY` is a 32-byte key. It must be the **same value** in GitHub
@@ -736,6 +803,68 @@ third-party credential unrecoverable.
 
 ---
 
+### 7.6 During a customer's test (Exploit)
+
+Use this when testing may have caused harm, touched something it shouldn't
+have, or found signs that someone else has already broken in. **When in doubt,
+stop first and ask afterwards.** A stopped test costs a day.
+
+**Who decides.** Anyone on the test, on either side, may stop it, without
+asking. Only the customer's authoriser and our lead tester together may start
+it again, in writing.
+
+**1. Stop** (aim for five minutes)
+
+- **One engagement:** Admin → Engagements → open it → stop it. The customer has
+  the same button. This withdraws every authorisation, so nothing new starts,
+  and a run under way is stopped at its next check, within about 20 seconds.
+  It can't be undone: carrying on needs a new engagement.
+- **Everything:** Admin → Tools → "all offensive tools" → off. Use this if you
+  don't know which test is the cause.
+- **Work by hand** stops too. Log out of the customer's systems; don't tidy up.
+- **Check it stopped:** Admin → Queue shows no running job for that
+  customer. If one is still running after two minutes, cancel its GitHub
+  Actions run (6.1).
+
+**2. Tell the customer** (within 30 minutes)
+
+Ring the engagement's **emergency contact**, not email, and use the number on
+the engagement, never one from a message you were just sent (9.3). Say what you
+saw, when (UTC), which system, that testing has stopped, and when you'll ring
+again. Don't guess at a cause. If nobody answers, try the technical contact,
+then the authoriser, then email all three. Write down each attempt.
+
+**3. Keep** (before anything expires)
+
+- The engagement record, its Audit rows and the scan and job ids.
+- The worker's log: download it from the Actions run, because GitHub deletes it.
+- Your own notes, commands and screenshots, with times in UTC.
+- Store them with the engagement's evidence, and don't edit them. Never paste a
+  customer's details or secrets into a public issue, commit or log.
+
+If the customer asks you to delete something, agree the record of it first.
+
+**4. What it was decides who else to tell**
+
+| What happened | Also do |
+|---|---|
+| A system slowed or went down | Give the customer the times and addresses our traffic came from, and help them check it's back |
+| Something outside the agreed scope was contacted | Tell the customer at once. They tell the other owner, unless you agree otherwise in writing. Get legal advice the same day |
+| Signs of someone else's break-in | Stop looking further. It's the customer's incident: hand over what you have and don't disturb it. They may want to report it to Action Fraud (Police Scotland, on 101, in Scotland) and the NCSC |
+| Personal data was seen or copied | Say what and how much. The customer decides whether to tell the ICO, usually within **72 hours**, so tell them the same day (7.5) |
+| Our own systems, or secrets held for the test, may be exposed | This is now our incident as well: start at 7.1 |
+
+Tell our insurer before admitting fault or offering to pay for anything: many
+policies need that. **(owner-held)** policy number and claims line.
+
+**5. Before testing starts again**
+
+- The cause is known, or the part that did it is left out.
+- The customer's authoriser and our lead tester have both agreed in writing.
+- There's a new engagement, with its scope and times checked again.
+- The write-up (section 10) is started, and the report to the customer says
+  what happened, even if nothing broke.
+
 ## 8. Disaster recovery
 
 ### 8.1 Recovery objectives (targets)
@@ -743,17 +872,17 @@ third-party credential unrecoverable.
 | Scenario | RPO (data we can lose) | RTO (time to recover) | Status |
 |---|---|---|---|
 | Bad deploy | none | minutes (revert, 6.3) | in place |
-| Database row or table damaged | up to 24 h on the free plan's daily backup; seconds with point-in-time recovery (paid plan, not enabled) | hours | **never drilled** (OT-12) |
-| Supabase project lost | up to 24 h (last daily backup, if it survives with the project) | hours to a day | **not drilled**; backups may die with the project |
+| Database row or table damaged | everything since the last `backup:create`: the free plan has no automatic backups. 24 h on Pro; seconds with point-in-time recovery (paid, not enabled) | hours | practised with made-up data only (OT-12) |
+| Supabase project lost | everything since the last `backup:create`. Supabase's own backups go when the project does | hours to a day | practised with made-up data only |
 | Azure SWA or resource group lost | none (no data lives there) | a few hours: recreate the SWA, redeploy, redo DNS | procedure below, **not drilled** |
 | GitHub repository or account lost | the repository itself, unless there is another copy | days | **gap**: no off-GitHub mirror |
 | Domain lost | none | days (depends on the registrar) | owner-held |
 | Encryption key lost | stored third-party credentials | customers re-enter them | key backup is the only protection |
 | Total loss of everything | as above | days | section 8.8 |
 
-The free plan's daily backup and the "minutes once initiated" restore time are
-what `BACKUP-RESTORE.md` states; **no restore has been proven yet**, so treat
-these as hopes until the drill (8.9) is done.
+Supabase's free plan takes no automatic backups, so these depend on how often
+someone runs `backup:create` (`BACKUP-RESTORE.md`). **No restore of the live data
+has been proven yet**, so treat them as hopes until the drill (8.9) is done.
 
 ### 8.2 What is, and is not, in the repository
 
@@ -765,7 +894,7 @@ documentation; the Dockerfile; the Azure CLI scripts (`azure/cli-scripts/`).
 
 | Item | Where it is | Recovery source |
 |---|---|---|
-| All customer and application **data** | Supabase | Supabase backups (8.3) |
+| All customer and application **data** | Supabase | our own encrypted copies, and Supabase's on a paid plan (8.3) |
 | **Secrets** | GitHub secrets, Azure settings | a password manager (keep a current copy of every secret in 7.2) |
 | `CREDENTIALS_ENC_KEY` | GitHub, Azure | password manager; no other copy |
 | Supabase **Auth settings**: Site URL, redirect URLs, providers (Google), email templates, MFA settings, SMTP | Supabase dashboard | record them (8.10); they are not restored by a data backup |
@@ -781,17 +910,14 @@ documentation; the Dockerfile; the Azure CLI scripts (`azure/cli-scripts/`).
 
 Never restore over production first.
 
-1. **Scratch project.** Create a new Supabase project (free tier is fine).
-2. **Restore into it.** On the *source* project: Dashboard → Database → Backups →
-   pick the backup. Use the option to restore, or download it if your plan offers
-   that **(verify what your plan offers; the free plan may only allow restoring in
-   place)**. If only an in-place restore is possible, take a manual export of the
-   current state first (`pg_dump` of the production database using
-   `DATABASE_URL`) so you can undo it.
+1. **Copy what's there now**, damaged or not: `npm run backup:create` (`BACKUP-RESTORE.md`).
+2. **Restore the last good copy somewhere else.** To look at it: `npm run backup:check`
+   proves it opens and matches. To recover: a new Supabase project, migrations
+   applied, then `npm run backup:restore`.
 3. **Compare.** Check row counts and the newest rows in `scans`, `scan_results`,
    `subscriptions`, `users`, `findings`/lifecycle tables against what you expect.
 4. **Decide:** copy back the affected rows, or do a full restore (below).
-5. **Full restore (in place)** : Dashboard → Database → Backups → **Restore** at
+5. **Full restore (in place, paid plan only)**: Dashboard → Database → Backups → **Restore** at
    the chosen timestamp, or **PITR** to a timestamp if enabled. This replaces the
    whole database and **the migration ledger comes back with it**, so the ledger
    and the schema stay consistent.
@@ -952,7 +1078,7 @@ An untested recovery plan is a guess. Schedule and record each.
 
 | Drill | How | How often | Proves |
 |---|---|---|---|
-| **Restore drill** (OT-12) | follow `BACKUP-RESTORE.md` "Testing the restore procedure" in a scratch project; time it; record the result in that file | once now, then every 6 months | the RPO and RTO above |
+| **Restore drill** (OT-12) | `npm run backup:create`, then `npm run backup:check` on the file; record the result in `BACKUP-RESTORE.md` | once now, then every 6 months | the RPO and RTO above |
 | **Rebuild drill** | stand up a throwaway Supabase project + SWA from the repository using 8.5, point a test subdomain at it | yearly | 8.5 is complete and ordered right |
 | **Rollback drill** | revert a harmless commit and watch the redeploy | after any pipeline change | 6.3 |
 | **Secret rotation drill** | rotate a low-risk key (the Sentry DSN) through 7.2 | yearly | that every place is listed |

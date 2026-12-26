@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { isMissingSchemaError } from "@/lib/dbErrors";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { parseBody } from "@/lib/validate";
 
@@ -81,6 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         .in("status", ["pending", "running"]);
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
+        ownerId: null,
         action: "admin.scan_cancelled",
         resourceType: "scan",
         resourceId: scanId,
@@ -89,11 +91,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     if (action === "retry") {
       await supabaseAdmin.from("scans").update({ status: "queued" }).eq("id", scanId);
-      const { data: resetJobs } = await supabaseAdmin
-        .from("scan_jobs")
-        .update({ status: "pending", claimed_at: null, claimed_by: null, last_error: null })
-        .eq("scan_id", scanId)
-        .select("id");
+      // A person asking is what a job marked no_auto_retry was waiting for, so
+      // that mark goes too (the worker sets it again for an offensive run), and
+      // the automatic retries start afresh. failure_notified_at stays: the
+      // owner is emailed about a job once.
+      const fresh = { status: "pending", claimed_at: null, claimed_by: null, last_error: null, run_after: null, retry_count: 0, no_auto_retry: false, failure_code: null };
+      const reset = (values: object) => supabaseAdmin.from("scan_jobs").update(values).eq("scan_id", scanId).select("id");
+      let { data: resetJobs, error: resetError } = await reset({ ...fresh, cancel_requested_at: null });
+      // Before migration 138 there is no cancel to forget.
+      if (isMissingSchemaError(resetError)) ({ data: resetJobs, error: resetError } = await reset(fresh));
+      if (resetError) return res.status(500).json({ error: resetError.message });
       // A scan that failed before it was ever enqueued has no job to reset —
       // queue a fresh one, exactly as run-scan.ts does, or it would sit at
       // "queued" forever.
@@ -107,6 +114,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await triggerOnDemandWorkflow();
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
+        ownerId: null,
         action: "admin.scan_retried",
         resourceType: "scan",
         resourceId: scanId,

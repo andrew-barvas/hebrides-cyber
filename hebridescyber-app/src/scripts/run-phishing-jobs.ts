@@ -8,6 +8,7 @@
 import { logAuditEvent } from "../lib/audit";
 import { readPhishingConfig } from "../lib/phishing/config";
 import { runPhishingJobs } from "../lib/phishing/job";
+import { forPublicLog } from "../lib/publicLog";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 
 async function main() {
@@ -18,9 +19,9 @@ async function main() {
   }
   const sb = createScriptSupabase();
   const report = await runPhishingJobs(sb, config, {
-    audit: (action, resourceType, resourceId, metadata) => logAuditEvent(sb, { actorId: null, action, resourceType, resourceId, metadata }),
+    audit: (action, resourceType, resourceId, metadata) => logAuditEvent(sb, { actorId: null, ownerId: null, action, resourceType, resourceId, metadata }),
   });
-  console.log("[phishing]", JSON.stringify(report));
+  console.log("[phishing]", JSON.stringify({ ...report, errors: report.errors.map(forPublicLog) }));
   if (report.errors.length) process.exit(1);
 }
 

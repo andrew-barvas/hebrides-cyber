@@ -104,14 +104,21 @@ never scans the network and sends to one HTTPS origin, refusing redirects.
 `hebrides-agent inventory` shows exactly what it would send.
 
 Its token (`hcd_…`) can only post an inventory for its own device. It is
-stored as a SHA-256 hash, shown once, and revoked from the dashboard. Because
+stored as a SHA-256 hash, shown once, and revoked from the dashboard. Each
+report replaces it, and it expires after 30 days without one. A replaced token used
+again is refused, and the owner is emailed, because only a copy still has it (a
+restored backup, a cloned machine or a theft). An agent too old to renew keeps
+its token while it reports, and the devices page says so. Because
 the token lives on the device, the server treats every field as untrusted:
-per-IP and per-token rate limits before the database is touched, a 2 MB body
+per-IP and per-token rate limits before the database is touched, one per device
+after it, a 2 MB body
 limit, and a schema that bounds every list and string and rejects control
 characters. The worst a stolen token can do is write misleading inventory for
-that one device until it is revoked. The binaries are unsigned until the owner
-completes code signing and notarisation (`agent/SIGNING.md`); until then they
-are for testing only.
+that one device until it is revoked or the device next renews. Releases come from `agent-release.yml` on a
+tag: Linux packages with a keyless cosign signature and a GitHub build
+attestation, and Windows and macOS only once the owner has signing credentials
+(`agent/SIGNING.md`). Unsigned builds are for testing only and are never attached
+to a release.
 
 ## Secrets Handling
 
@@ -165,7 +172,7 @@ separately in Azure Log Analytics).
   Upstash env vars before relying on this in production.**
 - Separately, free-tier accounts (no active subscription) are capped at
   **one scan, ever** (`src/lib/freeTier.ts`'s `isFreeTierExhausted`) —
-  admins exempt. This bounds worst-case cost exposure from a single free
+  admins exempt. A failed scan doesn't use it up, to a limit of three starts. This bounds worst-case cost exposure from a single free
   account independently of the hourly rate limit.
 - A burst of scheduled scans can't overwhelm anything Function-App-shaped
   anymore: `.github/workflows/scheduled-scans.yml` runs through a

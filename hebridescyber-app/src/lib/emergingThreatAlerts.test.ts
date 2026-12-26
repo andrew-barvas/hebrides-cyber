@@ -62,7 +62,7 @@ function makeClient() {
     from: (table: string) => {
       const filters: unknown[][] = [];
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "gte", "order", "limit", "in"]) {
+      for (const m of ["select", "eq", "gt", "gte", "order", "limit", "in"]) {
         b[m] = (...args: unknown[]) => {
           filters.push([m, ...args]);
           return b;
@@ -70,7 +70,7 @@ function makeClient() {
       }
       const has = (m: string, col: string) => filters.some((f) => f[0] === m && f[1] === col);
       const resolveRead = () => {
-        if (table === "subscriptions") return { data: has("in", "owner") ? [] : subs, error: null };
+        if (table === "subscriptions") return { data: has("in", "owner") || has("gt", "id") ? [] : subs, error: null };
         if (table === "users") return has("eq", "is_admin") ? { data: admins, error: null } : { data: { email: "owner@shop.example" }, error: null };
         if (table === "scans") return { data: scans, error: null };
         if (table === "scan_results") return { data: scanResults, error: null };
@@ -133,7 +133,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", fetchMock);
 
-  subs = [{ owner: "o1", plan: "pro", status: "active", slack_webhook_url: SLACK, ms_teams_webhook_url: null }];
+  subs = [{ id: "sub-1", owner: "o1", plan: "pro", status: "active", slack_webhook_url: SLACK, ms_teams_webhook_url: null }];
   admins = [];
   scans = [
     { id: "scan-shop", target_url: "https://shop.example/", created_at: "2026-09-29T03:00:00Z" },
@@ -390,7 +390,7 @@ describe("alert copy", () => {
 
 describe("channelsFor", () => {
   const owner = (over: Partial<OwnerContext>): OwnerContext => ({
-    ownerId: "o", plan: "pro", status: "active", isAdmin: false, slackWebhookUrl: SLACK, teamsWebhookUrl: "https://example.webhook.office.com/x", ...over,
+    ownerId: "o", plan: "pro", status: "active", isAdmin: false, slackWebhookUrl: SLACK, teamsWebhookUrl: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x", ...over,
   });
   it("gates chat channels to active Pro/Agency, admins exempt, and needs a webhook", () => {
     expect(channelsFor(owner({}))).toEqual({ slack: true, teams: true });

@@ -88,9 +88,16 @@ describe("itemStatus", () => {
 });
 
 describe("KitWatch", () => {
+  it("doesn't suggest the device agent while there's nothing to install", async () => {
+    serve(view());
+    render(<KitWatch token="tok" agentAvailable={false} />);
+    expect(await screen.findByText("Nothing listed yet")).toBeInTheDocument();
+    expect(screen.queryByText(/device agent/i)).not.toBeInTheDocument();
+  });
+
   it("shows the empty state and points at the device agent", async () => {
     serve(view());
-    render(<KitWatch token="tok" />);
+    render(<KitWatch token="tok" agentAvailable />);
     expect(await screen.findByText("Nothing listed yet")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Set up the device agent" })).toHaveAttribute("href", "/dashboard/cyber-essentials/devices");
     expect(fetchMock).toHaveBeenCalledWith("/api/kit-watch", expect.objectContaining({ method: "GET", headers: { Authorization: "Bearer tok" } }));
@@ -195,9 +202,9 @@ describe("KitWatch", () => {
         devices: {
           total: 3,
           groups: [
-            { os: "Windows 11 Pro 23H2", count: 2, kevCves: ["CVE-1"], osEol: { cycle: "11-23h2-w", state: "unsupported", eolDate: "2025-11-11" }, failing: 1, neverReported: 0 },
-            { os: "macOS 15.1", count: 1, kevCves: null, osEol: { cycle: "15", state: "approaching", eolDate: "2027-09-01" }, failing: 0, neverReported: 1 },
-            { os: "Ubuntu 24.04", count: 1, kevCves: [], osEol: null, failing: 0, neverReported: 0 },
+            { os: "Windows 11 Pro 23H2", count: 2, kevCves: ["CVE-1"], osEol: { cycle: "11-23h2-w", state: "unsupported", eolDate: "2025-11-11" }, failing: 1, neverReported: 0, unchecked: 0 },
+            { os: "macOS 15.1", count: 1, kevCves: null, osEol: { cycle: "15", state: "approaching", eolDate: "2027-09-01" }, failing: 0, neverReported: 1, unchecked: 0 },
+            { os: "Ubuntu 24.04", count: 1, kevCves: [], osEol: null, failing: 0, neverReported: 0, unchecked: 0 },
           ],
         },
       })
@@ -213,6 +220,29 @@ describe("KitWatch", () => {
     expect(screen.getByText(/known-exploited check unavailable/)).toBeInTheDocument();
     expect(screen.getByText(/no known actively exploited issues/)).toBeInTheDocument();
     expect(screen.getByText("plus 3 from the device agent")).toBeInTheDocument();
+  });
+
+  it("never says there are no known issues for a device that wasn't fully checked", async () => {
+    const group = (os: string, over: object) => ({ os, count: 1, kevCves: [], osEol: null, failing: 0, neverReported: 0, unchecked: 0, ...over });
+    serve(
+      view({
+        devices: {
+          total: 8,
+          groups: [
+            group("Fedora 43", { unchecked: 1, failing: 1 }),
+            group("Not reported yet", { neverReported: 1 }),
+            group("Ubuntu 24.04", { count: 3, unchecked: 1 }),
+            group("Debian 12", { count: 3, unchecked: 2, kevCves: ["CVE-1", "CVE-2"] }),
+          ],
+        },
+      })
+    );
+    render(<KitWatch token="tok" />);
+    const line = async (os: string) => (await screen.findByText(os, { exact: false, selector: "li > span:first-child" })).nextElementSibling!.textContent;
+    expect(await line("Fedora 43")).toBe("not fully checked for actively exploited issues · 1 missing the 14-day rule");
+    expect(await line("Not reported yet")).toBe("1 not reported yet");
+    expect(await line("Ubuntu 24.04")).toBe("no known actively exploited issues on 2 · 1 not fully checked");
+    expect(await line("Debian 12")).toBe("2 actively exploited flaws · 2 not fully checked");
   });
 
   it("cancels a half-filled update, and takes a model and a name for new kit", async () => {

@@ -1,0 +1,53 @@
+name: Scan windows
+
+# Scheduled Scans looks at each site once a day, in the early hours. A site
+# whose customer only allows scans at other times would never be scanned. This
+# looks at those sites through the day, and starts the scan workers when one is
+# due and its window is open.
+#
+# GitHub starts scheduled runs late and only a few times a day, so
+# schedule-watchdog.yml also starts this when it's overdue.
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scan-windows
+  cancel-in-progress: false
+
+jobs:
+  enqueue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # starts scheduled-scans.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+      - name: Install dependencies
+        working-directory: hebridescyber-app
+        run: npm ci
+      - name: Queue scans for sites whose window is open
+        id: queue
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }} # tells a customer when a failed payment pauses their plan
+        run: npm run queue:enqueue-scheduled-scans -- --windowed
+      - name: Start the scan workers
+        if: ${{ steps.queue.outputs.enqueued != '' && steps.queue.outputs.enqueued != '0' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run scheduled-scans.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f skip_enqueue=true

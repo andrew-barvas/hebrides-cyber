@@ -20,6 +20,7 @@ import { STALE_AFTER_DAYS } from "./portfolioReport";
 import { hostOf } from "./findingLifecycle";
 import { buildTriageIndex, loadTriageForOwner, partitionByTriage } from "./findingTriage";
 import type { FixFirstList } from "./estatePriority";
+import { readAllRows } from "./pagedRead";
 
 export type ReportFrequency = "daily" | "weekly" | "monthly";
 export type ReportFormat = "pdf" | "csv" | "json";
@@ -34,6 +35,8 @@ export type ScheduledReport = {
   enabled: boolean;
   last_sent: string | null;
   next_due: string | null;
+  /** "scan" (this file), "threat_watch" (threatWatch/threatReportSchedule.ts) or "threat_portfolio" (threatWatch/portfolioReport.ts). Missing on rows read before migration 101. */
+  kind?: "scan" | "threat_watch" | "threat_portfolio";
 };
 
 function computeNextDue(frequency: ReportFrequency, from: Date): Date {
@@ -68,12 +71,13 @@ export const PDF_CHECK_LOOKAHEAD_MS = 15 * 60 * 1000;
  * it will, rather than on every hourly run.
  */
 export function pdfReportDue(
-  reports: Pick<ScheduledReport, "enabled" | "format" | "next_due">[],
+  reports: Pick<ScheduledReport, "enabled" | "format" | "next_due" | "kind">[],
   now: Date,
   lookaheadMs: number = PDF_CHECK_LOOKAHEAD_MS,
 ): boolean {
   const horizon = new Date(now.getTime() + lookaheadMs);
-  return reports.some((r) => r.enabled && r.format === "pdf" && isReportDue(r.next_due, horizon));
+  // A Threat Watch PDF (either kind) draws without a browser (htmlPdf.ts), so it never needs Chromium.
+  return reports.some((r) => r.enabled && (r.kind ?? "scan") === "scan" && r.format === "pdf" && isReportDue(r.next_due, horizon));
 }
 
 export type FindingSummary = {
@@ -111,18 +115,14 @@ export async function gatherReportData(
 ): Promise<FindingSummary[]> {
   const summaries: FindingSummary[] = [];
 
-  let targetsQuery = supabaseAdmin
-    .from("monitored_targets")
-    .select("target_url")
-    .eq("owner", ownerId);
-
-  if (targetUrl) {
-    targetsQuery = targetsQuery.eq("target_url", targetUrl);
-  }
-
-  const { data: targets, error: targetsError } = await targetsQuery;
-  if (targetsError) throw new Error(`Could not read monitored sites: ${targetsError.message}`);
-  if (!targets || targets.length === 0) return summaries;
+  const read = await readAllRows<{ id: string; target_url: string }>(() => {
+    const query = supabaseAdmin.from("monitored_targets").select("id, target_url").eq("owner", ownerId);
+    return targetUrl ? query.eq("target_url", targetUrl) : query;
+  });
+  if (!read.ok) throw new Error(`Could not read monitored sites: ${read.error.message}`);
+  if (read.rows.length === 0) return summaries;
+  // Paging reads in id order, which means nothing to the reader.
+  const targets = read.rows.sort((a, b) => a.target_url.localeCompare(b.target_url));
 
   const triage = await loadTriageForOwner(supabaseAdmin, ownerId);
   if (triage.error) throw new Error(`Could not read triage decisions: ${triage.error}`);

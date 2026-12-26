@@ -1,24 +1,25 @@
 "use client";
 
-// Dashboard overview: the top of the estate "fix this first" list (P1-2) —
-// open findings across every site, ranked by estatePriority.ts, each with the
-// plain-English reason for its place. Data from GET /api/findings?sort=priority.
+// Dashboard overview: the top of the work list (docs/WORK-LIST.md) — scan
+// findings, assets Exposed to a threat and penetration-test findings, on one
+// scale (estatePriority.ts), each with the plain-English reason for its place.
+// It shows the same list as /dashboard/work, so the two can't disagree.
 //
-// Renders nothing until the data is back, and nothing before migration 043
-// (no finding lifecycle). A failed load says so rather than showing an empty
-// list, which would read as "nothing to fix".
+// Renders nothing until the data is back. A failed load says so rather than
+// showing an empty list, which would read as "nothing to fix".
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { Priority } from "@/lib/estatePriority";
-import type { FindingRow } from "@/lib/findingsView";
+import { filtersToParams, UNRESOLVED_WORK_STATUSES } from "@/lib/threatWatch/filters";
+import type { WorkItem, WorkPart } from "@/lib/workList";
 
 export const FIX_FIRST_PREVIEW = 5;
 
-type Item = FindingRow & { priority: Priority };
-type State = { kind: "loading" } | { kind: "hidden" } | { kind: "error" } | { kind: "ready"; items: Item[]; total: number; complete: boolean };
+type State = { kind: "loading" } | { kind: "error" } | { kind: "ready"; items: WorkItem[]; total: number; exposures: number; complete: boolean };
 
-const SEVERITY_CLASS: Record<FindingRow["severity"], string> = {
+const EXPOSED = filtersToParams({ verdict: ["exposed"], status: UNRESOLVED_WORK_STATUSES }).toString();
+
+const SEVERITY_CLASS: Record<WorkItem["severity"], string> = {
   critical: "text-danger",
   high: "text-danger",
   medium: "text-warning",
@@ -32,12 +33,13 @@ export default function FixFirstPanel({ token }: { token: string | null }) {
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    fetch(`/api/findings?sort=priority&view=rows&pageSize=${FIX_FIRST_PREVIEW}`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch("/api/work?view=todo", { headers: { Authorization: `Bearer ${token}` } })
       .then(async (res): Promise<State> => {
         if (!res.ok) return { kind: "error" };
-        const body = (await res.json()) as { available?: boolean; items?: Item[]; totalFindings?: number; priorityComplete?: boolean; truncated?: boolean };
-        if (!body.available) return { kind: "hidden" };
-        return { kind: "ready", items: body.items ?? [], total: body.totalFindings ?? 0, complete: body.priorityComplete !== false && !body.truncated };
+        const body = (await res.json()) as { items: WorkItem[]; counts: { todo: number; threat: number }; complete: boolean; couldNotCheck: WorkPart[] };
+        // Without the scan findings this isn't a list of what to fix first.
+        if (body.couldNotCheck.includes("scan")) return { kind: "error" };
+        return { kind: "ready", items: body.items.slice(0, FIX_FIRST_PREVIEW), total: body.counts.todo, exposures: body.counts.threat, complete: body.complete };
       })
       .catch((): State => ({ kind: "error" }))
       .then((next) => {
@@ -48,7 +50,7 @@ export default function FixFirstPanel({ token }: { token: string | null }) {
     };
   }, [token]);
 
-  if (state.kind === "loading" || state.kind === "hidden") return null;
+  if (state.kind === "loading") return null;
 
   return (
     <Card>
@@ -56,34 +58,43 @@ export default function FixFirstPanel({ token }: { token: string | null }) {
         <div className="min-w-0">
           <CardTitle as="h2">fix this first</CardTitle>
           <CardDescription className="mt-1">
-            Open findings across all your sites, most urgent first. Set how critical each site is under Assets.
+            Everything open across your sites, most urgent first. Set how critical each site is under Assets.
           </CardDescription>
         </div>
-        {state.kind === "ready" && state.total > 0 && (
-          <Link href="/dashboard/findings?sort=priority" className="text-sm text-neon hover:underline">
-            See all {state.total}
-          </Link>
+        {state.kind === "ready" && (state.total > 0 || state.exposures > 0) && (
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {state.total > 0 && (
+              <Link href="/dashboard/work" className="text-sm text-neon hover:underline">
+                See all {state.total}
+              </Link>
+            )}
+            {state.exposures > 0 && (
+              <Link href={`/dashboard/threats/exposures?${EXPOSED}`} className="text-sm text-neon hover:underline">
+                Exposed to threats: {state.exposures}
+              </Link>
+            )}
+          </div>
         )}
       </CardHeader>
       {state.kind === "error" ? (
         <p role="alert" className="text-sm text-danger">
           Couldn&apos;t load your priority list. Refresh to try again.
         </p>
-      ) : state.items.length === 0 ? (
+      ) : state.items.length === 0 && state.complete ? (
         <p className="text-sm text-cybermuted">Nothing open to fix across your sites.</p>
       ) : (
         <>
           <ol className="divide-y divide-cyberborder" aria-label="Findings to fix first">
-            {state.items.map((f) => (
+            {state.items.map((f, i) => (
               <li key={f.key} className="flex items-start gap-3 py-2">
                 <span className="w-6 shrink-0 font-mono text-sm font-semibold text-neon" aria-hidden="true">
-                  {f.priority.rank}
+                  {i + 1}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-cybertext">
                     <span className={`mr-1.5 font-mono text-[11px] uppercase ${SEVERITY_CLASS[f.severity]}`}>{f.severity}</span>
-                    {f.scanId ? (
-                      <Link href={`/dashboard/scans/${f.scanId}`} className="hover:underline">
+                    {f.href ? (
+                      <Link href={f.href} className="hover:underline">
                         {f.title}
                       </Link>
                     ) : (
@@ -91,7 +102,7 @@ export default function FixFirstPanel({ token }: { token: string | null }) {
                     )}
                   </p>
                   <p className="break-all text-xs text-cybermuted">{f.host}</p>
-                  <p className="text-xs text-cybertext/80">Why here: {f.priority.reason}</p>
+                  <p className="text-xs text-cybertext/80">Why here: {f.reason}</p>
                 </div>
               </li>
             ))}

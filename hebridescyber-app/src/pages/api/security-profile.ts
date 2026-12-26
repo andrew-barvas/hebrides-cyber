@@ -44,14 +44,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const slug = newProfileSlug();
     const { error } = await supabaseAdmin.from("security_profiles").insert({ owner: caller.ownerId, target_host: host, slug });
     if (error) return respondInternalError(res, "security-profile", error);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "security_profile.published", resourceType: "security_profile", resourceId: host, metadata: { host } });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "security_profile.published", resourceType: "security_profile", resourceId: host, metadata: { host } });
     return res.status(201).json({ slug });
   }
 
   if (req.method === "DELETE") {
     const { error } = await supabaseAdmin.from("security_profiles").delete().eq("owner", caller.ownerId).eq("target_host", host);
     if (error) return respondInternalError(res, "security-profile", error);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "security_profile.removed", resourceType: "security_profile", resourceId: host, metadata: { host } });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "security_profile.removed", resourceType: "security_profile", resourceId: host, metadata: { host } });
     return res.status(200).json({ removed: true });
   }
 

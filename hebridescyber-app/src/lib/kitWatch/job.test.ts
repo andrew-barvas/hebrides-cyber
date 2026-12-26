@@ -70,8 +70,8 @@ function db(items: KitItemRow[], extra: Responder = () => undefined) {
     if (call.table === "subscriptions") {
       return {
         data: [
-          { owner: OWNER, plan: "pro", status: "active", slack_webhook_url: "https://hooks.slack.com/services/T/B/x", ms_teams_webhook_url: "https://x.webhook.office.com/y" },
-          { owner: "basic-owner", plan: "basic", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null },
+          { id: "sub-1", owner: OWNER, plan: "pro", status: "active", slack_webhook_url: "https://hooks.slack.com/services/T/B/x", ms_teams_webhook_url: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x" },
+          { id: "sub-2", owner: "basic-owner", plan: "basic", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null },
         ],
       };
     }
@@ -138,7 +138,7 @@ describe("runKitWatchCheck", () => {
     const summary = await runKitWatchCheck(client, deps(), { dryRun: true, log });
     expect(summary.kevMatches).toBe(1);
     expect(calls.filter((c) => c.op !== "select")).toEqual([]);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining("Office firewall: checked, 1 KEV match(es), unsupported"));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("item 11111111-1111-4111-8111-111111111111: checked, 1 KEV match(es), unsupported"));
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 

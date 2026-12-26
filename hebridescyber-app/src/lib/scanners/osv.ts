@@ -51,8 +51,11 @@ type OsvAffected = { package?: { name?: string; ecosystem?: string; purl?: strin
 
 /** The parts of an OSV.dev vulnerability record (https://ossf.github.io/osv-schema/) this app reads. */
 export type OsvVulnDetail = OsvVuln & {
+  published?: string;
   modified?: string;
   withdrawn?: string;
+  /** Records this one repackages: a distribution's notice names its CVEs here. */
+  upstream?: string[];
   severity?: Array<{ type?: string; score?: string }>;
   database_specific?: { severity?: unknown } & Record<string, unknown>;
   affected?: OsvAffected[];

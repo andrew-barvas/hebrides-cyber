@@ -6,12 +6,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { isScreenshotFileName, SCREENSHOT_CONTAINER } from "./estateScreenshots";
 import type { ReportStatus } from "./lookoutReports";
+import { LOOKALIKES_NOT_LOOKED } from "./lookoutCheckedText";
 import type { ReportLookalikes } from "./lookoutLookalikes";
 import type { ReportBreaches } from "./lookoutBreaches";
 import { emailResponseSteps } from "./lookalikeResponse";
 import { formatChange, renderTrendSvg, type ReportTrends } from "./reportTrends";
 import { awarenessSectionHtml, type AwarenessEvidence } from "./phishing/awarenessEvidence";
 import type { FixReport } from "./threatWatch/fixEvidence";
+import { lastReportSectionHtml } from "./lookoutLastReport";
+import type { LastReport } from "./lookoutLastReportText";
+import { checkedSectionHtml } from "./lookoutChecked";
+import type { ReportChecked } from "./lookoutCheckedText";
 import { threatFixSectionHtml } from "./threatWatch/fixReport";
 
 export const GALLERY_MAX = 12;
@@ -39,6 +44,10 @@ export type LookoutPdfInput = {
   awareness?: AwarenessEvidence | null;
   /** Major threats open in the period and how they were fixed; left out when null or empty. */
   threats?: FixReport;
+  /** What became of the previous report's findings; left out for a first report. */
+  lastReport?: LastReport;
+  /** Sites and checks the scans in the period didn't cover. */
+  checked?: ReportChecked;
   now?: Date;
 };
 
@@ -88,6 +97,8 @@ export function renderLookoutReportHtml(input: LookoutPdfInput): string {
        <p class="muted">${lookalikes.totalKnown} lookalike domain${lookalikes.totalKnown === 1 ? "" : "s"} known in all.</p>
        <p><b>What to do</b></p><ol>${emailResponseSteps().map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
        <p class="muted">Step-by-step blocking instructions and a ready-written registrar report for each domain are in your portal, under this report and on the Assets page.</p>`
+      : lookalikes?.notLooked
+        ? `<h2>Lookalike domains</h2><p class="muted">${LOOKALIKES_NOT_LOOKED}</p>`
       : lookalikes?.available
         ? `<h2>Lookalike domains</h2><p class="muted">No new lookalike domains of yours were spotted this period${lookalikes.totalKnown ? ` (${lookalikes.totalKnown} known from before)` : ""}.</p>`
         : "";
@@ -159,6 +170,8 @@ export function renderLookoutReportHtml(input: LookoutPdfInput): string {
   <h2>What to fix, in order</h2>
   ${rows || '<p class="muted">Nothing needs fixing from this period.</p>'}
 
+  ${lastReportSectionHtml(input.lastReport)}
+  ${checkedSectionHtml(input.checked)}
   ${threatFixSectionHtml(input.threats ?? null)}
 
   ${lookalikeHtml}
@@ -214,28 +227,6 @@ export async function loadEstateGallery(supabaseAdmin: SupabaseClient, customer:
     console.error("[lookout-pdf] gallery unavailable:", (err as Error).message);
   }
   return [];
-}
-
-export type ReportForPdf = { customer: string; report: LookoutPdfReport; items: LookoutPdfItem[] };
-
-/** The report and its included items; null when there's no such report. Throws on a read error. */
-export async function loadReportForPdf(supabaseAdmin: SupabaseClient, id: string): Promise<ReportForPdf | null> {
-  const { data, error } = await supabaseAdmin
-    .from("lookout_reports")
-    .select("customer, period_start, period_end, status, summary, published_at, acknowledged_at")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw new Error(error.message);
-  if (!data) return null;
-  const { data: items, error: itemsError } = await supabaseAdmin
-    .from("lookout_report_items")
-    .select("host, severity, title, priority, analyst_note, business_impact, fix_owner")
-    .eq("report_id", id)
-    .eq("included", true)
-    .order("priority", { ascending: true });
-  if (itemsError) throw new Error(itemsError.message);
-  const { customer, ...report } = data as LookoutPdfReport & { customer: string };
-  return { customer, report, items: (items ?? []) as LookoutPdfItem[] };
 }
 
 export function lookoutPdfFileName(report: Pick<LookoutPdfReport, "period_end">): string {

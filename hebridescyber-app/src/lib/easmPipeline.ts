@@ -21,6 +21,9 @@
 // instead of at their next scan (a week away on a weekly plan). Nothing is
 // decided when crt.sh could not be read: those rows stay pending.
 //
+// Last, it checks once per account whether any host the customer accepted has
+// disappeared from DNS (missingHosts.ts).
+//
 // Deliberately NOT done here: brute-force (that stays gated behind the Tier A
 // offensive profile in the scan path — a standalone sweep must never run it)
 // and DNS-change alerts (they need the stored snapshot's claim logic and stay
@@ -29,6 +32,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isDomainVerified } from "./ownership";
 import { runEasmDiscovery } from "./easmDiscovery";
 import { monitoredDomain, sendSweepHostnameAlerts } from "./attackSurfaceMonitor";
+import { checkMissingHosts } from "./missingHosts";
+import { readAllRows } from "./pagedRead";
+import { readRunningSites } from "./siteLimits";
+import { QUICK, SWEEP } from "./crtSh";
+
+/** A run may spend this long being patient with crt.sh; the job is stopped at 30 minutes (easm-discovery.yml). */
+const PATIENCE_BUDGET_MS = 10 * 60_000;
+/** No new account's hosts are looked up once a run has taken this long. */
+const MISSING_HOSTS_UNTIL_MS = 24 * 60_000;
 
 export type EasmPipelineResult = {
   targetsConsidered: number;
@@ -43,6 +55,10 @@ export type EasmPipelineResult = {
   hostnamesReported: number;
   /** Targets where an alert was due but could not be delivered (released to retry). */
   alertFailures: number;
+  /** Hosts owners were told have disappeared. */
+  hostsGoneReported: number;
+  /** Accounts whose hosts couldn't be checked, or weren't reached in time. */
+  hostChecksMissed: number;
 };
 
 /**
@@ -56,10 +72,15 @@ export type EasmPipelineResult = {
  */
 export async function runEasmPipeline(
   supabaseAdmin: SupabaseClient,
-  opts: { dryRun?: boolean; discover?: typeof runEasmDiscovery; alert?: typeof sendSweepHostnameAlerts } = {},
+  opts: { dryRun?: boolean; discover?: typeof runEasmDiscovery; alert?: typeof sendSweepHostnameAlerts; missing?: typeof checkMissingHosts; now?: () => number } = {},
 ): Promise<EasmPipelineResult> {
   const discover = opts.discover ?? runEasmDiscovery;
   const alert = opts.alert ?? sendSweepHostnameAlerts;
+  const missing = opts.missing ?? checkMissingHosts;
+  const now = opts.now ?? Date.now;
+  const runStarted = now();
+  const sweptOwners = new Set<string>();
+  let patienceUsed = 0;
   const result: EasmPipelineResult = {
     targetsConsidered: 0,
     targetsSwept: 0,
@@ -70,24 +91,18 @@ export async function runEasmPipeline(
     ctFailed: 0,
     hostnamesReported: 0,
     alertFailures: 0,
+    hostsGoneReported: 0,
+    hostChecksMissed: 0,
   };
 
-  const { data: activeSubs, error: subsError } = await supabaseAdmin
-    .from("subscriptions")
-    .select("owner")
-    .eq("status", "active");
-  if (subsError) throw new Error(`Failed to fetch active subscriptions: ${subsError.message}`);
+  const activeSubs = await readAllRows<{ id: string; owner: string }>(() => supabaseAdmin.from("subscriptions").select("id, owner").eq("status", "active"));
+  if (!activeSubs.ok) throw new Error(`Failed to fetch active subscriptions: ${activeSubs.error.message}`);
 
-  const activeOwners = [...new Set((activeSubs ?? []).map((s) => s.owner as string))];
-  if (activeOwners.length === 0) return result;
+  const targets = await readRunningSites<{ id: string; owner: string; target_url: string }>(supabaseAdmin, activeSubs.rows.map((s) => s.owner), "id, owner, target_url").catch((err: Error) => {
+    throw new Error(`Failed to fetch monitored targets: ${err.message}`);
+  });
 
-  const { data: targets, error: targetsError } = await supabaseAdmin
-    .from("monitored_targets")
-    .select("owner, target_url")
-    .in("owner", activeOwners);
-  if (targetsError) throw new Error(`Failed to fetch monitored targets: ${targetsError.message}`);
-
-  for (const target of targets ?? []) {
+  for (const target of targets) {
     result.targetsConsidered++;
 
     if (!(await isDomainVerified(supabaseAdmin, target.owner, target.target_url))) {
@@ -111,12 +126,19 @@ export async function runEasmPipeline(
       continue;
     }
 
+    sweptOwners.add(target.owner);
     let sweep: Awaited<ReturnType<typeof runEasmDiscovery>>;
     try {
       // bruteForce stays false: it is Tier-A-offensive-gated in the scan path
       // and must never run from an untriggered standalone sweep. targetUrl is
       // the monitored site, so the rows match what that site's scans look for.
-      sweep = await discover(supabaseAdmin, target.owner, domain, { bruteForce: false, targetUrl: target.target_url });
+      const startedAt = now();
+      sweep = await discover(supabaseAdmin, target.owner, domain, {
+        bruteForce: false,
+        targetUrl: target.target_url,
+        crtSh: patienceUsed < PATIENCE_BUDGET_MS ? SWEEP : QUICK,
+      });
+      patienceUsed += now() - startedAt;
       result.targetsSwept++;
       result.newAssets += sweep.newAssets;
       if (!sweep.ctRead) result.ctFailed++;
@@ -138,6 +160,20 @@ export async function runEasmPipeline(
       if (sent.errors.length > 0 && !sent.delivered) result.alertFailures++;
     } catch {
       result.alertFailures++;
+    }
+  }
+
+  for (const owner of sweptOwners) {
+    if (now() - runStarted > MISSING_HOSTS_UNTIL_MS) {
+      result.hostChecksMissed++;
+      continue;
+    }
+    try {
+      const checked = await missing(supabaseAdmin, owner);
+      result.hostsGoneReported += checked.reported;
+      if (checked.failed) result.alertFailures++;
+    } catch {
+      result.hostChecksMissed++;
     }
   }
 

@@ -26,13 +26,13 @@ const COPY: Record<Plan, { label: string; message: string; cta: string; href: st
   },
   agency: {
     label: "Agency plan",
-    message: "Need deeper assurance? Tier A adds opt-in offensive readiness testing on sites you authorise.",
-    cta: "See Tier A",
-    href: "/pricing",
+    message: "Want an engineer to read the results for you? Lookout adds a written report and review calls.",
+    cta: "See Lookout",
+    href: "/lookout",
   },
   tier_a: {
     label: "Tier A plan",
-    message: "You're on our top tier. Need deeper assurance? Ask about a manual penetration test or an incident response retainer.",
+    message: "You're on our top tier. Need something it doesn't cover? Tell us what you're trying to do.",
     cta: "Enquire",
     href: "/contact",
   },
@@ -40,7 +40,7 @@ const COPY: Record<Plan, { label: string; message: string; cta: string; href: st
     label: "Lookout Essentials plan",
     message: "Want a monthly report, fix confirmation within the month and help with security questionnaires? Lookout Assured adds them.",
     cta: "See Lookout Assured",
-    href: "/services",
+    href: "/pricing#lookout",
   },
   lookout_assured: {
     label: "Lookout Assured plan",

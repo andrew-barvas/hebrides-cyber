@@ -14,6 +14,7 @@
 //     members and auditors only view.
 //   - Devices are visible to the account owner only (§10.3, the default while
 //     OT-84 Q5 is open), matching /api/agent/devices.
+import { turnsAway, type TwoStepTeam } from "../teamTwoStep";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { planGate, type PlanTier } from "../planAccess";
 import { DEVICE_AGENT_TIER } from "../deviceAgent/access";
@@ -69,7 +70,7 @@ export function asRegisterRole(teamRole: string | null | undefined): RegisterRol
  */
 export async function resolveRegisterRole(supabaseAdmin: SupabaseClient, callerId: string, ownerId: string): Promise<RegisterRole | null | "error"> {
   if (callerId === ownerId) return "owner";
-  const { data: team, error: teamError } = await supabaseAdmin.from("teams").select("id").eq("owner_id", ownerId).maybeSingle();
+  const { data: team, error: teamError } = await supabaseAdmin.from("teams").select("id, two_step_required_from").eq("owner_id", ownerId).maybeSingle();
   if (teamError) return "error";
   if (!team) return null;
   const { data: membership, error } = await supabaseAdmin
@@ -80,6 +81,11 @@ export async function resolveRegisterRole(supabaseAdmin: SupabaseClient, callerI
     .maybeSingle();
   if (error) return "error";
   if (!membership) return null;
+  try {
+    if (await turnsAway(supabaseAdmin, team as TwoStepTeam, callerId)) return null;
+  } catch {
+    return "error";
+  }
   return asRegisterRole((membership as { role: string | null }).role);
 }
 

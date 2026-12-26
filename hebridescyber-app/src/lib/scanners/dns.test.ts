@@ -3,12 +3,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const {
   resolveTxtMock,
   resolveCaaMock,
+  resolve4Mock,
   resolve6Mock,
   resolveMxMock,
   resolveMock,
 } = vi.hoisted(() => ({
   resolveTxtMock: vi.fn(),
   resolveCaaMock: vi.fn(),
+  resolve4Mock: vi.fn(),
   resolve6Mock: vi.fn(),
   resolveMxMock: vi.fn(),
   resolveMock: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock("node:dns/promises", () => {
   const exports = {
     resolveTxt: resolveTxtMock,
     resolveCaa: resolveCaaMock,
+    resolve4: resolve4Mock,
     resolve6: resolve6Mock,
     resolveMx: resolveMxMock,
     resolve: resolveMock,
@@ -34,6 +37,9 @@ vi.mock("node:dns/promises", () => {
 
 import { checkDns } from "./dns";
 
+/** How node:dns says a name or record type doesn't exist. */
+const noRecord = () => Object.assign(new Error("queryTxt ENOTFOUND"), { code: "ENOTFOUND" });
+
 // resolveTxt is called for three different names in one checkDns() run
 // (the domain itself for SPF, then _dmarc, then per-selector DKIM probes,
 // then conditionally _mta-sts/_smtp._tls) — route by the queried name so
@@ -42,7 +48,7 @@ import { checkDns } from "./dns";
 function routeResolveTxt(byName: Record<string, string[][] | "reject">) {
   resolveTxtMock.mockImplementation(async (name: string) => {
     const entry = byName[name];
-    if (entry === undefined || entry === "reject") throw new Error("ENOTFOUND");
+    if (entry === undefined || entry === "reject") throw noRecord();
     return entry;
   });
 }
@@ -58,9 +64,10 @@ function stubDoh(body: unknown, status = 200) {
 
 describe("checkDns", () => {
   beforeEach(() => {
-    resolveTxtMock.mockReset().mockRejectedValue(new Error("ENOTFOUND"));
+    resolveTxtMock.mockReset().mockRejectedValue(noRecord());
     resolveCaaMock.mockReset().mockResolvedValue([]);
-    resolve6Mock.mockReset().mockRejectedValue(new Error("ENOTFOUND"));
+    resolve4Mock.mockReset().mockResolvedValue(["93.184.216.34"]);
+    resolve6Mock.mockReset().mockRejectedValue(noRecord());
     resolveMxMock.mockReset().mockResolvedValue([]); // no MX by default — MTA-STS/TLS-RPT skipped
     vi.unstubAllGlobals();
     stubDoh({ Status: 0 }); // DNSSEC DS lookup (DNS-over-HTTPS) — no DS answer by default
@@ -68,6 +75,38 @@ describe("checkDns", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("reads a record that arrives in 255-character pieces as one", async () => {
+    const pad = "ip4:203.0.113.1 ".repeat(15);
+    routeResolveTxt({
+      "example.com": [[`v=spf1 ${pad}`, "+all"]],
+      "_dmarc.example.com": [["v=DMARC1; p=reject; ", "rua=mailto:dmarc@example.com"]],
+    });
+    const result = await checkDns("https://example.com");
+    if (result.status !== "checked") throw new Error("expected checked");
+    expect(result.spf.issues.join()).toContain("+all");
+    expect(result.dmarc.noReporting).toBe(false);
+  });
+
+  it("reads the domain's own DMARC policy, not the one for its subdomains", async () => {
+    routeResolveTxt({ "_dmarc.example.com": [["v=DMARC1; sp=none; p=reject; rua=mailto:d@example.com"]] });
+    const result = await checkDns("https://example.com");
+    if (result.status !== "checked") throw new Error("expected checked");
+    expect(result.dmarc.policy).toBe("reject");
+  });
+
+  it("keeps the records it could read when one lookup times out", async () => {
+    routeResolveTxt({ "example.com": [["v=spf1 -all"]] });
+    const others = resolveTxtMock.getMockImplementation()!;
+    resolveTxtMock.mockImplementation(async (name: string) => {
+      if (name.startsWith("_dmarc.")) throw Object.assign(new Error("queryTxt ETIMEOUT"), { code: "ETIMEOUT" });
+      return others(name);
+    });
+    const result = await checkDns("https://example.com");
+    if (result.status !== "checked") throw new Error("expected checked");
+    expect(result.spf.present).toBe(true);
+    expect(result.incompleteChecks).toEqual(["dns.dmarc-missing", "dns.dmarc-none", "dns.dmarc-partial-enforcement", "dns.dmarc-no-reporting"]);
   });
 
   it("returns status: checked with sensible defaults when nothing resolves", async () => {
@@ -398,6 +437,38 @@ describe("checkDns", () => {
       if (result.status !== "checked") throw new Error("expected checked");
       expect(result.mtaSts.policyFetched).toBe(false);
       expect(result.mtaSts.issues.some((i) => i.includes("dangling pointer"))).toBe(true);
+    });
+
+    const policyFetches = (mock: ReturnType<typeof vi.fn>) => mock.mock.calls.filter(([url]) => !String(url).includes("cloudflare-dns.com"));
+
+    it.each(["127.0.0.1", "10.0.0.5", "169.254.169.254"])("never fetches a policy file from a private address (%s)", async (ip) => {
+      resolveMxMock.mockResolvedValue([{ exchange: "mail.example.com", priority: 10 }]);
+      routeResolveTxt({ "_mta-sts.example.com": [["v=STSv1; id=1"]] });
+      resolve4Mock.mockImplementation(async (name: string) => (name === "mta-sts.example.com" ? [ip] : ["93.184.216.34"]));
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify({ Status: 0 })));
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await checkDns("https://example.com");
+      if (result.status !== "checked") throw new Error("expected checked");
+      expect(policyFetches(fetchMock)).toEqual([]);
+      expect(result.mtaSts).toMatchObject({ dnsRecordPresent: true, policyFetched: false, mode: null });
+      expect(result.mtaSts.issues[0]).toContain("no public address");
+      expect(result.mtaSts.issues[0]).not.toContain(ip);
+    });
+
+    it("doesn't follow a redirect from the policy file, and says mail servers won't either", async () => {
+      resolveMxMock.mockResolvedValue([{ exchange: "mail.example.com", priority: 10 }]);
+      routeResolveTxt({ "_mta-sts.example.com": [["v=STSv1; id=1"]] });
+      const fetchMock = vi.fn(async (url: string) =>
+        url.includes("cloudflare-dns.com") ? new Response(JSON.stringify({ Status: 0 })) : new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } })
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const result = await checkDns("https://example.com");
+      if (result.status !== "checked") throw new Error("expected checked");
+      expect(policyFetches(fetchMock)).toEqual([["https://mta-sts.example.com/.well-known/mta-sts.txt", expect.objectContaining({ redirect: "manual" })]]);
+      expect(result.mtaSts.policyFetched).toBe(false);
+      expect(result.mtaSts.issues[0]).toContain("redirects (HTTP 302)");
     });
 
     it("flags TLS-RPT present without a rua= address", async () => {

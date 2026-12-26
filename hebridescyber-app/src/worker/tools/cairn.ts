@@ -25,6 +25,8 @@
 import { execTool } from "../../lib/execTool";
 import { readFile, writeFile, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { keepInScope, refuseTarget } from "./agentRun";
+import { withScopeProxy } from "./scopeProxy";
 
 const execFileAsync = execTool;
 
@@ -69,23 +71,17 @@ function buildCairnInput(targetUrl: string): object {
 }
 
 export async function runCairn(targetUrl: string): Promise<CairnResult> {
+  const refused = refuseTarget(targetUrl);
+  if (refused) return { status: "error", findings: [], note: refused };
+
   const inputFile = `/tmp/cairn-input-${randomUUID()}.json`;
   const outputFile = `/tmp/cairn-output-${randomUUID()}.json`;
 
   try {
     await writeFile(inputFile, JSON.stringify(buildCairnInput(targetUrl)));
 
-    await execFileAsync(
-      "cairn",
-      [
-        "scan",
-        "--input", inputFile,
-        "--output", outputFile,
-        "--format", "json",
-        "--no-interactive",
-      ],
-      { timeout: CAIRN_TIMEOUT_MS }
-    );
+    const args = ["scan", "--input", inputFile, "--output", outputFile, "--format", "json", "--no-interactive"];
+    await withScopeProxy("CAIRN_", (env) => execFileAsync("cairn", args, { timeout: CAIRN_TIMEOUT_MS, env }));
 
     let raw: string;
     try {
@@ -112,7 +108,7 @@ export async function runCairn(targetUrl: string): Promise<CairnResult> {
       }
     }
 
-    for (const entry of entries) {
+    for (const entry of keepInScope("cairn", targetUrl, entries, (e) => e.endpoint ?? e.matched_at)) {
       findings.push({
         severity: entry.severity ?? "medium",
         title: entry.title ?? entry.vulnerability_type ?? "Unknown finding",

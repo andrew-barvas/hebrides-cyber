@@ -1,7 +1,8 @@
 # Asset register: design and phased build plan
 
-**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off by default),
-2026-12-14; phases 2 to 4 are design only.** No page, email, pricing or
+**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off unless the site
+sets it to `true`), 2026-12-14; account tags built with Threat Watch phase 7a (migration 101);
+the rest of phases 2 to 4, including CSV import and export, is design only.** No page, email, pricing or
 marketing copy may describe any part of the register until the phase that
 builds it has merged, deployed and the owner has switched the flag on. The owner's decisions are listed
 in §17 and tracked as OT-84 in the private repo's `docs/OWNER-TODO.md`.
@@ -85,8 +86,8 @@ open findings into `EstateHost`: `host`, `kind`, first and last seen, `web`
 (status, title, server, URL), `certificate`, `exposedPorts`, `openFindings` by
 severity and `scanId`. **Services** (open ports) exist only as open findings
 with check ids `network-exposure.open-port:<port>` and
-`network-exposure.service-cve`. `dns_snapshots` (049) holds NS, MX, SPF and
-DMARC per domain: context for a domain, not an asset.
+`network-exposure.service-cve`. `dns_snapshots` (049, 133) holds NS, MX, SPF,
+DMARC, DKIM, DNSSEC and CAA per domain: context for a domain, not an asset.
 
 **`agent_devices`** (086): one device enrolled in the patch-audit agent.
 
@@ -473,6 +474,12 @@ sync and the reconcile job keep it right (§7). This is the same trade
 
 ### 5.2 Migration `asset_tags_relations` (phase 2)
 
+**The tags part is built**, with Threat Watch phase 7a (migration 101,
+`src/lib/assetRegister/tags.ts`): `account_tags` and `asset_tags` as below, with
+both limits held by the database. Tags are managed from Threat Watch's
+exposures page. The register's own page doesn't show them yet, and
+`asset_relations` is still to come.
+
 | Table | Purpose | Key columns |
 |---|---|---|
 | `account_tags` | The one tag vocabulary per account | `id`, `owner`, `name` (1–40), `description` (≤ 200), `created_by` (set null), `created_at`. Unique `(owner, lower(name))` |
@@ -600,7 +607,57 @@ design rather than three:
   are otherwise THREAT-WATCH.md §4.5's, unchanged.
 
 Whichever of register phase 4 and Threat Watch phase 7a comes first builds
-`saved_views`; the other adds its scope.
+`saved_views`; the other adds its scope. Threat Watch phase 7a came first
+(migration 101): the table allows all three scopes, and only
+`threat_exposures` is used so far.
+
+### 6.6 Moving Threat Watch and the estate map onto the register
+
+**Status (2026-12-25): built, switched off.** Each move is made in steps that
+can be undone.
+
+- **Tie.** `threat_assets.register_asset_id` (migration 124) points each
+  Threat Watch row at its register asset. A service has no register entry, so
+  it points at its website's. The engine keeps the links right on every run,
+  whether or not anything is switched on.
+- **Compare.** `npm run assets:compare` runs nightly after the reconcile and
+  records, per account and list, how many assets were compared and how many
+  differ (`asset_list_checks`). `src/lib/assetRegister/compare.ts` gives every
+  difference a reason. Some are expected and count as explained: a site never
+  scanned, a device that has never reported, a retired asset, a plan without
+  devices, anything under a day old. The rest are unexplained. The log is
+  public, so it prints counts and account ids only. A list that couldn't be read
+  is a failed check, and that day doesn't count as clean.
+- **Switch.** `ONE_ASSET_LIST` names the readers on the register:
+  `threat_watch` (a repository variable) and `estate_map` (a site setting).
+  Removing a name switches that reader back, because the older lists are still
+  written. After switching back, an asset nothing has seen lately keeps its
+  register name until it is seen again.
+- **Retire.** Not built. The older lists can stop being written only after 30
+  days with no unexplained difference, and dropping anything is a separate
+  release. Both need the owner's approval on the day.
+
+What changes when a reader is switched on:
+
+- **Threat Watch** takes each asset's name from the register, so a name set
+  there shows on the board and in alerts and tickets ("Shop
+  (www.example.com)"). It adds an asset the register lacks, and an unreadable
+  register fails the run, which is retried. What was found on an asset is kept in
+  `threat_assets` and doesn't depend on the switch, so verdicts don't either
+  (`registerList.test.ts` compares both lists, with every benchmark case).
+- **The estate map** lists the register's websites, less retired ones, those
+  with no source left, and any host the customer said isn't theirs. It adds
+  monitored sites that haven't been scanned yet.
+
+The review of found hosts (migration 122) still lives on `asset_inventory`. The
+register has no ownership states yet, so "confirmed" below means a current
+ownership proof in `verifications`.
+
+**Exploit scope.** The admin's scope form offers the customer's register
+websites whose ownership proof is current. Adding one goes through the same
+check as a typed host. The scope keeps its own copy of the hostname;
+`engagement_scope_hosts.asset_id` is a reference only, so no edit to the
+register can change what was signed.
 
 ## 7. Keeping it current
 
@@ -694,6 +751,11 @@ names the number of assets and the change. Each asset changed gets its own
 audit row and event (§11), as Threat Watch's bulk actions do.
 
 ### 8.4 CSV export (phase 2)
+
+**Built 2026-12-24** as `GET /api/asset-register?format=csv`
+(`src/lib/assetRegister/csv.ts`), with a download button on the register page.
+It differs from the design below: no tags column yet, not streamed, and over
+20,000 matches it refuses instead of cutting the list short.
 
 `GET /api/assets/export?format=csv` with the page's current filters: one row
 per asset with every §4 field, tag names joined by `; `, and the sources.

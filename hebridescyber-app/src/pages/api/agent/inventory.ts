@@ -8,10 +8,15 @@
 //   1. a per-IP rate limit, before any work;
 //   2. token format check, then a per-token rate limit keyed on the token's
 //      hash, both before the database is touched;
-//   3. token lookup (revoked or unknown: the same 401);
+//   3. token lookup (revoked, lapsed, replaced or unknown: the same 401), then
+//      a per-device rate limit, since a device's token changes;
 //   4. the owner's plan (deviceAgentGate);
 //   5. a 2 MB body limit (Next's bodyParser answers 413) and field-by-field
 //      schema validation; unknown keys are stripped, never stored.
+//
+// The answer carries the device's next token when the agent says it can keep
+// one ("Agent-Token-Renewal: 1"; deviceAgent/tokens.ts). An agent that doesn't
+// keeps the token it has.
 //
 // The 14-day rule is evaluated here from the pending updates, with the
 // previous CVE / end-of-life match carried forward; the heavier matching runs
@@ -21,7 +26,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { respondInternalError } from "@/lib/apiError";
 import { isMissingSchemaError } from "@/lib/dbErrors";
-import { bearerToken, hashDeviceToken, isWellFormedDeviceToken, resolveDeviceToken } from "@/lib/deviceAgent/tokens";
+import { bearerToken, hashDeviceToken, issueNextToken, isWellFormedDeviceToken, resolveDeviceToken, tokenExpiry } from "@/lib/deviceAgent/tokens";
+import { warnTokenReused } from "@/lib/deviceAgent/tokenReuse";
 import { inventorySchema } from "@/lib/deviceAgent/inventorySchema";
 import { evaluatePatchRule } from "@/lib/deviceAgent/patchRule";
 import { asDeviceMatch, carryMatchForward } from "@/lib/deviceAgent/matching";
@@ -35,6 +41,8 @@ export const config = { api: { bodyParser: { sizeLimit: "2mb" } } };
 export const IP_POLICY = { max: 600, windowSeconds: 60 * 60 };
 /** The agent reports once a day; retries and manual runs fit well inside this. */
 export const TOKEN_POLICY = { max: 12, windowSeconds: 60 * 60 };
+/** The same, whichever of its tokens a device used: a renewed token must not start a fresh allowance. */
+export const DEVICE_POLICY = { max: 24, windowSeconds: 60 * 60 };
 /** Reports kept per device; older ones are deleted on each upload. */
 export const KEEP_INVENTORIES = 10;
 
@@ -67,16 +75,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(415).json({ error: "Send the inventory as application/json." });
   }
 
-  const resolved = await resolveDeviceToken(supabaseAdmin, token);
+  const now = new Date();
+  const resolved = await resolveDeviceToken(supabaseAdmin, token, now);
   if (!resolved.ok) {
     if (resolved.reason === "error") {
       const err = resolved.error as { code?: string; message?: string } | undefined;
       if (isMissingSchemaError(err)) return res.status(503).json({ error: "Device reporting isn't enabled on this server yet." });
       return respondInternalError(res, ROUTE, err ?? null);
     }
+    if (resolved.reason === "reused") await warnTokenReused(supabaseAdmin, resolved.device, now);
     return res.status(401).json({ error: "Missing or invalid device token." });
   }
   const device = resolved.device;
+
+  const deviceLimit = await checkRateLimit(device.id, "agent-inventory-device", DEVICE_POLICY);
+  if (!deviceLimit.allowed) {
+    res.setHeader("Retry-After", String(deviceLimit.retryAfterSeconds));
+    return res.status(429).json({ error: "Too many reports from this device; try again later." });
+  }
 
   const gate = await deviceAgentGate(supabaseAdmin, device.owner);
   if (gate === "error") return respondInternalError(res, ROUTE, { message: "plan lookup failed" }, { status: 503 });
@@ -91,7 +107,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const inventory = parsed.data;
 
-  const now = new Date();
   const previousMatch = carryMatchForward(asDeviceMatch(device.last_match), inventory);
   const evaluation = evaluatePatchRule({ inventory, previousFirstSeen: device.pending_first_seen, match: previousMatch, now });
   const { pendingFirstSeen, ...storedEvaluation } = evaluation;
@@ -109,6 +124,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .from("agent_devices")
     .update({
       last_seen_at: now.toISOString(),
+      token_expires_at: tokenExpiry(now),
       hostname: inventory.hostname || null,
       os_family: inventory.os.family,
       os_name: inventory.os.name || null,
@@ -127,7 +143,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Asset register (best-effort, never fails the report).
   await syncDevice(supabaseAdmin, device.owner, { id: device.id, name: device.name, last_seen_at: now.toISOString(), revoked_at: null });
 
-  return res.status(200).json({ device_id: device.id, patch_status: evaluation.status, summary: evaluation.summary });
+  // Last, once the report is safely in. Without it the device just keeps its token until the next report.
+  const newToken = resolved.current && req.headers["agent-token-renewal"] === "1" ? await nextToken(device.id, token, now) : null;
+  res.setHeader("Cache-Control", "no-store");
+  return res.status(200).json({ device_id: device.id, patch_status: evaluation.status, summary: evaluation.summary, ...(newToken ? { new_token: newToken } : {}) });
+}
+
+async function nextToken(deviceId: string, token: string, now: Date): Promise<string | null> {
+  try {
+    return await issueNextToken(supabaseAdmin, deviceId, token, now);
+  } catch (err) {
+    console.error(`[${ROUTE}] token renewal failed:`, (err as Error).message);
+    return null;
+  }
 }
 
 /** Best-effort: keeps the newest KEEP_INVENTORIES reports for the device. */

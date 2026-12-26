@@ -27,7 +27,9 @@ import { SCREENSHOT_CONTAINER, SCREENSHOT_RETENTION_DAYS } from "../lib/estateSc
 import { applyPhishingRetention } from "../lib/phishing/retention";
 import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { isMissingSchemaError } from "../lib/dbErrors";
+import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
+import { forPublicLog } from "../lib/publicLog";
 
 export const SCAN_RESULTS_RETENTION_DAYS = 365;
 export const CONTACT_ENQUIRIES_RETENTION_DAYS = 365;
@@ -58,6 +60,19 @@ async function main() {
     );
   }
 
+  // What rechecks read (migration 100): the same 12 months. Before the migration there is nothing to delete.
+  const { data: deletedReads, error: readsError } = await supabaseAdmin
+    .from("version_reads")
+    .delete()
+    .lt("read_at", cutoffIso(SCAN_RESULTS_RETENTION_DAYS))
+    .select("scan_id");
+  if (readsError && !isMissingSchemaError(readsError)) {
+    console.error("[retention] version_reads cleanup failed:", readsError.message);
+    hadError = true;
+  } else if (!readsError) {
+    console.log(`[retention] deleted ${deletedReads?.length ?? 0} version_reads row(s) older than ${SCAN_RESULTS_RETENTION_DAYS} days.`);
+  }
+
   const { data: deletedEnquiries, error: enquiriesError } = await supabaseAdmin
     .from("contact_enquiries")
     .delete()
@@ -82,7 +97,7 @@ async function main() {
   // Phishing awareness (migration 089): recipient emails and events after 12
   // months, keeping each campaign's aggregate summary.
   const phishing = await applyPhishingRetention(supabaseAdmin);
-  for (const e of phishing.errors) console.error("[retention] phishing:", e);
+  for (const e of phishing.errors) console.error("[retention] phishing:", forPublicLog(e));
   console.log(
     `[retention] phishing: summarised ${phishing.summarised} campaign(s), cleared ${phishing.campaignsCleared}, deleted ${phishing.assignmentsDeleted} closed training assignment(s).`
   );
@@ -92,8 +107,8 @@ async function main() {
   // days, closed exposures and their history after 12 months, webhook
   // deliveries after 30 days.
   const threats = await applyThreatWatchRetention(supabaseAdmin);
-  for (const e of threats.errors) console.error("[retention] threat watch:", e);
-  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s) and ${threats.deliveriesDeleted} old webhook deliver(ies).`);
+  for (const e of threats.errors) console.error("[retention] threat watch:", forPublicLog(e));
+  console.log(`[retention] threat watch: deleted ${threats.jobsDeleted} finished job(s), ${threats.exposuresDeleted} closed exposure(s), ${threats.deliveriesDeleted} old webhook deliver(ies) and ${threats.viewsDeleted} saved view(s) whose maker has left.`);
   if (threats.errors.length > 0) hadError = true;
 
   // Asset register history (migration 095). Before the migration there is nothing to delete.
@@ -108,6 +123,13 @@ async function main() {
   } else if (!eventsError) {
     console.log(`[retention] deleted ${deletedEvents?.length ?? 0} asset_events row(s) older than ${ASSET_EVENTS_RETENTION_DAYS} days.`);
   }
+
+  // Exploit engagements (migration 113): passwords and keys once the engagement
+  // has ended, and evidence on the date agreed for each one.
+  const engagements = await applyEngagementRetention(supabaseAdmin);
+  for (const e of engagements.errors) console.error("[retention] engagements:", forPublicLog(e));
+  console.log(`[retention] engagements: erased ${engagements.secretsErased} secret(s) and deleted evidence from ${engagements.evidenceDeleted} record(s).`);
+  if (engagements.errors.length > 0) hadError = true;
 
   const audit = await deleteOldAuditLogs(supabaseAdmin);
   if (audit.error) {

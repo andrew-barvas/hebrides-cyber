@@ -16,23 +16,23 @@
 //     repo-wide evidence rule: a failed lookup is never an empty result).
 //
 // Runs in scanExecution.ts's executeScan, right after syncAssetInventory, on
-// every scan — but via crt.sh (Certificate Transparency) and HTTP probing
-// ONLY by default. DNS brute-force of common prefixes is a second,
+// every scan — but via crt.sh (Certificate Transparency) ONLY by
+// default, and this module never contacts a host it finds: the customer accepts or
+// rejects each one first (hostReview.ts). DNS brute-force of common prefixes is a second,
 // opt-in mode (bruteForce: true): it is active discovery against hosts that
 // may not exist yet, so it is gated the same way as the Tier A `offensive`
 // profile's other active-discovery tool (contentDiscovery.ts/ffuf) — callers
 // must only pass bruteForce: true once that gate has already cleared.
 
+import { hostAllowedInRun } from "./toolHalt";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchCrtSh } from "./scanners/recon";
+import { QUICK, readCertificates, type CrtShPatience } from "./crtSh";
 import { registerEasmHosts } from "./assetRegister/hooks";
+import { readAllRows } from "./pagedRead";
 
 export type DiscoveredAsset = {
   hostname: string;
   source: "crt.sh" | "dns-brute" | "existing";
-  httpStatus: number | null;
-  httpTitle: string | null;
-  tlsExpiry: string | null;
   firstSeen: string;
   lastSeen: string;
 };
@@ -64,36 +64,30 @@ const COMMON_PREFIXES = [
 ];
 
 const DNS_TIMEOUT = 5_000;
-const HTTP_PROBE_TIMEOUT = 5_000;
 const MAX_ASSETS_PER_DOMAIN = 200;
 
 type CrtShResult = {
   hosts: string[];
   /** Each hostname's earliest certificate date, as crt.sh reports it. */
   firstCertificates: Map<string, string>;
-  /** False when crt.sh could not be read; `hosts` is then empty because we could not look, not because there is nothing. */
-  ok: boolean;
+  /** Why crt.sh could not be read, or null when it was. `hosts` is then empty because we could not look, not because there is nothing. */
+  failure: string | null;
 };
 
 /**
  * Hostnames under `domain` from Certificate Transparency, each with its
- * earliest certificate date. Shares recon.ts's fetch, so crt.sh's brief
- * 502/503s are retried once. A failed lookup (network error, non-200, or a
- * reply that is not a certificate list, which crt.sh sometimes sends as a 200
- * HTML page) is `ok: false`, never an empty success.
+ * earliest certificate date. A failed lookup has a `failure`, and is never an
+ * empty success (crtSh.ts does the reading and retrying).
  */
-async function discoverViaCrtSh(domain: string): Promise<CrtShResult> {
-  const failed: CrtShResult = { hosts: [], firstCertificates: new Map(), ok: false };
+async function discoverViaCrtSh(domain: string, patience: CrtShPatience): Promise<CrtShResult> {
+  const failed = (failure: string): CrtShResult => ({ hosts: [], firstCertificates: new Map(), failure });
   try {
-    // "%" is crt.sh's wildcard and must be percent-encoded itself.
-    const res = await fetchCrtSh(`https://crt.sh/?q=${encodeURIComponent(`%.${domain}`)}&output=json`);
-    if (!res.ok) return failed;
-    const body: unknown = await res.json();
-    if (!Array.isArray(body)) return failed;
+    const read = await readCertificates(domain, patience);
+    if (!read.ok) return failed(read.reason);
 
     const first = new Map<string, string>();
     const latest = new Map<string, string>();
-    for (const entry of body as Array<{ name_value?: unknown; not_before?: unknown }>) {
+    for (const entry of read.certificates as Array<{ name_value?: unknown; not_before?: unknown }>) {
       if (typeof entry?.name_value !== "string") continue;
       const notBefore = typeof entry.not_before === "string" ? entry.not_before : "";
       for (const name of entry.name_value.split("\n")) {
@@ -111,9 +105,9 @@ async function discoverViaCrtSh(domain: string): Promise<CrtShResult> {
     const hosts = [...latest.keys()]
       .sort((a, b) => (latest.get(b) ?? "").localeCompare(latest.get(a) ?? "") || a.localeCompare(b))
       .slice(0, MAX_ASSETS_PER_DOMAIN);
-    return { hosts, firstCertificates: first, ok: true };
+    return { hosts, firstCertificates: first, failure: null };
   } catch {
-    return failed;
+    return failed("unreadable reply");
   }
 }
 
@@ -138,33 +132,8 @@ async function discoverViaDnsBrute(domain: string): Promise<string[]> {
   return found;
 }
 
-async function probeHttp(hostname: string): Promise<{ status: number | null; title: string | null; tlsExpiry: string | null }> {
-  try {
-    const res = await fetch(`https://${hostname}`, {
-      method: "HEAD",
-      redirect: "follow",
-      signal: AbortSignal.timeout(HTTP_PROBE_TIMEOUT),
-    });
-    return { status: res.status, title: null, tlsExpiry: null };
-  } catch {
-    try {
-      const res = await fetch(`http://${hostname}`, {
-        method: "HEAD",
-        redirect: "follow",
-        signal: AbortSignal.timeout(HTTP_PROBE_TIMEOUT),
-      });
-      return { status: res.status, title: null, tlsExpiry: null };
-    } catch {
-      return { status: null, title: null, tlsExpiry: null };
-    }
-  }
-}
-
-/** New hosts probed per call — crt.sh alone can return close to
- *  MAX_ASSETS_PER_DOMAIN entries, and this runs inside a scan's own
- *  completion flow, so probing is capped and parallel rather than one
- *  sequential await per host (which could otherwise take minutes). */
-const MAX_NEW_HOSTS_PROBED = 30;
+/** New hosts registered per call; the next run takes the rest. */
+const MAX_NEW_HOSTS = 30;
 
 export async function runEasmDiscovery(
   supabaseAdmin: SupabaseClient,
@@ -180,34 +149,36 @@ export async function runEasmDiscovery(
      * domain, so every real caller passes it.
      */
     targetUrl?: string;
+    /** How long to keep trying crt.sh. Defaults to a scan's short wait. */
+    crtSh?: CrtShPatience;
   } = {},
 ): Promise<EasmResult> {
   try {
     const now = new Date().toISOString();
 
-    const { data: existing } = await supabaseAdmin
-      .from("asset_inventory")
-      .select("hostname")
-      .eq("owner", ownerId)
-      .like("hostname", `%${domain}`);
+    const existing = await readAllRows<{ id: string; hostname: string }>(() =>
+      supabaseAdmin.from("asset_inventory").select("id, hostname").eq("owner", ownerId).like("hostname", `%${domain}`)
+    );
+    // Without the full list, hostnames already known would be taken for new ones.
+    if (!existing.ok) throw new Error(`could not read known hostnames: ${existing.error.message}`);
 
-    const existingHosts = new Set((existing ?? []).map((r) => r.hostname as string));
+    const existingHosts = new Set(existing.rows.map((r) => r.hostname));
 
     const [crt, bruteHosts] = await Promise.all([
-      discoverViaCrtSh(domain),
+      discoverViaCrtSh(domain, options.crtSh ?? QUICK),
       options.bruteForce ? discoverViaDnsBrute(domain) : Promise.resolve([] as string[]),
     ]);
-    if (!crt.ok) console.warn(`[easmDiscovery] crt.sh could not be read for ${domain}; no certificate evidence this run`);
+    // The account, not the domain: Actions logs are public.
+    if (crt.failure) console.warn(`[easmDiscovery] crt.sh could not be read for account ${ownerId} (${crt.failure}); no certificate evidence this run`);
 
     const allHosts = new Map<string, "crt.sh" | "dns-brute" | "existing">();
     for (const h of existingHosts) allHosts.set(h, "existing");
     for (const h of crt.hosts) if (!allHosts.has(h)) allHosts.set(h, "crt.sh");
     for (const h of bruteHosts) if (!allHosts.has(h)) allHosts.set(h, "dns-brute");
 
-    const newHostnames = [...allHosts.keys()].filter((h) => !existingHosts.has(h)).slice(0, MAX_NEW_HOSTS_PROBED);
-    const probes = new Map(
-      await Promise.all(newHostnames.map(async (h) => [h, await probeHttp(h)] as const))
-    );
+    // Registered as candidates and not contacted: the customer decides first (hostReview.ts).
+    // In an engagement run, hosts outside its signed scope are left for an ordinary scan.
+    const toRegister = new Set([...allHosts.keys()].filter((h) => !existingHosts.has(h) && hostAllowedInRun(h)).slice(0, MAX_NEW_HOSTS));
 
     const assets: DiscoveredAsset[] = [];
     let newCount = 0;
@@ -217,19 +188,14 @@ export async function runEasmDiscovery(
       const isNew = !existingHosts.has(hostname);
       if (isNew) newCount++;
 
-      const probe = probes.get(hostname) ?? { status: null, title: null, tlsExpiry: null };
-
       assets.push({
         hostname,
         source,
-        httpStatus: probe.status,
-        httpTitle: probe.title,
-        tlsExpiry: probe.tlsExpiry,
         firstSeen: now,
         lastSeen: now,
       });
 
-      if (isNew && probes.has(hostname)) {
+      if (isNew && toRegister.has(hostname)) {
         await supabaseAdmin.from("asset_inventory").upsert(
           {
             owner: ownerId,
@@ -255,10 +221,11 @@ export async function runEasmDiscovery(
       newAssets: newCount,
       assets,
       firstCertificates: crt.firstCertificates,
-      ctRead: crt.ok,
+      ctRead: crt.failure === null,
     };
   } catch (err) {
-    console.error(`[easmDiscovery] discovery failed for ${domain}:`, (err as Error).message);
+    // No domain: sweeps run in GitHub Actions, whose logs are public.
+    console.error("[easmDiscovery] discovery failed:", (err as Error).message);
     return { domain, assetsDiscovered: 0, newAssets: 0, assets: [], firstCertificates: new Map(), ctRead: false };
   }
 }

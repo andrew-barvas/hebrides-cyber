@@ -49,6 +49,7 @@ import { checkRateLimit } from "@/lib/rateLimit";
 import { validateNoSsrf, isDomainVerified } from "@/lib/ownership";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { callerCanActFor } from "@/lib/teamAccess";
+import { FREE_TIER_EXHAUSTED_MESSAGE, isFreeTierExhausted } from "@/lib/freeTier";
 import { respondInternalError } from "@/lib/apiError";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -75,6 +76,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // (scan.owner), never the acting caller — same account the scan already
   // belongs to keeps the plan cap, rate-limit bucket, and dashboard listing.
   const actingOwnerId = scan.owner;
+
+  // A replay is a whole new scan, so it counts against the same allowance.
+  let freeScansUsedUp: boolean;
+  try {
+    freeScansUsedUp = await isFreeTierExhausted(supabaseAdmin, actingOwnerId);
+  } catch (err) {
+    return respondInternalError(res, "scans/[id]/replay", err as Error, { publicMessage: "Could not check your plan. Try again." });
+  }
+  if (freeScansUsedUp) {
+    return res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
+  }
 
   try {
     await validateNoSsrf(scan.target_url);

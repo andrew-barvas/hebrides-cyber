@@ -11,6 +11,7 @@
 // problems ever became a finding. Nothing is sent over this connection; it
 // only reads the certificate.
 import { connect as tlsConnect, type PeerCertificate } from "node:tls";
+import { noSuchRecord } from "./dnsAnswer";
 
 export type CertTrustProblem = "expired" | "self-signed" | "hostname-mismatch" | "incomplete-chain" | "untrusted";
 
@@ -117,7 +118,8 @@ function firstName(field: string | string[] | undefined): string | undefined {
 
 type Handshake =
   | { ok: true; cert: PeerCertificate; protocol: string | null; cipherName: string; trustErrorCode: string | null }
-  | { ok: false; note: string };
+  /** `gone`: proof that nothing serves TLS there (no such name, port closed, or a reply that isn't a certificate). */
+  | { ok: false; note: string; gone?: boolean };
 
 /** One TLS handshake to host:443, reading whatever certificate it presents. */
 function handshake(host: string, timeoutMs: number): Promise<Handshake> {
@@ -146,7 +148,9 @@ function handshake(host: string, timeoutMs: number): Promise<Handshake> {
       resolve({ ok: false, note: "TLS connection timed out" });
     });
     socket.on("error", (err) => {
-      resolve({ ok: false, note: `TLS connection error: ${err.message}` });
+      const code = String((err as { code?: unknown }).code);
+      const gone = noSuchRecord(err) || code === "ECONNREFUSED" || code === "EPROTO" || code.startsWith("ERR_SSL_");
+      resolve({ ok: false, note: `TLS connection error: ${err.message}`, gone });
     });
   });
 }
@@ -156,6 +160,7 @@ export type CertificateRead = {
   subject: string;
   subjectAltNames: string[];
   issuer: string;
+  validFrom: string | null;
   validTo: string | null;
   daysUntilExpiry: number | null;
   fingerprint: string | null;
@@ -163,17 +168,20 @@ export type CertificateRead = {
 };
 
 /**
- * The certificate a host serves on 443, or null when no handshake completed
- * (nothing listening, DNS failure, timeout) — which is no evidence either way.
+ * The certificate a host serves on 443. Null when it provably serves none (no
+ * such name, nothing listening); "no-answer" when we couldn't find out
+ * (timeout, dropped connection, DNS failure), which is no evidence either way.
  */
-export async function readCertificate(host: string, timeoutMs = 6_000): Promise<CertificateRead | null> {
+export async function readCertificate(host: string, timeoutMs = 6_000): Promise<CertificateRead | null | "no-answer"> {
   const hs = await handshake(host, timeoutMs);
-  if (!hs.ok || !hs.cert?.valid_to) return null;
+  if (!hs.ok) return hs.gone ? null : "no-answer";
+  if (!hs.cert?.valid_to) return null;
   return {
     host,
     subject: firstName(hs.cert.subject?.CN) ?? host,
     subjectAltNames: extractSANs(hs.cert),
     issuer: firstName(hs.cert.issuer?.O) ?? firstName(hs.cert.issuer?.CN) ?? "unknown",
+    validFrom: hs.cert.valid_from ?? null,
     validTo: hs.cert.valid_to,
     daysUntilExpiry: daysUntil(hs.cert.valid_to),
     fingerprint: hs.cert.fingerprint256 ?? null,

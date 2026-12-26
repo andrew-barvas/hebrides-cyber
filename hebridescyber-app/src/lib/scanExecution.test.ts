@@ -3,9 +3,13 @@
 // that nothing after completion can turn a completed scan into a failure.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, nucleiMock, record, engineFault, posture, resolveAuthMock, proofMock, reportMock, slackMock, teamsMock } = vi.hoisted(() => {
+// These cover what runs with active testing on; activeTesting.test.ts covers it off.
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => activeTesting.on }));
+
+const { activeTesting, calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, pausedChecksMock, nucleiMock, record, engineFault, posture, resolveAuthMock, proofMock, reportMock, slackMock, teamsMock } = vi.hoisted(() => {
   const calls: string[] = [];
   return {
+    activeTesting: { on: true },
     calls,
     posture: { cloud: vi.fn(), prowler: vi.fn(), m365: vi.fn(), workspace: vi.fn() },
     resolveAuthMock: vi.fn(),
@@ -17,12 +21,14 @@ const { calls, attackSurfaceMock, lookalikeMock, whatwafMock, customChecksMock, 
     attackSurfaceMock: vi.fn(),
     lookalikeMock: vi.fn(),
     whatwafMock: vi.fn(),
-    customChecksMock: vi.fn(async () => []),
+    customChecksMock: vi.fn(async () => ({ findings: [], record: { status: "not_configured" } })),
+    pausedChecksMock: vi.fn(async () => ({ status: "paused" })),
     nucleiMock: vi.fn(async () => ({ status: "completed", findings: [] })),
     record: (name: string, value: unknown = undefined) => vi.fn(async () => (calls.push(name), value)),
   };
 });
 
+vi.mock("./scanners/aiTriage", () => ({ triageIfEnabled: vi.fn(async (_url: string, findings: unknown[]) => findings) }));
 vi.mock("./scanners", () => ({
   runAllChecks: vi.fn(async () => (calls.push("runAllChecks"), { fingerprint: { status: "error", note: "stub" }, recon: { status: "checked", ip: null, shodan: null, subdomains: [] } })),
   summariseResults: vi.fn(() => ({ findings: [{ checkId: "headers.hsts", severity: "medium", title: "No HSTS", detail: "", remediation: "" }] })),
@@ -45,7 +51,8 @@ vi.mock("./oncallAlerts", () => ({ triggerOncallAlerts: record("triggerOncallAle
 vi.mock("./siemIntegration", () => ({ forwardToSiem: record("forwardToSiem") }));
 vi.mock("./audit", () => ({ logAuditEvent: vi.fn(async (_db: unknown, e: { action: string }) => calls.push(`audit:${e.action}`)) }));
 vi.mock("../worker/tools/whatwaf", () => ({ runWhatWaf: whatwafMock }));
-vi.mock("./customChecks", () => ({ runCustomChecksForOwner: customChecksMock }));
+vi.mock("../worker/tools/zap", () => ({ runZap: vi.fn(async () => ({ status: "completed", alerts: [], findings: [] })) }));
+vi.mock("./customChecks", () => ({ runCustomChecksForOwner: customChecksMock, pausedCustomChecks: pausedChecksMock }));
 vi.mock("../worker/tools/nuclei", () => ({ runNuclei: nucleiMock }));
 vi.mock("./scanners/cloudPosture", () => ({ runCloudPostureChecks: posture.cloud }));
 vi.mock("../worker/tools/prowlerIam", () => ({ runProwlerIam: posture.prowler }));
@@ -67,6 +74,8 @@ vi.mock("./scanReport", async (orig) => {
   return { ...actual, buildScanReport: reportMock };
 });
 vi.mock("./slack", () => ({ sendSlackAlert: slackMock }));
+const { trackedMock } = vi.hoisted(() => ({ trackedMock: vi.fn((_db: unknown, _owner: string, _channel: string, send: () => Promise<void>) => send()) }));
+vi.mock("./chatAlertHealth", () => ({ sendTracked: trackedMock }));
 vi.mock("./msTeams", () => ({ sendTeamsAlert: teamsMock }));
 vi.mock("./exploitability", async (orig) => {
   const actual = await orig<typeof import("./exploitability")>();
@@ -80,16 +89,19 @@ vi.mock("./exploitability", async (orig) => {
 });
 
 import { executeScan, confirmExploitable } from "./scanExecution";
-import { scoreFromFindings, summariseResults } from "./scanners";
+import { enrichFindingsWithCvss, generateAiSummary, runAllChecks, scoreFromFindings, summariseResults } from "./scanners";
+import { HaltController, runWithHalt } from "./toolHalt";
 import * as findingTriage from "./findingTriage";
 import { canDetectFromResults } from "./findingLifecycle";
 import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
+import { classifyScanFailure } from "./scanFailure";
 
 /**
  * Accepts any query chain and answers { data: null, error: null }; records writes to scans and scan_results.
- * `rows` gives a table's maybeSingle answer; reading `failTable` throws.
+ * `rows` gives a table's maybeSingle answer; reading `failTable` throws; `errors` is what Supabase
+ * really does with a failed read: it answers with the error.
  */
-function fakeSupabase(opts: { rows?: Record<string, unknown>; failTable?: string } = {}) {
+function fakeSupabase(opts: { rows?: Record<string, unknown>; failTable?: string; errors?: Record<string, string> } = {}) {
   const scanUpdates: Array<Record<string, unknown>> = [];
   const resultInserts: Array<{ results: Record<string, unknown> }> = [];
   const assessmentInserts: Array<Record<string, unknown>> = [];
@@ -97,6 +109,7 @@ function fakeSupabase(opts: { rows?: Record<string, unknown>; failTable?: string
     from: (table: string) => {
       if (table === opts.failTable) throw new Error(`relation "${table}" does not exist`);
       const b: Record<string, unknown> = {};
+      const error = opts.errors?.[table] ? { message: opts.errors[table] } : null;
       for (const m of ["select", "eq", "neq", "lt", "gte", "in", "is", "order", "limit", "delete", "upsert", "ilike"]) b[m] = () => b;
       b.update = (values: Record<string, unknown>) => {
         if (table === "scans") scanUpdates.push(values);
@@ -107,9 +120,9 @@ function fakeSupabase(opts: { rows?: Record<string, unknown>; failTable?: string
         if (table === "exploitability_assessments") assessmentInserts.push(...(values as unknown as Array<Record<string, unknown>>));
         return b;
       };
-      b.maybeSingle = () => Promise.resolve({ data: opts.rows?.[table] ?? null, error: null });
+      b.maybeSingle = () => Promise.resolve({ data: error ? null : (opts.rows?.[table] ?? null), error });
       b.single = b.maybeSingle;
-      b.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(resolve, reject);
+      b.then = (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve({ data: null, error }).then(resolve, reject);
       return b;
     },
   };
@@ -125,6 +138,42 @@ beforeEach(() => {
   lookalikeMock.mockReset();
   lookalikeMock.mockImplementation(async () => {
     calls.push("sendLookalikeDomainAlerts");
+  });
+});
+
+describe("a finished scan whose status can't be saved", () => {
+  const failing = (times: number) => {
+    const { client, scanUpdates } = fakeSupabase();
+    const from = (client as unknown as { from: (t: string) => Record<string, unknown> }).from;
+    let left = times;
+    return {
+      scanUpdates,
+      client: {
+        from: (table: string) => {
+          const b = from(table);
+          const update = b.update as (v: Record<string, unknown>) => unknown;
+          b.update = (v: Record<string, unknown>) => {
+            update(v);
+            if (table !== "scans" || v.status !== "completed" || left-- <= 0) return b;
+            return { eq: () => Promise.resolve({ data: null, error: { message: "db down" } }) };
+          };
+          return b;
+        },
+      } as never,
+    };
+  };
+
+  it("is saved on a later try", async () => {
+    const { client, scanUpdates } = failing(1);
+    expect(await executeScan(client, "scan-1", "owner-1", "https://shop.example")).toMatchObject({ ok: true });
+    expect(scanUpdates.filter((u) => u.status === "completed")).toHaveLength(2);
+  });
+
+  it("is tried again later rather than announced as finished", async () => {
+    const result = await executeScan(failing(9).client, "scan-1", "owner-1", "https://shop.example", { leaveFailureToCaller: true });
+    expect(result).toMatchObject({ ok: false });
+    expect(classifyScanFailure((result as { error: string }).error)).toMatchObject({ temporary: true });
+    expect(calls).not.toContain("sendScanCompletionEmail");
   });
 });
 
@@ -155,14 +204,6 @@ describe("executeScan wiring", () => {
     ]);
   });
 
-  it("a quiet scan announces no results, only what the records it updates would lose", async () => {
-    const { client, resultInserts } = fakeSupabase();
-    expect(await executeScan(client, "scan-1", "owner-1", "https://shop.example", { quiet: true })).toMatchObject({ ok: true });
-    // A recheck's own report keeps its Threat Watch section, like any scan's.
-    expect(resultInserts[0].results.threat_watch).toMatchObject({ schema: 1 });
-    expect(calls.slice(calls.indexOf("audit:scan.completed"))).toEqual(["audit:scan.completed", "syncAssetInventory", "runEasmDiscovery", "syncFindingLifecycle", "sendAttackSurfaceAlerts", "sendLookalikeDomainAlerts"]);
-  });
-
   it("keeps the scan completed even if the attack-surface alerts throw", async () => {
     attackSurfaceMock.mockRejectedValue(new Error("boom"));
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -189,6 +230,33 @@ describe("executeScan wiring", () => {
     expect(attackSurfaceMock).not.toHaveBeenCalled();
     expect(lookalikeMock).not.toHaveBeenCalled();
     expect(calls).not.toContain("syncAssetInventory");
+  });
+
+  it("makes no AI call when told to skip them, and stores the built-in summary", async () => {
+    const { generateAiSummary } = await import("./scanners");
+    const { triageIfEnabled } = await import("./scanners/aiTriage");
+    vi.mocked(generateAiSummary).mockClear();
+    vi.mocked(triageIfEnabled).mockClear();
+    const run = (skipAi: boolean) => executeScan(fakeSupabase().client, "scan-5", "owner-1", "https://shop.example", { confirmExploits: true, skipAi });
+
+    expect((await run(true)).ok).toBe(true);
+    expect(generateAiSummary).not.toHaveBeenCalled();
+    expect(triageIfEnabled).not.toHaveBeenCalled();
+
+    expect((await run(false)).ok).toBe(true);
+    expect(generateAiSummary).toHaveBeenCalledTimes(1);
+    expect(triageIfEnabled).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the scan's status alone on failure when the queue worker will settle it", async () => {
+    const { runAllChecks } = await import("./scanners");
+    vi.mocked(runAllChecks).mockRejectedValueOnce(new Error("fetch failed"));
+    const { client, scanUpdates } = fakeSupabase();
+
+    const result = await executeScan(client, "scan-4", "owner-1", "https://shop.example", { leaveFailureToCaller: true });
+
+    expect(result).toEqual({ ok: false, error: "fetch failed" });
+    expect(scanUpdates.some((u) => u.status === "failed")).toBe(false);
   });
 });
 
@@ -325,11 +393,11 @@ describe("executeScan extended findings: whatwaf", () => {
     expect(canDetect({ checkId: "whatwaf.waf-detected" })).toBe(false);
   });
 
-  it("emits a medium whatwaf.no-waf, quoting the evidence, only for a positive no-WAF report", async () => {
+  it("emits an info whatwaf.no-waf, which costs no points, quoting the evidence, only for a positive no-WAF report", async () => {
     const evidence = 'WhatWaf reported: "[SUCCESS] no protection identified on target".';
     const { findings, canDetect } = await scanWithWhatWaf({ status: "completed", waf: null, vendor: null, evidence });
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toMatchObject({ checkId: "whatwaf.no-waf", severity: "medium", detail: expect.stringContaining(evidence) });
+    expect(findings[0]).toMatchObject({ checkId: "whatwaf.no-waf", severity: "info", detail: expect.stringContaining(evidence) });
     expect(canDetect({ checkId: "whatwaf.waf-detected" })).toBe(true);
   });
 
@@ -338,6 +406,21 @@ describe("executeScan extended findings: whatwaf", () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({ checkId: "whatwaf.waf-detected", severity: "info" });
     expect(findings[0].detail).not.toMatch(/confidence/i);
+  });
+});
+
+describe("executeScan: a target that only redirects", () => {
+  it.each([[true, 1], [false, 0]])("is reported when ZAP ran (%s)", async (zapOn, expected) => {
+    vi.mocked(runAllChecks).mockResolvedValueOnce({
+      fingerprint: { status: "error", note: "stub" },
+      recon: { status: "checked", ip: null, shodan: null, subdomains: [] },
+      crawl: { status: "checked", startUrl: "https://shop.example/", truncated: false, pages: [{ url: "https://shop.example/", status: 200, contentType: null, title: null, depth: 0 }] },
+    } as unknown as Awaited<ReturnType<typeof runAllChecks>>);
+    const { client, resultInserts } = fakeSupabase();
+    const toolOverrides = Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, zapOn && n === "zap"]));
+    await executeScan(client, "scan-redirect", "owner-1", "https://www.shop.example", { profile: "full", toolOverrides, confirmExploits: false });
+    const stored = resultInserts[0].results.findings as Array<{ checkId?: string }>;
+    expect(stored.filter((f) => f.checkId === "zap.redirect-only-target")).toHaveLength(expected);
   });
 });
 
@@ -362,6 +445,40 @@ describe("executeScan: customer-defined checks", () => {
     await scanWithNucleiOnly("exposure");
     expect(customChecksMock).not.toHaveBeenCalled();
     expect(nucleiMock).toHaveBeenCalledWith("https://shop.example", expect.any(Array), { nonIntrusive: true });
+  });
+
+  /** What the scan stores about the account's own checks. */
+  async function storedRecord(profile: "full" | "exposure" | "safe", nuclei = true) {
+    customChecksMock.mockClear();
+    pausedChecksMock.mockClear();
+    const { client, resultInserts } = fakeSupabase();
+    const toolOverrides = Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, n === "nuclei" ? nuclei : n === "deepTls"]));
+    expect((await executeScan(client, `paused-${profile}`, "owner-1", "https://shop.example", { profile, toolOverrides, confirmExploits: false })).ok).toBe(true);
+    return (resultInserts[0].results.extended as Record<string, unknown> | undefined)?.customNuclei;
+  }
+
+  it("records them as paused when only the active-testing switch kept them from running", async () => {
+    activeTesting.on = false;
+    try {
+      expect(await storedRecord("full")).toEqual({ status: "paused" });
+      expect(pausedChecksMock).toHaveBeenCalledWith(expect.anything(), "owner-1");
+      expect(customChecksMock).not.toHaveBeenCalled();
+    } finally {
+      activeTesting.on = true;
+    }
+  });
+
+  it("doesn't call them paused on a scan that would never run them, or while the switch is on", async () => {
+    activeTesting.on = false;
+    try {
+      expect(await storedRecord("exposure")).toEqual({ status: "not_configured" });
+      expect(await storedRecord("full", false)).toEqual({ status: "not_configured" });
+      expect(await storedRecord("safe")).toBeUndefined();
+    } finally {
+      activeTesting.on = true;
+    }
+    await storedRecord("full");
+    expect(pausedChecksMock).not.toHaveBeenCalled();
   });
 });
 
@@ -427,13 +544,36 @@ describe("executeScan: authenticated-scan credential and the tool kill switch", 
     errors.mockRestore();
   });
 
-  it("treats an unreadable kill-switch table as nothing disabled", async () => {
+  it("still completes the scan when the kill-switch table is unreadable, with offensive tools off", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const { client } = fakeSupabase({ failTable: "tool_kill_switches" });
     const result = await executeScan(client, "scan-ks", "owner-1", "https://shop.example", { profile: "full", toolOverrides: noTools, confirmExploits: false });
     expect(result.ok).toBe(true);
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining("tool kill-switch read failed"), expect.any(String));
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("offensive-only tools switched off"));
     errors.mockRestore();
+  });
+});
+
+describe("executeScan: a site's settings that can't be read", () => {
+  const noTools = Object.fromEntries(EXTENDED_TOOL_NAMES.map((n) => [n, false]));
+  const rows = { monitored_targets: { id: "t-1" } };
+  const scan = (profile: "full" | "safe", table: string) => {
+    const db = fakeSupabase({ rows, errors: { [table]: "fetch failed" } });
+    return { ...db, result: executeScan(db.client, "scan-settings", "owner-1", "https://shop.example", { profile, toolOverrides: noTools, confirmExploits: false }) };
+  };
+
+  it.each(["repo_connections", "monitored_targets", "target_auth_credentials"])("stops before touching the site, as a failure worth retrying (%s)", async (table) => {
+    vi.mocked(runAllChecks).mockClear();
+    const { result, resultInserts } = scan("full", table);
+    const outcome = await result;
+    expect(outcome.ok).toBe(false);
+    expect(classifyScanFailure((outcome as { error: string }).error)).toEqual({ temporary: true, code: "temporary" });
+    expect(runAllChecks).not.toHaveBeenCalled();
+    expect(resultInserts).toEqual([]);
+  });
+
+  it("doesn't matter to a safe scan, which uses none of them", async () => {
+    expect((await scan("safe", "repo_connections").result).ok).toBe(true);
   });
 });
 
@@ -466,6 +606,7 @@ describe("executeScan: the Slack and Teams change alert", () => {
   }
 
   beforeEach(() => {
+    trackedMock.mockClear();
     slackMock.mockClear();
     teamsMock.mockClear();
   });
@@ -475,6 +616,7 @@ describe("executeScan: the Slack and Teams change alert", () => {
     const payload = expect.objectContaining({ scanId: "scan-alert", newFindingsCount: 2, fixedFindingsCount: 0 });
     expect(slackMock).toHaveBeenCalledWith(sub.slack_webhook_url, payload);
     expect(teamsMock).toHaveBeenCalledWith(sub.ms_teams_webhook_url, payload);
+    expect(trackedMock.mock.calls.map(([, owner, channel]) => [owner, channel])).toEqual([["owner-1", "slack"], ["owner-1", "teams"]]);
   });
 
   it("isn't sent when nothing is new, without a plan, on a lapsed or Basic plan, or with no webhook", async () => {
@@ -488,6 +630,17 @@ describe("executeScan: the Slack and Teams change alert", () => {
     expect(teamsMock).not.toHaveBeenCalled();
   });
 
+  it.each(["subscriptions", "users"])("says so when it can't be sent because the plan couldn't be read (%s)", async (table) => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    reportMock.mockImplementationOnce((scanRow: { id: string; target_url: string }) => ({ scan_id: scanRow.id, target_url: scanRow.target_url, score: 88, new_finding_count: 2, fixed_finding_count: null }));
+    const { client } = fakeSupabase({ rows: { subscriptions: { ...sub, status: "cancelled" } }, errors: { [table]: "fetch failed" } });
+    const result = await executeScan(client, "scan-alert", "owner-1", "https://shop.example", { profile: "safe", toolOverrides: noTools, confirmExploits: false });
+    expect(result.ok).toBe(true);
+    expect(slackMock).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("change alert not sent"));
+    errors.mockRestore();
+  });
+
   it("reaches an admin without a paid plan, and a failed webhook doesn't fail the scan", async () => {
     slackMock.mockRejectedValueOnce(new Error("410 gone"));
     teamsMock.mockRejectedValueOnce(new Error("timeout"));
@@ -496,5 +649,27 @@ describe("executeScan: the Slack and Teams change alert", () => {
     expect(errors).toHaveBeenCalledWith("[scanExecution] slack change alert failed:", "410 gone");
     expect(errors).toHaveBeenCalledWith("[scanExecution] teams change alert failed:", "timeout");
     errors.mockRestore();
+  });
+});
+
+describe("a cancelled scan", () => {
+  it("does nothing more once the checks under way have finished", async () => {
+    const { client, scanUpdates, resultInserts } = fakeSupabase();
+    const controller = new HaltController();
+    vi.mocked(generateAiSummary).mockClear();
+    vi.mocked(enrichFindingsWithCvss).mockClear();
+    proofMock.mockClear();
+    nucleiMock.mockClear();
+    vi.mocked(runAllChecks).mockImplementationOnce(async () => {
+      controller.halt("the scan was cancelled");
+      return { fingerprint: { status: "error", note: "stub" } } as never;
+    });
+    await runWithHalt(controller, () => executeScan(client, "s1", "o1", "https://x.test", { profile: "full", confirmExploits: true })).catch(() => undefined);
+    expect(nucleiMock).not.toHaveBeenCalled();
+    expect(enrichFindingsWithCvss).not.toHaveBeenCalled();
+    expect(proofMock).not.toHaveBeenCalled();
+    expect(generateAiSummary).not.toHaveBeenCalled();
+    expect(resultInserts).toEqual([]);
+    expect(scanUpdates.some((u) => u.status === "completed")).toBe(false);
   });
 });

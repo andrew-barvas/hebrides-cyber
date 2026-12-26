@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import EngagementReportSection from "./EngagementReportSection";
+
+const EID = "e1000000-0000-4000-8000-000000000001";
+const REPORT = { id: "r1", status: "published", summary: "Two issues need attention.\n\nFix the first this week.", published_at: "2026-12-10T10:00:00Z", acknowledged_at: null as string | null };
+const ITEMS = [
+  { id: "i1", host: "shop.example.com", severity: "high", title: "Outdated server software", priority: 1, outcome: "confirmed", retest_status: "fixed", business_impact: "Attackers could take the site down." },
+  { id: "i2", host: "shop.example.com", severity: "low", title: "Missing security header", priority: 2, outcome: "not_tested", retest_status: "not_retested", business_impact: "" },
+];
+
+const fetchMock = vi.fn();
+
+function reply(status: number, json: unknown) {
+  return Promise.resolve(new Response(JSON.stringify(json), { status, headers: { "Content-Type": "application/json" } }));
+}
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** The report as given, and one kept copy, unless a test says otherwise. */
+const COPY = { version: 1, sha256: "a".repeat(64), published_at: "2026-12-10T10:00:00Z", content_deleted_at: null as string | null };
+const published = (versions: object[] = []) => (url: string) => (url.includes("/report-versions") ? reply(200, { versions }) : reply(200, { report: REPORT, items: ITEMS }));
+
+describe("EngagementReportSection", () => {
+  it("shows nothing until a report is published", async () => {
+    fetchMock.mockImplementation(() => reply(404, { error: "Report not found" }));
+    const { container } = render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("shows the published report with its summary, counts and findings", async () => {
+    fetchMock.mockImplementation(published());
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    expect(await screen.findByRole("heading", { name: "Your security testing report" })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/engagements/${EID}/report`, expect.objectContaining({ headers: { Authorization: "Bearer tok" } }));
+    expect(screen.getByText("Fix the first this week.")).toBeInTheDocument();
+    expect(screen.getByText("1 high · 1 low")).toBeInTheDocument();
+    expect(screen.getByText("Outdated server software")).toBeInTheDocument();
+    expect(screen.getByText(/Confirmed · Fixed \(verified\)/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeInTheDocument();
+  });
+
+  it("says what later scans saw of a fixed finding, and when that isn't known", async () => {
+    const answer = (w: unknown) => (url: string) => (url.includes("/report-versions") ? reply(200, { versions: [] }) : reply(200, { report: REPORT, items: ITEMS, returned: w }));
+    const show = (w: unknown) => {
+      fetchMock.mockImplementation(answer(w));
+      return render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    };
+    const page = show({ i1: { at: "2027-01-05T00:00:00Z", seenAt: "2027-01-06T00:00:00Z" } });
+    expect(await screen.findByText(/first on 5 January 2027/)).toBeInTheDocument();
+    page.unmount();
+    show(null);
+    expect(await screen.findByText(/couldn't check whether later scans/)).toBeInTheDocument();
+  });
+
+  it("offers the report as data, and says so when it can't be made", async () => {
+    fetchMock.mockImplementation((url: string) => (url.endsWith("/report-json") ? reply(500, {}) : published()(url)));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Download data (JSON)" }));
+    expect(await screen.findByText("The data file couldn't be produced. Try again in a minute.")).toBeInTheDocument();
+  });
+
+  it("records that the customer has read it", async () => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === "POST" ? reply(200, { report: { ...REPORT, status: "acknowledged", acknowledged_at: "2026-12-11T09:00:00Z" } }) : published()(url),
+    );
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "I've read this report" }));
+    expect(await screen.findByText("You confirmed you've read this report on 2026-12-11.")).toBeInTheDocument();
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "POST")!;
+    expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ action: "acknowledge" });
+    expect(screen.queryByRole("button", { name: "I've read this report" })).not.toBeInTheDocument();
+  });
+
+  it("says plainly when the report couldn't be loaded", async () => {
+    fetchMock.mockImplementation(() => reply(500, { error: "Something went wrong" }));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    expect(await screen.findByText("Your report couldn't be loaded. Refresh to try again.")).toBeInTheDocument();
+  });
+
+  it("lists each copy we keep with its fingerprint, and says when a file has gone", async () => {
+    fetchMock.mockImplementation(published([{ ...COPY, version: 2, sha256: "c".repeat(64) }, { ...COPY, content_deleted_at: "2027-01-20T00:00:00Z" }]));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    expect(await screen.findByText("Copies we keep (2)")).toBeInTheDocument();
+    expect(screen.getByText("c".repeat(64))).toBeInTheDocument();
+    expect(screen.getByText("File deleted 2027-01-20")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download version 1" })).not.toBeInTheDocument();
+    fetchMock.mockImplementation(() => reply(500, {}));
+    fireEvent.click(screen.getByRole("button", { name: "Download version 2" }));
+    expect(await screen.findByText("That copy couldn't be downloaded. Try again in a minute.")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith(`/api/engagements/${EID}/report-versions?version=2`, expect.anything());
+  });
+
+  it("says when the copies couldn't be loaded, and still shows the report", async () => {
+    fetchMock.mockImplementation((url: string) => (url.includes("/report-versions") ? reply(500, {}) : published()(url)));
+    render(<EngagementReportSection engagementId={EID} accessToken="tok" />);
+    expect(await screen.findByText(/The copies we keep couldn't be loaded/)).toBeInTheDocument();
+    expect(screen.getByText("Outdated server software")).toBeInTheDocument();
+  });
+});

@@ -9,6 +9,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Security Weekly — Hebrides Cyber",
   description: "Cybersecurity insights for small businesses and SaaS teams, grounded in real scan data.",
+  alternates: { canonical: "/blog", types: { "application/rss+xml": "/feed.xml" } },
 };
 
 type PostSummary = {

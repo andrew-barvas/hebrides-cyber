@@ -22,14 +22,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { csvCell } from "./csv";
 import type { FindingExploitability } from "./exploitability/types";
-import { hasProAccess } from "./planAccess";
+import { hasProAccess, planGate } from "./planAccess";
 import { isMissingSchemaError } from "./dbErrors";
 import { assignmentKey, buildAssignmentIndex, loadAssignees, loadAssignments } from "./findingAssignments";
 import { buildTriageIndex, loadTriageForOwner, TRIAGE_STATES, type TriageIndex, type TriageState } from "./findingTriage";
 import { hostOf } from "./findingLifecycle";
+import { readAllRows } from "./pagedRead";
 import { WORK_STATUSES, effectiveStatus, type FindingStatus, type WorkStatus } from "./findingStatus";
 import { buildWorkStatusIndex, loadWorkStatuses, type WorkStatusIndex } from "./findingWork";
-import { hasSlaAccess } from "./slaAlerts";
 import { DEFAULT_SLA_POLICY, policyFromRow, slaItem, type LifecycleRow, type SlaPolicy, type SlaPolicyRow, type SlaState } from "./slaMonitoring";
 
 export const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
@@ -505,6 +505,8 @@ export type FindingsViewData = {
   /** False before migration 091: no work statuses, and none can be set. */
   workAvailable?: boolean;
   slaEnabled: boolean;
+  /** True when the plan or the deadline policy couldn't be read, so nothing here says what is overdue. */
+  deadlinesUnread?: boolean;
   /** False if the latest scans' detail couldn't be read: rows then lack KEV/EPSS/detail. */
   detailComplete: boolean;
   truncated: boolean;
@@ -569,23 +571,17 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
     data: { available, triageAvailable: false, slaEnabled: false, detailComplete: true, truncated: false, rows: [], detailByHost: new Map() },
   });
 
-  const [open, triage, slaAccess, exploitabilityAccess, assignments, assignees, work] = await Promise.all([
-    supabaseAdmin
-      .from("finding_lifecycle")
-      .select(LIFECYCLE_SELECT)
-      .eq("owner", ownerId)
-      .is("resolved_at", null)
-      .order("first_seen_at", { ascending: true })
-      .limit(MAX_OPEN_ROWS + 1),
+  const [open, triage, slaGate, exploitabilityAccess, assignments, assignees, work] = await Promise.all([
+    readAllRows<LifecycleOpenRow>(() => supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", ownerId).is("resolved_at", null)),
     loadTriageForOwner(supabaseAdmin, ownerId),
-    hasSlaAccess(supabaseAdmin, ownerId).catch(() => false),
+    planGate(supabaseAdmin, ownerId, "agency").catch(() => "error" as const),
     hasProAccess(supabaseAdmin, ownerId).catch(() => false),
     loadAssignments(supabaseAdmin, ownerId),
     loadAssignees(supabaseAdmin, ownerId),
     loadWorkStatuses(supabaseAdmin, ownerId),
   ]);
 
-  if (open.error) {
+  if (!open.ok) {
     if (isMissingSchemaError(open.error)) return empty(false);
     return { ok: false, error: "Could not load findings" };
   }
@@ -595,18 +591,22 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
   // A failed assignment read shows nobody as assigned rather than failing the list.
   const assignmentIndex = !assignments.error && assignees.ok ? buildAssignmentIndex(assignments.rows, assignees.assignees) : new Map();
 
-  const all = (open.data ?? []) as LifecycleOpenRow[];
+  // Oldest first. When there are too many to show, the least severe are the ones left out.
+  const all = open.rows.sort((a, b) => a.first_seen_at.localeCompare(b.first_seen_at));
   const truncated = all.length > MAX_OPEN_ROWS;
-  const lifecycle = truncated ? all.slice(0, MAX_OPEN_ROWS) : all;
+  const lifecycle = truncated ? all.sort((a, b) => (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9)).slice(0, MAX_OPEN_ROWS) : all;
 
   let policy: SlaPolicy | null = null;
-  if (slaAccess) {
-    const { data } = await supabaseAdmin
+  let deadlinesUnread = slaGate === "error";
+  if (slaGate === "ok") {
+    const { data, error } = await supabaseAdmin
       .from("sla_policies")
       .select("critical_days, high_days, medium_days, low_days, warn_days, alerts_enabled")
       .eq("owner", ownerId)
       .maybeSingle();
-    policy = data ? policyFromRow(data as SlaPolicyRow) : DEFAULT_SLA_POLICY;
+    // The default deadlines would be wrong for an account that set its own.
+    if (error && !isMissingSchemaError(error)) deadlinesUnread = true;
+    else policy = data ? policyFromRow(data as SlaPolicyRow) : DEFAULT_SLA_POLICY;
   }
 
   const detail = await loadLatestDetail(supabaseAdmin, ownerId, new Set(lifecycle.map((r) => r.target_host.toLowerCase())));
@@ -620,7 +620,8 @@ export async function loadFindingsView(supabaseAdmin: SupabaseClient, ownerId: s
       available: true,
       triageAvailable: triage.available,
       workAvailable: work.available,
-      slaEnabled: slaAccess,
+      slaEnabled: policy !== null,
+      ...(deadlinesUnread && { deadlinesUnread }),
       detailComplete: detail !== null,
       truncated,
       rows,

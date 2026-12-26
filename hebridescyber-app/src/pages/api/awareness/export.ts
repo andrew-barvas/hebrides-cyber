@@ -36,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   } catch (err) {
     return respondInternalError(res, ROUTE, err as { message?: string });
   }
-  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, action: "training_assignment.exported", resourceType: "training_assignment", resourceId: access.ownerId, metadata: { owner: access.ownerId, format, rows: rows.length } });
+  await logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: access.ownerId, action: "training_assignment.exported", resourceType: "training_assignment", resourceId: access.ownerId, metadata: { owner: access.ownerId, format, rows: rows.length } });
   res.setHeader("Cache-Control", "no-store");
   if (format === "csv") {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");

@@ -22,6 +22,10 @@ function builder(table: string) {
     select: () => b,
     eq: (col: string, val: unknown) => (op.filters.push(["eq", col, val]), b),
     in: (col: string, val: unknown) => (op.filters.push(["in", col, val]), b),
+    order: () => b,
+    limit: () => b,
+    // The page after the last row: always empty here (pagedRead.ts asks for it).
+    gt: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }),
     upsert: (payload: unknown, options: unknown) => ((op.kind = "upsert"), (op.payload = payload), (op.options = options), b),
     delete: () => ((op.kind = "delete"), b),
     then: (resolve: (v: unknown) => unknown) => {
@@ -158,7 +162,7 @@ describe("/api/findings/triage", () => {
       expect(json(res).item).toMatchObject({ checkId: "headers.csp-absent", active: true, triagedByEmail: "owner@shop.example" });
       expect(logAuditEventMock).toHaveBeenCalledWith(
         expect.anything(),
-        expect.objectContaining({ action: "finding.triaged", resourceType: "finding", resourceId: "shop.example/headers.csp-absent" })
+        expect.objectContaining({ action: "finding.triaged", ownerId: "o1", resourceType: "finding", resourceId: "shop.example/headers.csp-absent" })
       );
     });
 
@@ -204,6 +208,16 @@ describe("/api/findings/triage", () => {
       ]);
       expect(logAuditEventMock).toHaveBeenCalledTimes(1);
       expect(logAuditEventMock.mock.calls[0][1]).toMatchObject({ action: "finding.triaged", resourceId: null, metadata: { count: 2 } });
+    });
+
+    it("records each account's findings in that account's own log only", async () => {
+      tables.scans.data = [{ id: SCAN, owner: "owner-2", target_url: "https://theirs.example" }];
+      callerCanActForMock.mockResolvedValue(true);
+      const decision = { state: "false_positive", reason: "Confirmed" };
+      expect((await call("PUT", { items: [{ targetHost: "shop.example", checkId: "a.b", ...decision }, { scanId: SCAN, checkId: "c.d", ...decision }] }))._getStatusCode()).toBe(200);
+      const logs = logAuditEventMock.mock.calls.map((c) => c[1]);
+      expect(logs.map((l) => [l.ownerId, l.resourceId])).toEqual([["o1", "shop.example/a.b"], ["owner-2", "theirs.example/c.d"]]);
+      expect(JSON.stringify(logs[0])).not.toContain("theirs.example");
     });
 
     it("caps a bulk request, and reports which item is invalid", async () => {
@@ -256,6 +270,7 @@ describe("/api/findings/triage", () => {
       expect(deletes()[0].filters).toEqual([["eq", "owner", "o1"], ["eq", "target_host", "shop.example"], ["in", "check_id", ["a.b"]]]);
       expect(logAuditEventMock.mock.calls[0][1]).toMatchObject({
         action: "finding.untriaged",
+        ownerId: "o1",
         resourceId: "shop.example/a.b",
         metadata: { items: [expect.objectContaining({ state: "snoozed", reason: "Later" })] },
       });

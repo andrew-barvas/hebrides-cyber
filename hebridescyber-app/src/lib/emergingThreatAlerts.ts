@@ -20,8 +20,10 @@
 //     matched against the same new KEV additions, as one more inventory per
 //     owner. Its rows carry kit_item_id and target_host "kit:<item id>".
 //     Before 088 the kit_items read fails and the run carries on without kit.
+import { sendTracked } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { EVIDENCE_STATUSES, loadScanEvidence, scansWithEvidence } from "./scanEvidence";
 import { escapeHtml, sendEmail } from "./email";
 import {
   KEV_LOOKBACK_DAYS,
@@ -39,6 +41,7 @@ import {
   type ThreatMatch,
 } from "./emergingThreats";
 import { sendTeamsThreatAlert } from "./msTeams";
+import { readAllRows } from "./pagedRead";
 import { planIncludes, plansFor } from "./planAccess";
 import { emergingThreatSteps } from "./scanners/remediationText";
 import { catalogueEntry } from "./kitWatch/catalogue";
@@ -156,16 +159,16 @@ export type OwnerContext = {
   teamsWebhookUrl: string | null;
 };
 
-type SubRow = { owner: string; plan: string | null; status: string | null; slack_webhook_url: string | null; ms_teams_webhook_url: string | null };
-const SUB_SELECT = "owner, plan, status, slack_webhook_url, ms_teams_webhook_url";
+type SubRow = { id?: string; owner: string; plan: string | null; status: string | null; slack_webhook_url: string | null; ms_teams_webhook_url: string | null };
+const SUB_SELECT = "id, owner, plan, status, slack_webhook_url, ms_teams_webhook_url";
 
 /** Owners on an active paid plan, plus admins (who may have no subscription). */
 export async function loadEligibleOwners(supabase: SupabaseClient): Promise<OwnerContext[]> {
   const [subs, admins] = await Promise.all([
-    supabase.from("subscriptions").select(SUB_SELECT).eq("status", "active").in("plan", [...plansFor("basic")]),
+    readAllRows<SubRow & { id: string }>(() => supabase.from("subscriptions").select(SUB_SELECT).eq("status", "active").in("plan", [...plansFor("basic")])),
     supabase.from("users").select("id").eq("is_admin", true),
   ]);
-  if (subs.error) throw new Error(`Could not load subscriptions: ${subs.error.message}`);
+  if (!subs.ok) throw new Error(`Could not load subscriptions: ${subs.error.message}`);
   if (admins.error) throw new Error(`Could not load admins: ${admins.error.message}`);
 
   const owners = new Map<string, OwnerContext>();
@@ -178,7 +181,7 @@ export async function loadEligibleOwners(supabase: SupabaseClient): Promise<Owne
     teamsWebhookUrl: row.ms_teams_webhook_url,
   });
   const adminIds = new Set(((admins.data ?? []) as Array<{ id: string }>).map((a) => a.id));
-  for (const row of (subs.data ?? []) as SubRow[]) owners.set(row.owner, toContext(row, adminIds.has(row.owner)));
+  for (const row of subs.rows) owners.set(row.owner, toContext(row, adminIds.has(row.owner)));
 
   const adminsWithoutPaidPlan = [...adminIds].filter((id) => !owners.has(id));
   if (adminsWithoutPaidPlan.length > 0) {
@@ -207,22 +210,24 @@ export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: str
   const since = new Date(now.getTime() - SCAN_LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { data: scans, error } = await supabase
     .from("scans")
-    .select("id, target_url, created_at")
+    .select("id, target_url, created_at, status")
     .eq("owner", ownerId)
-    .eq("status", "completed")
+    .in("status", EVIDENCE_STATUSES)
     .gte("created_at", since)
     .order("created_at", { ascending: false })
     .limit(MAX_SCANS_PER_OWNER);
   if (error) throw new Error(`Could not load scans: ${error.message}`);
 
-  const latest = latestScanPerHost((scans ?? []) as ScanCandidate[]);
+  const candidates = await scansWithEvidence(supabase, (scans ?? []) as Array<ScanCandidate & { status: string }>).catch((err) => {
+    throw new Error(`Could not load scan results: ${(err as Error).message}`);
+  });
+  const latest = latestScanPerHost(candidates);
   if (latest.size === 0) return [];
   const ids = [...latest.values()].map((s) => s.id);
-  const { data: rows, error: resultsError } = await supabase.from("scan_results").select("scan_id, results").in("scan_id", ids);
-  if (resultsError) throw new Error(`Could not load scan results: ${resultsError.message}`);
-
-  type ResultRow = { scan_id: string; results: { fingerprint?: FingerprintResult; webapp?: WebAppResult; extended?: { networkExposure?: unknown } } | null };
-  const byScan = new Map(((rows ?? []) as ResultRow[]).map((r) => [r.scan_id, r.results]));
+  type Results = { fingerprint?: FingerprintResult; webapp?: WebAppResult; extended?: { networkExposure?: unknown } };
+  const byScan = await loadScanEvidence<Results>(supabase, ids).catch((err) => {
+    throw new Error(`Could not load scan results: ${(err as Error).message}`);
+  });
   const out: HostScan[] = [];
   for (const [host, scan] of latest) {
     const results = byScan.get(scan.id);
@@ -529,7 +534,7 @@ export async function deliver(
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {
-      await sendSlackThreatAlert(owner.slackWebhookUrl!, chatItems, siteUrl);
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackThreatAlert(owner.slackWebhookUrl!, chatItems, siteUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Slack alert for owner ${owner.ownerId} failed: ${(err as Error).message}`);
@@ -537,7 +542,7 @@ export async function deliver(
   }
   if (channels.teams) {
     try {
-      await sendTeamsThreatAlert(owner.teamsWebhookUrl!, chatItems, siteUrl);
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsThreatAlert(owner.teamsWebhookUrl!, chatItems, siteUrl));
       delivered = true;
     } catch (err) {
       errors.push(`Teams alert for owner ${owner.ownerId} failed: ${(err as Error).message}`);

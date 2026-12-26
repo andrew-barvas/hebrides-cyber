@@ -22,7 +22,7 @@ describe("applyThreatWatchRetention", () => {
         { id: "e-baseline", status: null, last_changed_at: daysAgo(500) },
       ],
     });
-    expect(await applyThreatWatchRetention(db.client, NOW)).toEqual({ jobsDeleted: 2, exposuresDeleted: 2, deliveriesDeleted: 0, errors: [] });
+    expect(await applyThreatWatchRetention(db.client, NOW)).toEqual({ jobsDeleted: 2, exposuresDeleted: 2, deliveriesDeleted: 0, viewsDeleted: 0, errors: [] });
     expect(db.rows("threat_eval_jobs").map((r) => r.id)).toEqual(["j-recent", "j-running"]);
     expect(db.rows("threat_exposures").map((r) => r.id)).toEqual(["e-fixed-recent", "e-open-old", "e-baseline"]);
   });
@@ -31,7 +31,7 @@ describe("applyThreatWatchRetention", () => {
     const missing = memoryDb();
     missing.fail({ table: "threat_eval_jobs", op: "delete", message: "missing", code: "42P01" });
     missing.fail({ table: "threat_exposures", op: "delete", message: "missing", code: "42P01" });
-    expect(await applyThreatWatchRetention(missing.client, NOW)).toEqual({ jobsDeleted: 0, exposuresDeleted: 0, deliveriesDeleted: 0, errors: [] });
+    expect(await applyThreatWatchRetention(missing.client, NOW)).toEqual({ jobsDeleted: 0, exposuresDeleted: 0, deliveriesDeleted: 0, viewsDeleted: 0, errors: [] });
     const broken = memoryDb();
     broken.fail({ table: "threat_eval_jobs", op: "delete", message: "boom" });
     broken.fail({ table: "threat_exposures", op: "delete", message: "bang" });

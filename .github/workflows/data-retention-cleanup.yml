@@ -29,6 +29,9 @@ on:
     - cron: "0 4 * * *"
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
@@ -61,3 +64,15 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: npm run assets:reconcile
+      # The register against the older lists it will replace (docs/ASSET-REGISTER.md
+      # 6.6). After the reconcile, so it compares today's register. Writes only
+      # its own record, and prints counts, never which assets.
+      - name: Compare the asset lists
+        if: always()
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+        run: npm run assets:compare

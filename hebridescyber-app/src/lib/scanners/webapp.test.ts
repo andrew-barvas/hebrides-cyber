@@ -395,17 +395,8 @@ describe("checkWebApp", () => {
     expect((await checkWebApp("not a url", NO_CMS)).status).toBe("error");
   });
 
-  it("treats network failures as absence of evidence, not findings", async () => {
+  it("is an error, not a clean result, when the network is down", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNRESET")));
-    const result = await checkWebApp(`${ORIGIN}/`, NO_CMS);
-    expect(result).toMatchObject({
-      status: "checked",
-      robots: null,
-      httpMethods: { dangerousMethods: [] },
-      errorDisclosure: { probed: false, disclosesFramework: false },
-      corsReflected: { reflectsOrigin: false },
-      jsLibraries: [],
-      unprotectedResources: [],
-    });
+    expect((await checkWebApp(`${ORIGIN}/`, NO_CMS)).status).toBe("error");
   });
 });

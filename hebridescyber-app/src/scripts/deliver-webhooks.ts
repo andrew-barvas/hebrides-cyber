@@ -9,6 +9,7 @@
 // a receiver that fails is data on the delivery row, not a failed run.
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { runWebhookDeliveries } from "../lib/threatWatch/deliveries";
+import { forPublicLog } from "../lib/publicLog";
 
 async function main() {
   const supabase = createScriptSupabase();
@@ -19,7 +20,7 @@ async function main() {
     return;
   }
   console.log(`Webhook deliveries: ${summary.claimed} claimed, ${summary.succeeded} delivered, ${summary.retrying} to retry, ${summary.dead} given up.`);
-  for (const e of summary.errors) console.error(`  - ${e}`);
+  for (const e of summary.errors) console.error(`  - ${forPublicLog(e)}`);
   if (summary.errors.length > 0) process.exit(1);
 }
 

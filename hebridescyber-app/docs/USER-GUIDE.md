@@ -100,6 +100,13 @@ additionally unlocks Gitleaks secret scanning, real dependency-manifest
 vulnerability scanning (npm/pip/Composer, checked against OSV.dev), and
 Dockerfile base-image freshness checks.
 
+**Active testing is switched off** (`src/lib/activeTesting.ts`). Every scan and
+recheck is passive, whatever profile is chosen: ZAP crawls without its active
+scan, nuclei and testssl.sh run without the templates and probes that send test
+input, and the injection testers, path and parameter guessing, WAF probing and
+CMS scanners don't run. Customers' own nuclei checks are paused too, and the API
+and scan reports say so ([CUSTOM-CHECKS.md](CUSTOM-CHECKS.md)).
+
 **Authenticated scanning** (Agency plan) — connect a session cookie or
 Basic Auth credential for a monitored site, and the header/cookie/CSP/CORS
 checks re-run against the logged-in page. The one thing this catches that
@@ -175,18 +182,17 @@ three," never a forced mapping.
    no longer finds the issue moves its ticket to your workflow's done status
    and comments when it was verified — nothing in your tracker moves unless
    you turn that on.
-5. **"Recheck now"** (on demand, per finding) — just pushed a fix and don't
-   want to wait for the next scheduled scan? This triggers a real, fast
-   on-demand rescan of the target and tells you whether that one finding
-   came back fixed. It's a real rescan under the hood (the whole base check
-   suite runs, same as any "Scan now" click), not something scoped to just
-   that check — you may see other findings change too, and a Pro/Agency
-   Slack/Teams alert can fire if they do. **Not available for findings from
-   the extended scan tools** (nuclei, ZAP, nmap,
-   subdomain discovery, deep TLS, secret scanning, dependency-manifest
-   scanning, Docker base-image checks, or the authenticated-scan check) —
-   those only run on the scheduled cadence, so the button doesn't appear for
-   findings from them; run a new full scan to re-verify those.
+5. **"Check it's fixed"** (on demand, per finding) — just pushed a fix and
+   don't want to wait for the next scheduled scan? Most findings are answered
+   in a few minutes by a quick scan of the site. A finding from a deep check
+   (nuclei, ZAP, nmap, deep TLS, dependency scanning and the like) is answered
+   by running only the check that found it, usually within half an hour: up
+   to ten a day. Only that finding changes. A few deep findings depend on
+   several checks together, or on a connected cloud account; those need the
+   site's full scan, which is queued straight away and can take an hour or
+   more: up to three a day. Both need an active plan and a monitored site,
+   inside its scan window. If the check that found the issue doesn't finish,
+   you're told it couldn't be checked, never that it's fixed.
 
 ### 3.5 Notifications
 
@@ -195,7 +201,13 @@ neither), critical-finding email alerts (every active plan, including
 Basic), outbound webhooks on scan completion (HMAC-signed, for anyone
 building their own integration), and the monthly digest email.
 
+**Setting up Microsoft Teams.** In Teams, open the Workflows app and choose the template "Send webhook alerts to a channel" (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL, and paste it under Dashboard → Integrations → Microsoft Teams. Save, then press "Send test" and check that the message appears in the channel. Links made with the older Incoming Webhook connector no longer work, because Microsoft retired it in May 2026; the Integrations page tells you if yours is one. Slack has the same "Send test" button. If Slack or Teams stops accepting your alerts, we email you once and show a warning on the Integrations page until it works again.
+
+**Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
+
 **Uptime monitoring (Pro and above).** Connect your own UptimeRobot account under Dashboard → Integrations → Uptime monitoring (the free UptimeRobot plan checks every 5 minutes). Hebrides creates monitors for your verified sites in your account, shows whether each is up or down (on the Integrations card and next to each site under Assets → monitored sites), and sends one message (email, plus Slack/Teams if set) when a site goes down and one when it recovers. Your monitors and UptimeRobot's terms stay with your account; disconnecting here does not delete them.
+
+**Cancelling a scan.** Open a scan that hasn't finished and choose Cancel. One that is running starts no new tools after about half a minute, but checks already under way finish first, which can take a few minutes. Nothing it found is kept.
 
 ### 3.6 Scheduling and the public API
 
@@ -217,7 +229,7 @@ severity.
 
 ### 3.6a Continuous attack-surface monitoring
 
-Three capabilities that watch your external surface between scans, not just
+Capabilities that watch your external surface between scans, not just
 during them:
 
 - **Standalone EASM discovery** (SCALE-2) — a sweep runs every ~6 hours,
@@ -226,6 +238,14 @@ during them:
   first certificate shows up in your discovered-assets inventory within hours
   rather than at your next full scan, and the next scheduled scan alerts you to
   it. It never brute-forces; it only populates the inventory.
+- **Change history** — the Changes tab under Assets compares each scan with
+  the last good one: new hostnames, certificates, DNS records, software
+  versions and open ports. A check that failed is listed as a gap, never as a
+  change.
+- **New service and software alerts** — when a scan sees an open port (other
+  than 80 and 443) or a technology that none of the site's last five scans
+  saw, you get an email, and a Slack or Teams message if set up. Active plans
+  only.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to
@@ -256,6 +276,35 @@ monitoring, authenticated scanning, team collaboration) are not currently
 server-enforced. This section describes what the product is *designed* and
 *sold* to do; the matrix describes what the code actually checks.
 
+If a payment fails, we email the account once. Scans and paid features carry on
+for 7 days, and the dashboard shows the date. If the payment still hasn't gone
+through they pause, with one more email, and start again by themselves once it
+does.
+
+### 3.7a Your account and your data
+
+- **Terms.** Creating an account needs the Terms of Service ticked. Anyone who
+  hasn't accepted the current version, including people who sign up with
+  Google, is asked at the top of the dashboard until they do.
+- **Download your data.** Account, "Your data" gives a JSON file of the
+  account, sites, findings, settings and history, up to three times an hour.
+  Passwords, tokens and webhook addresses are left out. The file lists what
+  else isn't in it and why. A team member gets their own data, not the owner's.
+- **Activity log.** Account, "Open the activity log" lists who changed what and
+  when: the team and roles, keys and connections, sites and scans, findings,
+  testing and reports. Pick a part and a period, and download it as CSV or JSON.
+  The owner can read it, and so can the team's admins and auditors. Entries are
+  kept for 12 months. Phishing tests aren't in it, as a reader could be one of
+  the people tested. Two-factor changes appear when made on the account page.
+
+- **Where you're signed in.** Account lists each browser you're signed in on.
+  Sign out one, or everything but the one you're using. It loses access straight
+  away.
+- **Two-factor sign-in for a team.** The owner can require it from a date:
+  straight away, or in 7, 14 or 30 days. After that, a member without an
+  authenticator can't see the team's scans and reports until they set one up.
+  Their own account isn't affected. The owner needs two-factor sign-in first.
+
 ### 3.8 Content
 
 An auto-generated daily security blog and a separate weekly newsletter,
@@ -274,7 +323,8 @@ management — gated behind `is_admin`, server-side.
 
 ### 4.1 New customer, free scan
 
-1. Visit the homepage, enter a domain, sign up (magic link or Google).
+1. Visit the homepage, enter a domain, accept the terms and sign up (magic
+   link or Google).
 2. Submit a scan → prove domain ownership (DNS TXT record or a file
    upload) — this is required before any scan actually runs, so the
    platform never scans a domain the caller doesn't control.
@@ -292,12 +342,14 @@ management — gated behind `is_admin`, server-side.
 ### 4.2 Paying customer, ongoing monitoring
 
 1. Subscribe (Basic/Pro/Agency) via Stripe Checkout.
-2. Add the site under monitored targets. **As currently shipped, this step
-   is Agency-only** — see §3.6/§3.7's gap note. A Basic or Pro subscriber
-   has no equivalent today; running scans by clicking "Run scan" on-demand
-   is the only option, which is manual, not on the plan's advertised
-   cadence.
-3. For an Agency-monitored target: scheduled scans run automatically; a change since the last scan
+2. Prove a site is yours (Assets → Verify domain ownership), before or after
+   paying. Once it is both proved and paid for it joins your monitored sites by
+   itself, up to your plan's limit, and its first scheduled scan starts within a
+   day. A site you remove stays removed unless its proof lapses and you prove it
+   again. Lookout is different: its sites are agreed on the onboarding call,
+   then added under Monitored sites.
+3. Scheduled scans run automatically. The Overview says so if a monitored site
+   has no current proof, because it isn't being scanned. A change since the last scan
    triggers a critical-alert email and, if configured, a Slack/Teams post.
 4. Re-scan after fixing something → the report shows it under "Fixed,"
    not just a fresh, unrelated finding list.
@@ -342,9 +394,8 @@ management — gated behind `is_admin`, server-side.
 3. Optionally: click "Get an AI-tailored fix" for stack-specific guidance,
    "Create ticket" to open a Jira/Linear issue, or request a remediation
    PR if it's dependency-related.
-4. Push the fix, then click "Recheck now" on that finding (if it's shown —
-   not available for extended-tool findings, see §3.4) for an immediate
-   answer, or just re-scan to confirm it clears on the next full pass.
+4. Push the fix, then click "Check it's fixed" on that finding (see §3.4) for an
+   answer the same day, or just re-scan to confirm it clears on the next full pass.
 
 ### 4.6a Triage a finding you won't fix (accept, false positive, snooze)
 

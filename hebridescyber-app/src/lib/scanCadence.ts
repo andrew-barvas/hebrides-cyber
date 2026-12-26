@@ -1,3 +1,4 @@
+import { perPlan } from "./entitlements";
 import type { SubscriptionPlan } from "./planAccess";
 
 // Plan-tier scan cadence: how long to wait since a target's last *completed*
@@ -27,14 +28,21 @@ import type { SubscriptionPlan } from "./planAccess";
 //     promises daily automated checks on both.
 export type Plan = SubscriptionPlan;
 
-export const SCAN_INTERVAL_DAYS: Record<Plan, number> = {
-  basic: 7,
-  pro: 1,
-  agency: 1,
-  tier_a: 1,
-  lookout_essentials: 1,
-  lookout_assured: 1,
-};
+export const SCAN_INTERVAL_DAYS: Record<Plan, number> = perPlan("scanIntervalDays");
+
+/** What a customer can choose for one site (migration 147), beside their plan's own. Not longer: after 14 days without a scan Pulse calls a site not checked. */
+export const SITE_INTERVAL_CHOICES = [3, 7] as const;
+
+/** A site can be scanned less often than its plan allows, never more. */
+export const scanIntervalDays = (plan: Plan, chosen: number | null | undefined): number => Math.max(SCAN_INTERVAL_DAYS[plan], chosen ?? 0);
+
+/**
+ * The nightly run starts at a different time each day (GitHub delays it by
+ * hours), so a full day between scans would skip a daily site whenever a run
+ * started earlier than the last. What stops a second scan is the 18 hours still
+ * required: our own clock (03:00) and GitHub's (about 10:00) can both start a run.
+ */
+export const NIGHTLY_SLACK_MS = 6 * 60 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -46,10 +54,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Pure/sync on purpose: enqueue-scheduled-scans.ts does the Supabase query
  * for `lastCompletedScanAt` and just passes the result in, so this function
  * (and the interval policy above) can be unit-tested without touching
- * Supabase at all.
+ * Supabase at all. `slackMs` brings it forward for a site with a scan window
+ * (scanWindows.ts's windowSlackMs), or for the nightly run. `chosenDays` is the
+ * customer's own choice for the site.
  */
-export function isScanDue(plan: Plan, lastCompletedScanAt: string | null, now: Date): boolean {
+export function isScanDue(plan: Plan, lastCompletedScanAt: string | null, now: Date, slackMs = 0, chosenDays: number | null = null): boolean {
   if (!lastCompletedScanAt) return true;
   const elapsedMs = now.getTime() - new Date(lastCompletedScanAt).getTime();
-  return elapsedMs >= SCAN_INTERVAL_DAYS[plan] * DAY_MS;
+  return elapsedMs >= scanIntervalDays(plan, chosenDays) * DAY_MS - slackMs;
 }

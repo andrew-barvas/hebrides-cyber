@@ -9,16 +9,16 @@
 //
 // Everything read from a feed is untrusted data. Only checked values leave
 // this file: CVE ids matched against CVE_ID_RE, numbers, dates, short titles
-// and product names reduced to plain text, and links we build ourselves or
+// and product names reduced to plain text, KB numbers, builds, CWE ids and
+// CVSS vectors matched against their own patterns, and links we build ourselves or
 // accept only on the vendor's own host. Vendor descriptions and FAQ text are
 // never kept (MSRC's FAQ explains how an attacker could exploit the flaw).
 // Nothing here fetches, writes or evaluates anything.
 import { XMLParser } from "fast-xml-parser";
+import { FEED_LABELS, NO_FACTS, isNetwork, isRemoteUnauthenticated, type AdvisoryFacts, type AdvisoryFeed, type AdvisoryFix, type AdvisorySignal, type Exploitability } from "./advisoryFacts";
 import { CVE_ID_RE, SLUG_RE, isExploitLink, type ThreatSeverity } from "./catalogue";
 
-export const ADVISORY_FEEDS = ["msrc", "oracle", "ncsc"] as const;
-export type AdvisoryFeed = (typeof ADVISORY_FEEDS)[number];
-export const FEED_LABELS: Record<AdvisoryFeed, string> = { msrc: "Microsoft", oracle: "Oracle", ncsc: "NCSC" };
+export { ADVISORY_FEEDS, FEED_LABELS, isRemoteUnauthenticated, vectorMetric, type AdvisoryFeed, type AdvisorySignal } from "./advisoryFacts";
 
 // ---- The tunable rules (§20.3) ---------------------------------------------------
 
@@ -35,8 +35,10 @@ export const ORACLE_PATCH_UPDATE_MIN_SCORE = 10.0;
 /** Oracle's out-of-band Security Alerts are urgent by definition: any high score is drafted. */
 export const ORACLE_ALERT_MIN_SCORE = 7.0;
 
-/** Why a candidate qualified, recorded in the audit metadata. */
-export type AdvisorySignal = "exploited" | "critical" | "likely" | "vendor_alert" | "ncsc_alert";
+/** Caps on the details kept per advisory (§20.10). One IIS CVE listed 31 products. */
+export const MAX_AFFECTED = 80;
+export const MAX_FIXES = 40;
+export const MAX_FIX_PRODUCTS = 20;
 
 export type AdvisoryCandidate = {
   feed: AdvisoryFeed;
@@ -52,6 +54,8 @@ export type AdvisoryCandidate = {
   /** The vendor's first publication date (YYYY-MM-DD), when known. */
   disclosedAt: string | null;
   source: { url: string; title: string };
+  /** The checked details stored for the curator (§20.10). */
+  facts: AdvisoryFacts;
 };
 
 // ---- Plain text, dates and vectors ------------------------------------------------
@@ -98,25 +102,22 @@ export const windowStart = (now: Date, days = ADVISORY_WINDOW_DAYS) => new Date(
 /** In the window: since its start, and not later than a day after now (a clock skew, never a future date). */
 const inWindow = (d: Date | null, start: Date, now: Date): d is Date => d !== null && d >= start && d.getTime() <= now.getTime() + 86_400_000;
 
-/** The value of one CVSS vector metric (`AV`, `PR`, `UI`...), or null. */
-export function vectorMetric(vector: string | null, metric: string): string | null {
-  if (!vector) return null;
-  for (const part of vector.split("/")) {
-    const [k, v] = part.split(":");
-    if (k === metric) return v ?? null;
-  }
-  return null;
-}
-const isNetwork = (vector: string | null) => vectorMetric(vector, "AV") === "N";
-/** Over the network, with no privileges and no user interaction: what gets mass-exploited. */
-export const isRemoteUnauthenticated = (vector: string | null) => isNetwork(vector) && vectorMetric(vector, "PR") === "N" && vectorMetric(vector, "UI") === "N";
-
 function severityFor(score: number | null, alsoCritical = false): ThreatSeverity {
   return alsoCritical || (score !== null && score >= CRITICAL_SCORE) ? "critical" : "high";
 }
 
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Each distinct name once, as short plain text. */
+function names(values: unknown[]): string[] {
+  return [...new Set(values.map((v) => plainText(v, 120)).filter(Boolean))];
+}
+
+const CWE_RE = /^CWE-\d{1,5}$/;
+const VECTOR_RE = /^(?:CVSS:[34]\.\d\/)?[A-Za-z]{1,3}:[A-Za-z]{1,2}(?:\/[A-Za-z]{1,3}:[A-Za-z]{1,6})*$/;
+/** A vector only when it is nothing but metrics: it is stored and shown. */
+const cleanVector = (v: string | null) => (v && v.length <= 200 && VECTOR_RE.test(v) ? v : null);
 
 /** True when the link is https:// on exactly this host, under the path, and not an exploit link. */
 function onVendorHost(url: string, host: string, path: RegExp): boolean {
@@ -212,25 +213,70 @@ export function msrcSignal(f: MsrcFacts): AdvisorySignal | null {
   return null;
 }
 
-/** Reads "Publicly Disclosed:No;Exploited:Yes;Latest Software Release:Exploitation Detected". */
-function exploitStatus(values: string[]): { exploited: boolean; moreLikely: boolean } {
+const EXPLOITABILITY_TEXT: Record<string, Exploitability> = {
+  "exploitation detected": "detected",
+  "exploitation more likely": "more_likely",
+  "exploitation less likely": "less_likely",
+  "exploitation unlikely": "unlikely",
+};
+const EXPLOITABILITY_ORDER: Exploitability[] = ["detected", "more_likely", "less_likely", "unlikely"];
+
+/** Reads "Publicly Disclosed:No;Exploited:Yes;Latest Software Release:Exploitation Detected". The most serious rating wins. */
+function exploitStatus(values: string[]): { exploited: boolean; moreLikely: boolean; publiclyDisclosed: boolean | null; exploitability: Exploitability | null } {
   let exploited = false;
   let moreLikely = false;
+  let publiclyDisclosed: boolean | null = null;
+  const ratings = new Set<Exploitability>();
   for (const value of values) {
     for (const part of value.split(";")) {
       const [k, v] = part.split(":").map((s) => s.trim().toLowerCase());
       if (k === "exploited" && v === "yes") exploited = true;
       if (v === "exploitation detected") exploited = true;
       if (v === "exploitation more likely") moreLikely = true;
+      if (k === "publicly disclosed" && (v === "yes" || v === "no")) publiclyDisclosed = publiclyDisclosed === true || v === "yes";
+      if (v && EXPLOITABILITY_TEXT[v]) ratings.add(EXPLOITABILITY_TEXT[v]);
     }
   }
-  return { exploited, moreLikely };
+  return { exploited, moreLikely, publiclyDisclosed, exploitability: EXPLOITABILITY_ORDER.find((r) => ratings.has(r)) ?? null };
+}
+
+/** MSRC's product names by id. */
+function msrcProducts(doc: Record<string, unknown>): Map<string, string> {
+  const out = new Map<string, string>();
+  const tree = isObject(doc.ProductTree) ? doc.ProductTree : {};
+  for (const p of asArray(tree.FullProductName)) {
+    if (!isObject(p) || typeof p.ProductID !== "string") continue;
+    const name = plainText(p.Value, 120);
+    if (name) out.set(p.ProductID, name);
+  }
+  return out;
+}
+
+/** The updates MSRC lists (remediation type 2), each KB and fixed build once. Its links and free text are left out. */
+function msrcFixes(remediations: unknown, products: Map<string, string>): AdvisoryFix[] {
+  const byUpdate = new Map<string, AdvisoryFix>();
+  for (const r of asArray(remediations)) {
+    if (!isObject(r) || r.Type !== 2) continue;
+    const description = isObject(r.Description) && typeof r.Description.Value === "string" ? r.Description.Value.trim() : "";
+    const kb = /^\d{6,8}$/.test(description) ? description : null;
+    const build = typeof r.FixedBuild === "string" && /^\d[\w.-]{0,39}$/.test(r.FixedBuild.trim()) ? r.FixedBuild.trim() : null;
+    if (!kb && !build) continue;
+    const said = isObject(r.RestartRequired) && typeof r.RestartRequired.Value === "string" ? r.RestartRequired.Value.trim().toLowerCase() : "";
+    const restart = said === "yes" || said === "no" || said === "maybe" ? said : null;
+    const key = `${kb ?? ""}|${build ?? ""}`;
+    const fix = byUpdate.get(key) ?? { kb, build, restart, products: [] };
+    fix.restart ??= restart;
+    fix.products = names([...fix.products, ...asArray(r.ProductID).map((id) => products.get(String(id)))]).slice(0, MAX_FIX_PRODUCTS);
+    byUpdate.set(key, fix);
+  }
+  return [...byUpdate.values()].slice(0, MAX_FIXES);
 }
 
 /** The candidates in one MSRC monthly document, or a problem when it isn't one. */
 export function parseMsrcDocument(doc: unknown, now: Date, days = ADVISORY_WINDOW_DAYS): { candidates: AdvisoryCandidate[]; problem: string | null } {
   if (!isObject(doc) || !Array.isArray(doc.Vulnerability)) return { candidates: [], problem: "not a CVRF document (no Vulnerability list)" };
   const start = windowStart(now, days);
+  const products = msrcProducts(doc);
   const candidates: AdvisoryCandidate[] = [];
   for (const v of doc.Vulnerability) {
     if (!isObject(v) || typeof v.CVE !== "string") continue;
@@ -270,6 +316,13 @@ export function parseMsrcDocument(doc: unknown, now: Date, days = ADVISORY_WINDO
     };
     const signal = msrcSignal(facts);
     if (!signal) continue;
+    const affected = names(
+      asArray(v.ProductStatuses)
+        .filter(isObject)
+        .filter((s) => s.Type === 3) // known affected
+        .flatMap((s) => asArray(s.ProductID))
+        .map((id) => products.get(String(id)))
+    );
     candidates.push({
       feed: "msrc",
       key: cveId,
@@ -282,6 +335,16 @@ export function parseMsrcDocument(doc: unknown, now: Date, days = ADVISORY_WINDO
       severity: severityFor(facts.score, facts.exploited && microsoftCritical),
       disclosedAt: day(first),
       source: { url: msrcCveUrl(cveId), title: `Microsoft Security Update Guide: ${cveId}` },
+      facts: {
+        vector: cleanVector(facts.vector),
+        publiclyDisclosed: status.publiclyDisclosed,
+        exploitability: status.exploitability,
+        cwes: names(asArray(v.CWE).map((c) => (isObject(c) ? c.ID : null))).filter((c) => CWE_RE.test(c)).slice(0, 10),
+        affected: affected.slice(0, MAX_AFFECTED),
+        affectedTotal: affected.length,
+        fixes: msrcFixes(v.Remediations, products),
+        revisedAt: latest.toISOString(),
+      },
     });
   }
   return { candidates, problem: null };
@@ -330,10 +393,34 @@ export function oracleProduct(description: string): string | null {
   return m ? plainText(m[1], 80) : null;
 }
 
+/** Product names by id, from anywhere in a CSAF product tree. */
+function csafProducts(tree: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  const add = (p: unknown) => {
+    if (isObject(p) && typeof p.product_id === "string") out.set(p.product_id, plainText(p.name, 120));
+  };
+  const walk = (branches: unknown, depth: number) => {
+    if (depth > 12) return;
+    for (const b of asArray(branches)) {
+      if (!isObject(b)) continue;
+      add(b.product);
+      walk(b.branches, depth + 1);
+    }
+  };
+  if (isObject(tree)) {
+    asArray(tree.full_product_names).forEach(add);
+    walk(tree.branches, 0);
+  }
+  return out;
+}
+
 /** The candidates in one Oracle CSAF file, or a problem when it isn't one. */
 export function parseOracleCsaf(doc: unknown, advisory: OracleAdvisory): { candidates: AdvisoryCandidate[]; problem: string | null } {
   if (!isObject(doc) || !isObject(doc.document) || !Array.isArray(doc.vulnerabilities)) return { candidates: [], problem: "not a CSAF document" };
   const seen = new Set<string>();
+  const products = csafProducts(doc.product_tree);
+  const tracking = isObject(doc.document.tracking) ? doc.document.tracking : {};
+  const revisedAt = parseFeedDate(tracking.current_release_date)?.toISOString() ?? null;
   const candidates: AdvisoryCandidate[] = [];
   for (const v of doc.vulnerabilities) {
     if (!isObject(v) || typeof v.cve !== "string") continue;
@@ -355,6 +442,7 @@ export function parseOracleCsaf(doc: unknown, advisory: OracleAdvisory): { candi
     seen.add(cveId);
     const description = asArray(v.notes).find((n) => isObject(n) && n.category === "description");
     const product = isObject(description) && typeof description.text === "string" ? oracleProduct(description.text) : null;
+    const affected = names(asArray(isObject(v.product_status) ? v.product_status.known_affected : null).map((id) => products.get(String(id))));
     candidates.push({
       feed: "oracle",
       key: cveId,
@@ -367,6 +455,15 @@ export function parseOracleCsaf(doc: unknown, advisory: OracleAdvisory): { candi
       severity: severityFor(top.score),
       disclosedAt: advisory.publishedAt,
       source: { url: advisory.url, title: advisory.title },
+      // Oracle's file carries no exploitation status, and its patches are named only behind a support login.
+      facts: {
+        ...NO_FACTS,
+        vector: cleanVector(top.vector),
+        cwes: names(asArray(v.cwe).map((c) => (isObject(c) ? c.id : null))).filter((c) => CWE_RE.test(c)).slice(0, 10),
+        affected: affected.slice(0, MAX_AFFECTED),
+        affectedTotal: affected.length,
+        revisedAt,
+      },
     });
   }
   return { candidates, problem: null };
@@ -418,6 +515,7 @@ export function parseNcscRss(xml: string, now: Date, days = ADVISORY_WINDOW_DAYS
       severity: (/\bcritical\b/i.test(text) ? "critical" : "high") as ThreatSeverity,
       disclosedAt: day(published),
       source: { url: item.link, title: `NCSC: ${title}`.slice(0, 200) },
+      facts: { ...NO_FACTS, revisedAt: published.toISOString() },
     };
     const cves = cveIdsIn(text);
     if (cves.length > 0) {

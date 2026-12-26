@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parse } from "yaml";
 import {
   SCANNER_TOOLS,
   applyUpdate,
@@ -113,6 +114,34 @@ describe("release-asset pins", () => {
   });
 });
 
+describe("docker/scan-tools.sh, which the workers install from", () => {
+  const tool = (id: string) => SCANNER_TOOLS.find((t) => t.id === id)!;
+  const sha = "a".repeat(64);
+  const sh = [
+    "HTTPX_VERSION=v1.13.0",
+    "HTTPX_SHA256=old",
+    "SQLMAP_VERSION=1.10.11",
+    "TESTSSL_TAG=v3.2.5 # pinned",
+    "OPENGREP_VERSION=1.31.0",
+    "OPENGREP_SHA256=old",
+    '  fetch "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_manylinux_x86" \\',
+  ].join("\n");
+
+  it("reads and moves each kind of pin, and nothing else", () => {
+    expect(readPins(tool("testssl"), sh)).toEqual(["v3.2.5"]);
+    const httpx = applyUpdate(tool("httpx"), sh, { version: "v1.13.1", sha256: sha });
+    expect(httpx).toBe(sh.replace("v1.13.0", "v1.13.1").replace("HTTPX_SHA256=old", `HTTPX_SHA256=${sha}`));
+    expect(applyUpdate(tool("sqlmap"), sh, { version: "1.10.12" })).toBe(sh.replace("1.10.11", "1.10.12"));
+    expect(applyUpdate(tool("testssl"), sh, { version: "v3.2.6" })).toContain("TESTSSL_TAG=v3.2.6 # pinned");
+  });
+
+  it("follows opengrep's new download name from version 2", () => {
+    const out = applyUpdate(tool("opengrep"), sh, { version: "2.1.0", sha256: sha });
+    expect(out).toContain('/v${OPENGREP_VERSION}/opengrep_linux_x86"');
+    expect(releaseAssetUrl(tool("opengrep") as ReleaseAssetTool, "2.1.0")).toBe("https://github.com/opengrep/opengrep/releases/download/v2.1.0/opengrep_linux_x86");
+  });
+});
+
 describe("git-tag pins", () => {
   const yml = [
     "          sudo git clone --depth 1 --branch v3.2.4 https://github.com/testssl/testssl.sh.git /opt/testssl.sh",
@@ -168,10 +197,31 @@ describe("the real workflows", () => {
   const texts = readdirSync(dir)
     .filter((f) => f.endsWith(".yml"))
     .map((f) => readFileSync(join(dir, f), "utf8"));
+  texts.push(readFileSync(resolve(__dirname, "../../docker/scan-tools.sh"), "utf8"));
 
   it.each(SCANNER_TOOLS.map((t) => [t.id, t] as [string, ScannerTool]))("%s is pinned, to one version, somewhere", (_id, t) => {
     const pins = new Set(texts.flatMap((x) => readPins(t, x)));
     expect(pins.size).toBe(1);
+  });
+});
+
+describe("an update's own pull request", () => {
+  const root = resolve(process.cwd(), "..");
+  const read = (path: string) => readFileSync(join(root, path), "utf8");
+  // The workflow that runs each tool for real; tool-integration.yml unless named here.
+  const TESTED_BY: Record<string, string> = { opengrep: "sast-rules.yml", postgrest: "db-tests.yml" };
+  const pinFiles = ["hebridescyber-app/docker/scan-tools.sh", ...readdirSync(join(root, ".github/workflows")).map((f) => `.github/workflows/${f}`)];
+
+  it.each(SCANNER_TOOLS.map((t) => t.id))("starts the workflow that runs %s for real", (id) => {
+    const workflow = `.github/workflows/${TESTED_BY[id] ?? "tool-integration.yml"}`;
+    expect(readPins(tool(id), read(workflow)), `${workflow} doesn't install ${id}`).not.toEqual([]);
+    const paths: string[] = parse(read(workflow)).on.pull_request?.paths ?? [];
+    const changed = pinFiles.filter((f) => readPins(tool(id), read(f)).length > 0);
+    expect(changed.some((f) => paths.includes(f)), `a pull request changing ${changed.join(", ")} doesn't start ${workflow}`).toBe(true);
+  });
+
+  it("runs our own code scan with a new opengrep, not only the rule tests", () => {
+    expect(read(".github/workflows/sast-rules.yml")).toMatch(/RUN_TOOL_INTEGRATION: "1"[\s\S]*sast\.integration\.test\.ts/);
   });
 });
 

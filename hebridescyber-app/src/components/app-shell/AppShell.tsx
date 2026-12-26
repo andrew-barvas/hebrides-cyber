@@ -23,6 +23,7 @@ import type { Plan } from "@/components/PlanUpsell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import TermsPrompt from "@/components/TermsPrompt";
 import { AppMobileNav, AppSidebar } from "./AppNav";
 
 export type AppSession = {
@@ -37,6 +38,8 @@ export type AppSession = {
    *  past_due account still sees which plan it's paying for. */
   billingPlan: Plan;
   planStatus: string | null;
+  /** Set while a failed payment is in its grace period: when the plan pauses. */
+  graceUntil: string | null;
   slackWebhookUrl: string;
   teamsWebhookUrl: string;
   refreshSubscription: () => Promise<void>;
@@ -51,7 +54,7 @@ export function useAppSession(): AppSession {
 }
 
 type Identity = { userId: string; email: string | null; accessToken: string };
-type Subscription = { billingPlan: Plan; planStatus: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
+type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
 
 export function effectivePlan(billingPlan: Plan, planStatus: string | null): Plan {
   return planStatus === "active" ? billingPlan : "none";
@@ -67,11 +70,12 @@ export default function AppShell({ children, threatWatch = false }: { children: 
   const refreshSubscription = useCallback(async () => {
     const { data } = await supabase
       .from("subscriptions")
-      .select("plan, status, slack_webhook_url, ms_teams_webhook_url")
+      .select("plan, status, grace_until, slack_webhook_url, ms_teams_webhook_url")
       .maybeSingle();
     setSub({
       billingPlan: ((data?.plan as Plan | undefined) ?? "none"),
       planStatus: (data?.status as string | undefined) ?? null,
+      graceUntil: data?.status === "active" ? ((data?.grace_until as string | null) ?? null) : null,
       slackWebhookUrl: (data?.slack_webhook_url as string | null) ?? "",
       teamsWebhookUrl: (data?.ms_teams_webhook_url as string | null) ?? "",
     });
@@ -103,6 +107,21 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     };
   }, [router, refreshSubscription]);
 
+  // The token changes when it's refreshed (hourly) and when two-step sign-in is
+  // completed. Pages must send the current one: the API refuses an expired
+  // token, and one from before the second step.
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) return;
+      setIdentity((prev) =>
+        prev && prev.userId === session.user.id && prev.accessToken !== session.access_token
+          ? { ...prev, accessToken: session.access_token }
+          : prev
+      );
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
   const value = useMemo<AppSession | null>(() => {
     if (!identity || !sub) return null;
     return {
@@ -121,7 +140,7 @@ export default function AppShell({ children, threatWatch = false }: { children: 
       <div className="relative mx-auto flex max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:py-10 print:block print:max-w-none print:p-0">
         <AppSidebar summary={summary} threatWatch={threatWatch} className="hidden lg:block print:hidden" />
         <div className="min-w-0 flex-1">
-          <AppMobileNav threatWatch={threatWatch} className="mb-6 lg:hidden print:hidden" />
+          <AppMobileNav summary={summary} threatWatch={threatWatch} className="mb-6 lg:hidden print:hidden" />
           {status === "loading" && <ShellLoading />}
           {status === "signed-out" && (
             <EmptyState
@@ -135,6 +154,7 @@ export default function AppShell({ children, threatWatch = false }: { children: 
               }
             />
           )}
+          {status === "ready" && value && <TermsPrompt token={value.accessToken} />}
           {status === "ready" && value && <AppSessionContext.Provider value={value}>{children}</AppSessionContext.Provider>}
         </div>
       </div>

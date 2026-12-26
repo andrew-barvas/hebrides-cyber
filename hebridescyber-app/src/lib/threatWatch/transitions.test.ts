@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CLOSED_STATUSES, EXPOSURE_STATUSES, STATUS_LABELS, transitionExposure, type ExposureStatus } from "./transitions";
+import { CLOSED_STATUSES, EXPOSURE_STATUSES, SETTLED_STATUSES, STATUS_LABELS, transitionExposure, type ExposureStatus } from "./transitions";
 
 const assess = (verdict: "exposed" | "possibly_exposed" | "not_seen" | "error", fixEvidence = false) => ({ type: "assessment" as const, verdict, fixEvidence });
 const OPENISH: ExposureStatus[] = ["open", "in_progress", "patched_unverified", "risk_requested", "risk_accepted"];
@@ -93,6 +93,39 @@ describe("transitionExposure: people's edges", () => {
     expect(transitionExposure("risk_accepted", { type: "expire_acceptance", acceptedUntil: null, now: NOW })).toMatchObject({ status: "open" });
     expect(transitionExposure("risk_accepted", { type: "expire_acceptance", acceptedUntil: days(1), now: NOW })).toEqual({ ok: true, status: "risk_accepted", event: null });
     expect(transitionExposure("open", { type: "expire_acceptance", acceptedUntil: days(-1), now: NOW })).toEqual({ ok: true, status: "open", event: null });
+  });
+});
+
+describe("transitionExposure: not affected statements (phase 7b)", () => {
+  const ask = (current: ExposureStatus | null) => transitionExposure(current, { type: "request_risk", actor: "alice", kind: "not_affected" });
+  const decide = (approve: boolean, actor = "bob") => transitionExposure("risk_requested", { type: "decide_risk", approve, actor, requester: "alice", now: NOW, kind: "not_affected" });
+
+  it("is asked for from an open record, through the same waiting status as a risk", () => {
+    expect(ask("open")).toEqual({ ok: true, status: "risk_requested", event: { kind: "not_affected_requested", from: "open", to: "risk_requested" } });
+    expect(ask("verified_fixed").ok).toBe(false);
+    expect(ask("not_affected").ok).toBe(false);
+  });
+
+  it("needs a second person, with no way round it for a sole user", () => {
+    expect(decide(true)).toEqual({ ok: true, status: "not_affected", event: { kind: "not_affected_approved", from: "risk_requested", to: "not_affected" } });
+    expect(decide(true, "alice")).toMatchObject({ ok: false, code: "same_person" });
+    // Only when nobody else could approve: then whoever asked may.
+    const sole = transitionExposure("risk_requested", { type: "decide_risk", approve: true, actor: "alice", requester: "alice", now: NOW, kind: "not_affected", selfApproval: { soleUser: true, confirmed: true } });
+    expect(sole).toMatchObject({ ok: true, status: "not_affected" });
+    const others = transitionExposure("risk_requested", { type: "decide_risk", approve: true, actor: "alice", requester: "alice", now: NOW, kind: "not_affected", selfApproval: { soleUser: false, confirmed: true } });
+    expect(others).toMatchObject({ ok: false, code: "same_person" });
+    expect(decide(false)).toEqual({ ok: true, status: "open", event: { kind: "not_affected_rejected", from: "risk_requested", to: "open" } });
+  });
+
+  it("reopens only on Exposed with new evidence", () => {
+    expect(transitionExposure("not_affected", { ...assess("exposed"), evidenceChanged: true })).toEqual({ ok: true, status: "open", event: { kind: "reopened", from: "not_affected", to: "open" } });
+    expect(transitionExposure("not_affected", { ...assess("exposed"), evidenceChanged: false })).toMatchObject({ status: "not_affected", event: null });
+    for (const v of ["possibly_exposed", "not_seen", "error"] as const) expect(transitionExposure("not_affected", { ...assess(v, true), evidenceChanged: true })).toMatchObject({ status: "not_affected", event: null });
+  });
+
+  it("is settled but never closed, so retention keeps it and nothing reads it as fixed", () => {
+    expect(SETTLED_STATUSES.has("not_affected")).toBe(true);
+    expect(CLOSED_STATUSES.has("not_affected")).toBe(false);
   });
 });
 

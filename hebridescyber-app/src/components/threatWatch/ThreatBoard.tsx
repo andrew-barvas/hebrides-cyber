@@ -17,6 +17,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { CveIntel, ThreatCard } from "@/lib/threatWatch/board";
+import { movedText } from "@/lib/threatWatch/likelihoodText";
 import { affectsYou } from "@/lib/threatWatch/reasons";
 import { AmIAffected, statusSentence } from "./ExposureTable";
 import { ThreatTimeline } from "./ThreatTimeline";
@@ -83,7 +84,8 @@ function kevLine(c: CveIntel): string {
 function epssLine(c: CveIntel): string {
   if (c.epss === null) return "No EPSS score yet.";
   const pct = c.epssPercentile === null ? "" : `, higher than ${Math.floor(c.epssPercentile * 100)}% of all scored CVEs`;
-  return `EPSS ${formatEpss(c.epss)}: the estimated chance of exploitation in the next 30 days${pct}.`;
+  const moved = movedText(c.epss, c.epssMoved);
+  return `EPSS ${formatEpss(c.epss)}: the estimated chance of exploitation in the next 30 days${pct}.${moved ? ` ${moved}` : ""}`;
 }
 
 function exploitLine(c: CveIntel): string {

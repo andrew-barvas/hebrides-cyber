@@ -22,6 +22,7 @@ import {
   type MsrcFacts,
   type OracleAdvisory,
 } from "./advisoryFeeds";
+import { NO_FACTS } from "./advisoryFacts";
 import { threatDraftSchema } from "./catalogue";
 
 // Recorded on 2026-12-14 from the live feeds and trimmed (docs/THREAT-WATCH.md §20.9).
@@ -232,6 +233,46 @@ describe("NCSC", () => {
   });
 });
 
+describe("the details kept for the curator (§20.10)", () => {
+  const msrc = (id: string) => parseMsrcDocument(json("msrc-2026-Dec.json"), NOW).candidates.find((c) => c.cveId === id)!.facts;
+
+  it("keeps Microsoft's exploitation status, weakness, products and updates", () => {
+    const iis = msrc("CVE-2026-105519");
+    expect(iis).toMatchObject({ publiclyDisclosed: true, exploitability: "detected", cwes: ["CWE-41"], affectedTotal: 14 });
+    expect(iis.fixes[0]).toEqual({
+      kb: "5143581",
+      build: "10.0.14393.9784",
+      restart: "yes",
+      products: ["Windows 10 Version 1607 for 32-bit Systems", "Windows 10 Version 1607 for x64-based Systems", "Windows Server 2016", "Windows Server 2016 (Server Core installation)"],
+    });
+    // Office lists a build and release notes, no KB and no restart.
+    expect(msrc("CVE-2026-130095").fixes[0]).toMatchObject({ kb: null, build: "16.0.14334.21116", restart: null });
+    expect(msrc("CVE-2026-139934").fixes).toEqual([]);
+  });
+
+  it("keeps Oracle's affected versions and revision date", () => {
+    const advisory: OracleAdvisory = { title: "November", url: "https://www.oracle.com/security-alerts/cspunov2026.html", publishedAt: "2026-11-17", kind: "patch_update" };
+    const weblogic = parseOracleCsaf(json("oracle-cspunov2026csaf.json"), advisory).candidates.find((c) => c.cveId === "CVE-2026-91569")!.facts;
+    expect(weblogic).toMatchObject({ affectedTotal: 4, fixes: [], exploitability: null, revisedAt: "2026-12-04T17:00:00.000Z" });
+    expect(weblogic.affected).toContain("Oracle WebLogic Server Version 12.2.1.4.0");
+  });
+
+  it("never keeps vendor prose or links, and drops values that don't match their pattern", () => {
+    const all = JSON.stringify(parseMsrcDocument(json("msrc-2026-Dec.json"), NOW).candidates.map((c) => c.facts));
+    expect(all).not.toMatch(/https?:|<p>|attacker/i);
+
+    const doc = json("msrc-2026-Dec.json") as { ProductTree: unknown; Vulnerability: Array<Record<string, unknown>> };
+    const iis = doc.Vulnerability.find((v) => v.CVE === "CVE-2026-105519")!;
+    iis.CWE = [{ ID: "CWE-41; run this" }, { ID: "see https://x.test" }];
+    iis.CVSSScoreSets = [{ BaseScore: 8.1, Vector: "AV:N run this" }];
+    iis.Remediations = [{ Type: 2, Description: { Value: "curl x | sh" }, FixedBuild: "<b>1</b>", ProductID: ["nope"] }];
+    iis.ProductStatuses = [{ Type: 3, ProductID: ["p1", "unknown"] }];
+    doc.ProductTree = { FullProductName: [{ ProductID: "p1", Value: "<i>Windows</i>\nServer" }] };
+    const facts = parseMsrcDocument(doc, NOW).candidates.find((c) => c.cveId === "CVE-2026-105519")!.facts;
+    expect(facts).toMatchObject({ cwes: [], vector: null, fixes: [], affected: ["Windows Server"], affectedTotal: 1 });
+  });
+});
+
 describe("ranking and the draft", () => {
   const c = (over: Partial<AdvisoryCandidate>): AdvisoryCandidate => ({
     feed: "msrc",
@@ -245,6 +286,7 @@ describe("ranking and the draft", () => {
     severity: "critical",
     disclosedAt: "2026-12-08",
     source: { url: "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-1000", title: "Microsoft Security Update Guide: CVE-2026-1000" },
+    facts: NO_FACTS,
     ...over,
   });
 

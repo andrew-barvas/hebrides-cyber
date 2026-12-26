@@ -15,6 +15,7 @@ vi.mock("./estatePriority", async (orig) => ({ ...(await orig<typeof import("./e
 vi.mock("./email", async (orig) => ({ ...(await orig<typeof import("./email")>()), sendEmail: sendEmailMock }));
 
 import { buildWeeklyFixEmail, pickWeeklyFix, ratingStepFor, remediationFor, sendWeeklyFixEmails } from "./weeklyFixEmail";
+import { pagedAnswer } from "./threatWatch/testDb";
 
 const finding = (over: Partial<PrioritisedFinding> = {}): PrioritisedFinding =>
   ({
@@ -144,14 +145,14 @@ describe("sendWeeklyFixEmails", () => {
     ({
       from: (table: string) => {
         const q: Record<string, unknown> = {
-          select: () => q,
+          select: () => (table === "subscriptions" ? { eq: () => pagedAnswer(subs) } : q),
           eq: () => q,
           maybeSingle: async () => ({ data: { email: "owner@example.com" }, error: null }),
           update: (row: Record<string, unknown>) => {
             updates.push(row);
             return { eq: async () => ({ error: null }) };
           },
-          then: (r: (v: unknown) => void) => r(table === "subscriptions" ? { data: subs, error: null } : { data: [], error: null }),
+          then: (r: (v: unknown) => void) => r({ data: [], error: null }),
         };
         return q;
       },
@@ -196,6 +197,24 @@ describe("sendWeeklyFixEmails", () => {
     rankMock.mockReturnValue([finding()]);
     nudgeMock.mockResolvedValue({ ok: false, error: "boom" });
     expect(await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") })).toEqual({ sent: 1, skipped: 0, errors: ["o1: Threat Watch items left out: boom"] });
+  });
+
+  it("warns about accepted risks whose end date is near, even in a quiet week", async () => {
+    rankMock.mockReturnValue([]);
+    const accepted = finding({ title: "Old <TLS>", triage: { state: "accepted_risk", reason: "private reason", expiresAt: "2026-12-01T00:00:00Z" } });
+    loadViewMock.mockResolvedValue({ ok: true, data: { rows: [accepted], detailByHost: new Map() } });
+    expect(await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") })).toMatchObject({ sent: 1, errors: [] });
+    const { subject, html } = sendEmailMock.mock.calls[0][0];
+    expect(subject).toBe("1 decision about a finding ends soon");
+    expect(html).toContain("Old &lt;TLS&gt;");
+    expect(html).toContain("1 Dec 2026");
+    expect(html).not.toContain("private reason");
+    expect(html).not.toContain("Threat Watch this week");
+
+    rankMock.mockReturnValue([finding()]);
+    await sendWeeklyFixEmails(db(), { now: new Date("2026-11-23T08:00:00Z") });
+    expect(sendEmailMock.mock.calls[1][0].subject).toContain("One thing to fix this week");
+    expect(sendEmailMock.mock.calls[1][0].html).toContain("Old &lt;TLS&gt;");
   });
 
   it("adds the rating line from the site's latest score and open findings", async () => {

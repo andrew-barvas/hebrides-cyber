@@ -27,6 +27,7 @@
 // with "failed": true never connected and is not a live host.
 
 import { execTool } from "../execTool";
+import { hostAllowedInRun } from "../toolHalt";
 import type { Finding } from "./index";
 import { LIVE_HOST_DISCOVERED } from "./remediationText";
 
@@ -58,7 +59,8 @@ export type HttpProbeRecord = {
 };
 
 export type HttpProbeResult =
-  | { status: "completed"; results: HttpProbeRecord[] }
+  /** incompleteChecks: finding ids this run couldn't judge, because the engagement's scope kept it away from some hosts. */
+  | { status: "completed"; results: HttpProbeRecord[]; incompleteChecks?: string[] }
   | { status: "not_configured"; results: [] }
   | { status: "error"; results: []; note: string };
 
@@ -125,9 +127,12 @@ export async function runHttpProbe(targetUrl: string, extraHosts: string[] = [])
     return { status: "error", results: [], note: "Invalid URL" };
   }
 
+  const inScope = extraHosts.filter((h) => hostAllowedInRun(h));
+  const incomplete = inScope.length < extraHosts.length ? { incompleteChecks: ["http-probe.live", "http-probe.live-additional"] } : {};
+
   const targets: string[] = [];
   const seen = new Set<string>();
-  for (const candidate of [primary, ...extraHosts]) {
+  for (const candidate of [primary, ...inScope]) {
     const value = candidate.trim();
     if (!value || seen.has(value)) continue;
     seen.add(value);
@@ -151,7 +156,7 @@ export async function runHttpProbe(targetUrl: string, extraHosts: string[] = [])
       ],
       { timeout: HTTPX_TIMEOUT_MS, maxBuffer: HTTPX_MAX_BUFFER }
     );
-    return { status: "completed", results: parseHttpxOutput(stdout) };
+    return { status: "completed", results: parseHttpxOutput(stdout), ...incomplete };
   } catch (err) {
     const error = err as NodeJS.ErrnoException & { stdout?: string };
     // Binary absent — the "running outside the CI worker" case, same contract
@@ -160,7 +165,7 @@ export async function runHttpProbe(targetUrl: string, extraHosts: string[] = [])
     // httpx can exit non-zero yet have already printed the hosts it reached;
     // keep those rather than discarding the whole run.
     if (typeof error.stdout === "string" && error.stdout.trim().length > 0) {
-      return { status: "completed", results: parseHttpxOutput(error.stdout) };
+      return { status: "completed", results: parseHttpxOutput(error.stdout), ...incomplete };
     }
     return { status: "error", results: [], note: `httpx exited with error: ${error.message}` };
   }

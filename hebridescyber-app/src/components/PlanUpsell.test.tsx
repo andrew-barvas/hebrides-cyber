@@ -16,6 +16,8 @@ describe("PlanUpsell", () => {
     unmount();
     render(<PlanUpsell plan="agency" />);
     expect(screen.queryByText(/top tier/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "See Tier A" })).toHaveAttribute("href", "/pricing");
+    // Tier A isn't sold or shown on /pricing, so nothing may send a customer there to find it.
+    expect(screen.queryByText(/Tier A/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See Lookout" })).toHaveAttribute("href", "/lookout");
   });
 });
