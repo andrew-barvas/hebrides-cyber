@@ -14,6 +14,12 @@ describe("API key scopes (§7.1)", () => {
     expect(keyAllows(["scans:read", "findings:read", "threats:read"], "legacy")).toBe(false);
   });
 
+  it("never gives a key the summary unless someone chose it", () => {
+    expect(DEFAULT_KEY_SCOPES).not.toContain("summary:read");
+    expect(keyAllows(readScopes(undefined), "summary:read")).toBe(false);
+    expect(keyAllows(["summary:read"], "legacy")).toBe(false);
+  });
+
   it("normalises order and duplicates", () => {
     expect(normaliseScopes(["threats:write", "scans:read", "scans:read", "nope"])).toEqual(["scans:read", "threats:write"]);
   });
