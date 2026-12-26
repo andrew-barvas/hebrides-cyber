@@ -718,7 +718,8 @@ Web App's application settings (**owner-held**).
 | `STRIPE_SECRET_KEY` | Azure | Stripe → Developers → API keys → roll | Checkout and portal fail until updated |
 | `STRIPE_WEBHOOK_SECRET` | Azure | Stripe → Webhooks → roll the signing secret | Webhooks are rejected until updated; resend missed events |
 | `RESEND_API_KEY` | GH, Azure | Resend → API keys | Emails stop until updated (6.10) |
-| `CREDENTIALS_ENC_KEY` | GH, Azure (same value) | see 7.4 | **Rotating makes stored third-party credentials unreadable** |
+| `CREDENTIALS_ENC_KEY` | GH, Azure (same value) | **follow 7.4, in order** | Replacing it in one go makes stored third-party credentials unreadable |
+| `CREDENTIALS_ENC_KEY_SECOND` | GH, Azure (same value) | empty except during 7.4 | None |
 | `GH_PAT` | GH | GitHub → Developer settings → tokens | On-demand scans stop dispatching until updated |
 | `JOB_CLOCK_SECRET` | Azure, and Supabase Vault as `job_clock_secret` (same value) | make a new one, set it in Azure, then `select vault.update_secret((select id from vault.secrets where name = 'job_clock_secret'), 'NEW')` | The job clock is refused until both match; jobs fall back to GitHub's schedule (6.19) |
 | `GH_APP_PRIVATE_KEY` / `GH_APP_ID` | GH | the GitHub App's settings → generate a new private key | Customer-repo features fail until updated |
@@ -784,11 +785,37 @@ third-party credential unrecoverable.
 - **Missing or wrong key:** a value that cannot be decrypted is skipped with a
   logged error; the key is never used as a credential. Saving a new secret
   returns 503 until the key is set.
-- **There is no re-key tool in the repository.** The "Encrypt stored secrets"
-  workflow only encrypts values that are still plaintext. If you must rotate the
-  key (after a confirmed compromise), assume every stored credential becomes
-  unreadable: tell affected customers to re-enter them. **(verify)** before
-  rotating whether a re-encryption script has been added since this was written.
+
+**Changing the key.** GitHub and Azure can't be changed at the same moment, so
+for a while both keys have to work everywhere. `CREDENTIALS_ENC_KEY_SECOND`
+allows that: it can open saved values, but new ones are always sealed with
+`CREDENTIALS_ENC_KEY`. Nobody has done this on the live site yet, so practise it
+on a copy first. In order, and never skipping a step:
+
+1. **Make the new key** (`.env.example` has the command) and save it in the
+   password manager **beside** the old one.
+2. **Let both places read it.** Set `CREDENTIALS_ENC_KEY_SECOND` to the **new**
+   key in GitHub and in Azure. Leave `CREDENTIALS_ENC_KEY` alone. If the scan
+   worker runs in Azure, set it there too. Wait until any scan that was already
+   running has finished.
+3. **Swap them** in both places: `CREDENTIALS_ENC_KEY` is now the new key and
+   `CREDENTIALS_ENC_KEY_SECOND` the old one. Again, let running scans finish.
+4. **Count.** Actions → "Encrypt stored secrets" → tick `change_key` only. It
+   changes nothing. If it says some can't be opened, stop: find out why first.
+5. **Move.** Run it again with `confirm` ticked as well. It can be stopped and
+   run again. It must end with "Every saved secret is on the main key".
+6. **Check** a ticket connection and a signed-in scan still work.
+7. **A day later, repeat step 4.** Anything "to move" means some place still
+   seals with the old key: fix that, then repeat step 5.
+8. **Empty `CREDENTIALS_ENC_KEY_SECOND`** in both places.
+9. **Keep the old key in the password manager** for as long as you keep a backup
+   made before step 5. Its saved secrets need the old key.
+
+- **After a leak,** changing the key isn't enough by itself: whoever has the old
+  key and an old copy of the database can still read what was in it. Tell
+  affected customers to replace those tokens and passwords too.
+- **If the old key is lost,** this can't help. The saved values are gone, and
+  customers have to enter them again.
 
 ### 7.5 Telling people
 
