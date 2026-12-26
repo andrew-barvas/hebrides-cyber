@@ -18,7 +18,7 @@ test("a menu works from the keyboard, and Escape returns to its button", async (
   await page.keyboard.press("Enter");
   await expect(button).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: /^Build pipeline security/ })).toBeFocused();
+  await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: /^Build pipeline security/ })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(button).toHaveAttribute("aria-expanded", "false");
   await expect(button).toBeFocused();
