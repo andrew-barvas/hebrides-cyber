@@ -33,11 +33,11 @@ export const FREE_CHECK_CTA = {
  * them. /agencies is a live plan's page, reached the same way.
  */
 export const SOLUTION_LINKS: NavLink[] = [
-  { href: "/docs/ci", label: "Build pipeline security", description: "Fail a build only when it adds a new problem" },
-  { href: "/sbom", label: "Software supply chain", description: "Every package your code depends on, and its known flaws" },
-  { href: "/cyber-essentials", label: "Cyber Essentials readiness", description: "Check yourself against the five controls" },
-  { href: "/web-check-alternative", label: "NCSC Web Check alternative", description: "What to use now it has been retired" },
-  { href: "/services", label: "Expert services", description: "Reviews and help from an engineer" },
+  { href: "/docs/ci", label: "CI/CD security gates", description: "For GitHub, GitLab, Jenkins, Azure DevOps and Bitbucket" },
+  { href: "/sbom", label: "Software supply chain", description: "SBOMs with known vulnerabilities flagged on every package" },
+  { href: "/cyber-essentials", label: "Cyber Essentials readiness", description: "Readiness and evidence across all five controls" },
+  { href: "/web-check-alternative", label: "NCSC Web Check alternative", description: "Scheduled external checks, now Web Check has retired" },
+  { href: "/services", label: "Expert services", description: "Security reviews and hands-on remediation support" },
 ];
 
 export function resourceLinks({ showThreats }: Pick<NavFlags, "showThreats">): NavLink[] {

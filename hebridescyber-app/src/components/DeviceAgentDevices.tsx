@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useState } from "react";
 import { Laptop } from "lucide-react";
+import DeviceFleet from "@/components/DeviceFleet";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { Alert } from "@/components/ui/alert";
@@ -320,6 +321,8 @@ export default function DeviceAgentDevices({ token, release = AGENT_RELEASE }: {
           description="Add a device, then install the agent on it. It reports the OS version, installed software and pending updates once a day, and never scans your network."
         />
       ) : (
+        <>
+        {token && active.some((d) => d.last_seen_at) && <DeviceFleet devices={active} token={token} />}
         <section aria-label="Devices">
           <p className="mb-2 text-sm text-cybermuted">
             {active.length} device{active.length === 1 ? "" : "s"}
@@ -331,6 +334,7 @@ export default function DeviceAgentDevices({ token, release = AGENT_RELEASE }: {
             ))}
           </ul>
         </section>
+        </>
       )}
 
       {revoked.length > 0 && (

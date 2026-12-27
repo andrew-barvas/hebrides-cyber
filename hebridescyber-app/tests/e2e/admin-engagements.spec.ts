@@ -29,6 +29,7 @@ const METRICS = {
   mrrUsd: 0,
   revenue: { payingMrrGbp: 0, payingCount: 0, compedCount: 0, bespokeCount: 0, unknownPeriodCount: 0, byPlan: [], pastDueCount: 0, newSubs30d: 0, cancellations30d: 0, cancelReasons90d: [], churnRatePct: null },
   recentSignups: [],
+  funnel: null,
 };
 
 type Engagement = Record<string, unknown> & { state: string };

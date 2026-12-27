@@ -69,6 +69,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   kit_items: {},
   agent_devices: {},
   agent_inventories: {},
+  agent_device_days: { order: ["device_id", "day"] },
   dns_snapshots: { order: ["owner", "target_host"] },
   lookalike_domains: { order: ["target_domain", "candidate_domain"] },
   dmarc_reports: {},

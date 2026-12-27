@@ -29,6 +29,7 @@ import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
+import { DEVICE_HISTORY_RETENTION_DAYS } from "../lib/deviceAgent/history";
 import { SIGN_IN_DAYS } from "../lib/signInAge";
 import { deleteOldSignIns } from "../lib/signInRetention";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -126,6 +127,18 @@ async function main() {
     hadError = true;
   } else if (!eventsError) {
     console.log(`[retention] deleted ${deletedEvents?.length ?? 0} asset_events row(s) older than ${ASSET_EVENTS_RETENTION_DAYS} days.`);
+  }
+
+  // Each device's daily status (migration 157). Before the migration there is nothing to delete.
+  const { count: deletedDays, error: daysError } = await supabaseAdmin
+    .from("agent_device_days")
+    .delete({ count: "exact" })
+    .lt("day", cutoffIso(DEVICE_HISTORY_RETENTION_DAYS).slice(0, 10));
+  if (daysError && !isMissingSchemaError(daysError)) {
+    console.error("[retention] agent_device_days cleanup failed:", daysError.message);
+    hadError = true;
+  } else if (!daysError) {
+    console.log(`[retention] deleted ${deletedDays ?? 0} agent_device_days row(s) older than ${DEVICE_HISTORY_RETENTION_DAYS} days.`);
   }
 
   // Exploit engagements (migration 113): passwords and keys once the engagement

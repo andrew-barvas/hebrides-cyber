@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { Legend } from "@/components/charts/Legend";
+import { SplitBar } from "@/components/charts/SplitBar";
+import type { ChartPart } from "@/components/charts/tones";
 import LockedFeature from "@/components/LockedFeature";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -20,6 +23,12 @@ type SlaResponse = {
   resolvedWindowDays?: number;
   summary: (SlaSummary & { truncated: boolean }) | null;
 };
+
+const STATE_PARTS: readonly ChartPart[] = [
+  { key: "breached", label: "Breached", tone: "danger" },
+  { key: "dueSoon", label: "Due soon", tone: "warning" },
+  { key: "onTrack", label: "On track", tone: "good" },
+];
 
 type Filter = "all" | "breached" | "due_soon";
 
@@ -289,6 +298,7 @@ export default function SlaDashboard({ token }: { token: string | null }) {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardTitle>by site</CardTitle>
+          {summary.hosts.length > 0 && <div className="mt-2"><Legend parts={STATE_PARTS} /></div>}
           {summary.hosts.length === 0 ? (
             <CardDescription className="mt-2">No open findings on any site.</CardDescription>
           ) : (
@@ -301,6 +311,7 @@ export default function SlaDashboard({ token }: { token: string | null }) {
                     {h.dueSoon > 0 && <span className="text-warning"> · {h.dueSoon} due soon</span>}
                     {h.breached > 0 && <span className="text-danger"> · {h.breached} breached</span>}
                   </span>
+                  <SplitBar className="w-full" label={h.host} parts={STATE_PARTS} values={{ breached: h.breached, dueSoon: h.dueSoon, onTrack: h.open - h.breached - h.dueSoon }} />
                 </li>
               ))}
             </ul>

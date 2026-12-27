@@ -1345,6 +1345,11 @@ characters); unknown keys are dropped.
   and 24 per device.
 - `503` before migration 086, or when the plan couldn't be read.
 
+### `GET /api/agent/history`
+
+The account's devices counted by status for each day, oldest first. `days` is 30 (the default) or 90. Session only,
+Pro and above. Days before we began keeping a record aren't listed.
+
 ### `GET /POST /DELETE /api/agent/devices`
 
 Session only (`403` with an API key).
