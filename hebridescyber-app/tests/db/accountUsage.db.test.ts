@@ -1,4 +1,4 @@
-// Migration 164 against real Postgres: a month's figures agree with the rows
+// Migration 163 against real Postgres: a month's figures agree with the rows
 // they come from, months don't overlap, and a retry isn't a second scan.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";

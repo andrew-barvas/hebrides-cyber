@@ -1,4 +1,4 @@
--- Migration 164: what each account uses in a month (CO-01, src/lib/accountUsage.ts).
+-- Migration 163: what each account uses in a month (CO-01, src/lib/accountUsage.ts).
 --
 --   usage_monthly    API calls and AI calls, one row an account, month and kind.
 --                    Counts only: no address, key, prompt or answer.

@@ -1,4 +1,4 @@
-// What an account uses in a month (CO-01, migration 164): scans, scan time, API
+// What an account uses in a month (CO-01, migration 163): scans, scan time, API
 // calls and AI calls, with its sites and devices now. Information only: nothing
 // reads these figures to limit, charge or hold back anything.
 import type { SupabaseClient } from "@supabase/supabase-js";
