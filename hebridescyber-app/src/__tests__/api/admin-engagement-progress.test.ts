@@ -250,6 +250,11 @@ describe("bringing in another tool's results", () => {
     expect(imported()[0].title).toBe("Our wording");
   });
 
+  it("takes the ids of every tool it can read, and no others", async () => {
+    for (const tool of ["nuclei", "greenbone", "sarif", "csv"]) expect((await bring({ ...ITEM, checkId: `import:${tool}:a.1` })).json).toMatchObject({ added: 1 });
+    for (const checkId of ["import:other:1", "import:constructor:1", "import:csv:", "import:csv:a b"]) expect((await bring({ ...ITEM, checkId })).status).toBe(400);
+  });
+
   it("hides a password the browser let through", async () => {
     await bring({ ...ITEM, evidence: "password=Winter2026!" });
     expect(imported()[0].evidence).toBe("[hidden: looks like a secret]");
