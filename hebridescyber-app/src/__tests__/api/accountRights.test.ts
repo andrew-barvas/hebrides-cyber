@@ -28,9 +28,11 @@ vi.mock("@/lib/apiAuth", () => {
     for (const m of ["select", "eq", "neq", "in", "is", "not", "gt", "order", "limit", "insert", "update", "upsert", "delete"]) chain[m] = () => chain;
     return chain;
   };
+  const caller = async () => ({ ownerId: state.role === "owner" ? "owner-1" : "caller-1", via: "session" });
   return {
     supabaseAdmin: { from, rpc: async () => ({ data: null, error: null }) },
-    authenticateApiRequest: async () => ({ ownerId: state.role === "owner" ? "owner-1" : "caller-1", via: "session" }),
+    authenticateApiRequest: caller,
+    requireApiScope: caller,
   };
 });
 vi.mock("@/lib/rateLimit", async (original) => ({ ...(await original<object>()), checkRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }));

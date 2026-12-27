@@ -44,6 +44,7 @@ vi.mock("./easmDiscovery", () => ({ runEasmDiscovery: record("runEasmDiscovery")
 vi.mock("./findingLifecycle", async (orig) => ({ ...(await orig<typeof import("./findingLifecycle")>()), syncFindingLifecycle: record("syncFindingLifecycle", null) }));
 vi.mock("./slaAlerts", () => ({ sendSlaAlerts: record("sendSlaAlerts") }));
 vi.mock("./webhooks", () => ({ dispatchScanCompletedWebhooks: record("dispatchScanCompletedWebhooks") }));
+vi.mock("./scanEvents", () => ({ queueNewFindings: record("queueNewFindings") }));
 vi.mock("./scanAlerts", () => ({ sendCriticalAlertEmail: record("sendCriticalAlertEmail") }));
 vi.mock("./scanCompletionEmail", () => ({ sendScanCompletionEmail: record("sendScanCompletionEmail") }));
 vi.mock("./ticketAutoClose", () => ({ autoCloseFixedFindingTickets: record("autoCloseFixedFindingTickets") }));
@@ -193,6 +194,7 @@ describe("executeScan wiring", () => {
       "runEasmDiscovery",
       "syncFindingLifecycle",
       "dispatchScanCompletedWebhooks",
+      "queueNewFindings",
       "sendCriticalAlertEmail",
       "sendScanCompletionEmail",
       "autoCloseFixedFindingTickets",

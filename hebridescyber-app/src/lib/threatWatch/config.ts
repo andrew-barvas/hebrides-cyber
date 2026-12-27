@@ -42,7 +42,7 @@ export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: s
   },
   "threat_watch.webhooks": {
     label: "Webhook deliveries",
-    help: "Off: queued Threat Watch webhooks stay in the queue and aren't sent until it's back on.",
+    help: "Off: queued webhooks (Threat Watch, failed scans and new findings) stay in the queue and aren't sent until it's back on.",
   },
   "threat_watch.advisory_seed": {
     label: "Vendor-advisory auto-drafts",

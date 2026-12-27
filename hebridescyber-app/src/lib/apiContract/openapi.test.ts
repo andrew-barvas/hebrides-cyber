@@ -24,7 +24,7 @@ const routes = files(DIR).map((file) => {
   return {
     path,
     methods: [...new Set(methods)].map((m) => m.toLowerCase()).sort(),
-    scopes: [...new Set([...src.matchAll(/"((?:scans|findings|threats|summary):(?:read|write))"/g)].map((m) => m[1]))].sort(),
+    scopes: [...new Set([...src.matchAll(/"((?:scans|findings|threats|summary|sites|devices):(?:read|write))"/g)].map((m) => m[1]))].sort(),
     statuses: [...new Set([...src.matchAll(/\.status\((\d{3})\)/g)].map((m) => Number(m[1])))].filter((s) => s !== 405 && s !== 500),
   };
 });
@@ -44,9 +44,13 @@ describe("the API contract", () => {
 
   it("lists every status a route sends itself", () => {
     for (const r of routes) {
-      const listed = new Set(OPERATIONS.filter((o) => o.path === r.path).flatMap((o) => [o.ok.status, ...o.errors]));
+      const listed = new Set(OPERATIONS.filter((o) => o.path === r.path).flatMap((o) => [o.ok.status, ...(o.unchanged ? [200] : []), ...o.errors]));
       expect(r.statuses.filter((s) => !listed.has(s as 200)), r.path).toEqual([]);
     }
+  });
+
+  it("lists the 401 and 403 every route can send for its key", () => {
+    for (const o of OPERATIONS) expect(o.errors, o.id).toEqual(expect.arrayContaining([401, 403]));
   });
 
   it("names every path parameter and exposure filter, and points only at things that exist", () => {

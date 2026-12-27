@@ -10,6 +10,11 @@ import { fakeSupabase, type FakeCall, type FakeResult } from "@/lib/phishing/tes
 const db = vi.hoisted(() => ({ from: null as unknown as (table: string) => unknown, caller: "owner-1" as string | null, via: "session" }));
 vi.mock("@/lib/apiAuth", () => ({
   authenticateApiRequest: vi.fn(async () => (db.caller ? { ownerId: db.caller, via: db.via } : null)),
+  requireApiScope: vi.fn(async (_req: unknown, res: NextApiResponse) => {
+    if (db.caller) return { ownerId: db.caller, via: db.via };
+    res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return null;
+  }),
   supabaseAdmin: { from: (table: string) => db.from(table) },
 }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: vi.fn(async () => {}) }));

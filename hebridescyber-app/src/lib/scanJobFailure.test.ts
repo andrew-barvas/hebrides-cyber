@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sweepScanFailures } from "./scanFailureEmail";
 import { settleFailedJob } from "./scanJobFailure";
 import { memoryDb } from "./threatWatch/testDb";
 
@@ -7,12 +8,14 @@ vi.mock("./email", async (original) => ({ ...(await original<typeof import("./em
 const JOB = { id: "j", owner: "o", target_url: "https://site.example" };
 const world = (job: Record<string, unknown> = {}) =>
   memoryDb({
-    scan_jobs: [{ ...JOB, scan_id: "s", status: "running", retry_count: 0, no_auto_retry: false, failure_code: null, failure_notified_at: null, failure_emailed_at: null, retest_check_ids: null, ...job }],
+    scan_jobs: [{ ...JOB, scan_id: "s", status: "running", retry_count: 0, no_auto_retry: false, failure_code: null, failure_notified_at: null, cancel_requested_at: null, failure_emailed_at: null, retest_check_ids: null, ...job }],
     scans: [{ id: "s", owner: "o", status: "running" }],
     exposure_rechecks: [],
     threat_rechecks: [],
     subscriptions: [],
     users: [{ id: "o", email: "o@example.com" }],
+    webhooks: [{ id: "w", owner: "o", events: ["scan.failed"], disabled_at: null }],
+    webhook_deliveries: [],
   });
 const settle = (d: ReturnType<typeof world>, offensive: () => Promise<boolean> = async () => false) =>
   settleFailedJob(d.client, JOB, "it broke", { failure: { code: "temporary", temporary: true }, offensive, siteUrl: "https://www.example.com", now: () => Date.parse("2026-12-26T10:00:00Z") });
@@ -30,6 +33,48 @@ describe("settleFailedJob", () => {
     expect((await settle(d)).retryAt).not.toBeNull();
     expect(d.rows("scan_jobs")[0]).toMatchObject({ status: "pending", retry_count: 1 });
     expect(d.rows("scans")[0].status).toBe("queued");
+  });
+
+  it("tells a scan.failed webhook once, when it has given up, with emails switched off", async () => {
+    const retried = world();
+    await settle(retried);
+    expect(retried.rows("webhook_deliveries")).toEqual([]);
+
+    const d = world({ retry_count: 2 });
+    d.rows("subscriptions").push({ id: "sub", owner: "o", notify_email: false });
+    await settle(d);
+    await sweepScanFailures(d.client, "https://www.example.com");
+    expect(d.rows("webhook_deliveries")).toHaveLength(1);
+    expect(d.rows("webhook_deliveries")[0]).toMatchObject({ event_type: "scan.failed", payload: { data: { scan_id: "s", target_url: JOB.target_url, reason: "temporary" } } });
+  });
+
+  it("sends no scan.failed for a scan its owner cancelled, or for a recheck", async () => {
+    const cancelled = world({ status: "failed", failure_code: "cancelled" });
+    await sweepScanFailures(cancelled.client, "https://www.example.com");
+    const recheck = world({ retry_count: 2, retest_check_ids: ["headers.csp"] });
+    await settle(recheck);
+    // Asked to stop, but its worker died before it noticed.
+    const stopping = world({ retry_count: 2, cancel_requested_at: "2026-12-26T09:00:00Z" });
+    await settle(stopping);
+    expect([cancelled, recheck, stopping].flatMap((d) => d.rows("webhook_deliveries"))).toEqual([]);
+  });
+
+  it("never says a finished scan failed, when only its job was left open", async () => {
+    const d = world({ status: "failed", failure_code: "test_not_repeated" });
+    d.rows("scans")[0].status = "completed";
+    expect(await sweepScanFailures(d.client, "https://www.example.com")).toBe(0);
+    expect(d.rows("webhook_deliveries")).toEqual([]);
+    expect(d.rows("scan_jobs")[0].failure_notified_at).not.toBeNull(); // settled: the sweep doesn't ask again
+  });
+
+  it("waits for the next sweep when it can't tell what kind of scan it was", async () => {
+    const d = world({ status: "failed", failure_code: "temporary" });
+    d.fail({ table: "threat_rechecks", op: "select", message: "down", once: true });
+    await sweepScanFailures(d.client, "https://www.example.com");
+    expect(d.rows("webhook_deliveries")).toEqual([]);
+    expect(d.rows("scan_jobs")[0].failure_notified_at).toBeNull();
+    await sweepScanFailures(d.client, "https://www.example.com");
+    expect(d.rows("webhook_deliveries")).toHaveLength(1);
   });
 
   it("never repeats a run marked not to be, and says that is why", async () => {

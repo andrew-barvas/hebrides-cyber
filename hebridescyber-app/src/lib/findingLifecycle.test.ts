@@ -288,6 +288,14 @@ describe("syncFindingLifecycle", () => {
     expect(rows[0]).toMatchObject({ target_host: "shop.example", check_id: "headers.csp-absent", first_seen_at: daysBefore(3) });
   });
 
+  it("names what this scan opened: never seen before, or back after being fixed", async () => {
+    const { client: c } = client({ existing: [existing({ check_id: "headers.csp-absent", first_seen_at: daysBefore(9), resolved_at: daysBefore(3) }), existing({ check_id: "still.open" })] });
+    const opened = new Set<string>();
+    const found = (checkId: string) => ({ checkId, severity: "high", title: checkId, detail: "", remediation: "" }) as never;
+    await syncFindingLifecycle(c, { ...input, findings: [found("headers.csp-absent"), found("still.open"), found("brand.new")], opened });
+    expect([...opened].sort()).toEqual(["brand.new", "headers.csp-absent"]);
+  });
+
   it("records when a fixed finding comes back, with when it was fixed", async () => {
     const { client: c, insert } = client({ existing: [existing({ check_id: "headers.csp-absent", first_seen_at: daysBefore(9), resolved_at: daysBefore(3) }), existing({ check_id: "still.gone", resolved_at: daysBefore(3) })] });
     await syncFindingLifecycle(c, input);

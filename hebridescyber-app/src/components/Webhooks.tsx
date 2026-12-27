@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import WebhookDeliveries from "./WebhookDeliveries";
 
-// The events a webhook can receive (migration 094). Threat Watch events are Pro and up.
+// The events a webhook can receive (migrations 094 and 153). Threat Watch events are Pro and up.
 const EVENTS: Array<{ id: string; label: string }> = [
   { id: "scan.completed", label: "Scan completed" },
+  { id: "scan.failed", label: "Scan failed" },
+  { id: "findings.new", label: "New findings" },
   { id: "threat.exposure.opened", label: "Threat Watch: newly exposed" },
   { id: "threat.exposure.changed", label: "Threat Watch: exposure changed" },
   { id: "threat.exposure.resolved", label: "Threat Watch: exposure resolved" },
@@ -122,10 +124,10 @@ export default function Webhooks({ token }: { token: string }) {
       <h2 className="mb-4 font-mono text-xs text-cybermuted uppercase tracking-wide">// webhooks</h2>
 
       <p className="mb-4 text-xs text-cybertext/50 leading-relaxed">
-        Get a signed POST when a scan completes, instead of polling{" "}
+        Get a signed POST when a scan completes, fails or finds something new, instead of polling{" "}
         <code className="font-mono text-neon/70">GET /api/v1/scans/{"{id}"}</code>. Payloads are
         signed with the secret below via an <code className="font-mono text-neon/70">hc-signature</code> header.
-        Threat Watch events are queued and retried, and carry <code className="font-mono text-neon/70">hc-delivery-id</code> and{" "}
+        Everything except scan completed is queued and retried, so it can arrive a little later. Every event carries <code className="font-mono text-neon/70">hc-delivery-id</code> and{" "}
         <code className="font-mono text-neon/70">hc-event-id</code> headers so you can ignore repeats.
       </p>
 

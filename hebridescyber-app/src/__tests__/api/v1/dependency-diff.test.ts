@@ -3,7 +3,11 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 const { authMock, proMock, rateMock, diffMock } = vi.hoisted(() => ({ authMock: vi.fn(), proMock: vi.fn(), rateMock: vi.fn(), diffMock: vi.fn() }));
-vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authMock, supabaseAdmin: {} }));
+vi.mock("@/lib/apiAuth", () => ({ requireApiScope: async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
+    const caller = await authMock(req, scope);
+    if (!caller) res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return caller;
+  }, supabaseAdmin: {} }));
 vi.mock("@/lib/planAccess", () => ({ hasProAccess: proMock }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
 vi.mock("@/lib/dependencyDiff", async (orig) => ({ ...(await orig<typeof import("@/lib/dependencyDiff")>()), computeDependencyDiff: diffMock }));

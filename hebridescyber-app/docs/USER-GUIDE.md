@@ -206,8 +206,9 @@ three," never a forced mapping.
 
 Slack and Microsoft Teams webhooks (independent — set either, both, or
 neither), critical-finding email alerts (every active plan, including
-Basic), outbound webhooks on scan completion (HMAC-signed, for anyone
-building their own integration), and the monthly digest email.
+Basic), outbound webhooks when a scan completes, fails or finds something new
+(HMAC-signed, for anyone building their own integration), and the monthly
+digest email.
 
 **Setting up Microsoft Teams.** In Teams, open the Workflows app and choose the template "Send webhook alerts to a channel" (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL, and paste it under Dashboard → Integrations → Microsoft Teams. Save, then press "Send test" and check that the message appears in the channel. Links made with the older Incoming Webhook connector no longer work, because Microsoft retired it in May 2026; the Integrations page tells you if yours is one. Slack has the same "Send test" button. If Slack or Teams stops accepting your alerts, we email you once and show a warning on the Integrations page until it works again.
 
@@ -230,7 +231,8 @@ UI now renders for any active plan, with server-enforced per-plan caps
 since the fix landed — don't treat this as fully proven until that's done.
 The public REST
 API (`docs/API.md`) supports listing scans, fetching a full report with
-New/Fixed diffing, exporting findings, and reading score trends —
+New/Fixed diffing, exporting findings, reading score trends, listing and
+adding monitored sites, and reading each device's patch status —
 authenticated by session or API key. A packaged GitHub Action wraps the API
 for CI, gating a build on newly introduced findings above a configurable
 severity.

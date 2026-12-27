@@ -29,7 +29,11 @@ vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: m.rateLimit }));
 vi.mock("@/lib/freeTier", () => ({ isFreeTierExhausted: m.freeTier, FREE_TIER_EXHAUSTED_MESSAGE: "free tier used" }));
 vi.mock("@/lib/onDemandScanTrigger", () => ({ triggerOnDemandWorkflow: m.trigger }));
 vi.mock("@/lib/apiAuth", () => ({
-  authenticateApiRequest: m.auth,
+  requireApiScope: async (_req: unknown, res: NextApiResponse) => {
+    const caller = await m.auth();
+    if (!caller) res.status(401).json({ error: "no key" });
+    return caller;
+  },
   supabaseAdmin: {
     from: (table: string) => {
       const b: Record<string, unknown> = {};
@@ -111,6 +115,7 @@ describe("/api/v1/scans", () => {
       const res = await call("GET");
       expect(res._getJSONData()).toEqual({
         count: 2,
+        next_cursor: null,
         scans: [
           { scan_id: "s1", target_url: TARGET, status: "completed", created_at: "t", score: 93, summary: "ok" },
           { scan_id: "s2", target_url: TARGET, status: "queued", created_at: "t", score: null, summary: null },
@@ -120,10 +125,10 @@ describe("/api/v1/scans", () => {
       expect(m.eqCalls).toContain("owner=owner-1");
     });
 
-    it("defaults the page size to 20 and caps it at 100", async () => {
+    it("defaults the page size to 20 and caps it at 100, reading one more to see if there's another page", async () => {
       await call("GET");
       await call("GET", { query: { limit: "5000" } });
-      expect(m.limitCalls).toEqual([20, 100]);
+      expect(m.limitCalls).toEqual([21, 101]);
     });
 
     it("filters by target_url when given, and 500s on a database error", async () => {

@@ -58,17 +58,21 @@ Each key carries scopes, chosen when you create it and changeable later under
 | `threats:read` | `GET /api/v1/threats` and its sub-resources (Agency and Lookout Assured) |
 | `threats:write` | `PATCH /api/v1/threats/{slug}/exposures/{id}` (opt-in, never a default) |
 | `summary:read` | `GET /api/v1/summary` (opt-in, never a default) |
+| `sites:read` | `GET /api/v1/sites` (opt-in, never a default) |
+| `sites:write` | `POST /api/v1/sites` (opt-in, never a default) |
+| `devices:read` | `GET /api/v1/devices` (Pro and up; opt-in, never a default) |
 
 A new key gets `scans:read`, `scans:write`, `findings:read` and `threats:read`
 unless you choose otherwise; keys made before scopes existed were given the
 same four. Routes outside `/api/v1` that accept a key need all three of
 `scans:read`, `scans:write` and `findings:read`.
 
-A key without the scope a Threat Watch route needs gets `403
-{ "code": "insufficient_scope" }`. On the older `/api/v1` scan, finding and
-dependency routes a missing scope answers `401`, the same as an invalid key,
-as those routes have always done. Changing a key's scopes is audited as
-`api_key.scopes_changed`.
+A real key without the scope an `/api/v1` route needs gets `403
+{ "code": "insufficient_scope" }`, and the error names the scope to add. A
+`401` always means the key itself: missing, wrong, revoked, or used from an
+address that isn't on its allowlist. Until December 2026 the scan, finding and
+dependency routes answered `401` for a missing scope too. Changing a key's
+scopes is audited as `api_key.scopes_changed`.
 
 ## Scanning requires a verified domain
 
@@ -118,8 +122,14 @@ Lists your scans, newest first.
 
 | Query param | Default | Notes |
 |-------------|---------|-------|
-| `limit` | 20 | Max 100 |
-| `target_url` | — | Exact match filter |
+| `limit` | 20 | 1 to 100 |
+| `cursor` | — | `next_cursor` from the page before |
+| `target_url` | — | Exact match filter. Send it with every page |
+
+To read every scan, keep asking with `cursor` set to the last answer's
+`next_cursor` until that is `null`. A scan that starts while you're reading
+doesn't repeat or hide another. `count` is the number on this page. A cursor
+we didn't make is a `400`.
 
 A scan with `status` `rechecked` only looked at one threat or one finding: its
 `score` is `null` and it has no findings. Don't read it as a clean scan.
@@ -141,6 +151,80 @@ counts: [`PULSE.md`](PULSE.md).
 ```bash
 curl -H "Authorization: Bearer $HC_API_KEY" https://www.hebridescyber.co.uk/api/v1/summary
 ```
+
+### `GET /api/v1/sites`
+
+Your monitored sites: `{ "sites": [ … ], "count": 2 }`. Needs `sites:read`.
+120 requests an hour, shared with the `POST`.
+
+```json
+{
+  "id": "0c1e…",
+  "target_url": "https://www.example.com",
+  "host": "www.example.com",
+  "verified": true,
+  "paused": false,
+  "criticality": "high",
+  "environment": "production",
+  "added_at": "2026-12-01T09:00:00.000Z"
+}
+```
+
+`verified: false` means there's no current proof that the site is yours, so it
+isn't scanned. `paused: true` means your plan covers fewer sites than you have.
+
+### `POST /api/v1/sites`
+
+Starts monitoring a site. Needs `sites:write`. The body is
+`{ "target_url": "https://www.example.com" }`: an `https` address with nothing
+after the name. Answers `201 { "added": true, "site": { … } }`, or `200` with
+`"added": false` when it's already monitored, so a script can safely repeat
+itself (a paused site answers `409`). `example.com` and `www.example.com` count as one site when you've proved
+both, so `site` can be the other one.
+
+**You must have proved the site is yours in the dashboard first.** A key can't
+do that, so a leaked one can't point the scanner at somewhere new.
+
+| Status | `code` | Why |
+|---|---|---|
+| `403` | `not_verified` | No current proof for this exact hostname |
+| `403` | `plan_required` | No active plan |
+| `409` | `site_limit` | Your plan's sites are all in use, or this one is on your list but paused for that reason |
+| `409` | `by_arrangement` | Lookout: your sites are agreed with you |
+
+Adding one is recorded in the activity log. There's no route to remove a site:
+do that in the dashboard.
+
+### `GET /api/v1/devices`
+
+Each device that reports to us with the device agent, and how it stands against
+the 14-day patch rule: `{ "devices": [ … ], "count": 1 }`. Needs `devices:read`,
+on Pro and up. 60 requests an hour. Read-only: a key can't add or revoke a
+device.
+
+```json
+{
+  "id": "7d2b…",
+  "name": "Build server",
+  "hostname": "build-01",
+  "os": { "family": "linux", "name": "Ubuntu", "version": "24.04" },
+  "agent_version": "1.0.0",
+  "added_at": "2026-12-01T09:00:00.000Z",
+  "last_seen_at": "2026-12-26T08:00:00.000Z",
+  "status": "fails",
+  "evaluated_at": "2026-12-26T08:00:01.000Z",
+  "overdue_count": 1,
+  "due_soon_count": 0,
+  "overdue": [{ "kind": "pending_update", "title": "openssl 3.0.13-0ubuntu3.5", "subject": "openssl", "severity": "important", "due_by": "2026-12-20" }],
+  "gaps": []
+}
+```
+
+**Only `passes` is good news.** `at_risk` has something due soon and `fails` has
+something overdue. `unknown` means the last report wasn't enough to say, and
+`stale`, `never_reported` and `token_expired` mean there's no current report.
+`overdue` lists at most 25 items; `overdue_count` has them all, and is `null`
+for a device that has never been checked. Revoked devices aren't listed.
 
 ### `GET /api/v1/scans/{id}`
 
@@ -911,8 +995,8 @@ reports back with `GET /api/dmarc/reports` (session or API key).
 
 ## Webhooks
 
-Get a signed `POST` when a scan completes, or when a Threat Watch exposure
-opens, changes or resolves, instead of polling. Register one from **Dashboard → Integrations → Webhooks** — this is
+Get a signed `POST` when a scan completes, fails or finds something new, or when
+a Threat Watch exposure opens, changes or resolves, instead of polling. Register one from **Dashboard → Integrations → Webhooks** — this is
 the one part of the API that isn't itself an API-key-authenticated endpoint,
 since minting a webhook is a write to your account, gated to a logged-in
 session the same way creating an API key is.
@@ -940,9 +1024,59 @@ changeable per webhook (`PATCH /api/webhooks { id, events }`, audited as
 | Event | When | Plan |
 |---|---|---|
 | `scan.completed` | A scan finishes | Any plan with webhooks |
+| `scan.failed` | A scan has failed for good, after any retries | Any plan with webhooks |
+| `findings.new` | A finished scan found something the scan before it didn't | Any plan with webhooks |
 | `threat.exposure.opened` | Threat Watch finds an asset Exposed or Possibly exposed | Pro and up |
 | `threat.exposure.changed` | Its verdict or status changes (an upgrade from Possibly exposed to Exposed, assigned work, a recorded patch) | Pro and up |
 | `threat.exposure.resolved` | It is verified fixed or no longer seen | Pro and up |
+
+`scan.failed` is sent once per scan, even while your failure emails are off or
+held back. It isn't sent for a scan you cancelled, or for a check of one
+finding. `reason` is a fixed word and `message` says it in plain words.
+`scan_id` is `null` when the scan never got as far as having one:
+
+```json
+{
+  "id": "evt_8c2d…",
+  "event": "scan.failed",
+  "created_at": "2026-12-26T09:12:44.000Z",
+  "sent_at": "2026-12-26T09:20:02.000Z",
+  "data": {
+    "scan_id": "b3f1c2d4-…",
+    "target_url": "https://www.example.com",
+    "reason": "unreachable",
+    "message": "We couldn't find this site's address. Check the domain is spelled correctly and its DNS is working, then run the scan again.",
+    "links": { "scan": "https://www.hebridescyber.co.uk/dashboard/scans/b3f1c2d4-…" }
+  }
+}
+```
+
+`findings.new` is one event per scan, with the new findings worst first. It
+isn't sent for a site's first scan, which has nothing to compare with, and
+leaves out findings you've already accepted, snoozed or marked a false positive.
+It also leaves out anything we'd already found on the site that the scan before
+missed, because that was a lighter scan or a check didn't finish. So
+`new_finding_count` here can be lower than in the scan's own report.
+It lists at most 50, fewer when their text is long; `new_finding_count` has them all and `truncated` says when
+some were left out. Read the scan for the detail and the fix:
+
+```json
+{
+  "id": "evt_1a7f…",
+  "event": "findings.new",
+  "created_at": "2026-12-26T09:12:44.000Z",
+  "sent_at": "2026-12-26T09:20:02.000Z",
+  "data": {
+    "scan_id": "b3f1c2d4-…",
+    "target_url": "https://www.example.com",
+    "score": 71,
+    "new_finding_count": 1,
+    "findings": [{ "check_id": "webapp.vulnerable-js:jquery", "severity": "high", "title": "Old jQuery", "cve_ids": ["CVE-2020-11022"] }],
+    "truncated": false,
+    "links": { "scan": "https://www.hebridescyber.co.uk/dashboard/scans/b3f1c2d4-…" }
+  }
+}
+```
 
 A Threat Watch event looks like this. It carries no exploit or payload
 detail, only what the dashboard shows:
@@ -1048,8 +1182,9 @@ anything older than a few minutes.
   and metadata ranges on every attempt.
 - `scan.completed` is sent as the scan finishes: on failure, one retry follows
   after ~2 seconds, then it's recorded as failed.
-- Threat Watch events are queued and sent by a scheduled worker, so they are
-  not real time: delivery can take several hours. A failed attempt becomes due
+- Every other event is queued and sent by a worker that runs about every 10
+  minutes, so it isn't real time: when that worker is late, delivery can take
+  several hours. A failed attempt becomes due
   again after 1, 5, 30, 120 and 720 minutes and goes out on the worker's next
   run after that. After the sixth failed attempt the delivery is marked dead (audited as
   `webhook_delivery.dead`). A queued event goes to each endpoint once:
@@ -1126,7 +1261,7 @@ template on `/docs/ci`.
 | `400` | Missing/invalid `target_url`, or it failed the SSRF check |
 | `401` | Missing, malformed, revoked, or unknown API key, or a key used from an address outside its IP allowlist |
 | `402` | Free-tier scan limit used up — `{ "code": "free_tier_exhausted" }`. Subscribe to a plan to run more; admin accounts are exempt |
-| `403` | Domain not verified for this account, or scan belongs to someone else; `{ "code": "insufficient_scope" }` for a key without the scope a Threat Watch route needs; `{ "code": "plan_required" }` when the account's plan doesn't include the route |
+| `403` | Domain not verified for this account, or scan belongs to someone else; `{ "code": "insufficient_scope" }` for a key without the scope the route needs; `{ "code": "plan_required" }` when the account's plan doesn't include the route |
 | `404` | Scan not found |
 | `429` | Rate limit exceeded — see the `Retry-After` header |
 | `500` | Could not queue the scan (e.g. a transient database error) — nothing was created, retry the `POST` |
@@ -1135,9 +1270,7 @@ All errors return `{ "error": "..." }`.
 
 A scan that fails **after** being queued doesn't show up as an error from
 `POST` — it queued successfully. Check for it via `GET /api/v1/scans/{id}`
-returning `"status": "failed"`. The `scan.completed` webhook only fires on a
-successful completion today, not on a post-queue failure — poll if you need
-to detect that case.
+returning `"status": "failed"`, or subscribe a webhook to `scan.failed`.
 
 ## Rate limits
 

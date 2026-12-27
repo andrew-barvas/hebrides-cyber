@@ -1,6 +1,6 @@
 "use client";
 
-// The last 30 days of queued deliveries to one webhook (docs/THREAT-WATCH.md
+// Every event but scan.completed: the last 30 days of queued deliveries to one webhook (docs/THREAT-WATCH.md
 // §7.3): status, response code, attempts, and a Redeliver button.
 import { useCallback, useEffect, useState } from "react";
 
@@ -71,7 +71,7 @@ export default function WebhookDeliveries({ token, webhookId }: { token: string;
   return (
     <div className="mt-2 rounded-md border border-cyberborder bg-cyberbg p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="font-mono text-xs text-cybermuted">Threat Watch deliveries, last 30 days</p>
+        <p className="font-mono text-xs text-cybermuted">Queued deliveries, last 30 days</p>
         <label className="flex items-center gap-1 text-xs text-cybermuted">
           <input type="checkbox" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} />
           Failed only
