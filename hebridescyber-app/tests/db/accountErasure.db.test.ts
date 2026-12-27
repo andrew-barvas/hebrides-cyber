@@ -168,6 +168,18 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
       expect((await q("select 1 from lookout_report_versions")).rowCount).toBe(0);
     });
 
+    it("succeeds for whoever added a device, keeping it and its history, and takes both with the owner", async () => {
+      await q(
+        `insert into agent_devices (owner, name, token_hash, token_prefix, created_by, last_seen_at, patch_status)
+         values ($1, 'PC', repeat('a', 64), 'hcd_x', $2, now(), 'passes')`,
+        [BOB, ANN],
+      );
+      await q("delete from auth.users where id = $1", [ANN]);
+      expect((await q("select d.created_by, h.owner, h.status from agent_devices d join agent_device_days h on h.device_id = d.id")).rows).toEqual([{ created_by: null, owner: BOB, status: "passes" }]);
+      await q("delete from auth.users where id = $1", [BOB]);
+      expect((await q("select 1 from agent_device_days")).rowCount).toBe(0);
+    });
+
     it("still refuses to change that history directly, even to remove a name", async () => {
       await exposureEvent(BOB, ANN);
       await expect(q("update threat_exposure_events set actor = null")).rejects.toThrow(/append-only/);
@@ -193,7 +205,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
             and not t.tgisinternal and (t.tgtype & 16) <> 0
           order by 1`,
       );
-      expect(rows.map((r) => r.tbl), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["audit_logs", "engagement_findings", "engagement_report_versions", "lookout_report_versions", "threat_exposure_events", "threat_versions"]);
+      expect(rows.map((r) => r.tbl), "an update trigger also runs when a deleted user is set null: add a test above").toEqual(["agent_devices", "audit_logs", "engagement_findings", "engagement_report_versions", "lookout_report_versions", "threat_exposure_events", "threat_versions"]);
     });
 
     it("has no column that a foreign key sets null but that can't be null", async () => {
