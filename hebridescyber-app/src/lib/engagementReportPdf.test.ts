@@ -223,6 +223,25 @@ describe("what was tested, and whether defences noticed", () => {
     expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "nonsense" })] }))).not.toContain("CVSS");
   });
 
+  it("lists a finding's related controls by framework, and says what they aren't", () => {
+    const control_refs = [{ framework: "iso-27001" as const, framework_name: "ISO 27001", control: "A.9 <Access>" }, { framework: "iso-27001" as const, framework_name: "ISO 27001", control: "A.12" }];
+    const html = renderEngagementReportHtml(input({ items: [item({ control_refs })] }));
+    expect(html).toContain("ISO 27001: A.9 &lt;Access&gt;, A.12");
+    expect(html).toContain("Related controls, not an assessment against them.");
+    expect(renderEngagementReportHtml(input())).not.toContain("Related controls");
+    expect(renderEngagementBoardReportHtml(input({ items: [item({ control_refs })] }))).not.toContain("ISO 27001");
+  });
+
+  it("says on the first page which kept copy it matches", () => {
+    const keptVersion = (matches: boolean | null) => ({ version: 3, sha256: "a".repeat(64), matches });
+    for (const render of [renderEngagementReportHtml, renderEngagementBoardReportHtml]) {
+      expect(render(input({ keptVersion: keptVersion(true) }))).toContain("The report as kept in version 3.");
+      expect(render(input({ keptVersion: keptVersion(false) }))).toContain("The record has changed since version 3, the last copy kept.");
+      expect(render(input({ keptVersion: keptVersion(null) }))).toContain("The file kept as version 3 has been deleted, so this can't be compared with it.".replace("'", "&#39;"));
+      expect(render(input())).not.toMatch(/version \d/i);
+    }
+  });
+
   it("prints with both sections in", async () => {
     const pdf = await renderHtmlPdf(renderEngagementReportHtml(input({ coverage: fullCoverage([]), activity: [entry({ response: "logged" })] })));
     expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
@@ -246,6 +265,15 @@ describe("loadEngagementReportForPdf", () => {
     expect(got).toMatchObject({ owner: "o1", inScope: ["a.example", "b.example"], outOfScope: ["x.example"], activity: [], items: [{ title: "In", attack_refs: [] }] });
     expect(got?.coverage?.find((c) => c.area === "ATHN")?.status).toBe("done");
     expect(await load(seeded(), "none")).toBeNull();
+  });
+
+  it("gives a confirmed finding its related controls", async () => {
+    const db = seeded();
+    Object.assign(db.tables.engagement_report_items[0], { host: "a.example", check_id: "manual:1", outcome: "confirmed" });
+    db.tables.engagement_findings = [{ engagement_id: "e1", host: "a.example", check_id: "manual:1", area: "ATHN" }];
+    expect((await load(db))?.items[0].control_refs?.length).toBeGreaterThan(0);
+    db.failing.engagement_findings = { message: "down" };
+    await expect(load(db)).rejects.toThrow("down");
   });
 
   it.each(["engagement_reports", "engagements", "engagement_coverage", "engagement_activity"])("throws when %s can't be read, rather than printing a report with a hole in it", async (table) => {

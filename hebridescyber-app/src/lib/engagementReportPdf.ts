@@ -19,7 +19,8 @@ import { COVERAGE_LABEL, areaName, byList, testsLine, type CoverageEntry } from 
 import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementDefence";
 import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engagementProgress";
 import { loadRetests } from "./engagementRetests";
-import { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL } from "./engagementReportRules";
+import { withControls, type ControlRef } from "./engagementControls";
+import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "./engagementReportRules";
 
 export { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL };
 
@@ -45,7 +46,12 @@ export type EngagementPdfItem = {
   /** What the engineer saw when it was last tested again (migration 112). */
   retest_note?: string;
   cvss_vector?: string | null;
+  /** Related controls (engagementControls.ts). Empty unless confirmed. */
+  control_refs?: ControlRef[];
 };
+
+/** Which kept copy a download is (engagementReportVersions.ts). `matches`: null when that copy's file has been deleted, so it can't be compared. */
+export type KeptVersion = { version: number; sha256: string; matches: boolean | null };
 
 export type EngagementPdfInput = {
   engagement: Pick<EngagementRow, "reference" | "customer_name" | "window_start" | "window_end" | "roe_document_ref" | "roe_signed_at"> & { evidence_deleted_at?: string | null };
@@ -58,6 +64,8 @@ export type EngagementPdfInput = {
   /** The test log shared with the customer, with their answers. Left out until they've answered one. */
   activity?: ActivityEntry[];
   branding?: ReportBranding;
+  /** The newest kept copy, or null when there is none. Left out of a draft, and of the copy itself. */
+  keptVersion?: KeptVersion | null;
   now?: Date;
 };
 
@@ -138,7 +146,12 @@ function brandOf(branding: ReportBranding | undefined) {
   return { brandName: branding?.name?.trim() || (branding ? "Security testing" : "Hebrides Cyber"), logo: safeLogoUrl(branding?.logoUrl) };
 }
 
-function head({ engagement, report, branding, now }: EngagementPdfInput, title: string): string {
+function keptText({ version, matches }: KeptVersion): string {
+  if (matches === null) return `The file kept as version ${version} has been deleted, so this can't be compared with it.`;
+  return matches ? `The report as kept in version ${version}.` : `The record has changed since version ${version}, the last copy kept.`;
+}
+
+function head({ engagement, report, branding, keptVersion, now }: EngagementPdfInput, title: string): string {
   const e = escapeHtml;
   const { brandName, logo } = brandOf(branding);
   const generated = (now ?? new Date()).toISOString().slice(0, 10);
@@ -154,6 +167,7 @@ function head({ engagement, report, branding, now }: EngagementPdfInput, title: 
     <h1>${e(title)}</h1>
     <div class="muted">Engagement ${e(engagement.reference)}${engagement.customer_name ? ` · ${e(engagement.customer_name)}` : ""}</div>
     <div class="muted">Testing window ${e(day(engagement.window_start))} to ${e(day(engagement.window_end))}${report.published_at ? ` · published ${e(day(report.published_at))}` : ""} · generated ${e(generated)}</div>
+    ${keptVersion ? `<div class="muted">${e(keptText(keptVersion))}</div>` : ""}
     ${state}
   </div>`;
 }
@@ -254,6 +268,7 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
       ${it.business_impact.trim() ? `<p><b>Why it matters:</b> ${lines(it.business_impact)}</p>` : ""}
       ${it.remediation.trim() ? `<p><b>How to fix it:</b> ${lines(it.remediation)}</p>` : ""}
       ${it.attack_refs.length ? `<p><b>ATT&amp;CK references:</b> ${it.attack_refs.map((r) => `${e(r.id)} ${e(r.name)}`).join("; ")}</p>` : ""}
+      ${it.control_refs?.length ? `<p><b>Related controls:</b> ${controlsByFramework(it.control_refs).map((g) => `${e(g.name)}: ${g.controls.map(e).join(", ")}`).join("; ")}</p><p class="muted">${e(RELATED_CONTROLS_NOTE)}</p>` : ""}
       ${it.analyst_note.trim() ? `<p><b>Engineer's note:</b> ${lines(it.analyst_note)}</p>` : ""}
     </div>`,
     )
@@ -332,13 +347,15 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   // Oldest first, so the newest retest of a finding is the one that stands.
   const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
   if (!engagement.data) return null;
+  const listed = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
+  if (!listed.ok) throw new Error(listed.error.message);
   const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean }>;
   return {
     owner: r.owner,
     engagementId: r.engagement_id,
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
-    items: ((items.data ?? []) as Array<EngagementPdfItem & { id: string }>).map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
+    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included).map((h) => h.host).sort(),
     coverage: coverage.data,

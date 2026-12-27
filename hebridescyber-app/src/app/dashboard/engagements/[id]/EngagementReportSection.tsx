@@ -9,12 +9,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { downloadFile } from "@/lib/downloadFile";
-import { OUTCOME_LABEL, RETEST_LABEL } from "@/lib/engagementReportRules";
+import { OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "@/lib/engagementReportRules";
 import type { Returned } from "@/lib/testFindingWatch";
 
 type Report = { id: string; status: "published" | "acknowledged"; summary: string; published_at: string | null; acknowledged_at: string | null; updated_at?: string };
 type Version = { version: number; sha256: string; published_at: string; content_deleted_at: string | null };
-type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string };
+type Item = { id: string; host: string; severity: string; title: string; priority: number; outcome: string; retest_status: string; business_impact: string; control_refs?: Array<{ framework: string; framework_name: string; control: string }> };
 /** Fixed findings a regular scan has seen since their retest. Null when that couldn't be read. */
 type Loaded = { report: Report; items: Item[]; returned?: Record<string, Returned> | null };
 
@@ -24,6 +24,28 @@ function SinceRetest({ back }: { back: Returned | undefined }) {
   if (!back) return null;
   const on = new Date(back.at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   return <p className="mt-1 text-xs text-warning">Your regular scan has seen this since the retest, first on {on}. It is back on your work list.</p>;
+}
+
+function RelatedControls({ refs }: { refs: NonNullable<Item["control_refs"]> }) {
+  if (refs.length === 0) return null;
+  return (
+    <details className="mt-2 text-xs">
+      <summary className="cursor-pointer py-1 text-cybermuted">Related controls ({refs.length})</summary>
+      <p className="mt-1 text-cybermuted">{RELATED_CONTROLS_NOTE}</p>
+      <dl className="mt-1 space-y-1">
+        {controlsByFramework(refs).map((g) => (
+          <div key={g.name}>
+            <dt className="font-medium">{g.name}</dt>
+            {g.controls.map((c) => (
+              <dd key={c} className="break-words text-cybermuted">
+                {c}
+              </dd>
+            ))}
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
 }
 
 export default function EngagementReportSection({ engagementId, accessToken, onLoaded }: { engagementId: string; accessToken: string; onLoaded?: (published: boolean) => void }) {
@@ -121,6 +143,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
               </p>
               <SinceRetest back={data.returned?.[it.id]} />
               {it.business_impact && <p className="mt-1 text-xs text-cybermuted">{it.business_impact}</p>}
+              <RelatedControls refs={it.control_refs ?? []} />
             </li>
           ))}
         </ol>
@@ -157,7 +180,7 @@ export default function EngagementReportSection({ engagementId, accessToken, onL
         <details className="mt-4 border-t border-cyberborder pt-3 text-sm">
           <summary className="cursor-pointer py-1">Copies we keep ({versions.length})</summary>
           <p className="mt-2 text-xs text-cybermuted">
-            Each time this report is published or corrected, we keep it exactly as it was. The fingerprint (SHA-256) lets anyone check that a copy hasn&apos;t been changed. The files are deleted with the test&apos;s evidence.
+            Each time this report is published, corrected or updated after a retest, we keep it exactly as it was. A download above is made from the record as it is now, and says which copy it matches. The fingerprint (SHA-256) lets anyone check that a copy hasn&apos;t been changed. The files are deleted with the test&apos;s evidence.
           </p>
           <ul className="mt-2 space-y-3">
             {versions.map((v) => (

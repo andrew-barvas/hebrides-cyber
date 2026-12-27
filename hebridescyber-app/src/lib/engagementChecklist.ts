@@ -285,7 +285,7 @@ export type ChecklistRow = { test_id: string; status: TestStatus; reason: string
 type Result = Pick<ChecklistRow, "test_id" | "status" | "reason">;
 
 /** Whether anyone has used this area's checklist, even to put a test back to not started. */
-const isUsed = (area: string, rows: readonly Result[]): boolean => rows.some((r) => areaOfTest(r.test_id) === area);
+const isUsed = (area: string, rows: readonly Result[]): boolean => rows.some((r) => r.status !== "not_started" && areaOfTest(r.test_id) === area);
 
 /** The area's tests with no result yet. */
 export function testsLeft(area: string, rows: readonly Result[]): ChecklistTest[] {

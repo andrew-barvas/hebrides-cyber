@@ -6,8 +6,10 @@
 import { scoreCvss31 } from "./cvss";
 import { listOf } from "./engagementCoverage";
 import { summariseDefence } from "./engagementDefence";
+import { RELATED_CONTROLS_NOTE } from "./engagementReportRules";
 import { engagementPdfFileName, type EngagementPdfInput } from "./engagementReportPdf";
 
+/** Goes up when a field is removed or changes meaning, not when one is added. */
 export const REPORT_JSON_VERSION = 1;
 
 export function engagementReportJson(input: EngagementPdfInput) {
@@ -19,6 +21,8 @@ export function engagementReportJson(input: EngagementPdfInput) {
     version: REPORT_JSON_VERSION,
     generated_at: (input.now ?? new Date()).toISOString(),
     note: "The results of authorised testing of the systems in scope during the agreed window: a point-in-time view, not a certification or an audit.",
+    // Only in a download: a kept copy can't name itself.
+    ...(input.keptVersion !== undefined ? { kept_version: input.keptVersion && { version: input.keptVersion.version, sha256: input.keptVersion.sha256, same_content: input.keptVersion.matches } } : {}),
     engagement: {
       reference: e.reference,
       customer_name: e.customer_name,
@@ -35,9 +39,11 @@ export function engagementReportJson(input: EngagementPdfInput) {
       area: c.area,
       name: c.name,
       status: c.status,
-      note: c.note,
+      // Our own working notes stay with us; why an area does not apply is for the customer.
+      note: c.status === "not_applicable" ? c.note : "",
       tests: c.tests ? { total: c.tests.total, done: c.tests.done, not_tested: c.tests.notTested, not_tested_reasons: c.tests.reasons } : null,
     })),
+    control_references_note: RELATED_CONTROLS_NOTE,
     findings: [...input.items]
       .sort((a, b) => a.priority - b.priority)
       .map((i) => {
@@ -56,6 +62,7 @@ export function engagementReportJson(input: EngagementPdfInput) {
           remediation: i.remediation,
           engineer_note: i.analyst_note,
           attack_references: i.attack_refs.map((r) => ({ id: r.id, name: r.name })),
+          control_references: (i.control_refs ?? []).map((r) => ({ framework: r.framework, framework_name: r.framework_name, control: r.control })),
           retest: { status: i.retest_status, tested_at: i.retested_at, note: i.retest_note ?? "" },
         };
       }),

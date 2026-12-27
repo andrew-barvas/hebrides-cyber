@@ -49,8 +49,8 @@ describe("an area's tests", () => {
     const one = [row("WSTG-ERRH-01", "passed")];
     expect(testsLeft("ERRH", one).map((t) => t.id)).toEqual(["WSTG-ERRH-02"]);
     expect(checklistProblem(["ERRH"], one)).toMatch(/Error handling \(1 test\)/);
-    // Going back on the only test recorded still counts as having used it.
-    expect(checklistProblem(["ERRH"], [row("WSTG-ERRH-01", "not_started")])).toMatch(/Error handling \(2 tests\)/);
+    // Going back on the only test recorded undoes it: a mis-click mustn't demand the whole list.
+    expect(checklistProblem(["ERRH"], [row("WSTG-ERRH-01", "not_started")])).toBeNull();
     expect(checklistProblem(["ERRH"], [...one, row("WSTG-ERRH-02", "not_tested", "No access")])).toBeNull();
   });
 });

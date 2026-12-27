@@ -24,17 +24,26 @@ let updateMissed: boolean;
 let coverage: Array<{ area: string; status: string; note: string }>;
 let liveFindings: object[];
 let checklist: object[];
+/** One finished, confirmed finding on an agreed system, unless a test says otherwise. */
+let items: Array<Record<string, unknown>>;
+let logged: object[];
+/** Tables whose reads fail. */
+let failing: string[];
 
 function respond(c: Call): { data: unknown; error: unknown } {
+  if (c.op === "select" && failing.includes(c.table)) return { data: null, error: { message: `${c.table} is down` } };
   if (c.table === "engagement_reports") {
     if (c.op === "insert") return insertError ? { data: null, error: insertError } : { data: { id: RID, status: "draft", ...(c.payload as object) }, error: null };
     if (c.op === "update") return { data: updateMissed ? null : { ...reportRow, ...(c.payload as object) }, error: null };
     return { data: reportRow, error: null };
   }
-  if (c.table === "engagement_report_items") return { data: c.op === "select" ? [{ id: ITEM, priority: 1 }] : null, error: null };
+  if (c.table === "engagement_report_items") return { data: c.op === "select" ? items : null, error: null };
   if (c.table === "engagement_coverage") return { data: coverage, error: null };
   if (c.table === "engagement_findings") return { data: liveFindings, error: null };
   if (c.table === "engagement_checklist") return { data: checklist, error: null };
+  if (c.table === "engagement_activity") return { data: logged, error: null };
+  if (c.table === "engagement_scope_hosts") return { data: [{ host: "a.example", included: true, removed_at: null }], error: null };
+  if (c.table === "engagements") return { data: { evidence_deleted_at: null, coverage_lists: ["web"] }, error: null };
   return { data: null, error: null };
 }
 
@@ -81,6 +90,9 @@ beforeEach(() => {
   coverage = COVERAGE_AREAS.map((a) => ({ area: a.id, status: "done", note: "" }));
   checklist = [];
   liveFindings = [];
+  items = [{ id: ITEM, priority: 1, host: "a.example", check_id: "headers.hsts", severity: "medium", title: "Missing HSTS", included: true, outcome: "confirmed", evidence: "No header", business_impact: "Visitors can be redirected", remediation: "Add it", analyst_note: "", cvss_vector: null, retest_status: "not_retested" }];
+  logged = [{ id: "log-1" }];
+  failing = [];
 });
 
 function engagement(state: string) {
@@ -126,6 +138,18 @@ describe("/api/admin/engagement-reports", () => {
     const { status, body } = await call(indexHandler, "GET", { query: { engagementId: EID } });
     expect(status).toBe(200);
     expect(body).toEqual({ report: null, items: [] });
+  });
+
+  it("sends the check with the report, says when it couldn't run, and stops once acknowledged", async () => {
+    reportRow = { id: RID, engagement_id: EID, status: "draft", summary: "Testing was limited to one site." };
+    const get = async () => (await call(indexHandler, "GET", { query: { engagementId: EID } })).body;
+    expect((await get()).check).toEqual({ must_fix: [], worth_a_look: [] });
+    logged = [];
+    expect((await get()).check).toMatchObject({ must_fix: [{ rule: "empty_log" }] });
+    failing = ["engagement_activity"];
+    expect(await get()).toMatchObject({ report: { id: RID }, check: { error: "engagement_activity is down" } });
+    reportRow = { ...reportRow, status: "acknowledged" };
+    expect((await get()).check).toBeNull();
   });
 
   it("won't draft before testing could have started", async () => {
@@ -191,7 +215,7 @@ describe("/api/admin/engagement-reports", () => {
 
 describe("/api/admin/engagement-reports/<id>", () => {
   beforeEach(() => {
-    reportRow = { id: RID, engagement_id: EID, owner: OWNER, status: "draft", summary: "Summary" };
+    reportRow = { id: RID, engagement_id: EID, owner: OWNER, status: "draft", summary: "Testing was limited to one site." };
   });
 
   const patch = (body: unknown) => call(itemHandler, "PATCH", { query: { id: RID }, body });
@@ -245,6 +269,43 @@ describe("/api/admin/engagement-reports/<id>", () => {
     expect((await patch({ status: "published" })).status).toBe(200);
   });
 
+  it("won't publish what a reviewer would send back, and says what", async () => {
+    items[0].business_impact = "";
+    const { status, body } = await patch({ status: "published" });
+    expect(status).toBe(409);
+    expect(body.error).toMatch(/can't be published yet.*why it matters is empty/);
+    expect(body.check).toMatchObject({ must_fix: [{ rule: "incomplete", to: `business_impact-${ITEM}` }] });
+    expect(reportUpdate()).toBeUndefined();
+    // Judged with the changes sent along with it.
+    expect((await patch({ status: "published", items: [{ id: ITEM, business_impact: "Visitors can be redirected" }] })).status).toBe(200);
+  });
+
+  it("publishes with something only worth a look, and records that it was passed", async () => {
+    expect((await patch({ status: "published", summary: "One thing to fix." })).status).toBe(200);
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: expect.objectContaining({ passed: ["limits"] }) }));
+  });
+
+  it.each(["engagement_report_items", "engagement_findings", "engagement_coverage", "engagement_activity", "engagement_scope_hosts", "engagements"])("doesn't publish or correct a report when %s can't be read", async (table) => {
+    failing = [table];
+    const { status, body } = await patch({ status: "published" });
+    expect(status).toBe(500);
+    expect(body.error).toMatch(/couldn't be checked, so it wasn't published.*is down/);
+    reportRow = { ...reportRow, status: "published" };
+    expect((await patch({ summary: "Corrected" })).status).toBe(500);
+    expect(reportUpdate()).toBeUndefined();
+  });
+
+  it("lets a published report be corrected whatever else is wrong with it, but not made worse", async () => {
+    reportRow = { ...reportRow, status: "published", summary: "The site is fully secure." };
+    items[0].business_impact = "";
+    logged = [];
+    expect((await patch({ items: [{ id: ITEM, evidence: "No header on any page" }] })).status).toBe(200);
+    const { status, body } = await patch({ items: [{ id: ITEM, remediation: "TODO" }] });
+    expect(status).toBe(409);
+    expect(body.error).toMatch(/customer can already read.*how to fix it is empty/);
+    expect((await patch({ status: "draft" })).status).toBe(200);
+  });
+
   it("publishes and audits it", async () => {
     const { status } = await patch({ status: "published" });
     expect(status).toBe(200);
@@ -295,6 +356,14 @@ describe("/api/admin/engagement-reports/<id>", () => {
     it("won't publish a version the reviewer hasn't seen", async () => {
       expect((await patch({ status: "published", seen_updated_at: "2026-12-19T00:00:00+00:00" })).status).toBe(409);
       expect((await patch({ status: "published" })).status).toBe(409);
+      expect(reportUpdate()).toBeUndefined();
+    });
+
+    it("holds the second person to the same check", async () => {
+      logged = [];
+      const { status, body } = await patch({ status: "published", seen_updated_at: seen });
+      expect(status).toBe(409);
+      expect(body.error).toMatch(/test log is empty/);
       expect(reportUpdate()).toBeUndefined();
     });
 
