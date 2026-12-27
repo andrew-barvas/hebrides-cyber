@@ -9,10 +9,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import { sweepRechecks } from "./recheck";
 import { expireAcceptances } from "./riskAcceptance";
-import type { ExposureStatus } from "./transitions";
-
-/** Statuses whose deadline is running. An accepted risk's is paused until it expires. */
-export const DEADLINE_STATUSES: readonly ExposureStatus[] = ["open", "in_progress", "patched_unverified", "risk_requested"];
+import { DEADLINE_STATUSES } from "./transitions";
 
 export type SweepSummary = { rechecksSettled: number; risksExpired: number; breachesStamped: number; errors: string[] };
 
