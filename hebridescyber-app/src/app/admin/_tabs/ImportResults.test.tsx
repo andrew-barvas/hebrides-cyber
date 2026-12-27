@@ -1,9 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { BURP, NESSUS } from "@/lib/toolImport/fixtures";
+import { BURP, CSV, NESSUS, SARIF } from "@/lib/toolImport/fixtures";
 import ImportResults from "./ImportResults";
 
 const act = vi.fn();
+// The readers load when a file is chosen. Loading them first keeps that out of each test's time.
+beforeAll(async () => {
+  await Promise.all([import("@/lib/toolImport/read"), import("@/lib/toolImport/plan")]);
+}, 30_000);
 beforeEach(() => {
   act.mockReset().mockResolvedValue(true);
 });
@@ -55,7 +59,7 @@ describe("ImportResults", () => {
     expect(screen.getAllByRole("checkbox")[0]).toBeChecked();
     expect(screen.getByText(/\[critical\] Problem 600/)).toBeInTheDocument();
     expect(screen.getByText(/101 more, the least severe, aren't shown/)).toBeInTheDocument();
-  });
+  }, 20_000); // Finding 500 checkboxes by role is slow on a busy machine.
 
   it("says how many the tool had marked as false positives", async () => {
     show();
@@ -69,6 +73,51 @@ describe("ImportResults", () => {
     expect(await screen.findByText(/isn't a results file we can read/)).toBeInTheDocument();
     choose('{"site":[]}');
     expect(await screen.findByText(/Nothing in that file is about a system in scope/)).toBeInTheDocument();
+  });
+
+  it("asks which system results without one are about, and never picks for the analyst", async () => {
+    show({ hosts: ["portal.example.com", "shop.example.com"] });
+    choose(JSON.stringify(SARIF));
+    const pick = await screen.findByLabelText(/3 results don't say which system they are about/);
+    expect(pick).toHaveValue("");
+    expect(screen.queryByText(/About js\/sql/)).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: /No policy is set/ }));
+    fireEvent.change(pick, { target: { value: "shop.example.com" } });
+    expect(await screen.findByRole("checkbox", { name: /About js\/sql · shop\.example\.com/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /No policy is set/ })).not.toBeChecked(); // A choice already made stays.
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 as drafts" }));
+    await waitFor(() => expect(act).toHaveBeenCalled());
+    const { items } = act.mock.calls[0][1];
+    expect(items.map((i: { host: string }) => i.host)).toEqual(["shop.example.com", "shop.example.com"]);
+    expect(JSON.stringify(items)).not.toMatch(/RAW-|SNIPPET/);
+  });
+
+  it("asks even when only one system is in scope", async () => {
+    show();
+    choose(JSON.stringify({ version: "2.1.0", runs: [{ results: [{ ruleId: "a", message: { text: "Only in a file" } }] }] }));
+    expect(await screen.findByLabelText(/1 result doesn't say which system it is about/)).toHaveValue("");
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByText(/Nothing in that file/)).toBeNull();
+  });
+
+  it("shows what the reader had to say about the file", async () => {
+    show();
+    choose(CSV);
+    expect(await screen.findByText(/Rows that couldn't be read: 3/)).toBeInTheDocument();
+    expect(screen.getByText(/1 couldn't be read.*Check it in the file/)).toBeInTheDocument();
+  });
+
+  it("offers an empty template", async () => {
+    const saved: Blob[] = [];
+    Object.assign(URL, { createObjectURL: vi.fn((b: Blob) => (saved.push(b), "blob:x")), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Download the empty template" }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("findings-template.csv");
+    expect(saved[0].type).toContain("text/csv");
+    expect(saved[0].size).toBeGreaterThan(50);
+    click.mockRestore();
   });
 
   it("keeps the preview when adding fails", async () => {
