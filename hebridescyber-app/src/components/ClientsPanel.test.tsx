@@ -32,7 +32,7 @@ describe("ClientsPanel", () => {
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Garage", "Bakery"]);
     expect(garage).toHaveTextContent("60");
     expect(garage).toHaveTextContent("1 critical, 2 high");
-    expect(garage).toHaveTextContent("1 known to be exploited by attackers");
+    expect(garage).toHaveTextContent("1 finding known to be exploited by attackers");
     expect(garage).toHaveTextContent("1 of 2 sites not scanned yet");
     expect(await card("Bakery")).toHaveTextContent("No critical or high findings");
     expect(screen.getByText(/1 site has no client/)).toHaveTextContent("spare.test");

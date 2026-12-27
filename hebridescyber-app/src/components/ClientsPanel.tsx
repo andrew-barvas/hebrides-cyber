@@ -86,7 +86,7 @@ function EditClient({ client, choices, call, close }: { client: ClientSummary; c
         ) : (
           <div className="mt-1 grid max-h-72 gap-x-4 overflow-y-auto sm:grid-cols-2">
             {choices.map(({ host, now }) => (
-              <label key={host} className="flex min-h-11 items-center gap-2 text-sm text-cybertext">
+              <label key={host} className="flex min-h-11 items-center gap-2 py-1.5 text-sm text-cybertext">
                 <input type="checkbox" className="size-4 shrink-0 accent-neon" checked={hosts.has(host)} onChange={() => toggle(host)} />
                 <span className="min-w-0 break-all">
                   {now ? `${host} (now ${now})` : host}
@@ -143,7 +143,7 @@ function ClientCard({ client, choices, token, call }: { client: ClientSummary; c
             <p className="mt-1 text-sm text-cybermuted">No sites yet. Edit this client to choose them.</p>
           ) : (
             <ul className="mt-1 space-y-0.5 text-sm">
-              {client.exploited > 0 && <li className="font-medium text-danger">{client.exploited} known to be exploited by attackers</li>}
+              {client.exploited > 0 && <li className="font-medium text-danger">{plural(client.exploited, "finding")} known to be exploited by attackers</li>}
               {worst ? <li className="text-cybertext">{worst}</li> : scanned > 0 && <li className="text-cybertext">No critical or high findings</li>}
               {client.notScanned > 0 && <li className="text-warning">{client.notScanned} of {plural(total, "site")} not scanned yet</li>}
               {client.outOfDate > 0 && <li className="text-warning">{plural(client.outOfDate, "site")} not scanned lately</li>}
@@ -151,7 +151,7 @@ function ClientCard({ client, choices, token, call }: { client: ClientSummary; c
           )}
         </div>
         {total > 0 && (
-          <p className="text-right">
+          <p className="sm:text-right">
             <span className={cn("text-3xl font-bold tabular-nums", scoreTone(client.score))}>{client.score ?? "—"}</span>
             <span className="block text-xs text-cybermuted">{client.score === null ? "no score yet" : scanned > 1 ? "average score" : "score"}</span>
           </p>

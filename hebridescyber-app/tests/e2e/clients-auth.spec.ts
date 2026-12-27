@@ -38,6 +38,8 @@ for (const width of [1280, 360]) {
       await page.getByRole("button", { name: "Edit Bakery" }).click();
       const form = page.getByRole("form", { name: "Edit Bakery" });
       await form.getByRole("checkbox", { name: "spare.example.net" }).check();
+      // Otherwise an unticked box is drawn dark on a light page, and looks ticked.
+      expect(await form.getByRole("checkbox").first().evaluate((el) => getComputedStyle(el).colorScheme)).toBe(theme);
       if (width === 360) expect(await phoneProblems(page, "main")).toEqual([]);
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/clients-${width}-${theme}.png`, fullPage: true });
       await form.getByRole("button", { name: "Save" }).click();
