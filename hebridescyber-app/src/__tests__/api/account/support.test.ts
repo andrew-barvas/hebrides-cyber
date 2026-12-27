@@ -41,7 +41,7 @@ describe("POST /api/account/support", () => {
     const saved = insert.mock.calls[0][0];
     expect(saved).toMatchObject({ email: "sam@example.com", company: "Acme Ltd", url: "https://example.com/a" });
     expect(saved.message).toContain(message);
-    const { reference } = res._getJSONData();
+    const { reference } = res._getJSONData() as { reference: string };
     expect(reference).toBe(supportReference(saved.id));
     const mail = send.mock.calls[0][0];
     expect(mail.subject).toBe(`Support request ${reference}`);
@@ -89,6 +89,6 @@ describe("POST /api/account/support", () => {
     expect(failed._getData()).not.toMatch(/HC-|secret table/);
     expect(send).not.toHaveBeenCalled();
     send.mockResolvedValue({ ok: false, error: "down" });
-    expect((await call())._getJSONData().reference).toMatch(/^HC-[0-9A-F]{8}$/);
+    expect(((await call())._getJSONData() as { reference: string }).reference).toMatch(/^HC-[0-9A-F]{8}$/);
   });
 });

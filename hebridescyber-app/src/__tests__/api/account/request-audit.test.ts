@@ -113,7 +113,7 @@ describe("POST /api/account/request-audit", () => {
         message: expect.stringContaining("Small Website Audit"),
       })
     );
-    const { reference } = res._getJSONData();
+    const { reference } = res._getJSONData() as { reference: string };
     expect(reference).toBe(supportReference(insertMock.mock.calls[0][0].id));
     expect(sendEmailMock.mock.calls[0][0].subject).toContain(reference);
   });

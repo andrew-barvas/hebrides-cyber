@@ -88,7 +88,7 @@ describe("POST /api/contact", () => {
       expect.objectContaining({ name: "Jo Smith", email: "jo@example.com" }),
     );
     // The reference shown is the saved row's own, and is in our email.
-    const { reference } = res._getJSONData();
+    const { reference } = res._getJSONData() as { reference: string };
     expect(reference).toBe(supportReference(insertMock.mock.calls[0][0].id));
     expect(sendEmailMock.mock.calls[0][0].subject).toContain(reference);
   });
