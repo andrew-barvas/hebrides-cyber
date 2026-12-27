@@ -1,4 +1,5 @@
-// The one email an owner gets when a scan has finally failed (S2).
+// The one email an owner gets when a scan has finally failed (S2), and the
+// scan.failed webhook event that goes with it.
 //
 // One per site, too: once an email about a site has gone out, later failures of
 // it are silent until a scan of it finishes. Without that, a site that is down
@@ -11,6 +12,7 @@
 // (the Actions logs are public).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
+import { queueScanFailed } from "./scanEvents";
 import { MAX_AUTO_RETRIES, customerFailureText } from "./scanFailure";
 
 export type FailedJob = { id: string; owner: string; target_url: string; scan_id: string | null; failure_code: string | null; retry_count: number | null };
@@ -19,6 +21,16 @@ const COLUMNS = "id, owner, target_url, scan_id, failure_code, retry_count";
 
 export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, siteUrl: string): Promise<boolean> {
   try {
+    // The webhook event goes first: if this worker dies here, the job is still
+    // unclaimed and the sweep tries again, and the event's id stops a repeat.
+    const { data: found, error: findError } = await supabase.from("scan_jobs").select(`${COLUMNS}, cancel_requested_at`).eq("id", jobId).eq("status", "failed").is("failure_notified_at", null).not("failure_code", "is", null).maybeSingle();
+    if (findError) throw new Error(findError.message);
+    const failed = found as (FailedJob & { cancel_requested_at: string | null }) | null;
+    if (!failed) return false;
+    const quiet = await staysQuiet(supabase, failed);
+    // Every failure, whatever the email switch says: a webhook has its own subscription.
+    if (!quiet) await queueScanFailed(supabase, failed);
+
     const { data } = await supabase
       .from("scan_jobs")
       .update({ failure_notified_at: new Date().toISOString() })
@@ -28,12 +40,7 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
       .not("failure_code", "is", null)
       .select(COLUMNS);
     const job = ((data ?? []) as FailedJob[])[0];
-    if (!job) return false;
-    // They stopped it themselves.
-    if (job.failure_code === "cancelled") return false;
-
-    // Rechecks report their own outcome (kevRecheck, threatWatch/recheck, the finding itself).
-    if (await isRecheck(supabase, job.id)) return false;
+    if (!job || quiet) return false;
 
     const { data: sub } = await supabase.from("subscriptions").select("notify_email").eq("owner", job.owner).maybeSingle();
     if (sub?.notify_email === false) return false;
@@ -49,6 +56,19 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
     console.error(`[scanFailureEmail] job ${jobId}: could not send the failure email`);
     return false;
   }
+}
+
+/** Failures nobody is told about. Throws when it can't tell, which leaves the job for the next sweep. */
+async function staysQuiet(supabase: SupabaseClient, job: FailedJob & { cancel_requested_at: string | null }): Promise<boolean> {
+  // They stopped it themselves, or asked to just before its worker died.
+  if (job.failure_code === "cancelled" || job.cancel_requested_at) return true;
+  // Rechecks report their own outcome (kevRecheck, threatWatch/recheck, the finding itself).
+  if (await isRecheck(supabase, job.id, true)) return true;
+  if (!job.scan_id) return false;
+  // The scan finished and its job was never closed: nothing failed.
+  const { data, error } = await supabase.from("scans").select("status").eq("id", job.scan_id).maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.status === "completed" || data?.status === "rechecked";
 }
 
 /**

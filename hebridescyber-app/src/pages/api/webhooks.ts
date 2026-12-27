@@ -1,9 +1,9 @@
 // Webhook management — GET (list), POST (create), PATCH (change the events a
 // webhook receives), DELETE (remove).
 //
-// Events (migration 094): scan.completed, and Threat Watch's
-// threat.exposure.opened / .changed / .resolved (Pro and up, docs/THREAT-WATCH.md
-// §7.3, §14). A webhook created without `events` gets scan.completed only.
+// Events: scan.completed, scan.failed and findings.new (scanEvents.ts), and
+// Threat Watch's threat.exposure.opened / .changed / .resolved (Pro and up,
+// docs/THREAT-WATCH.md §7.3, §14). A webhook created without `events` gets scan.completed only.
 //
 // Deliberately session-only, mirroring src/pages/api/keys.ts: a webhook can't
 // read account data the way an API key can, but a forged completion event
@@ -33,7 +33,7 @@ const updateEventsSchema = z.object({
   events: eventsSchema,
 });
 
-/** Threat Watch events are Pro and up (§14); scan.completed stays on every plan with webhooks. */
+/** Threat Watch events are Pro and up (§14); the scan events are on every plan with webhooks. */
 async function threatEventsAllowed(res: NextApiResponse, ownerId: string, events: readonly string[]): Promise<boolean> {
   if (!events.some((e) => (THREAT_EVENT_TYPES as readonly string[]).includes(e))) return true;
   const gate = await planGate(supabaseAdmin, ownerId, "pro");

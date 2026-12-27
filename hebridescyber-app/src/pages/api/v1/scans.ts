@@ -21,7 +21,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { validateNoSsrf, hostnameFromUrl, isDomainVerified } from "@/lib/ownership";
 import { checkRateLimit } from "@/lib/rateLimit";
-import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { isFreeTierExhausted, FREE_TIER_EXHAUSTED_MESSAGE } from "@/lib/freeTier";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { parseBody } from "@/lib/validate";
@@ -34,10 +34,8 @@ const createScanSchema = z.object({
 export const config = { api: { bodyParser: { sizeLimit: "1mb" } } };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const caller = await authenticateApiRequest(req, req.method === "POST" ? "scans:write" : "scans:read");
-  if (!caller) {
-    return res.status(401).json({ error: "Missing or invalid Authorization header. Use: Authorization: Bearer <api-key>" });
-  }
+  const caller = await requireApiScope(req, res, req.method === "POST" ? "scans:write" : "scans:read");
+  if (!caller) return;
 
   if (req.method === "GET") return listScans(req, res, caller.ownerId);
   if (req.method === "POST") return createScan(req, res, caller.ownerId);
@@ -45,7 +43,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 }
 
 async function listScans(req: NextApiRequest, res: NextApiResponse, ownerId: string) {
-  const limit = Math.min(Number(req.query.limit) || 20, 100);
+  const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 20, 1), 100);
+  const after = req.query.cursor === undefined ? null : readCursor(req.query.cursor);
+  if (after === undefined) return res.status(400).json({ error: "cursor isn't one we gave you. Use next_cursor from the page before, or leave it out to start again." });
   const targetUrl = typeof req.query.target_url === "string" ? req.query.target_url : null;
 
   let query = supabaseAdmin
@@ -53,14 +53,18 @@ async function listScans(req: NextApiRequest, res: NextApiResponse, ownerId: str
     .select("id, target_url, status, created_at, scan_results(score, summary)")
     .eq("owner", ownerId)
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .order("id", { ascending: false })
+    // One more than asked for, to know whether there is a next page.
+    .limit(limit + 1);
 
+  if (after) query = query.or(`created_at.lt."${after.createdAt}",and(created_at.eq."${after.createdAt}",id.lt.${after.id})`);
   if (targetUrl) query = query.eq("target_url", targetUrl);
 
   const { data, error } = await query;
   if (error) return respondInternalError(res, "v1/scans", error);
 
-  const scans = (data ?? []).map((s: Record<string, unknown>) => {
+  const rows = (data ?? []) as Array<Record<string, unknown>>;
+  const scans = rows.slice(0, limit).map((s: Record<string, unknown>) => {
     const nested = s.scan_results as { score?: number | null; summary?: string | null }[] | null;
     return {
       scan_id: s.id,
@@ -72,7 +76,19 @@ async function listScans(req: NextApiRequest, res: NextApiResponse, ownerId: str
     };
   });
 
-  return res.status(200).json({ scans, count: scans.length });
+  const last = rows.length > limit ? rows[limit - 1] : null;
+  return res.status(200).json({ scans, count: scans.length, next_cursor: last ? makeCursor(last.created_at as string, last.id as string) : null });
+}
+
+// A cursor is the last scan of a page: its time and id. A position by number
+// would repeat a scan whenever a new one arrived between two pages.
+const makeCursor = (createdAt: string, id: string) => Buffer.from(`${createdAt}|${id}`, "utf8").toString("base64url");
+
+/** undefined when it isn't one of ours. Both parts go into a database filter, so their shape is checked in full. */
+function readCursor(value: string | string[]): { createdAt: string; id: string } | undefined {
+  if (typeof value !== "string" || value.length > 200) return undefined;
+  const m = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d))\|([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(Buffer.from(value, "base64url").toString("utf8"));
+  return m && !Number.isNaN(Date.parse(m[1])) ? { createdAt: m[1], id: m[2] } : undefined;
 }
 
 async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: string) {

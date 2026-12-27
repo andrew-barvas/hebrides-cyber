@@ -54,6 +54,47 @@ export const summarySchema = z.object({
   could_not_check: z.array(z.enum(SUMMARY_SECTIONS)).describe("Sections we couldn't read. A null section named here isn't clear, it's unknown; one that isn't named is a section you don't use. deadlines means findings.overdue."),
 });
 
+// ---- Sites and devices -----------------------------------------------------------------------
+
+const siteSchema = z.object({
+  id: z.string(),
+  target_url: z.string(),
+  host: z.string().nullable(),
+  verified: z.boolean().describe("Whether you have a current proof that it's yours. Without one it isn't scanned."),
+  paused: z.boolean().describe("true when it isn't scanned because your plan covers fewer sites."),
+  criticality: z.enum(CRITICALITIES),
+  environment: z.enum(ENVIRONMENTS).nullable(),
+  added_at: time,
+});
+export const siteListSchema = z.object({ sites: z.array(siteSchema), count: z.number().int() });
+export const siteAddedSchema = z.object({
+  added: z.boolean().describe("false when it was already monitored."),
+  site: siteSchema.describe("www.example.com and example.com count as one site, so this can be the other one."),
+});
+
+export const deviceListSchema = z.object({
+  devices: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      hostname: z.string().nullable(),
+      os: z.object({ family: z.string().nullable(), name: z.string().nullable(), version: z.string().nullable() }),
+      agent_version: z.string().nullable(),
+      added_at: time,
+      last_seen_at: time.nullable(),
+      status: z
+        .enum(["passes", "at_risk", "fails", "unknown", "stale", "never_reported", "token_expired"])
+        .describe("Against the 14-day patch rule. Only passes is good news: stale, never_reported and token_expired mean there is no current report, and unknown that a report wasn't enough to say."),
+      evaluated_at: time.nullable(),
+      overdue_count: z.number().int().nullable().describe("null when it has never been checked."),
+      due_soon_count: z.number().int().nullable(),
+      overdue: z.array(z.object({ kind: z.enum(["pending_update", "cve", "unsupported_os"]), title: z.string(), subject: z.string(), severity: z.string().nullable(), due_by: z.string().nullable().describe("A date.") })).describe("At most 25; overdue_count has them all."),
+      gaps: z.array(z.string()).describe("Why the result isn't complete, when it isn't."),
+    }),
+  ),
+  count: z.number().int(),
+});
+
 // ---- Scans -----------------------------------------------------------------------------------
 
 export const scanListSchema = z.object({
@@ -67,7 +108,8 @@ export const scanListSchema = z.object({
       summary: z.string().nullable(),
     }),
   ),
-  count: z.number().int(),
+  count: z.number().int().describe("On this page."),
+  next_cursor: z.string().nullable().describe("Pass it as cursor for the next page. null on the last."),
 });
 
 export const scanQueuedSchema = z.object({

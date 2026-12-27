@@ -114,8 +114,8 @@ export function machineChannels(route: AlertRoute, routing: RoutingTable, plan: 
 export const THREAT_EVENT_TYPES = ["threat.exposure.opened", "threat.exposure.changed", "threat.exposure.resolved"] as const;
 export type ThreatEventType = (typeof THREAT_EVENT_TYPES)[number];
 
-/** Every event a webhook can subscribe to. scan.completed keeps its inline delivery (§7.3). */
-export const WEBHOOK_EVENT_TYPES = ["scan.completed", ...THREAT_EVENT_TYPES] as const;
+/** Every event a webhook can subscribe to. scan.completed keeps its inline delivery (§7.3); the rest are queued. */
+export const WEBHOOK_EVENT_TYPES = ["scan.completed", "scan.failed", "findings.new", ...THREAT_EVENT_TYPES] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
 
 export function isWebhookEventType(value: unknown): value is WebhookEventType {

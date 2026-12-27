@@ -3,7 +3,8 @@
 // could prove a site, pay, and not be scanned until they found "Add site".
 //
 // Called from both sides, because either can come last: verify-ownership.ts
-// when a proof succeeds, and the Stripe webhook when a checkout completes. Not
+// when a proof succeeds, and the Stripe webhook when a checkout completes. Also
+// by POST /api/v1/sites, for a site already proved. Not
 // from later subscription events: a site the customer has removed must not come
 // back at every renewal.
 //
@@ -56,7 +57,7 @@ function hostOf(url: string): string | null {
 }
 
 /** www.example.com for example.com, and the other way round. */
-function twinOf(host: string): string {
+export function twinOf(host: string): string {
   return host.startsWith("www.") ? host.slice(4) : `www.${host}`;
 }
 
@@ -89,7 +90,7 @@ export function chooseSites(proved: readonly string[], monitored: ReadonlySet<st
  * Adds the owner's proved sites to monitoring, or just `domain` when given.
  * Throws when a read or write fails, so the caller decides what that means.
  */
-export async function startMonitoring(sb: SupabaseClient, owner: string, options: { via: "proof" | "checkout"; domain?: string }): Promise<MonitoringResult> {
+export async function startMonitoring(sb: SupabaseClient, owner: string, options: { via: "proof" | "checkout" | "api"; domain?: string }): Promise<MonitoringResult> {
   const { data: sub, error: subError } = await sb.from("subscriptions").select("plan, status").eq("owner", owner).maybeSingle();
   if (subError) throw new Error(`could not read the subscription: ${subError.message}`);
   if (!sub || sub.status !== "active" || !isSubscriptionPlan(sub.plan)) return { status: "no_plan", added: [], limit: 0 };

@@ -63,6 +63,17 @@ describe("POST /api/stripe/create-checkout-session", () => {
     }
   });
 
+  it("won't sell Tier A online, even with its price set", async () => {
+    vi.stubEnv("STRIPE_PRICE_TIER_A", "price_tier_a_123");
+    const { req, res } = mockReqRes({ plan: "tier_a" });
+    await (await loadHandler())(req, res);
+    vi.unstubAllEnvs();
+    expect(res._getStatusCode()).toBe(400);
+    expect(res._getJSONData()).toEqual({ error: expect.stringContaining("Contact us"), code: "checkout_unavailable" });
+    expect(checkoutSessionsCreateMock).not.toHaveBeenCalled();
+    expect(sessionsExpireMock).not.toHaveBeenCalled();
+  });
+
   describe("a checkout left open in another tab", () => {
     beforeEach(() => {
       process.env.STRIPE_PRICE_PRO = "price_pro_123";

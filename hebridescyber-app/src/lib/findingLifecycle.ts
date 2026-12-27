@@ -419,6 +419,8 @@ export async function syncFindingLifecycle(
     extendedCheckIds: Set<string>;
     extended: Record<string, unknown> | undefined;
     baseResults?: Record<string, unknown>;
+    /** Filled with the check ids this scan opened: never seen on this site before, or back after being fixed. Left empty unless a host is returned. */
+    opened?: Set<string>;
   }
 ): Promise<string | null> {
   try {
@@ -484,6 +486,13 @@ export async function syncFindingLifecycle(
       }
     }
     await logReopened(supabaseAdmin, input.ownerId, host, input.scanAt, rows, upserts);
+    if (input.opened) {
+      const before = new Map(rows.map((r) => [r.check_id, r]));
+      for (const u of upserts) {
+        const prior = before.get(u.check_id);
+        if (!u.resolved_at && (prior ? prior.resolved_at : u.first_seen_at === input.scanAt)) input.opened.add(u.check_id);
+      }
+    }
     return host;
   } catch (err) {
     console.error("[findingLifecycle] sync threw:", (err as Error).message);

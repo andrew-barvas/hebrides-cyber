@@ -7,7 +7,7 @@
 // Agency plans; API key or session auth; rate limited per account.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
-import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
 import { hasProAccess } from "@/lib/planAccess";
@@ -39,8 +39,8 @@ export const config = { api: { bodyParser: { sizeLimit: "25mb" } } };
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") return res.status(405).json({ error: "Method not allowed" });
 
-  const caller = await authenticateApiRequest(req, "scans:read");
-  if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header. Use: Authorization: Bearer <api-key>" });
+  const caller = await requireApiScope(req, res, "scans:read");
+  if (!caller) return;
 
   if (!(await hasProAccess(supabaseAdmin, caller.ownerId))) {
     return res.status(403).json({ error: "Pull-request dependency checks need a Pro or Agency plan.", code: "plan_required" });

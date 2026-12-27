@@ -4,7 +4,11 @@ import type { NextApiRequest, NextApiResponse } from "next";
 
 const { authenticateApiRequestMock, respondMock } = vi.hoisted(() => ({ authenticateApiRequestMock: vi.fn(), respondMock: vi.fn() }));
 
-vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authenticateApiRequestMock, supabaseAdmin: {} }));
+vi.mock("@/lib/apiAuth", () => ({ requireApiScope: async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
+    const caller = await authenticateApiRequestMock(req, scope);
+    if (!caller) res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return caller;
+  }, supabaseAdmin: {} }));
 vi.mock("@/pages/api/findings", () => ({ respondWithFindings: respondMock }));
 
 import handler from "@/pages/api/v1/findings";

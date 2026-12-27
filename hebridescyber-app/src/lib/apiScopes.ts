@@ -2,11 +2,11 @@
 //
 // Keys made before migration 094 have LEGACY_SCOPES plus threats:read, which
 // keeps what they could already do. A new key chooses its scopes;
-// threats:write and summary:read are opt-in. Routes outside /api/v1 that accept a key ("legacy"
+// threats:write, summary:read, the sites scopes and devices:read are opt-in. Routes outside /api/v1 that accept a key ("legacy"
 // routes) need every legacy scope, so a narrowed key can only do what its
 // scopes say.
 
-export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "threats:read", "threats:write"] as const;
+export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "sites:read", "sites:write", "devices:read", "threats:read", "threats:write"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 /** What every key could do before scopes existed. */
@@ -20,6 +20,9 @@ export const SCOPE_LABELS: Record<ApiScope, { label: string; help: string }> = {
   "scans:read": { label: "Read scans", help: "List scans, read their reports and check dependency changes." },
   "scans:write": { label: "Run scans", help: "Start scans." },
   "findings:read": { label: "Read findings", help: "List open findings across your sites." },
+  "sites:read": { label: "Read sites", help: "List your monitored sites, and whether each is proved to be yours." },
+  "sites:write": { label: "Add sites", help: "Start monitoring a site you've already proved is yours, up to your plan's limit." },
+  "devices:read": { label: "Read devices", help: "List your devices with their patch status. It can't add or revoke one." },
   "threats:read": { label: "Read Threat Watch", help: "List threats and your exposures to them." },
   "threats:write": { label: "Update Threat Watch", help: "Change an exposure's status, assignee or patched date." },
 };

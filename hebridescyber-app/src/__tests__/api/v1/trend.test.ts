@@ -5,7 +5,11 @@ import type { NextApiRequest, NextApiResponse } from "next";
 const { authMock, eq, state } = vi.hoisted(() => ({ authMock: vi.fn(), eq: vi.fn(), state: { result: { data: [] as unknown, error: null as unknown } } }));
 vi.mock("@/lib/apiAuth", () => {
   const q = { select: () => q, eq: (c: string, v: unknown) => (eq(c, v), q), order: () => q, limit: async () => state.result };
-  return { authenticateApiRequest: authMock, supabaseAdmin: { from: () => q } };
+  return { requireApiScope: async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
+    const caller = await authMock(req, scope);
+    if (!caller) res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return caller;
+  }, supabaseAdmin: { from: () => q } };
 });
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn(), captureMessage: vi.fn() }));
 

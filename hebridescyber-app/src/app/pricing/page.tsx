@@ -57,7 +57,7 @@ function CheckoutCancelledNotice() {
 // feature it would add (strix, cairn, credential spraying) is `not_configured`,
 // and there is no customer path to the offensive profile; owner decision
 // 2026-10-23: "leave not_configured, do not market". The plan still exists
-// for accounts that already have it, and checkout still accepts "tier_a".
+// for accounts that already have it; checkout refuses it (soldOnline, stripePrices.ts).
 const subscriptions: Array<{
   id: "basic" | "pro" | "agency";
   name: string;

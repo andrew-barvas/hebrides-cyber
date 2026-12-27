@@ -44,12 +44,20 @@ export const PRICE_ENV: Record<SubscriptionPlan, Partial<Record<BillingPeriod, s
   },
 };
 
-/** The billing periods each plan can be bought for now: those with a price set. None until Stripe itself is set up. */
-export function openForCheckout(): Record<SubscriptionPlan, BillingPeriod[]> {
+/**
+ * Plans the owner has decided not to sell online. Their prices stay in PRICE_ENV
+ * so the webhook still recognises one already being paid.
+ */
+const NOT_SOLD_ONLINE: readonly SubscriptionPlan[] = ["tier_a"];
+
+export const soldOnline = (plan: SubscriptionPlan): boolean => !NOT_SOLD_ONLINE.includes(plan);
+
+/** The billing periods each plan sold online can be bought for now: those with a price set. None until Stripe itself is set up. */
+export function openForCheckout(): Partial<Record<SubscriptionPlan, BillingPeriod[]>> {
   const ready = Boolean(process.env.STRIPE_SECRET_KEY);
   return Object.fromEntries(
-    (Object.keys(PRICE_ENV) as SubscriptionPlan[]).map((plan) => [plan, BILLING_PERIODS.filter((period) => ready && Boolean(process.env[PRICE_ENV[plan][period] ?? ""]))]),
-  ) as Record<SubscriptionPlan, BillingPeriod[]>;
+    (Object.keys(PRICE_ENV) as SubscriptionPlan[]).filter(soldOnline).map((plan) => [plan, BILLING_PERIODS.filter((period) => ready && Boolean(process.env[PRICE_ENV[plan][period] ?? ""]))]),
+  );
 }
 
 /** The plan a price sells, or undefined for a price we don't know. */

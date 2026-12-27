@@ -13,6 +13,7 @@ import { CRITICALITIES, ENVIRONMENTS } from "../targetCriticality";
 import {
   allExposuresSchema,
   dependencyDiffSchema,
+  deviceListSchema,
   errorSchema,
   exploitabilitySchema,
   exposureListSchema,
@@ -22,6 +23,8 @@ import {
   scanListSchema,
   scanQueuedSchema,
   scanReportSchema,
+  siteAddedSchema,
+  siteListSchema,
   summarySchema,
   SEVERITIES,
   threatListSchema,
@@ -41,7 +44,9 @@ export type Operation = {
   query?: Param[];
   body?: { schema: z.ZodType };
   /** The success status and what comes with it. */
-  ok: { status: 200 | 202; description: string; json?: z.ZodType; files?: Record<string, string> };
+  ok: { status: 200 | 201 | 202; description: string; json?: z.ZodType; files?: Record<string, string> };
+  /** What a 200 means where success is usually 201: the same body, with nothing new made. */
+  unchanged?: string;
   /** Error statuses this route can answer with, besides 405 and 500. */
   errors: number[];
 };
@@ -89,13 +94,13 @@ export const OPERATIONS: Operation[] = [
   {
     method: "get", path: "/api/v1/scans", id: "listScans", scope: "scans:read",
     summary: "List your scans, newest first",
-    query: [{ name: "limit", schema: int(1, 100, 20) }, { name: "target_url", description: "Only scans of exactly this URL.", schema: text({ format: "uri" }) }],
-    ok: { status: 200, description: "Your scans.", json: scanListSchema }, errors: [401],
+    query: [{ name: "limit", schema: int(1, 100, 20) }, paging[1], { name: "target_url", description: "Only scans of exactly this URL.", schema: text({ format: "uri" }) }],
+    ok: { status: 200, description: "Your scans.", json: scanListSchema }, errors: [400, 401, 403],
   },
   {
     method: "post", path: "/api/v1/scans", id: "createScan", scope: "scans:write",
     summary: "Queue a scan of a site you've verified",
-    description: "Returns at once. Poll getScan, or register a webhook for scan.completed.",
+    description: "Returns at once. Poll getScan, or register a webhook for scan.completed and scan.failed.",
     body: { schema: z.object({ target_url: z.string().url() }) },
     ok: { status: 202, description: "Queued, or already under way.", json: scanQueuedSchema }, errors: [400, 401, 402, 403, 429],
   },
@@ -147,7 +152,7 @@ export const OPERATIONS: Operation[] = [
     method: "get", path: "/api/v1/targets/{host}/trend", id: "getScoreTrend", scope: "scans:read",
     summary: "One site's score over time",
     query: [{ name: "limit", schema: int(1, 100, 20) }],
-    ok: { status: 200, description: "Scores, oldest first.", json: trendSchema }, errors: [400, 401],
+    ok: { status: 200, description: "Scores, oldest first.", json: trendSchema }, errors: [400, 401, 403],
   },
   {
     method: "post", path: "/api/v1/dependency-diff", id: "diffDependencies", scope: "scans:read",
@@ -184,7 +189,26 @@ export const OPERATIONS: Operation[] = [
       { name: "pageSize", schema: int(1, 100) },
       { name: "format", schema: oneOf(["json", "csv"], { default: "json" }) },
     ],
-    ok: { status: 200, description: "Findings, or a CSV file.", json: findingsSchema, files: { "text/csv": "Every match, unpaged" } }, errors: [401],
+    ok: { status: 200, description: "Findings, or a CSV file.", json: findingsSchema, files: { "text/csv": "Every match, unpaged" } }, errors: [401, 403],
+  },
+  {
+    method: "get", path: "/api/v1/sites", id: "listSites", scope: "sites:read",
+    summary: "Your monitored sites",
+    description: "120 requests an hour, shared with addSite.",
+    ok: { status: 200, description: "Every site, by name.", json: siteListSchema }, errors: [401, 403, 429],
+  },
+  {
+    method: "post", path: "/api/v1/sites", id: "addSite", scope: "sites:write",
+    summary: "Start monitoring a site you've proved is yours",
+    description: "Prove it in the dashboard first: a key can't. Safe to repeat.",
+    body: { schema: z.object({ target_url: z.string().max(300).describe("Its https address with nothing after the name, such as https://www.example.com.") }) },
+    ok: { status: 201, description: "Added.", json: siteAddedSchema }, unchanged: "Already monitored.", errors: [400, 401, 403, 409, 429],
+  },
+  {
+    method: "get", path: "/api/v1/devices", id: "listDevices", scope: "devices:read",
+    summary: "Your devices and their patch status",
+    description: "Pro plan and above. Read-only. 60 requests an hour.",
+    ok: { status: 200, description: "Every device that isn't revoked, by name.", json: deviceListSchema }, errors: [401, 403, 429],
   },
   {
     method: "get", path: "/api/v1/threats", id: "listThreats", scope: "threats:read",
@@ -233,9 +257,9 @@ export const OPERATIONS: Operation[] = [
 
 const ERROR_TEXT: Record<number, string> = {
   400: "Something in the request isn't valid; `error` says what.",
-  401: "No key, a wrong or revoked key, or a key used from an address it isn't allowed from. On scan, finding and dependency routes, also a key without the scope.",
+  401: "No key, a wrong or revoked key, or a key used from an address it isn't allowed from.",
   402: "The free scan has been used.",
-  403: "Not yours, not on your plan, the site isn't verified, or the key lacks the scope.",
+  403: "Not yours, not on your plan, the site isn't verified, or the key lacks the scope (insufficient_scope).",
   404: "Not found, or not yours.",
   409: "It can't be done in its present state.",
   429: "Too many requests. Wait for the Retry-After header.",
@@ -262,6 +286,7 @@ function toOperation(op: Operation): Json {
   const content: Json = {};
   for (const [type, description] of Object.entries(op.ok.files ?? {})) content[type] = { schema: { description } };
   if (op.ok.json) content["application/json"] = { schema: toSchema(op.ok.json) };
+  const same = op.unchanged ? { 200: { description: op.unchanged, content } } : {};
   const errors = [...op.errors, 500].map((status) => [status, { $ref: `#/components/responses/Error${status}` }]);
   return {
     operationId: op.id,
@@ -271,7 +296,7 @@ function toOperation(op: Operation): Json {
     security: [{ apiKey: [op.scope] }],
     parameters: [...pathParams, ...(op.query ?? []).map((q) => ({ in: "query", required: false, ...q }))],
     ...(op.body ? { requestBody: { required: true, content: { "application/json": { schema: toSchema(op.body.schema) } } } } : {}),
-    responses: { [op.ok.status]: { description: op.ok.description, content }, ...Object.fromEntries(errors) },
+    responses: { ...same, [op.ok.status]: { description: op.ok.description, content }, ...Object.fromEntries(errors) },
   };
 }
 
