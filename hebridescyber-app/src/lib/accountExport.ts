@@ -174,6 +174,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
 
   trial_sites: "Which websites have had a free trial, as a scrambled code that isn't linked to any account.",
   blog_posts: OURS,
+  finding_library: OURS,
   threats: OURS,
   threat_changes: OURS,
   threat_cves: OURS,

@@ -13,7 +13,9 @@ import { summariseDefence, type DefenceResponse, type DefenceSummary } from "./e
 import { MAX_REPORT_ITEMS, draftReportItems, loadEngagementFindings, loadEngagementScans, type DraftEngagementItem } from "./engagementReports";
 import type { EngagementRow } from "./engagements";
 import type { FindingSeverity } from "./findingsView";
+import { normaliseScopeHost } from "./exploitability/scope/scopeGuard";
 import type { EngagementState } from "./exploitability/types";
+import { hideSecrets } from "./secretText";
 
 /** A database read or write that either worked or says why it didn't. */
 export type Loaded<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message: string } };
@@ -39,7 +41,7 @@ export function canRecordProgress(state: EngagementState): boolean {
 
 export type LiveFinding = {
   id: string;
-  source: "scan" | "manual";
+  source: "scan" | "manual" | "import";
   host: string;
   check_id: string;
   area: string | null;
@@ -181,6 +183,55 @@ export async function importScanFindings(admin: SupabaseClient, engagement: Enga
     .select("id");
   if (error) return { ok: false, error };
   return { ok: true, data: { added: data?.length ?? 0, leftOut } };
+}
+
+export type ToolFinding = { host: string; checkId: string; title: string; severity: FindingSeverity; cvssVector: string | null; evidence: string; remediation: string };
+export type ToolImport = { added: number; alreadyListed: number; notInScope: number; leftOut: number };
+
+/**
+ * Adds what the analyst picked from another tool's results (src/lib/toolImport),
+ * as drafts. The browser's preview isn't trusted: scope and secrets are checked
+ * again. One already listed is left exactly as it is.
+ */
+export async function importToolFindings(admin: SupabaseClient, engagement: EngagementRef, actorId: string, items: readonly ToolFinding[]): Promise<Loaded<ToolImport>> {
+  const [scope, listed] = await Promise.all([
+    admin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagement.id).eq("included", true).is("removed_at", null),
+    admin.from("engagement_findings").select("host, check_id").eq("engagement_id", engagement.id).limit(MAX_ENTRIES),
+  ]);
+  if (scope.error) return { ok: false, error: scope.error };
+  if (listed.error) return { ok: false, error: listed.error };
+  const included = new Set(((scope.data ?? []) as Array<{ host: string }>).map((s) => s.host));
+  const have = ((listed.data ?? []) as Array<{ host: string; check_id: string }>).map((f) => `${f.host} ${f.check_id}`);
+  const known = new Set(have);
+  const inScope = items.flatMap((i) => {
+    const host = normaliseScopeHost(i.host);
+    return host && included.has(host) ? [{ ...i, host }] : [];
+  });
+  const fresh = inScope.filter((i) => !known.has(`${i.host} ${i.checkId}`)).sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+  const adding = fresh.slice(0, Math.max(0, MAX_IMPORTED - have.length));
+  const counts = { alreadyListed: inScope.length - fresh.length, notInScope: items.length - inScope.length, leftOut: fresh.length - adding.length };
+  if (adding.length === 0) return { ok: true, data: { added: 0, ...counts } };
+  const { data, error } = await admin
+    .from("engagement_findings")
+    .upsert(
+      adding.map((i) => ({
+        engagement_id: engagement.id,
+        owner: engagement.owner,
+        source: "import",
+        host: i.host,
+        check_id: i.checkId,
+        severity: i.severity,
+        cvss_vector: i.cvssVector,
+        title: hideSecrets(i.title).slice(0, 300),
+        evidence: hideSecrets(i.evidence).slice(0, 4000),
+        remediation: hideSecrets(i.remediation).slice(0, 6000),
+        created_by: actorId,
+      })),
+      { onConflict: "engagement_id,host,check_id", ignoreDuplicates: true },
+    )
+    .select("id");
+  if (error) return { ok: false, error };
+  return { ok: true, data: { added: data?.length ?? 0, ...counts } };
 }
 
 /** Adds one log entry per completed scan of an in-scope system in the window. Scans already logged are skipped. */

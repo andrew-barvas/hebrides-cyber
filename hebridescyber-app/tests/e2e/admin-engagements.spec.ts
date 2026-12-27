@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signIn, ACCESS_TOKEN } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
+import { NESSUS } from "../../src/lib/toolImport/fixtures";
 
 // The admin Engagements tab (Exploit, P-07): an analyst books an engagement for
 // a customer found by email, sets its scope and record, is told in words why a
@@ -91,9 +92,11 @@ function newEngagement(reference: string, profile: string): Engagement {
   };
 }
 
-async function open(page: Page, opts: { failReloadAfterStop?: boolean } = {}) {
+/** `testing`: books an engagement whose window is already open, with one system in scope. */
+async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?: boolean } = {}) {
   let engagement: Engagement | null = null;
-  let scope: { host: string; included: boolean }[] = [];
+  let scope: { host: string; included: boolean }[] = opts.testing ? [{ host: "portal.example.com", included: true }] : [];
+  const findings: Record<string, unknown>[] = [];
   let contacts: Record<string, unknown>[] = [];
   let windows: Record<string, unknown>[] = [];
 
@@ -109,6 +112,13 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean } = {}) {
   const api = await mockApi(page, {
     "GET /api/admin/metrics": { json: METRICS },
     "GET /api/admin/engagements": () => ({ json: { customer: null, engagements: row(), totals: { settingUp: 3, testing: 2, endingSoon: 1, overdue: 0, reporting: 0 } } }),
+    "GET /api/admin/engagement-progress": () => ({ json: { coverage: [], lists: ["web"], findings, activity: [], defence: { shared: 0, answered: 0, noticedPercent: null } } }),
+    "POST /api/admin/engagement-progress": (call) => {
+      const { items } = call.body as { items: Record<string, unknown>[] };
+      findings.push(...items.map((i, n) => ({ ...i, id: `f${n}`, check_id: i.checkId, source: "import", area: null, cvss_vector: null, business_impact: "", attack_refs: [], status: "draft", withdrawn_reason: null, updated_at: "1" })));
+      return { json: { added: items.length, alreadyListed: 0, notInScope: 0, leftOut: 0 } };
+    },
+    "GET /api/admin/finding-library": { json: { entries: [{ id: "l1", title: "Weak lock-out", severity: "medium", area: null, cvss_vector: null, business_impact: "", remediation: "Lock it." }] } },
     // The engagement's Report panel (EngagementReportPanel): no report yet.
     "GET /api/admin/engagement-reports": { json: { report: null, items: [] } },
     // Its Re-check plan panel (RecheckPlanPanel): no plan yet.
@@ -117,6 +127,7 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean } = {}) {
     "POST /api/engagements": (call) => {
       const { reference, scanProfile } = call.body as { reference: string; scanProfile: string };
       engagement = newEngagement(reference, scanProfile);
+      if (opts.testing) engagement.state = "in_window";
       return { status: 201, json: { engagement } };
     },
     [`GET /api/engagements/${ID}`]: () =>
@@ -274,6 +285,33 @@ test("a re-check plan shows what is worth confirming and what is in the way, on 
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/plan-desk.png` });
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test("another tool's results are previewed in the browser, and only the ticked ones are sent", async ({ page }) => {
+  const api = await open(page, { testing: true });
+  await bookFor(page);
+  await page.getByRole("button", { name: "Bring in another tool's results" }).click();
+  await page.getByLabel(/Results file/).setInputFiles({ name: "scan.nessus", mimeType: "text/xml", buffer: Buffer.from(NESSUS) });
+  await expect(page.getByRole("checkbox", { name: /TLS Version 1.0/ })).toBeChecked();
+  await expect(page.getByText(/other\.example\.net \(1\)/)).toBeVisible();
+  const panel = page.getByRole("heading", { name: "Findings", exact: true }).locator("xpath=ancestor::section[1]");
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/import-desk.png` });
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/import-phone.png` });
+  await page.setViewportSize(desktop);
+  await page.getByRole("button", { name: "Add 1 as a draft" }).click();
+  await expect(page.getByText("1 finding brought in as drafts.")).toBeVisible();
+  await expect(page.getByText(/· from Nessus/)).toBeVisible();
+  const [sent] = api.to("POST", "/api/admin/engagement-progress").map((call) => call.body as { items: { evidence: string }[] });
+  expect(sent.items).toHaveLength(1);
+  expect(JSON.stringify(sent)).not.toMatch(/Winter2026|other\.example\.net/);
+
+  await page.getByText(/TLS Version 1.0/).click();
+  await page.getByRole("button", { name: "Save wording to the library" }).click();
+  await expect(page.getByRole("button", { name: "Save to the library" })).toBeDisabled();
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/library-desk.png` });
 });
 
 test("an active-testing engagement says our scans are passive, before and after booking", async ({ page }) => {

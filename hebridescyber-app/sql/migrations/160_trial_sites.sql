@@ -1,4 +1,4 @@
--- Migration 159: a website gets one free trial a year, even if the account that
+-- Migration 160: a website gets one free trial a year, even if the account that
 -- had it is deleted. The trials row (158) goes with the account, which let
 -- someone delete their account and have another trial of the same website.
 --

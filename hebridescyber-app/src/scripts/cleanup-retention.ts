@@ -158,7 +158,7 @@ async function main() {
     console.log(`[retention] removed ${signIns.deleted} sign-in(s) older than ${SIGN_IN_DAYS} days.`);
   }
 
-  // Which websites have had a free trial (migration 159).
+  // Which websites have had a free trial (migration 160).
   const trialSites = await deleteOldTrialSites(supabaseAdmin);
   if (trialSites.error) {
     console.error("[retention] trial_sites cleanup failed:", trialSites.error);
