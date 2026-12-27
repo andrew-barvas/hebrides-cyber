@@ -6,9 +6,8 @@ name: Schedule watchdog
 # run each ran 1-2 times a day, 6 to 17 hours apart (docs/THREAT-WATCH.md
 # §20.8). More cron lines don't help. Runs started by other events are not
 # affected, so this watchdog wakes whenever one of the frequently scheduled
-# workflows below finishes (and on its own cron). Each time, it dispatches
-# emerging-threats.yml if none of its scheduled or dispatched runs started in
-# the last 3 hours.
+# workflows below finishes (and on its own cron). Each time, it dispatches the
+# jobs customers wait on (the `kick` lines) that haven't started recently enough.
 #
 # Its second job, `late`, checks that every scheduled workflow has succeeded
 # recently enough and keeps one issue (label `scheduled-jobs`) naming those that
@@ -57,15 +56,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
         run: |
           set -euo pipefail
           # kick <workflow file> <minutes>: dispatch it when its newest scheduled
           # or dispatched run (cancelled and skipped ones aside; a running one
-          # counts) started longer ago than that.
+          # counts) started longer ago than that. A "Queue only" run of
+          # scheduled-scans.yml adds no daily scans, so it doesn't count.
           kick() {
             local wf="$1" max="$2" last age
-            last=$(gh run list -R "$REPO" --workflow "$wf" --limit 30 --json createdAt,event,conclusion \
-              --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch") | select(.conclusion != "cancelled" and .conclusion != "skipped")][0].createdAt // ""')
+            last=$(gh run list -R "$REPO" --workflow "$wf" --limit 100 --json createdAt,event,conclusion,displayTitle \
+              --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch") | select(.conclusion != "cancelled" and .conclusion != "skipped") | select(.displayTitle != "Queue only")][0].createdAt // ""')
             if [ -n "$last" ]; then
               age=$(( ($(date -u +%s) - $(date -u -d "$last" +%s)) / 60 ))
             else
@@ -80,6 +81,14 @@ jobs:
           }
           kick emerging-threats.yml 180
           kick scan-windows.yml 60
+          kick uptime-sync.yml 30
+          kick scheduled-reports.yml 60
+          # A day GitHub skipped. A site scanned in the last 18 hours isn't scanned again.
+          kick scheduled-scans.yml 1560
+          # Switched off, it would skip itself and be started again every time.
+          if [ "$THREAT_WATCH_ENABLED" = "true" ]; then
+            kick webhook-deliveries.yml 30
+          fi
 
   late:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' }}

@@ -22,7 +22,7 @@ const WEEKLY = 9 * DAY;
 const MONTHLY = 34 * DAY;
 
 /** @typedef {{ file: string, maxHours: number, what: string }} Job */
-/** @typedef {{ created_at: string, conclusion: string | null }} Run */
+/** @typedef {{ created_at: string, conclusion: string | null, display_title?: string }} Run */
 /** @typedef {{ file: string, what: string, problem: string }} Problem */
 /** @typedef {(method: string, path: string, body?: Record<string, unknown>) => Promise<any>} Api */
 
@@ -63,6 +63,9 @@ export const JOBS = [
 export const UNWATCHED = {
   "schedule-watchdog.yml": "It runs this check, so it can't report that it stopped.",
 };
+
+/** The title of a scheduled-scans.yml run that adds no daily scans (its `run-name`). */
+export const QUEUE_ONLY_TITLE = "Queue only";
 
 const LABEL = "scheduled-jobs";
 const TITLE = "Scheduled jobs that have stopped succeeding";
@@ -111,7 +114,7 @@ export async function checkJobs(api, jobs = JOBS, now = new Date()) {
       const workflow = byFile.get(job.file);
       // Runs for a pull request or push say nothing about the schedule.
       const pages = workflow ? await Promise.all(["schedule", "workflow_dispatch"].map((event) => api("GET", `/actions/workflows/${job.file}/runs?event=${event}&per_page=100`))) : [];
-      const runs = pages.flatMap((p) => p.workflow_runs).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+      const runs = pages.flatMap((p) => p.workflow_runs).filter((r) => r.display_title !== QUEUE_ONLY_TITLE).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
       return { job, problem: judge(job, workflow, runs, now) };
     }),
   );
