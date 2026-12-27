@@ -4,10 +4,10 @@
 -- the limit goes there: a browser left signed in on a lost device reads nothing
 -- after that, however often it renewed its token. The API refuses the same
 -- sign-ins (src/lib/signInAge.ts, which must name the same number of days).
--- account_sessions() leaves them out of "Signed-in devices" too.
 --
--- Only the two "30 days" lines are new; the rest is as 146 left it.
--- To undo, re-run both functions from 146. Safe to re-run.
+-- In session_meets_two_factor() only the "30 days" line is new; the rest is as
+-- 146 left it. To undo, re-run it from 146 and drop delete_old_sign_ins().
+-- Safe to re-run.
 
 create or replace function public.session_meets_two_factor()
 returns boolean
@@ -42,20 +42,23 @@ $$;
 revoke execute on function public.session_meets_two_factor() from public, anon;
 grant execute on function public.session_meets_two_factor() to authenticated;
 
-create or replace function public.account_sessions(p_user uuid)
-returns table (id uuid, created_at timestamptz, last_active timestamptz, user_agent text, two_step boolean)
+-- The nightly retention job removes them, so Supabase itself stops renewing
+-- them and accepting account changes from them. Until then they stay in
+-- "Signed-in devices", where their owner can see them. Refresh tokens go with
+-- the sign-in (Supabase's own foreign key).
+create or replace function public.delete_old_sign_ins()
+returns integer
 language sql
-stable
 security definer
 set search_path = ''
 as $$
-  select s.id, s.created_at, greatest(s.created_at, s.refreshed_at at time zone 'utc'), s.user_agent, coalesce(s.aal::text = 'aal2', false)
-  from auth.sessions s
-  where s.user_id = p_user and (s.not_after is null or s.not_after > now())
-    and (s.created_at is null or s.created_at > now() - interval '30 days')
-  order by 3 desc
-  limit 100;
+  with ended as (
+    delete from auth.sessions s
+    where s.created_at <= now() - interval '30 days'
+    returning 1
+  )
+  select count(*)::integer from ended;
 $$;
 
-revoke execute on function public.account_sessions(uuid) from public, anon, authenticated;
-grant execute on function public.account_sessions(uuid) to service_role;
+revoke execute on function public.delete_old_sign_ins() from public, anon, authenticated;
+grant execute on function public.delete_old_sign_ins() to service_role;

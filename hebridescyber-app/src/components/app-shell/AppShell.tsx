@@ -18,10 +18,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CloudOff, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { getSession, getMfaAssuranceLevel } from "@/lib/auth";
+import { endOldSignIn, getSession, getMfaAssuranceLevel } from "@/lib/auth";
 import { readForSure } from "@/lib/saveForSure";
-import { SIGN_IN_DAYS, signInTooOld } from "@/lib/signInAge";
+import { SIGN_IN_DAYS, signInEnded } from "@/lib/signInAge";
 import type { Plan } from "@/components/PlanUpsell";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -100,15 +101,13 @@ export default function AppShell({ children, threatWatch = false }: { children: 
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      if (await endOldSignIn()) {
+        if (!cancelled) setStatus("too-old");
+        return;
+      }
       const session = await getSession();
       if (!session) {
         if (!cancelled) setStatus("signed-out");
-        return;
-      }
-      if (signInTooOld(session.access_token)) {
-        // The server refuses it from now on, so end it here and say why.
-        await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
-        if (!cancelled) setStatus("too-old");
         return;
       }
       const { currentLevel, nextLevel } = await getMfaAssuranceLevel();
@@ -144,14 +143,13 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     return () => data.subscription.unsubscribe();
   }, []);
 
-  // A page left open past the limit: end it here, before every button answers
-  // with an error.
+  // A page left open past the limit says so, but stays: there may be something
+  // typed on it. The sign-in itself ends at /login (getUser).
+  const [ended, setEnded] = useState(false);
   const accessToken = identity?.accessToken;
   useEffect(() => {
     if (!accessToken) return;
-    const timer = setInterval(() => {
-      if (signInTooOld(accessToken)) setAttempt((n) => n + 1);
-    }, 60_000);
+    const timer = setInterval(() => setEnded(signInEnded(accessToken)), 60_000);
     return () => clearInterval(timer);
   }, [accessToken]);
 
@@ -209,6 +207,15 @@ export default function AppShell({ children, threatWatch = false }: { children: 
             />
           )}
           {status === "ready" && value && <IdleCover />}
+          {status === "ready" && ended && (
+            <Alert variant="warning" role="alert" title="Your session has ended" className="sticky top-2 z-40 mb-6 bg-cyberpanel print:hidden">
+              It has been {SIGN_IN_DAYS} days since you signed in, so nothing more can be saved from this page. Copy anything you need, then{" "}
+              <Link href={`/login?redirect=${encodeURIComponent(pathname)}`} className="text-neon underline">
+                sign in again
+              </Link>
+              .
+            </Alert>
+          )}
           {status === "ready" && value && <TermsPrompt token={value.accessToken} />}
           {status === "ready" && value && <AppSessionContext.Provider value={value}>{children}</AppSessionContext.Provider>}
         </div>

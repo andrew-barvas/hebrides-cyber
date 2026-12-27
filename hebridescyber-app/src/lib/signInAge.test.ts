@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { sessionMayAct } from "./sessionAssurance";
-import { SIGN_IN_DAYS, signedInAt, signInTooOld } from "./signInAge";
+import { SIGN_IN_DAYS, signedInAt, signInEnded, signInTooOld } from "./signInAge";
 
 const now = new Date("2026-12-27T12:00:00Z");
 const daysAgo = (d: number) => Math.floor(now.getTime() / 1000 - d * 86_400);
@@ -30,6 +30,18 @@ describe("how old a sign-in is", () => {
     const old = token({ aal: "aal2", amr: [{ method: "otp", timestamp: 1 }] });
     const fresh = token({ aal: "aal2", amr: [{ method: "otp", timestamp: Math.floor(Date.now() / 1000) }] });
     expect([sessionMayAct(user, old), sessionMayAct(user, fresh), sessionMayAct(user, token({ aal: "aal1" }))]).toEqual([false, true, false]);
+  });
+
+  it("goes by the server's clock in a browser, and ends before the server would refuse", () => {
+    const made = (iat: number, began: number) => token({ iat, amr: [{ method: "otp", timestamp: began }] });
+    const HOUR = 3600;
+    // Signed in just now, on a device whose clock is anything at all.
+    expect(signInEnded(made(1_000_000, 1_000_000))).toBe(false);
+    expect(signInEnded(made(4_000_000_000, 4_000_000_000))).toBe(false);
+    const limit = SIGN_IN_DAYS * 86_400;
+    expect(signInEnded(made(1_000_000 + limit - HOUR, 1_000_000))).toBe(true);
+    expect(signInEnded(made(1_000_000 + limit - HOUR - 1, 1_000_000))).toBe(false);
+    expect(signInEnded("tok")).toBe(false);
   });
 
   it("is the same number of days as the database", () => {

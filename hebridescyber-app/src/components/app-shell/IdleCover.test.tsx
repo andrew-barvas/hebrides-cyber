@@ -29,6 +29,25 @@ describe("IdleCover", () => {
     expect(cover()).toBeNull();
   });
 
+  it("keeps the keyboard, screen readers and the printer off what it covers, and gives focus back", () => {
+    const { container } = render(
+      <>
+        <input aria-label="note" />
+        <IdleCover />
+      </>
+    );
+    screen.getByLabelText("note").focus();
+    pass(IDLE_MINUTES * MIN);
+    expect(screen.getByRole("button", { name: "Show my dashboard" })).toHaveFocus();
+    expect(container).toHaveAttribute("inert");
+    expect(container).toHaveClass("print:hidden");
+    expect(cover()).not.toHaveAttribute("inert");
+    fireEvent.click(screen.getByRole("button", { name: "Show my dashboard" }));
+    expect(container).not.toHaveAttribute("inert");
+    expect(container).not.toHaveClass("print:hidden");
+    expect(screen.getByLabelText("note")).toHaveFocus();
+  });
+
   it("stays open while it is used", () => {
     render(<IdleCover />);
     for (let i = 0; i < 6; i++) {

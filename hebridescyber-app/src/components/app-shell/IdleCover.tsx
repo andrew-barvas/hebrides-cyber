@@ -8,7 +8,7 @@
 // Tabs share the time of the last use through localStorage, so reading in one
 // tab doesn't cover the others. Nothing on the page is lost: it is covered, not
 // taken away.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -76,17 +76,39 @@ export default function IdleCover() {
     };
   }, [markUsed]);
 
+  // Nothing beneath can be reached by keyboard, read out or printed, and the
+  // person goes back to where they were.
+  const cover = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!covered) return;
+    const back = document.activeElement;
+    const beneath = [...document.body.children].filter((e) => e !== cover.current && !e.hasAttribute("inert"));
+    for (const e of beneath) {
+      e.setAttribute("inert", "");
+      e.classList.add("print:hidden");
+    }
+    button.current?.focus();
+    return () => {
+      for (const e of beneath) {
+        e.removeAttribute("inert");
+        e.classList.remove("print:hidden");
+      }
+      if (back instanceof HTMLElement) back.focus();
+    };
+  }, [covered]);
+
   if (!covered) return null;
   // On the body, above any open dialog, and usable even while one holds the page.
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Dashboard hidden" className="pointer-events-auto fixed inset-0 z-[1000] flex items-center justify-center overflow-auto bg-cyberbg p-4 text-cybertext print:hidden">
+    <div ref={cover} role="dialog" aria-modal="true" aria-label="Dashboard hidden" className="pointer-events-auto fixed inset-0 z-[1000] flex items-center justify-center overflow-auto bg-cyberbg p-4 text-cybertext">
       <EmptyState
         icon={<EyeOff />}
         title="We've hidden your dashboard"
         description={`Nobody had used it for ${IDLE_MINUTES} minutes. Nothing has changed, and you're still signed in.`}
         action={
           <Button
-            autoFocus
+            ref={button}
             onClick={() => {
               written.current = 0;
               markUsed(Date.now());

@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const { getSessionMock, getMfaMock, replaceMock, subscriptionRow, subscriptionError, signOutMock, authListener } = vi.hoisted(() => ({
+const { getSessionMock, getMfaMock, replaceMock, subscriptionRow, subscriptionError, endOldMock, authListener } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
   getMfaMock: vi.fn(),
   replaceMock: vi.fn(),
   subscriptionRow: { current: null as Record<string, unknown> | null },
   subscriptionError: { current: [] as boolean[] },
-  signOutMock: vi.fn(async () => ({ error: null })),
+  endOldMock: vi.fn(async () => false),
   authListener: { current: null as ((event: string, session: unknown) => void) | null },
 }));
 
@@ -19,12 +19,12 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/auth", () => ({
   getSession: getSessionMock,
   getMfaAssuranceLevel: getMfaMock,
+  endOldSignIn: endOldMock,
 }));
 
 vi.mock("@/lib/supabaseClient", () => ({
   supabase: {
     auth: {
-      signOut: signOutMock,
       onAuthStateChange: (cb: (event: string, session: unknown) => void) => {
         authListener.current = cb;
         return { data: { subscription: { unsubscribe: vi.fn() } } };
@@ -56,6 +56,7 @@ const session = { user: { id: "user-1", email: "owner@example.com" }, access_tok
 
 beforeEach(() => {
   getSessionMock.mockReset().mockResolvedValue(session);
+  endOldMock.mockReset().mockResolvedValue(false);
   getMfaMock.mockReset().mockResolvedValue({ currentLevel: "aal1", nextLevel: "aal1" });
   replaceMock.mockReset();
   subscriptionError.current = [];
@@ -194,15 +195,33 @@ describe("AppShell", () => {
 });
 
 it("ends a sign-in that is 30 days old, and says why instead of showing the dashboard", async () => {
-  const began = Math.floor(Date.now() / 1000) - 31 * 86_400;
-  getSessionMock.mockResolvedValue({ ...session, access_token: `h.${btoa(JSON.stringify({ amr: [{ method: "otp", timestamp: began }] }))}.s` });
+  endOldMock.mockResolvedValue(true);
   render(
     <AppShell>
       <SessionProbe />
     </AppShell>
   );
   expect(await screen.findByText(/It has been 30 days since you signed in/)).toBeInTheDocument();
-  expect(signOutMock).toHaveBeenCalledWith({ scope: "local" });
+  expect(getSessionMock).not.toHaveBeenCalled();
   expect(screen.queryByTestId("probe")).toBeNull();
   expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", expect.stringContaining("/login?redirect="));
+});
+
+it("tells someone whose sign-in ends while the page is open, without taking the page away", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const began = Math.floor(Date.now() / 1000) - 31 * 86_400;
+    getSessionMock.mockResolvedValue({ ...session, access_token: `h.${btoa(JSON.stringify({ iat: began + 31 * 86_400, amr: [{ method: "otp", timestamp: began }] }))}.s` });
+    render(
+      <AppShell>
+        <input aria-label="note" />
+      </AppShell>
+    );
+    fireEvent.change(await screen.findByLabelText("note"), { target: { value: "half written" } });
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(screen.getByRole("alert")).toHaveTextContent(/nothing more can be saved from this page/);
+    expect(screen.getByLabelText("note")).toHaveValue("half written");
+  } finally {
+    vi.useRealTimers();
+  }
 });
