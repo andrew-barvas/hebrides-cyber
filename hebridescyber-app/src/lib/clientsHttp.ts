@@ -1,7 +1,7 @@
 // Who may use /api/clients, and how a failure is answered.
-import type { NextApiRequest, NextApiResponse } from "next";
+import type { NextApiResponse } from "next";
 import { z } from "zod";
-import { authenticateApiRequest, supabaseAdmin } from "./apiAuth";
+import { supabaseAdmin, type authenticateApiRequest } from "./apiAuth";
 import { respondInternalError } from "./apiError";
 import type { ClientFailure } from "./clients";
 import { planGate } from "./planAccess";
@@ -13,8 +13,7 @@ export const clientName = z.string().trim().min(1, "can't be empty").max(80, "mu
  * changing clients needs the Agency plan. `heldToo` lets in an account that has
  * left it, to see and delete what we still hold: `onPlan` says which it is.
  */
-export async function requireAgency(req: NextApiRequest, res: NextApiResponse, { heldToo = false } = {}): Promise<{ ownerId: string; onPlan: boolean } | null> {
-  const caller = await authenticateApiRequest(req);
+export async function requireAgency(caller: Awaited<ReturnType<typeof authenticateApiRequest>>, res: NextApiResponse, { heldToo = false } = {}): Promise<{ ownerId: string; onPlan: boolean } | null> {
   if (!caller) {
     res.status(401).json({ error: "Missing or invalid Authorization header" });
     return null;

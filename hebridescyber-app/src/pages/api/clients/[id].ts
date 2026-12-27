@@ -2,7 +2,7 @@
 // DELETE /api/clients/:id                               forget the client; its sites and scans stay. On any plan
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
-import { supabaseAdmin } from "@/lib/apiAuth";
+import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { deleteClient, updateClient } from "@/lib/clients";
 import { clientName, requireAgency, respondClientFailure } from "@/lib/clientsHttp";
@@ -17,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "PATCH, DELETE");
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const caller = await requireAgency(req, res, { heldToo: req.method === "DELETE" });
+  const caller = await requireAgency(await authenticateApiRequest(req), res, { heldToo: req.method === "DELETE" });
   if (!caller) return;
   const { ownerId } = caller;
   const id = z.string().uuid().safeParse(req.query.id);

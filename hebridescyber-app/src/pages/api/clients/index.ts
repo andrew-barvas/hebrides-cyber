@@ -4,7 +4,7 @@
 // An account that has left the plan gets { kept } from GET: names and sites only.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
-import { supabaseAdmin } from "@/lib/apiAuth";
+import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { createClient, keptClients, loadClients, summariseClients } from "@/lib/clients";
@@ -19,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "GET, POST");
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const caller = await requireAgency(req, res, { heldToo: req.method === "GET" });
+  const caller = await requireAgency(await authenticateApiRequest(req), res, { heldToo: req.method === "GET" });
   if (!caller) return;
   const { ownerId } = caller;
 
