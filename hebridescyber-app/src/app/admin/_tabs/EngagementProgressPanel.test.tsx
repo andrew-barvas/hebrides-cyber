@@ -9,11 +9,14 @@ vi.mock("../_shared", async (original) => ({ ...(await original<typeof import(".
 
 const FINDING = { id: "f1", source: "scan", host: "a.example", check_id: "x", area: null, severity: "high", cvss_vector: null, title: "Old software", evidence: "", business_impact: "", remediation: "", attack_refs: [], status: "draft", withdrawn_reason: null, scan_id: null, found_at: "2026-12-02T09:00:00Z", confirmed_at: null, updated_at: "1" };
 const ENTRY = { id: "a1", host: "a.example", area: null, kind: "automated", description: "Automated checks", source_ip: null, started_at: "2026-12-02T09:00:00Z", ended_at: null, shared_at: null, response: null, noticed_at: null, response_note: "", responded_at: null };
+const ENTRY_KEPT = { id: "l1", title: "Weak lock-out", severity: "low", area: "ATHN", cvss_vector: null, business_impact: "Guessing works.", remediation: "Lock it." };
 let findings: object[];
+let library: object[];
 
 beforeEach(() => {
   findings = [FINDING];
-  apiFetch.mockReset().mockImplementation(async (_url: string, _token: string, init?: RequestInit) => (init ? { added: 1, shared: 1 } : { coverage: fullCoverage([]), lists: ["web"], findings, activity: [ENTRY], defence: summariseDefence([]) }));
+  library = [ENTRY_KEPT];
+  apiFetch.mockReset().mockImplementation(async (url: string, _token: string, init?: RequestInit) => (init ? { added: 1, shared: 1 } : url === "/api/admin/finding-library" ? { entries: library } : { coverage: fullCoverage([]), lists: ["web"], findings, activity: [ENTRY], defence: summariseDefence([]) }));
 });
 
 const show = (state: "in_window" | "scoped" = "in_window") => render(<EngagementProgressPanel engagementId="e1" state={state} hosts={["a.example"]} token="t" />);
@@ -51,6 +54,51 @@ describe("EngagementProgressPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm and show the customer" }));
     await waitFor(() => expect(sent()).toMatchObject({ action: "edit_finding", findingId: "f1", status: "confirmed", changes: { title: "Out-of-date software", area: null, cvssVector: null } }));
     expect(sent().changes).not.toHaveProperty("host");
+  });
+
+  it("fills a new finding from the library, keeping the system and evidence", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a finding by hand" }));
+    fireEvent.change(screen.getByLabelText("System"), { target: { value: "a.example" } });
+    fireEvent.change(document.getElementById("new-finding-evidence")!, { target: { value: "Seen it" } });
+    fireEvent.change(document.getElementById("new-finding-library")!, { target: { value: "l1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add as draft" }));
+    await waitFor(() => expect(sent()).toEqual({ engagementId: "e1", action: "add_finding", finding: { host: "a.example", title: "Weak lock-out", severity: "low", area: "ATHN", cvssVector: null, evidence: "Seen it", businessImpact: "Guessing works.", remediation: "Lock it." } }));
+  });
+
+  it("saves wording to the library with the customer taken out, once someone has read it", async () => {
+    findings = [{ ...FINDING, evidence: "secret detail", remediation: "Update https://a.example/x" }];
+    show();
+    fireEvent.click(await screen.findByText(/Old software/));
+    fireEvent.click(screen.getByRole("button", { name: "Save wording to the library" }));
+    const save = await screen.findByRole("button", { name: "Save to the library" });
+    expect(screen.getByDisplayValue("Update [the system]")).toBeInTheDocument();
+    expect(save).toBeDisabled();
+    fireEvent.click(screen.getByLabelText(/names no customer/));
+    fireEvent.click(save);
+    await waitFor(() => expect(sent()).toMatchObject({ action: "save", engagementId: "e1", entry: { title: "Old software", remediation: "Update [the system]" } }));
+    expect(JSON.stringify(sent())).not.toContain("secret detail");
+  });
+
+  it("deletes a library entry, and still works when the library can't be read", async () => {
+    const { unmount } = show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Weak lock-out from the library" }));
+    await waitFor(() => expect(sent()).toEqual({ action: "delete", id: "l1" }));
+    unmount();
+    const before = apiFetch.getMockImplementation()!;
+    apiFetch.mockImplementation(async (url: string, ...rest: unknown[]) => {
+      if (url === "/api/admin/finding-library") throw new Error("down");
+      return before(url, ...rest);
+    });
+    show();
+    expect(await screen.findByText(/library couldn't be loaded/i)).toBeInTheDocument();
+    expect(screen.getByText(/Old software/)).toBeInTheDocument();
+  });
+
+  it("marks a finding that came from another tool", async () => {
+    findings = [{ ...FINDING, source: "import", check_id: "import:nessus:1" }];
+    show();
+    expect(await screen.findByText(/from Nessus/)).toBeInTheDocument();
   });
 
   it("withdraws a confirmed finding only with a reason", async () => {
