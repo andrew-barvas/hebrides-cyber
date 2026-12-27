@@ -885,8 +885,9 @@ worst site first, open findings by severity (false positives and accepted or
 snoozed findings excluded), known-exploited counts, issues shared by more than
 one site, and the top priorities per site. White-labelled with the account's
 branding. Answers `application/pdf` by default, or `?format=html` for the same
-report as HTML. Session or API key. The PDF is generated on request and not
-stored.
+report as HTML. Add `?client=<id>` for one client's sites, with their name on it
+(the id is in the answer of `GET /api/clients`, which needs a sign-in). Session
+or API key. The PDF is generated on request and not stored.
 
 ```bash
 curl -o portfolio.pdf https://www.hebridescyber.co.uk/api/portfolio-report \
@@ -894,7 +895,8 @@ curl -o portfolio.pdf https://www.hebridescyber.co.uk/api/portfolio-report \
 ```
 
 `403 { "code": "plan_required" }` below an active Agency plan; `404 { "code":
-"no_sites" }` when nothing is monitored yet; `429` when rate-limited.
+"no_sites" }` when nothing is monitored yet, `no_client` or `no_client_sites`
+for a client that isn't yours or has no sites; `429` when rate-limited.
 
 ### `GET /POST /PATCH /DELETE /api/account/scheduled-reports`
 

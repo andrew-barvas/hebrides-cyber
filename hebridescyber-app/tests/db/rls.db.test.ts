@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -128,6 +128,8 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   audit_log_explained: { sql: "insert into audit_log_explained (kind, day, note) values ('day', current_date, $1)", param: "a note long enough" },
   audit_log_check: { sql: "insert into audit_log_check (checked_at, ok) values (now(), $1::boolean)", param: "true" },
   trial_sites: { sql: "insert into trial_sites (site_hash) values (repeat($1::text, 64))", param: "d" },
+  clients: { sql: "insert into clients (owner, name) values ($1, 'New client')", param: A },
+  client_sites: { sql: "insert into client_sites (owner, host, client_id) values ($1, 'new.test', gen_random_uuid())", param: A },
   usage_monthly: { sql: "insert into usage_monthly (owner, month, kind) values ($1, '2026-01-01', 'api_call')", param: A },
   trials: { sql: "insert into trials (owner, site, ends_on) values ($1, 'x.test', current_date)", param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },

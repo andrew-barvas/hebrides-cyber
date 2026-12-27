@@ -1,0 +1,100 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import ClientsPanel from "./ClientsPanel";
+
+const none = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+const site = (host: string, over: object = {}) => ({ host, scanId: `scan-${host}`, completedAt: "2026-12-20T00:00:00Z", score: 80, counts: none, exploited: 0, stale: false, ...over });
+const GARAGE = { id: "c-garage", name: "Garage", score: 60, counts: { ...none, critical: 1, high: 2 }, exploited: 1, notScanned: 1, outOfDate: 0, sites: [site("garage.test", { score: 60 }), site("new.test", { scanId: null, score: null, completedAt: null, stale: true })] };
+const BAKERY = { id: "c-bakery", name: "Bakery", score: 90, counts: none, exploited: 0, notScanned: 0, outOfDate: 0, sites: [site("bakery.test")] };
+const ANSWER = { clients: [GARAGE, BAKERY], archived: [{ id: "c-old", name: "Old Ltd" }], unassigned: [site("spare.test")] };
+
+type Reply = { status?: number; body?: unknown };
+let replies: Record<string, Reply>;
+const calls: { method: string; url: string; body: unknown }[] = [];
+beforeEach(() => {
+  calls.length = 0;
+  replies = { "GET /api/clients": { body: ANSWER } };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    calls.push({ method, url, body: init.body ? JSON.parse(init.body as string) : null });
+    const r = replies[`${method} ${url}`] ?? { body: { ok: true } };
+    return new Response(JSON.stringify(r.body), { status: r.status ?? 200 });
+  }));
+});
+afterEach(() => vi.unstubAllGlobals());
+const sent = (method: string) => calls.filter((c) => c.method === method);
+const card = async (name: string) => (await screen.findByRole("heading", { name })).closest("li")!;
+
+describe("ClientsPanel", () => {
+  it("shows each client in the order given, with what they need and what we don't know", async () => {
+    render(<ClientsPanel token="t" />);
+    const garage = await card("Garage");
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Garage", "Bakery"]);
+    expect(garage).toHaveTextContent("60");
+    expect(garage).toHaveTextContent("1 critical, 2 high");
+    expect(garage).toHaveTextContent("1 known to be exploited by attackers");
+    expect(garage).toHaveTextContent("1 of 2 sites not scanned yet");
+    expect(await card("Bakery")).toHaveTextContent("No critical or high findings");
+    expect(screen.getByText(/1 site has no client/)).toHaveTextContent("spare.test");
+  });
+
+  it("never calls a client with nothing scanned clear", async () => {
+    replies["GET /api/clients"].body = { ...ANSWER, clients: [{ ...BAKERY, score: null, notScanned: 1, sites: [site("bakery.test", { scanId: null, score: null })] }, { ...BAKERY, id: "c-none", name: "Empty", score: null, sites: [] }] };
+    render(<ClientsPanel token="t" />);
+    expect(await card("Bakery")).not.toHaveTextContent("No critical or high findings");
+    expect(await card("Empty")).toHaveTextContent("No sites yet");
+    expect(within(await card("Empty")).queryByRole("button", { name: /report/i })).toBeNull();
+  });
+
+  it("adds a client, and says why when it can't", async () => {
+    render(<ClientsPanel token="t" />);
+    await card("Garage");
+    replies["POST /api/clients"] = { status: 409, body: { error: "You already have a client with that name." } };
+    fireEvent.change(screen.getByLabelText("Client name"), { target: { value: "Garage" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add client" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You already have a client with that name.");
+    expect(screen.getByLabelText("Client name")).toHaveValue("Garage");
+    expect(sent("POST")[0].body).toEqual({ name: "Garage" });
+  });
+
+  it("sets a client's name and sites together, showing where a site is now", async () => {
+    render(<ClientsPanel token="t" />);
+    fireEvent.click(within(await card("Bakery")).getByRole("button", { name: "Edit Bakery" }));
+    const form = screen.getByRole("form", { name: "Edit Bakery" });
+    expect(within(form).getByRole("checkbox", { name: "bakery.test" })).toBeChecked();
+    fireEvent.click(within(form).getByRole("checkbox", { name: "garage.test (now Garage)" }));
+    fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Bakery Ltd" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent("PATCH")).toEqual([{ method: "PATCH", url: "/api/clients/c-bakery", body: { name: "Bakery Ltd", hosts: ["bakery.test", "garage.test"] } }]));
+    await waitFor(() => expect(sent("GET")).toHaveLength(2));
+  });
+
+  it("asks before deleting, and says what stays", async () => {
+    render(<ClientsPanel token="t" />);
+    fireEvent.click(within(await card("Bakery")).getByRole("button", { name: "Edit Bakery" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete client" }));
+    expect(sent("DELETE")).toHaveLength(0);
+    expect(screen.getByText(/sites, scans and findings stay/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete Bakery" }));
+    await waitFor(() => expect(sent("DELETE").map((c) => c.url)).toEqual(["/api/clients/c-bakery"]));
+  });
+
+  it("brings an archived client back", async () => {
+    render(<ClientsPanel token="t" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Bring back Old Ltd" }));
+    await waitFor(() => expect(sent("PATCH")).toMatchObject([{ url: "/api/clients/c-old", body: { archived: false } }]));
+  });
+
+  it("says when the list couldn't be loaded, not that there are no clients", async () => {
+    replies["GET /api/clients"] = { status: 500, body: { error: "Could not load your clients. Try again." } };
+    render(<ClientsPanel token="t" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your clients");
+    expect(screen.queryByText(/Add your first client/)).toBeNull();
+  });
+
+  it("explains itself before there are any clients", async () => {
+    replies["GET /api/clients"].body = { clients: [], archived: [], unassigned: [site("spare.test")] };
+    render(<ClientsPanel token="t" />);
+    expect(await screen.findByText("Add your first client")).toBeInTheDocument();
+  });
+});

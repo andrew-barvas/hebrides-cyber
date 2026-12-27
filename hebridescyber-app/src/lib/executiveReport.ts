@@ -64,6 +64,8 @@ export type ExecutiveReportInput = {
    */
   showThreatWatch?: boolean;
   branding?: ReportBranding;
+  /** The agency's client whose site this is (clients.ts). */
+  clientName?: string;
   now?: Date;
 };
 
@@ -320,7 +322,7 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
   .arrow { color: ${REPORT_MUTED}; font-size: 12px; } .chokepoints { background: #f1f7f4; border: 1px solid #0b7a5b33; border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
   .foot { margin-top: 26px; padding-top: 8px; border-top: 1px solid #d5dde5; font-size: 10px; color: ${REPORT_MUTED}; }
 </style></head><body>
-  <div class="head">${logo ? `<img src="${e(logo)}" alt="${e(brandName)}" />` : ""}<div><h1>${e(brandName)}</h1><div class="muted">Security assessment report</div></div></div>
+  <div class="head">${logo ? `<img src="${e(logo)}" alt="${e(brandName)}" />` : ""}<div><h1>${e(brandName)}</h1><div class="muted">Security assessment report${input.clientName ? ` · Prepared for ${e(input.clientName)}` : ""}</div></div></div>
   <p class="meta"><b>Site:</b> ${e(input.targetUrl)} &nbsp; <b>Scanned:</b> ${e(scanned)} &nbsp; <b>Report date:</b> ${e(generated)}</p>
 
   <div class="overview">

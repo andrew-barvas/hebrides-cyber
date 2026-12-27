@@ -103,6 +103,11 @@ describe("renderExecutiveReportHtml", () => {
     expect(renderExecutiveReportHtml(input({ branding: { logoUrl: "https://cdn.test/l.png" } }))).toContain("<h1>Security Report</h1>");
   });
 
+  it("names the client it was made for, escaped, and only when there is one", () => {
+    expect(renderExecutiveReportHtml(input({ clientName: "Smith <& Sons>" }))).toContain("Prepared for Smith &lt;&amp; Sons&gt;");
+    expect(renderExecutiveReportHtml(input({}))).not.toContain("Prepared for");
+  });
+
   it("escapes finding text and branding so a hostile value cannot inject markup", () => {
     const html = renderExecutiveReportHtml(input({ findings: [f({ title: `<img src=x onerror="alert(1)">`, severity: "high", detail: "<script>x</script>" })], branding: { name: `"><script>y</script>` } }));
     expect(html).not.toContain("<script>");

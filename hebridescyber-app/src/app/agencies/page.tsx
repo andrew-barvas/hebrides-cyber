@@ -24,6 +24,11 @@ const capabilities: Capability[] = [
     body: "See every client site at a glance: latest score, trend, open findings and last scan date. Worst scores surface first so you catch problems before your clients do.",
   },
   {
+    icon: "🗂️",
+    title: "Clients in order of need",
+    body: "Group sites by client and see who needs help first: exploited, critical and high findings, average score, and which sites are still to be scanned. Then download a report for that client alone, with their name on it.",
+  },
+  {
     icon: "🎨",
     title: "White-label PDF reports",
     body: "Upload your logo and company name, and every PDF Security Score report you send carries your brand, not ours.",
@@ -67,6 +72,7 @@ const pricingFeatures = [
   "Up to 15 client sites",
   "Daily scheduled scans",
   "Fleet overview dashboard",
+  "Clients list, with a report for each client",
   "White-label PDF reports",
   "Per-site scan profiles",
   "Priority email support",

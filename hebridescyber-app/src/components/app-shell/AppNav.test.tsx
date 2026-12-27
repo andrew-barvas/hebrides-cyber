@@ -69,6 +69,16 @@ describe("AppSidebar", () => {
   });
 });
 
+describe("clients", () => {
+  const plan = (p: "agency" | "pro") => render(<AppSidebar summary={{ plan: p, billingPlan: p, planStatus: "active" }} />);
+  it("is in the menu on the Agency plan only", () => {
+    plan("pro").unmount();
+    expect(screen.queryByRole("link", { name: "Clients" })).toBeNull();
+    plan("agency");
+    expect(screen.getByRole("link", { name: "Clients" })).toHaveAttribute("href", "/dashboard/clients");
+  });
+});
+
 describe("testing engagements", () => {
   it("is near the top for someone who has one, and absent otherwise", () => {
     expect(navItems().map((i) => i.label)).not.toContain("Testing engagements");

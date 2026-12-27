@@ -168,6 +168,9 @@ const CASES: Case[] = [
   c("trust-documents/requests/[id]", "POST", "docRequest", () => ({ decision: "decline" })),
   c("trust-documents/[id]", "PATCH", "document", () => ({ title: "Renamed" })),
   c("trust-documents/[id]", "DELETE", "document"),
+  ask("portfolio-report", (i) => ({ client: i.client, format: "html" })),
+  c("clients/[id]", "PATCH", "client", () => ({ name: "Renamed" })),
+  c("clients/[id]", "DELETE", "client"),
   c("fix-plans/[id]", "DELETE", "plan"),
   c("v1/scans/[id]", "GET", "scan"),
   c("v1/scans/[id]/compliance", "GET", "scan"),
@@ -363,6 +366,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("threat_guidance", { threat_id, kind: "fix", text: "Update it" });
     ids.exposure = await seed("threat_exposures", { owner, threat_id, asset_id: ids.threatAsset, verdict: "exposed", confidence: "high", reason: "version_in_range", status: "open" });
     ids.mitigation = await seed("threat_exposure_mitigations", { owner, exposure_id: ids.exposure, description: "Old rule" });
+    ids.client = await seed("clients", { owner, name: "Ann's client" });
+    await seed("client_sites", { owner, host: HOST, client_id: ids.client });
     ids.search = await seed("threat_searches", { owner, query: "?q=exchange" });
     ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
     ids.findingView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's findings", scope: "findings", sort: "severity" });
