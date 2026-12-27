@@ -7,7 +7,7 @@ import { ENGAGEMENT_EVENT_TYPES, WEBHOOK_EVENT_TYPES } from "@/lib/threatWatch/a
 import { DB_TESTS_ENABLED, createTestDb, listMigrations, readMigration, type TestDb } from "./harness";
 
 const A = "aaaaaaaa-0000-4000-8000-0000000001a6";
-const THIS = "166_engagement_api.sql";
+const THIS = "165_engagement_api.sql";
 /** Everything migration 153 allows. */
 const BEFORE_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "sites:read", "sites:write", "devices:read", "threats:read", "threats:write"];
 const BEFORE_EVENTS = ["scan.completed", "scan.failed", "findings.new", "threat.exposure.opened", "threat.exposure.changed", "threat.exposure.resolved"];
