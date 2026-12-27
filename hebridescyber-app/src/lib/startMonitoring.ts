@@ -4,7 +4,7 @@
 //
 // Called from both sides, because either can come last: verify-ownership.ts
 // when a proof succeeds, and the Stripe webhook when a checkout completes. Also
-// by POST /api/v1/sites, for a site already proved. Not
+// by POST /api/v1/sites, for a site already proved, and when a trial starts. Not
 // from later subscription events: a site the customer has removed must not come
 // back at every renewal.
 //
@@ -14,7 +14,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadOffLimits } from "./assetRegister/ownershipStore";
 import { syncMonitoredHosts } from "./assetRegister/store";
 import { logAuditEvent } from "./audit";
-import { ENTITLEMENTS } from "./entitlements";
+import { sitesAllowed } from "./entitlements";
 import { readAllRows, type ReadAll } from "./pagedRead";
 import { readRunningSites } from "./siteLimits";
 import { isLookoutPlan, isSubscriptionPlan } from "./planAccess";
@@ -90,11 +90,11 @@ export function chooseSites(proved: readonly string[], monitored: ReadonlySet<st
  * Adds the owner's proved sites to monitoring, or just `domain` when given.
  * Throws when a read or write fails, so the caller decides what that means.
  */
-export async function startMonitoring(sb: SupabaseClient, owner: string, options: { via: "proof" | "checkout" | "api"; domain?: string }): Promise<MonitoringResult> {
-  const { data: sub, error: subError } = await sb.from("subscriptions").select("plan, status").eq("owner", owner).maybeSingle();
+export async function startMonitoring(sb: SupabaseClient, owner: string, options: { via: "proof" | "checkout" | "api" | "trial"; domain?: string }): Promise<MonitoringResult> {
+  const { data: sub, error: subError } = await sb.from("subscriptions").select("plan, status, source").eq("owner", owner).maybeSingle();
   if (subError) throw new Error(`could not read the subscription: ${subError.message}`);
   if (!sub || sub.status !== "active" || !isSubscriptionPlan(sub.plan)) return { status: "no_plan", added: [], limit: 0 };
-  const limit = ENTITLEMENTS[sub.plan].monitoredSites;
+  const limit = sitesAllowed(sub.plan, sub.source);
   if (isLookoutPlan(sub.plan)) return { status: "by_arrangement", added: [], limit };
 
   const readTargets = () => readAllRows<TargetRow>(() => sb.from("monitored_targets").select("id, target_url, created_at").eq("owner", owner));

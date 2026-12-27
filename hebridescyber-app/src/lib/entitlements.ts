@@ -31,6 +31,14 @@ export const ENTITLEMENTS: Readonly<Record<SubscriptionPlan, Entitlement>> = {
   lookout_assured: { monitoredSites: 10, scanIntervalDays: 1, priceGbpPerMonth: null },
 };
 
+/** The free trial (trial.ts): this plan's features, for fewer sites and a set number of days. */
+export const TRIAL = { plan: "pro", days: 14, monitoredSites: 1 } as const satisfies { plan: SubscriptionPlan; days: number; monitoredSites: number };
+
+/** Sites this subscription may monitor: its plan's number, or a trial's. */
+export function sitesAllowed(plan: SubscriptionPlan, source?: string | null): number {
+  return source === "trial" ? TRIAL.monitoredSites : ENTITLEMENTS[plan].monitoredSites;
+}
+
 /** What Lookout costs for each way of paying, in pounds. */
 export const LOOKOUT_PRICES_GBP: Readonly<Record<"lookout_essentials" | "lookout_assured", Record<BillingPeriod, number>>> = {
   lookout_essentials: { monthly: 149, quarterly: 399, annual: 1490 },

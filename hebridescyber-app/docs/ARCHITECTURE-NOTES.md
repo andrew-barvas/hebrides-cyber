@@ -677,7 +677,12 @@ enqueue run (`lapseExpiredGrace`) then marks it `past_due` and sends one more. A
 payment that succeeds clears the date. **A plan an admin gives can have a last
 day** (`src/lib/planEnd.ts`, migration 149; Admin → Customers, or
 `account:set-plan --ends=`): the same hourly run marks it `cancelled` the day
-after and sends one email. Only `source = 'admin'` rows, never a paid plan. Requires `STRIPE_WEBHOOK_SECRET` and the
+after and sends one email. Only `source = 'admin'` and `'trial'` rows, never a paid plan. **The free
+trial** (`src/lib/trial.ts`, migration 158, off unless `TRIALS_ENABLED=true`) is
+an active Pro row with `source = 'trial'`: 14 days, one site, one an account and
+one a website, no card. Started from the Overview for a proved site; the hourly
+run emails three days before it ends. It never counts as revenue. A real checkout
+turns it into a paid plan. Site limits go through `sitesAllowed()`. Requires `STRIPE_WEBHOOK_SECRET` and the
 `STRIPE_PRICE_*` vars. Until the price IDs are set, checkout answers 503
 `checkout_unavailable` (customer wording plus a contact link on /pricing; the
 missing variable is logged server-side, never sent to the browser). `plan` is

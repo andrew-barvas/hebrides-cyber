@@ -10,12 +10,12 @@ import { chooseSites, startMonitoring } from "./startMonitoring";
 type Row = Record<string, unknown> & { id: string };
 
 /** Just enough of Supabase: filters, paging by id, insert with the (owner, target_url) rule, delete. */
-function fakeDb(seed: { plan?: string; status?: string; proofs?: Array<{ domain: string; daysAgo?: number; lapsed?: boolean; pending?: boolean }>; targets?: string[]; marks?: [string, string][] }) {
+function fakeDb(seed: { plan?: string; source?: string; status?: string; proofs?: Array<{ domain: string; daysAgo?: number; lapsed?: boolean; pending?: boolean }>; targets?: string[]; marks?: [string, string][] }) {
   const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
   let next = 0;
   const id = () => `id-${String(++next).padStart(4, "0")}`;
   const tables: Record<string, Row[]> = {
-    subscriptions: seed.plan ? [{ id: id(), owner: "o1", plan: seed.plan, status: seed.status ?? "active" }] : [],
+    subscriptions: seed.plan ? [{ id: id(), owner: "o1", plan: seed.plan, source: seed.source ?? "stripe", status: seed.status ?? "active" }] : [],
     verifications: (seed.proofs ?? []).map((p) => ({ id: id(), owner: "o1", domain: p.domain, verified_at: p.pending ? null : at(-(p.daysAgo ?? 1)), expires_at: p.pending ? null : at(p.lapsed ? -1 : 60) })),
     monitored_targets: (seed.targets ?? []).map((t, i) => ({ id: id(), owner: "o1", target_url: t, created_at: at(-100 + i) })),
   };
@@ -66,6 +66,12 @@ beforeEach(() => {
 });
 
 describe("startMonitoring", () => {
+  it("adds one site on a trial, though the plan covers three", async () => {
+    const db = fakeDb({ plan: "pro", source: "trial", proofs: [{ domain: "a.test" }, { domain: "b.test" }] });
+    expect(await startMonitoring(db.sb, "o1", { via: "trial", domain: "a.test" })).toMatchObject({ status: "monitored", added: ["a.test"], limit: 1 });
+    expect(await startMonitoring(db.sb, "o1", { via: "proof", domain: "b.test" })).toMatchObject({ status: "at_limit", added: [] });
+  });
+
   it.each(["third_party", "excluded"])("never starts a proved site marked %s", async (mark) => {
     const db = fakeDb({ plan: "pro", proofs: [{ domain: "shop.test" }, { domain: "cafe.test" }], marks: [["shop.test", mark], ["cafe.test", "ours"]] });
     await startMonitoring(db.sb, "o1", { via: "checkout" });

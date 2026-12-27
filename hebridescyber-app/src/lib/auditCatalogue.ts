@@ -49,6 +49,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "stripe.subscription.updated": show("account", "Subscription changed", ["plan", "status"]),
   "stripe.subscription.deleted": show("account", "Subscription ended"),
   "stripe.payment_failed": show("account", "Payment failed"),
+  "trial.started": show("account", "Free trial started", ["domain", "ends_on"]),
   "admin.subscription_overridden": show("account", "Plan changed by Hebrides Cyber", ["plan", "status"]),
 
   // Team

@@ -76,6 +76,11 @@ export default function OverviewTab({ token }: { token: string }) {
             {metrics.revenue.unknownPeriodCount} Lookout not in MRR: how often they pay isn&apos;t recorded. Check Stripe.
           </p>
         )}
+        {metrics.revenue.trialCount > 0 && (
+          <p className="mt-3 text-xs text-cybermuted">
+            {metrics.revenue.trialCount} on a free trial (£0, not counted as paying)
+          </p>
+        )}
         {(metrics.revenue.compedCount > 0 || metrics.revenue.bespokeCount > 0 || metrics.revenue.pastDueCount > 0) && (
           <p className="mt-3 border-t border-cyberborder/50 pt-3 text-xs text-cybermuted">
             {metrics.revenue.pastDueCount > 0 && <span className="text-amber-400">{metrics.revenue.pastDueCount} past-due (at risk)</span>}

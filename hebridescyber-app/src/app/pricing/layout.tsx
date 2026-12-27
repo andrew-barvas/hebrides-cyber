@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
-// pricing/page.tsx is a client component and can't export metadata itself;
-// without this the page (priority 0.9 in the sitemap) inherits the home page's
+// Without this the pricing page (priority 0.9 in the sitemap) inherits the home page's
 // title and description.
 export const metadata: Metadata = {
   title: "Pricing: website security scanning and Lookout | Hebrides Cyber",
