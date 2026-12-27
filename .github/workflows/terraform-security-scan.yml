@@ -40,7 +40,8 @@ on:
 
 jobs:
   checkov:
-    runs-on: ubuntu-latest
+    # Our own runner when the repo is private and DEV_CHECKS_RUNNER is set (docs/RUNBOOK.md 6.20).
+    runs-on: ${{ github.event.repository.private && vars.DEV_CHECKS_RUNNER || 'ubuntu-latest' }}
     permissions:
       contents: read
     steps:

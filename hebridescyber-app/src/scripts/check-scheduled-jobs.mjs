@@ -117,11 +117,11 @@ export async function checkJobs(api, jobs = JOBS, now = new Date()) {
   return checked.flatMap(({ job, problem }) => (problem ? [{ file: job.file, what: job.what, problem }] : []));
 }
 
-const CLOCK_QUIET_MINUTES = 60;
+const CLOCK_QUIET_MINUTES = 90;
 
 /**
  * Whether the job clock (src/lib/jobClock.ts) is still starting jobs. It starts
- * uptime.yml every 10 minutes, and GitHub's own schedule never counts as a
+ * uptime.yml every 30 minutes, and GitHub's own schedule never counts as a
  * dispatched run. Only asked when JOB_CLOCK_ENABLED is "true".
  * @param {Api} api
  * @param {Date} [now]

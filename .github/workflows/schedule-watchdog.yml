@@ -13,7 +13,8 @@ name: Schedule watchdog
 # Its second job, `late`, checks that every scheduled workflow has succeeded
 # recently enough and keeps one issue (label `scheduled-jobs`) naming those that
 # haven't: hebridescyber-app/src/scripts/check-scheduled-jobs.mjs, which holds
-# the list. A test fails when a workflow with a cron isn't on it.
+# the list. A test fails when a workflow with a cron isn't on it. It allows gaps
+# of 36 hours and more, so it runs only on this workflow's own cron.
 #
 # The job clock (docs/WORKFLOWS.md) starts the frequent jobs on time by
 # dispatching them. Those runs don't wake this: they come every few minutes. The
@@ -82,7 +83,7 @@ jobs:
           kick scan-windows.yml 60
 
   late:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' }}
+    if: ${{ github.event_name != 'workflow_run' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -44,7 +44,8 @@ concurrency:
 jobs:
   local:
     name: Local fixtures (blocking)
-    runs-on: ubuntu-latest
+    # Our own runner when the repo is private and DEV_CHECKS_RUNNER is set (docs/RUNBOOK.md 6.20).
+    runs-on: ${{ github.event.repository.private && vars.DEV_CHECKS_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -82,6 +83,7 @@ jobs:
             hebridescyber-app/bench/reports/latest.json
             hebridescyber-app/bench-output.txt
           if-no-files-found: ignore
+          retention-days: 7
 
   network:
     name: badssl.com + Juice Shop (network-dependent, non-blocking)

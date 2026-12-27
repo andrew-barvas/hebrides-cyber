@@ -1,5 +1,5 @@
 // Sends due Threat Watch webhook deliveries (docs/THREAT-WATCH.md §7.3), from
-// .github/workflows/webhook-deliveries.yml every 10 minutes. Retries follow
+// .github/workflows/webhook-deliveries.yml every 30 minutes. Retries follow
 // the backoff in src/lib/webhookQueue.ts; a delivery is only ever claimed by
 // one worker (claim_webhook_deliveries, SKIP LOCKED).
 //

@@ -11,7 +11,7 @@ name: Uptime sync
 #   NEXT_PUBLIC_SITE_URL                     - optional, for dashboard links
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/30 * * * *"
   workflow_dispatch: {}
 
 permissions:

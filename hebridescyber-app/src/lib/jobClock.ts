@@ -22,11 +22,11 @@ export type ClockJob = {
 };
 
 export const CLOCK_JOBS: ClockJob[] = [
-  { workflow: "uptime.yml", everyMinutes: 10, offsetMinutes: 0 },
-  { workflow: "webhook-deliveries.yml", everyMinutes: 10, offsetMinutes: 0, onlyIf: "THREAT_WATCH_ENABLED" },
-  { workflow: "uptime-sync.yml", everyMinutes: 15, offsetMinutes: 0 },
+  { workflow: "uptime.yml", everyMinutes: 30, offsetMinutes: 0 },
+  { workflow: "webhook-deliveries.yml", everyMinutes: 30, offsetMinutes: 0, onlyIf: "THREAT_WATCH_ENABLED" },
+  { workflow: "uptime-sync.yml", everyMinutes: 30, offsetMinutes: 0 },
   { workflow: "phishing-jobs.yml", everyMinutes: 15, offsetMinutes: 0, onlyIf: "PHISHING_ENABLED" },
-  { workflow: "publish-scheduled-posts.yml", everyMinutes: 60, offsetMinutes: 12 },
+  { workflow: "publish-scheduled-posts.yml", everyMinutes: 180, offsetMinutes: 12 },
   { workflow: "scheduled-reports.yml", everyMinutes: 60, offsetMinutes: 15 },
   { workflow: "device-inventory-match.yml", everyMinutes: 60, offsetMinutes: 17 },
   { workflow: "scan-windows.yml", everyMinutes: 60, offsetMinutes: 41 },
