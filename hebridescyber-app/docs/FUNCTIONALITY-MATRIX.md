@@ -153,6 +153,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `run-scan.ts` | POST | session only | on-demand, two-step | free-tier cap (1 scan ever); 10/hr rate limit | ✅ server (`isFreeTierExhausted`, `checkRateLimit`) |
 | `verify-ownership.ts` | POST | session only | manual | none | ✅ server — 10/hr rate limit (E-12, fixed); no plan gate |
 | `account/terms.ts` | GET, POST | session only | dashboard | none | ✅ server: records the terms version in force, refuses any other (409) |
+| `account/usage.ts` | GET | session only | Account page load | none: information only, it limits nothing | ✅ server: the caller's own account, takes no ID |
 | `account/trial.ts` | GET, POST | session only | manual | none: for accounts that have never had a plan. 404 unless `TRIALS_ENABLED=true` | ✅ server: the caller's own account and proved sites only; one an account and one a website in the database; 10/hr rate limit |
 | `account/export.ts` | GET | session only | manual | none | ✅ server: the caller's own account only, 3/hr rate limit |
 | `generate-report.ts` | GET | key-or-session | manual | branding applied only on `plan === "agency"`; 10/hr rate limit (E-12) | ✅ server for branding and rate limit |

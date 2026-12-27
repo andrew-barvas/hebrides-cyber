@@ -1498,13 +1498,14 @@ export function scoreFromFindings(findings: Finding[]): number {
   return scoreFromPenalties(findings);
 }
 
-export async function generateAiSummary(results: ScanResults, findings: Finding[]): Promise<string> {
+export async function generateAiSummary(results: ScanResults, findings: Finding[], onCall?: () => void): Promise<string> {
   const { summary: fallback } = summariseResults(results);
   const endpoint = process.env.AZURE_OPENAI_ENDPOINT;
   const apiKey = process.env.AZURE_OPENAI_KEY;
   const deployment = process.env.AZURE_OPENAI_DEPLOYMENT;
   if (!endpoint || !apiKey || !deployment) return fallback;
 
+  onCall?.();
   try {
     const res = await fetch(
       `${endpoint}/openai/deployments/${deployment}/chat/completions?api-version=2024-02-15-preview`,

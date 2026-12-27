@@ -667,6 +667,19 @@ from the right of `X-Forwarded-For` and strips the port; `GET /api/client-ip`
 returns what it resolves — probe it with a forged header after any hosting
 change. See rule 18.
 
+#### Usage by month (CO-01)
+
+`src/lib/accountUsage.ts`, migration 163. The account page and Admin → Customers show an
+account's scans, scan time, API calls and AI calls for this month and last, with its sites
+and devices now. It limits and charges nothing. Scans and scan time are worked out from
+`scans` and `scan_jobs` on each read: a scan tried again reuses its row, so it is one scan,
+and a deleted scan still counts because its job stays. Scan time covers finished scans that
+haven't been deleted, and the last try only. API calls (requests an API key signed in for)
+and AI calls (requests sent to Azure OpenAI for a finding's fix, questionnaire wording, a
+scan's summary and AI triage) can't be recounted later, so `count_usage()` adds one to
+`usage_monthly` each time. Counting is best-effort and never fails the call, so treat both
+as a floor. A new AI feature must call `recordUsage()`. Strix isn't counted.
+
 #### Payments
 
 Stripe webhooks at `src/pages/api/stripe/webhook.ts` update `subscriptions` on

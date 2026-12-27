@@ -8,6 +8,7 @@ const detail = (plan_ends_on: string | null) => ({
   subscription: { plan: "pro", status: "active", source: "admin", grant_reason: "beta", plan_ends_on, stripe_customer_id: null, updated_at: null },
   scans: [],
   scanCount: 0,
+  monthly: null,
   usage: { monitoredTargets: { count: 0, cap: 5 }, teamMembers: null, freeScans: null },
 });
 
@@ -37,6 +38,11 @@ const apply = () => {
 describe("CustomersTab: a given plan's last day", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("says so when a customer's usage couldn't be read", async () => {
+    await open(null);
+    expect(screen.getByText("Couldn't load this customer's usage.")).toBeInTheDocument();
   });
 
   it("sends the day chosen", async () => {
