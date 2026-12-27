@@ -83,13 +83,16 @@ describe("a decision", () => {
     expect(db.tables.asset_inventory.map((r) => r.review_state)).toEqual(["candidate", "candidate", "accepted"]);
   });
 
-  it("fails when it can't be saved, but not for the register alone", async () => {
+  it("fails when it can't be saved, with nothing changed when it's the asset's own mark", async () => {
     const db = seeded();
     const rows = await rowsOf(db, ["1"]);
     db.failing.monitored_targets = { message: "down" };
     expect(await decideHosts(client(db), "o1", rows, "rejected", "u1", now)).toMatchObject({ ok: false, status: 500 });
     db.failing = { assets: { message: "down" } };
-    expect((await decideHosts(client(db), "o1", rows, "rejected", "u1", now)).ok).toBe(true);
+    // Scans read the mark on the asset too, so a decision that only half-saved must not look saved (UP-02).
+    const before = JSON.stringify(db.tables.asset_inventory);
+    expect(await decideHosts(client(db), "o1", rows, "rejected", "u1", now)).toMatchObject({ ok: false, status: 500 });
+    expect(JSON.stringify(db.tables.asset_inventory)).toBe(before);
     db.failing = { asset_inventory: { message: "down" } };
     expect(await decideHosts(client(db), "o1", rows, "accepted", "u1", now)).toMatchObject({ ok: false, status: 500 });
     expect((await loadReviewRows(client(db), ["1"])).ok).toBe(false);

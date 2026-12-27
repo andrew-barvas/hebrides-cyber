@@ -206,8 +206,8 @@ describe("GET /api/asset-register?format=csv", () => {
     const lines = rows(res);
     expect(lines).toHaveLength(1002);
     expect(new Set(lines.map((l) => l.split(",")[0])).size).toBe(1002);
-    expect(lines[0]).toBe("name,your_name,kind,owner,criticality,environment,internet_facing,status,seen_by,first_seen,last_seen");
-    expect(lines[1]).toContain("host-0000.example,'=HYPERLINK(1),Website host,admin@shop.example,Normal,,Yes,Active");
+    expect(lines[0]).toBe("name,your_name,kind,owner,criticality,environment,internet_facing,whose,status,seen_by,first_seen,last_seen");
+    expect(lines[1]).toContain("host-0000.example,'=HYPERLINK(1),Website host,admin@shop.example,Normal,,Yes,Not decided,Active");
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "asset.exported", actorId: OWNER, ownerId: OWNER, metadata: expect.objectContaining({ count: 1001 }) }));
   });
 
