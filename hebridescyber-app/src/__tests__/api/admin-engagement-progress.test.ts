@@ -166,7 +166,7 @@ describe("areas whose checklist is in use", () => {
     expect((await done("ERRH")).status).toBe(200);
   });
 
-  it("aren't done on a guess when the checklist can't be read, and need no checklist before migration 164", async () => {
+  it("aren't done on a guess when the checklist can't be read, and need no checklist before migration 165", async () => {
     db.failing.engagement_checklist = { message: "down" };
     expect((await done("ERRH")).status).toBe(500);
     expect((await post("coverage_lists", { lists: ["web", "api"] })).status).toBe(500);

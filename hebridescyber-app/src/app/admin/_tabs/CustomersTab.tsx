@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Customer, CustomerDetail, statusBadge, reltime, apiFetch, UsageRow, AdminInput, AdminSelect } from "../_shared";
+import UsageTable from "@/components/UsageTable";
 import { planEndDate } from "@/lib/planEndDate";
 import { SUBSCRIPTION_PLANS } from "@/lib/planAccess";
 
@@ -172,7 +173,7 @@ function CustomerDetailPanel({
   if (error) return <p className="text-sm text-red-400">{error}</p>;
   if (!detail) return <p className="font-mono text-sm text-cybermuted">// loading…</p>;
 
-  const { user, subscription, scans, scanCount, usage } = detail;
+  const { user, subscription, scans, scanCount, usage, monthly } = detail;
 
   return (
     <div className="space-y-6">
@@ -256,6 +257,11 @@ function CustomerDetailPanel({
             <UsageRow label="Free-tier scans (no active plan)" count={usage.freeScans.count} cap={usage.freeScans.allowed} />
           )}
         </div>
+      </div>
+
+      <div className="rounded-xl border border-cyberborder bg-cyberpanel p-5">
+        <h3 className="mb-3 font-mono text-xs uppercase tracking-wide text-cybermuted">// usage by month</h3>
+        {monthly ? <UsageTable usage={monthly} /> : <p className="text-sm text-warning">Couldn&apos;t load this customer&apos;s usage.</p>}
       </div>
 
       <div className="rounded-xl border border-cyberborder bg-cyberpanel p-5">

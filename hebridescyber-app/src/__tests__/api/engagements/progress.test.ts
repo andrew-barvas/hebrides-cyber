@@ -79,7 +79,7 @@ describe("GET progress", () => {
     expect(JSON.stringify(json)).not.toMatch(/private words|admin-1|WSTG|"finding"/);
   });
 
-  it("fails when the checklist can't be read, and does without it before migration 164", async () => {
+  it("fails when the checklist can't be read, and does without it before migration 165", async () => {
     db.failing.engagement_checklist = { message: "down" };
     expect((await call(progress, "GET")).status).toBe(500);
     db.failing.engagement_checklist = { code: "PGRST205", message: "missing" };

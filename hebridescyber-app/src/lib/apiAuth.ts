@@ -13,6 +13,7 @@
 // is recorded on the key (last_blocked_ip/at) for its owner to see instead.
 // Session JWTs are never IP-restricted: the allowlist is a property of a key.
 import type { NextApiRequest, NextApiResponse } from "next";
+import { recordUsage } from "./accountUsage";
 import { keyAllows, LEGACY_SCOPES, type ApiScope, type RequiredScope } from "./apiScopes";
 import { looksLikeApiKey, recordBlockedApiKeyUse, resolveApiKey } from "./apiKeys";
 import { isIpAllowed } from "./ipAllowlist";
@@ -96,6 +97,8 @@ async function resolveCaller(req: NextApiRequest): Promise<ApiCaller | null> {
           return null;
         }
       }
+      // Started, not awaited: counting must not slow or fail the call.
+      void recordUsage(getSupabaseAdmin(), resolved.ownerId, "api_call");
       return { ownerId: resolved.ownerId, via: "key", scopes: resolved.scopes };
     }
 

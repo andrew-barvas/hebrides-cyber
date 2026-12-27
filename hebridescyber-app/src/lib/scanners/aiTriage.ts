@@ -241,10 +241,15 @@ export type TriageSummary = { attempted: number; confirmed: number; skipped: num
 export async function triageFindings(
   targetUrl: string,
   findings: Finding[],
-  options: { chat?: ChatFn; maxFindings?: number; budget?: ReplayBudget } = {},
+  options: { chat?: ChatFn; maxFindings?: number; budget?: ReplayBudget; /** Told of each call that reached the model. */ onCall?: () => void } = {},
 ): Promise<{ findings: Finding[]; summary: TriageSummary }> {
   const summary: TriageSummary = { attempted: 0, confirmed: 0, skipped: 0, errors: 0 };
-  const chat = options.chat ?? azureChat;
+  const send = options.chat ?? azureChat;
+  const chat: ChatFn = async (messages) => {
+    const answer = await send(messages);
+    if (answer.status !== "not_configured") options.onCall?.();
+    return answer;
+  };
   const max = options.maxFindings ?? MAX_TRIAGED_PER_SCAN;
   const budget = options.budget ?? createReplayBudget(max * 2);
 

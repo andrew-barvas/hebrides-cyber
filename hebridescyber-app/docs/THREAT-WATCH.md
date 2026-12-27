@@ -2130,14 +2130,14 @@ this when it dispatches `scheduled-scans.yml`.
 
 **Built: a schedule watchdog** (`.github/workflows/schedule-watchdog.yml`).
 
-- **When it runs.** It runs when any of six frequently scheduled workflows
-  completes (`workflow_run`), and on its own cron. Those six are Uptime,
-  Uptime sync, Phishing awareness jobs, Scheduled Reports, Publish scheduled
-  blog posts and Device Inventory Match.
+- **When it runs.** It runs when any other scheduled workflow completes
+  (`workflow_run`), and on its own cron. Until 27 December 2026 it was six of
+  them: Uptime, Uptime sync, Phishing awareness jobs, Scheduled Reports, Publish
+  scheduled blog posts and Device Inventory Match.
 - **What it does.** Each time, it looks at the newest `schedule` or
   `workflow_dispatch` run of `emerging-threats.yml`. A cancelled or skipped
   run doesn't count. If none started in the last 3 hours, it dispatches one.
-- **Expected effect.** Each of the six workflows arrives about twice a day,
+- **Expected effect.** Each of the first six workflows arrives about twice a day,
   at its own times. That should give the job several more chances a day.
   This is to be measured, not promised: OT-87 asks the owner to count a
   week's runs after merge.

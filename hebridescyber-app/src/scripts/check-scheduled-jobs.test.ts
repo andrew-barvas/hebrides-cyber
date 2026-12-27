@@ -136,6 +136,26 @@ describe("the jobs the watchdog starts when they're overdue", () => {
   });
 });
 
+describe("what wakes the watchdog", () => {
+  const read = (file: string) => parse(readFileSync(join(WORKFLOWS, file), "utf8"));
+  const watchdog = read("schedule-watchdog.yml");
+
+  // GitHub matches these by the workflow's name, and says nothing when one is wrong.
+  it("is every other scheduled job finishing, by its exact name", () => {
+    const names = scheduled.filter((s) => s.file !== "schedule-watchdog.yml").map((s) => read(s.file).name);
+    expect(new Set(names).size).toBe(names.length);
+    expect([...watchdog.on.workflow_run.workflows].sort()).toEqual(names.sort());
+  });
+
+  it("is never itself, or a run that a pull request or a push started", () => {
+    expect(watchdog.on.workflow_run.workflows).not.toContain(watchdog.name);
+    expect(watchdog.on.workflow_run.branches).toEqual(["master"]);
+    for (const job of Object.values<{ if: string }>(watchdog.jobs)) {
+      expect(job.if).toBe("${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' }}");
+    }
+  });
+});
+
 describe("syncIssue", () => {
   const problem = { file: "daily.yml", what: "A daily job", problem: "It hasn't run for 3 days." };
   const open = (problems: Array<typeof problem>) => [{ number: 7, body: issueBody(problems) }];

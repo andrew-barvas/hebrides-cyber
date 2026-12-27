@@ -128,7 +128,7 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
   // Before migration 139 there are none, and the rest must still go.
   if (reasons.error && !isMissingSchemaError(reasons.error)) return { ok: false, error: reasons.error };
   count += (reasons.data ?? []).length;
-  // Nor any before migration 164.
+  // Nor any before migration 165.
   const notes = await admin.from("engagement_checklist").update({ note: "" }).eq("engagement_id", engagementId).neq("note", "").select("test_id");
   if (notes.error && !isMissingSchemaError(notes.error)) return { ok: false, error: notes.error };
   count += (notes.data ?? []).length;
