@@ -142,6 +142,7 @@ export function createFakeDb(initial: Record<string, Row[]> = {}): FakeDb {
         return q;
       },
       not(col: string, operator: string, v: unknown) {
+        if (operator === "in") filters.push((r) => !String(v).includes(`"${String(r[col])}"`));
         if (operator === "is" && v === null) filters.push((r) => r[col] !== null && r[col] !== undefined);
         return q;
       },

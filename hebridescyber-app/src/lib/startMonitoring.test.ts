@@ -10,7 +10,7 @@ import { chooseSites, startMonitoring } from "./startMonitoring";
 type Row = Record<string, unknown> & { id: string };
 
 /** Just enough of Supabase: filters, paging by id, insert with the (owner, target_url) rule, delete. */
-function fakeDb(seed: { plan?: string; status?: string; proofs?: Array<{ domain: string; daysAgo?: number; lapsed?: boolean; pending?: boolean }>; targets?: string[] }) {
+function fakeDb(seed: { plan?: string; status?: string; proofs?: Array<{ domain: string; daysAgo?: number; lapsed?: boolean; pending?: boolean }>; targets?: string[]; marks?: [string, string][] }) {
   const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
   let next = 0;
   const id = () => `id-${String(++next).padStart(4, "0")}`;
@@ -19,6 +19,7 @@ function fakeDb(seed: { plan?: string; status?: string; proofs?: Array<{ domain:
     verifications: (seed.proofs ?? []).map((p) => ({ id: id(), owner: "o1", domain: p.domain, verified_at: p.pending ? null : at(-(p.daysAgo ?? 1)), expires_at: p.pending ? null : at(p.lapsed ? -1 : 60) })),
     monitored_targets: (seed.targets ?? []).map((t, i) => ({ id: id(), owner: "o1", target_url: t, created_at: at(-100 + i) })),
   };
+  tables.assets = (seed.marks ?? []).map(([asset_key, ownership_mark]) => ({ id: id(), owner: "o1", kind: "web_host", asset_key, ownership_mark }));
   const fail: { on?: string; beforeInsert?: () => void } = {};
   const from = (table: string) => {
     let op: "select" | "insert" | "delete" = "select";
@@ -65,6 +66,19 @@ beforeEach(() => {
 });
 
 describe("startMonitoring", () => {
+  it.each(["third_party", "excluded"])("never starts a proved site marked %s", async (mark) => {
+    const db = fakeDb({ plan: "pro", proofs: [{ domain: "shop.test" }, { domain: "cafe.test" }], marks: [["shop.test", mark], ["cafe.test", "ours"]] });
+    await startMonitoring(db.sb, "o1", { via: "checkout" });
+    expect(db.urls()).toEqual(["https://cafe.test"]);
+  });
+
+  it("throws when the marks can't be read, rather than starting a site that may be off limits", async () => {
+    const db = fakeDb({ plan: "pro", proofs: [{ domain: "shop.test" }] });
+    db.fail.on = "select:assets";
+    await expect(startMonitoring(db.sb, "o1", { via: "checkout" })).rejects.toThrow("boom");
+    expect(db.urls()).toEqual([]);
+  });
+
   it("monitors a site proved after paying", async () => {
     const db = fakeDb({ plan: "basic", proofs: [{ domain: "shop.test" }] });
     expect(await startMonitoring(db.sb, "o1", { via: "proof", domain: "shop.test" })).toEqual({ status: "monitored", added: ["shop.test"], limit: 1 });

@@ -14,7 +14,7 @@ const BUILT: Record<string, string[]> = {
   "`threat_exposure.${kind}`": ["mitigation_recorded", "mitigation_removed"].map((k) => `threat_exposure.${k}`),
   "`phishing_campaign.${PAST[body.action]}`": ["scheduled", "paused", "resumed", "cancelled"].map((k) => `phishing_campaign.${k}`),
   "`engagement_finding.${verb}`": ["confirmed", "withdrawn", "updated"].map((k) => `engagement_finding.${k}`),
-  "`discovered_host.${body.decision}`": ["accepted", "rejected"].map((k) => `discovered_host.${k}`),
+  "`discovered_host.${body.decision}`": ["accepted", "rejected", "third_party"].map((k) => `discovered_host.${k}`),
 };
 const RECORDERS = new Set(["logAuditEvent", "audit", "markProcessed"]);
 

@@ -416,6 +416,30 @@ finding our scanner reached from outside.
   "marked retired, still answering" note: the evidence says it is live.
 - The register's default view hides retired assets; a filter shows them.
 
+### 4.4a Whose it is (UP-02, migration 154)
+
+For websites only. A person sets `ownership_mark` to `ours`, `third_party` or
+`excluded`; the register shows one of five states (`ownershipState.ts`):
+
+| State | When | What we may do |
+|---|---|---|
+| Proved yours | A current ownership proof, and no restricting mark | Whatever the plan allows |
+| Yours, not proved | Marked ours, monitored, or proved once and lapsed | Not scanned as a site of its own until proved. As a found host, checked as part of its parent site's scan |
+| Someone else's | Marked `third_party` | Public records and certificate only |
+| Leave alone | Marked `excluded` | Nothing |
+| Not decided | Found by us, no decision | Public records and certificate only |
+
+- **"Proved" is never stored**, so nobody can set it, and it ends with the proof.
+- **A restricting mark beats a proof**, admins included. The check is inside
+  `isDomainVerified()` and `isDomainVerifiedByOwner()`, so every scan route,
+  the queue, the worker, uptime checks and Exploit's gates follow it. A mark that can't be read refuses.
+- Discovery never sets a mark, so it can't widen what is tested.
+- A monitored site can't be marked `third_party` or `excluded` until monitoring
+  stops, and the database refuses to monitor a marked one.
+- A mark covers that exact host, not its subdomains or its `www` twin.
+- `asset_inventory.review_state` holds the same decision for found hosts.
+  Where the two differ, a scan follows the stricter.
+
 ### 4.5 Tags
 
 - One **account-wide vocabulary**, `account_tags`: 1–40 characters, unique per
@@ -709,11 +733,11 @@ they are. The estate map remains the "what is each host doing" view; the
 register is the "what do we have and who looks after it" view.
 
 - **Columns:** name, kind, responsible, criticality, environment,
-  internet-facing (Yes, No, Unknown, with a conflict marker), status, tags,
+  internet-facing (Yes, No, Unknown, with a conflict marker), whose it is, status, tags,
   open findings (web hosts and services, from the estate map counts), last
   seen, seen by. Columns can be hidden.
 - **Filters:** kind, status (retired hidden by default), criticality,
-  environment, internet-facing, responsible (including "Mine" and
+  environment, internet-facing, whose it is, responsible (including "Mine" and
   "Unassigned"), tag, seen by, last seen before a date, and a prefix search on
   the name.
 - **Sort:** name, criticality, last seen, open findings. Cursor pagination,
@@ -826,7 +850,7 @@ other table's.
 | Action | Account owner | Team admin | Team developer | Team member / auditor |
 |---|---|---|---|---|
 | View the register, detail and history | ✓ | ✓ | ✓ | ✓ |
-| Edit criticality, environment, internet-facing, status | ✓ | ✓ | – | – |
+| Edit criticality, environment, internet-facing, whose it is, status | ✓ | ✓ | – | – |
 | Set the responsible person, tags, notes | ✓ | ✓ | ✓ | – |
 | Bulk edit, confirm relations | ✓ | ✓ | – | – |
 | Create, rename or delete tags | ✓ | ✓ | – | – |
@@ -868,6 +892,7 @@ the action (rule 22), in the stable `"<resource>.<verb>"` form:
 |---|---|
 | `asset.context_changed` | Criticality, environment, internet-facing (manual) or display name changed. Metadata: field, from, to |
 | `asset.responsible_changed` | Responsible person set or cleared (metadata holds the user id or "free text", never the free-text value) |
+| `asset.ownership_changed` | Whose a website is changed. Metadata: from, to |
 | `asset.retired` / `asset.reactivated` | Status set or cleared by a person |
 | `asset.tagged` / `asset.untagged` | A tag added or removed |
 | `asset.related` / `asset.relation_dismissed` | A `serves` or `replaces` relation confirmed or dismissed |

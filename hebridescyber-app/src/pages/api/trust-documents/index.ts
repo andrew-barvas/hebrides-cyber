@@ -14,6 +14,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { hostOf } from "@/lib/findingLifecycle";
 import { isDomainVerified } from "@/lib/ownership";
+import { refusalText } from "@/lib/assetRegister/ownershipStore";
 import { planGate } from "@/lib/planAccess";
 import { parseBody } from "@/lib/validate";
 import { DOCUMENT_KINDS, MAX_DOCS_PER_SITE, loadSiteDocuments, objectKey, parsePdfDataUrl, publicDocuments, trustStore, type RequestRow } from "@/lib/trustDocuments";
@@ -64,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const host = hostOf(body.targetUrl);
   if (!host) return res.status(400).json({ error: "targetUrl must be a website address" });
   if (!(await isDomainVerified(supabaseAdmin, caller.ownerId, body.targetUrl))) {
-    return res.status(403).json({ error: "Verify you own this domain before adding documents to its profile." });
+    return res.status(403).json({ error: await refusalText(supabaseAdmin, caller.ownerId, body.targetUrl, "Verify you own this domain before adding documents to its profile.") });
   }
   const pdf = parsePdfDataUrl(body.dataUrl);
   if (!pdf.ok) return res.status(400).json({ error: pdf.error });

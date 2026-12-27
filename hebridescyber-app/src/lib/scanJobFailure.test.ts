@@ -48,15 +48,18 @@ describe("settleFailedJob", () => {
     expect(d.rows("webhook_deliveries")[0]).toMatchObject({ event_type: "scan.failed", payload: { data: { scan_id: "s", target_url: JOB.target_url, reason: "temporary" } } });
   });
 
-  it("sends no scan.failed for a scan its owner cancelled, or for a recheck", async () => {
+  it("sends no scan.failed for a scan its owner cancelled, a site they put off limits, or a recheck", async () => {
     const cancelled = world({ status: "failed", failure_code: "cancelled" });
     await sweepScanFailures(cancelled.client, "https://www.example.com");
+    const marked = world({ status: "failed", failure_code: "off_limits" });
+    await sweepScanFailures(marked.client, "https://www.example.com");
     const recheck = world({ retry_count: 2, retest_check_ids: ["headers.csp"] });
     await settle(recheck);
     // Asked to stop, but its worker died before it noticed.
     const stopping = world({ retry_count: 2, cancel_requested_at: "2026-12-26T09:00:00Z" });
     await settle(stopping);
-    expect([cancelled, recheck, stopping].flatMap((d) => d.rows("webhook_deliveries"))).toEqual([]);
+    expect(marked.rows("scan_jobs")[0].failure_notified_at).toBeTruthy();
+    expect([cancelled, marked, recheck, stopping].flatMap((d) => d.rows("webhook_deliveries"))).toEqual([]);
   });
 
   it("never says a finished scan failed, when only its job was left open", async () => {

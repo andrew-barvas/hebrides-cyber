@@ -61,6 +61,19 @@ describe("queueKevRechecks", () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  it("queues nothing for a site the customer has put off limits, and doesn't call that an error", async () => {
+    const { client, calls: log } = fakeSupabase((c) => {
+      if (c.table === "assets") return ok({ ownership_mark: "excluded" });
+      if (c.table === "emerging_threat_alerts" && c.op === "upsert")
+        return ok((c.values as Array<{ cve_id: string }>).map((v, i) => ({ id: `row-${i}`, target_host: "shop.test", cve_id: v.cve_id, notified_at: null, recheck_status: null, rechecked_at: null })));
+      if (c.table === "scans") return ok({ target_url: "https://shop.test/" });
+      return ok(null);
+    });
+    const out = await queueKevRechecks(client, OWNER, [siteMatch()], NOW);
+    expect(out).toMatchObject({ queued: 0, errors: [] });
+    expect(calls(log, "scan_jobs", "insert")).toEqual([]);
+  });
+
   it("queues one recheck per host however many CVEs matched it", async () => {
     const second = { ...KEV, cveId: "CVE-2099-1002" };
     const { client, calls: log } = fakeSupabase((c) => {

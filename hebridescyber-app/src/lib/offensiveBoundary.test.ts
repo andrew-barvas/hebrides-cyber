@@ -32,7 +32,15 @@ import { runSessionCheck } from "../worker/tools/sessionCheck";
 import { runStrix } from "../worker/tools/strix";
 import { pagedAnswer } from "./threatWatch/testDb";
 
-const admin = {} as SupabaseClient;
+/** The hosts the customer has marked as not to be tested, or null when that can't be read. */
+let offLimits: string[] | null = [];
+const admin = {
+  from: (table: string) => {
+    if (table !== "assets") throw new Error(`unexpected table ${table}`);
+    const q = { select: () => q, eq: () => q, in: () => (offLimits ? pagedAnswer(offLimits.map((asset_key) => ({ asset_key, ownership_mark: "excluded" }))) : pagedAnswer(null, { message: "down" })) };
+    return q;
+  },
+} as unknown as SupabaseClient;
 const TARGET = "https://shop.example.com/";
 const job = { id: "job-1", owner: "owner-1", target_url: TARGET };
 const allowed = async () => ({ allowed: true as const, engagementId: "eng-1" });
@@ -62,6 +70,18 @@ describe("which hosts an engagement run may touch", () => {
       expect(hostAllowedInRun("other.example.com")).toBe(false);
     });
     expect(m.facts).toHaveBeenCalledWith(admin, "eng-1", "shop.example.com");
+  });
+
+  it("leaves out a signed host the customer has since put off limits, and every other host when that can't be read", async () => {
+    m.facts.mockResolvedValue(scope([["shop.example.com", true], ["api.example.com", true], ["pay.example.com", true]]));
+    try {
+      offLimits = ["pay.example.com"];
+      await inRun(async () => expect(["shop.example.com", "api.example.com", "pay.example.com"].map(hostAllowedInRun)).toEqual([true, true, false]));
+      offLimits = null;
+      await inRun(async () => expect(["shop.example.com", "api.example.com", "pay.example.com"].map(hostAllowedInRun)).toEqual([true, false, false]));
+    } finally {
+      offLimits = [];
+    }
   });
 
   it.each([

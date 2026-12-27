@@ -1,4 +1,4 @@
-// POST /api/estate/review { ids, decision: "accepted" | "rejected" }: whether
+// POST /api/estate/review { ids, decision: "accepted" | "rejected" | "third_party" }: whether
 // hosts we found belong to the account (migration 122, hostReview.ts). The
 // account owner or a team admin decides. Accepting a rejected host brings it back.
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -11,7 +11,7 @@ import { accountRole } from "@/lib/teamAccess";
 import { parseBody } from "@/lib/validate";
 
 const ROUTE = "estate/review";
-const schema = z.object({ ids: z.array(z.string().uuid()).min(1).max(100), decision: z.enum(["accepted", "rejected"]) }).strict();
+const schema = z.object({ ids: z.array(z.string().uuid()).min(1).max(100), decision: z.enum(["accepted", "rejected", "third_party"]) }).strict();
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {

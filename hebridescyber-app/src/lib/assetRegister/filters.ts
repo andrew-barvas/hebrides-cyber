@@ -6,6 +6,7 @@ import { z } from "zod";
 import { CRITICALITIES, ENVIRONMENTS } from "../targetCriticality";
 import { INTERNET_FACING_EVIDENCE_DAYS } from "./internetFacing";
 import { ASSET_KINDS } from "./keys";
+import { OWNERSHIP_STATES } from "./ownershipState";
 import { ASSET_STATUSES, SOURCE_KINDS } from "./sync";
 
 export const PAGE_SIZE = 50;
@@ -28,6 +29,7 @@ export const registerQuerySchema = z.object({
   criticality: list(CRITICALITIES),
   environment: list([...ENVIRONMENTS, "none"] as const),
   internet_facing: z.enum(["yes", "no", "unknown"]).optional(),
+  ownership: z.enum(OWNERSHIP_STATES).optional(),
   /** "me", "unassigned", or a team member's user id. */
   responsible: z.union([z.literal("me"), z.literal("unassigned"), uuid]).optional(),
   seen_by: z.enum(SOURCE_KINDS).optional(),

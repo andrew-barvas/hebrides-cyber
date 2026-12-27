@@ -93,6 +93,24 @@ describe("POST /api/scans/[id]/retest-finding", () => {
     expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
   });
 
+  it("refuses a site marked as not to be tested, and one whose mark can't be read", async () => {
+    seedFinding("headers.missing");
+    queues.assets = [{ data: { ownership_mark: "excluded" }, error: null }];
+    const marked = mockReqRes();
+    await handler(marked.req, marked.res);
+    expect(marked.res._getStatusCode()).toBe(409);
+    expect(marked.res._getJSONData()).toMatchObject({ code: "off_limits" });
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    seedFinding("headers.missing");
+    queues.assets = [{ data: null, error: { message: "down" } }];
+    const unread = mockReqRes();
+    await handler(unread.req, unread.res);
+    expect(unread.res._getStatusCode()).toBe(500);
+    expect(inserted).toEqual([]);
+    expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
+  });
+
   it("returns 400 when checkId is missing", async () => {
     const { req, res } = mockReqRes({});
     await handler(req, res);

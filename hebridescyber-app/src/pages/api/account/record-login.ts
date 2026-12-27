@@ -17,6 +17,7 @@
 //
 // The password, TOTP secret and codes never reach a response, a log line, or
 // the audit row below — only whether the attempt succeeded.
+import { refusalText } from "@/lib/assetRegister/ownershipStore";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
@@ -100,7 +101,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Only a site the owner has proven they control, like every other scan that
   // does more than look, and never one that leads to a private address.
   if (!(await isDomainVerified(supabaseAdmin, caller.ownerId, target.target_url as string))) {
-    return res.status(403).json({ error: "Verify ownership of this domain before recording a login." });
+    return res.status(403).json({ error: await refusalText(supabaseAdmin, caller.ownerId, target.target_url as string, "Verify ownership of this domain before recording a login.") });
   }
   try {
     await validateNoSsrf(loginUrl);

@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { memoryDb, type MemoryDb } from "../lib/threatWatch/testDb";
 
-const { state } = vi.hoisted(() => ({ state: { db: null as unknown, chosenError: null as { code: string; message: string } | null } }));
+const { state } = vi.hoisted(() => ({ state: { db: null as unknown, chosenError: null as { code: string; message: string } | null, realOwnership: false } }));
 vi.mock("../lib/scriptSupabase", () => ({ createScriptSupabase: () => {
   const { client } = state.db as MemoryDb;
   // Fails only the read of migration 147's column.
@@ -16,7 +16,10 @@ vi.mock("../lib/scriptSupabase", () => ({ createScriptSupabase: () => {
     rpc: (...a: Parameters<typeof client.rpc>) => client.rpc(...a),
   };
 } }));
-vi.mock("../lib/ownership", () => ({ isDomainVerified: async () => true }));
+vi.mock("../lib/ownership", async (original) => {
+  const real = await original<typeof import("../lib/ownership")>();
+  return { isDomainVerified: async (...a: Parameters<typeof real.isDomainVerified>) => (state.realOwnership ? real.isDomainVerified(...a) : true) };
+});
 
 const NOW = new Date("2026-12-16T03:00:00Z");
 const URL_ = "https://shop.test/";
@@ -48,6 +51,18 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   state.chosenError = null;
+  state.realOwnership = false;
+});
+
+describe("enqueue-scheduled-scans and sites that aren't ours to test", () => {
+  const verifications = [{ id: "v1", owner: "o1", domain: "shop.test", verified_at: "2026-12-01T00:00:00Z", expires_at: "2027-03-01T00:00:00Z" }];
+  const assets = (ownership_mark: string | null) => [{ id: "a1", owner: "o1", kind: "web_host", asset_key: "shop.test", ownership_mark }];
+
+  it.each([["excluded", 0], ["third_party", 0], ["ours", 1], [null, 1]])("a proved, monitored site marked %s gets %i scans", async (mark, jobs) => {
+    state.realOwnership = true;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(await run({ users: [{ id: "o1", is_admin: false }], verifications, assets: assets(mark) })).toHaveLength(jobs);
+  });
 });
 
 describe("enqueue-scheduled-scans and KEV rechecks", () => {

@@ -243,12 +243,23 @@ describe("/api/admin/scans", () => {
       expect(mock.inserted).toEqual([]);
     });
 
+    it("retry: refuses a site the customer has put off limits, and queues nothing", async () => {
+      requireAdminMock.mockResolvedValue("admin-1");
+      mock.setQueues({ scans: [{ data: { owner: "owner-9", target_url: "https://x.com" }, error: null }], assets: [{ data: { ownership_mark: "third_party" }, error: null }] });
+      const { req, res } = mockReqRes({ method: "PATCH", body: { scanId: "s1", action: "retry" } });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(409);
+      expect(mock.updated).toEqual([]);
+      expect(mock.inserted).toEqual([]);
+      expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
+    });
+
     // Regression: retry used to key on scans.job_id (a dead BullMQ column),
     // so a scan with no job ended up "queued" with nothing to pick it up.
     it("retry: enqueues a fresh job when the scan never had one", async () => {
       requireAdminMock.mockResolvedValue("admin-1");
       mock.setQueues({
-        scans: [{ error: null }, { data: { owner: "owner-9", target_url: "https://x.com" }, error: null }],
+        scans: [{ data: { owner: "owner-9", target_url: "https://x.com" }, error: null }, { error: null }],
         scan_jobs: [{ data: [], error: null }],
       });
       const { req, res } = mockReqRes({ method: "PATCH", body: { scanId: "s1", action: "retry" } });

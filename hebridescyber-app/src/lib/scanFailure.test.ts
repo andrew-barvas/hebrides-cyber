@@ -71,6 +71,7 @@ describe("decideRetry", () => {
 describe("customerFailureText", () => {
   it("has plain words for every reason, and a fallback for an unknown or missing one", () => {
     expect(customerFailureText("ownership")).toMatch(/verif/i);
+    expect(customerFailureText("off_limits")).toMatch(/not yours to test/);
     expect(customerFailureText("stopped")).toMatch(/won't restart/i);
     expect(customerFailureText(null)).toBe(customerFailureText("something-new"));
     expect(customerFailureText("constructor")).toBe(customerFailureText(null));

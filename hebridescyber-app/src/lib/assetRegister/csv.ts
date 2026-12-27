@@ -4,13 +4,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { csvCell } from "../csv";
 import { CRITICALITY_LABELS, ENVIRONMENT_LABELS, KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "./labels";
+import { OWNERSHIP_LABELS } from "./ownershipState";
 import { listAssets, type ListedAsset, type ServiceResult } from "./service";
 
 export const EXPORT_MAX_ROWS = 20_000;
 /** Assets per read: under the 1,000 rows Supabase returns at most. */
 const EXPORT_PAGE = 500;
 
-const HEADER = ["name", "your_name", "kind", "owner", "criticality", "environment", "internet_facing", "status", "seen_by", "first_seen", "last_seen"];
+const HEADER = ["name", "your_name", "kind", "owner", "criticality", "environment", "internet_facing", "whose", "status", "seen_by", "first_seen", "last_seen"];
 const FACING = { yes: "Yes", no: "No", unknown: "Unknown" } as const;
 
 export function assetsToCsv(assets: readonly ListedAsset[]): string {
@@ -22,6 +23,7 @@ export function assetsToCsv(assets: readonly ListedAsset[]): string {
     CRITICALITY_LABELS[a.criticality],
     a.environment ? ENVIRONMENT_LABELS[a.environment] : "",
     FACING[a.internet_facing.value],
+    a.ownership ? OWNERSHIP_LABELS[a.ownership] : "",
     STATUS_LABELS[a.status],
     a.seen_by.map((s) => SOURCE_LABELS[s]).join("; "),
     a.first_seen_at ?? "",

@@ -17,6 +17,7 @@
 // approach, the exposure profile narrowed to version reads, and the
 // scheduled-scans `skip_enqueue` input that runs a queued job on a worker with
 // the port tools.
+import { refusalText } from "../assetRegister/ownershipStore";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
@@ -147,7 +148,7 @@ export async function requestRecheck(
   const host = hostOfAssetKey(asset.asset_key);
   const target = await targetUrlFor(supabase, args.ownerId, host);
   if (!target.ok) return failed(500, target.error);
-  if (!(await deps.isDomainVerified(supabase, args.ownerId, target.url))) return failed(409, `We can only check sites you've verified. Verify ${host} under Assets first.`, "domain_not_verified");
+  if (!(await deps.isDomainVerified(supabase, args.ownerId, target.url))) return failed(409, await refusalText(supabase, args.ownerId, target.url, `We can only check sites you've verified. Verify ${host} under Assets first.`), "domain_not_verified");
   try {
     await deps.validateNoSsrf(target.url);
   } catch {

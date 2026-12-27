@@ -13,6 +13,7 @@ import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { isDomainVerified } from "@/lib/ownership";
+import { refusalText } from "@/lib/assetRegister/ownershipStore";
 import { hostOf } from "@/lib/findingLifecycle";
 import { newProfileSlug } from "@/lib/securityProfile";
 
@@ -36,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === "POST") {
     if (!(await isDomainVerified(supabaseAdmin, caller.ownerId, targetUrl))) {
-      return res.status(403).json({ error: "Verify you own this domain before publishing a profile for it." });
+      return res.status(403).json({ error: await refusalText(supabaseAdmin, caller.ownerId, targetUrl, "Verify you own this domain before publishing a profile for it.") });
     }
     const { data: existing, error: readError } = await supabaseAdmin.from("security_profiles").select("slug").eq("owner", caller.ownerId).eq("target_host", host).maybeSingle();
     if (readError) return respondInternalError(res, "security-profile", readError);

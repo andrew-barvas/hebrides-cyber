@@ -40,6 +40,14 @@ it("asks about each new host, and lists only accepted ones as assets", async () 
   await waitFor(() => expect(sent().at(-1)).toEqual({ ids: ["5"], decision: "accepted" }));
 });
 
+it("lets a supplier's host be marked, and lists those apart", async () => {
+  db.answer = { data: [row("3", "new.shop.example", "candidate"), row("6", "pay.shop.example", "third_party")], error: null };
+  render(<AssetInventory token="tok" />);
+  expect(await screen.findByText("Someone else's (1)")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "new.shop.example is someone else's" }));
+  await waitFor(() => expect(sent()).toEqual([{ ids: ["3"], decision: "third_party" }]));
+});
+
 it("says why a decision wasn't saved", async () => {
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ error: "Stop monitoring it first." }), { status: 409 }));
   render(<AssetInventory token="tok" />);

@@ -17,8 +17,9 @@ import { CRITICALITY_LABELS, discoveredViaText, ENVIRONMENT_LABELS, KIND_LABELS,
 import { internetFacingText, type EffectiveInternetFacing } from "@/lib/assetRegister/internetFacing";
 import type { AssetEditField } from "@/lib/assetRegister/access";
 import type { AssetKind } from "@/lib/assetRegister/keys";
+import { OWNERSHIP_LABELS, OWNERSHIP_TEXT, type OwnershipMark, type OwnershipState } from "@/lib/assetRegister/ownershipState";
 import type { AssetStatus, SourceKind, StatusReason } from "@/lib/assetRegister/sync";
-import { InternetFacingBadge, REGISTER_PATH, shortDate, StatusBadge } from "./AssetRegister";
+import { InternetFacingBadge, OwnershipBadge, REGISTER_PATH, shortDate, StatusBadge } from "./AssetRegister";
 
 type Criticality = "low" | "normal" | "high";
 type Environment = "production" | "staging" | "development" | "test";
@@ -34,6 +35,9 @@ export type DetailResponse = {
     environment: Environment | null;
     internet_facing_manual: boolean | null;
     internet_facing_note: string | null;
+    ownership_mark: OwnershipMark | null;
+    ownership_set_at: string | null;
+    ownership_set_by: string | null;
     status: AssetStatus;
     status_reason: StatusReason | null;
     reappeared_at: string | null;
@@ -45,6 +49,8 @@ export type DetailResponse = {
     retired_at: string | null;
   };
   internet_facing: EffectiveInternetFacing;
+  /** Null for anything but a website. */
+  ownership: OwnershipState | null;
   responsible_label: string | null;
   sources: Array<{ source: SourceKind; discovered_via: string | null; first_linked_at: string; last_seen_at: string | null; removed_at: string | null; removed_reason: string | null }>;
   events: Array<{ id: number; at: string; kind: string; from_value: string | null; to_value: string | null; actor: string | null; detail: Record<string, unknown> | null }>;
@@ -84,6 +90,7 @@ export function eventText(e: DetailResponse["events"][number]): string {
       return `Status changed${e.from_value ? ` from ${e.from_value}` : ""} to ${e.to_value ?? "unknown"}.`;
     case "context_changed":
       if (field === "criticality" || field === "environment") return `${FIELD_NAMES[field]} changed${e.from_value ? ` from ${e.from_value}` : ""} to ${e.to_value ?? "not set"}.`;
+      if (field === "ownership") return `Marked as "${OWNERSHIP_LABELS[e.to_value as OwnershipState] ?? "Not decided"}".`;
       return `${field ? (FIELD_NAMES[field] ?? "Details") : "Details"} changed.`;
     default:
       return "Changed.";
@@ -92,6 +99,12 @@ export function eventText(e: DetailResponse["events"][number]): string {
 
 const selectClass =
   "h-10 w-full rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon disabled:opacity-60";
+
+const MARK_BUTTONS: ReadonlyArray<[OwnershipMark, string]> = [
+  ["ours", "It's ours"],
+  ["third_party", "It's someone else's"],
+  ["excluded", "Leave it alone"],
+];
 
 type Draft = {
   criticality: Criticality;
@@ -280,7 +293,8 @@ export default function AssetDetail({ token, id, account = "" }: { token: string
 
   const a = data.asset;
   const can = (f: AssetEditField) => data.editable.includes(f);
-  const anyEditable = data.editable.some((f) => f !== "status");
+  const setBy = data.people?.find((p) => p.id === a.ownership_set_by)?.email;
+  const anyEditable = data.editable.some((f) => f !== "status" && f !== "ownership");
   const pending = editBody(data, draft);
   const dirty = Object.keys(pending).length > 0;
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => (d ? { ...d, [k]: v } : d));
@@ -419,6 +433,33 @@ export default function AssetDetail({ token, id, account = "" }: { token: string
         </Card>
 
         <div className="space-y-4">
+          {data.ownership && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Whose it is</CardTitle>
+              </CardHeader>
+              <div className="space-y-2 text-sm text-cybermuted">
+                <OwnershipBadge state={data.ownership} />
+                <p>{OWNERSHIP_TEXT[data.ownership]}</p>
+                {a.ownership_set_at && (
+                  <p className="text-xs">
+                    Last decided {shortDate(a.ownership_set_at)}
+                    {setBy ? ` by ${setBy}` : ""}.
+                  </p>
+                )}
+                {can("ownership") && (
+                  <div className="flex flex-wrap gap-2">
+                    {MARK_BUTTONS.filter(([mark]) => mark !== a.ownership_mark && !(mark === "ours" && (data.ownership === "confirmed" || data.ownership === "ours"))).map(([mark, label]) => (
+                      <Button key={mark} size="sm" variant="secondary" disabled={saving} onClick={() => void send({ ownership_mark: mark }, "Saved.")}>
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>Seen by</CardTitle>

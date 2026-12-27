@@ -78,6 +78,18 @@ beforeEach(() => {
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {});
 });
 
+describe("a site put off limits after its scan was queued", () => {
+  it.each(["excluded", "third_party"])("is never scanned, and says why: %s", async (ownership_mark) => {
+    verifiedMock.mockResolvedValue(false);
+    const d = setup({}, { verifications: [], assets: [{ id: "a1", owner: "o1", kind: "web_host", asset_key: HOST, ownership_mark }] });
+    await work(d);
+    expect(runs).toEqual([]);
+    expect(job(d)).toMatchObject({ status: "failed", attempts: 1, retry_count: 0, failure_code: "off_limits" });
+    // Their own decision, so no email saying the scan failed.
+    expect(sendEmailMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("temporary failures", () => {
   it("retries twice with an increasing delay, then fails for good with one email", async () => {
     const d = setup();

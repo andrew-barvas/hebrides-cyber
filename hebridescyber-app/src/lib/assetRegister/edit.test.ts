@@ -14,6 +14,7 @@ const asset = (over: Partial<EditableAsset> = {}): EditableAsset => ({
   environment: null,
   internet_facing_manual: null,
   internet_facing_note: null,
+  ownership_mark: null,
   status: "active",
   status_reason: "seen",
   responsible_user: null,
@@ -170,5 +171,21 @@ describe("planAssetEdit: internet-facing, display name and notes", () => {
 
   it("plans nothing for an empty edit", () => {
     expect(plan({})).toEqual({ ok: true, patch: {}, events: [], audits: [], mirror: null });
+  });
+});
+
+describe("whose it is", () => {
+  it("records who decided and when, in the history and the audit log", () => {
+    const p = plan({ ownership_mark: "excluded" }, { asset: { ownership_mark: "ours" } });
+    if (!p.ok) throw new Error(p.error);
+    expect(p.patch).toMatchObject({ ownership_mark: "excluded", ownership_set_at: nowIso, ownership_set_by: "o1" });
+    expect(p.events).toEqual([{ kind: "context_changed", from_value: "ours", to_value: "excluded", detail: { field: "ownership" } }]);
+    expect(p.audits).toEqual([{ action: "asset.ownership_changed", metadata: { from: "ours", to: "excluded" } }]);
+  });
+
+  it("is for account owners and team admins, and for websites", () => {
+    expect(plan({ ownership_mark: "ours" }, { role: "admin" }).ok).toBe(true);
+    expect(plan({ ownership_mark: "ours" }, { role: "developer" })).toMatchObject({ ok: false, status: 403 });
+    expect(plan({ ownership_mark: "ours" }, { asset: { kind: "device" } })).toMatchObject({ ok: false, status: 400 });
   });
 });

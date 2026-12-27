@@ -4,6 +4,8 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { requestCancel } from "@/lib/scanCancel";
 import { isMissingSchemaError } from "@/lib/dbErrors";
+import { isOffLimits } from "@/lib/assetRegister/ownershipState";
+import { siteMark } from "@/lib/assetRegister/ownershipStore";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { parseBody } from "@/lib/validate";
 
@@ -101,6 +103,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json({ ok: true, state });
     }
     if (action === "retry") {
+      const { data: scanRow } = await supabaseAdmin.from("scans").select("owner, target_url").eq("id", scanId).maybeSingle();
+      const mark = scanRow ? await siteMark(supabaseAdmin, scanRow.owner, scanRow.target_url) : null;
+      // The worker would refuse it anyway; say so here rather than queue it.
+      if (mark !== "error" && isOffLimits(mark)) return res.status(409).json({ error: "The customer marked this site as not to be tested, so it can't be scanned." });
       await supabaseAdmin.from("scans").update({ status: "queued" }).eq("id", scanId);
       // A person asking is what a job marked no_auto_retry was waiting for, so
       // that mark goes too (the worker sets it again for an offensive run), and
@@ -116,7 +122,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // queue a fresh one, exactly as run-scan.ts does, or it would sit at
       // "queued" forever.
       if (!resetJobs?.length) {
-        const { data: scanRow } = await supabaseAdmin.from("scans").select("owner, target_url").eq("id", scanId).maybeSingle();
         if (scanRow) {
           await supabaseAdmin.from("scan_jobs").insert({ owner: scanRow.owner, target_url: scanRow.target_url, scan_id: scanId, status: "pending" });
         }

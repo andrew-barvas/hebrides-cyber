@@ -6,7 +6,7 @@ import { pagedAnswer } from "./threatWatch/testDb";
 // A tiny Supabase stub: subscriptions + monitored_targets reads, plus whatever
 // isDomainVerified queries (users.is_admin, verifications). We make every owner
 // an admin so isDomainVerified short-circuits true without a verifications row.
-function stubDb(targets: Array<{ owner: string; target_url: string }>) {
+function stubDb(targets: Array<{ owner: string; target_url: string }>, marks: Record<string, string> = {}) {
   const subs = [...new Set(targets.map((t) => t.owner))].map((owner) => ({ owner }));
   return {
     from(table: string) {
@@ -19,6 +19,12 @@ function stubDb(targets: Array<{ owner: string; target_url: string }>) {
       if (table === "users") {
         // isDomainVerified: admin short-circuit
         return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { is_admin: true } }) }) }) };
+      }
+      if (table === "assets") {
+        // The "whose it is" mark on one site (ownershipStore.ts's siteMark)
+        let host = "";
+        const q = { select: () => q, eq: (col: string, v: string) => ((host = col === "asset_key" ? v : host), q), maybeSingle: async () => ({ data: marks[host] ? { ownership_mark: marks[host] } : null, error: null }) };
+        return q;
       }
       throw new Error(`unexpected table ${table}`);
     },
@@ -69,6 +75,14 @@ describe("runEasmPipeline", () => {
     const res = await runEasmPipeline(stubDb([{ owner: "o1", target_url: "https://a.example.com" }]), { discover, alert: quietAlert(), missing, now: () => clock });
     expect(missing).not.toHaveBeenCalled();
     expect(res.hostChecksMissed).toBe(1);
+  });
+
+  it("never sweeps a site the customer has put off limits, admin or not", async () => {
+    const db = stubDb([{ owner: "o1", target_url: "https://a.example.com" }, { owner: "o1", target_url: "https://b.example.net" }], { "a.example.com": "excluded" });
+    const discover = vi.fn().mockResolvedValue(sweepResult());
+    await runEasmPipeline(db, { discover, alert: quietAlert(), missing: noneMissing() });
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(discover.mock.calls[0].slice(1))).toContain("b.example.net");
   });
 
   it("sweeps each verified target once, reusing runEasmDiscovery, and sums new assets", async () => {

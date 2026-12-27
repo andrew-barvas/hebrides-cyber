@@ -17,6 +17,7 @@
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/enqueue-scheduled-scans.ts
 
+import { siteMark } from "../lib/assetRegister/ownershipStore";
 import { appendFileSync } from "node:fs";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { readAllRows } from "../lib/pagedRead";
@@ -149,6 +150,10 @@ async function main() {
       const { error } = await supabaseAdmin.from("verifications").select("id").eq("owner", target.owner).limit(1);
       if (error) {
         unreadable(target.id, "domain verification", error);
+        continue;
+      }
+      if ((await siteMark(supabaseAdmin, target.owner, target.target_url)) === "error") {
+        unreadable(target.id, "ownership mark", { message: "read failed" });
         continue;
       }
       skippedUnverified++;

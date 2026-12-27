@@ -32,6 +32,12 @@ it("records a team admin's decision against the account, and audits it", async (
   expect(m.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ actorId: "u1", ownerId: "o1", action: "discovered_host.rejected", metadata: { hosts: ["a.example"] } }));
 });
 
+it("takes \"someone else's\" as a decision, and audits it", async () => {
+  expect((await call({ ids: [ID], decision: "third_party" })).statusCode).toBe(200);
+  expect(m.decide).toHaveBeenCalledWith(expect.anything(), "o1", expect.any(Array), "third_party", "u1");
+  expect(m.audit).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "discovered_host.third_party" }));
+});
+
 it("refuses everyone else, without saying whose the host is", async () => {
   m.role.mockResolvedValue("developer");
   expect((await call()).statusCode).toBe(403);

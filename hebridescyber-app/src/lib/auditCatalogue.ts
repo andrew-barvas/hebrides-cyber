@@ -114,6 +114,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "site_alert.failed": show("sites", "Site alert not delivered", ["kind", "title", "channels"], "system"),
   "discovered_host.accepted": show("sites", "Discovered addresses accepted", ["hosts"]),
   "discovered_host.rejected": show("sites", "Discovered addresses rejected", ["hosts"]),
+  "discovered_host.third_party": show("sites", "Discovered addresses marked as someone else's", ["hosts"]),
 
   // Findings and fixes
   "finding.triaged": show("findings", "Finding decision saved", ["via", "count", "items"]),
@@ -138,6 +139,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   // Assets and kit
   "asset.context_changed": show("assets", "Asset details changed", ["field", "from", "to"]),
   "asset.responsible_changed": show("assets", "Person responsible for an asset changed"),
+  "asset.ownership_changed": show("assets", "Whose an asset is changed", ["from", "to"]),
   "asset.retired": show("assets", "Asset retired"),
   "asset.reactivated": show("assets", "Asset brought back"),
   "asset.tagged": show("assets", "Tag added to an asset", ["tag"]),
