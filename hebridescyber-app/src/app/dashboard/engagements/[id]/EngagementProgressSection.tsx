@@ -13,7 +13,7 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { scoreCvss31 } from "@/lib/cvss";
-import { COVERAGE_LABEL, areaName, byList, coverageProgress, guidesFor } from "@/lib/engagementCoverage";
+import { COVERAGE_LABEL, areaName, byList, coverageProgress, guidesFor, testsLine } from "@/lib/engagementCoverage";
 import { DEFENCE_RESPONSES, RESPONSE_LABEL, defenceAdvice, describeMinutes, type DefenceResponse, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, CustomerProgress } from "@/lib/engagementProgress";
 import { downloadFile } from "@/lib/downloadFile";
@@ -84,6 +84,7 @@ function Coverage({ entries }: { entries: CustomerProgress["coverage"] }) {
           <li key={c.area} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
             <span>
               <span className="font-medium">{c.name}</span> <span className="text-cybermuted">{c.status === "not_applicable" && c.note ? c.note : c.plain}</span>
+              {c.tests && <span className="block break-words text-cybermuted">{testsLine(c.tests)}</span>}
             </span>
             <span className={c.status === "done" ? "text-neon" : c.status === "in_progress" ? "text-warning" : "text-cybermuted"}>{COVERAGE_LABEL[c.status]}</span>
           </li>

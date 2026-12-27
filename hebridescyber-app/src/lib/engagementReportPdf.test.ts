@@ -255,6 +255,30 @@ describe("loadEngagementReportForPdf", () => {
   });
 });
 
+describe("the tests in each area", () => {
+  const tests = { total: 4, done: 3, notTested: 1, reasons: ["No <second> account"] };
+
+  it("are counted under the area, with why any weren't done", () => {
+    const html = renderEngagementReportHtml(input({ coverage: fullCoverage([{ area: "ATHZ", status: "done", note: "" }]).map((c) => (c.area === "ATHZ" ? { ...c, tests } : c)) }));
+    expect(html).toContain("3 of 4 tests done. 1 not tested: No &lt;second&gt; account.");
+    expect(html.match(/tests? done/g)).toHaveLength(1);
+  });
+
+  it("come from the engagement's checklist, and never bring a note", async () => {
+    const db = fakeDb({
+      engagement_reports: [{ id: "r1", engagement_id: "e1", owner: "o1", status: "published", summary: "S" }],
+      engagements: [{ id: "e1", reference: "ENG-1" }],
+      engagement_checklist: [{ engagement_id: "e1", test_id: "WSTG-ERRH-01", status: "passed", reason: "", note: "private words" }],
+    });
+    const load = () => loadEngagementReportForPdf(db as unknown as SupabaseClient, "r1");
+    const got = await load();
+    expect(got?.coverage?.find((c) => c.area === "ERRH")?.tests).toEqual({ total: 2, done: 1, notTested: 0, reasons: [] });
+    expect(JSON.stringify(got)).not.toContain("private words");
+    db.failing.engagement_checklist = { message: "down" };
+    await expect(load()).rejects.toThrow("down");
+  });
+});
+
 describe("engagementPdfFileName", () => {
   it("makes the reference filename-safe", () => {
     expect(engagementPdfFileName("ENG 2026/01 (Acme)")).toBe("security-testing-report-eng-2026-01-acme.pdf");
