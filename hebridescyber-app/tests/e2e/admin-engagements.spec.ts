@@ -20,6 +20,7 @@ const SLOW_EMAIL = "slow@other.example";
 const pg = (iso: unknown) => String(iso).replace(/.000Z$/, "+00:00");
 
 const METRICS = {
+  funnel: null,
   totalCustomers: 1,
   activeSubscriptions: 1,
   totalScans: 0,
