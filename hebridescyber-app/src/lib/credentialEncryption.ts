@@ -19,7 +19,7 @@
 // Fail-closed: if the key is unset, writes refuse (the API returns 503) rather
 // than silently storing plaintext again. Legacy plaintext rows written before
 // this remain readable (decrypt passes them through) until they are re-saved.
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 const ALGO = "aes-256-gcm";
 
@@ -40,6 +40,16 @@ export function secondKeyState(): "unset" | "invalid" | "same" | "ready" {
   const second = getSecondKey();
   if (!second) return "invalid";
   return getKey()?.equals(second) ? "same" : "ready";
+}
+
+/**
+ * A short code that says which key is which without showing it: the first 8
+ * characters of the key's SHA-256. The key is 32 random bytes, so the code can't
+ * lead back to it. docs/RUNBOOK.md 7.4 has the command that prints it for a new key.
+ */
+export function keyCheckCodes(): { main: string | null; second: string | null } {
+  const code = (key: Buffer | null) => key && createHash("sha256").update(key).digest("hex").slice(0, 8);
+  return { main: code(getKey()), second: code(getSecondKey()) };
 }
 
 /** Whether a valid 32-byte CREDENTIALS_ENC_KEY is configured. */

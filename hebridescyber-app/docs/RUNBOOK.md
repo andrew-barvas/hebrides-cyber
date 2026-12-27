@@ -792,8 +792,10 @@ allows that: it can open saved values, but new ones are always sealed with
 `CREDENTIALS_ENC_KEY`. Nobody has done this on the live site yet, so practise it
 on a copy first. In order, and never skipping a step:
 
-1. **Make the new key** (`.env.example` has the command) and save it in the
-   password manager **beside** the old one.
+1. **Make the new key** with the command below. Save the key in the password
+   manager **beside** the old one, with its check code. The code only says which
+   key is which: it is safe to type into GitHub, and the key never is, except as
+   a secret.
 2. **Let both places read it.** Set `CREDENTIALS_ENC_KEY_SECOND` to the **new**
    key in GitHub and in Azure. Leave `CREDENTIALS_ENC_KEY` alone. If the scan
    worker runs in Azure, set it there too. Wait until any scan that was already
@@ -801,15 +803,26 @@ on a copy first. In order, and never skipping a step:
 3. **Swap them** in both places: `CREDENTIALS_ENC_KEY` is now the new key and
    `CREDENTIALS_ENC_KEY_SECOND` the old one. Again, let running scans finish.
 4. **Count.** Actions → "Encrypt stored secrets" → tick `change_key` only. It
-   changes nothing. If it says some can't be opened, stop: find out why first.
-5. **Move.** Run it again with `confirm` ticked as well. It can be stopped and
-   run again. It must end with "Every saved secret is on the main key".
+   changes nothing. Its first line must show the new key's code as the main key.
+   If it says some can't be opened, stop: find out why first.
+5. **Move.** Run it again with `confirm` ticked as well and the new key's check
+   code in `new_key_code`. If GitHub's main key isn't the new one, it refuses and
+   moves nothing. It can be stopped and run again. It must end with "Every saved
+   secret is on the main key" and the new key's code.
 6. **Check** a ticket connection and a signed-in scan still work.
-7. **A day later, repeat step 4.** Anything "to move" means some place still
-   seals with the old key: fix that, then repeat step 5.
+7. **A day later,** save any connection again on the live site, then repeat
+   step 4. Anything "to move" means some place still seals with the old key,
+   most likely Azure without step 3: fix that, then repeat step 5. Saving one
+   matters, because the job sees GitHub's keys and not Azure's.
 8. **Empty `CREDENTIALS_ENC_KEY_SECOND`** in both places.
 9. **Keep the old key in the password manager** for as long as you keep a backup
    made before step 5. Its saved secrets need the old key.
+
+The command for step 1, in PowerShell or any other terminal:
+
+```bash
+node -e "const c=require('crypto'),k=c.randomBytes(32);console.log('key       ',k.toString('base64'));console.log('check code',c.createHash('sha256').update(k).digest('hex').slice(0,8))"
+```
 
 - **After a leak,** changing the key isn't enough by itself: whoever has the old
   key and an old copy of the database can still read what was in it. Tell
