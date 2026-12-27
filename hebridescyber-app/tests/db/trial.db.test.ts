@@ -1,4 +1,4 @@
-// Migration 158 against real Postgres: one trial an account and one a website,
+// Migrations 158 and 161 against real Postgres: one trial an account and one a website,
 // even when two start at once, one site while it runs, and only the server may start one.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -75,5 +75,38 @@ describe.skipIf(!DB_TESTS_ENABLED)("free trials (real Postgres)", () => {
     await start(ann, "six.test");
     await q("delete from auth.users where id = $1", [ann]);
     expect((await q("select 1 from trials where site = 'six.test'")).rowCount).toBe(0);
+  });
+
+  it("isn't given again to a website whose account was deleted, until a year has passed", async () => {
+    const ann = await account();
+    await start(ann, "seven.test");
+    await q("delete from auth.users where id = $1", [ann]);
+    const bob = await account();
+    expect(await start(bob, "seven.test")).toBe("site_used");
+    expect(await plan(bob)).toEqual([]);
+    expect(await start(bob, "eight.test")).toBe("started");
+
+    const cat = await account();
+    await q("update trial_sites set started_at = now() - interval '366 days' where site_hash = encode(sha256('seven.test'), 'hex')");
+    expect(await start(cat, "seven.test")).toBe("started");
+    // That trial counts from today, so the next one is refused again.
+    await q("delete from auth.users where id = $1", [cat]);
+    expect(await start(await account(), "seven.test")).toBe("site_used");
+  });
+
+  it("keeps nothing that names the person or shows the website", async () => {
+    const ann = await account();
+    await start(ann, "nine.test");
+    const { rows, fields } = await q("select * from trial_sites where site_hash = encode(sha256('nine.test'), 'hex')");
+    expect(fields.map((f: { name: string }) => f.name)).toEqual(["site_hash", "started_at"]);
+    expect(rows).toHaveLength(1);
+    expect(JSON.stringify(rows)).not.toContain("nine.test");
+  });
+
+  it("remembers no website when the trial was refused", async () => {
+    const ann = await account();
+    await q("insert into subscriptions (owner, plan, status) values ($1, 'basic', 'cancelled')", [ann]);
+    expect(await start(ann, "ten.test")).toBe("had_plan");
+    expect(await start(await account(), "ten.test")).toBe("started");
   });
 });

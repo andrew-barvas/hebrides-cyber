@@ -1,6 +1,7 @@
 // The free trial (CO-02): Pro for one proved website, with no card. One an
 // account and one a website; migration 158 keeps that, even when two start at
-// once. The plan row is an ordinary active one with source 'trial', so every
+// once, and 161 remembers the website for a year if the account is deleted.
+// The plan row is an ordinary active one with source 'trial', so every
 // plan check works as it is, and planEnd.ts ends it after its last day.
 //
 // Behind TRIALS_ENABLED, off by default. Switching it off stops new trials;
@@ -19,6 +20,8 @@ import { startMonitoring } from "./startMonitoring";
 import { isVerificationCurrent } from "./verificationExpiry";
 
 const REMIND_DAYS_BEFORE = 3;
+/** How long a website is remembered after its trial starts, as /privacy says. start_trial() uses the same number. */
+export const TRIAL_SITE_RETENTION_DAYS = 365;
 
 export function trialsOffered(env: Record<string, string | undefined> = process.env): boolean {
   return env.TRIALS_ENABLED === "true";
@@ -80,6 +83,14 @@ export async function startTrial(db: SupabaseClient, owner: string, domain: stri
     console.error("[trial] started, but its site could not be added:", (err as Error).message);
     return { status: "started", endsOn, monitored: false };
   }
+}
+
+/** The nightly clean-up: forgets websites whose trial started over a year ago (migration 161). */
+export async function deleteOldTrialSites(db: SupabaseClient, now: Date = new Date()): Promise<{ deleted: number; error: string | null }> {
+  const cutoff = new Date(now.getTime() - TRIAL_SITE_RETENTION_DAYS * 86_400_000).toISOString();
+  const { data, error } = await db.from("trial_sites").delete().lt("started_at", cutoff).select("site_hash");
+  if (error) return { deleted: 0, error: isMissingSchemaError(error) ? null : error.message };
+  return { deleted: (data ?? []).length, error: null };
 }
 
 /**
