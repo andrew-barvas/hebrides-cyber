@@ -55,11 +55,11 @@ $job = Start-Job -ArgumentList $log, $second, $third {
     $body = (New-Object IO.StreamReader($c.Request.InputStream, [Text.Encoding]::UTF8)).ReadToEnd()
     $next = if ($n -eq 1) { $second } else { $third }
     $answer = [Text.Encoding]::UTF8.GetBytes("{`"device_id`":`"d`",`"patch_status`":`"unknown`",`"summary`":`"Received.`",`"new_token`":`"$next`"}")
+    @{ auth = $c.Request.Headers['Authorization']; path = $c.Request.Url.AbsolutePath; body = $body } | ConvertTo-Json | Set-Content "$log\$n.tmp" -Encoding utf8
+    Rename-Item "$log\$n.tmp" "$n.json"
     $c.Response.ContentType = 'application/json'
     $c.Response.OutputStream.Write($answer, 0, $answer.Length)
     $c.Response.Close()
-    @{ auth = $c.Request.Headers['Authorization']; path = $c.Request.Url.AbsolutePath; body = $body } | ConvertTo-Json | Set-Content "$log\$n.tmp" -Encoding utf8
-    Rename-Item "$log\$n.tmp" "$n.json"
   }
 }
 
