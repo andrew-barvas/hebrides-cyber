@@ -17,7 +17,7 @@ import { keyAllows, LEGACY_SCOPES, type ApiScope, type RequiredScope } from "./a
 import { looksLikeApiKey, recordBlockedApiKeyUse, resolveApiKey } from "./apiKeys";
 import { isIpAllowed } from "./ipAllowlist";
 import { getClientIp } from "./rateLimit";
-import { sessionMeetsTwoFactor } from "./sessionAssurance";
+import { sessionMayAct } from "./sessionAssurance";
 import { getSupabaseAdmin, supabaseAdmin } from "./supabaseAdmin";
 
 export { supabaseAdmin };
@@ -101,7 +101,7 @@ async function resolveCaller(req: NextApiRequest): Promise<ApiCaller | null> {
 
     const { data, error } = await getSupabaseAdmin().auth.getUser(token);
     if (error || !data.user) return null;
-    if (!sessionMeetsTwoFactor(data.user, token)) return null;
+    if (!sessionMayAct(data.user, token)) return null;
     return { ownerId: data.user.id, via: "session" };
   } catch {
     return null;

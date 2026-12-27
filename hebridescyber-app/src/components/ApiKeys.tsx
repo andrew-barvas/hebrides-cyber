@@ -259,6 +259,10 @@ export default function ApiKeys({ token }: { token: string }) {
         <Link href="/docs/ci" className="text-neon hover:underline">
           CI setup guide
         </Link>
+        . Every route is in the{" "}
+        <Link href="/docs/api" className="text-neon hover:underline">
+          API reference
+        </Link>
         .
       </p>
 

@@ -1,0 +1,32 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { NOTICE_MONTHS, OPERATIONS } from "@/lib/apiContract/openapi";
+import { API_SCOPES } from "@/lib/apiScopes";
+import ApiReferencePage, { metadata } from "./page";
+
+describe("/docs/api", () => {
+  it("shows every route, with its method, scope and a link that reaches it", () => {
+    const { container } = render(<ApiReferencePage />);
+    const routes = within(screen.getByRole("navigation", { name: "Routes" }));
+    for (const op of OPERATIONS) {
+      const entry = container.querySelector(`#${op.id}`)!;
+      expect(entry.textContent, op.id).toContain(`${op.method.toUpperCase()} ${op.path}`);
+      expect(entry.textContent).toContain(`Scope: ${op.scope}`);
+      expect(routes.getByRole("link", { name: op.summary })).toHaveAttribute("href", `#${op.id}`);
+    }
+    for (const s of API_SCOPES) expect(screen.getAllByText(s).length).toBeGreaterThan(0);
+    expect(new Set([...container.querySelectorAll("[id]")].map((e) => e.id)).size).toBe(container.querySelectorAll("[id]").length);
+  });
+
+  it("states the notice we give, and links the file and the CI templates", () => {
+    const { container } = render(<ApiReferencePage />);
+    expect(container.textContent).toContain(`at least ${NOTICE_MONTHS} months\u2019 notice`.replace("\u2019", "'"));
+    for (const href of ["/openapi.json", "/docs/ci", "/dashboard/integrations"]) expect(container.querySelector(`a[href="${href}"]`), href).not.toBeNull();
+    expect(container.textContent).not.toMatch(/undefined|\[object/);
+  });
+
+  it("has a title and a description that fits a search result", () => {
+    expect(String(metadata.title)).toMatch(/API reference/);
+    expect(String(metadata.description).length).toBeLessThanOrEqual(160);
+  });
+});

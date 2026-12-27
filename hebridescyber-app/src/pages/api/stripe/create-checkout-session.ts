@@ -1,7 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { sessionMeetsTwoFactor } from "@/lib/sessionAssurance";
+import { sessionMayAct } from "@/lib/sessionAssurance";
 import { isSubscriptionPlan } from "@/lib/planAccess";
 import { BILLING_PERIODS, PRICE_ENV, soldOnline, type BillingPeriod } from "@/lib/stripePrices";
 
@@ -93,7 +93,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // crashing with an unhandled 500.
     const token = authHeader.slice("Bearer ".length);
     const result = await supabaseAdmin.auth.getUser(token);
-    if (result.error || !result.data.user || !sessionMeetsTwoFactor(result.data.user, token)) return res.status(401).json({ error: "Invalid session" });
+    if (result.error || !result.data.user || !sessionMayAct(result.data.user, token)) return res.status(401).json({ error: "Invalid session" });
     userData = result.data;
   } catch {
     return res.status(401).json({ error: "Invalid session" });

@@ -18,15 +18,18 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CloudOff, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { getSession, getMfaAssuranceLevel } from "@/lib/auth";
+import { endOldSignIn, getSession, getMfaAssuranceLevel } from "@/lib/auth";
 import { readForSure } from "@/lib/saveForSure";
+import { SIGN_IN_DAYS, signInEnded } from "@/lib/signInAge";
 import type { Plan } from "@/components/PlanUpsell";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import TermsPrompt from "@/components/TermsPrompt";
 import { AppMobileNav, AppSidebar } from "./AppNav";
 import { EngagementBanner, showTestingLink, useEngagements } from "./EngagementBanner";
+import IdleCover from "./IdleCover";
 
 export type AppSession = {
   userId: string;
@@ -67,7 +70,7 @@ export function effectivePlan(billingPlan: Plan, planStatus: string | null): Pla
 export default function AppShell({ children, threatWatch = false }: { children: React.ReactNode; threatWatch?: boolean }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/dashboard";
-  const [status, setStatus] = useState<"loading" | "signed-out" | "failed" | "ready">("loading");
+  const [status, setStatus] = useState<"loading" | "signed-out" | "too-old" | "failed" | "ready">("loading");
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [sub, setSub] = useState<Subscription | null>(null);
 
@@ -98,6 +101,10 @@ export default function AppShell({ children, threatWatch = false }: { children: 
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      if (await endOldSignIn()) {
+        if (!cancelled) setStatus("too-old");
+        return;
+      }
       const session = await getSession();
       if (!session) {
         if (!cancelled) setStatus("signed-out");
@@ -136,6 +143,16 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // A page left open past the limit says so, but stays: there may be something
+  // typed on it. The sign-in itself ends at /login (getUser).
+  const [ended, setEnded] = useState(false);
+  const accessToken = identity?.accessToken;
+  useEffect(() => {
+    if (!accessToken) return;
+    const timer = setInterval(() => setEnded(signInEnded(accessToken)), 60_000);
+    return () => clearInterval(timer);
+  }, [accessToken]);
+
   const value = useMemo<AppSession | null>(() => {
     if (!identity || !sub) return null;
     return {
@@ -160,11 +177,11 @@ export default function AppShell({ children, threatWatch = false }: { children: 
           <AppMobileNav summary={summary} threatWatch={threatWatch} testing={testing} className="mb-6 lg:hidden print:hidden" />
           <EngagementBanner engagements={engagements} pathname={pathname} />
           {status === "loading" && <ShellLoading />}
-          {status === "signed-out" && (
+          {(status === "signed-out" || status === "too-old") && (
             <EmptyState
               icon={<Lock />}
               title="Your session has ended"
-              description="Sign in again to pick up where you left off."
+              description={status === "too-old" ? `It has been ${SIGN_IN_DAYS} days since you signed in. Sign in again to pick up where you left off.` : "Sign in again to pick up where you left off."}
               action={
                 <Button asChild>
                   <Link href={`/login?redirect=${encodeURIComponent(pathname)}`}>Sign in</Link>
@@ -188,6 +205,16 @@ export default function AppShell({ children, threatWatch = false }: { children: 
                 </Button>
               }
             />
+          )}
+          {status === "ready" && value && <IdleCover />}
+          {status === "ready" && ended && (
+            <Alert variant="warning" role="alert" title="Your session has ended" className="sticky top-2 z-40 mb-6 bg-cyberpanel print:hidden">
+              It has been {SIGN_IN_DAYS} days since you signed in, so nothing more can be saved from this page. Copy anything you need, then{" "}
+              <Link href={`/login?redirect=${encodeURIComponent(pathname)}`} className="text-neon underline">
+                sign in again
+              </Link>
+              .
+            </Alert>
           )}
           {status === "ready" && value && <TermsPrompt token={value.accessToken} />}
           {status === "ready" && value && <AppSessionContext.Provider value={value}>{children}</AppSessionContext.Provider>}

@@ -12,6 +12,7 @@ const {
   signInWithOtpMock,
   resetPasswordForEmailMock,
   updateUserMock,
+  signOutMock,
 } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
   getUserMock: vi.fn(),
@@ -19,6 +20,7 @@ const {
   signInWithOtpMock: vi.fn(),
   resetPasswordForEmailMock: vi.fn(),
   updateUserMock: vi.fn(),
+  signOutMock: vi.fn(),
 }));
 
 vi.mock("./supabaseClient", () => ({
@@ -30,11 +32,41 @@ vi.mock("./supabaseClient", () => ({
       signInWithOtp: signInWithOtpMock,
       resetPasswordForEmail: resetPasswordForEmailMock,
       updateUser: updateUserMock,
+      signOut: signOutMock,
     },
   },
 }));
 
-import { getSession, getUser, getMfaAssuranceLevel, signInWithMagicLink, requestPasswordReset, updatePassword } from "./auth";
+import { endOldSignIn, getSession, getUser, getMfaAssuranceLevel, signInWithMagicLink, requestPasswordReset, updatePassword } from "./auth";
+
+describe("a sign-in that has run its 30 days", () => {
+  const session = (days: number) => {
+    const now = Math.floor(Date.now() / 1000);
+    return { data: { session: { access_token: `h.${btoa(JSON.stringify({ iat: now, amr: [{ method: "otp", timestamp: now - days * 86_400 }] }))}.s` } }, error: null };
+  };
+  beforeEach(() => {
+    getSessionMock.mockReset();
+    getUserMock.mockReset().mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
+    signOutMock.mockReset().mockResolvedValue({ error: null });
+  });
+
+  it("is ended on this device only, and no page is handed it", async () => {
+    getSessionMock.mockResolvedValue(session(31));
+    expect([await getSession(), await getUser(), await endOldSignIn()]).toEqual([null, null, true]);
+    expect(signOutMock).toHaveBeenCalledWith({ scope: "local" });
+    signOutMock.mockRejectedValue(new Error("offline"));
+    expect(await getSession()).toBeNull();
+  });
+
+  it("is left alone before then, or with nobody signed in", async () => {
+    getSessionMock.mockResolvedValue(session(1));
+    expect(await getSession()).not.toBeNull();
+    expect([await getUser(), await endOldSignIn()]).toEqual([{ id: "u1" }, false]);
+    getSessionMock.mockResolvedValue({ data: { session: null }, error: null });
+    expect(await endOldSignIn()).toBe(false);
+    expect(signOutMock).not.toHaveBeenCalled();
+  });
+});
 
 describe("auth.ts timeout wrapper", () => {
   beforeEach(() => {

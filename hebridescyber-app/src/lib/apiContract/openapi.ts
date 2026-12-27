@@ -49,7 +49,12 @@ export type Operation = {
   unchanged?: string;
   /** Error statuses this route can answer with, besides 405 and 500. */
   errors: number[];
+  /** Set when it is going: when we said so, and the first day it may stop working (dates, NOTICE_MONTHS apart or more). */
+  retiring?: { announced: string; stops: string; instead: string };
 };
+
+/** The least notice we give before a v1 route, field or value is removed or changes meaning. */
+export const NOTICE_MONTHS = 6;
 
 const oneOf = (values: readonly string[], extra: Json = {}): Json => ({ type: "string", enum: [...values], ...extra });
 const text = (extra: Json = {}): Json => ({ type: "string", ...extra });
@@ -255,7 +260,7 @@ export const OPERATIONS: Operation[] = [
   },
 ];
 
-const ERROR_TEXT: Record<number, string> = {
+export const ERROR_TEXT: Record<number, string> = {
   400: "Something in the request isn't valid; `error` says what.",
   401: "No key, a wrong or revoked key, or a key used from an address it isn't allowed from.",
   402: "The free scan has been used.",
@@ -269,7 +274,7 @@ const ERROR_TEXT: Record<number, string> = {
 };
 
 /** JSON Schema for a response or body. Extra fields aren't ruled out: adding one isn't a breaking change. */
-function toSchema(schema: z.ZodType): Json {
+export function toSchema(schema: z.ZodType): Json {
   const out = z.toJSONSchema(schema, {
     override: ({ jsonSchema }) => {
       if (jsonSchema.additionalProperties === false) delete jsonSchema.additionalProperties;
@@ -279,7 +284,7 @@ function toSchema(schema: z.ZodType): Json {
   return out;
 }
 
-const PATH_PARAMS: Record<string, string> = { id: "The scan's or exposure's id.", host: "A hostname, such as shop.example.com.", slug: "The threat's short name." };
+export const PATH_PARAMS: Record<string, string> = { id: "The scan's or exposure's id.", host: "A hostname, such as shop.example.com.", slug: "The threat's short name." };
 
 function toOperation(op: Operation): Json {
   const pathParams = [...op.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ name, in: "path", required: true, description: PATH_PARAMS[name], schema: { type: "string" } }));
@@ -291,7 +296,8 @@ function toOperation(op: Operation): Json {
   return {
     operationId: op.id,
     summary: op.summary,
-    ...(op.description ? { description: op.description } : {}),
+    ...(op.description || op.retiring ? { description: [op.description, op.retiring && `Stops working on ${op.retiring.stops}. ${op.retiring.instead}`].filter(Boolean).join(" ") } : {}),
+    ...(op.retiring ? { deprecated: true } : {}),
     // The scheme is an HTTP bearer token; since OpenAPI 3.1 its list names the scopes needed.
     security: [{ apiKey: [op.scope] }],
     parameters: [...pathParams, ...(op.query ?? []).map((q) => ({ in: "query", required: false, ...q }))],
@@ -309,7 +315,7 @@ export function buildOpenApi(siteUrl: string): Json {
       title: "Hebrides Cyber API",
       version: "1",
       description:
-        "Run scans and read results. New fields, routes and optional parameters may be added to v1 at any time, so ignore what you don't know. Removing or changing one would be a new version.",
+        `Run scans and read results. New fields, routes and optional parameters may be added to v1 at any time, so ignore what you don't know. We give at least ${NOTICE_MONTHS} months' notice, here and at /docs/api, before one is removed or changes meaning, unless leaving it would put customers at risk.`,
     },
     servers: [{ url: siteUrl.replace(/\/$/, "") }],
     paths,

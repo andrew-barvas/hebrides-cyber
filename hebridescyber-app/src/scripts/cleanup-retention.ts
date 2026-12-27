@@ -29,6 +29,8 @@ import { applyThreatWatchRetention } from "../lib/threatWatch/retention";
 import { isMissingSchemaError } from "../lib/dbErrors";
 import { applyEngagementRetention } from "../lib/engagementHandling";
 import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetention";
+import { SIGN_IN_DAYS } from "../lib/signInAge";
+import { deleteOldSignIns } from "../lib/signInRetention";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readSealCopy, sealAndCheckAuditLog } from "../lib/auditSeal";
 import { forPublicLog } from "../lib/publicLog";
@@ -132,6 +134,15 @@ async function main() {
   for (const e of engagements.errors) console.error("[retention] engagements:", forPublicLog(e));
   console.log(`[retention] engagements: erased ${engagements.secretsErased} secret(s) and deleted evidence from ${engagements.evidenceDeleted} record(s).`);
   if (engagements.errors.length > 0) hadError = true;
+
+  // Sign-ins past their 30 days (migration 156).
+  const signIns = await deleteOldSignIns(supabaseAdmin);
+  if (signIns.error) {
+    console.error("[retention] old sign-ins cleanup failed:", signIns.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] removed ${signIns.deleted} sign-in(s) older than ${SIGN_IN_DAYS} days.`);
+  }
 
   const audit = await deleteOldAuditLogs(supabaseAdmin);
   if (audit.error) {

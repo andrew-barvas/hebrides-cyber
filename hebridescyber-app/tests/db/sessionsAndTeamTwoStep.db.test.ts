@@ -61,6 +61,20 @@ describe.skipIf(!DB_TESTS_ENABLED)("ending a sign-in, and two-step sign-in for a
     });
   });
 
+  it("stops a sign-in 30 days after it began, and the nightly job removes it", async () => {
+    const began = (ago: string) => q("update auth.sessions set created_at = now() - $2::interval, refreshed_at = now() at time zone 'utc' where id = $1", [LIVE, ago]);
+    await began("29 days 23 hours");
+    expect(await ownersScans(as(OWNER, { session: LIVE }))).toBe(1);
+    await began("30 days");
+    expect(await ownersScans(as(OWNER, { session: LIVE }))).toBe(0);
+    // Its owner can still see it until it is removed.
+    expect(await seen(SERVER, "select * from account_sessions($1)", [OWNER])).toBe(2);
+    await asActor(db, SERVER, async (c) => {
+      expect((await c.query("select delete_old_sign_ins() as n")).rows[0].n).toBe(1);
+      expect((await c.query("select * from account_sessions($1)", [OWNER])).rows.map((r) => r.id)).toEqual([OTHER]);
+    });
+  });
+
   it("still asks for the second step on a live sign-in", async () => {
     expect(await seen(as(READY, { session: THEIRS, aal: "aal1" }), "select 1 from scans")).toBe(0);
     expect(await ownersScans(as(READY, { session: THEIRS, aal: "aal2" }))).toBe(1);
