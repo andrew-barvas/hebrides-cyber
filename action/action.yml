@@ -43,5 +43,5 @@ outputs:
     description: "mode: dependencies — number of known-vulnerable packages the pull request introduces."
 
 runs:
-  using: "node20"
+  using: "node24"
   main: "index.js"

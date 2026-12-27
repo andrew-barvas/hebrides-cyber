@@ -198,6 +198,6 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
     scan_id: scan.id,
     target_url: targetUrl,
     status: "queued",
-    message: "Scan queued — usually completes within a minute. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed.",
+    message: "Scan queued — usually completes within a few minutes. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed.",
   });
 }
