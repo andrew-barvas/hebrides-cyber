@@ -1,4 +1,4 @@
--- Migration 156: weekly totals of who checks, signs up, proves a site and pays (CM-10).
+-- Migration 155: weekly totals of who checks, signs up, proves a site and pays (CM-10).
 --
 --   free_check_days      how many free checks finished each day. A date and a
 --                        number: no site, address or person.

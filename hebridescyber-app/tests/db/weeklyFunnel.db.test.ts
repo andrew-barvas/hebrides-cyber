@@ -1,4 +1,4 @@
-// Migration 156 against real Postgres: each account counted once, the first time;
+// Migration 155 against real Postgres: each account counted once, the first time;
 // our own accounts and empty checkouts left out; and nobody but the server can read it.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DB_TESTS_ENABLED, asActor, attempt, createTestDb, type TestDb } from "./harness";

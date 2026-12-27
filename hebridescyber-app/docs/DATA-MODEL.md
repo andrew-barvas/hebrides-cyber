@@ -192,7 +192,7 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | `asset_sync_runs` | Per (owner, source): `last_ok_at`, `last_error_at`, `error_count`, so the reconcile job alerts on the third failure in a row | Service role only (RLS on, no policies) |
 | `job_clock` | The job clock (migration 132): one row per workflow with its latest turn, when it was claimed and when it was started. `claim_clock_job()` gives each turn to one caller | Service role only (RLS on, no policies) |
 | `asset_list_checks` | The nightly comparison of the register with Threat Watch's list and the estate map's (migration 124): one row per (owner, day, list) with `ok`, counts, and the unexplained differences in `detail`. Kept 120 days | Service role only (RLS on, no policies) |
-| `free_check_days` | How many free checks finished each day (migration 156): a date and a number, nothing about the site or who asked. `count_free_check()` adds one; `weekly_funnel()` reads it with the sign-up, first-proof and first-payment totals | Service role only (RLS on, no policies) |
+| `free_check_days` | How many free checks finished each day (migration 155): a date and a number, nothing about the site or who asked. `count_free_check()` adds one; `weekly_funnel()` reads it with the sign-up, first-proof and first-payment totals | Service role only (RLS on, no policies) |
 
 All cascade from `auth.users`, so account erasure removes them. `cleanup-retention.ts` deletes `asset_events` older than 13 months. Criticality and environment edited on the register are mirrored onto every `monitored_targets` row for the host.
 

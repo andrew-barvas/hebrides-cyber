@@ -1,6 +1,6 @@
 // How many people run a free check, sign up, prove a site and start paying
 // each week (CM-10). Totals only: no names, addresses or websites. The counting
-// is weekly_funnel() in migration 156; this asks for whole weeks, Monday to
+// is weekly_funnel() in migration 155; this asks for whole weeks, Monday to
 // Sunday in UTC, for the Monday email to us and the admin Overview.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml } from "./email";
