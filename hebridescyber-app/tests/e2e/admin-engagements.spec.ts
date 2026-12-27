@@ -118,6 +118,7 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
       findings.push(...items.map((i, n) => ({ ...i, id: `f${n}`, check_id: i.checkId, source: "import", area: null, cvss_vector: null, business_impact: "", attack_refs: [], status: "draft", withdrawn_reason: null, updated_at: "1" })));
       return { json: { added: items.length, alreadyListed: 0, notInScope: 0, leftOut: 0 } };
     },
+    "GET /api/admin/engagement-checklist": { json: { tests: [] } },
     "GET /api/admin/finding-library": { json: { entries: [{ id: "l1", title: "Weak lock-out", severity: "medium", area: null, cvss_vector: null, business_impact: "", remediation: "Lock it." }] } },
     // The engagement's Report panel (EngagementReportPanel): no report yet.
     "GET /api/admin/engagement-reports": { json: { report: null, items: [] } },
