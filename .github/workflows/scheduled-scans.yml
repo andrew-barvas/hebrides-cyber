@@ -1,4 +1,6 @@
 name: Scheduled Scans
+# The watchdog reads this title: a run that only works the queue isn't the day's scans.
+run-name: ${{ inputs.skip_enqueue && 'Queue only' || 'Scheduled Scans' }}
 
 # Runs on a cron schedule and works through a Postgres-backed job queue —
 # see sql/migrations/008_scan_jobs.sql — rather than calling run-scan

@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import { JOBS, UNWATCHED, checkClock, checkJobs, issueBody, judge, syncIssue } from "./check-scheduled-jobs.mjs";
+import { JOBS, QUEUE_ONLY_TITLE, UNWATCHED, checkClock, checkJobs, issueBody, judge, syncIssue } from "./check-scheduled-jobs.mjs";
 
 const WORKFLOWS = resolve(__dirname, "../../../.github/workflows");
 const now = new Date("2026-12-24T12:00:00Z");
@@ -88,11 +88,51 @@ describe("checkJobs", () => {
     expect(await checkJobs(api, [job], now)).toEqual([]);
   });
 
+  it("doesn't count a run that only worked the queue as the daily scans", async () => {
+    const { api } = fakeApi(({ path }) => {
+      if (path.includes("/actions/workflows?")) return { workflows: [{ path: ".github/workflows/daily.yml", ...active }] };
+      if (path.includes("event=schedule")) return { workflow_runs: [{ ...run(70), display_title: "Scheduled Scans" }] };
+      return { workflow_runs: [{ ...run(2), display_title: QUEUE_ONLY_TITLE }] };
+    });
+    expect(await checkJobs(api, [job], now)).toEqual([expect.objectContaining({ file: "daily.yml", problem: expect.stringMatching(/hasn't run/i) })]);
+  });
+
   it("fails rather than calling a job fine when GitHub can't be read", async () => {
     const { api } = fakeApi(() => {
       throw new Error("503");
     });
     await expect(checkJobs(api, [job], now)).rejects.toThrow("503");
+  });
+});
+
+describe("the jobs the watchdog starts when they're overdue", () => {
+  const watchdog = parse(readFileSync(join(WORKFLOWS, "schedule-watchdog.yml"), "utf8"));
+  const script = String(watchdog.jobs.kick.steps[0].run);
+  const kicks = new Map([...script.matchAll(/\bkick (\S+\.yml) (\d+)$/gm)].map((m) => [m[1], Number(m[2])]));
+
+  it("covers every job a customer waits on", () => {
+    expect(Object.fromEntries(kicks)).toEqual({
+      "emerging-threats.yml": 180,
+      "scan-windows.yml": 60,
+      "uptime-sync.yml": 30,
+      "webhook-deliveries.yml": 30,
+      "scheduled-reports.yml": 60,
+      "scheduled-scans.yml": 26 * 60,
+    });
+  });
+
+  it("only starts jobs that run one copy at a time and can be started by hand", () => {
+    for (const file of kicks.keys()) {
+      const workflow = parse(readFileSync(join(WORKFLOWS, file), "utf8"));
+      expect(workflow.concurrency, file).toBeTruthy();
+      expect(Object.keys(workflow.on), file).toContain("workflow_dispatch");
+    }
+  });
+
+  it("can tell the daily scans from a run that only worked the queue", () => {
+    const scans = parse(readFileSync(join(WORKFLOWS, "scheduled-scans.yml"), "utf8"));
+    expect(scans["run-name"]).toBe(`\${{ inputs.skip_enqueue && '${QUEUE_ONLY_TITLE}' || 'Scheduled Scans' }}`);
+    expect(script).toContain(`.displayTitle != "${QUEUE_ONLY_TITLE}"`);
   });
 });
 
