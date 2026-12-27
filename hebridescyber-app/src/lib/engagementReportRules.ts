@@ -34,6 +34,11 @@ export const REPORT_ANCHORS = { report: "engagement-report", areas: "engagement-
 /** Shown beside every list of control references (engagementControls.ts). */
 export const RELATED_CONTROLS_NOTE = "Related controls, not an assessment against them.";
 
+/** A finding's control references under each framework's name, in the order given. */
+export function controlsByFramework(refs: readonly { framework_name: string; control: string }[]): Array<{ name: string; controls: string[] }> {
+  return [...new Set(refs.map((r) => r.framework_name))].map((name) => ({ name, controls: refs.filter((r) => r.framework_name === name).map((r) => r.control) }));
+}
+
 const DRAFTABLE: ReadonlySet<EngagementState> = new Set(["in_window", "reported", "closed", "aborted"]);
 const PUBLISHABLE: ReadonlySet<EngagementState> = new Set(["reported", "closed", "aborted"]);
 

@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Loaded } from "./engagementProgress";
 import { engagementReportJson } from "./engagementReportJson";
-import { loadEngagementReportForPdf, type EngagementPdfInput } from "./engagementReportPdf";
+import { loadEngagementReportForPdf, type EngagementPdfInput, type KeptVersion } from "./engagementReportPdf";
 import { addReportVersion, listVersions, openVersion } from "./reportVersions";
 
 export { sha256Hex, type ReportVersion } from "./reportVersions";
@@ -24,13 +24,9 @@ export async function keepReportVersion(admin: SupabaseClient, reportId: string,
   }
 }
 
-/** Which kept copy a download is. `matches`: null when that copy's file has been deleted, so it can't be compared. */
-export type KeptVersion = { version: number; sha256: string; matches: boolean | null };
-
 /** What the report says, without when this file was made or whether it has been read. */
 function substance(file: Record<string, unknown>): string {
-  const { generated_at: _made, report, ...rest } = file;
-  return JSON.stringify({ ...rest, summary: (report as { summary?: string } | undefined)?.summary });
+  return JSON.stringify({ ...file, generated_at: undefined, report: (file.report as { summary?: string } | undefined)?.summary });
 }
 
 /**

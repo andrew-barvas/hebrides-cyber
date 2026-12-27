@@ -28,6 +28,20 @@ describe("engagementReportJson", () => {
     expect(out.scope).toEqual({ in_scope: ["a.example"], out_of_scope: ["old.example"] });
   });
 
+  it("gives each finding's related controls, and says what they aren't, in the same version of the format", () => {
+    const control_refs = [{ framework: "owasp-top-10" as const, framework_name: "OWASP Top 10", control: "A01:2021 – Broken Access Control" }];
+    const out = engagementReportJson(input({ items: [item({ control_refs }), item({ priority: 2 })] }));
+    expect(out.version).toBe(1);
+    expect(out.findings.map((f) => f.control_references)).toEqual([control_refs, []]);
+    expect(out.control_references_note).toBe("Related controls, not an assessment against them.");
+  });
+
+  it("says which kept copy a download is, and nothing about it in the copy itself", () => {
+    expect(engagementReportJson(input({ keptVersion: { version: 2, sha256: "abc", matches: false } }))).toMatchObject({ kept_version: { version: 2, sha256: "abc", same_content: false } });
+    expect(engagementReportJson(input({ keptVersion: null }))).toMatchObject({ kept_version: null });
+    expect(engagementReportJson(input())).not.toHaveProperty("kept_version");
+  });
+
   it("carries only fields it names, so nothing internal slips in", () => {
     const text = JSON.stringify(engagementReportJson(input({ items: [{ ...item(), scan_id: "scan-secret" } as EngagementPdfItem], activity: [activity, { ...activity, response: null, description: "unanswered" }], branding: { name: "Island IT" } })));
     for (const hidden of ["scan-secret", "act-1", "203.0.113.9", "private words", "unanswered"]) expect(text).not.toContain(hidden);

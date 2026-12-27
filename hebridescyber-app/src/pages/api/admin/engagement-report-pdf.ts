@@ -7,6 +7,7 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor } from "@/lib/engagementReportPdf";
+import { versionOf } from "@/lib/engagementReportVersions";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
@@ -28,8 +29,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!loaded) return res.status(404).json({ error: "Report not found" });
 
   await auditEvidenceRead(supabaseAdmin, adminId, loaded.engagementId, "report_pdf");
+  const kept = loaded.report.status === "draft" ? ({ ok: true, data: undefined } as const) : await versionOf(supabaseAdmin, id, loaded);
+  if (!kept.ok) return res.status(500).json({ error: kept.error.message });
   const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
-  const html = renderReportFor(version, { ...loaded, branding });
+  const html = renderReportFor(version, { ...loaded, branding, keptVersion: kept.data });
   res.setHeader("Cache-Control", "no-store");
   if (req.query.format === "html") {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
