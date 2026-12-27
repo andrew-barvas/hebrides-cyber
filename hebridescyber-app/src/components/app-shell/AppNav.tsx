@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { Bell, CircleUser, ClipboardList, Crosshair, LayoutDashboard, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Telescope, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { Bell, CircleUser, ClipboardList, Crosshair, LayoutDashboard, LifeBuoy, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Telescope, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -26,6 +26,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/dashboard/alerts", label: "Alerts", icon: Bell, group: "Settings" },
   { href: "/dashboard/integrations", label: "Integrations", icon: Plug, group: "Settings" },
   { href: "/account", label: "Account", icon: CircleUser, group: "Settings" },
+  { href: "/dashboard/help", label: "Help", icon: LifeBuoy, group: "Settings" },
 ];
 
 /** Threat Watch's board, shown only while THREAT_WATCH_ENABLED is on (the server layouts pass the flag in). */

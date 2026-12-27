@@ -49,6 +49,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/blogPublishGuard.ts": { why: "to us" },
   "src/pages/api/account/request-audit.ts": { why: "to us" },
   "src/pages/api/account/request-deletion.ts": { why: "to us" },
+  "src/pages/api/account/support.ts": { why: "to us" },
   "src/pages/api/contact.ts": { why: "to us" },
   "src/pages/api/engagement-requests.ts": { why: "to us" },
   "src/pages/api/engagements/[id]/abort.ts": { why: "to us" },

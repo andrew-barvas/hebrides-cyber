@@ -23,6 +23,7 @@ vi.mock("@/lib/email", () => ({
 }));
 
 import handler from "@/pages/api/contact";
+import { supportReference } from "@/lib/support";
 
 function mockReqRes(body: Record<string, unknown> = {}) {
   return createMocks<NextApiRequest, NextApiResponse>({ method: "POST", body });
@@ -86,7 +87,10 @@ describe("POST /api/contact", () => {
     expect(insertMock).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Jo Smith", email: "jo@example.com" }),
     );
-    expect(sendEmailMock).toHaveBeenCalled();
+    // The reference shown is the saved row's own, and is in our email.
+    const { reference } = res._getJSONData() as { reference: string };
+    expect(reference).toBe(supportReference(insertMock.mock.calls[0][0].id));
+    expect(sendEmailMock.mock.calls[0][0].subject).toContain(reference);
   });
 
   it("returns 500 if the database insert fails, without sending an email", async () => {
