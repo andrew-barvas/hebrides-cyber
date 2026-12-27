@@ -32,6 +32,7 @@ import { AUDIT_LOG_RETENTION_DAYS, deleteOldAuditLogs } from "../lib/auditRetent
 import { DEVICE_HISTORY_RETENTION_DAYS } from "../lib/deviceAgent/history";
 import { SIGN_IN_DAYS } from "../lib/signInAge";
 import { deleteOldSignIns } from "../lib/signInRetention";
+import { TRIAL_SITE_RETENTION_DAYS, deleteOldTrialSites } from "../lib/trial";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readSealCopy, sealAndCheckAuditLog } from "../lib/auditSeal";
 import { forPublicLog } from "../lib/publicLog";
@@ -155,6 +156,15 @@ async function main() {
     hadError = true;
   } else {
     console.log(`[retention] removed ${signIns.deleted} sign-in(s) older than ${SIGN_IN_DAYS} days.`);
+  }
+
+  // Which websites have had a free trial (migration 160).
+  const trialSites = await deleteOldTrialSites(supabaseAdmin);
+  if (trialSites.error) {
+    console.error("[retention] trial_sites cleanup failed:", trialSites.error);
+    hadError = true;
+  } else {
+    console.log(`[retention] deleted ${trialSites.deleted} trial_sites row(s) older than ${TRIAL_SITE_RETENTION_DAYS} days.`);
   }
 
   const audit = await deleteOldAuditLogs(supabaseAdmin);

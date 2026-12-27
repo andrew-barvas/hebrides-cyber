@@ -156,6 +156,7 @@ export default function PrivacyPage() {
               <tr><td>Server logs</td><td>Security and operations</td><td>Legitimate interests</td></tr>
               <tr><td>Error reports</td><td>Finding and fixing faults</td><td>Legitimate interests</td></tr>
               <tr><td>Audit log</td><td>Security and accountability</td><td>Legitimate interests</td></tr>
+              <tr><td>Websites that have had a free trial</td><td>Giving each website one free trial</td><td>Legitimate interests</td></tr>
               <tr><td>Webhook delivery logs</td><td>Delivering events and fixing failed deliveries</td><td>Contract</td></tr>
             </tbody>
           </table>
@@ -230,6 +231,7 @@ export default function PrivacyPage() {
             <li><strong>PDF reports</strong> stored in Azure Blob Storage: deleted after 90 days.</li>
             <li><strong>Server logs:</strong> up to 30 days.</li>
             <li><strong>Audit log:</strong> retained for 12 months, then deleted. If we erase your account sooner, we remove your user ID and email address from it.</li>
+            <li><strong>Free trials:</strong> a scrambled code made from your website&apos;s address, and the date its trial started, kept for 12 months from that date even if your account is deleted. It isn&apos;t linked to your account, and we use it only to give each website one free trial.</li>
             <li><strong>Webhook delivery logs:</strong> deleted after 30 days.</li>
           </ul>
 

@@ -174,6 +174,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   training_rules: STAFF,
   trust_document_requests: "About the people who asked for your documents. Ask us for a copy.",
 
+  trial_sites: "Which websites have had a free trial, as a scrambled code that isn't linked to any account.",
   blog_posts: OURS,
   finding_library: OURS,
   threats: OURS,
