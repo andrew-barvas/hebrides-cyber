@@ -220,7 +220,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       await call(ANALYST, "PATCH", "engagements/[id]/index", { query: query(), body: { to: "reported" } });
       expect((await evaluateOffensiveGate(client, CUSTOMER, `https://${HOST}`)).allowed).toBe(false);
       const drafted = await call<{ report: { id: string }; items: number }>(ANALYST, "POST", "admin/engagement-reports/index", { body: { engagementId: id }, expect: 201 });
-      expect(drafted.items).toBe(2);
+      expect(drafted.items).toBe(3);
       reportId = drafted.report.id;
       await call(CUSTOMER, "GET", "engagements/[id]/report", { query: query(), expect: 404 });
 

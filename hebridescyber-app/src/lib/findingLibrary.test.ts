@@ -17,6 +17,13 @@ describe("taking the customer out of a finding's wording", () => {
     expect(customerDetails([after], HOSTS)).toBe(false);
   });
 
+  it.each(["%", "a", "a.", "1.", "a@", "http://"])("stays quick on very long text made of %s", (bit) => {
+    const text = bit.repeat(100_000 / bit.length);
+    const started = performance.now();
+    withoutCustomer(text, HOSTS);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it("leaves ordinary advice alone", () => {
     const advice = "Bind it to 127.0.0.1, block 169.254.169.254, use TLS 1.2.3, see https://owasp.org/x and *.azurewebsites.net, notexample.com.";
     expect(withoutCustomer(advice, HOSTS)).toBe(advice);

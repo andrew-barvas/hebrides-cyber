@@ -12,7 +12,9 @@ export const MAX_LIBRARY = 500;
 export type LibraryEntry = { id: string; title: string; severity: FindingSeverity; area: string | null; cvss_vector: string | null; business_impact: string; remediation: string };
 
 const SYSTEM = "[the system]";
-const EMAIL = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/gi;
+// The limits here and on the scheme below keep long text quick to check: without
+// them every character starts another read to the end.
+const EMAIL = /[a-z0-9._%+-]{1,64}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+/gi;
 const ADDRESS = /(?:https?:\/\/)?(?<![\d.])((?:\d{1,3}\.){3}\d{1,3})(?![\d.]*\d)(?::\d+)?(?:[/?#][^\s"'<>)]*)?/gi;
 /** Addresses that mean the same thing everywhere: this machine, any address, and the cloud metadata service. */
 const GENERAL = /^(?:127\.|0\.0\.0\.0$|169\.254\.169\.254$)/;
@@ -21,7 +23,7 @@ const GENERAL = /^(?:127\.|0\.0\.0\.0$|169\.254\.169\.254$)/;
 export function withoutCustomer(text: string, hosts: readonly string[]): string {
   const names = [...new Set(hosts.filter((h) => /[a-z]/i.test(h)).map((h) => getDomain(h, { allowPrivateDomains: true }) ?? h))];
   const cleaned = names.reduce((out, name) => {
-    const theirs = new RegExp(String.raw`(?:[a-z][a-z0-9+-]*:\/\/)?(?<![a-z0-9_.-])(?:[a-z0-9_-]+\.)*${name.replace(/[.\\]/g, "\\$&")}(?![a-z0-9-]|\.[a-z0-9])(?::\d+)?(?:[/?#][^\s"'<>)]*)?`, "gi");
+    const theirs = new RegExp(String.raw`(?:[a-z][a-z0-9+-]{0,20}:\/\/)?(?<![a-z0-9_.-])(?:[a-z0-9_-]+\.)*${name.replace(/[.\\]/g, "\\$&")}(?![a-z0-9-]|\.[a-z0-9])(?::\d+)?(?:[/?#][^\s"'<>)]*)?`, "gi");
     return out.replace(theirs, SYSTEM);
   }, text.replace(EMAIL, "[an email address]"));
   return cleaned.replace(ADDRESS, (whole, ip: string) => (GENERAL.test(ip) || ip.split(".").some((n) => Number(n) > 255) ? whole : SYSTEM));
