@@ -42,6 +42,7 @@
     "lookout:reports-due": "tsx src/scripts/remind-lookout-reports.ts",
     "account:deletion-reminders": "tsx src/scripts/check-deletion-requests.ts",
     "secrets:encrypt-existing": "tsx src/scripts/encrypt-existing-secrets.ts",
+    "secrets:change-key": "tsx src/scripts/change-encryption-key.ts",
     "digest:monthly": "tsx src/scripts/send-monthly-digest.ts",
     "email:weekly-fix": "tsx src/scripts/send-weekly-fix-email.ts",
     "reports:send": "tsx src/scripts/send-scheduled-reports.ts",

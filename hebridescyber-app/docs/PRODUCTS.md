@@ -193,8 +193,9 @@ share links, tickets. Full table:
   merged 2026-11-20): `lookout_essentials` and `lookout_assured` plans in
   `src/lib/planAccess.ts`, monthly, quarterly and annual prices in
   `create-checkout-session.ts`, and the `LookoutCheckout` button on
-  `/pricing`. It answers 503 until the six `STRIPE_PRICE_LOOKOUT_*` prices are
-  set. `/lookout` itself still offers "Book a call" only.
+  `/pricing`. Each plan and period can be bought once its
+  `STRIPE_PRICE_LOOKOUT_*` price is set; until then its card offers a call
+  (`/api/stripe/open-plans` says which are open). `/lookout` itself still offers "Book a call" only.
 
 ### How it works
 

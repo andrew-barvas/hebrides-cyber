@@ -22,6 +22,12 @@ function holds(have: unknown, want: unknown): boolean {
   return have === want;
 }
 
+/** A column, or a text value inside a json one: "data->>iv". */
+function at(r: Row, c: string): unknown {
+  const [col, key] = c.split("->>");
+  return key ? (r[col] as Row | null | undefined)?.[key] : r[col];
+}
+
 let seq = 0;
 const newId = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 
@@ -87,11 +93,17 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
         columns = columns?.map((c) => c.split(":")[0]) ?? null;
         return q;
       },
-      eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
+      eq: (c: string, v: unknown) => (filters.push((r) => at(r, c) === v), q),
+      // Only "starts with": one % at the end and no other wildcard.
+      like: (c: string, v: string) => {
+        if (!/^[^%_*]*%$/.test(v)) throw new Error(`fakeDb: like(${v}) isn't supported`);
+        filters.push((r) => typeof r[c] === "string" && r[c].startsWith(v.slice(0, -1)));
+        return q;
+      },
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
       contains: (c: string, v: unknown) => (filters.push((r) => holds(r[c], v)), q),
-      is: (c: string, v: null) => (filters.push((r) => (r[c] ?? null) === v), q),
+      is: (c: string, v: null) => (filters.push((r) => (at(r, c) ?? null) === v), q),
       // Only "col.is.null" and "col.lt.value" terms.
       or: (terms: string) => {
         const tests = terms.split(",").map((t) => {
@@ -106,6 +118,10 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
         if (how === "in") {
           const ids = String(v).slice(1, -1).split(",");
           filters.push((r) => !ids.includes(String(r[c])));
+          return q;
+        }
+        if (how === "like" && /^[^%_*]*%$/.test(String(v))) {
+          filters.push((r) => typeof r[c] === "string" && !r[c].startsWith(String(v).slice(0, -1)));
           return q;
         }
         if (how !== "is" || v !== null) throw new Error(`fakeDb: not(${how}) isn't supported`);
