@@ -237,6 +237,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "engagement_finding.withdrawn": show("testing", "Test finding withdrawn", ["severity"]),
   "engagement_finding.updated": show("testing", "Test finding updated", ["status", "due_on"]),
   "engagement_finding.ticket_created": show("testing", "Ticket created for a test finding", ["issue_key", "provider"]),
+  "engagement_screenshot.added": show("testing", "Screenshot added to a test finding"),
+  "engagement_screenshot.removed": show("testing", "Screenshot removed from a test finding"),
   "engagement_secret.added": show("testing", "Test password stored", ["kind"]),
   "engagement_secret.opened": show("testing", "Test password opened"),
   "engagement_secret.erased": show("testing", "Test password erased"),

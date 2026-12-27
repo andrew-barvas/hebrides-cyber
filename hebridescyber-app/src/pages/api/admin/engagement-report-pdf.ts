@@ -6,7 +6,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
-import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor } from "@/lib/engagementReportPdf";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor, withPictures } from "@/lib/engagementReportPdf";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") {
@@ -29,7 +29,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await auditEvidenceRead(supabaseAdmin, adminId, loaded.engagementId, "report_pdf");
   const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
-  const html = renderReportFor(version, { ...loaded, branding });
+  const html = renderReportFor(version, { ...(version === "full" ? await withPictures(supabaseAdmin, loaded) : loaded), branding });
   res.setHeader("Cache-Control", "no-store");
   if (req.query.format === "html") {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
