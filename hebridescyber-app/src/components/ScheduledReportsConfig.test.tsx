@@ -66,6 +66,19 @@ describe("ScheduledReportsConfig", () => {
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).format).toBe("csv");
   });
 
+  it("sets up a monthly one-page summary, with no schedule or format to choose", async () => {
+    fetchMock.mockResolvedValueOnce(ok({ reports: [] })).mockResolvedValueOnce(ok({ id: "1" })).mockResolvedValueOnce(ok({ reports: [{ id: "1", kind: "board", target_url: null, frequency: "monthly", format: "pdf", recipients: ["d@example.com"], enabled: true, last_sent: null, next_due: null }] }));
+    await openForm();
+    fireEvent.change(screen.getByLabelText("Report"), { target: { value: "board" } });
+    expect(screen.queryByLabelText("Format")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Frequency")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Recipients/), { target: { value: "d@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+
+    expect(await screen.findByText("One-page summary")).toBeInTheDocument();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ kind: "board", recipients: ["d@example.com"] });
+  });
+
   it("lists an existing schedule with its format", async () => {
     fetchMock.mockResolvedValueOnce(
       ok({
