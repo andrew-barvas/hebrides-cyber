@@ -44,6 +44,14 @@ export const PRICE_ENV: Record<SubscriptionPlan, Partial<Record<BillingPeriod, s
   },
 };
 
+/** The billing periods each plan can be bought for now: those with a price set. None until Stripe itself is set up. */
+export function openForCheckout(): Record<SubscriptionPlan, BillingPeriod[]> {
+  const ready = Boolean(process.env.STRIPE_SECRET_KEY);
+  return Object.fromEntries(
+    (Object.keys(PRICE_ENV) as SubscriptionPlan[]).map((plan) => [plan, BILLING_PERIODS.filter((period) => ready && Boolean(process.env[PRICE_ENV[plan][period] ?? ""]))]),
+  ) as Record<SubscriptionPlan, BillingPeriod[]>;
+}
+
 /** The plan a price sells, or undefined for a price we don't know. */
 export function planForPriceId(priceId: string | null | undefined): SubscriptionPlan | undefined {
   if (!priceId) return undefined;

@@ -5,8 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, Menu, Moon, Sun, X } from "lucide-react";
 import { mayHaveSupabaseSession } from "@/lib/supabase/sessionHint";
-import { FREE_CHECK_LINK, SOLUTION_LINKS, isCurrent, productLinks, resourceLinks, type NavLink } from "@/lib/siteNav";
+import { FREE_CHECK_CTA, FREE_CHECK_LINK, SOLUTION_LINKS, isCurrent, productLinks, resourceLinks, type NavLink } from "@/lib/siteNav";
 import { NavMenu } from "@/components/site-nav/NavMenu";
+import { ProductIcon } from "@/components/product-site/ProductIcon";
 import { cn } from "@/lib/utils";
 
 function ThemeToggle() {
@@ -162,7 +163,7 @@ export default function Header({ showThreats = false, threatWatch = false }: { s
         <nav aria-label="Main navigation" className="hidden items-center gap-5 text-sm font-medium text-cybertext/80 lg:flex">
           {!isAppRoute && (
             <>
-              <NavMenu label="Products" links={[...products, FREE_CHECK_LINK]} pathname={pathname} />
+              <NavMenu label="Products" links={products} cta={FREE_CHECK_CTA} pathname={pathname} />
               <NavMenu label="Solutions" links={SOLUTION_LINKS} pathname={pathname} wide />
               <TopLink href="/pricing" label="Pricing" pathname={pathname} />
               <NavMenu label="Resources" links={resources} pathname={pathname} wide />
@@ -295,6 +296,23 @@ function DrawerLink({ href, label, pathname, nested = false }: LinkProps & { nes
   );
 }
 
+/** A product in the drawer: its icon, name, price and one line about it. */
+function DrawerProduct({ link, pathname }: { link: NavLink; pathname: string | null }) {
+  const current = pathname === link.href;
+  return (
+    <Link href={link.href} aria-current={current ? "page" : undefined} className="flex gap-3 px-4 py-3 transition-colors hover:text-neon">
+      {link.product && <ProductIcon id={link.product} className="mt-0.5 size-5 shrink-0 text-neon" />}
+      <span className="block min-w-0 flex-1">
+        <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <span className={cn("text-base font-medium", current ? "text-neon" : "text-cybertext")}>{link.label}</span>{" "}
+          {link.price && <span className="text-xs font-medium text-neon">{link.price}</span>}
+        </span>{" "}
+        {link.description && <span className="mt-0.5 block text-sm text-cybermuted">{link.description}</span>}
+      </span>
+    </Link>
+  );
+}
+
 /** A native <details>, so it is keyboard- and screen-reader-ready as it stands. Opens itself on the group holding this page. */
 function DrawerGroup({ label, links, pathname, open = false }: { label: string; links: NavLink[]; pathname: string | null; open?: boolean }) {
   return (
@@ -304,9 +322,13 @@ function DrawerGroup({ label, links, pathname, open = false }: { label: string; 
         <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
       </summary>
       <div className="pb-2">
-        {links.map((l) => (
-          <DrawerLink key={l.href} href={l.href} label={l.label} pathname={pathname} nested />
-        ))}
+        {links.map((l) =>
+          l.product ? (
+            <DrawerProduct key={l.href} link={l} pathname={pathname} />
+          ) : (
+            <DrawerLink key={l.href} href={l.href} label={l.label} pathname={pathname} nested />
+          )
+        )}
       </div>
     </details>
   );
