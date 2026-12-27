@@ -151,6 +151,11 @@ describe.skipIf(!DB_TESTS_ENABLED)("Threat Watch alerting tables (real Postgres)
     await q("update api_keys set scopes = '{summary:read}' where owner = $1", [A]);
     // So can the sites and devices scopes (migration 153): every scope the code knows, at once.
     await q("update api_keys set scopes = $2 where owner = $1", [A, [...API_SCOPES]]);
+    // assistant:read (migration 169) can be chosen on its own too. The default above, and so every other key, is without it.
+    await q("update api_keys set scopes = '{assistant:read}' where owner = $1", [A]);
+    const other = await q("insert into api_keys (owner, name, key_hash, key_prefix) values ($1, 'k2', 'hash-tb', 'hc_tb') returning scopes", [B]);
+    expect(other.rows[0].scopes).not.toContain("assistant:read");
+    await expect(q("update api_keys set scopes = '{assistant:write}' where owner = $1", [A])).rejects.toThrow(/api_keys_scopes_check/);
     await expect(q("update api_keys set scopes = '{admin}' where owner = $1", [A])).rejects.toThrow(/api_keys_scopes_check/);
     await expect(q("update api_keys set scopes = '{}' where owner = $1", [A])).rejects.toThrow(/api_keys_scopes_check/);
   });
