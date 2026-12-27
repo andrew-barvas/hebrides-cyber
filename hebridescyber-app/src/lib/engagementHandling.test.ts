@@ -106,6 +106,17 @@ describe("the daily job", () => {
     expect(db.tables.audit_logs).toHaveLength(2);
   });
 
+  it("deletes the checklist's notes too, keeping each test's result and why it wasn't done", async () => {
+    const db = await seeded({ state: "closed", closed_at: "2026-10-01T00:00:00Z" });
+    db.tables.engagement_checklist = [{ engagement_id: "e1", test_id: "WSTG-ERRH-01", status: "not_tested", reason: "Offline", note: "private" }, { engagement_id: "e9", test_id: "WSTG-ERRH-01", note: "someone else's" }];
+    expect((await applyEngagementRetention(client(db), now)).evidenceDeleted).toBe(12);
+    expect(db.tables.engagement_checklist).toMatchObject([{ status: "not_tested", reason: "Offline", note: "" }, { note: "someone else's" }]);
+    db.failing.engagement_checklist = { message: "down" };
+    expect(await deleteEvidence(client(db), "e1")).toMatchObject({ ok: false });
+    db.failing.engagement_checklist = { code: "42P01", message: "missing" };
+    expect(await deleteEvidence(client(db), "e1")).toMatchObject({ ok: true });
+  });
+
   it("waits for a retest under way, and keeps what a recent one said", async () => {
     const db = await seeded({ state: "closed", closed_at: "2026-10-01T00:00:00Z" });
     const [retest] = db.tables.engagement_retests;
