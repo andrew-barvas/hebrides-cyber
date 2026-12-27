@@ -208,7 +208,8 @@ it("ends a sign-in that is 30 days old, and says why instead of showing the dash
 });
 
 it("tells someone whose sign-in ends while the page is open, without taking the page away", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  // Only the repeating timer: React needs its own.
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   try {
     const began = Math.floor(Date.now() / 1000) - 31 * 86_400;
     getSessionMock.mockResolvedValue({ ...session, access_token: `h.${btoa(JSON.stringify({ iat: began + 31 * 86_400, amr: [{ method: "otp", timestamp: began }] }))}.s` });
@@ -218,7 +219,7 @@ it("tells someone whose sign-in ends while the page is open, without taking the 
       </AppShell>
     );
     fireEvent.change(await screen.findByLabelText("note"), { target: { value: "half written" } });
-    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    act(() => void vi.advanceTimersByTime(60_000));
     expect(screen.getByRole("alert")).toHaveTextContent(/nothing more can be saved from this page/);
     expect(screen.getByLabelText("note")).toHaveValue("half written");
   } finally {
