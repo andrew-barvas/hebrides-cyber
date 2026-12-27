@@ -106,7 +106,7 @@ export default function EngagementChecklist({ engagementId, token, coverage }: {
       {chosen.length > 0 && (
         <div className="flex flex-wrap items-end gap-3 rounded-md border border-cyberborder p-3">
           <div className="w-full space-y-1 sm:w-auto">
-            <Label htmlFor="checklist-bulk-status">Result for the selected tests</Label>
+            <Label htmlFor="checklist-bulk-status" className="block">Result for the selected tests</Label>
             <select id="checklist-bulk-status" className={SELECT} value={bulk.status} disabled={busy} onChange={(e) => setBulk({ ...bulk, status: e.target.value as TestStatus })}>
               <StatusOptions />
             </select>
@@ -135,8 +135,8 @@ export default function EngagementChecklist({ engagementId, token, coverage }: {
         const ids = a.shown.map((t) => t.id);
         return (
           <div key={a.area} className="rounded-md border border-cyberborder p-3">
-            <button type="button" className="flex w-full flex-wrap items-baseline gap-x-2 text-left text-sm" aria-expanded={open.has(a.area)} onClick={() => setOpen((now) => new Set(now.has(a.area) ? [...now].filter((x) => x !== a.area) : [...now, a.area]))}>
-              <ChevronRight aria-hidden="true" className={cn("size-4 shrink-0 self-center transition-transform", open.has(a.area) && "rotate-90")} />
+            <button type="button" className="flex w-full flex-wrap items-center gap-x-2 text-left text-sm" aria-expanded={open.has(a.area)} onClick={() => setOpen((now) => new Set(now.has(a.area) ? [...now].filter((x) => x !== a.area) : [...now, a.area]))}>
+              <ChevronRight aria-hidden="true" className={cn("size-4 shrink-0 transition-transform", open.has(a.area) && "rotate-90")} />
               <span className="font-medium">{a.name}</span>
               <span className="text-cybermuted">
                 {a.all - a.left.length} of {a.all} have a result{a.status === "not_applicable" ? " · area doesn't apply" : ""}

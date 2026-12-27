@@ -285,6 +285,8 @@ test("a re-check plan shows what is worth confirming and what is in the way, on 
   const panel = page.getByRole("heading", { name: "Re-check plan" }).locator("xpath=ancestor::section[1]");
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/plan-desk.png` });
   await page.setViewportSize({ width: 375, height: 812 });
+  // The whole page, not only this panel: a wide box in any form makes all of it scroll sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
