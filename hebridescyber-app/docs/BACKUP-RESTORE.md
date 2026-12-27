@@ -48,7 +48,8 @@ so an erased customer doesn't live on in an old one.
 
 **Not in it:** report PDFs (made again from scan results), Supabase's own settings
 (`RUNBOOK.md` 8.10), anything in Supabase Vault, and `CREDENTIALS_ENC_KEY`, without
-which stored tokens can't be read.
+which stored tokens can't be read. If that key has been changed since the backup,
+you need the old one (`RUNBOOK.md` 7.4).
 
 ## Prove it restores
 

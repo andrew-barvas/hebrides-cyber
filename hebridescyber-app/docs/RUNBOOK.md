@@ -718,7 +718,8 @@ Web App's application settings (**owner-held**).
 | `STRIPE_SECRET_KEY` | Azure | Stripe → Developers → API keys → roll | Checkout and portal fail until updated |
 | `STRIPE_WEBHOOK_SECRET` | Azure | Stripe → Webhooks → roll the signing secret | Webhooks are rejected until updated; resend missed events |
 | `RESEND_API_KEY` | GH, Azure | Resend → API keys | Emails stop until updated (6.10) |
-| `CREDENTIALS_ENC_KEY` | GH, Azure (same value) | see 7.4 | **Follow 7.4: replacing it outright makes stored credentials unreadable** |
+| `CREDENTIALS_ENC_KEY` | GH, Azure (same value) | **follow 7.4, in order** | Replacing it in one go makes stored third-party credentials unreadable |
+| `CREDENTIALS_ENC_KEY_SECOND` | GH, Azure (same value) | empty except during 7.4 | None |
 | `GH_PAT` | GH | GitHub → Developer settings → tokens | On-demand scans stop dispatching until updated |
 | `JOB_CLOCK_SECRET` | Azure, and Supabase Vault as `job_clock_secret` (same value) | make a new one, set it in Azure, then `select vault.update_secret((select id from vault.secrets where name = 'job_clock_secret'), 'NEW')` | The job clock is refused until both match; jobs fall back to GitHub's schedule (6.19) |
 | `GH_APP_PRIVATE_KEY` / `GH_APP_ID` | GH | the GitHub App's settings → generate a new private key | Customer-repo features fail until updated |
@@ -785,33 +786,36 @@ third-party credential unrecoverable.
   logged error; the key is never used as a credential. Saving a new secret
   returns 503 until the key is set.
 
-**Changing it.** Everything can be read with either of two keys, and is written
-with `CREDENTIALS_ENC_KEY`. "Both places" means GitHub and Azure, and the
-Container Apps scan-worker job too if it has been set up. Both show a short code
-for each key they have: the "Encrypt stored secrets" job prints GitHub's, and
-the admin Overview shows the website's. Keep to the order below.
+**Changing the key.** GitHub and Azure can't be changed at the same moment, so
+for a while both keys have to work everywhere. `CREDENTIALS_ENC_KEY_SECOND`
+allows that: it can open saved values, but new ones are always sealed with
+`CREDENTIALS_ENC_KEY`. Nobody has done this on the live site yet, so practise it
+on a copy first. In order, and never skipping a step:
 
-1. Take a backup (`BACKUP-RESTORE.md`). Make the new key and save it in the
-   password manager. Keep the old one: older backups need it.
-2. Set `CREDENTIALS_ENC_KEY_SECOND` to the **new** key in both places. Nothing is
-   written with it yet; it lets both sides read it. Run "Encrypt stored secrets"
-   without the tick and check both codes match the admin Overview. Then wait for
-   every scan that was already running to finish: it still has only the old key.
-3. In GitHub, set `CREDENTIALS_ENC_KEY_SECOND` to the **old** key **first**, then
-   `CREDENTIALS_ENC_KEY` to the **new** one. In Azure, swap the two in one save.
-4. Run it without the tick again and check both codes match the admin Overview.
-   **Don't go on until they do.** Wait for running scans once more, then run it
-   with the tick, then without. The last run must end "Every stored value is on
-   key", followed by the **new** key's code.
-5. Remove `CREDENTIALS_ENC_KEY_SECOND` from both places.
+1. **Make the new key** (`.env.example` has the command) and save it in the
+   password manager **beside** the old one.
+2. **Let both places read it.** Set `CREDENTIALS_ENC_KEY_SECOND` to the **new**
+   key in GitHub and in Azure. Leave `CREDENTIALS_ENC_KEY` alone. If the scan
+   worker runs in Azure, set it there too. Wait until any scan that was already
+   running has finished.
+3. **Swap them** in both places: `CREDENTIALS_ENC_KEY` is now the new key and
+   `CREDENTIALS_ENC_KEY_SECOND` the old one. Again, let running scans finish.
+4. **Count.** Actions → "Encrypt stored secrets" → tick `change_key` only. It
+   changes nothing. If it says some can't be opened, stop: find out why first.
+5. **Move.** Run it again with `confirm` ticked as well. It can be stopped and
+   run again. It must end with "Every saved secret is on the main key".
+6. **Check** a ticket connection and a signed-in scan still work.
+7. **A day later, repeat step 4.** Anything "to move" means some place still
+   seals with the old key: fix that, then repeat step 5.
+8. **Empty `CREDENTIALS_ENC_KEY_SECOND`** in both places.
+9. **Keep the old key in the password manager** for as long as you keep a backup
+   made before step 5. Its saved secrets need the old key.
 
-It can stop at any step, and step 4 can be run again. "Opened by neither key"
-means a value was sealed with some other key: don't remove anything until you
-know why, or ask that customer to enter it again. If the old key has leaked,
-the credentials themselves may have been read: ask customers to replace them too.
-After restoring a backup made before the change, set the old key as
-`CREDENTIALS_ENC_KEY_SECOND` in both places and repeat steps 4 and 5.
-Not yet done on a real system.
+- **After a leak,** changing the key isn't enough by itself: whoever has the old
+  key and an old copy of the database can still read what was in it. Tell
+  affected customers to replace those tokens and passwords too.
+- **If the old key is lost,** this can't help. The saved values are gone, and
+  customers have to enter them again.
 
 ### 7.5 Telling people
 

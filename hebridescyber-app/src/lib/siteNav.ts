@@ -1,15 +1,30 @@
 // The public site's menus, shared by the header and footer so the two can't
 // drift apart. Products come from products.ts.
-import { visibleProducts } from "./products";
+import { visibleProducts, type ProductId } from "./products";
 
-export type NavLink = { href: string; label: string; description?: string };
+export type NavLink = {
+  href: string;
+  label: string;
+  description?: string;
+  /** Set on a product's link: menus show its icon and price. */
+  product?: ProductId;
+  price?: string;
+};
 export type NavFlags = { threatWatch: boolean; showThreats: boolean };
 
 export function productLinks({ threatWatch }: Pick<NavFlags, "threatWatch">): NavLink[] {
-  return visibleProducts({ threatWatch }).map((p) => ({ href: p.href, label: p.name, description: p.tagline }));
+  return visibleProducts({ threatWatch }).map((p) => ({ href: p.href, label: p.name, description: p.tagline, product: p.id, price: p.price }));
 }
 
-export const FREE_CHECK_LINK: NavLink = { href: "/check", label: "Free website check", description: "A quick look at any site, with no account" };
+export const FREE_CHECK_LINK: NavLink = { href: "/check", label: "Free website check" };
+
+/** The same page, as the call to action at the foot of the Products menu. */
+export const FREE_CHECK_CTA = {
+  href: FREE_CHECK_LINK.href,
+  heading: "How does your website look?",
+  text: "Get an instant check. No account needed.",
+  button: "Check my site free",
+};
 
 /**
  * By the job to be done, not by trade or place: the product is sold everywhere.

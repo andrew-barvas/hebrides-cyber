@@ -21,10 +21,20 @@ function stepText(file: string, name: string): string {
   return text.slice(start, next < 0 ? undefined : next);
 }
 
+// During a change of key (RUNBOOK 7.4) a job with only one of the two keys
+// would skip customers' saved logins.
+it("every job that gets the encryption key also gets the second one", () => {
+  const files = readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml"));
+  const count = (text: string, name: string) => text.split(`${name}: \${{ secrets.${name} }}`).length - 1;
+  const withKey = files.map((f) => ({ f, text: readFileSync(path.join(WORKFLOWS, f), "utf8") })).filter(({ text }) => count(text, "CREDENTIALS_ENC_KEY") > 0);
+  expect(withKey.length).toBeGreaterThanOrEqual(6);
+  for (const { f, text } of withKey) expect([f, count(text, "CREDENTIALS_ENC_KEY_SECOND")]).toEqual([f, count(text, "CREDENTIALS_ENC_KEY")]);
+});
+
 describe.each(["scheduled-scans.yml", "on-demand-scan.yml"])("%s scan worker", (file) => {
   const step = stepText(file, "Work the scan job queue");
 
-  it.each(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY", "CREDENTIALS_ENC_KEY", "CREDENTIALS_ENC_KEY_SECOND", "M365_CLIENT_ID", "M365_CLIENT_SECRET"])("passes %s from the secret store", (name) => {
+  it.each(["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RESEND_API_KEY", "CREDENTIALS_ENC_KEY", "M365_CLIENT_ID", "M365_CLIENT_SECRET"])("passes %s from the secret store", (name) => {
     expect(step).toContain(`${name}: \${{ secrets.${name} }}`);
   });
 
@@ -41,14 +51,4 @@ describe.each(["scheduled-scans.yml", "on-demand-scan.yml"])("%s scan worker", (
   it("runs the queue worker", () => {
     expect(step).toContain("run: npm run queue:run-worker");
   });
-});
-
-// A job given only one of the two keys would fail to read half the stored
-// secrets while the key is being changed (RUNBOOK.md 7.4).
-it("gives every job that has the encryption key the second one too", () => {
-  for (const file of readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml"))) {
-    const text = readFileSync(path.join(WORKFLOWS, file), "utf8");
-    const count = (name: string) => text.split(`${name}: \${{ secrets.${name} }}`).length - 1;
-    expect(count("CREDENTIALS_ENC_KEY_SECOND"), file).toBe(count("CREDENTIALS_ENC_KEY"));
-  }
 });

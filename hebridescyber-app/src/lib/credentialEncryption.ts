@@ -11,15 +11,15 @@
 // supplied as base64 (recommended) or hex. Generate one with:
 //   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 //
-// Changing it (docs/RUNBOOK.md 7.4): CREDENTIALS_ENC_KEY_SECOND is a second key
-// that is only ever read with. The stored form names no key: the GCM tag says
-// whether a key is the right one, so a value can be tried with both, and an app
-// or worker a release behind still reads everything.
+// Changing the key (docs/RUNBOOK.md 7.4): CREDENTIALS_ENC_KEY_SECOND, normally
+// unset, is a second key that can only open values. New values are always sealed
+// with the main key. A value isn't marked with its key: AES-GCM refuses the
+// wrong one, so trying each says which it was, and the stored form is unchanged.
 //
 // Fail-closed: if the key is unset, writes refuse (the API returns 503) rather
 // than silently storing plaintext again. Legacy plaintext rows written before
 // this remain readable (decrypt passes them through) until they are re-saved.
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 const ALGO = "aes-256-gcm";
 
@@ -31,25 +31,15 @@ function parseKey(raw: string | undefined): Buffer | null {
   return key.length === 32 ? key : null;
 }
 
-/** The key everything is sealed with. */
 const getKey = () => parseKey(process.env.CREDENTIALS_ENC_KEY);
-/** While the key is being changed: the other one, to read with. */
 const getSecondKey = () => parseKey(process.env.CREDENTIALS_ENC_KEY_SECOND);
 
-/** "invalid" when CREDENTIALS_ENC_KEY_SECOND is set but isn't a 32-byte key, or is the same key again. */
-export function secondKeyState(): "none" | "ready" | "invalid" {
-  if (!process.env.CREDENTIALS_ENC_KEY_SECOND) return "none";
+/** Whether the second key can be used: only when it is valid and isn't the main key again. */
+export function secondKeyState(): "unset" | "invalid" | "same" | "ready" {
+  if (!process.env.CREDENTIALS_ENC_KEY_SECOND) return "unset";
   const second = getSecondKey();
-  return second && !getKey()?.equals(second) ? "ready" : "invalid";
-}
-
-/**
- * A short code for each key, to check that two places hold the same one. The
- * keys are random, so the code says nothing about them.
- */
-export function keyCodes(): { current: string | null; second: string | null } {
-  const code = (key: Buffer | null) => key && createHash("sha256").update("hc-key-code:").update(key).digest("hex").slice(0, 8);
-  return { current: code(getKey()), second: code(getSecondKey()) };
+  if (!second) return "invalid";
+  return getKey()?.equals(second) ? "same" : "ready";
 }
 
 /** Whether a valid 32-byte CREDENTIALS_ENC_KEY is configured. */
@@ -107,26 +97,6 @@ function openBlob(stored: EncryptedBlob, key: Buffer): Record<string, string> {
   return JSON.parse(out.toString("utf8")) as Record<string, string>;
 }
 
-/** Which key opens a sealed value, so a key change can find what is left on the old one. */
-export function sealedWith(stored: EncryptedBlob | string): "current" | "second" | "neither" {
-  let blob: EncryptedBlob;
-  if (typeof stored === "string") {
-    const [iv, tag, data] = stored.slice(SECRET_PREFIX.length).split(":");
-    if (!iv || !tag || !data) return "neither";
-    blob = { v: 1, iv, tag, data };
-  } else blob = stored;
-  for (const [name, key] of [["current", getKey()], ["second", getSecondKey()]] as const) {
-    if (!key) continue;
-    try {
-      openBlob(blob, key);
-      return name;
-    } catch {
-      // Not this key, or the value is damaged.
-    }
-  }
-  return "neither";
-}
-
 // ---- Single-string secrets (API tokens, passwords, session cookies) ---------
 //
 // The object API above fits cloud_credentials' JSONB column. Everything else
@@ -162,9 +132,27 @@ export function encryptSecret(plain: string): string {
  */
 export function decryptSecret(stored: string): string {
   if (!isEncryptedSecret(stored)) return stored;
+  return decryptCredentials(secretBlob(stored)).s;
+}
+
+function secretBlob(stored: string): EncryptedBlob {
   const [iv, tag, data] = stored.slice(SECRET_PREFIX.length).split(":");
   if (!iv || !tag || !data) throw new Error("Malformed encrypted secret");
-  return decryptCredentials({ v: 1, iv, tag, data }).s;
+  return { v: 1, iv, tag, data };
+}
+
+/** Which key opens a sealed value, in either form. Null when neither does. */
+export function sealedWith(stored: string | EncryptedBlob): "main" | "second" | null {
+  for (const [name, key] of [["main", getKey()], ["second", getSecondKey()]] as const) {
+    if (!key) continue;
+    try {
+      openBlob(typeof stored === "string" ? secretBlob(stored) : stored, key);
+      return name;
+    } catch {
+      // Not this one.
+    }
+  }
+  return null;
 }
 
 /**

@@ -4,7 +4,6 @@ import { CANCEL_REASON_LABELS } from "@/lib/cancelReasons";
 import { ENTITLEMENTS } from "@/lib/entitlements";
 import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
-import EncryptionKeysCard from "./EncryptionKeysCard";
 import SentryTestCard from "./SentryTestCard";
 
 export default function OverviewTab({ token }: { token: string }) {
@@ -139,7 +138,6 @@ export default function OverviewTab({ token }: { token: string }) {
       </div>
 
       <SentryTestCard token={token} />
-      <EncryptionKeysCard token={token} />
     </div>
   );
 }

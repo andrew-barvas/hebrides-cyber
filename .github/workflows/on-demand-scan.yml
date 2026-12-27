@@ -37,6 +37,7 @@ name: On-Demand Scan
 #   HIBP_API_KEY                              - optional, breach exposure check
 #   RESEND_API_KEY                            - post-scan emails (alerts, scan complete)
 #   CREDENTIALS_ENC_KEY                       - decrypts stored customer credentials (same value as the app's)
+#   CREDENTIALS_ENC_KEY_SECOND                - only while changing that key (docs/RUNBOOK.md 7.4)
 #   M365_CLIENT_ID, M365_CLIENT_SECRET        - optional, Microsoft 365 checks (same values as the app's)
 # Every one of the optional secrets degrades to its own "not_configured"
 # result when unset — never blocks or fails the job.

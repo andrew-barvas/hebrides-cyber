@@ -33,6 +33,7 @@ name: Scheduled Scans
 #   SUPABASE_SERVICE_ROLE_KEY    - server-side only, never exposed to logs
 #   RESEND_API_KEY               - post-scan emails (alerts, scan complete)
 #   CREDENTIALS_ENC_KEY          - decrypts stored customer credentials (same value as the app's)
+#   CREDENTIALS_ENC_KEY_SECOND   - only while changing that key (docs/RUNBOOK.md 7.4)
 #   M365_CLIENT_ID, _SECRET      - optional, Microsoft 365 checks (same values as the app's)
 
 on:
