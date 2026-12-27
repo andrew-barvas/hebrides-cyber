@@ -680,7 +680,7 @@ day** (`src/lib/planEnd.ts`, migration 149; Admin → Customers, or
 after and sends one email. Only `source = 'admin'` and `'trial'` rows, never a paid plan. **The free
 trial** (`src/lib/trial.ts`, migration 158, off unless `TRIALS_ENABLED=true`) is
 an active Pro row with `source = 'trial'`: 14 days, one site, one an account and
-one a website, no card. `trial_sites` (migration 161) keeps a SHA-256 of the website for
+one a website, no card. `trial_sites` (migration 159) keeps a SHA-256 of the website for
 365 days with no link to the account, so deleting the account doesn't earn another. Started from the Overview for a proved site; the hourly
 run emails three days before it ends. It never counts as revenue. A real checkout
 turns it into a paid plan. Site limits go through `sitesAllowed()`. Requires `STRIPE_WEBHOOK_SECRET` and the

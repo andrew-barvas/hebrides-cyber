@@ -1,6 +1,6 @@
 // The free trial (CO-02): Pro for one proved website, with no card. One an
 // account and one a website; migration 158 keeps that, even when two start at
-// once, and 161 remembers the website for a year if the account is deleted.
+// once, and 159 remembers the website for a year if the account is deleted.
 // The plan row is an ordinary active one with source 'trial', so every
 // plan check works as it is, and planEnd.ts ends it after its last day.
 //
@@ -85,7 +85,7 @@ export async function startTrial(db: SupabaseClient, owner: string, domain: stri
   }
 }
 
-/** The nightly clean-up: forgets websites whose trial started over a year ago (migration 161). */
+/** The nightly clean-up: forgets websites whose trial started over a year ago (migration 159). */
 export async function deleteOldTrialSites(db: SupabaseClient, now: Date = new Date()): Promise<{ deleted: number; error: string | null }> {
   const cutoff = new Date(now.getTime() - TRIAL_SITE_RETENTION_DAYS * 86_400_000).toISOString();
   const { data, error } = await db.from("trial_sites").delete().lt("started_at", cutoff).select("site_hash");
