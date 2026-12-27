@@ -37,7 +37,7 @@ function Speed({ speed, history }: { speed: SiteHealth["speed"]; history: SpeedP
   const rating = speedRating(speed.largestPaintMs);
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard label="Main content shown" value={formatMs(speed.largestPaintMs)} tone={rating?.tone} hint={rating?.text} className="p-4" />
         <StatCard label="Server answered" value={formatMs(speed.firstResponseMs)} hint="Before anything can be shown" className="p-4" />
         <StatCard label="Finished loading" value={formatMs(speed.loadMs)} hint="Everything the page waits for" className="p-4" />
@@ -45,7 +45,7 @@ function Speed({ speed, history }: { speed: SiteHealth["speed"]; history: SpeedP
       </div>
       {history.length >= 2 && (
         <ColumnChart
-          title="Time until the main content is shown, each scan"
+          title="Seconds until the main content is shown, each scan"
           unit="Scan"
           parts={[{ key: "s", label: "Seconds", tone: "plain" }]}
           columns={history.map((p) => ({ key: p.date, label: new Date(p.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }), values: { s: Math.round(p.ms / 100) / 10 } }))}
@@ -111,23 +111,22 @@ function Accessibility({ accessibility }: { accessibility: SiteHealth["accessibi
                   {i.impact && <span className={cn("rounded-sm border px-1.5 py-0.5 text-[10px] font-medium", impact.tone)}>{impact.label}</span>}
                   <span className="text-sm font-medium text-cybertext">{i.help}</span>
                 </div>
-                <p className="mt-1 text-xs text-cybermuted">
-                  {plural(i.count, "place")}
-                  {i.examples.length > 0 && (
-                    <>
-                      , such as <code className="break-all font-mono text-cybertext">{i.examples[0]}</code>
-                    </>
-                  )}
+                <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4 text-xs text-cybermuted">
+                  <p>
+                    {plural(i.count, "place")}
+                    {i.examples.length > 0 && (
+                      <>
+                        , such as <code className="break-all font-mono text-cybertext">{i.examples[0]}</code>
+                      </>
+                    )}
+                  </p>
                   {i.helpUrl && (
-                    <>
-                      {" · "}
-                      <a href={i.helpUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-neon underline underline-offset-2">
-                        How to fix it<span className="sr-only">: {i.help} (opens in a new tab)</span>
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                      </a>
-                    </>
+                    <a href={i.helpUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-neon underline underline-offset-2 sm:min-h-0">
+                      How to fix it<span className="sr-only">: {i.help} (opens in a new tab)</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
                   )}
-                </p>
+                </div>
               </li>
             );
           })}

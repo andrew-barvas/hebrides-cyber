@@ -55,12 +55,12 @@ for (const [width, theme] of [[1280, "dark"], [1280, "light"], [360, "light"], [
     await expect(page.getByRole("heading", { name: /site health/ })).toBeVisible();
     await expect(page.getByText("3.4 s", { exact: true })).toBeVisible();
     await expect(page.getByText("The page loads files from 4 outside addresses, 29% of its size. Each one can slow it down.")).toBeVisible();
-    const chart = page.getByRole("slider", { name: /^Time until the main content is shown/ });
+    const chart = page.getByRole("slider", { name: /^Seconds until the main content is shown/ });
     await expect(chart).toHaveAttribute("aria-valuemax", "8");
     await chart.focus();
     await expect(chart).toHaveAttribute("aria-valuetext", /3\.4 seconds/);
     await page.getByRole("button", { name: "Show all 6" }).click();
-    await expect(page.getByText("<ul> and <ol> must only directly contain")).toBeVisible();
+    await expect(page.getByText("<ul> and <ol> must only directly contain").first()).toBeVisible();
     if (width === 360) expect(await phoneProblems(page, "main")).toEqual([]);
     if (process.env.SHOTS) await page.getByRole("heading", { name: /site health/ }).locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]").screenshot({ path: `${process.env.SHOTS}/site-health-${width}-${theme}.png` });
   });
