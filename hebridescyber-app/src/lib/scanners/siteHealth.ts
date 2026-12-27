@@ -120,6 +120,10 @@ function outsideSources(loaded: Loaded[], ownHosts: string[]): SiteHealth["outsi
   return { total: sources.length, sources: sources.slice(0, MAX_OUTSIDE_SOURCES) };
 }
 
+/** An element's selector, without what its attributes hold: a link's address can
+ *  carry a token, and a field's value can be someone's details. */
+const selector = (v: unknown): string => text(v, 5_000).replace(/\[([\w:\\-]+)[~|^$*]?="(?:\\.|[^"\\])*(?:"\]|$)/g, (whole, name: string) => (/^(name|type|role)$/.test(name) ? whole : `[${name}]`)).slice(0, 120);
+
 function readIssue(value: unknown): AccessibilityIssue[] {
   const v = record(value);
   const id = text(v.id, 60);
@@ -133,7 +137,7 @@ function readIssue(value: unknown): AccessibilityIssue[] {
       help: text(v.help, 200),
       helpUrl: url.startsWith("https://dequeuniversity.com/") ? url : null,
       count: affected,
-      examples: (Array.isArray(v.examples) ? v.examples : []).slice(0, MAX_EXAMPLES).flatMap((e) => text(e, 120) || []),
+      examples: (Array.isArray(v.examples) ? v.examples : []).slice(0, MAX_EXAMPLES).flatMap((e) => selector(e) || []),
     },
   ];
 }

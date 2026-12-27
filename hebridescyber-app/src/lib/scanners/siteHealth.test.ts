@@ -83,6 +83,14 @@ describe("collectSiteHealth", () => {
     expect((await collect(one, { speed: SPEED, axe: { rules: 0, issues: [] } })).accessibility).toBeNull();
   });
 
+  it("keeps no address or typed-in value from an element's description", async () => {
+    const examples = ['a[href$="reset?token=abc123"] > img', 'input[value="jo@example.com"][name="email"]', `div[title="a \\"quoted\\" secret ${"x".repeat(200)}"]`, `a[href="${"y".repeat(6_000)}"]`];
+    const { accessibility } = await collect([], { speed: SPEED, axe: { rules: 3, issues: [{ ...AXE.issues[0], examples }] } });
+    expect(accessibility?.issues[0].examples).toEqual(["a[href] > img", 'input[value][name="email"]', "div[title]"]);
+    const long = await collect([], { speed: SPEED, axe: { rules: 3, issues: [{ ...AXE.issues[0], examples: [examples[3]] }] } });
+    expect(long.accessibility?.issues[0].examples).toEqual(["a[href]"]);
+  });
+
   it("leaves out the paint times when the browser was cold: its own start-up would count as the site's delay", async () => {
     const { speed } = await collect([req("https://www.example.com/", "document", 10, bytes(500))], undefined, false);
     expect(speed).toMatchObject({ firstResponseMs: 120, firstPaintMs: null, largestPaintMs: null, loadMs: 2100 });
