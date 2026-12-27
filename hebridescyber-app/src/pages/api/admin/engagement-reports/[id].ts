@@ -20,6 +20,7 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { coverageProblem } from "@/lib/engagementCoverage";
 import { alertCustomer } from "@/lib/engagementAlerts";
+import { queueReportPublished } from "@/lib/engagementEvents";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { addedProblems, checkReport, describeProblems, loadCheckInput } from "@/lib/engagementReportCheck";
 import { keepReportVersion } from "@/lib/engagementReportVersions";
@@ -164,6 +165,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
         // Published again after a correction is news too, so each time counts.
         if (loaded.status === "ok") await alertCustomer(supabaseAdmin, loaded.data, "report_published", publishedAt);
+        if (loaded.status === "ok") await queueReportPublished(supabaseAdmin, loaded.data, id, publishedAt);
       }
     }
     return res.status(200).json({ report: saved });

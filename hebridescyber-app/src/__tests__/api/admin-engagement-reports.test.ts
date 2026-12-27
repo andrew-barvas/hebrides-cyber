@@ -44,6 +44,7 @@ function respond(c: Call): { data: unknown; error: unknown } {
   if (c.table === "engagement_activity") return { data: logged, error: null };
   if (c.table === "engagement_scope_hosts") return { data: [{ host: "a.example", included: true, removed_at: null }], error: null };
   if (c.table === "engagements") return { data: { evidence_deleted_at: null, coverage_lists: ["web"] }, error: null };
+  if (c.table === "webhooks") return { data: [{ id: "w1", events: ["engagement.report_published"], disabled_at: null }], error: null };
   return { data: null, error: null };
 }
 
@@ -59,6 +60,7 @@ function builder(table: string) {
     neq: (col: string, val: unknown) => (call.filters.push(["neq", col, val]), b),
     insert: (p: unknown) => ((call.op = "insert"), (call.payload = p), b),
     update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
+    upsert: (p: unknown) => ((call.op = "insert"), (call.payload = p), b),
     delete: () => ((call.op = "delete"), b),
     single: async () => respond(call),
     maybeSingle: async () => respond(call),
@@ -311,6 +313,16 @@ describe("/api/admin/engagement-reports/<id>", () => {
     expect(status).toBe(200);
     expect(reportUpdate()).toMatchObject({ status: "published", published_at: expect.any(String) });
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "engagement_report.published", metadata: { engagement_id: EID, second_person: false, version: 1, sha256: "a".repeat(64) } }));
+  });
+
+  it("queues the webhook event only when it is really published", async () => {
+    const queued = () => calls.filter((c) => c.table === "webhook_deliveries");
+    keepMock.mockResolvedValueOnce({ ok: false, error: { message: "disk full" } });
+    await patch({ status: "published" });
+    expect(queued()).toEqual([]);
+    expect((await patch({ status: "published" })).status).toBe(200);
+    expect(queued()).toHaveLength(1);
+    expect(JSON.stringify(queued()[0].payload)).toContain("engagement.report_published");
   });
 
   it("doesn't publish a report it couldn't keep a copy of", async () => {

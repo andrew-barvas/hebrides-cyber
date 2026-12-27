@@ -6,6 +6,7 @@
 // and this file disagree, so a new /api/v1 route needs an entry here.
 import { z } from "zod";
 import type { ApiScope } from "../apiScopes";
+import { exploitLaunched } from "../exploitLaunch";
 import { EXPOSURE_SORTS, FILTER_KEYS, MAX_FILTER_VALUES, WORK_STATUS_FILTERS, DEADLINES } from "../threatWatch/filters";
 import { ASSET_KINDS, CONFIDENCES, VERDICTS } from "../threatWatch/reasons";
 import { EXPOSURE_STATUSES } from "../threatWatch/transitions";
@@ -14,6 +15,10 @@ import {
   allExposuresSchema,
   dependencyDiffSchema,
   deviceListSchema,
+  engagementFindingsSchema,
+  engagementListSchema,
+  engagementReportSchema,
+  engagementSchema,
   errorSchema,
   exploitabilitySchema,
   exposureListSchema,
@@ -41,6 +46,10 @@ export type Operation = {
   summary: string;
   description?: string;
   scope: ApiScope;
+  /** Built but not launched. The tests check it like any other; nothing public names it until exploitLaunched(). */
+  unlaunched?: true;
+  /** What a path parameter means here, when PATH_PARAMS says something else. */
+  pathParams?: Record<string, string>;
   query?: Param[];
   body?: { schema: z.ZodType };
   /** The success status and what comes with it. */
@@ -88,6 +97,7 @@ const FILTERS: Record<(typeof FILTER_KEYS)[number], Omit<Param, "name">> = {
 
 const scanFile = [401, 403, 404];
 const threatErrors = [400, 401, 403, 404, 429, 503];
+const engagementId = { id: "The penetration test's id." };
 
 export const OPERATIONS: Operation[] = [
   {
@@ -258,7 +268,35 @@ export const OPERATIONS: Operation[] = [
     summary: "Your position on one threat as a CycloneDX 1.5 VEX document",
     ok: { status: 200, description: "The document.", files: { "application/vnd.cyclonedx+json": "CycloneDX 1.5 VEX" } }, errors: threatErrors.filter((s) => s !== 400),
   },
+  {
+    method: "get", path: "/api/v1/engagements", id: "listEngagements", scope: "engagements:read", unlaunched: true,
+    summary: "Your penetration tests, newest first",
+    description: "Read-only: a key can't start, extend or widen a test. 120 requests an hour across the penetration test routes.",
+    query: paging,
+    ok: { status: 200, description: "Your penetration tests.", json: engagementListSchema }, errors: [400, 401, 403, 429, 503],
+  },
+  {
+    method: "get", path: "/api/v1/engagements/{id}", id: "getEngagement", scope: "engagements:read", unlaunched: true, pathParams: engagementId,
+    summary: "One penetration test: its scope, coverage and retests",
+    ok: { status: 200, description: "The penetration test.", json: engagementSchema }, errors: [401, 403, 404, 429, 503],
+  },
+  {
+    method: "get", path: "/api/v1/engagements/{id}/findings", id: "listEngagementFindings", scope: "engagements:read", unlaunched: true, pathParams: engagementId,
+    summary: "What a penetration test confirmed, worst first",
+    description: "Confirmed findings only, from the report once it is published. The evidence is in the report.",
+    query: paging,
+    ok: { status: 200, description: "The confirmed findings.", json: engagementFindingsSchema }, errors: [400, 401, 403, 404, 429, 503],
+  },
+  {
+    method: "get", path: "/api/v1/engagements/{id}/report", id: "getEngagementReport", scope: "engagements:read", unlaunched: true, pathParams: engagementId,
+    summary: "A penetration test's published report",
+    description: "The same file as Download JSON on the engagement page. 404 until it is published.",
+    ok: { status: 200, description: "The report.", json: engagementReportSchema }, errors: [401, 403, 404, 429, 503],
+  },
 ];
+
+/** The operations we tell the public about. */
+export const publishedOperations = (): Operation[] => OPERATIONS.filter((o) => !o.unlaunched || exploitLaunched());
 
 export const ERROR_TEXT: Record<number, string> = {
   400: "Something in the request isn't valid; `error` says what.",
@@ -287,7 +325,7 @@ export function toSchema(schema: z.ZodType): Json {
 export const PATH_PARAMS: Record<string, string> = { id: "The scan's or exposure's id.", host: "A hostname, such as shop.example.com.", slug: "The threat's short name." };
 
 function toOperation(op: Operation): Json {
-  const pathParams = [...op.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ name, in: "path", required: true, description: PATH_PARAMS[name], schema: { type: "string" } }));
+  const pathParams = [...op.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ name, in: "path", required: true, description: op.pathParams?.[name] ?? PATH_PARAMS[name], schema: { type: "string" } }));
   const content: Json = {};
   for (const [type, description] of Object.entries(op.ok.files ?? {})) content[type] = { schema: { description } };
   if (op.ok.json) content["application/json"] = { schema: toSchema(op.ok.json) };
@@ -306,9 +344,9 @@ function toOperation(op: Operation): Json {
   };
 }
 
-export function buildOpenApi(siteUrl: string): Json {
+export function buildOpenApi(siteUrl: string, operations: Operation[] = publishedOperations()): Json {
   const paths: Record<string, Json> = {};
-  for (const op of OPERATIONS) paths[op.path] = { ...paths[op.path], [op.method]: toOperation(op) };
+  for (const op of operations) paths[op.path] = { ...paths[op.path], [op.method]: toOperation(op) };
   return {
     openapi: "3.1.0",
     info: {

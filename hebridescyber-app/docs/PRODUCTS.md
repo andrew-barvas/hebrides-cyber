@@ -358,6 +358,9 @@ flowchart LR
 - **Talking.** Private messages, and alerts when testing starts or stops, a
   critical finding is confirmed or the report is ready. A form to ask for a
   test is off (`EXPLOIT_REQUESTS_ENABLED`) until launch.
+- **The API.** Read-only routes and webhook events for the customer's own
+  engagements, kept out of the public reference until launch
+  ([`EXPLOIT-API.md`](EXPLOIT-API.md)).
 - **Exploitability analysis engine.** Pure analysis of findings a scan already
   holds; it sends nothing (enforced by lint rules and tests). Its summary band
   already appears in Scanner for Pro and up. Inside an engagement it also

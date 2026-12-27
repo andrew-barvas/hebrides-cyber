@@ -7,6 +7,7 @@
 // the contract doesn't name.
 import { z } from "zod";
 import { SUMMARY_SECTIONS } from "../apiSummary";
+import { COVERAGE_STATUSES } from "../engagementCoverage";
 import { ASSET_KINDS, CONFIDENCES, VERDICTS } from "../threatWatch/reasons";
 import { EXPOSURE_STATUSES } from "../threatWatch/transitions";
 import { WORK_STATUS_FILTERS } from "../threatWatch/filters";
@@ -224,6 +225,55 @@ export const findingsSchema = z.object({
   items: z.array(loose("One finding on one site: host, checkId, severity, title, dates, deadline, CVEs, triage and, with sort=priority, its rank and why.")),
   groups: z.array(loose("The same check across sites.")),
 });
+
+// ---- Penetration tests (not launched, exploitLaunch.ts) ---------------------------------------
+
+const engagementFields = {
+  id: z.string(),
+  reference: z.string().describe("The reference on your contract and report."),
+  state: z.enum(["booked", "scoped", "authorised", "in_window", "reported", "closed", "aborted"]).describe("in_window means testing may be running, reported that it is over, and aborted that it was stopped."),
+  window_start: time.nullable().describe("When testing may start."),
+  window_end: time.nullable(),
+  created_at: time,
+  closed_at: time.nullable(),
+  aborted_at: time.nullable(),
+  report_published_at: time.nullable().describe("null until the report is published."),
+  findings: z.object({ total: count, open: count.describe("Not yet shown fixed by a retest, or seen again since."), critical: count, high: count, medium: count, low: count, info: count }).describe("Confirmed findings only."),
+};
+
+export const engagementListSchema = z.object({ engagements: z.array(z.object(engagementFields)), next_cursor: z.string().nullable() });
+
+export const engagementSchema = z.object({
+  engagement: z.object({
+    ...engagementFields,
+    scope: z.object({ in_scope: z.array(z.string()), out_of_scope: z.array(z.string()) }).describe("Systems, by name."),
+    coverage: z
+      .array(z.object({ list: z.string().nullable().describe("web, api or cloud."), area: z.string(), name: z.string(), status: z.enum(COVERAGE_STATUSES), reason: z.string().nullable().describe("Why an area doesn't apply. null for any other status.") }))
+      .describe("What was tested, area by area."),
+    retests: z.array(z.object({ status: z.enum(["requested", "done", "declined", "cancelled"]), requested_at: time, tested_at: time.nullable(), findings: count, fixed: count })).describe("Newest first. Empty until the report is published."),
+  }),
+});
+
+export const engagementFindingsSchema = z.object({
+  findings: z.array(
+    z.object({
+      host: z.string(),
+      title: z.string(),
+      severity,
+      cvss: z.object({ version: z.literal("3.1"), score: z.number(), vector: z.string() }).nullable().describe("null when it wasn't scored."),
+      area: z.object({ id: z.string(), name: z.string() }).nullable().describe("The test area it belongs to."),
+      status: z.enum(["open", "fixed"]).describe("fixed only when a retest showed it and no scan has seen it since."),
+      fix_by: z.string().nullable().describe("The date agreed for fixing it. A date only suggested isn't given."),
+      found_at: time,
+      remediation: z.string(),
+      retest: z.object({ status: z.enum(["not_retested", "fixed", "still_present"]), tested_at: time.nullable() }),
+    }),
+  ),
+  next_cursor: z.string().nullable(),
+});
+
+/** Described in words: engagementReportJson.ts names its fields, and has its own version number. */
+export const engagementReportSchema = z.record(z.string(), z.unknown()).describe("The report as data. format is security-testing-report, and version goes up when a field is removed or changes meaning.");
 
 // ---- Threat Watch ----------------------------------------------------------------------------
 

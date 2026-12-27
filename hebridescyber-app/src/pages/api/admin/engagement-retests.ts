@@ -17,6 +17,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { queueRetestRecorded } from "@/lib/engagementEvents";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { notifyCustomer } from "@/lib/engagementNotify";
 import { keepReportVersion } from "@/lib/engagementReportVersions";
@@ -120,6 +121,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const kept = await keepCopy(id, adminId);
   await audit(correcting ? "engagement_retest.corrected" : "engagement_retest.recorded", { retest_id: retest.id, findings: body.results.length, fixed, ...(kept.ok ? (kept.data ?? {}) : { copy_kept: false }) });
   if (!correcting) await notifyCustomer(supabaseAdmin, engagement, "your retest is done", "We've tested the findings you chose again. The results are on your engagement page, and your report now includes them.");
+  // Before any refusal below: the results stand, and recording them again is a correction, which sends nothing.
+  if (!correcting) await queueRetestRecorded(supabaseAdmin, engagement, retest.id);
   if (!kept.ok) return res.status(500).json({ error: `The results are saved and the customer can see them, but no copy of the updated report was kept (${kept.error.message}). To keep one, record them again with "Correct a mistake".` });
   return res.status(200).json({ ok: true });
 }
