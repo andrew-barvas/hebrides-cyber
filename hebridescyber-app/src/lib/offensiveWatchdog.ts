@@ -23,7 +23,7 @@ export const CHECK_TIMEOUT_MS = 10_000;
 export type Watchdog = { stop: () => void };
 
 /** Why the watchdog halted a run: a gate refusal, or a check that threw. */
-export type HaltDecision = Extract<OffensiveGateDecision, { allowed: false }> | { allowed: false; reason: "check_failed" | "host_off_limits" };
+export type HaltDecision = Extract<OffensiveGateDecision, { allowed: false }> | { allowed: false; reason: "check_failed" } | { allowed: false; reason: "host_off_limits" };
 
 /** The sentence a halted scan's error detail carries, e.g. "Testing was stopped part-way: <this>". */
 export function haltText(decision: HaltDecision): string {

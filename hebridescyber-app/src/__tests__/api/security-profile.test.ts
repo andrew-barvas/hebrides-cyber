@@ -58,11 +58,11 @@ describe("/api/security-profile", () => {
     isDomainVerifiedMock.mockResolvedValue(false);
     const res = await call("POST", { body: { targetUrl: "https://shop.example" } });
     expect(res._getStatusCode()).toBe(403);
-    expect(res._getJSONData().error).toMatch(/Verify you own/);
+    expect((res._getJSONData() as { error: string }).error).toMatch(/Verify you own/);
     expect(state.inserted).toEqual([]);
     // Verifying can't help a site marked as someone else's, so it says that instead.
     state.mark = "third_party";
-    expect((await call("POST", { body: { targetUrl: "https://shop.example" } }))._getJSONData().error).toMatch(/marked as someone else's/);
+    expect(((await call("POST", { body: { targetUrl: "https://shop.example" } }))._getJSONData() as { error: string }).error).toMatch(/marked as someone else's/);
   });
 
   it("publishes with a fresh slug, and publishing again keeps the existing one", async () => {
