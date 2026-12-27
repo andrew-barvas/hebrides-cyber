@@ -7,7 +7,7 @@
 // without it every encrypted credential is skipped as undecryptable. Without
 // the M365 pair a customer can connect Microsoft 365 and have nothing checked.
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 const WORKFLOWS = path.resolve(process.cwd(), "../.github/workflows");
@@ -20,6 +20,16 @@ function stepText(file: string, name: string): string {
   const next = text.indexOf("\n      - name:", start + 1);
   return text.slice(start, next < 0 ? undefined : next);
 }
+
+// During a change of key (RUNBOOK 7.4) a job with only one of the two keys
+// would skip customers' saved logins.
+it("every job that gets the encryption key also gets the second one", () => {
+  const files = readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml"));
+  const count = (text: string, name: string) => text.split(`${name}: \${{ secrets.${name} }}`).length - 1;
+  const withKey = files.map((f) => ({ f, text: readFileSync(path.join(WORKFLOWS, f), "utf8") })).filter(({ text }) => count(text, "CREDENTIALS_ENC_KEY") > 0);
+  expect(withKey.length).toBeGreaterThanOrEqual(6);
+  for (const { f, text } of withKey) expect([f, count(text, "CREDENTIALS_ENC_KEY_SECOND")]).toEqual([f, count(text, "CREDENTIALS_ENC_KEY")]);
+});
 
 describe.each(["scheduled-scans.yml", "on-demand-scan.yml"])("%s scan worker", (file) => {
   const step = stepText(file, "Work the scan job queue");
