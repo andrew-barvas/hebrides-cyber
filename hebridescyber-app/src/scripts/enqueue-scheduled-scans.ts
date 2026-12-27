@@ -28,6 +28,7 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { isDomainVerified } from "../lib/ownership";
 import { applySiteLimits, readRunningSites } from "../lib/siteLimits";
 import { NIGHTLY_SLACK_MS, isScanDue, type Plan } from "../lib/scanCadence";
+import { remindEndingTrials } from "../lib/trial";
 import { isWithinScanWindow, windowMinutes, windowOpenedAt, windowSlackMs, type ScanWindow } from "../lib/scanWindows";
 import { recentRecheckRuns, type RecheckRuns } from "../lib/threatWatch/recheckRuns";
 
@@ -56,10 +57,17 @@ async function main() {
     console.error(`::warning::${(err as Error).message}`);
   }
 
-  // The same for a plan we gave someone with a last day, such as a beta place.
+  // The same for a trial, or a plan we gave someone with a last day, such as a beta place.
   try {
     const ended = await endFinishedPlans(supabaseAdmin);
     if (ended > 0) console.log(`Ended ${ended} given plan(s) past their last day.`);
+  } catch (err) {
+    console.error(`::warning::${(err as Error).message}`);
+  }
+
+  try {
+    const reminded = await remindEndingTrials(supabaseAdmin);
+    if (reminded > 0) console.log(`Told ${reminded} customer(s) their trial is about to end.`);
   } catch (err) {
     console.error(`::warning::${(err as Error).message}`);
   }

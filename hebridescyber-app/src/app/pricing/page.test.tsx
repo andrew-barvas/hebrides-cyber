@@ -72,6 +72,19 @@ describe("pricing page checkout", () => {
     expect(checkouts(fetchMock)).toEqual([]);
   });
 
+  it("offers the free trial only when it is switched on", async () => {
+    const { unmount } = render(<PricingPage />);
+    expect(screen.queryByText(/Try Pro free/)).toBeNull();
+    unmount();
+    vi.stubEnv("TRIALS_ENABLED", "true");
+    render(<PricingPage />);
+    vi.unstubAllEnvs();
+    expect(screen.getByRole("heading", { name: "Try Pro free for 14 days" })).toBeInTheDocument();
+    getSessionMock.mockResolvedValue(null);
+    fireEvent.click(screen.getByRole("button", { name: "Start a free trial" }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/signup?redirect=%2Fdashboard"));
+  });
+
   it("sells only the self-serve plans, and nothing from the unavailable offensive tier", () => {
     render(<PricingPage />);
     expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(

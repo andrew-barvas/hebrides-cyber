@@ -28,7 +28,7 @@ import { PageHeader } from "@/components/ui/page-header";
 const PLAN_NAMES: Record<string, string> = { none: "No plan", ...PLAN_LABELS };
 
 export default function AccountPage() {
-  const { email, userId, accessToken, plan, billingPlan, planStatus, graceUntil, planEndsOn } = useAppSession();
+  const { email, userId, accessToken, plan, billingPlan, planStatus, graceUntil, planEndsOn, onTrial } = useAppSession();
   const billing = useBillingPortal();
   const [branding, setBranding] = useState<{ logoUrl: string | null; name: string | null } | null>(null);
 
@@ -78,7 +78,10 @@ export default function AccountPage() {
         <CardTitle className="mb-4">plan &amp; billing</CardTitle>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-lg font-bold text-neon">{PLAN_NAMES[billingPlan] ?? billingPlan}</p>
+            <p className="text-lg font-bold text-neon">
+              {PLAN_NAMES[billingPlan] ?? billingPlan}
+              {onTrial && " (free trial)"}
+            </p>
             <PlanEndNote endsOn={planEndsOn} />
             {graceUntil && <p className="mt-1 text-xs text-warning">Your last payment failed. Update your card before {graceDate(graceUntil)} to keep your plan running.</p>}
             {planStatus === "past_due" && <p className="mt-1 text-xs text-warning">Your last payment failed, so your plan is paused. Update your card to start it again.</p>}
@@ -91,7 +94,12 @@ export default function AccountPage() {
               </p>
             )}
           </div>
-          {billingPlan !== "none" && (
+          {/* Someone on a trial has nothing in Stripe to manage. */}
+          {onTrial ? (
+            <Button asChild variant="secondary">
+              <Link href="/pricing">Choose a plan</Link>
+            </Button>
+          ) : billingPlan !== "none" && (
             <Button variant="secondary" onClick={billing.open} disabled={billing.loading}>
               {billing.loading ? "Opening…" : "Manage billing"}
             </Button>

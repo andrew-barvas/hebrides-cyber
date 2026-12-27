@@ -18,6 +18,7 @@ import PaymentNotice from "@/components/PaymentNotice";
 import PlanUpsell from "@/components/PlanUpsell";
 import { planIncludes } from "@/lib/planAccess";
 import OnboardingChecklist from "@/components/OnboardingChecklist";
+import TrialCard from "@/components/TrialCard";
 import MonitoringNotice from "@/components/MonitoringNotice";
 import FleetOverview from "@/components/FleetOverview";
 import PartnerPortalPanel from "@/components/PartnerPortalPanel";
@@ -162,7 +163,7 @@ function CheckoutBanner() {
 }
 
 export default function DashboardPage() {
-  const { plan, planStatus, graceUntil, slackWebhookUrl, teamsWebhookUrl, userId } = useAppSession();
+  const { plan, planStatus, graceUntil, planEndsOn, onTrial, slackWebhookUrl, teamsWebhookUrl, userId, refreshSubscription } = useAppSession();
   const billing = useBillingPortal();
   const sessionToken = useSessionToken();
 
@@ -252,6 +253,8 @@ export default function DashboardPage() {
       />
 
       <PaymentNotice planStatus={planStatus} graceUntil={graceUntil} billing={billing} />
+
+      <TrialCard token={sessionToken} plan={plan} trialEndsOn={onTrial ? planEndsOn : null} onStarted={refreshSubscription} />
 
       <MonitoringNotice ownerId={userId} plan={plan} />
 

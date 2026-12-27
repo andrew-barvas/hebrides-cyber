@@ -37,6 +37,8 @@ export type MrrBreakdown = {
   payingCount: number;
   /** Active subs granted by an admin (source = 'admin') — real cash is £0. */
   compedCount: number;
+  /** Active free trials (source = 'trial'): not revenue, and not customers yet. */
+  trialCount: number;
   /** Active subs on a known plan with no fixed price (Tier A) — excluded from MRR. */
   bespokeCount: number;
   /** Active Lookout subs with no billing period recorded: excluded from MRR, not guessed. */
@@ -46,7 +48,7 @@ export type MrrBreakdown = {
 
 /**
  * MRR from real subscription rows. Only active subs count. A sub is "paying"
- * unless it was explicitly admin-granted (source = 'admin'); the DB default
+ * unless it was admin-granted (source = 'admin') or is a free trial ('trial'); the DB default
  * for source is 'stripe', so a row with no source is treated as paying.
  * byPlan lists every active plan with its count and the recurring revenue it
  * contributes (0 for comped or bespoke plans).
@@ -56,16 +58,19 @@ export function computeMrr(subs: RevenueSubRow[]): MrrBreakdown {
   let payingMrrGbp = 0;
   let payingCount = 0;
   let compedCount = 0;
+  let trialCount = 0;
   let bespokeCount = 0;
   let unknownPeriodCount = 0;
   const byPlan = new Map<string, { count: number; mrrGbp: number }>();
 
   for (const sub of active) {
+    const trial = sub.source === "trial";
     const comped = sub.source === "admin";
     const price = monthlyValue(sub);
-    const contribution = !comped && price !== null ? price : 0;
+    const contribution = !comped && !trial && price !== null ? price : 0;
 
-    if (comped) compedCount += 1;
+    if (trial) trialCount += 1;
+    else if (comped) compedCount += 1;
     else if (price === null && isLookoutPlan(sub.plan)) unknownPeriodCount += 1;
     else if (price === null) bespokeCount += 1;
     else {
@@ -83,6 +88,7 @@ export function computeMrr(subs: RevenueSubRow[]): MrrBreakdown {
     payingMrrGbp: wholePounds(payingMrrGbp),
     payingCount,
     compedCount,
+    trialCount,
     bespokeCount,
     unknownPeriodCount,
     byPlan: [...byPlan.entries()].map(([plan, v]) => ({ plan, count: v.count, mrrGbp: wholePounds(v.mrrGbp) })),

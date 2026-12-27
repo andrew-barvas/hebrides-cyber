@@ -102,7 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // the window's own gains and losses (no per-day history is kept).
   const newCount = newSubs30d ?? 0;
   const cancelCount = cancellations30d ?? 0;
-  const activeAtWindowStart = activeSubscriptions.length - newCount + cancelCount;
+  const activeAtWindowStart = activeSubscriptions.length - mrr.trialCount - newCount + cancelCount;
 
   return res.status(200).json({
     totalCustomers: totalCustomers ?? 0,
@@ -118,6 +118,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       payingMrrGbp: mrr.payingMrrGbp,
       payingCount: mrr.payingCount,
       compedCount: mrr.compedCount,
+      trialCount: mrr.trialCount,
       bespokeCount: mrr.bespokeCount,
       unknownPeriodCount: mrr.unknownPeriodCount,
       byPlan: mrr.byPlan,
