@@ -10,6 +10,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
+import { refusalText } from "@/lib/assetRegister/ownershipStore";
 import { respondInternalError } from "@/lib/apiError";
 import { readAllRows } from "@/lib/pagedRead";
 import { checkRateLimit } from "@/lib/rateLimit";
@@ -94,7 +95,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return respondInternalError(res, ROUTE, err as Error, { publicMessage: "Could not add the site. Try again." });
   }
   if (result.status === "no_plan") return res.status(403).json({ error: "You need an active plan to monitor a site.", code: "plan_required" });
-  if (result.status === "not_proved") return res.status(403).json({ error: `Prove you control ${host} in the dashboard first. A key can't do that.`, code: "not_verified" });
+  if (result.status === "not_proved") return res.status(403).json({ error: await refusalText(supabaseAdmin, ownerId, `https://${host}`, `Prove you control ${host} in the dashboard first. A key can't do that.`), code: "not_verified" });
   if (result.status === "by_arrangement") return res.status(409).json({ error: "Your Lookout plan's sites are agreed with you, so ask us to add this one.", code: "by_arrangement" });
   if (result.status === "at_limit") return res.status(409).json({ error: `Your plan covers ${result.limit} site${result.limit === 1 ? "" : "s"}, and that many are already being scanned. Remove one or change plan first.`, code: "site_limit" });
 

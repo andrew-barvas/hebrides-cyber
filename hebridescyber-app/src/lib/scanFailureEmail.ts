@@ -62,6 +62,8 @@ export async function notifyScanFailed(supabase: SupabaseClient, jobId: string, 
 async function staysQuiet(supabase: SupabaseClient, job: FailedJob & { cancel_requested_at: string | null }): Promise<boolean> {
   // They stopped it themselves, or asked to just before its worker died.
   if (job.failure_code === "cancelled" || job.cancel_requested_at) return true;
+  // Or marked the site as not to be tested after the scan was queued.
+  if (job.failure_code === "off_limits") return true;
   // Rechecks report their own outcome (kevRecheck, threatWatch/recheck, the finding itself).
   if (await isRecheck(supabase, job.id, true)) return true;
   if (!job.scan_id) return false;

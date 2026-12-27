@@ -85,6 +85,8 @@ describe("a site put off limits after its scan was queued", () => {
     await work(d);
     expect(runs).toEqual([]);
     expect(job(d)).toMatchObject({ status: "failed", attempts: 1, retry_count: 0, failure_code: "off_limits" });
+    // Their own decision, so no email saying the scan failed.
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });
 

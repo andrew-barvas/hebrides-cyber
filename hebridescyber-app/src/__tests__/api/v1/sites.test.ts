@@ -106,6 +106,14 @@ describe("POST /api/v1/sites", () => {
     expect(m.audit).not.toHaveBeenCalled();
   });
 
+  it("won't add a proved site its owner has put off limits, and says that rather than asking for proof", async () => {
+    seed({ assets: [{ id: "a1", owner: ME, kind: "web_host", asset_key: "new.example.com", ownership_mark: "excluded" }] });
+    const res = await add("https://new.example.com");
+    expect([res.statusCode, json(res).code]).toEqual([403, "not_verified"]);
+    expect(json(res).error).toMatch(/marked to leave alone/);
+    expect(m.db!.rows("monitored_targets")).toHaveLength(3);
+  });
+
   it.each(["https://stranger.example.com", "https://lapsed.example.com", "https://theirs.example.com"])("refuses %s without a current proof, and adds nothing", async (url) => {
     const res = await add(url);
     expect([res.statusCode, json(res).code]).toEqual([403, "not_verified"]);
