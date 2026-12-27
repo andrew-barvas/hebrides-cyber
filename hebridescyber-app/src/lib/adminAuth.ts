@@ -1,5 +1,6 @@
 import type { NextApiRequest } from "next";
 import { tokenAssuranceLevel } from "./sessionAssurance";
+import { signInTooOld } from "./signInAge";
 import { supabaseAdmin } from "./supabaseAdmin";
 
 export { supabaseAdmin, tokenAssuranceLevel };
@@ -26,7 +27,7 @@ export async function requireAdmin(req: NextApiRequest): Promise<string | null> 
   try {
     const { data, error } = await supabaseAdmin.auth.getUser(token);
     if (error || !data.user) return null;
-    if (tokenAssuranceLevel(token) !== "aal2") return null;
+    if (tokenAssuranceLevel(token) !== "aal2" || signInTooOld(token)) return null;
     const { data: profile } = await supabaseAdmin
       .from("users")
       .select("is_admin")

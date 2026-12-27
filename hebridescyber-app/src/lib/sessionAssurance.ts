@@ -1,4 +1,5 @@
 import type { User } from "@supabase/supabase-js";
+import { signInTooOld } from "./signInAge";
 
 /**
  * One claim of a Supabase access token, or null when it can't be read. This
@@ -33,4 +34,9 @@ export const tokenSessionId = (token: string): string | null => tokenClaim(token
 export function sessionMeetsTwoFactor(user: Pick<User, "factors">, token: string): boolean {
   const enrolled = user.factors?.some((f) => f.status === "verified") ?? false;
   return !enrolled || tokenAssuranceLevel(token) === "aal2";
+}
+
+/** The two things every request made with a sign-in needs: its second step, if there is one, and not to be too old. */
+export function sessionMayAct(user: Pick<User, "factors">, token: string): boolean {
+  return sessionMeetsTwoFactor(user, token) && !signInTooOld(token);
 }

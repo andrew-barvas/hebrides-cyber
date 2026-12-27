@@ -61,6 +61,15 @@ describe.skipIf(!DB_TESTS_ENABLED)("ending a sign-in, and two-step sign-in for a
     });
   });
 
+  it("stops a sign-in 30 days after it began, and stops listing it", async () => {
+    const began = (ago: string) => q("update auth.sessions set created_at = now() - $2::interval, refreshed_at = now() at time zone 'utc' where id = $1", [LIVE, ago]);
+    await began("29 days 23 hours");
+    expect(await ownersScans(as(OWNER, { session: LIVE }))).toBe(1);
+    await began("30 days");
+    expect(await ownersScans(as(OWNER, { session: LIVE }))).toBe(0);
+    expect(await seen(SERVER, "select * from account_sessions($1)", [OWNER])).toBe(1);
+  });
+
   it("still asks for the second step on a live sign-in", async () => {
     expect(await seen(as(READY, { session: THEIRS, aal: "aal1" }), "select 1 from scans")).toBe(0);
     expect(await ownersScans(as(READY, { session: THEIRS, aal: "aal2" }))).toBe(1);

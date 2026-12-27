@@ -20,6 +20,7 @@ import { CloudOff, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { getSession, getMfaAssuranceLevel } from "@/lib/auth";
 import { readForSure } from "@/lib/saveForSure";
+import { SIGN_IN_DAYS, signInTooOld } from "@/lib/signInAge";
 import type { Plan } from "@/components/PlanUpsell";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -27,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import TermsPrompt from "@/components/TermsPrompt";
 import { AppMobileNav, AppSidebar } from "./AppNav";
 import { EngagementBanner, showTestingLink, useEngagements } from "./EngagementBanner";
+import IdleCover from "./IdleCover";
 
 export type AppSession = {
   userId: string;
@@ -67,7 +69,7 @@ export function effectivePlan(billingPlan: Plan, planStatus: string | null): Pla
 export default function AppShell({ children, threatWatch = false }: { children: React.ReactNode; threatWatch?: boolean }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/dashboard";
-  const [status, setStatus] = useState<"loading" | "signed-out" | "failed" | "ready">("loading");
+  const [status, setStatus] = useState<"loading" | "signed-out" | "too-old" | "failed" | "ready">("loading");
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [sub, setSub] = useState<Subscription | null>(null);
 
@@ -103,6 +105,12 @@ export default function AppShell({ children, threatWatch = false }: { children: 
         if (!cancelled) setStatus("signed-out");
         return;
       }
+      if (signInTooOld(session.access_token)) {
+        // The server refuses it from now on, so end it here and say why.
+        await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+        if (!cancelled) setStatus("too-old");
+        return;
+      }
       const { currentLevel, nextLevel } = await getMfaAssuranceLevel();
       if (nextLevel && currentLevel !== nextLevel) {
         router.replace("/login/mfa-challenge");
@@ -136,6 +144,17 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     return () => data.subscription.unsubscribe();
   }, []);
 
+  // A page left open past the limit: end it here, before every button answers
+  // with an error.
+  const accessToken = identity?.accessToken;
+  useEffect(() => {
+    if (!accessToken) return;
+    const timer = setInterval(() => {
+      if (signInTooOld(accessToken)) setAttempt((n) => n + 1);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [accessToken]);
+
   const value = useMemo<AppSession | null>(() => {
     if (!identity || !sub) return null;
     return {
@@ -160,11 +179,11 @@ export default function AppShell({ children, threatWatch = false }: { children: 
           <AppMobileNav summary={summary} threatWatch={threatWatch} testing={testing} className="mb-6 lg:hidden print:hidden" />
           <EngagementBanner engagements={engagements} pathname={pathname} />
           {status === "loading" && <ShellLoading />}
-          {status === "signed-out" && (
+          {(status === "signed-out" || status === "too-old") && (
             <EmptyState
               icon={<Lock />}
               title="Your session has ended"
-              description="Sign in again to pick up where you left off."
+              description={status === "too-old" ? `It has been ${SIGN_IN_DAYS} days since you signed in. Sign in again to pick up where you left off.` : "Sign in again to pick up where you left off."}
               action={
                 <Button asChild>
                   <Link href={`/login?redirect=${encodeURIComponent(pathname)}`}>Sign in</Link>
@@ -189,6 +208,7 @@ export default function AppShell({ children, threatWatch = false }: { children: 
               }
             />
           )}
+          {status === "ready" && value && <IdleCover />}
           {status === "ready" && value && <TermsPrompt token={value.accessToken} />}
           {status === "ready" && value && <AppSessionContext.Provider value={value}>{children}</AppSessionContext.Provider>}
         </div>

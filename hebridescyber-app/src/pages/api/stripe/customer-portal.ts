@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { respondInternalError } from "@/lib/apiError";
-import { sessionMeetsTwoFactor } from "@/lib/sessionAssurance";
+import { sessionMayAct } from "@/lib/sessionAssurance";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -22,7 +22,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // import, so it's caught below instead of an unhandled 500.
     const token = authHeader.slice("Bearer ".length);
     const { data: userData, error: authError } = await supabaseAdmin.auth.getUser(token);
-    if (authError || !userData.user || !sessionMeetsTwoFactor(userData.user, token)) {
+    if (authError || !userData.user || !sessionMayAct(userData.user, token)) {
       return res.status(401).json({ error: "Invalid session" });
     }
 
