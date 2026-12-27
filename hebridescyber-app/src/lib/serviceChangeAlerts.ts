@@ -16,6 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AlertKind } from "./alertKinds";
 import { deliverNotice, loadOwner, type OwnerNotice } from "./attackSurfaceMonitor";
+import { earlierScansOfSite } from "./earlierScans";
 import { escapeHtml } from "./email";
 import { hostOf } from "./findingLifecycle";
 import { firstSeenServices, loadEvidence, movedAddress, newCertificateIssuer, type FirstSeen, type ScanEvidence } from "./siteChanges";
@@ -33,8 +34,9 @@ const WHY =
 const ISSUER_WHY =
   "If you or your hosting provider changed who supplies your certificates, there is nothing to do. If nobody did, check your domain and hosting accounts now: whoever can get a certificate for your site may be able to pass themselves off as it.";
 
-function notice(kind: AlertKind, title: string, intro: string, items: string[], why: string, siteUrl: string): OwnerNotice {
-  const dashboardUrl = `${siteUrl}/dashboard/assets/changes`;
+/** What an alert about a site looks like. Leads to the change history unless told otherwise. */
+export function siteNotice(kind: AlertKind, title: string, intro: string, items: string[], why: string, siteUrl: string, link = { path: "/dashboard/assets/changes", text: "See the change history" }): OwnerNotice {
+  const dashboardUrl = `${siteUrl}${link.path}`;
   const p = (text: string) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.5;">${escapeHtml(text)}</p>`;
   const html = `
     <div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:600px;margin:0 auto;color:#111827;">
@@ -42,14 +44,14 @@ function notice(kind: AlertKind, title: string, intro: string, items: string[], 
       ${p(intro)}
       <ul style="margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.5;">${items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>
       ${p(why)}
-      <p style="margin:16px 0 0;font-size:13px;"><a href="${dashboardUrl}">See the change history</a></p>
+      <p style="margin:16px 0 0;font-size:13px;"><a href="${escapeHtml(dashboardUrl)}">${escapeHtml(link.text)}</a></p>
     </div>
   `;
   return { kind, retried: false, title, subject: title, html, lines: [...items, why], dashboardUrl };
 }
 
 export function certificateIssuerNotice(site: string, issuer: { now: string; before: string }, siteUrl: string): OwnerNotice {
-  return notice("certificates", `The certificate on ${site} comes from a new issuer`, "Your latest scan saw a certificate from an issuer none of your recent scans had seen.", [`Now issued by ${issuer.now}`, `Before, by ${issuer.before}`], ISSUER_WHY, siteUrl);
+  return siteNotice("certificates", `The certificate on ${site} comes from a new issuer`, "Your latest scan saw a certificate from an issuer none of your recent scans had seen.", [`Now issued by ${issuer.now}`, `Before, by ${issuer.before}`], ISSUER_WHY, siteUrl);
 }
 
 const ADDRESS_WHY =
@@ -57,7 +59,7 @@ const ADDRESS_WHY =
 
 export function movedAddressNotice(site: string, address: { now: string[]; before: string[] }, siteUrl: string): OwnerNotice {
   const list = (ips: string[]) => `${ips.slice(0, 4).join(", ")}${ips.length > 4 ? ` and ${ips.length - 4} more` : ""}`;
-  return notice("dns_changes", `${site} now answers from a different network`, "Your latest scan found the site at an address in a network none of your recent scans had seen.", [`Now at ${list(address.now)}`, `Before, at ${list(address.before)}`], ADDRESS_WHY, siteUrl);
+  return siteNotice("dns_changes", `${site} now answers from a different network`, "Your latest scan found the site at an address in a network none of your recent scans had seen.", [`Now at ${list(address.now)}`, `Before, at ${list(address.before)}`], ADDRESS_WHY, siteUrl);
 }
 
 export function serviceChangeNotice(site: string, seen: FirstSeen, siteUrl: string): OwnerNotice {
@@ -65,7 +67,7 @@ export function serviceChangeNotice(site: string, seen: FirstSeen, siteUrl: stri
   const listed = items.slice(0, MAX_LISTED);
   if (items.length > listed.length) listed.push(`…and ${items.length - listed.length} more in the change history`);
   const title = `New service or software seen on ${site}`;
-  return notice("new_services", title, "Your latest scan saw these for the first time in recent scans.", listed, WHY, siteUrl);
+  return siteNotice("new_services", title, "Your latest scan saw these for the first time in recent scans.", listed, WHY, siteUrl);
 }
 
 export type ServiceChangeResult = { seen: FirstSeen | null; issuer: { now: string; before: string } | null; address: { now: string[]; before: string[] } | null; delivered: boolean; errors: string[] };
@@ -82,21 +84,7 @@ export async function sendServiceChangeAlerts(
   try {
     const host = hostOf(targetUrl);
     if (!host) return result;
-    // Only scans that started before this one: two that overlap would otherwise each take the other for history, and neither would tell anyone.
-    const self = await supabase.from("scans").select("created_at").eq("id", scanId).maybeSingle();
-    if (self.error || !self.data) throw new Error(`could not load this scan: ${self.error?.message ?? "not found"}`);
-    const { data, error } = await supabase
-      .from("scans")
-      .select("id, target_url, created_at")
-      .eq("owner", ownerId)
-      .eq("status", "completed")
-      .neq("id", scanId)
-      .lt("created_at", (self.data as { created_at: string }).created_at)
-      .or(`target_url.ilike.*://${host},target_url.ilike.*://${host}/*,target_url.ilike.*://${host}:*`)
-      .order("created_at", { ascending: false })
-      .limit(DEEP_SEARCH);
-    if (error) throw new Error(`could not load earlier scans: ${error.message}`);
-    const ids = ((data ?? []) as Array<{ id: string; target_url: string }>).filter((s) => hostOf(s.target_url) === host).map((s) => s.id);
+    const ids = (await earlierScansOfSite(supabase, ownerId, scanId, host, DEEP_SEARCH)).map((e) => e.id);
     if (ids.length === 0) return result;
     const load = async (scanIds: string[]): Promise<ScanEvidence[]> => {
       const evidence = await loadEvidence(supabase, scanIds);
