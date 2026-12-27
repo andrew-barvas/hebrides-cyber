@@ -9,6 +9,7 @@ import { createServer, type Server } from "node:http";
 import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { buildScanReport, pendingScanReport, type ScanResultRow } from "./scanReport";
 
 const SCRIPT = path.resolve(process.cwd(), "public", "ci", "hebrides-scan.sh");
 const hasTools = spawnSync("sh", ["-c", "command -v curl && command -v jq"]).status === 0;
@@ -108,6 +109,44 @@ describe.skipIf(!hasTools).each(SHELLS.length ? SHELLS : ["sh"])("hebrides-scan.
     expect(requests.slice(1).every((r) => r.method === "GET" && r.url === `/api/v1/scans/${SCAN_ID}` && r.auth === "Bearer hc_test_key")).toBe(true);
     expect(requests).toHaveLength(4);
     expect(JSON.parse(readFileSync(path.join(dir, "hebrides-scan.json"), "utf8")).score).toBe(81);
+  });
+
+  it("reads the report the API really sends, not only this file's copy of it", async () => {
+    const scan = { id: SCAN_ID, owner: "o", target_url: "https://staging.example.com", status: "completed", created_at: "2026-12-20T10:00:00Z" };
+    const findings = ["tls.weak", "cms.old"].map((checkId) => ({ checkId, severity: "high", title: checkId, detail: "d" }));
+    const triage = { get: (_host: string, id: string | undefined) => (id === "cms.old" ? { state: "accepted_risk", reason: "r", expires_at: null, updated_at: "2026-12-01T00:00:00Z" } : undefined) };
+    const report = buildScanReport(scan, { results: { findings }, summary: "s", score: 77, created_at: "2026-12-20T10:02:00Z" } as unknown as ScanResultRow, [], triage as unknown as Parameters<typeof buildScanReport>[3]);
+    replies = { post: queued, gets: [{ status: 200, body: pendingScanReport({ ...scan, status: "queued" }) }, { status: 200, body: report }] };
+    const { code, out } = await run({});
+    expect(out).toContain("Security score: 77/100");
+    expect(out).toContain("NEW [high] cms.old (triaged: accepted_risk, not counted)");
+    expect(out).toContain('1 new finding(s) at or above "high"');
+    expect(code).toBe(1);
+  });
+
+  it("tries a status check again when it goes wrong, and fails only after 12 in a row", async () => {
+    const down: Reply = { status: 502, body: "<html>Bad gateway</html>" };
+    const busy: Reply = { status: 429, body: { error: "Rate limit exceeded" } };
+    const page: Reply = { status: 200, body: "<html>Starting</html>" };
+    replies = { post: queued, gets: [down, busy, page, done([])] };
+    expect((await run({})).code).toBe(0);
+    expect(requests).toHaveLength(5);
+
+    requests = [];
+    replies = { post: queued, gets: [...Array<Reply>(11).fill(down), { status: 200, body: { status: "running" } }, ...Array<Reply>(11).fill(down), done([])] };
+    expect((await run({})).code).toBe(0);
+
+    requests = [];
+    replies = { post: queued, gets: [down] };
+    const dead = await run({});
+    expect(dead.code).toBe(2);
+    expect(dead.out).toContain(`could not check scan ${SCAN_ID} (HTTP 502)`);
+    expect(requests).toHaveLength(13);
+
+    requests = [];
+    replies = { post: queued, gets: [{ status: 404, body: { error: "Scan not found" } }] };
+    expect((await run({})).out).toContain("Scan not found");
+    expect(requests).toHaveLength(2);
   });
 
   it("does not count triaged findings, but an expired snooze counts again", async () => {

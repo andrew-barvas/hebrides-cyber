@@ -23,7 +23,25 @@ test("no page links to the advisories while they are off", async ({ page }) => {
 });
 
 test("the threats feed asks readers to come back while the switch can't be read", async ({ request }) => {
-  expect((await request.get("/threats/feed.xml")).status()).toBe(503);
+  for (const path of ["feed.xml", "list.json", "list.csv", "csaf/hc-nemesiis.json"]) expect((await request.get(`/threats/${path}`)).status(), path).toBe(503);
+});
+
+test("the page an email's stop link opens asks before it stops, on a phone too", async ({ page }) => {
+  const token = "11111111-2222-4333-8444-555555555555";
+  const asked: string[] = [];
+  await page.route("**/api/threat-follows/**", async (route) => {
+    asked.push(`${new URL(route.request().url()).pathname} ${route.request().postData()}`);
+    await route.fulfill({ json: { ok: true } });
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto(`/threats/follow#stop=${token}`);
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.getByRole("button", { name: "Stop all of them" })).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/follow-stop-360.png` });
+  expect(asked).toEqual([]);
+  await page.getByRole("button", { name: "Stop these emails" }).click();
+  await expect(page.getByRole("main").getByRole("status")).toContainText("Stopped.");
+  expect(asked).toEqual([`/api/threat-follows/stop {"token":"${token}"}`]);
 });
 
 test("the RSS feed still works, with no advisory in it", async ({ request }) => {

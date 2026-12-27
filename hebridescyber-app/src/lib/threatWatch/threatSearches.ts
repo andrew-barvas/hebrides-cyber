@@ -21,20 +21,22 @@ import { filterItems, type ListItem } from "./vulnFilter";
 
 export const MAX_SEARCHES = 10;
 /** A little under a day, so a daily email doesn't slip later each time. */
-const EMAIL_EVERY_MS = 20 * 3_600_000;
+export const EMAIL_EVERY_MS = 20 * 3_600_000;
 const LISTED = 10;
 /** The list holds 60 days, so the oldest of these are long gone from it. */
-const SEEN_MAX = 3000;
+export const SEEN_MAX = 3000;
 
-type Load = (supabase: SupabaseClient) => Promise<AdvisoriesResult<ListItem[] | null>>;
-type Row = SavedSearch & { owner: string; seen: string[]; emailed_at: string | null };
+export type Load = (supabase: SupabaseClient) => Promise<AdvisoriesResult<ListItem[] | null>>;
+/** What sending needs to know about a search, whoever it belongs to. */
+export type Sendable = SavedSearch & { seen: string[]; emailed_at: string | null };
+type Row = Sendable & { owner: string };
 
 /** Near spellings are for someone looking at the page, who can see they're only close. */
-function matching(items: ListItem[], query: string, now: Date): ListItem[] {
+export function matching(items: ListItem[], query: string, now: Date): ListItem[] {
   const { items: found, close } = filterItems(items, filterOf(query), now.toISOString().slice(0, 10));
   return close ? [] : found;
 }
-const keysOf = (items: ListItem[]) => items.flatMap((i) => [i.key, ...i.cves]);
+export const keysOf = (items: ListItem[]) => items.flatMap((i) => [i.key, ...i.cves]);
 
 export async function listSearches(supabase: SupabaseClient, owner: string): Promise<SavedSearch[]> {
   const { data, error } = await supabase.from("threat_searches").select("id, query").eq("owner", owner).order("created_at", { ascending: true });
@@ -70,9 +72,24 @@ export async function removeSearch(supabase: SupabaseClient, owner: string, id: 
   return (data ?? []).length > 0;
 }
 
-type Found = { row: Row; items: ListItem[] };
+export type Found = { row: Sendable; items: ListItem[] };
 
-export function searchEmail(found: Found[], siteUrl: string): { subject: string; html: string } {
+/** What is new to each search, leaving out the ones with nothing. */
+export function freshFor(rows: Sendable[], items: ListItem[], now: Date): Found[] {
+  return rows.flatMap((row): Found[] => {
+    const seen = new Set(row.seen);
+    const fresh = matching(items, row.query, now).filter((i) => !keysOf([i]).some((k) => seen.has(k)));
+    return fresh.length > 0 ? [{ row, items: fresh }] : [];
+  });
+}
+
+const SAVED = (siteUrl: string) => ({
+  what: { one: "matches your saved searches", many: "match your saved searches" },
+  footer: `You asked for these emails on our threats page. We send one a day at most. <a href="${escapeHtml(siteUrl)}/threats#saved-searches">Change or stop them</a>.`,
+});
+
+/** `footer` is HTML. */
+export function searchEmail(found: Found[], siteUrl: string, { what, footer } = SAVED(siteUrl)): { subject: string; html: string } {
   const total = new Set(found.flatMap((f) => f.items.map((i) => i.href))).size;
   const told = new Set<string>();
   const parts = found.flatMap(({ row, items }) => {
@@ -86,11 +103,11 @@ export function searchEmail(found: Found[], siteUrl: string): { subject: string;
     return [`<h3>${link(`/threats${row.query}`, describeSearch(row.query))}</h3><ul>${lines.join("")}</ul>${more}`];
   });
   return {
-    subject: total === 1 ? "1 new threat matches your saved searches" : `${total} new threats match your saved searches`,
+    subject: total === 1 ? `1 new threat ${what.one}` : `${total} new threats ${what.many}`,
     html:
       `<p>New on our public threat list since we last wrote:</p>${parts.join("")}` +
       `<p>These are published flaws. We haven&#39;t checked whether you use the software they affect.</p>` +
-      `<p style="color:#666;font-size:12px">You asked for these emails on our threats page. We send one a day at most. <a href="${escapeHtml(siteUrl)}/threats#saved-searches">Change or stop them</a>.</p>`,
+      `<p style="color:#666;font-size:12px">${footer}</p>`,
   };
 }
 
@@ -116,11 +133,7 @@ export async function runThreatSearches(
   for (const r of read.rows) byOwner.set(r.owner, [...(byOwner.get(r.owner) ?? []), r]);
   for (const [owner, rows] of byOwner) {
     if (rows.some((r) => r.emailed_at && now.getTime() - Date.parse(r.emailed_at) < EMAIL_EVERY_MS)) continue;
-    const found = rows.flatMap((row): Found[] => {
-      const seen = new Set(row.seen);
-      const fresh = matching(items.value!, row.query, now).filter((i) => !keysOf([i]).some((k) => seen.has(k)));
-      return fresh.length > 0 ? [{ row, items: fresh }] : [];
-    });
+    const found = freshFor(rows, items.value, now);
     if (found.length === 0) continue;
     out.due++;
     if (opts.dryRun) continue;
@@ -139,18 +152,25 @@ async function tell(supabase: SupabaseClient, owner: string, found: Found[], now
   if (userError) throw new Error(`could not read who to email: ${userError.message}`);
   const to = (user as { email: string | null } | null)?.email;
   if (!to) return false;
+  return sendOnce(supabase, "threat_searches", found, now, (claimed) => send({ to, ...searchEmail(claimed, siteUrl) }));
+}
 
+/**
+ * Records what is about to be sent, sends it, and puts the record back if the
+ * send fails. False when another run got there first.
+ */
+export async function sendOnce(supabase: SupabaseClient, table: "threat_searches" | "threat_follows", found: Found[], now: Date, send: (claimed: Found[]) => Promise<{ ok: boolean; error?: string }>): Promise<boolean> {
   const claimed: Found[] = [];
   const putBack = async () => {
     for (const { row } of claimed) {
-      const { error } = await supabase.from("threat_searches").update({ seen: row.seen, emailed_at: row.emailed_at }).eq("id", row.id);
+      const { error } = await supabase.from(table).update({ seen: row.seen, emailed_at: row.emailed_at }).eq("id", row.id);
       if (error) console.error(`[threatSearches] search ${row.id} won't be sent again, as that couldn't be put back`);
     }
   };
   try {
     for (const f of found) {
       const seen = [...new Set([...f.row.seen, ...keysOf(f.items)])].slice(-SEEN_MAX);
-      const update = supabase.from("threat_searches").update({ seen, emailed_at: now.toISOString() }).eq("id", f.row.id);
+      const update = supabase.from(table).update({ seen, emailed_at: now.toISOString() }).eq("id", f.row.id);
       const { data, error } = await (f.row.emailed_at ? update.eq("emailed_at", f.row.emailed_at) : update.is("emailed_at", null)).select("id");
       // Its answer may be all that was lost, so it is put back like the rest.
       if (error) claimed.push(f);
@@ -158,7 +178,7 @@ async function tell(supabase: SupabaseClient, owner: string, found: Found[], now
       if ((data ?? []).length > 0) claimed.push(f);
     }
     if (claimed.length === 0) return false;
-    const sent = await send({ to, ...searchEmail(claimed, siteUrl) });
+    const sent = await send(claimed);
     if (!sent.ok) throw new Error(`a search email was not sent: ${(sent.error ?? "refused").replace(/\S+@\S+/g, "[address]")}`);
     return true;
   } catch (err) {

@@ -89,7 +89,7 @@ describe("ThreatsTab", () => {
     render(<ThreatsTab token="t" />);
     fireEvent.click(await screen.findByText("IIS flaw"));
     const panel = await screen.findByRole("region", { name: "What the advisories say" });
-    for (const text of ["The vendor says it is being exploited", "10.0.14393.9784", "Restart needed", "CWE-41", "And 30 more in the advisory."]) expect(within(panel).getByText(text)).toBeInTheDocument();
+    for (const text of ["Reported as being exploited", "10.0.14393.9784", "Restart needed", "CWE-41", "And 30 more in the advisory."]) expect(within(panel).getByText(text)).toBeInTheDocument();
     expect(within(panel).getByText(/^KB5143581$/)).toBeInTheDocument();
     expect(within(panel).getByText(/over the network · no sign-in needed · no user action needed/)).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: /Microsoft Security Update Guide/ })).toHaveAttribute("href", fact.advisory_url);

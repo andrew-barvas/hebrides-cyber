@@ -2,7 +2,8 @@
 // Run by src/scripts/check-vendor-advisories.ts as its own step of
 // emerging-threats.yml, when THREAT_WATCH_ENABLED is on.
 //
-// 1. Reads Microsoft's, Oracle's and NCSC's feeds, each on its own. A feed
+// 1. Reads Microsoft's, Oracle's and NCSC's feeds, and the other makers'
+//    records in NVD (nvdFeed.ts), each on its own. A feed
 //    that can't be read is an error in the summary (the step exits 1), never
 //    "nothing new" (rule 7). The other feeds carry on.
 // 2. Drafts a threat (origin advisory_auto) for each qualifying CVE that isn't
@@ -42,13 +43,15 @@ import {
   type AdvisoryFeed,
 } from "./advisoryFeeds";
 import { readThreatSwitches } from "./config";
+import { PLUGIN_VENDOR } from "./nvdNotice";
+import { NVD_SOURCES_URL, NVD_VENDORS, nvdQueryUrl, parseNvdPage, unknownNvdVendors } from "./nvdFeed";
 
 const SOURCE = "vendor-advisories";
 
 // ---- Fetching ----------------------------------------------------------------------
 
 export type FetchResult = { ok: true; body: string } | { ok: false; error: string };
-export type FetchText = (url: string, opts: { accept?: string; maxBytes: number; timeoutMs: number }) => Promise<FetchResult>;
+export type FetchText = (url: string, opts: { accept?: string; headers?: Record<string, string>; maxBytes: number; timeoutMs: number }) => Promise<FetchResult>;
 
 const MB = 1024 * 1024;
 const LIMITS = {
@@ -56,13 +59,14 @@ const LIMITS = {
   msrcDocument: { maxBytes: 64 * MB, timeoutMs: 120_000 },
   page: { maxBytes: 4 * MB, timeoutMs: 30_000 },
   csaf: { maxBytes: 16 * MB, timeoutMs: 60_000 },
+  nvd: { maxBytes: 32 * MB, timeoutMs: 60_000 },
 };
 
 /** GET a URL as text with a timeout and a size cap. Never throws. */
-export const httpFetchText: FetchText = async (url, { accept, maxBytes, timeoutMs }) => {
+export const httpFetchText: FetchText = async (url, { accept, headers, maxBytes, timeoutMs }) => {
   try {
     const res = await fetch(url, {
-      headers: { "User-Agent": "HebridesCyber-ThreatWatch/1.0", ...(accept ? { Accept: accept } : {}) },
+      headers: { "User-Agent": "HebridesCyber-ThreatWatch/1.0", ...(accept ? { Accept: accept } : {}), ...headers },
       redirect: "follow",
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -168,6 +172,60 @@ export async function readNcsc(fetchText: FetchText, now: Date): Promise<FeedRea
   return out;
 }
 
+/** NVD asks for six seconds between requests. */
+export const NVD_PAUSE_MS = 6_000;
+const NVD_TRIES = 3;
+const NVD_MAX_PAGES = 5;
+export type Pause = (ms: number) => Promise<void>;
+const sleep: Pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** One request per maker, in turn. NVD is often busy, so each is tried three times before it counts as a failure. */
+export async function readNvd(fetchText: FetchText, now: Date, opts: { apiKey?: string; pause?: Pause } = {}): Promise<FeedRead> {
+  const out: FeedRead = { feed: "nvd", candidates: [], errors: [], notices: [] };
+  const pause = opts.pause ?? sleep;
+  const get = async (url: string): Promise<FetchResult> => {
+    let last: FetchResult = { ok: false, error: "not tried" };
+    for (let i = 1; i <= NVD_TRIES; i++) {
+      last = await fetchText(url, { accept: "application/json", ...(opts.apiKey ? { headers: { apiKey: opts.apiKey } } : {}), ...LIMITS.nvd });
+      await pause(NVD_PAUSE_MS * (last.ok ? 1 : i));
+      if (last.ok) break;
+    }
+    return last;
+  };
+
+  const sources = await get(NVD_SOURCES_URL);
+  if (!sources.ok) {
+    // Every request goes to the same service, so the rest would only wait to fail too.
+    out.errors.push(`NVD: could not read its list of sources: ${sources.error}`);
+    return out;
+  }
+  const unknown = unknownNvdVendors(parseJson(sources.body));
+  if (!unknown) out.errors.push("NVD: its list of sources was not in the expected format");
+  for (const v of unknown ?? []) out.errors.push(`NVD: no longer lists ${v.name} as ${v.source}, so its advisories were not read`);
+
+  for (const vendor of NVD_VENDORS) {
+    if (unknown?.includes(vendor)) continue;
+    let read = 0;
+    for (let n = 0; n < NVD_MAX_PAGES; n++) {
+      const res = await get(nvdQueryUrl(vendor, now, read));
+      if (!res.ok) {
+        out.errors.push(`NVD: could not read ${vendor.name}: ${res.error}`);
+        break;
+      }
+      const page = parseNvdPage(parseJson(res.body), vendor, now);
+      if (page.problem) {
+        out.errors.push(`NVD: the answer for ${vendor.name} is ${page.problem}`);
+        break;
+      }
+      out.candidates.push(...page.candidates);
+      read += page.read;
+      if (read >= page.total || page.read === 0) break;
+      if (n === NVD_MAX_PAGES - 1) out.errors.push(`NVD: read only ${read} of ${page.total} records for ${vendor.name}`);
+    }
+  }
+  return out;
+}
+
 // ---- Drafting ----------------------------------------------------------------------
 
 export type AdvisorySummary = {
@@ -179,6 +237,8 @@ export type AdvisorySummary = {
   enriched: string[];
   /** Already in the catalogue (published, curated or retired, or the source was there). */
   known: number;
+  /** On the automatic list but not drafted: another flaw in an advisory that has a draft, or a plugin flaw nobody is reported to be using. */
+  listOnly: number;
   /** Over the per-feed cap this run: drafted on a later run. */
   deferred: Record<AdvisoryFeed, number>;
   notices: string[];
@@ -191,12 +251,13 @@ export type AdvisorySummary = {
   factsPending: boolean;
 };
 
-const perFeed = (): Record<AdvisoryFeed, number> => ({ msrc: 0, oracle: 0, ncsc: 0 });
+const perFeed = (): Record<AdvisoryFeed, number> => ({ msrc: 0, oracle: 0, nvd: 0, ncsc: 0 });
 const emptySummary = (): AdvisorySummary => ({
   candidates: perFeed(),
   drafted: [],
   enriched: [],
   known: 0,
+  listOnly: 0,
   deferred: perFeed(),
   notices: [],
   errors: [],
@@ -220,6 +281,27 @@ async function existingCves(supabase: SupabaseClient, ids: string[], summary: Ad
     }
     type Row = { threat_id: string; cve_id: string; threats: { origin: string; status: string } | null };
     for (const r of (data ?? []) as unknown as Row[]) found.set(r.cve_id, { threatId: r.threat_id, origin: r.threats?.origin ?? "", status: r.threats?.status ?? "" });
+  }
+  return found;
+}
+
+/**
+ * One maker's update can fix forty flaws at once. In NVD each is its own record,
+ * so all but the exploited ones share a draft: the first, which links the advisory.
+ */
+const sharesDraft = (c: AdvisoryCandidate) => c.feed === "nvd" && !c.exploited && advisoryDraft(c, "").source.kind === "vendor";
+
+/** The advisories among these that some threat links already. Null when that can't be read. */
+async function knownAdvisories(supabase: SupabaseClient, candidates: AdvisoryCandidate[], summary: AdvisorySummary): Promise<Set<string> | null> {
+  const urls = [...new Set(candidates.filter(sharesDraft).map((c) => c.source.url))];
+  const found = new Set<string>();
+  for (let i = 0; i < urls.length; i += 50) {
+    const { data, error } = await supabase.from("threat_sources").select("url").in("url", urls.slice(i, i + 50));
+    if (error) {
+      summary.errors.push(`could not read which advisories have a draft: ${error.message}`);
+      return null;
+    }
+    for (const r of (data ?? []) as Array<{ url: string }>) found.add(r.url);
   }
   return found;
 }
@@ -251,6 +333,8 @@ export async function seedAdvisoryDrafts(supabase: SupabaseClient, candidates: A
   const cveIds = [...new Set(ranked.map((c) => c.cveId).filter((id): id is string => Boolean(id)))];
   const existing = await existingCves(supabase, cveIds, summary);
   if (!existing) return;
+  const advisories = await knownAdvisories(supabase, ranked, summary);
+  if (!advisories) return;
   const today = now.toISOString().slice(0, 10);
   const draftedHere = new Map<string, string>(); // CVE id → threat id, for a second feed naming the same CVE
   const newPerFeed = perFeed();
@@ -265,11 +349,16 @@ export async function seedAdvisoryDrafts(supabase: SupabaseClient, candidates: A
       }
       continue;
     }
+    if ((c.vendor === PLUGIN_VENDOR && !c.exploited) || (sharesDraft(c) && advisories.has(c.source.url))) {
+      summary.listOnly++;
+      continue;
+    }
     if (newPerFeed[c.feed] >= MAX_NEW_DRAFTS_PER_FEED) {
       summary.deferred[c.feed]++;
       continue;
     }
     const d = advisoryDraft(c, today);
+    advisories.add(c.source.url);
     if (dryRun) {
       newPerFeed[c.feed]++;
       summary.drafted.push(c.key);
@@ -316,7 +405,7 @@ export async function seedAdvisoryDrafts(supabase: SupabaseClient, candidates: A
 
 export async function runAdvisoryIntake(
   supabase: SupabaseClient,
-  input: { fetchText?: FetchText; now?: Date },
+  input: { fetchText?: FetchText; now?: Date; nvdApiKey?: string; pause?: Pause },
   opts: { dryRun?: boolean; log?: (line: string) => void } = {}
 ): Promise<AdvisorySummary> {
   const now = input.now ?? new Date();
@@ -335,7 +424,7 @@ export async function runAdvisoryIntake(
     return summary;
   }
 
-  const reads = await Promise.all([readMsrc(fetchText, now), readOracle(fetchText, now), readNcsc(fetchText, now)]);
+  const reads = await Promise.all([readMsrc(fetchText, now), readOracle(fetchText, now), readNvd(fetchText, now, { apiKey: input.nvdApiKey, pause: input.pause }), readNcsc(fetchText, now)]);
   const candidates: AdvisoryCandidate[] = [];
   for (const read of reads) {
     summary.candidates[read.feed] = read.candidates.length;

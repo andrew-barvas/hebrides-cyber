@@ -4,6 +4,7 @@
 // #saved-searches, so someone signed out can still get to the off switch.
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import FollowByEmail from "@/components/threatWatch/FollowByEmail";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabaseClient";
 import { describeSearch, savedQuery, type SavedSearch } from "@/lib/threatWatch/threatSearchText";
@@ -78,13 +79,17 @@ export default function SavedSearches({ filter }: { filter: VulnFilter }) {
   if (signedIn === null) return null;
   if (!signedIn) {
     const fromEmail = window.location.hash === ANCHOR;
-    if (!query && !fromEmail) return null;
     return (
-      <p id="saved-searches" className="mt-3 scroll-mt-24 text-sm">
-        <Link href={`/login?redirect=${encodeURIComponent(`/threats${fromEmail ? ANCHOR : query}`)}`} className={LINK}>
-          {fromEmail ? "Sign in to change your saved searches" : "Sign in to get new ones by email"}
-        </Link>
-      </p>
+      <section id="saved-searches" aria-label="Follow by email" className="mt-3 scroll-mt-24 space-y-2 text-sm">
+        <FollowByEmail filter={filter} />
+        {(query || fromEmail) && (
+          <p>
+            <Link href={`/login?redirect=${encodeURIComponent(`/threats${fromEmail ? ANCHOR : query}`)}`} className={LINK}>
+              {fromEmail ? "Sign in to change your saved searches" : "Have an account? Sign in to save this search"}
+            </Link>
+          </p>
+        )}
+      </section>
     );
   }
   const canSave = query !== null && !searches.some((s) => s.query === query);

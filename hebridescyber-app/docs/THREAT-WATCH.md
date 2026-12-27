@@ -347,6 +347,20 @@ part of `/threats` is automatic: every CVE CISA has added to its KEV list since
   `send-threat-search-emails.ts` after the sync). One email a day at most, each
   entry once. What is about to go out is recorded first and put back if the
   send fails. Near spellings are left out.
+- **Following without an account** (162): "Follow Cisco" on `/threats` takes an
+  email address and the filters (`threatFollows.ts`, `/api/threat-follows`).
+  One confirmation goes out, and nothing else until its button is pressed, as
+  mail filters open links. The answer never says whether an address is known.
+  Every email has a link to stop, and mail apps' own unsubscribe button works
+  (RFC 8058); stopping deletes the row, and a request nobody confirms goes
+  after 7 days. Limits: 10 requests an hour per caller, 3 a day per address,
+  20 confirmations and 40 list emails a day in all, 10 follows an address.
+  The last two protect the sending allowance alerts depend on: whoever waited
+  longest goes first, and the job's log warns when someone has to wait.
+- **As data:** `/threats/list.json` and `/threats/list.csv` give the list, with
+  the same filters as the page's address (`listDownload.ts`). Each of our own
+  advisories is also at `/threats/csaf/hc-<slug>.json` in CSAF 2.0 (`csaf.ts`),
+  profile `csaf_base`. It holds only what the published version says.
 - **Our advisory wins:** the list links to a published threat with the same
   CVE, and the CVE's address redirects to it.
 - **RSS** gets one item a day (14 days); the **sitemap** gets every CVE page.
@@ -2227,3 +2241,27 @@ so the curator can see when two sources disagree.
 **What customers see is a separate decision.** Nothing changes for them here.
 Showing a score, versions, KB numbers or "restart needed" on the board would
 need new fields in the draft that a curator confirms before publishing.
+
+### 20.11 Other makers, through NVD
+
+Cisco, Fortinet, Palo Alto Networks, SonicWall and most other makers publish
+their own advisories, but the terms on the sites we checked bar automated
+reading or commercial reuse. The makers also give the same facts to the CVE
+programme, and NVD republishes them for services to use. So `nvdFeed.ts` reads
+NVD, asking for one maker at a time by its CVE source id (`NVD_VENDORS`: 20
+makers and three sources for WordPress plugins).
+
+- **What qualifies:** CISA's assessment says it is being exploited, or CVSS 9.0
+  or more over the network with no sign-in and no click.
+- **What is kept:** product, versions, fixed versions, score, weakness and the
+  maker's advisory address. NVD's descriptions are not stored.
+- **Drafts:** one per maker's advisory, so an Apple update that fixes 30 flaws
+  is one draft. A plugin's flaw is listed but drafted only if exploited.
+- **Limits:** NVD asks for six seconds between requests, which the job keeps to
+  with or without `NVD_API_KEY`. Each maker is tried three times. One that still
+  fails is reported, and the others are stored.
+- **Notice:** NVD asks services to show "This product uses data from the NVD API
+  but is not endorsed or certified by the NVD." It is on `/threats`, on each
+  entry that uses NVD, and in the JSON download (`nvdNotice.ts`).
+- **A source id that NVD no longer lists** fails the run, so a maker can't go
+  quiet unnoticed.

@@ -1,5 +1,5 @@
 // The public threats page. First the automatic list: what CISA, Microsoft,
-// Oracle and the NCSC have published
+// Oracle, NVD and the NCSC have published
 // (docs/superpowers/specs/2026-12-23-exploited-now-design.md). Then our own
 // advisories (2026-12-19-public-threat-advisories-design.md), newest first, and
 // retired ones under "No longer tracked". One search and set of filters covers
@@ -12,6 +12,7 @@ import { listPublicAdvisories, publicAdvisoriesEnabled } from "@/lib/threatWatch
 import { advisoryDateTime } from "@/lib/threatWatch/advisoryText";
 import { advisoryItem } from "@/lib/threatWatch/publicItems";
 import { autoListEnabled, listIsLate, listVulns, reviewedByCve, vulnItem } from "@/lib/threatWatch/publicVulns";
+import { NVD_NOTICE } from "@/lib/threatWatch/nvdNotice";
 import { filterFromParams } from "@/lib/threatWatch/vulnFilter";
 import ThreatBrowser from "@/components/threatWatch/ThreatBrowser";
 import { KEV_CATALOG_URL } from "@/components/threatWatch/VulnPage";
@@ -24,7 +25,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.
 export const metadata: Metadata = {
   title: "Threat advisories | Hebrides Cyber",
   description: "Serious software vulnerabilities and the ones attackers are using now, updated through the day, with what to do about each.",
-  alternates: { canonical: `${SITE_URL}/threats`, types: { "application/rss+xml": `${SITE_URL}/threats/feed.xml` } },
+  alternates: { canonical: `${SITE_URL}/threats`, types: { "application/rss+xml": `${SITE_URL}/threats/feed.xml`, "application/json": `${SITE_URL}/threats/list.json` } },
 };
 
 const LINK = "text-atlantic underline-offset-2 hover:underline dark:text-neon";
@@ -76,9 +77,10 @@ export default async function ThreatAdvisoriesPage({ searchParams }: Props) {
                 <a href={KEV_CATALOG_URL} rel="noopener noreferrer nofollow" target="_blank" className={LINK}>
                   CISA&apos;s list of exploited vulnerabilities
                 </a>
-                , and the most serious from Microsoft, Oracle and the NCSC. If you use something marked &quot;Being exploited&quot;, update it first.
+                , and the most serious from Microsoft, Oracle, the NCSC and other widely used makers such as Cisco, Fortinet and Apple. If you use something marked &quot;Being exploited&quot;, update it first.
               </p>
               {list.lastCheckedAt && <p className="mt-2 text-sm text-slatedark/70 dark:text-cybermuted">Last checked {advisoryDateTime(list.lastCheckedAt)}.</p>}
+              <p className="mt-2 text-xs text-slatedark/70 dark:text-cybermuted">{NVD_NOTICE}</p>
               {listIsLate(list, now) && (
                 <p role="note" className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">
                   Our latest check didn&apos;t finish, so the newest entries may be missing.
