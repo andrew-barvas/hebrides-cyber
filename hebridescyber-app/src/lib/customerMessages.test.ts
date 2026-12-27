@@ -57,6 +57,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/scripts/db-size-guard.ts": { why: "to us" },
   "src/scripts/remind-lookout-reports.ts": { why: "to us" },
   "src/scripts/remind-threat-drafts.ts": { why: "to us" },
+  "src/scripts/send-weekly-funnel.ts": { why: "to us" },
   "src/scripts/threat-watch-staleness.ts": { why: "to us" },
 };
 
