@@ -5,6 +5,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { recordUsage } from "@/lib/accountUsage";
 import { generateAiRemediation } from "@/lib/aiRemediation";
 import { checkRateLimit } from "@/lib/rateLimit";
 import type { Finding, ScanResults } from "@/lib/scanners";
@@ -60,6 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (outcome.status === "not_configured") {
     return res.status(501).json({ error: "AI-tailored remediation is not configured on this deployment." });
   }
+  await recordUsage(supabaseAdmin, caller.ownerId, "ai_call");
   if (outcome.status === "error") {
     return respondInternalError(res, "scans/[id]/ai-fix", outcome, { status: 502, publicMessage: "We couldn't write a tailored fix just now. Please try again, or use the standard fix shown with the finding." });
   }

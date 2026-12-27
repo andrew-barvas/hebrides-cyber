@@ -250,6 +250,14 @@ describe("executeScan wiring", () => {
     expect(triageIfEnabled).toHaveBeenCalledTimes(1);
   });
 
+  it("counts AI calls for the scan's owner", async () => {
+    const { client } = fakeSupabase();
+    const rpc = vi.fn(async () => ({ data: null, error: null }));
+    vi.mocked(generateAiSummary).mockImplementationOnce(async (_r, _f, onCall) => (onCall?.(), "summary"));
+    expect((await executeScan(Object.assign(client, { rpc }) as never, "scan-6", "owner-1", "https://shop.example", {})).ok).toBe(true);
+    expect(rpc.mock.calls.filter((c: unknown[]) => c[0] === "count_usage")).toEqual([["count_usage", { p_owner: "owner-1", p_kind: "ai_call" }]]);
+  });
+
   it("leaves the scan's status alone on failure when the queue worker will settle it", async () => {
     const { runAllChecks } = await import("./scanners");
     vi.mocked(runAllChecks).mockRejectedValueOnce(new Error("fetch failed"));

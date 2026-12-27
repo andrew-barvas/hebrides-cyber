@@ -6,7 +6,7 @@ import { hashApiKey, mintApiKey } from "./apiKeys";
 type Update = { values: Record<string, unknown>; eq: [string, unknown][]; executed: boolean };
 
 const state: { row: Record<string, unknown> | null; updates: Update[] } = { row: null, updates: [] };
-const { getUserMock } = vi.hoisted(() => ({ getUserMock: vi.fn() }));
+const { getUserMock, rpcMock } = vi.hoisted(() => ({ getUserMock: vi.fn(), rpcMock: vi.fn() }));
 
 // PostgREST builders only send their request from then() — the stub models
 // that, so a query that is built but never then()'d shows executed: false.
@@ -33,7 +33,7 @@ function makeBuilder() {
 }
 
 vi.mock("./supabaseAdmin", () => {
-  const client = { from: () => makeBuilder(), auth: { getUser: getUserMock } };
+  const client = { from: () => makeBuilder(), rpc: rpcMock, auth: { getUser: getUserMock } };
   return { getSupabaseAdmin: () => client, supabaseAdmin: client };
 });
 
@@ -58,6 +58,8 @@ describe("authenticateApiRequest", () => {
     state.row = null;
     state.updates = [];
     getUserMock.mockReset();
+    rpcMock.mockReset().mockResolvedValue({ error: null });
+    vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   it("returns null without a bearer token", async () => {
@@ -107,6 +109,24 @@ describe("authenticateApiRequest", () => {
   it("treats a row without the allowlist column as unrestricted", async () => {
     state.row = keyRow();
     expect(await authenticateApiRequest(request(KEY))).toEqual({ ownerId: "owner-1", via: "key", scopes: ["scans:read", "scans:write", "findings:read", "threats:read"] });
+  });
+
+  it("counts a key's call for its owner, and lets it through when counting fails", async () => {
+    state.row = keyRow();
+    rpcMock.mockRejectedValue(new Error("down"));
+    expect(await authenticateApiRequest(request(KEY))).toMatchObject({ ownerId: "owner-1", via: "key" });
+    await flush();
+    expect(rpcMock.mock.calls).toEqual([["count_usage", { p_owner: "owner-1", p_kind: "api_call" }]]);
+  });
+
+  it("counts nothing for a signed-in session or a refused key", async () => {
+    getUserMock.mockResolvedValue({ data: { user: { id: "owner-1" } }, error: null });
+    await authenticateApiRequest(request("eyJ.jwt"));
+    state.row = keyRow({ revoked_at: "2026-09-01T00:00:00Z" });
+    await authenticateApiRequest(request(KEY));
+    state.row = keyRow({ allowed_cidrs: ["203.0.113.0/24"] });
+    await authenticateApiRequest(request(KEY, "198.51.100.9"));
+    expect(rpcMock).not.toHaveBeenCalled();
   });
 
   it("rejects a revoked key", async () => {
