@@ -1,4 +1,4 @@
--- Migration 160: people who follow part of the public threat list by email
+-- Migration 162: people who follow part of the public threat list by email
 -- without an account (src/lib/threatWatch/threatFollows.ts).
 --
 --   query         the filters, as they appear in the address of /threats

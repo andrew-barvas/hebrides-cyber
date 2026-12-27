@@ -347,7 +347,7 @@ part of `/threats` is automatic: every CVE CISA has added to its KEV list since
   `send-threat-search-emails.ts` after the sync). One email a day at most, each
   entry once. What is about to go out is recorded first and put back if the
   send fails. Near spellings are left out.
-- **Following without an account** (160): "Follow Cisco" on `/threats` takes an
+- **Following without an account** (162): "Follow Cisco" on `/threats` takes an
   email address and the filters (`threatFollows.ts`, `/api/threat-follows`).
   One confirmation goes out, and nothing else until its button is pressed, as
   mail filters open links. The answer never says whether an address is known.

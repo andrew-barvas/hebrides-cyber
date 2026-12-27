@@ -1,4 +1,4 @@
--- Migration 159: advisories read from NVD (src/lib/threatWatch/nvdFeed.ts).
+-- Migration 161: advisories read from NVD (src/lib/threatWatch/nvdFeed.ts).
 --
 --   feed     may now be 'nvd', which covers many makers
 --   vendor   which maker, on rows from NVD. The other feeds are one maker each.

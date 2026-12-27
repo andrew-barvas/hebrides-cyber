@@ -1,5 +1,5 @@
 // Following part of the public threat list by email, without an account
-// (migration 160). The searches people save when signed in are in
+// (migration 162). The searches people save when signed in are in
 // threatSearches.ts, and both send the same way.
 //
 //   - Nothing is sent but one confirmation until the person presses the button
@@ -107,12 +107,12 @@ export async function runThreatFollows(supabase: SupabaseClient, opts: Options &
 
   if (!opts.dryRun) {
     const { data, error } = await supabase.from("threat_follows").delete().is("confirmed_at", null).lt("created_at", new Date(now.getTime() - UNCONFIRMED_DAYS * DAY_MS).toISOString()).select("id");
-    if (error && isMissingSchemaError(error)) return { ...out, skipped: "migration 160 is not applied" };
+    if (error && isMissingSchemaError(error)) return { ...out, skipped: "migration 162 is not applied" };
     if (error) out.errors.push(`Could not delete requests nobody confirmed: ${error.message}`);
     out.expired = (data ?? []).length;
   }
   const read = await readAllRows<Row>(() => supabase.from("threat_follows").select("id, email, query, token, seen, confirmed_at, emailed_at, created_at"));
-  if (!read.ok) return isMissingSchemaError(read.error) ? { ...out, skipped: "migration 160 is not applied" } : { ...out, errors: [...out.errors, `Could not read who follows the list: ${read.error.message}`] };
+  if (!read.ok) return isMissingSchemaError(read.error) ? { ...out, skipped: "migration 162 is not applied" } : { ...out, errors: [...out.errors, `Could not read who follows the list: ${read.error.message}`] };
   const rows = read.rows.filter((r) => r.confirmed_at);
   out.following = rows.length;
   if (rows.length === 0) return out;
