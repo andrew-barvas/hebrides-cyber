@@ -341,7 +341,8 @@ flowchart LR
   as it is confirmed. A defence check compares what we did with what their team
   noticed, and says where to improve first.
 - **Bringing in results.** An analyst can add findings from a Nessus, Burp
-  Suite, OWASP ZAP or Nmap file. Their browser reads the file and shows a
+  Suite, OWASP ZAP, Nmap, Nuclei, Greenbone or SARIF file, or from a
+  spreadsheet saved as CSV. Their browser reads the file and shows a
   preview; only the ticked findings on in-scope systems are saved, as drafts a
   person must confirm. Wording can be saved to a library and used again, with
   the customer's systems and email addresses taken out.
