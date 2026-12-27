@@ -50,6 +50,7 @@ beforeEach(() => {
       { id: "s2", owner: "o1", status: "completed", target_url: "https://garage.test/", created_at: now },
     ],
     scan_results: [
+      { id: "r1", scan_id: "s1", score: 90, results: { findings: [finding("medium", "a")] } },
       { id: "r2", scan_id: "s2", score: 60, results: { findings: [finding("critical", "b", true), finding("high", "c")] } },
     ],
     clients: [
@@ -87,9 +88,7 @@ describe("GET /api/clients", () => {
     expect(body.unassigned.map((s: { host: string }) => s.host)).toEqual(["spare.test"]);
   });
 
-  it("is part of the Agency plan, and for signed-in people", async () => {
-    db.rows("subscriptions")[0].plan = "pro";
-    expect((await send("GET")).status).toBe(403);
+  it("is for signed-in people, not API keys", async () => {
     m.auth.mockResolvedValue({ ownerId: "o1", via: "key" });
     expect((await send("GET")).status).toBe(403);
     m.auth.mockResolvedValue(null);
@@ -151,6 +150,26 @@ describe("changing clients", () => {
     expect((await send("DELETE", undefined, "not-an-id")).status).toBe(404);
     expect(db.rows("clients")[2].name).toBe("Not yours");
     expect(linked()["o1:bakery.test"]).toBe(BAKERY);
+  });
+});
+
+describe("an account that has left the Agency plan", () => {
+  beforeEach(() => {
+    db.rows("subscriptions")[0].plan = "pro";
+  });
+
+  it("still sees which clients we hold, and nothing the plan pays for", async () => {
+    const { status, body } = await send("GET");
+    expect(status).toBe(200);
+    expect(body).toEqual({ kept: [{ id: BAKERY, name: "Bakery", hosts: ["bakery.test", "new.test"] }, { id: GARAGE, name: "Garage", hosts: ["garage.test"] }] });
+  });
+
+  it("can delete its own, but not add, change or touch another account's", async () => {
+    expect((await send("POST", { name: "New" })).status).toBe(403);
+    expect((await send("PATCH", { name: "New" }, BAKERY)).status).toBe(403);
+    expect((await send("DELETE", undefined, THEIRS)).status).toBe(404);
+    expect((await send("DELETE", undefined, BAKERY)).status).toBe(200);
+    expect(db.rows("clients").map((c) => c.id)).toEqual([GARAGE, THEIRS]);
   });
 });
 

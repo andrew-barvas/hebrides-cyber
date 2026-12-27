@@ -1,5 +1,5 @@
 // PATCH  /api/clients/:id { name?, archived?, hosts? }  rename, archive, or set which sites are theirs
-// DELETE /api/clients/:id                               forget the client; its sites and scans stay
+// DELETE /api/clients/:id                               forget the client; its sites and scans stay. On any plan
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/apiAuth";
@@ -17,8 +17,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "PATCH, DELETE");
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const ownerId = await requireAgency(req, res);
-  if (!ownerId) return;
+  const caller = await requireAgency(req, res, { heldToo: req.method === "DELETE" });
+  if (!caller) return;
+  const { ownerId } = caller;
   const id = z.string().uuid().safeParse(req.query.id);
   if (!id.success) return res.status(404).json({ error: "Client not found" });
 

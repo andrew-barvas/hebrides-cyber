@@ -107,7 +107,7 @@ function PlanBadge({ summary }: { summary: PlanSummary }) {
 
 const groupId = (group: string) => `app-nav-${group.toLowerCase().replace(/\s+/g, "-")}`;
 
-const hasClients = (summary: PlanSummary) => Boolean(summary && planIncludes(summary.plan, "agency"));
+const hasClients = (summary: PlanSummary) => Boolean(summary && (planIncludes(summary.plan, "agency") || planIncludes(summary.billingPlan, "agency")));
 const hasLookout = (summary: PlanSummary) => Boolean(summary && isLookoutPlan(summary.billingPlan));
 
 export function AppSidebar({ summary, className, threatWatch = false, testing = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean }) {

@@ -127,6 +127,15 @@ export const sitesOfClient = (input: PortfolioInput, clientOf: Map<string, strin
   sites: input.sites.filter((s) => clientOf.get(hostOf(s.targetUrl) ?? "") === clientId),
 });
 
+export type KeptClientsAnswer = { kept: { id: string; name: string; hosts: string[] }[] };
+
+/** Pure: what we still hold for an account that has left the plan, archived ones included. */
+export const keptClients = (clients: ClientRow[], clientOf: Map<string, string>): KeptClientsAnswer => ({
+  kept: clients
+    .map(({ id, name }) => ({ id, name, hosts: [...clientOf].filter(([, c]) => c === id).map(([host]) => host).sort() }))
+    .sort((a, b) => a.name.localeCompare(b.name)),
+});
+
 /** Pure: each client from the same figures as its report, most in need of help first. */
 export function summariseClients(input: PortfolioInput, clients: ClientRow[], clientOf: Map<string, string>): ClientsAnswer {
   const live = clients.filter((c) => !c.archived_at);

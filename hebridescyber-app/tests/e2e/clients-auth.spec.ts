@@ -47,10 +47,12 @@ for (const width of [1280, 360]) {
   }
 }
 
-test("another plan is told where clients are, and nothing is asked for", async ({ page }) => {
+test("another plan is told where clients are, and can delete the ones it had", async ({ page }) => {
   await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "pro" }] });
-  const api = await mockApi(page, {});
+  const api = await mockApi(page, { "GET /api/clients": { json: { kept: [{ id: "c2", name: "Bakery", hosts: ["bakery.example.com"] }] } }, "DELETE /api/clients/c2": { json: { ok: true } } });
   await page.goto("/dashboard/clients");
   await expect(page.getByText("Clients are part of the Agency plan.")).toBeVisible();
-  expect(api.to("GET", "/api/clients")).toHaveLength(0);
+  await page.getByRole("button", { name: "Delete Bakery" }).click();
+  await page.getByRole("button", { name: "Yes, delete Bakery" }).click();
+  await expect.poll(() => api.to("DELETE", "/api/clients/c2").length).toBe(1);
 });

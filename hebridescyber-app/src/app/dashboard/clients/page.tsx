@@ -1,6 +1,7 @@
 "use client";
 
 import ClientsPanel from "@/components/ClientsPanel";
+import KeptClients from "@/components/KeptClients";
 import PlanUpsell from "@/components/PlanUpsell";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { PageHeader } from "@/components/ui/page-header";
@@ -22,6 +23,7 @@ export default function ClientsPage() {
         <>
           <p className="text-sm text-cybertext">Clients are part of the Agency plan.</p>
           <PlanUpsell plan={plan} />
+          <KeptClients token={accessToken} />
         </>
       )}
     </div>

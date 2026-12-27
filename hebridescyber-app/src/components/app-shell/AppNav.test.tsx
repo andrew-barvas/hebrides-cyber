@@ -70,6 +70,10 @@ describe("AppSidebar", () => {
 });
 
 describe("clients", () => {
+  it("stays in the menu when an Agency payment has lapsed, so they can still be seen and deleted", () => {
+    render(<AppSidebar summary={{ plan: "none", billingPlan: "agency", planStatus: "past_due" }} />);
+    expect(screen.getByRole("link", { name: "Clients" })).toBeInTheDocument();
+  });
   const plan = (p: "agency" | "pro") => render(<AppSidebar summary={{ plan: p, billingPlan: p, planStatus: "active" }} />);
   it("is in the menu on the Agency plan only", () => {
     plan("pro").unmount();
