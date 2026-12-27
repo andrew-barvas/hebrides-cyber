@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
@@ -24,7 +25,10 @@ const only = (key: string) => {
   vi.stubEnv("CREDENTIALS_ENC_KEY", key);
   vi.stubEnv("CREDENTIALS_ENC_KEY_SECOND", "");
 };
-const run = (db: ReturnType<typeof fakeDb>, dryRun = false) => resealSecrets(db as unknown as SupabaseClient, { dryRun });
+/** The first 8 characters of the key's SHA-256, worked out apart from the code under test. */
+const codeOf = (key: string) => createHash("sha256").update(Buffer.from(key, "base64")).digest("hex").slice(0, 8);
+const run = (db: ReturnType<typeof fakeDb>, dryRun = false, newKeyCode = codeOf(NEW)) =>
+  resealSecrets(db as unknown as SupabaseClient, dryRun ? { dryRun } : { dryRun, newKeyCode });
 const of = (counts: ResealCount[], table: string) => counts.find((c) => c.table === table)!;
 
 function seed() {
@@ -58,7 +62,7 @@ afterEach(() => {
 describe("resealReport", () => {
   const zero: ResealCount = { table: "uptime_integrations", onMain: 0, toMove: 0, moved: 0, unreadable: 0, changedMeanwhile: 0, failed: 0 };
   it("only calls it finished when a fresh count finds nothing left on another key", () => {
-    expect(resealReport([{ ...zero, onMain: 3 }])).toEqual({ finished: true, lines: ["uptime_integrations: 3 on the main key", "Every saved secret is on the main key."] });
+    expect(resealReport([{ ...zero, onMain: 3 }])).toEqual({ finished: true, lines: ["uptime_integrations: 3 on the main key", `Every saved secret is on the main key, ${codeOf(NEW)}.`] });
     const left = resealReport([{ ...zero, onMain: 3, toMove: 2 }]);
     expect(left.finished).toBe(false);
     expect(left.lines.at(-1)).toContain("2 still to move");
@@ -160,6 +164,31 @@ describe("resealSecrets", () => {
     // The same key written another way is still the same key.
     vi.stubEnv("CREDENTIALS_ENC_KEY_SECOND", Buffer.alloc(32, 8).toString("hex"));
     await expect(run(db)).rejects.toThrow(/same/);
+  });
+
+  // GitHub never got the swap: its main key is still the old one. The move used
+  // to put everything on the old key and call it finished.
+  it("refuses to move anything to the old key, and says the swap is missing", async () => {
+    const db = fakeDb(seed());
+    vi.stubEnv("CREDENTIALS_ENC_KEY", OLD);
+    vi.stubEnv("CREDENTIALS_ENC_KEY_SECOND", NEW);
+    const before = JSON.stringify(db.tables);
+    await expect(run(db)).rejects.toThrow(/keys haven't been swapped/);
+    expect(JSON.stringify(db.tables)).toBe(before);
+  });
+
+  it("refuses a code that is neither key's, or none", async () => {
+    const db = fakeDb(seed());
+    const before = JSON.stringify(db.tables);
+    await expect(run(db, false, codeOf(LOST))).rejects.toThrow(/doesn't match/);
+    await expect(run(db, false, "")).rejects.toThrow(/new key's check code/);
+    expect(JSON.stringify(db.tables)).toBe(before);
+  });
+
+  it("takes the code however it was typed, and for a key saved as hex", async () => {
+    const db = fakeDb(seed());
+    vi.stubEnv("CREDENTIALS_ENC_KEY", Buffer.alloc(32, 8).toString("hex"));
+    expect(totals(await run(db, false, ` ${codeOf(NEW).toUpperCase()} `))).toMatchObject({ moved: 10 });
   });
 
   it("without the second key, a dry run shows what would stop opening", async () => {

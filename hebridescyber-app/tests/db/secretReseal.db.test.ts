@@ -2,6 +2,7 @@
 // Moving saved secrets to a new key (src/lib/secretReseal.ts), against the real
 // tables: their checks accept what it writes, and PostgREST understands the
 // "only if it is still the value I read" conditions, which a fake can't show.
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { decryptCredentials, decryptSecret, encryptCredentials, encryptSecret } from "@/lib/credentialEncryption";
 import { resealSecrets, totals } from "@/lib/secretReseal";
@@ -38,7 +39,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("moving saved secrets to a 
     vi.stubEnv("CREDENTIALS_ENC_KEY", NEW);
     vi.stubEnv("CREDENTIALS_ENC_KEY_SECOND", OLD);
     expect(totals(await resealSecrets(api.client, { dryRun: true }))).toMatchObject({ toMove: 3, unreadable: 0 });
-    expect(totals(await resealSecrets(api.client, { dryRun: false }))).toMatchObject({ moved: 3, changedMeanwhile: 0, failed: 0 });
+    expect(totals(await resealSecrets(api.client, { dryRun: false, newKeyCode: createHash("sha256").update(Buffer.from(NEW, "hex")).digest("hex").slice(0, 8) }))).toMatchObject({ moved: 3, changedMeanwhile: 0, failed: 0 });
     vi.stubEnv("CREDENTIALS_ENC_KEY_SECOND", "");
     expect(totals(await resealSecrets(api.client, { dryRun: true }))).toMatchObject({ onMain: 3, toMove: 0, unreadable: 0 });
     const uptime = await api.client.from("uptime_integrations").select("api_key").eq("owner", OWNER).single();
