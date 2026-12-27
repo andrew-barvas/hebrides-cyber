@@ -16,6 +16,8 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { checklistProblem } from "@/lib/engagementChecklist";
+import { loadChecklist } from "@/lib/engagementChecklistStore";
 import { coverageProblem } from "@/lib/engagementCoverage";
 import { alertCustomer } from "@/lib/engagementAlerts";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
@@ -85,7 +87,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Could not load the engagement" });
       const coverage = await loadCoverage(supabaseAdmin, report.engagement_id);
       if (!coverage.ok) return res.status(500).json({ error: coverage.error.message });
-      const problem = publishProblem(loaded.data.state, body.summary ?? report.summary) ?? coverageProblem(loaded.data.state, coverage.data);
+      const checklist = await loadChecklist(supabaseAdmin, report.engagement_id);
+      if (!checklist.ok) return res.status(500).json({ error: checklist.error.message });
+      // Checked again here: an area and its tests can be saved at the same moment.
+      const done = coverage.data.filter((c) => c.status === "done").map((c) => c.area);
+      const problem = publishProblem(loaded.data.state, body.summary ?? report.summary) ?? coverageProblem(loaded.data.state, coverage.data) ?? checklistProblem(done, checklist.data);
       if (problem) return res.status(409).json({ error: problem, state: loaded.data.state });
     }
 

@@ -121,6 +121,42 @@ describe("lists of test areas", () => {
   });
 });
 
+describe("areas whose checklist is in use", () => {
+  const tests = (...rows: Array<[string, string, string?]>) => (db.tables.engagement_checklist = rows.map(([test_id, status, reason = ""]) => ({ engagement_id: EID, test_id, status, reason, note: "" })));
+  const done = (area: string) => post("coverage", { areas: [{ area, status: "done" }] });
+
+  it("can't be done while a test hasn't been started, but others aren't held back", async () => {
+    tests(["WSTG-ERRH-01", "passed"]);
+    const r = await done("ERRH");
+    expect(r.status).toBe(409);
+    expect(r.json.error).toContain("Error handling (1 test)");
+    expect(db.tables.engagement_coverage ?? []).toHaveLength(0);
+    expect((await post("coverage", { areas: [{ area: "ERRH", status: "in_progress" }] })).status).toBe(200);
+    expect((await done("ATHN")).status).toBe(200);
+    tests(["WSTG-ERRH-01", "passed"], ["WSTG-ERRH-02", "not_tested", "Out of time"]);
+    expect((await done("ERRH")).status).toBe(200);
+  });
+
+  it("aren't done on a guess when the checklist can't be read, and need no checklist before migration 164", async () => {
+    db.failing.engagement_checklist = { message: "down" };
+    expect((await done("ERRH")).status).toBe(500);
+    expect((await post("coverage_lists", { lists: ["web", "api"] })).status).toBe(500);
+    db.failing.engagement_checklist = { code: "42P01", message: "missing" };
+    expect((await done("ERRH")).status).toBe(200);
+  });
+
+  it("can't be dropped with their list, or give way to the API list, while a test has a result", async () => {
+    tests(["WSTG-APIT-01", "passed"]);
+    const r = await post("coverage_lists", { lists: ["web", "api"] });
+    expect(r.status).toBe(409);
+    expect(r.json.error).toContain("APIs");
+    expect((await post("coverage_lists", { lists: ["cloud"] })).status).toBe(409);
+    expect((await post("coverage_lists", { lists: ["web", "cloud"] })).status).toBe(200);
+    tests(["WSTG-APIT-01", "not_started"]);
+    expect((await post("coverage_lists", { lists: ["web", "api"] })).status).toBe(200);
+  });
+});
+
 describe("when changes are allowed", () => {
   it("records nothing before testing could have started, except ruling areas out", async () => {
     db.tables.engagements[0].state = "scoped";
