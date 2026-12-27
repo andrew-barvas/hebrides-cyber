@@ -35,8 +35,8 @@ export type ScheduledReport = {
   enabled: boolean;
   last_sent: string | null;
   next_due: string | null;
-  /** "scan" (this file), "threat_watch" (threatWatch/threatReportSchedule.ts) or "threat_portfolio" (threatWatch/portfolioReport.ts). Missing on rows read before migration 101. */
-  kind?: "scan" | "threat_watch" | "threat_portfolio";
+  /** "scan" (this file), "threat_watch" (threatWatch/threatReportSchedule.ts) or "threat_portfolio" (threatWatch/portfolioReport.ts) or "board" (pulseSummaryEmail.ts). Missing on rows read before migration 101. */
+  kind?: "scan" | "threat_watch" | "threat_portfolio" | "board";
 };
 
 function computeNextDue(frequency: ReportFrequency, from: Date): Date {
@@ -113,7 +113,7 @@ export function pdfReportDue(
   lookaheadMs: number = PDF_CHECK_LOOKAHEAD_MS,
 ): boolean {
   const horizon = new Date(now.getTime() + lookaheadMs);
-  // A Threat Watch PDF (either kind) draws without a browser (htmlPdf.ts), so it never needs Chromium.
+  // Only a scan report prints with a browser: a Threat Watch PDF (either kind) and the board summary draw without a browser (htmlPdf.ts), so they never need Chromium.
   return reports.some((r) => r.enabled && (r.kind ?? "scan") === "scan" && r.format === "pdf" && isReportDue(r.next_due, horizon));
 }
 

@@ -49,7 +49,13 @@ figures as the panel, with what changed over 30 days instead of 7, the first thr
 things needing attention, and how many findings someone accepted, snoozed or dismissed. If the plan or
 the deadline policy can't be read, "fix deadlines" is named as not read.
 What couldn't be read is named at the top. The monthly digest email says where to
-find it. It isn't emailed to anyone, and nothing is stored.
+find it. Nothing is stored.
+
+Dashboard → Integrations → Scheduled reports → "One-page summary for a board"
+(paid plans) emails the same page each month to anyone listed, with or without an
+account (`src/lib/pulseSummaryEmail.ts`). If the sites or findings can't be read,
+nothing is sent and the next hourly run tries again. The PDF has no tags for a
+screen reader, so the email carries the same page as text.
 
 ## In the API
 

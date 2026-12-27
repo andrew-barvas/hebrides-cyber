@@ -9,12 +9,26 @@ import { dueAtNewFrequency } from "@/lib/scheduledReports";
 
 // "pdf" (the default here and in migration 032) is attached as a real PDF by
 // send-scheduled-reports.ts; CSV and JSON go inline in the email body.
-const createSchema = z.object({
-  targetUrl: z.string().url().nullable().default(null),
-  frequency: z.enum(["daily", "weekly", "monthly"]),
-  format: z.enum(["pdf", "csv", "json"]).default("pdf"),
-  recipients: z.array(z.string().email()).min(1),
-});
+const createSchema = z.union([
+  // The one-page board summary (pulseSummaryEmail.ts): always monthly, a PDF and every site.
+  z.object({
+    kind: z.literal("board"),
+    frequency: z.literal("monthly").default("monthly"),
+    format: z.literal("pdf").default("pdf"),
+    targetUrl: z.null().default(null),
+    recipients: z.array(z.string().email()).min(1),
+  }),
+  z.object({
+    kind: z.literal("scan").default("scan"),
+    targetUrl: z.string().url().nullable().default(null),
+    frequency: z.enum(["daily", "weekly", "monthly"]),
+    format: z.enum(["pdf", "csv", "json"]).default("pdf"),
+    recipients: z.array(z.string().email()).min(1),
+  }),
+]);
+
+/** What this route looks after. Threat Watch reports share the table; they have their own route (/api/threats/report/schedules). */
+const KINDS = ["scan", "board"];
 
 const updateSchema = z.object({
   id: z.string().uuid(),
@@ -50,8 +64,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .from("scheduled_reports")
       .select("*")
       .eq("owner", caller.ownerId)
-      // Threat Watch reports share the table; they have their own route (/api/threats/report/schedules).
-      .eq("kind", "scan")
+      .in("kind", KINDS)
       .order("created_at", { ascending: false });
 
     // Migration 032 not applied to this database yet — degrade to "no
@@ -72,6 +85,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .from("scheduled_reports")
       .insert({
         owner: caller.ownerId,
+        // Left to the column's default for a scan report.
+        ...(body.kind === "board" ? { kind: body.kind } : {}),
         target_url: body.targetUrl,
         frequency: body.frequency,
         format: body.format,
@@ -111,7 +126,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .update(updates)
       .eq("id", body.id)
       .eq("owner", caller.ownerId)
-      .eq("kind", "scan");
+      // A board summary is always monthly and a PDF, so only a scan report's can change.
+      .in("kind", body.frequency || body.format ? ["scan"] : KINDS);
 
     if (error) {
       if (isMissingSchemaError(error)) {
@@ -131,7 +147,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .delete()
       .eq("id", body.id)
       .eq("owner", caller.ownerId)
-      .eq("kind", "scan");
+      .in("kind", KINDS);
 
     if (error) {
       if (isMissingSchemaError(error)) {
