@@ -14,6 +14,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { queueRetestRecorded } from "@/lib/engagementEvents";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { notifyCustomer } from "@/lib/engagementNotify";
 import { closeRetest, loadRetests, recordRetest, unprovedHosts } from "@/lib/engagementRetests";
@@ -105,5 +106,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const fixed = body.results.filter((r) => r.result === "fixed").length;
   await audit(correcting ? "engagement_retest.corrected" : "engagement_retest.recorded", { retest_id: retest.id, findings: body.results.length, fixed });
   if (!correcting) await notifyCustomer(supabaseAdmin, engagement, "your retest is done", "We've tested the findings you chose again. The results are on your engagement page, and your report now includes them.");
+  if (!correcting) await queueRetestRecorded(supabaseAdmin, engagement, retest.id);
   return res.status(200).json({ ok: true });
 }

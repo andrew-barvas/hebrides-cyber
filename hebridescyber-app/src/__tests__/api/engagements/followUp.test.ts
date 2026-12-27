@@ -206,6 +206,16 @@ describe("recording a retest", () => {
     expect(itemRow(HIGH).retest_status).toBe("not_retested");
   });
 
+  it("queues one webhook event for the results, and none for a correction", async () => {
+    db.tables.webhooks = [{ id: "w1", owner: "o1", events: ["engagement.retest_recorded"], disabled_at: null }];
+    const { id } = (await ask()).json;
+    expect(db.tables.webhook_deliveries ?? []).toEqual([]);
+    expect((await record(id)).status).toBe(200);
+    expect((await record(id)).status).toBe(200);
+    expect(db.tables.webhook_deliveries).toHaveLength(1);
+    expect(JSON.stringify(db.tables.webhook_deliveries)).not.toMatch(/a\.example|Still there|Gone/);
+  });
+
   it("lets only the latest be corrected, without a second email", async () => {
     const first = (await ask()).json.id;
     await record(first);

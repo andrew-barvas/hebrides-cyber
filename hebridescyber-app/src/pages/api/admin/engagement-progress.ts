@@ -27,6 +27,7 @@ import { isMissingSchemaError } from "@/lib/dbErrors";
 import { COVERAGE_AREA_IDS, COVERAGE_LISTS, COVERAGE_LIST_IDS, COVERAGE_STATUSES, listOf, readLists } from "@/lib/engagementCoverage";
 import { summariseDefence } from "@/lib/engagementDefence";
 import { alertCustomer } from "@/lib/engagementAlerts";
+import { queueFindingConfirmed } from "@/lib/engagementEvents";
 import { findingArea, findingCvss, findingFields } from "@/lib/engagementFindingFields";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import {
@@ -249,6 +250,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Also when one already confirmed turns out to be critical. The alert goes once per finding.
       const { severity, status } = data as { severity: string; status: string };
       if (status === "confirmed" && severity === "critical") await alertCustomer(db, engagement, "critical_finding", body.findingId);
+      if (body.status === "confirmed") await queueFindingConfirmed(db, engagement, body.findingId, severity);
       return res.status(200).json({ ok: true });
     }
     case "add_activity": {
