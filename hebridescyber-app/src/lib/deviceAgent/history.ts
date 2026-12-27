@@ -1,10 +1,6 @@
 // The account's devices counted by status, day by day (migration 157,
 // agent_device_history()). The counting is in the database, so 250 devices over
-// 90 days is one small answer.
-//
-// greatest() ignores a null, so an account with no history yet would get days
-// it has no answers for: readDeviceHistory() returns none until a device has
-// reported.
+// 90 days is one small answer. No days until a device has reported.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const HISTORY_DAYS = [30, 90] as const;
@@ -36,6 +32,5 @@ export async function readDeviceHistory(
     no_evidence: Number(r.no_evidence),
     overdue: Number(r.overdue),
   }));
-  // Nothing has ever reported: that isn't a history of silence.
-  return { ok: true, days: rows.some((r) => r.passes + r.at_risk + r.fails > 0) || rows.length > 7 ? rows : [] };
+  return { ok: true, days: rows };
 }

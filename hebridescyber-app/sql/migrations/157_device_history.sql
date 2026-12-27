@@ -82,8 +82,9 @@ as $$
   from (
     select g::date as day
     from generate_series(
-      -- Never earlier than the day we began keeping this account's history.
-      greatest(p_from, (select min((r.recorded_at at time zone 'utc')::date) from public.agent_device_days r where r.owner = p_owner))::timestamp,
+      -- Never earlier than the day we began keeping this account's history,
+      -- and no days at all while there is none.
+      greatest(p_from, coalesce((select min((r.recorded_at at time zone 'utc')::date) from public.agent_device_days r where r.owner = p_owner), p_to + 1))::timestamp,
       p_to::timestamp, interval '1 day') g
   ) d
   join public.agent_devices a

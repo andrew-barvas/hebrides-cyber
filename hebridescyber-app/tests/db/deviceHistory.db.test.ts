@@ -31,6 +31,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("device history (real Postgres)", () => {
   it("keeps the day's last answer, carries it seven days, then has no evidence", async () => {
     const id = await add(A);
     expect((await q("select 1 from agent_device_days")).rowCount).toBe(0); // enrolled, nothing said yet
+    expect(await history(A, "2026-06-01", "2026-06-30")).toEqual([]);
     await report(id, "2026-06-10T09:00:00Z", "fails", 2);
     await report(id, "2026-06-10T23:30:00Z", "at_risk");
     await q("update agent_devices set name = 'Renamed' where id = $1", [id]);
