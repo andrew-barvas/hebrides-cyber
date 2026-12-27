@@ -55,7 +55,8 @@ export default function PrivacyPage() {
           <h3>2b. Scan data</h3>
           <p>
             When you run a security scan we record the target URL, scan results (TLS grade, header findings,
-            DNS records, exposed paths, vulnerability findings), a computed score, and an AI-generated summary.
+            DNS records, exposed paths, vulnerability findings, how quickly the page loaded, what it loaded from
+            other sites, accessibility problems), a computed score, and an AI-generated summary.
             <strong> Scan targets must be domains you own or are authorised to test</strong> — by submitting
             a scan you confirm this.
           </p>

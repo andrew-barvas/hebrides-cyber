@@ -5,6 +5,8 @@ export const CHART_TONES = {
   good: "bg-neon",
   warning: "bg-chart-warning",
   danger: "bg-danger",
+  /** A measurement that is neither good nor bad in itself. */
+  plain: "bg-neon",
   /** No answer: grey on purpose, so it never reads as a result. */
   none: "bg-cybermuted/50",
 } as const;
