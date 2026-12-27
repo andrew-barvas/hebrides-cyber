@@ -39,6 +39,7 @@
     "assets:compare": "tsx src/scripts/compare-asset-lists.ts",
     "account:erase": "tsx src/scripts/erase-user-data.ts",
     "account:set-plan": "tsx src/scripts/set-plan.ts",
+    "funnel:weekly": "tsx src/scripts/send-weekly-funnel.ts",
     "lookout:reports-due": "tsx src/scripts/remind-lookout-reports.ts",
     "account:deletion-reminders": "tsx src/scripts/check-deletion-requests.ts",
     "secrets:encrypt-existing": "tsx src/scripts/encrypt-existing-secrets.ts",

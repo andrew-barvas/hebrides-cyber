@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { countCancelReasons } from "@/lib/cancelReasons";
 import { readAllRows } from "@/lib/pagedRead";
+import { loadWeeklyFunnel } from "@/lib/weeklyFunnel";
 import { computeMrr, churnRatePct, type RevenueSubRow } from "@/lib/revenueMetrics";
 
 // scans.status's check constraint (sql/migrations/001_init.sql) — used to
@@ -81,6 +82,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   );
   if (!cancelled.ok) console.error("[admin/metrics] cancellation reasons could not be read:", cancelled.error.message);
 
+  const funnel = await loadWeeklyFunnel(supabaseAdmin).catch((err: Error) => {
+    console.error("[admin/metrics] weekly totals could not be read:", err.message);
+    return null;
+  });
+
   // Only include statuses that actually occur, matching the previous
   // behaviour of building this object incrementally from real rows.
   const scansByStatus = Object.fromEntries(scanStatusCounts.filter(([, count]) => count > 0));
@@ -122,6 +128,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       cancelReasons90d: cancelled.ok ? countCancelReasons(cancelled.rows.map((r) => r.metadata)) : null,
       churnRatePct: churnRatePct(cancelCount, activeAtWindowStart),
     },
+    // Last week, then the week before. Null when they couldn't be read, never noughts.
+    funnel,
     recentSignups: recentSignups ?? [],
   });
 }

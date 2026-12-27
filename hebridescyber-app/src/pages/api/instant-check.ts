@@ -12,6 +12,7 @@ import { parseBody } from "@/lib/validate";
 import { InstantCheckError, normaliseTarget, runInstantCheck } from "@/lib/instantCheck";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { freeCheckBenchmark, recordFreeCheckScore } from "@/lib/scoreBenchmark";
+import { countFreeCheck } from "@/lib/weeklyFunnel";
 
 const bodySchema = z.object({ url: z.string().min(1).max(300) });
 
@@ -50,6 +51,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // itself; the record is the score and time only.
     const benchmark = await freeCheckBenchmark(supabaseAdmin, result.score);
     await recordFreeCheckScore(supabaseAdmin, result.score);
+    // A daily total for our weekly figures: nothing about the site or who asked.
+    await countFreeCheck(supabaseAdmin);
     return res.status(200).json(benchmark ? { ...result, benchmark } : result);
   } catch (err) {
     if (err instanceof InstantCheckError) return res.status(422).json({ error: err.message });

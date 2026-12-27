@@ -5,6 +5,7 @@ import { ENTITLEMENTS } from "@/lib/entitlements";
 import { useEffect, useState } from "react";
 import { Metrics, statusBadge, reltime, apiFetch, StatCard } from "../_shared";
 import SentryTestCard from "./SentryTestCard";
+import WeeklyFunnel from "./WeeklyFunnel";
 
 export default function OverviewTab({ token }: { token: string }) {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -34,6 +35,8 @@ export default function OverviewTab({ token }: { token: string }) {
           sub={`${metrics.revenue.payingCount} paying · basic £${ENTITLEMENTS.basic.priceGbpPerMonth} · pro £${ENTITLEMENTS.pro.priceGbpPerMonth} · agency £${ENTITLEMENTS.agency.priceGbpPerMonth}`}
         />
       </div>
+
+      <WeeklyFunnel funnel={metrics.funnel} />
 
       <div className="rounded-xl border border-cyberborder bg-cyberpanel p-5">
         <h3 className="mb-3 font-mono text-xs text-cybermuted uppercase tracking-wide">// revenue &amp; churn</h3>

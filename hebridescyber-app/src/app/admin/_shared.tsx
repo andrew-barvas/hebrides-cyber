@@ -1,4 +1,5 @@
 import { capStatus } from "@/lib/usageCapStatus";
+import type { FunnelWeek } from "@/lib/weeklyFunnelText";
 
 // Shared by every admin tab (src/app/admin/_tabs/*). Kept out of page.tsx so
 // each tab can be code-split.
@@ -26,6 +27,8 @@ export type Metrics = {
     /** Null when they couldn't be read. */
     cancelReasons90d: Array<{ reason: string; count: number }> | null;
   };
+  /** Last week, then the week before. Null when they couldn't be read. */
+  funnel: [FunnelWeek, FunnelWeek] | null;
   recentSignups: { id: string; email: string; company_name: string | null; created_at: string }[];
 };
 
