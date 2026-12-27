@@ -188,12 +188,25 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       expect(await progress({ action: "import_activity" })).toMatchObject({ added: 1 });
       criticalId = (await progress({ action: "add_finding", finding: { host: HOST, title: CRITICAL, severity: "critical", area: "ATHZ", evidence: EVIDENCE, remediation: "Check who owns an order before showing it." } }, 201)).id as string;
 
+      const item = { host: HOST, checkId: "import:nessus:104743", title: "Old TLS", severity: "low", cvssVector: null, evidence: "Seen at:\n- 443/tcp", remediation: "Turn it off." };
+      const bring = () => progress({ action: "import_results", items: [item, { ...item, host: "elsewhere.rehearsal.test" }] });
+      expect(await bring()).toEqual({ added: 1, alreadyListed: 0, notInScope: 1, leftOut: 0 });
+      expect(await bring()).toMatchObject({ added: 0, alreadyListed: 1 });
+
+      const library = (body: Answer, status: number) => call(ANALYST, "POST", "admin/finding-library", { body, expect: status });
+      const entry = { title: "Old TLS", severity: "low", remediation: `Turn it off on ${HOST}.` };
+      await library({ action: "save", engagementId: id, entry }, 400);
+      const { id: saved } = await library({ action: "save", engagementId: id, entry: { ...entry, remediation: "Turn it off." } }, 201);
+      expect((await call<{ entries: Answer[] }>(ANALYST, "GET", "admin/finding-library")).entries).toMatchObject([{ id: saved, title: "Old TLS" }]);
+      await call(CUSTOMER, "GET", "admin/finding-library", { expect: 403 });
+      await library({ action: "delete", id: saved }, 200);
+
       const seen = () => call<{ findings: Array<{ title: string }> }>(CUSTOMER, "GET", "engagements/[id]/progress", { query: query() });
       expect((await seen()).findings).toEqual([]);
       const { findings } = await call<{ findings: Array<{ id: string }> }>(ANALYST, "GET", "admin/engagement-progress", { query: { engagementId: id } });
-      expect(findings).toHaveLength(2);
+      expect(findings).toHaveLength(3);
       for (const f of findings) await progress({ action: "edit_finding", findingId: f.id, status: "confirmed" });
-      expect((await seen()).findings.map((f) => f.title).sort()).toEqual([CRITICAL, "Expired certificate"]);
+      expect((await seen()).findings.map((f) => f.title).sort()).toEqual([CRITICAL, "Expired certificate", "Old TLS"]);
     });
 
     it("the customer says what their own team noticed", async () => {
