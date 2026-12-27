@@ -47,6 +47,14 @@ describe("endFinishedPlans", () => {
     expect(await endFinishedPlans(db.client, new Date("2027-06-30T23:30:00Z"))).toBe(1); // 00:30 on 1 July
   });
 
+  it("ends a free trial, and calls it one", async () => {
+    const db = seed({ source: "trial" });
+    expect(await endFinishedPlans(db.client, new Date("2027-02-21T00:10:00Z"))).toBe(1);
+    expect(row(db, "ann").status).toBe("cancelled");
+    expect(send.mock.calls[0][0].subject).toBe("Your free trial has ended");
+    expect(send.mock.calls[0][0].html).toContain("Your free trial of the Pro plan has ended");
+  });
+
   it("leaves a plan with no end date alone", async () => {
     const db = seed();
     await endFinishedPlans(db.client, new Date("2030-01-01T00:00:00Z"));
@@ -69,7 +77,7 @@ describe("endFinishedPlans", () => {
 
   it("reports a failed write", async () => {
     const q: Record<string, unknown> = { then: (r: (v: unknown) => unknown) => r({ data: null, error: { message: "db down" } }) };
-    for (const m of ["update", "eq", "lt", "select"]) q[m] = () => q;
+    for (const m of ["update", "eq", "in", "lt", "select"]) q[m] = () => q;
     await expect(endFinishedPlans({ from: () => q } as never)).rejects.toThrow("could not end finished plans: db down");
   });
 });

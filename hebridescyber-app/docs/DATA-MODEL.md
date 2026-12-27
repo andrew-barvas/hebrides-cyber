@@ -102,7 +102,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §5. Code in `src/lib/threatWatch/`
 | `threat_versions` | The immutable snapshot customers see (`snapshot` jsonb, `change_note`, `published_by`). An UPDATE raises | Readable while the threat is published |
 | `threat_guidance` / `threat_sources` | Fix and after-patch steps; vendor, CISA, NCSC, NVD and blog sources (https only) | Readable while the threat is published |
 | `threat_match_rules` / `threat_safe_checks` | Rules for the phase 2 engine; allowlisted safe checks | Service role only |
-| `threat_advisory_facts` (102; NVD and `vendor`, 158) | What each vendor advisory, or NVD's record of it, says about a CVE, for the curator and the automatic list on `/threats`: title (110), score, vector, exploitation status, affected products, updates. One row per CVE and feed | Service role only |
+| `threat_advisory_facts` (102; NVD and `vendor`, 159) | What each vendor advisory, or NVD's record of it, says about a CVE, for the curator and the automatic list on `/threats`: title (110), score, vector, exploitation status, affected products, updates. One row per CVE and feed | Service role only |
 | `exploited_vulnerabilities` (110) | CISA's KEV additions since 2026-12-15, for the automatic list on `/threats`: vendor, product, CISA's description, date added, ransomware use, vendor links. Never shown on a customer's board | Service role only |
 
 None of these hold customer data, so erasure doesn't touch them.
@@ -171,7 +171,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 | `threat_alert_routes` | One row per account: channels per route (`urgent`, `exposed`, `possibly`), extra email recipients from the team, escalation hours, and whether to send change alerts (`change_alerts`, 123). No row means the defaults | The owner reads. No client writes |
 | `pulse_days` (143) | One row an account a day: Pulse's counts, with null for a part that couldn't be read. No hostnames or findings | Service role only; read through `/api/pulse` |
 | `threat_searches` (142) | A person's saved searches of the public threat list: the filters, what each has listed before, and when it was last in an email | Service role only; read and changed through `/api/threat-searches` |
-| `threat_follows` (159) | What people follow on the public threat list without an account: email address, filters, the link's token, when they confirmed, and what has been listed before. Deleted when they stop, or after 7 days unconfirmed | Service role only; changed through `/api/threat-follows` |
+| `threat_follows` (160) | What people follow on the public threat list without an account: email address, filters, the link's token, when they confirmed, and what has been listed before. Deleted when they stop, or after 7 days unconfirmed | Service role only; changed through `/api/threat-follows` |
 | `threat_changes` (123) | One row per change to a published threat: a CVE's EPSS score jumped, or a source changed its fix advice. Unique per threat, CVE, kind and new value | Service role only |
 | `threat_change_alerts` (123) | Who was told about a change, per channel, with attempts | Service role only |
 | `threat_alerts` | The dedupe ledger: unique per owner, threat, asset and verdict level (1 Possibly exposed, 2 Exposed), with the channels delivered, attempts, `notified_at`, `gave_up_at` and the escalation stamps | The owner reads. No client writes |
@@ -194,6 +194,7 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | `asset_sync_runs` | Per (owner, source): `last_ok_at`, `last_error_at`, `error_count`, so the reconcile job alerts on the third failure in a row | Service role only (RLS on, no policies) |
 | `job_clock` | The job clock (migration 132): one row per workflow with its latest turn, when it was claimed and when it was started. `claim_clock_job()` gives each turn to one caller | Service role only (RLS on, no policies) |
 | `asset_list_checks` | The nightly comparison of the register with Threat Watch's list and the estate map's (migration 124): one row per (owner, day, list) with `ok`, counts, and the unexplained differences in `detail`. Kept 120 days | Service role only (RLS on, no policies) |
+| `trials` (158) | Who has had a free trial, of which website, its last day and when we reminded them. One row an account and one a website. `start_trial()` writes it with the plan. Goes with the account | Service role only; read through `/api/account/trial` |
 | `free_check_days` | How many free checks finished each day (migration 155): a date and a number, nothing about the site or who asked. `count_free_check()` adds one; `weekly_funnel()` reads it with the sign-up, first-proof and first-payment totals | Service role only (RLS on, no policies) |
 
 All cascade from `auth.users`, so account erasure removes them. `cleanup-retention.ts` deletes `asset_events` older than 13 months. Criticality and environment edited on the register are mirrored onto every `monitored_targets` row for the host.
@@ -265,8 +266,8 @@ erDiagram
         text plan "basic|pro|agency|tier_a|lookout_essentials|lookout_assured"
         text status "active|past_due|cancelled"
         timestamptz grace_until "failed payment: active until then (126)"
-        text source "stripe|admin override (052)"
-        date plan_ends_on "admin-given plan: its last day, UK time (149)"
+        text source "stripe|admin override (052)|trial (158)"
+        date plan_ends_on "admin-given plan or trial: its last day, UK time (149)"
         bool notify_weekly_fix "default true (079)"
         timestamptz weekly_fix_sent_at "plus weekly_fix_host, _check_id, _title"
     }
@@ -367,7 +368,7 @@ flowchart TB
     T1[Tier 1 - owner read + owner write via RLS:<br/>scans, monitored_targets, verifications, repo_connections,<br/>api_keys, webhooks, subscriptions webhook URLs]:::t1
     T2[Tier 2 - owner read, SERVICE-ROLE write only:<br/>scan_results, scan_jobs, finding_lifecycle, finding_triage,<br/>asset_inventory, dns_snapshots, emerging_threat_alerts,<br/>lookalike_domains, ticket_links, deletion_requests,<br/>m365_tenants - tenant ID only, no secret,<br/>exploitability_assessments, engagements, engagement_scope_hosts,<br/>engagement_contacts, engagement_testing_windows,<br/>exploit_chains, exploit_simulations,<br/>finding_comments - team members read too]:::t2
     T3[Tier 3 - validate-before-save, service-role write:<br/>ticket_integrations, oncall, siem_integrations,<br/>cloud_credentials, target_auth_credentials,<br/>uptime_integrations - key encrypted, no client policy,<br/>workspace_connections - refresh token sealed, no client policy]:::t3
-    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items, lookout_report_versions, certificate_reminders, pulse_days,<br/>engagement_report_versions, threat_changes, threat_change_alerts, chat_alert_failures,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_finding_work, engagement_finding_returns,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts<br/>read and written only through API routes]:::t4
+    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items, lookout_report_versions, certificate_reminders, pulse_days, trials,<br/>engagement_report_versions, threat_changes, threat_change_alerts, chat_alert_failures,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_finding_work, engagement_finding_returns,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts<br/>read and written only through API routes]:::t4
     N1["Secrets at rest: Tier-3 tokens, keys, session cookies and cloud credentials<br/>are sealed with AES-256-GCM on write (credentialEncryption.ts); legacy plaintext rows<br/>are rewritten by encrypt-stored-secrets.yml. S-1/S-2 are fixed in code; OT-05 confirms the key in Azure"]:::t3
     N3["No CVE tables: 069's cve_cpe_matches, cve_records, cve_index_state dropped in 081.<br/>The index is objects in the Supabase Storage bucket cve-index"]:::t2
     N2["Dead schema: organizations, org_members, rbac, sso_providers<br/>migrations 034-036 - zero code importers. No multi-org/MSP tenancy exists."]:::t4

@@ -69,6 +69,8 @@ export default defineConfig({
       // The asset register's pages, tab and list/detail routes exist only with this on
       // (tests/e2e/asset-register-auth.spec.ts).
       ASSET_REGISTER_ENABLED: "true",
+      // The free trial on /pricing and the Overview (tests/e2e/trial-auth.spec.ts).
+      TRIALS_ENABLED: "true",
       // The standalone server binds to HOSTNAME, which some shells set to the machine's name.
       HOSTNAME: "0.0.0.0",
       NODE_OPTIONS: `--require ${path.join(__dirname, "tests/e2e/helpers/supabase-auth-preload.cjs")}`,

@@ -45,8 +45,10 @@ export type AppSession = {
   planStatus: string | null;
   /** Set while a failed payment is in its grace period: when the plan pauses. */
   graceUntil: string | null;
-  /** The last day of a plan we gave them, YYYY-MM-DD (planEnd.ts). */
+  /** The last day of a trial or a plan we gave them, YYYY-MM-DD (planEnd.ts). */
   planEndsOn: string | null;
+  /** On a free trial (trial.ts), so there is nothing to bill or manage yet. */
+  onTrial?: boolean;
   slackWebhookUrl: string;
   teamsWebhookUrl: string;
   refreshSubscription: () => Promise<void>;
@@ -61,7 +63,7 @@ export function useAppSession(): AppSession {
 }
 
 type Identity = { userId: string; email: string | null; accessToken: string };
-type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; planEndsOn: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
+type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; planEndsOn: string | null; onTrial: boolean; slackWebhookUrl: string; teamsWebhookUrl: string };
 
 export function effectivePlan(billingPlan: Plan, planStatus: string | null): Plan {
   return planStatus === "active" ? billingPlan : "none";
@@ -86,7 +88,8 @@ export default function AppShell({ children, threatWatch = false }: { children: 
       billingPlan: ((data?.plan as Plan | undefined) ?? "none"),
       planStatus: (data?.status as string | undefined) ?? null,
       graceUntil: data?.status === "active" ? ((data?.grace_until as string | null) ?? null) : null,
-      planEndsOn: data?.status === "active" && data?.source === "admin" ? ((data?.plan_ends_on as string | null) ?? null) : null,
+      planEndsOn: data?.status === "active" && (data?.source === "admin" || data?.source === "trial") ? ((data?.plan_ends_on as string | null) ?? null) : null,
+      onTrial: data?.status === "active" && data?.source === "trial",
       slackWebhookUrl: (data?.slack_webhook_url as string | null) ?? "",
       teamsWebhookUrl: (data?.ms_teams_webhook_url as string | null) ?? "",
     });

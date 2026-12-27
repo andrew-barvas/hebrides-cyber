@@ -88,6 +88,7 @@ export default function CustomersTab({ token }: { token: string }) {
                     {c.plan_source === "admin" && (
                       <span className="ml-1 rounded-sm bg-amber-400/10 px-1 text-[10px] normal-case text-amber-400">manual</span>
                     )}
+                    {c.plan_source === "trial" && <span className="ml-1 rounded-sm bg-neon/10 px-1 text-[10px] normal-case text-neon">trial</span>}
                   </td>
                   <td className="px-4 py-2.5">{c.subscription_status ? statusBadge(c.subscription_status) : "—"}</td>
                   <td className="px-4 py-2.5 text-cybertext/70">{c.scan_count}</td>
@@ -197,6 +198,7 @@ function CustomerDetailPanel({
           {subscription?.source === "admin" && (
             <span className="rounded-sm bg-amber-400/10 px-1 text-[10px] text-amber-400">manually granted</span>
           )}
+          {subscription?.source === "trial" && <span className="rounded-sm bg-neon/10 px-1 text-[10px] text-neon">free trial</span>}
         </div>
         {subscription?.grant_reason && (
           <p className="mt-1 text-xs text-cybermuted">Reason on file: {subscription.grant_reason}</p>
