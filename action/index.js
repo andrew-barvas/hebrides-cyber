@@ -4,7 +4,7 @@
 // npm install step, no node_modules to commit. Just the GitHub Actions
 // runner's documented raw protocol (INPUT_* env vars, ::error::/::notice::
 // workflow commands, appending to $GITHUB_OUTPUT/$GITHUB_STEP_SUMMARY) and
-// Node 20's built-in fetch. A small action doing one HTTP call doesn't
+// Node's built-in fetch. A small action doing one HTTP call doesn't
 // justify the dependency surface, and this way there's nothing to `npm ci`
 // before the action can run.
 const fs = require("node:fs");
@@ -101,6 +101,8 @@ function fetchWithTimeout(url, options, timeoutMs) {
 
 const POLL_INTERVAL_MS = 5_000;
 const POLL_BUDGET_MS = 9 * 60 * 1000; // overall ceiling for the polling phase
+// About a minute of status checks going wrong, one after another, before giving up.
+const MAX_FAILED_CHECKS = 12;
 
 /**
  * POST /api/v1/scans queues the scan and returns almost immediately
@@ -110,24 +112,43 @@ const POLL_BUDGET_MS = 9 * 60 * 1000; // overall ceiling for the polling phase
  * GET /api/v1/scans/{id} (already returns a pending shape with `status`
  * before results exist — no server-side change was needed for this) until
  * status is "completed" or "failed".
+ *
+ * A lost connection, a server error, "too many requests" or an answer that
+ * isn't JSON says nothing about the scan, so it is asked again: one of those
+ * must not fail a build. Any other refusal won't change, so it fails at once.
  */
 async function pollUntilDone(apiBaseUrl, apiKey, scanId) {
   const deadline = Date.now() + POLL_BUDGET_MS;
+  let failedChecks = 0;
   while (Date.now() < deadline) {
-    const res = await fetchWithTimeout(
-      `${apiBaseUrl}/api/v1/scans/${scanId}`,
-      { headers: { Authorization: `Bearer ${apiKey}` } },
-      15_000
-    );
-    const body = await res.json().catch(() => null);
-    if (!res.ok || !body) {
-      fail(`Could not check scan status (HTTP ${res.status}): ${body?.error ?? "no response body"}`);
-      return null;
+    let res = null;
+    let body = null;
+    let problem;
+    try {
+      res = await fetchWithTimeout(
+        `${apiBaseUrl}/api/v1/scans/${scanId}`,
+        { headers: { Authorization: `Bearer ${apiKey}` } },
+        15_000
+      );
+      body = await res.json().catch(() => null);
+      problem = `(HTTP ${res.status}): ${body?.error ?? "no response body"}`;
+    } catch (err) {
+      problem = `: ${err.message}`;
     }
-    if (body.status === "completed") return body;
-    if (body.status === "failed") {
-      fail(`Scan failed while running (scan ${scanId}).`);
-      return null;
+    if (res?.ok && body) {
+      failedChecks = 0;
+      if (body.status === "completed") return body;
+      if (body.status === "failed") {
+        fail(`Scan failed while running (scan ${scanId}).`);
+        return null;
+      }
+    } else {
+      failedChecks++;
+      const mayPass = !res || res.ok || res.status >= 500 || res.status === 429;
+      if (!mayPass || failedChecks >= MAX_FAILED_CHECKS) {
+        fail(`Could not check scan status ${problem}`);
+        return null;
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
   }
@@ -421,7 +442,7 @@ async function main() {
   return runScan();
 }
 
-module.exports = { DEFAULT_API_BASE_URL, isTriaged, blockingFindings, lockfilesIn, blockingVulnerabilities, buildDependencyComment, LOCKFILE_COMPANIONS };
+module.exports = { main, DEFAULT_API_BASE_URL, isTriaged, blockingFindings, lockfilesIn, blockingVulnerabilities, buildDependencyComment, LOCKFILE_COMPANIONS };
 
 // Run only as the action's entry point — requiring this file (the unit tests
 // do) must not start a scan.
