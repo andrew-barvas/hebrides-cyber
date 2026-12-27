@@ -669,7 +669,7 @@ change. See rule 18.
 
 #### Usage by month (CO-01)
 
-`src/lib/accountUsage.ts`, migration 163. The account page and Admin → Customers show an
+`src/lib/accountUsage.ts`, migration 164. The account page and Admin → Customers show an
 account's scans, scan time, API calls and AI calls for this month and last, with its sites
 and devices now. It limits and charges nothing. Scans and scan time are worked out from
 `scans` and `scan_jobs` on each read: a scan tried again reuses its row, so it is one scan,
