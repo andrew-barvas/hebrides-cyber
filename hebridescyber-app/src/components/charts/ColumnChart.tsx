@@ -88,7 +88,7 @@ export function ColumnChart({ title, unit, parts, columns, table = true }: Props
       ) : (
         <>
           {/* Keeps its height, so nothing jumps as columns are pointed at. */}
-          <p className="mt-1 min-h-8 text-xs text-cybermuted">
+          <p className="mt-1 mb-2 min-h-8 text-xs text-cybermuted">
             {picked && (
               <>
                 <span className="font-medium text-cybertext">{picked.label}</span>
@@ -126,7 +126,7 @@ export function ColumnChart({ title, unit, parts, columns, table = true }: Props
               {columns.map((c, i) => {
                 const shown = parts.filter((p) => (c.values[p.key] ?? 0) > 0);
                 return (
-                  <div key={c.key} data-column={c.key} onPointerEnter={() => setAt(i)} className="relative flex min-w-0 flex-1 flex-col-reverse items-center px-px">
+                  <div key={c.key} data-column={c.key} onPointerEnter={() => setAt(i)} className={cn("relative flex min-w-0 flex-1 flex-col-reverse items-center", columns.length <= 45 ? "px-px" : "sm:px-px")}>
                     {shown.map((p, n) => (
                       <span
                         key={p.key}
