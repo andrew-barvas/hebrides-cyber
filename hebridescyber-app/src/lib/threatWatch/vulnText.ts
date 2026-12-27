@@ -3,6 +3,7 @@
 // Every sentence is chosen by a stored fact. Nothing is guessed, and what a
 // vendor doesn't say is said to be unknown. Pure.
 import { FEED_LABELS, type AdvisoryFix } from "./advisoryFacts";
+import { PLUGIN_VENDOR } from "./nvdNotice";
 import type { PublicVuln, VendorFacts } from "./publicVulns";
 import { kindById } from "./vulnKinds";
 
@@ -12,6 +13,7 @@ const MAX_NAMES = 12;
 function whoSaysWhat(v: PublicVuln): string {
   const saysExploited = v.vendorFacts.find((f) => f.exploited);
   if (v.sources.includes("cisa")) return `Attackers are using this flaw in ${v.product}, according to CISA, the US government's cyber security agency.`;
+  if (saysExploited?.feed === "nvd") return `Attackers are using this flaw in ${v.product}, according to CISA's assessment of it.`;
   if (saysExploited) return `Attackers are using this flaw in ${v.product}, according to ${FEED_LABELS[saysExploited.feed]}.`;
   const f = v.vendorFacts[0];
   if (f?.feed === "ncsc") return `The UK's National Cyber Security Centre (NCSC) has issued an alert about this flaw in ${v.product}.`;
@@ -19,6 +21,7 @@ function whoSaysWhat(v: PublicVuln): string {
     const likely = f.exploitability === "more_likely" ? ", but thinks attackers are likely to try" : "";
     return `This is a serious flaw in ${v.product}. Microsoft hadn't seen it used in attacks when it last updated its advisory${likely}.`;
   }
+  if (f?.feed === "nvd") return `This is a serious flaw in ${v.product}. We haven't seen a report of attackers using it.`;
   return `This is a serious flaw in ${v.product}. ${f ? FEED_LABELS[f.feed] : "The vendor"} doesn't say whether attackers are using it.`;
 }
 
@@ -29,7 +32,7 @@ export function summaryOf(v: PublicVuln): string[] {
     kindById(v.kind).meaning,
     v.vendorFacts.some((f) => f.remote) ? "It can be attacked over the network, without signing in and without anyone clicking on anything." : null,
     v.ransomware ? "It has been used in ransomware attacks." : null,
-    v.score !== null ? `The vendor scores it ${v.score.toFixed(1)} out of 10 for severity.` : null,
+    v.score !== null ? `${v.vendorFacts[0]?.feed === "nvd" ? "It scores" : "The vendor scores it"} ${v.score.toFixed(1)} out of 10 for severity.` : null,
   ].filter((s): s is string => s !== null);
 }
 
@@ -42,16 +45,20 @@ function updateLine(u: AdvisoryFix): string {
 
 export type FixText = { intro: string; updates: string[]; after: string[] };
 
+/** Whose update it is. NVD only passes on what the maker sent it. */
+const makerOf = (f: VendorFacts) => (f.feed !== "nvd" ? FEED_LABELS[f.feed] : f.vendor && f.vendor !== PLUGIN_VENDOR ? f.vendor : null);
+
 /** What to do. Named updates where the vendor lists them, otherwise where to find them. */
 export function fixOf(v: PublicVuln): FixText {
   const withUpdates = v.vendorFacts.find((f) => f.fixes.length > 0);
   if (withUpdates) {
     const fixes = withUpdates.fixes;
+    const maker = makerOf(withUpdates);
     return {
-      intro: `Install ${FEED_LABELS[withUpdates.feed]}'s update for the version you use:`,
+      intro: withUpdates.feed === "nvd" ? "Update to one of these versions or later, whichever matches the one you use:" : `Install ${maker}'s update for the version you use:`,
       updates: fixes.slice(0, MAX_UPDATES).map(updateLine),
       after: [
-        ...(fixes.length > MAX_UPDATES ? [`There are more in ${FEED_LABELS[withUpdates.feed]}'s advisory.`] : []),
+        ...(fixes.length > MAX_UPDATES ? [`There are more in ${maker ? `${maker}'s` : "the plugin's"} advisory.`] : []),
         ...(fixes.some((f) => f.restart === "yes") ? ["You'll need to restart afterwards."] : []),
       ],
     };

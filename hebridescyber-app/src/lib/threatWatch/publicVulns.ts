@@ -1,7 +1,7 @@
 // The server-side reader for the automatic vulnerability list on /threats
 // (docs/superpowers/specs/2026-12-23-exploited-now-design.md): the list, the
 // /threats/cve-... pages, the RSS feed and the sitemap. It joins CISA's list
-// (exploited_vulnerabilities) with what Microsoft, Oracle and the NCSC say
+// (exploited_vulnerabilities) with what Microsoft, Oracle, NVD and the NCSC say
 // (threat_advisory_facts). Service role, because neither table has an RLS
 // policy, so only the fields named below leave the server. Pages never call a
 // feed: they read what the six-hourly job stored.
@@ -24,11 +24,13 @@ export const LIST_DAYS = 60;
 export const UNNAMED_PRODUCT = "the software it names";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KEV_COLUMNS = "cve_id, vendor, product, name, description, date_added, ransomware, vendor_links, cwes, epss";
-const FACT_COLUMNS = "cve_id, feed, title, advisory_url, product, score, vector, exploited, exploitability, affected, affected_total, fixes, disclosed_at, created_at, cwes, epss";
+const FACT_COLUMNS = "cve_id, feed, vendor, title, advisory_url, product, score, vector, exploited, exploitability, affected, affected_total, fixes, disclosed_at, created_at, cwes, epss";
 const CVE_SLUG = /^cve-\d{4}-\d{4,}$/;
 
 export type VendorFacts = {
   feed: AdvisoryFeed;
+  /** The maker, for NVD's records of many. */
+  vendor: string | null;
   url: string;
   exploited: boolean;
   exploitability: Exploitability | null;
@@ -64,7 +66,7 @@ export type PublicVuln = {
 export type VulnList = { vulns: PublicVuln[]; lastCheckedAt: string | null; lastCheckFailed: boolean };
 
 type KevRow = { cve_id: string; vendor: string | null; product: string; name: string | null; description: string | null; date_added: string; ransomware: boolean; vendor_links: string[] | null; cwes?: string[] | null; epss?: number | string | null };
-type FactRow = Pick<AdvisoryFactRow, "cve_id" | "feed" | "title" | "advisory_url" | "product" | "score" | "vector" | "exploited" | "exploitability" | "affected" | "affected_total" | "fixes" | "disclosed_at"> & { created_at: string; cwes?: string[] | null; epss?: number | string | null };
+type FactRow = Pick<AdvisoryFactRow, "cve_id" | "feed" | "vendor" | "title" | "advisory_url" | "product" | "score" | "vector" | "exploited" | "exploitability" | "affected" | "affected_total" | "fixes" | "disclosed_at"> & { created_at: string; cwes?: string[] | null; epss?: number | string | null };
 
 const factDate = (f: Pick<FactRow, "disclosed_at" | "created_at">) => f.disclosed_at ?? f.created_at.slice(0, 10);
 
@@ -75,8 +77,9 @@ export function mergeVulns(kev: KevRow[], facts: FactRow[]): PublicVuln[] {
   const kevByCve = new Map(kev.map((k) => [k.cve_id, k]));
   return [...new Set([...kevByCve.keys(), ...factsByCve.keys()])].map((cveId) => {
     const k = kevByCve.get(cveId);
-    // A vendor's own advisory before an NCSC alert about it.
-    const fs = (factsByCve.get(cveId) ?? []).sort((a, b) => Number(a.feed === "ncsc") - Number(b.feed === "ncsc"));
+    // A vendor's own advisory, then what NVD holds, then an NCSC alert about it.
+    const last = (x: FactRow) => (x.feed === "ncsc" ? 2 : x.feed === "nvd" ? 1 : 0);
+    const fs = (factsByCve.get(cveId) ?? []).sort((a, b) => last(a) - last(b));
     const f = fs[0];
     const product = k?.product ?? fs.find((x) => x.product)?.product ?? UNNAMED_PRODUCT;
     const scores = fs.map((x) => (x.score === null ? null : Number(x.score))).filter((s): s is number => s !== null);
@@ -84,7 +87,7 @@ export function mergeVulns(kev: KevRow[], facts: FactRow[]): PublicVuln[] {
     const title = k?.name ?? fs.map((x) => x.title).find((t) => t && !/^CVE-/i.test(t)) ?? null;
     return {
       cveId,
-      vendor: k?.vendor ?? (f && f.feed !== "ncsc" ? FEED_LABELS[f.feed] : null),
+      vendor: k?.vendor ?? (f && f.feed !== "ncsc" ? (f.vendor ?? FEED_LABELS[f.feed]) : null),
       product,
       name: title ?? `${product} vulnerability`,
       kind: kindOf(title).id,
@@ -99,6 +102,7 @@ export function mergeVulns(kev: KevRow[], facts: FactRow[]): PublicVuln[] {
       vendorLinks: (k?.vendor_links ?? []).filter((url) => !fs.some((x) => x.advisory_url === url)),
       vendorFacts: fs.map((x) => ({
         feed: x.feed,
+        vendor: x.vendor ?? null,
         url: x.advisory_url,
         exploited: x.exploited,
         exploitability: x.exploitability,
@@ -205,9 +209,14 @@ export function reviewedByCve(advisories: PublicAdvisory[]): Map<string, string>
   return out;
 }
 
+/** The products NVD lists, without their versions. A name past the second isn't in the entry's own. */
+const alsoAffects = (v: PublicVuln): string => [...new Set(v.vendorFacts.filter((f) => f.feed === "nvd").flatMap((f) => f.affected.map((a) => a.replace(/ (?:before |up to )?v?\d.*$/, ""))))].join(" ").slice(0, 300);
+
 /** What the browser needs to list and filter an entry. */
 export function vulnItem(v: PublicVuln, reviewed: Map<string, string> = new Map()): ListItem {
+  const also = alsoAffects(v);
   return {
+    ...(also && { also }),
     key: v.cveId,
     href: `/threats/${reviewed.get(v.cveId) ?? vulnSlug(v.cveId)}`,
     cves: [v.cveId],

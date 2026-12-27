@@ -37,15 +37,15 @@ describe("saved threat searches", () => {
   it("asks a visitor to sign in, and brings them back to the same search", async () => {
     session.token = null;
     render(<SavedSearches filter={EXCHANGE} />);
-    expect(await screen.findByRole("link", { name: "Sign in to get new ones by email" })).toHaveAttribute("href", "/login?redirect=%2Fthreats%3Fq%3Dexchange");
+    expect(await screen.findByRole("link", { name: "Have an account? Sign in to save this search" })).toHaveAttribute("href", "/login?redirect=%2Fthreats%3Fq%3Dexchange");
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("shows a visitor nothing until they search, unless an email sent them", async () => {
+  it("tells a visitor how to follow, with no link until they search, unless an email sent them", async () => {
     session.token = null;
-    const { container, unmount } = render(<SavedSearches filter={NO_VULN_FILTER} />);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(container).toBeEmptyDOMElement();
+    const { unmount } = render(<SavedSearches filter={NO_VULN_FILTER} />);
+    expect(await screen.findByText(/^To get new ones by email, search for a product/)).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
     unmount();
     window.history.replaceState(null, "", "/threats#saved-searches");
     render(<SavedSearches filter={NO_VULN_FILTER} />);

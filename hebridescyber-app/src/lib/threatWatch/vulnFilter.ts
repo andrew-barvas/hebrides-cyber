@@ -3,8 +3,8 @@
 // shared.
 import { kindById } from "./vulnKinds";
 
-export type VulnSource = "ours" | "cisa" | "msrc" | "oracle" | "ncsc";
-export const SOURCE_LABELS: Record<VulnSource, string> = { ours: "Hebrides Cyber", cisa: "CISA", msrc: "Microsoft", oracle: "Oracle", ncsc: "NCSC" };
+export type VulnSource = "ours" | "cisa" | "msrc" | "oracle" | "nvd" | "ncsc";
+export const SOURCE_LABELS: Record<VulnSource, string> = { ours: "Hebrides Cyber", cisa: "CISA", msrc: "Microsoft", oracle: "Oracle", nvd: "NVD", ncsc: "NCSC" };
 
 /** One row the browser can filter: an automatic entry or one of our advisories. */
 export type ListItem = {
@@ -27,6 +27,8 @@ export type ListItem = {
   /** FIRST's EPSS score, 0 to 1. */
   epss: number | null;
   sources: VulnSource[];
+  /** Other products it affects, to search by. */
+  also?: string;
 };
 
 export type VulnFilter = { q: string; source: string; status: string; kind: string; cwe: string; likelihood: string; vendor: string; days: string; sort: string };
@@ -78,7 +80,7 @@ const ALIASES: Record<string, string> = { ms: "microsoft", msft: "microsoft", ip
 /** Every word a row can be found by. "Next.js" is also "nextjs", and "Big-IP" also "bigip". */
 function itemWords(i: ListItem): string[] {
   const kind = kindById(i.kind);
-  const text = [i.name, i.product, i.vendor ?? "", kind.label, kind.also, ...i.cves, ...i.cwes, ...i.sources.map((s) => SOURCE_LABELS[s])].join(" ");
+  const text = [i.name, i.product, i.vendor ?? "", i.also ?? "", kind.label, kind.also, ...i.cves, ...i.cwes, ...i.sources.map((s) => SOURCE_LABELS[s])].join(" ");
   const joined = text.split(/\s+/).map((w) => plain(w).replace(/[^a-z0-9]/g, ""));
   return [...new Set([...wordsOf(text), ...joined])].filter(Boolean);
 }

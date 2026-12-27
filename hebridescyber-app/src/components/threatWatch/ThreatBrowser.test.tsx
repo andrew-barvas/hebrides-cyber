@@ -11,7 +11,7 @@ const item = (n: number, over: Partial<ListItem> = {}): ListItem => ({
 const EXCHANGE = item(10009, { vendor: "Microsoft", product: "Microsoft Exchange Server", name: "Exchange Remote Code Execution", kind: "code-execution", exploited: false, critical: true, score: 9.8, sources: ["msrc"], date: "2026-12-08" });
 const OURS: AdvisoryItem = { ...item(1), key: "nemesiis", href: "/threats/nemesiis", vendor: null, product: "NemesIIS", name: "NemesIIS", kind: "code-execution", sources: ["ours"], severity: "critical", summary: "A flaw in .NET.", retired: false };
 const show = (items: ListItem[] | null = [item(10001), item(10002), EXCHANGE], initial = NO_VULN_FILTER) => render(<ThreatBrowser items={items} advisories={[OURS]} initial={initial} today="2026-12-23" />);
-const links = () => screen.queryAllByRole("link").map((a) => a.getAttribute("href"));
+const links = () => screen.queryAllByRole("link").map((a) => a.getAttribute("href")).filter((h) => !h?.startsWith("/threats/list."));
 const search = (q: string) => fireEvent.change(screen.getByRole("searchbox"), { target: { value: q } });
 
 afterEach(() => {
@@ -85,5 +85,14 @@ describe("ThreatBrowser", () => {
     show(null);
     expect(screen.queryByRole("heading", { name: "Latest vulnerabilities" })).toBeNull();
     expect(links()).toEqual(["/threats/nemesiis"]);
+  });
+
+  it("downloads the list as it is filtered, and offers nothing when there is nothing", () => {
+    const { unmount } = render(<ThreatBrowser items={[item(1)]} advisories={[]} initial={{ ...NO_VULN_FILTER, vendor: "Mitel" }} today="2026-12-20" />);
+    expect(screen.getByRole("link", { name: "CSV" })).toHaveAttribute("href", "/threats/list.csv?vendor=Mitel");
+    expect(screen.getByRole("link", { name: "JSON" })).toHaveAttribute("href", "/threats/list.json?vendor=Mitel");
+    unmount();
+    render(<ThreatBrowser items={[]} advisories={[]} initial={NO_VULN_FILTER} today="2026-12-20" />);
+    expect(screen.queryByRole("link", { name: "CSV" })).toBeNull();
   });
 });

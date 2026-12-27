@@ -3,11 +3,28 @@ import type { PublicVuln, VendorFacts } from "./publicVulns";
 import { kindOf } from "./vulnKinds";
 import { affectedOf, fixOf, summaryOf } from "./vulnText";
 
-const facts = (over: Partial<VendorFacts> = {}): VendorFacts => ({ feed: "msrc", url: "https://v.test", exploited: false, exploitability: "less_likely", remote: true, affected: [], affectedTotal: 0, fixes: [], ...over });
+const facts = (over: Partial<VendorFacts> = {}): VendorFacts => ({ feed: "msrc", vendor: null, url: "https://v.test", exploited: false, exploitability: "less_likely", remote: true, affected: [], affectedTotal: 0, fixes: [], ...over });
 const vuln = (over: Partial<PublicVuln> = {}): PublicVuln => ({
   cveId: "CVE-2026-1", vendor: "Microsoft", product: "Exchange", name: "n", kind: "code-execution", date: "2026-12-08", exploited: false, ransomware: false, score: 9.8, cwes: [], epss: null, sources: ["msrc"], description: null, vendorLinks: [], vendorFacts: [facts()], ...over,
 });
 const first = (over: Partial<PublicVuln>) => summaryOf(vuln(over))[0];
+
+describe("an entry from NVD", () => {
+  const nvd = (over: Partial<VendorFacts> = {}, v: Partial<PublicVuln> = {}) => vuln({ product: "Cisco Widget", sources: ["nvd"], vendorFacts: [facts({ feed: "nvd", vendor: "Cisco", exploitability: null, ...over })], ...v });
+  it("gives CISA's word for an exploited one, and claims nothing for the rest", () => {
+    expect(summaryOf(nvd({ exploited: true }))[0]).toBe("Attackers are using this flaw in Cisco Widget, according to CISA's assessment of it.");
+    expect(summaryOf(nvd())[0]).toBe("This is a serious flaw in Cisco Widget. We haven't seen a report of attackers using it.");
+    expect(summaryOf(nvd()).at(-1)).toBe("It scores 9.8 out of 10 for severity.");
+  });
+  it("lists the fixed versions, and says to look for one when none is given", () => {
+    const fix = { kb: null, build: "1.5", restart: null, products: ["Cisco Widget"] };
+    expect(fixOf(nvd({ fixes: [fix] }))).toEqual({ intro: "Update to one of these versions or later, whichever matches the one you use:", updates: ["Version 1.5: Cisco Widget"], after: [] });
+    const many = Array.from({ length: 13 }, (_, i) => ({ ...fix, build: `1.${i}` }));
+    expect(fixOf(nvd({ fixes: many })).after).toEqual(["There are more in Cisco's advisory."]);
+    expect(fixOf(nvd({ fixes: many, vendor: "WordPress plugins" })).after).toEqual(["There are more in the plugin's advisory."]);
+    expect(fixOf(nvd()).intro).toMatch(/^If you use Cisco Widget, install the vendor's security update/);
+  });
+});
 
 describe("summaryOf", () => {
   it("says who reports it, what it means, how it's reached, and the score", () => {
