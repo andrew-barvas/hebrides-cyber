@@ -10,7 +10,7 @@ import type { AdvisoryCandidate } from "./advisoryFeeds";
 
 const CHUNK = 200;
 const COLUMNS =
-  "cve_id, feed, title, advisory_url, advisory_title, product, signal, score, vector, exploited, publicly_disclosed, exploitability, cwes, affected, affected_total, fixes, disclosed_at, revised_at, retrieved_at";
+  "cve_id, feed, vendor, title, advisory_url, advisory_title, product, signal, score, vector, exploited, publicly_disclosed, exploitability, cwes, affected, affected_total, fixes, disclosed_at, revised_at, retrieved_at";
 
 /** Pure: one row per CVE and feed. When two advisories from one feed name the same CVE, the later revision wins. */
 export function factRows(candidates: AdvisoryCandidate[], now: Date): AdvisoryFactRow[] {
@@ -23,6 +23,7 @@ export function factRows(candidates: AdvisoryCandidate[], now: Date): AdvisoryFa
     rows.set(key, {
       cve_id: c.cveId,
       feed: c.feed,
+      vendor: c.vendor ?? null,
       title: c.title.slice(0, 200) || null,
       advisory_url: c.source.url,
       advisory_title: c.source.title,

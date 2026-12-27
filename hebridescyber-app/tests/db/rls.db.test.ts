@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -127,6 +127,7 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   audit_log_seals: { sql: "insert into audit_log_seals (day, entries, digest, seal) values (current_date, 0, repeat('a', 64), repeat($1::text, 64))", param: "b" },
   audit_log_explained: { sql: "insert into audit_log_explained (kind, day, note) values ('day', current_date, $1)", param: "a note long enough" },
   audit_log_check: { sql: "insert into audit_log_check (checked_at, ok) values (now(), $1::boolean)", param: "true" },
+  trial_sites: { sql: "insert into trial_sites (site_hash) values (repeat($1::text, 64))", param: "d" },
   trials: { sql: "insert into trials (owner, site, ends_on) values ($1, 'x.test', current_date)", param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
@@ -228,6 +229,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     await q("insert into audit_logs (actor, action) values ($1, 'scan.started')", [A]);
     // B's, so that A's refused insert below is refused by the rules and not as a second trial.
     await q("insert into trials (owner, site, ends_on) values ($1, 'b.test', current_date)", [B]);
+    await q("insert into trial_sites (site_hash) values (repeat('c', 64))");
     await q("insert into audit_log_seals (day, entries, digest, seal) values ('2026-01-01', 0, repeat('a', 64), repeat('b', 64))");
     await q("insert into audit_log_check (checked_at, ok) values (now(), true)");
     await q("insert into audit_log_explained (kind, day, note) values ('day', '2026-01-01', 'Seeded for this test')");
@@ -352,12 +354,14 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await db.pool.query("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, A]);
         await db.pool.query("insert into certificate_reminders (owner, host, valid_to, stage) values ($1, 'a.example', now(), 7)", [A]);
         await db.pool.query("insert into threat_searches (owner, query) values ($1, '?q=exchange')", [A]);
+        await db.pool.query("insert into threat_follows (email, query) values ('visitor@example.test', '?q=exchange')");
         await db.pool.query("insert into pulse_days (owner, day, findings_open) values ($1, current_date, 3)", [A]);
-        await expectServiceRoleOnly(["pulse_days", "lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders", "threat_searches"]);
+        await expectServiceRoleOnly(["pulse_days", "lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders", "threat_searches", "threat_follows"]);
       } finally {
         await db.pool.query("delete from lookout_reports where id = $1", [report.rows[0].id]);
         await db.pool.query("delete from certificate_reminders where owner = $1", [A]);
         await db.pool.query("delete from threat_searches where owner = $1", [A]);
+        await db.pool.query("delete from threat_follows where email = 'visitor@example.test'");
         await db.pool.query("delete from pulse_days where owner = $1", [A]);
       }
       const ins = "insert into lookout_reports (customer, period_start, period_end) values (gen_random_uuid(), current_date, current_date)";

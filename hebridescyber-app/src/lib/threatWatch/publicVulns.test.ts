@@ -6,7 +6,7 @@ import { allVulnLinks, autoListEnabled, listIsLate, listVulns, loadVuln, mergeVu
 const kev = { cve_id: "CVE-2026-10001", vendor: "Mitel", product: "Mitel MiCollab", name: "Mitel MiCollab SQL Injection Vulnerability", description: "D", date_added: "2026-12-18", ransomware: false, vendor_links: null };
 const fact = (over: Record<string, unknown> = {}) => ({
   cve_id: "CVE-2026-118158",
-  feed: "msrc" as const,
+  feed: "msrc" as const, vendor: null,
   title: "Microsoft Exchange Server Remote Code Execution Vulnerability",
   advisory_url: "https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-118158",
   product: "Microsoft Exchange Server",
@@ -45,6 +45,13 @@ describe("mergeVulns", () => {
     expect(rest).toEqual([]);
     expect(v).toMatchObject({ cveId: "CVE-2026-10001", vendor: "Mitel", kind: "sql-injection", date: "2026-12-18", exploited: true, score: 8.1, sources: ["cisa", "msrc"], vendorLinks: ["https://vendor.test/a"] });
     expect(v.vendorFacts[0]).toMatchObject({ remote: true, affectedTotal: 2 });
+  });
+  it("takes the maker's name from NVD, and puts NVD after a maker's own advisory", () => {
+    const nvd = fact({ feed: "nvd", vendor: "Fortinet", product: "Fortinet FortiWeb", title: "Fortinet FortiWeb Path Traversal Vulnerability", affected: ["Fortinet FortiWeb 8.0.2 to 8.0.5", "Fortinet FortiWeb before 7.6.9", "Fortinet FortiProxy up to 7.2"] });
+    const [v] = mergeVulns([], [nvd]);
+    expect(v).toMatchObject({ vendor: "Fortinet", kind: "path-traversal", sources: ["nvd"] });
+    expect(vulnItem(v).also).toBe("Fortinet FortiWeb Fortinet FortiProxy");
+    expect(mergeVulns([], [fact({ feed: "ncsc" }), nvd, fact()])[0].sources).toEqual(["msrc", "nvd", "ncsc"]);
   });
   it("keeps a vendor's entry on its own, exploited only if the vendor says so", () => {
     expect(mergeVulns([], [fact()])[0]).toMatchObject({ vendor: "Microsoft", kind: "code-execution", date: "2026-12-08", exploited: false, sources: ["msrc"], description: null });

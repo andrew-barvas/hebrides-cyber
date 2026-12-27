@@ -1860,6 +1860,24 @@ The alerts sent about the account's own sites in the last 90 days, newest first,
 
 Reads or updates email preferences on your subscription: `notify_email`, `notify_score_threshold` (0–100 or `null`), `notify_severity_min` (`info`…`critical` or `null`) and `notify_weekly_fix` (the weekly "one thing to fix" email, default `true`). `PATCH` takes any subset.
 
+### `POST /api/threat-follows`, `/confirm`, `/stop`
+
+Public, no sign-in. `{ email, query }` asks for emails about part of the public
+threat list, where `query` is the search part of a `/threats` address. Always
+`202` for a valid request, whether or not the address is known; `400` when the
+query narrows nothing; `429` over the limits. `/confirm { token }` starts them
+and answers `{ following, href }`, or `404`. `/stop { token, all? }` stops one
+or everything for that address; mail apps may post to `/stop?token=...&all=1`.
+
+### `GET /threats/list.json`, `/threats/list.csv`, `/threats/csaf/hc-<slug>.json`
+
+Public, no sign-in, readable from any site. The list takes the same filters as
+the `/threats` address, such as `?vendor=Cisco&status=exploited`. Each entry has
+`id`, `cves`, `title`, `vendor`, `product`, `date`, `exploited`, `ransomware`,
+`cvss`, `epss`, `cwes`, `sources`, `url` and `csaf` (our own advisories, in CSAF
+2.0). `404` while the pages are off; `503`, never an empty list, when it can't
+be read.
+
 ### `GET /POST /api/threat-searches`, `DELETE /api/threat-searches/{id}`
 
 Searches of the public threat list (`/threats`) that you want emails about. Logged-in session only, any plan. `POST { "query": "?q=exchange&status=exploited" }` saves the search part of a `/threats` address, without its date range and order. A search that narrows nothing is refused, and so is an eleventh. At most one email a day covers all of them.
