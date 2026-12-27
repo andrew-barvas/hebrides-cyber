@@ -647,6 +647,7 @@ no `min-h-screen`/`bg-grid` wrapper, no "← Dashboard" button.
 | `/dashboard/findings` | every open finding across all sites (E-74) |
 | `/dashboard/sla` | remediation SLAs — deadlines, time-to-fix, targets (Agency) |
 | `/dashboard/integrations` | every external connection; plan-gated ones render `LockedFeature` |
+| `/dashboard/help` | support hours, guides and a message form (`/api/account/support`). Hours, reply time and the reference on every enquiry come from `src/lib/support.ts` |
 | `/account` | profile, billing, branding, team, 2FA, audit requests, deletion |
 
 Nav items and active-state matching live in `AppNav.tsx` (`NAV_ITEMS`,
