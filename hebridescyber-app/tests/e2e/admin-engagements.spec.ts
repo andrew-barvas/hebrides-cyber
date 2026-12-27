@@ -334,6 +334,10 @@ test("a screenshot is redrawn in the browser, checked by a person, and opens aga
     const draw = canvas.getContext("2d")!;
     draw.fillStyle = "#0b3d5b";
     draw.fillRect(200, 200, 2000, 800);
+    // Fine detail, so the JPEG holds every kind of byte a real one does.
+    const noise = draw.createImageData(400, 400);
+    for (let i = 0; i < noise.data.length; i++) noise.data[i] = i % 4 === 3 ? 255 : (i * 7919) % 251;
+    draw.putImageData(noise, 300, 300);
     return canvas.toDataURL("image/png").split(",")[1];
   });
   await page.getByLabel("Add a screenshot").setInputFiles({ name: "order.png", mimeType: "image/png", buffer: Buffer.concat([Buffer.from(png, "base64"), Buffer.from("hidden-after-the-end")]) });

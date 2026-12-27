@@ -19,6 +19,9 @@ import admin from "@/pages/api/admin/engagement-screenshots";
 import progress from "@/pages/api/admin/engagement-progress";
 import customer from "@/pages/api/engagements/[id]/screenshots";
 import customerProgress from "@/pages/api/engagements/[id]/progress";
+import customerJson from "@/pages/api/engagements/[id]/report-json";
+import { keepReportVersion, openReportVersion } from "@/lib/engagementReportVersions";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import customerReport from "@/pages/api/engagements/[id]/report";
 
 const EID = "e1000000-0000-4000-8000-000000000001";
@@ -161,6 +164,12 @@ describe("opening one", () => {
     const opened = await asAdmin(admin, "GET", { engagementId: EID, screenshot: id });
     expect(opened.status).toBe(200);
     expect(db.tables.audit_logs.at(-1)).toMatchObject({ action: "engagement_evidence.viewed", metadata: { what: "screenshot" } });
+    // Asked for is on the record even when the picture then can't be opened.
+    const before = audits().length;
+    files.failing = "storage down";
+    expect((await asAdmin(admin, "GET", { engagementId: EID, screenshot: id })).status).toBe(500);
+    expect(audits().slice(before)).toEqual(["engagement_evidence.viewed"]);
+    files.failing = null;
     expect((await asAdmin(admin, "GET", { engagementId: NONE, screenshot: id })).status).toBe(404);
     expect((await asAdmin(admin, "GET", { engagementId: EID, screenshot: "x" })).status).toBe(400);
   });
@@ -190,6 +199,26 @@ describe("opening one", () => {
     expect((await asAdmin(admin, "DELETE", {})).status).toBe(405);
     expect((await call(customer, "POST", { id: EID }, {})).status).toBe(405);
   });
+});
+
+it("the kept copy of a published report matches it, and both hold fingerprints rather than pictures", async () => {
+  finding().status = "confirmed";
+  await post(ADD);
+  db.tables.engagement_reports = [{ id: "r1", engagement_id: EID, owner: "o1", status: "published", summary: "S", published_at: "2026-12-10T00:00:00Z" }];
+  db.tables.engagement_report_items = [{ id: "i1", report_id: "r1", included: true, host: "a.example", check_id: "manual:1", severity: "high", title: "T", priority: 1, attack_refs: [] }];
+  const client = h.client as unknown as SupabaseClient;
+  const kept = await keepReportVersion(client, "r1", ADMIN);
+  expect(kept.ok).toBe(true);
+  // Nothing can be added or removed while it is published, so the two stay the same.
+  expect((await post(ADD)).status).toBe(409);
+  expect((await post({ action: "remove", screenshotId: db.tables.engagement_screenshots[0].id })).status).toBe(409);
+  const copy = await openReportVersion(client, "r1", 1);
+  if (!copy.ok || !copy.data) throw new Error("no copy");
+  const shots = JSON.parse(copy.data.content).findings[0].screenshots;
+  expect(shots).toEqual([{ caption: "The order page", sha256: db.tables.engagement_screenshots[0].sha256, added_at: expect.anything(), deleted_at: null }]);
+  const now = JSON.parse(String((await call(customerJson, "GET", { id: EID })).raw));
+  expect(now.findings[0].screenshots).toEqual(shots);
+  expect(copy.data.content).not.toMatch(/data:image|enc:v1|object_key/);
 });
 
 it("the published report lists them with their finding", async () => {

@@ -48,10 +48,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const { engagementId: id, screenshot } = req.query;
     if (!isUuid(id) || !isUuid(screenshot)) return res.status(400).json({ error: "engagementId and screenshot must be ids" });
+    // First, so it is on the record even if what follows fails.
+    await auditEvidenceRead(db, adminId, id, "screenshot");
     const opened = await openScreenshot(db, id, screenshot, "analyst");
     if (!opened.ok) return failed(opened.error);
     if (!opened.data) return res.status(404).json({ error: "That screenshot isn't there any more." });
-    await auditEvidenceRead(db, adminId, id, "screenshot");
     return sendScreenshot(res, opened.data);
   }
   if (req.method !== "POST") {

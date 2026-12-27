@@ -23,8 +23,24 @@ const LIST_COLUMNS = "id, finding_id, caption, sha256, width, height, created_at
 export type Picture = { bytes: Buffer; width: number; height: number; sha256: string };
 
 const NOT_A_JPEG = "That isn't a picture this page prepared. Choose it again.";
-/** The parts a redrawn picture has: JFIF, a colour profile and Adobe's colour note. The other APP parts and comments can hold a location, a name or a thumbnail. */
-const ALLOWED_APP = new Set([0xe0, 0xe2, 0xee]);
+const HIDDEN = "That picture still carries hidden data, such as where it was taken. Choose it again on this page, which removes it.";
+
+/** The extra parts a redrawn picture has, by what they hold: JFIF without a thumbnail, a colour profile and Adobe's colour note. Any other can hold a location, a name or a second picture. */
+function isPlainPart(type: number, body: Buffer): boolean {
+  const starts = (name: string) => body.toString("latin1", 0, name.length) === name;
+  if (type === 0xe0) return starts("JFIF\0") && body.length === 14 && body[12] === 0 && body[13] === 0;
+  if (type === 0xe2) return starts("ICC_PROFILE\0");
+  return type === 0xee && starts("Adobe") && body.length === 12;
+}
+
+/** True when nothing but picture data runs from `at` to the end marker: no comment, no further part, no second file. */
+function onlyPicture(bytes: Buffer, at: number): boolean {
+  for (let i = bytes.indexOf(0xff, at); i !== -1 && i < bytes.length - 2; i = bytes.indexOf(0xff, i + 2)) {
+    const next = bytes[i + 1];
+    if (next !== 0 && (next < 0xd0 || next > 0xd7)) return false;
+  }
+  return true;
+}
 
 /** Pure. A plain JPEG within the limits, or why it was refused. */
 export function readJpeg(bytes: Buffer): { ok: true; picture: Picture } | { ok: false; error: string } {
@@ -37,14 +53,14 @@ export function readJpeg(bytes: Buffer): { ok: true; picture: Picture } | { ok: 
     const length = bytes.readUInt16BE(at + 2);
     if (bytes[at] !== 0xff || length < 2) return refuse();
     if (type === 0xda) {
-      // The picture itself starts here, and only this part follows.
-      if (!size) return refuse();
+      // The picture itself starts here, and nothing else may follow.
+      if (!size || !onlyPicture(bytes, at + 2 + length)) return refuse();
       if (size.width < 1 || size.height < 1 || size.width > MAX_SCREENSHOT_SIDE || size.height > MAX_SCREENSHOT_SIDE) return refuse(`A screenshot can be ${MAX_SCREENSHOT_SIDE} pixels on a side at most.`);
       return { ok: true, picture: { bytes, ...size, sha256: createHash("sha256").update(bytes).digest("hex") } };
     }
-    if (type === 0xfe || (type >= 0xe0 && type <= 0xef && !ALLOWED_APP.has(type))) return refuse("That picture still carries hidden data, such as where it was taken. Choose it again on this page, which removes it.");
-    // Baseline, extended and progressive.
-    if (type >= 0xc0 && type <= 0xc2) {
+    if (type === 0xfe || (type >= 0xe0 && type <= 0xef && !isPlainPart(type, bytes.subarray(at + 4, at + 2 + length)))) return refuse(HIDDEN);
+    // Baseline, which is what a browser draws. A progressive one is drawn in several passes, and other parts can sit between them.
+    if (type === 0xc0) {
       if (length < 7 || at + 9 > bytes.length) return refuse();
       size = { height: bytes.readUInt16BE(at + 5), width: bytes.readUInt16BE(at + 7) };
     }
@@ -151,7 +167,10 @@ export async function openScreenshot(admin: SupabaseClient, engagementId: string
   }
   if (!file) return { ok: false, error: { message: "the screenshot's file is missing" } };
   try {
-    return { ok: true, data: openFile(file, Buffer.from(decryptSecret(row.key_sealed), "base64")) };
+    const picture = openFile(file, Buffer.from(decryptSecret(row.key_sealed), "base64"));
+    // The report names this fingerprint, so what is shown has to have it.
+    if (createHash("sha256").update(picture).digest("hex") !== row.sha256) return { ok: false, error: { message: "a stored screenshot doesn't match its fingerprint" } };
+    return { ok: true, data: picture };
   } catch {
     // The reason could describe the stored value, so it isn't passed on.
     return { ok: false, error: { message: "a stored screenshot could not be opened (is CREDENTIALS_ENC_KEY the key it was sealed with?)" } };

@@ -44,7 +44,22 @@ describe("readJpeg", () => {
   it("refuses hidden data such as a location, and a comment", () => {
     expect(readJpeg(jpeg({ extra: 0xe1 }))).toMatchObject({ ok: false, error: expect.stringContaining("hidden data") });
     expect(readJpeg(jpeg({ extra: 0xfe }))).toMatchObject({ ok: false, error: expect.stringContaining("hidden data") });
-    expect(readJpeg(jpeg({ extra: 0xe2 }))).toMatchObject({ ok: true }); // a colour profile
+    expect(readJpeg(jpeg({ extra: 0xe2, holding: "ICC_PROFILE\0\x01\x01sRGB" }))).toMatchObject({ ok: true });
+    expect(readJpeg(jpeg({ extra: 0xee, holding: "Adobe\0d\0\0\0\0\x01" }))).toMatchObject({ ok: true });
+  });
+  it("goes by what a part holds, not only what it is called", () => {
+    const hidden = { ok: false, error: expect.stringContaining("hidden data") };
+    expect(readJpeg(jpeg({ extra: 0xe2, holding: "MPF\0 another picture" }))).toMatchObject(hidden);
+    expect(readJpeg(jpeg({ extra: 0xe0, holding: "JFXX\0\x10 a thumbnail" }))).toMatchObject(hidden);
+    expect(readJpeg(jpeg({ extra: 0xe0, holding: "JFIF\0\x01\x01\0\0\x01\0\x01\x01\x01rgb" }))).toMatchObject(hidden);
+    expect(readJpeg(jpeg({ extra: 0xee, holding: "a note" }))).toMatchObject(hidden);
+  });
+  it("allows nothing after the picture starts but the picture", () => {
+    const withTail = (tail: Buffer) => Buffer.concat([jpeg().subarray(0, -2), tail, Buffer.from([0xff, 0xd9])]);
+    expect(readJpeg(withTail(Buffer.from("ff00ffd0ffd7", "hex")))).toMatchObject({ ok: true }); // part of any picture
+    expect(readJpeg(withTail(Buffer.concat([Buffer.from("fffe000a", "hex"), Buffer.from("57.1, -7")])))).toMatchObject({ ok: false });
+    expect(readJpeg(withTail(Buffer.concat([Buffer.from("ffd9", "hex"), Buffer.from("a second file")])))).toMatchObject({ ok: false });
+    expect(readJpeg(jpeg({ frame: 0xc2 }))).toMatchObject({ ok: false }); // progressive: drawn in several passes, with room between them
   });
   it("refuses one that is too large, in bytes or on a side", () => {
     expect(readJpeg(jpeg({ width: 2001 }))).toMatchObject({ ok: false });
@@ -83,6 +98,9 @@ describe("storing and opening", () => {
     const file = files.objects.get(object_key)!;
     file[file.length - 1] ^= 1;
     expect(await openScreenshot(admin, E, id, "analyst")).toMatchObject({ ok: false, error: { message: expect.stringContaining("could not be opened") } });
+    file[file.length - 1] ^= 1;
+    rows()[0].sha256 = "0".repeat(64);
+    expect(await openScreenshot(admin, E, id, "analyst")).toMatchObject({ ok: false, error: { message: expect.stringContaining("fingerprint") } });
     files.objects.delete(object_key);
     expect(await openScreenshot(admin, E, id, "analyst")).toMatchObject({ ok: false, error: { message: expect.stringContaining("missing") } });
   });
