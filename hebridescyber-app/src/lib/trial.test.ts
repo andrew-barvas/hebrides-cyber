@@ -5,7 +5,7 @@ vi.mock("./audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("./startMonitoring", () => ({ startMonitoring: m.monitor }));
 
 import { memoryDb } from "./threatWatch/testDb";
-import { loadTrial, remindEndingTrials, startTrial, trialLastDay, trialSiteKey, trialsOffered } from "./trial";
+import { deleteOldTrialSites, loadTrial, remindEndingTrials, startTrial, trialLastDay, trialSiteKey, trialsOffered } from "./trial";
 
 const NOW = new Date("2027-01-10T08:00:00Z");
 const proof = (domain: string, over = {}) => ({ id: `v-${domain}`, owner: "ann", domain, verified_at: "2027-01-01T00:00:00Z", expires_at: "2027-04-01T00:00:00Z", ...over });
@@ -105,6 +105,25 @@ describe("startTrial", () => {
     await expect(startTrial(d.client, "ann", "shop.example", NOW)).rejects.toThrow("unexpected");
     d.fail({ table: "rpc", op: "start_trial", message: "down" });
     await expect(startTrial(d.client, "ann", "shop.example", NOW)).rejects.toThrow("down");
+  });
+});
+
+describe("deleteOldTrialSites", () => {
+  const sites = () => seed({ trial_sites: [{ site_hash: "old", started_at: "2026-01-09T00:00:00Z" }, { site_hash: "recent", started_at: "2026-01-11T00:00:00Z" }] });
+
+  it("forgets a website a year after its trial started", async () => {
+    const d = sites();
+    expect(await deleteOldTrialSites(d.client, NOW)).toEqual({ deleted: 1, error: null });
+    expect(d.rows("trial_sites").map((r) => r.site_hash)).toEqual(["recent"]);
+  });
+
+  it("reports a failure, but not a table that isn't there yet", async () => {
+    const d = sites();
+    d.fail({ table: "trial_sites", op: "delete", message: "down" });
+    expect(await deleteOldTrialSites(d.client, NOW)).toEqual({ deleted: 0, error: "down" });
+    const before = sites();
+    before.fail({ table: "trial_sites", op: "delete", message: "no such table", code: "PGRST205" });
+    expect(await deleteOldTrialSites(before.client, NOW)).toEqual({ deleted: 0, error: null });
   });
 });
 

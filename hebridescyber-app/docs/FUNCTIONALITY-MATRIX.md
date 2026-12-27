@@ -33,7 +33,7 @@ one level up, at the git root. Paths below are relative to
 | Tier | Price | Advertised (`src/app/pricing/page.tsx`) |
 |---|---|---|
 | Free | £0 | 1 scan, ever |
-| Free trial of Pro | £0 for 14 days | Off unless `TRIALS_ENABLED=true`. Daily scans of one proved website, no card; one per account and per website |
+| Free trial of Pro | £0 for 14 days | Off unless `TRIALS_ENABLED=true`. Daily scans of one proved website, no card; one per account, and one a year per website even if the account is deleted |
 | Basic | £20/mo | "Weekly automated scans, monthly Security Score email, critical alerts" |
 | Pro | £35/mo | "Daily automated scans, plus everything in Basic — dependency monitoring, Slack alerts" (marked "Most popular") |
 | Agency | £75/mo | "Daily automated scans across multi-site monitoring, white-label PDF reports, priority support" |
