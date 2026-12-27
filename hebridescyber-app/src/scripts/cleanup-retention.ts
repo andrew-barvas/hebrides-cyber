@@ -135,7 +135,7 @@ async function main() {
   console.log(`[retention] engagements: erased ${engagements.secretsErased} secret(s) and deleted evidence from ${engagements.evidenceDeleted} record(s).`);
   if (engagements.errors.length > 0) hadError = true;
 
-  // Sign-ins past their 30 days (migration 155).
+  // Sign-ins past their 30 days (migration 156).
   const signIns = await deleteOldSignIns(supabaseAdmin);
   if (signIns.error) {
     console.error("[retention] old sign-ins cleanup failed:", signIns.error);

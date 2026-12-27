@@ -45,7 +45,7 @@ describe("how old a sign-in is", () => {
   });
 
   it("is the same number of days as the database", () => {
-    const sql = readFileSync("sql/migrations/155_sign_in_age.sql", "utf8");
+    const sql = readFileSync("sql/migrations/156_sign_in_age.sql", "utf8");
     expect([...sql.matchAll(/interval '(\d+) days'/g)].map((m) => Number(m[1]))).toEqual([SIGN_IN_DAYS, SIGN_IN_DAYS]);
   });
 });

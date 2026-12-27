@@ -1,6 +1,6 @@
 // How long one sign-in lasts (MB-08). After this it stops working, however
 // often it was used: the API refuses it (sessionAssurance.ts) and so does the
-// database (migration 155, the same number of days). Pure, so the dashboard can
+// database (migration 156, the same number of days). Pure, so the dashboard can
 // say why before a request fails.
 export const SIGN_IN_DAYS = 30;
 

@@ -1,4 +1,4 @@
--- Migration 155: a sign-in stops working 30 days after it began (MB-08).
+-- Migration 156: a sign-in stops working 30 days after it began (MB-08).
 --
 -- Every table's policy already asks session_meets_two_factor() (116, 146), so
 -- the limit goes there: a browser left signed in on a lost device reads nothing

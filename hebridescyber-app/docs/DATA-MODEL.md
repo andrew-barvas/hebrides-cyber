@@ -345,7 +345,7 @@ it. It looks at the person signed in, not the owner of the data. Exempt:
 `blog_posts` and `rbac_permissions`, which anyone can read. Since migration 146
 the same check needs the sign-in to still exist in `auth.sessions`, so one that
 was ended stops at its next request, not when its token expires. Since migration
-155 it also refuses a sign-in that began 30 days ago or more, however often it
+156 it also refuses a sign-in that began 30 days ago or more, however often it
 was used, and `cleanup-retention.ts` deletes it from `auth.sessions` that night.
 `src/lib/signInAge.ts` holds the same number for the API and the dashboard, and
 a test keeps them equal.
