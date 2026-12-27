@@ -226,6 +226,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id, status, outcome, settled_at) values ($1, $2, $3, '{http.banner}', gen_random_uuid(), 'settled', 'fixed', now())", [o, exposure, asset]);
     }
     await q("insert into audit_logs (actor, action) values ($1, 'scan.started')", [A]);
+    // B's, so that A's refused insert below is refused by the rules and not as a second trial.
+    await q("insert into trials (owner, site, ends_on) values ($1, 'b.test', current_date)", [B]);
     await q("insert into audit_log_seals (day, entries, digest, seal) values ('2026-01-01', 0, repeat('a', 64), repeat('b', 64))");
     await q("insert into audit_log_check (checked_at, ok) values (now(), true)");
     await q("insert into audit_log_explained (kind, day, note) values ('day', '2026-01-01', 'Seeded for this test')");
