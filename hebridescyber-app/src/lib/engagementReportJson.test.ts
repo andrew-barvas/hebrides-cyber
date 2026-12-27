@@ -23,7 +23,9 @@ describe("engagementReportJson", () => {
     expect(out.findings[1].cvss).toBeNull();
     expect(out.findings[0].retest).toEqual({ status: "fixed", tested_at: "2026-12-20", note: "Header present" });
     expect(out.coverage).toHaveLength(12);
-    expect(out.coverage![0]).toMatchObject({ list: "web", area: "INFO" });
+    expect(out.coverage![0]).toMatchObject({ list: "web", area: "INFO", tests: null });
+    const counted = engagementReportJson(input({ coverage: fullCoverage([]).map((c) => ({ ...c, tests: { total: 4, done: 3, notTested: 1, reasons: ["No account"] } })) }));
+    expect(counted.coverage[0].tests).toEqual({ total: 4, done: 3, not_tested: 1, not_tested_reasons: ["No account"] });
     expect(out.defences).toBeNull();
     expect(out.scope).toEqual({ in_scope: ["a.example"], out_of_scope: ["old.example"] });
   });

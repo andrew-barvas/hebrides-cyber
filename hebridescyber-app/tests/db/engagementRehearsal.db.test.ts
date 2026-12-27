@@ -228,6 +228,16 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       expect((await publish(409)).error).toMatch(/^Account for every test area first/);
       const { coverage } = await call<{ coverage: Array<{ area: string }> }>(ANALYST, "GET", "admin/engagement-progress", { query: { engagementId: id } });
       expect(COVERAGE_AREAS.map((a) => a.id as string)).toEqual(expect.arrayContaining(coverage.map((c) => c.area)));
+      // Once one test in an area has a result, the area waits for the rest.
+      const check = (tests: Answer[], expected = 200) => call(ANALYST, "POST", "admin/engagement-checklist", { body: { engagementId: id, tests }, expect: expected });
+      const finish = (expected: number) => call(ANALYST, "POST", "admin/engagement-progress", { body: { engagementId: id, action: "coverage", areas: [{ area: "ERRH", status: "done" }] }, expect: expected });
+      await check([{ id: "WSTG-ERRH-01", status: "finding", note: "Our own words" }]);
+      expect((await finish(409)).error).toContain("Error handling (1 test)");
+      await check([{ id: "WSTG-ERRH-01", status: "passed" }, { id: "WSTG-ERRH-02", status: "not_tested", reason: "The shop was offline" }]);
+      await finish(200);
+      const shown = await call<{ coverage: Array<{ area: string; tests?: unknown }> }>(CUSTOMER, "GET", "engagements/[id]/progress", { query: query() });
+      expect(shown.coverage.find((c) => c.area === "ERRH")?.tests).toEqual({ total: 2, done: 1, notTested: 1, reasons: ["The shop was offline"] });
+      expect(JSON.stringify(shown)).not.toContain("Our own words");
       await call(ANALYST, "POST", "admin/engagement-progress", {
         body: { engagementId: id, action: "coverage", areas: coverage.map((c) => (c.area === "APIT" ? { area: c.area, status: "not_applicable", note: "The shop has no API" } : { area: c.area, status: "done" })) },
       });

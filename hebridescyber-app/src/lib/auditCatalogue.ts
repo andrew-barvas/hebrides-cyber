@@ -227,6 +227,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "engagement_activity.created": hide(STAFF_DRAFT),
   "engagement_activity.imported": hide(STAFF_DRAFT),
   "engagement_activity.deleted": hide(STAFF_DRAFT),
+  "engagement_checklist.updated": hide(STAFF_DRAFT),
   "engagement_coverage.updated": hide(STAFF_DRAFT),
   "engagement_coverage.lists_changed": hide(STAFF_DRAFT),
   "engagement_finding.created": hide(STAFF_DRAFT),

@@ -23,6 +23,7 @@ import type { EngagementState } from "@/lib/exploitability/types";
 import { toolOf } from "@/lib/toolImport/tools";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "../_shared";
+import EngagementChecklist from "./EngagementChecklist";
 import { LibraryList, LibraryPicker, SaveToLibrary, type LibraryAct } from "./FindingLibrary";
 import ImportResults, { roomNote } from "./ImportResults";
 
@@ -87,6 +88,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
     <>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
       <CoverageForm key={JSON.stringify(data.coverage)} lists={data.lists} entries={data.coverage} disabled={busy} act={act} />
+      <EngagementChecklist engagementId={engagementId} token={token} coverage={data.coverage} />
       <FindingsPanel engagementId={engagementId} findings={data.findings} hosts={hosts} library={library} busy={busy} disabled={busy || !recordable} act={act} libraryAct={libraryAct} />
       <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} />
     </>

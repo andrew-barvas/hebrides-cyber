@@ -30,7 +30,14 @@ export function engagementReportJson(input: EngagementPdfInput) {
     },
     report: { status: report.status, published_at: report.published_at, acknowledged_at: report.acknowledged_at, summary: report.summary },
     scope: { in_scope: input.inScope, out_of_scope: input.outOfScope },
-    coverage: (input.coverage ?? []).map((c) => ({ list: listOf(c.area), area: c.area, name: c.name, status: c.status, note: c.note })),
+    coverage: (input.coverage ?? []).map((c) => ({
+      list: listOf(c.area),
+      area: c.area,
+      name: c.name,
+      status: c.status,
+      note: c.note,
+      tests: c.tests ? { total: c.tests.total, done: c.tests.done, not_tested: c.tests.notTested, not_tested_reasons: c.tests.reasons } : null,
+    })),
     findings: [...input.items]
       .sort((a, b) => a.priority - b.priority)
       .map((i) => {

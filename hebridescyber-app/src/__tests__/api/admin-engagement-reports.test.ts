@@ -23,6 +23,7 @@ let updateMissed: boolean;
 /** Every test area done, unless a test says otherwise. */
 let coverage: Array<{ area: string; status: string; note: string }>;
 let liveFindings: object[];
+let checklist: object[];
 
 function respond(c: Call): { data: unknown; error: unknown } {
   if (c.table === "engagement_reports") {
@@ -33,6 +34,7 @@ function respond(c: Call): { data: unknown; error: unknown } {
   if (c.table === "engagement_report_items") return { data: c.op === "select" ? [{ id: ITEM, priority: 1 }] : null, error: null };
   if (c.table === "engagement_coverage") return { data: coverage, error: null };
   if (c.table === "engagement_findings") return { data: liveFindings, error: null };
+  if (c.table === "engagement_checklist") return { data: checklist, error: null };
   return { data: null, error: null };
 }
 
@@ -77,6 +79,7 @@ async function call(handler: Handler, method: RequestMethod, opts: { body?: unkn
 beforeEach(() => {
   keepMock.mockReset().mockResolvedValue({ ok: true, data: { version: 1, sha256: "a".repeat(64) } });
   coverage = COVERAGE_AREAS.map((a) => ({ area: a.id, status: "done", note: "" }));
+  checklist = [];
   liveFindings = [];
 });
 
@@ -227,7 +230,16 @@ describe("/api/admin/engagement-reports/<id>", () => {
     expect(reportUpdate()).toBeUndefined();
   });
 
+  it("won't publish with an area done while its checklist isn't, however that came about", async () => {
+    checklist = [{ test_id: "WSTG-ERRH-01", status: "passed", reason: "", note: "" }];
+    const { status, body } = await patch({ status: "published" });
+    expect(status).toBe(409);
+    expect(String(body.error)).toContain("Error handling (1 test)");
+    expect(reportUpdate()).toBeUndefined();
+  });
+
   it("publishes a stopped engagement with areas not reached", async () => {
+    checklist = [{ test_id: "WSTG-ERRH-01", status: "passed", reason: "", note: "" }];
     coverage = [];
     loadEngagementMock.mockResolvedValue(engagement("aborted"));
     expect((await patch({ status: "published" })).status).toBe(200);

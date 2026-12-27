@@ -8,6 +8,8 @@
 // on our side did what.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { withTestCounts } from "./engagementChecklist";
+import { loadChecklist } from "./engagementChecklistStore";
 import { fullCoverage, readLists, type CoverageEntry, type CoverageListId, type CoverageRow } from "./engagementCoverage";
 import { summariseDefence, type DefenceResponse, type DefenceSummary } from "./engagementDefence";
 import { MAX_REPORT_ITEMS, draftReportItems, loadEngagementFindings, loadEngagementScans, type DraftEngagementItem } from "./engagementReports";
@@ -96,6 +98,13 @@ export async function loadCoverage(admin: SupabaseClient, engagementId: string):
   if (!lists.ok) return lists;
   if (error) return { ok: false, error };
   return { ok: true, data: fullCoverage((data ?? []) as CoverageRow[], lists.data) };
+}
+
+/** The areas with how many of each one's tests were done, for the customer. */
+export async function loadCoverageWithTests(admin: SupabaseClient, engagementId: string): Promise<Loaded<CoverageEntry[]>> {
+  const [coverage, checklist] = await Promise.all([loadCoverage(admin, engagementId), loadChecklist(admin, engagementId)]);
+  if (!coverage.ok) return coverage;
+  return checklist.ok ? { ok: true, data: withTestCounts(coverage.data, checklist.data) } : checklist;
 }
 
 export async function saveCoverageLists(admin: SupabaseClient, engagementId: string, lists: readonly CoverageListId[]): Promise<Loaded<null>> {
@@ -276,7 +285,7 @@ export type CustomerProgress = { coverage: CoverageEntry[]; findings: CustomerFi
 
 /** Everything the customer may see about the test so far. A failed read is a failure, never an empty list. */
 export async function loadCustomerProgress(admin: SupabaseClient, engagementId: string): Promise<Loaded<CustomerProgress>> {
-  const [coverage, findings, activity] = await Promise.all([loadCoverage(admin, engagementId), loadLiveFindings(admin, engagementId, "customer"), loadActivity(admin, engagementId, "customer")]);
+  const [coverage, findings, activity] = await Promise.all([loadCoverageWithTests(admin, engagementId), loadLiveFindings(admin, engagementId, "customer"), loadActivity(admin, engagementId, "customer")]);
   if (!coverage.ok) return coverage;
   if (!findings.ok) return findings;
   if (!activity.ok) return activity;

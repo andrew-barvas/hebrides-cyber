@@ -88,6 +88,13 @@ describe("EngagementProgressSection", () => {
     expect(screen.getByText("There is no API")).toBeInTheDocument();
   });
 
+  it("counts the tests in an area, and says why any weren't done", async () => {
+    data = progress({ coverage: fullCoverage([{ area: "ATHZ", status: "in_progress", note: "" }]).map((c) => (c.area === "ATHZ" ? { ...c, tests: { total: 4, done: 2, notTested: 1, reasons: ["No second account"] } } : c)) });
+    show();
+    expect(await screen.findByText("2 of 4 tests done. 1 not tested: No second account.")).toBeInTheDocument();
+    expect(screen.getAllByText(/tests? done/)).toHaveLength(1);
+  });
+
   it("groups the areas when more than one list is used", async () => {
     data = progress({ coverage: fullCoverage([{ area: "AOBJ", status: "done", note: "" }], ["api", "cloud"]) });
     show();

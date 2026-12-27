@@ -15,9 +15,9 @@ import { subscriptionGrants } from "./planAccess";
 import type { ReportStatus } from "./lookoutReports";
 import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
 import { scoreCvss31 } from "./cvss";
-import { COVERAGE_LABEL, areaName, byList, type CoverageEntry } from "./engagementCoverage";
+import { COVERAGE_LABEL, areaName, byList, testsLine, type CoverageEntry } from "./engagementCoverage";
 import { RESPONSE_LABEL, describeMinutes, summariseDefence } from "./engagementDefence";
-import { loadActivity, loadCoverage, type ActivityEntry } from "./engagementProgress";
+import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engagementProgress";
 import { loadRetests } from "./engagementRetests";
 import { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL } from "./engagementReportRules";
 
@@ -97,7 +97,7 @@ function coverageSection(entries: readonly CoverageEntry[]): string {
   if (entries.length === 0) return "";
   const e = escapeHtml;
   const rows = (list: readonly CoverageEntry[]) =>
-    list.map((c) => `<tr><td><b>${e(c.name)}</b></td><td>${e(c.status === "not_started" ? "Not tested" : COVERAGE_LABEL[c.status])}</td><td>${e(c.status === "not_applicable" ? c.note : c.plain)}</td></tr>`)
+    list.map((c) => `<tr><td><b>${e(c.name)}</b></td><td>${e(c.status === "not_started" ? "Not tested" : COVERAGE_LABEL[c.status])}</td><td>${e(c.status === "not_applicable" ? c.note : c.plain)}${c.tests ? `<br>${e(testsLine(c.tests))}` : ""}</td></tr>`)
     .join("");
   const lists = byList(entries);
   return `<h2>What was tested</h2>${lists
@@ -321,7 +321,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
-    loadCoverage(admin, r.engagement_id),
+    loadCoverageWithTests(admin, r.engagement_id),
     loadActivity(admin, r.engagement_id, "customer"),
     loadRetests(admin, r.engagement_id),
   ]);
