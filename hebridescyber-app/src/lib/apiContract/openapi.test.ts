@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { API_SCOPES } from "../apiScopes";
 import { FILTER_KEYS } from "../threatWatch/filters";
 import { buildScanReport, pendingScanReport } from "../scanReport";
-import { OPERATIONS, buildOpenApi } from "./openapi";
+import { NOTICE_MONTHS, OPERATIONS, buildOpenApi } from "./openapi";
 import { scanReportSchema } from "./schemas";
 import { expectContract, undocumentedFields } from "./testContract";
 
@@ -95,3 +95,28 @@ describe("undocumentedFields", () => {
   });
 });
 const scan0 = { id: "s1", owner: "o1", target_url: "https://a.example", status: "queued", created_at: "2026-12-24T00:00:00.000Z" };
+
+describe("the promise to give notice", () => {
+  const months = (from: string, n: number) => {
+    const d = new Date(`${from}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + n);
+    return d.toISOString().slice(0, 10);
+  };
+
+  it("is kept by every route that is going", () => {
+    for (const { id, retiring } of OPERATIONS) if (retiring) expect(retiring.stops >= months(retiring.announced, NOTICE_MONTHS), id).toBe(true);
+  });
+
+  it("is in the file, and a route that is going says when and what to use", () => {
+    expect(JSON.stringify(doc)).toContain(`at least ${NOTICE_MONTHS} months' notice`);
+    const [first, ...rest] = OPERATIONS;
+    OPERATIONS[0] = { ...first, retiring: { announced: "2027-01-01", stops: "2027-07-01", instead: "Use listFindings." } };
+    try {
+      const op = (buildOpenApi("https://x.test") as { paths: Record<string, Record<string, Record<string, unknown>>> }).paths[first.path][first.method];
+      expect(op).toMatchObject({ deprecated: true, description: expect.stringContaining("Stops working on 2027-07-01. Use listFindings.") });
+    } finally {
+      OPERATIONS[0] = first;
+    }
+    expect(rest.some((o) => o.retiring)).toBe(false);
+  });
+});

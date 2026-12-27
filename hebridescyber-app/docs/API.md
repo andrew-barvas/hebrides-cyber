@@ -7,7 +7,14 @@ The same contract is published for tools as OpenAPI 3.1 at
 generate a client or a request collection. It is built from the code
 (`src/lib/apiContract/`), and tests fail when a route, method, scope, status or
 response field and the file disagree, so a new `/api/v1` route or field needs
-an entry there as well as here. New fields may be added to v1 at any time.
+an entry there as well as here. The same contract is laid out for people at
+[`/docs/api`](https://www.hebridescyber.co.uk/docs/api).
+
+**Changes.** Routes, optional parameters, fields and new values may be added to
+v1 at any time. Before one is removed or changes meaning we give at least 6
+months' notice (`NOTICE_MONTHS`), unless leaving it would put customers at risk:
+set `retiring` on the operation, which marks it `deprecated` in the file and
+shows the date on the page. A test holds the dates to the promise.
 
 ## Authentication
 

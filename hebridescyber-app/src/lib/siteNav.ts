@@ -48,6 +48,7 @@ export function resourceLinks({ showThreats }: Pick<NavFlags, "showThreats">): N
     ...(showThreats ? [{ href: "/threats", label: "Threat advisories", description: "Current threats, and what to do about them" }] : []),
     { href: "/blog", label: "Blog", description: "Security news in plain English" },
     { href: "/ai-threats", label: "AI-driven threats", description: "How automated attacks work" },
+    { href: "/docs/api", label: "API reference", description: "Every route, with what to send and what comes back" },
     { href: "/how-scoring-works", label: "How scoring works", description: "What takes points off, and what doesn't" },
   ];
 }
