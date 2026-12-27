@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import TrustPage, { metadata } from "./page";
+import PrivacyPage from "@/app/privacy/page";
 import Footer from "@/components/Footer";
 import sitemap from "@/app/sitemap";
 
@@ -27,10 +28,22 @@ describe("/trust", () => {
 
   it("lists the sub-processors named in the privacy policy and a security contact", () => {
     render(<TrustPage />);
-    for (const name of ["Supabase", "Microsoft Azure", "Stripe", "Resend", "Sentry", "Google Analytics"]) {
+    for (const name of ["Supabase", "Microsoft Azure", "Stripe", "GitHub", "Upstash", "Resend", "Sentry", "Google Analytics"]) {
       expect(screen.getByText(name)).toBeTruthy();
     }
     expect(screen.getByRole("link", { name: /admin@hebridescyber\.co\.uk/ })).toBeTruthy();
+  });
+
+  it("lists the same providers as the privacy policy", () => {
+    const { container: trust } = render(<TrustPage />);
+    const listed = [...trust.querySelectorAll("tbody tr td:first-child")].map((td) => td.textContent);
+    const { container: privacy } = render(<PrivacyPage />);
+    const heading = [...privacy.querySelectorAll("h2")].find((h) => /Who we share data with/.test(h.textContent ?? ""));
+    let list = heading?.nextElementSibling;
+    while (list && list.tagName !== "UL") list = list.nextElementSibling;
+    const named = [...(list?.querySelectorAll("li > strong") ?? [])].map((s) => s.textContent);
+    expect(named).toContain("GitHub");
+    expect([...listed].sort()).toEqual([...named].sort());
   });
 
   it("says where scans come from", () => {
