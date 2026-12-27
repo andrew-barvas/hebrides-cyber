@@ -16,13 +16,18 @@ import { scoreCvss31 } from "@/lib/cvss";
 import { COVERAGE_LABEL, COVERAGE_LISTS, COVERAGE_STATUSES, areaName, byList, coverageProgress, type CoverageEntry, type CoverageListId, type CoverageStatus } from "@/lib/engagementCoverage";
 import { RESPONSE_LABEL, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, LiveFinding } from "@/lib/engagementProgress";
+import type { LibraryEntry } from "@/lib/findingLibrary";
 import { fromLocalInput } from "@/lib/engagementAdmin";
 import { formatWhen } from "@/lib/engagementStatus";
 import type { EngagementState } from "@/lib/exploitability/types";
+import { toolOf } from "@/lib/toolImport/tools";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "../_shared";
+import { LibraryList, LibraryPicker, SaveToLibrary, type LibraryAct } from "./FindingLibrary";
+import ImportResults, { roomNote } from "./ImportResults";
 
 const SELECT = "h-10 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
+const LIBRARY = "/api/admin/finding-library";
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
 type Data = { coverage: CoverageEntry[]; lists: CoverageListId[]; findings: LiveFinding[]; activity: ActivityEntry[]; defence: DefenceSummary };
@@ -34,6 +39,8 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
   const [data, setData] = useState<Data | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
+  /** null: it couldn't be read, which mustn't stop work on the findings. */
+  const [library, setLibrary] = useState<LibraryEntry[] | null>([]);
 
   const load = useCallback(async () => {
     try {
@@ -43,17 +50,26 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
     }
   }, [engagementId, token]);
 
+  const loadLibrary = useCallback(async () => {
+    try {
+      setLibrary((await apiFetch<{ entries: LibraryEntry[] }>(LIBRARY, token)).entries);
+    } catch {
+      setLibrary(null);
+    }
+  }, [token]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadLibrary();
+  }, [load, loadLibrary]);
 
-  const act: Act = async (action, body, done) => {
+  const send = async (url: string, body: Record<string, unknown>, done: string | ((r: Record<string, number>) => string), reload: () => Promise<void>) => {
     setBusy(true);
     setNotice(null);
     try {
-      const r = await apiFetch<Record<string, number>>("/api/admin/engagement-progress", token, { method: "POST", body: JSON.stringify({ engagementId, action, ...body }) });
+      const r = await apiFetch<Record<string, number>>(url, token, { method: "POST", body: JSON.stringify(body) });
       setNotice({ variant: "success", text: typeof done === "string" ? done : done(r) });
-      await load();
+      await reload();
       return true;
     } catch (e) {
       setNotice({ variant: "danger", text: (e as Error).message });
@@ -62,6 +78,8 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
       setBusy(false);
     }
   };
+  const act: Act = (action, body, done) => send("/api/admin/engagement-progress", { engagementId, action, ...body }, done, load);
+  const libraryAct: LibraryAct = (body, done) => send(LIBRARY, body, done, loadLibrary);
 
   if (!data) return notice ? <Alert variant={notice.variant}>{notice.text}</Alert> : null;
   const recordable = state === "in_window" || state === "reported" || state === "aborted";
@@ -69,7 +87,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
     <>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
       <CoverageForm key={JSON.stringify(data.coverage)} lists={data.lists} entries={data.coverage} disabled={busy} act={act} />
-      <FindingsPanel findings={data.findings} hosts={hosts} disabled={busy || !recordable} act={act} />
+      <FindingsPanel engagementId={engagementId} findings={data.findings} hosts={hosts} library={library} busy={busy} disabled={busy || !recordable} act={act} libraryAct={libraryAct} />
       <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} />
     </>
   );
@@ -142,9 +160,6 @@ function CoverageForm({ lists, entries, disabled, act }: { lists: CoverageListId
     </>
   );
 }
-
-/** Said after an import when the list had no room for everything. */
-const roomNote = (leftOut: number | undefined) => (leftOut ? ` ${leftOut} more didn't fit: imports stop at 400, so there is room to add by hand.` : "");
 
 type FindingDraft = { host: string; title: string; severity: string; area: string; cvssVector: string; evidence: string; businessImpact: string; remediation: string };
 const EMPTY: FindingDraft = { host: "", title: "", severity: "medium", area: "", cvssVector: "", evidence: "", businessImpact: "", remediation: "" };
@@ -237,7 +252,10 @@ function HostSelect({ id, hosts, value, onChange, disabled }: { id: string; host
   );
 }
 
-function FindingsPanel({ findings, hosts, disabled, act }: { findings: LiveFinding[]; hosts: string[]; disabled: boolean; act: Act }) {
+type LibraryProps = { engagementId: string; library: LibraryEntry[] | null; /** The library can be used whatever state the engagement is in. */ busy: boolean; libraryAct: LibraryAct };
+
+function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: LiveFinding[]; hosts: string[]; disabled: boolean; act: Act } & LibraryProps) {
+  const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<FindingDraft | null>(null);
   const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss31(d.cvssVector) !== null);
   return (
@@ -246,15 +264,21 @@ function FindingsPanel({ findings, hosts, disabled, act }: { findings: LiveFindi
         <Button variant="secondary" disabled={disabled} onClick={() => void act("import_findings", {}, (r) => `${r.added} new finding${r.added === 1 ? "" : "s"} brought in as drafts.${roomNote(r.leftOut)}`)}>
           Bring in scan findings
         </Button>
+        <Button variant="secondary" disabled={disabled} aria-expanded={importing} onClick={() => setImporting(!importing)}>
+          Bring in another tool&apos;s results
+        </Button>
         {!adding && (
           <Button variant="secondary" disabled={disabled} onClick={() => setAdding(EMPTY)}>
             Add a finding by hand
           </Button>
         )}
       </div>
+      {importing && <ImportResults hosts={hosts} listed={findings} disabled={disabled} act={act} />}
+      {lib.library ? <LibraryList entries={lib.library} disabled={lib.busy} act={lib.libraryAct} /> : <p className="text-sm text-cybermuted">The finding library couldn&apos;t be loaded. Reload to try again.</p>}
       {adding && (
         <div className="space-y-3 rounded-md border border-cyberborder p-3">
           <HostSelect id="new-finding-host" hosts={hosts} value={adding.host} disabled={disabled} onChange={(host) => setAdding({ ...adding, host })} />
+          <LibraryPicker id="new-finding" entries={lib.library ?? []} disabled={disabled} onPick={(w) => setAdding({ ...adding, ...w })} />
           <FindingFields id="new-finding" value={adding} onChange={setAdding} disabled={disabled} />
           <div className="flex gap-2">
             <Button disabled={disabled || !adding.host || !valid(adding)} onClick={async () => (await act("add_finding", { finding: { host: adding.host, ...bodyOf(adding) } }, "Draft finding added.")) && setAdding(null)}>
@@ -268,16 +292,18 @@ function FindingsPanel({ findings, hosts, disabled, act }: { findings: LiveFindi
       )}
       {findings.length === 0 && <p className="text-sm text-cybermuted">No findings yet.</p>}
       {findings.map((f) => (
-        <FindingRow key={`${f.id}-${f.updated_at}`} finding={f} disabled={disabled} valid={valid} act={act} />
+        <FindingRow key={`${f.id}-${f.updated_at}`} finding={f} hosts={hosts} disabled={disabled} valid={valid} act={act} {...lib} />
       ))}
     </Panel>
   );
 }
 
-function FindingRow({ finding: f, disabled, valid, act }: { finding: LiveFinding; disabled: boolean; valid: (d: FindingDraft) => boolean; act: Act }) {
+function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, library, busy, libraryAct }: { finding: LiveFinding; hosts: string[]; disabled: boolean; valid: (d: FindingDraft) => boolean; act: Act } & LibraryProps) {
   const [draft, setDraft] = useState(() => draftOf(f));
   const [reason, setReason] = useState("");
   const fixed = f.status === "withdrawn";
+  const tool = toolOf(f.check_id);
+  const { host: _host, evidence: _evidence, ...wording } = draft;
   const changed = JSON.stringify(draft) !== JSON.stringify(draftOf(f));
   const edit = (extra: Record<string, unknown>, done: string) => void act("edit_finding", { findingId: f.id, ...(changed ? { changes: bodyOf(draft) } : {}), ...extra }, done);
   return (
@@ -288,11 +314,16 @@ function FindingRow({ finding: f, disabled, valid, act }: { finding: LiveFinding
         </span>{" "}
         <span className="text-cybermuted">
           · {f.host} · {f.status === "confirmed" ? "Confirmed, customer can see it" : f.status === "withdrawn" ? "Withdrawn" : "Draft"}
-          {f.source === "manual" ? " · found by hand" : ""}
+          {f.source === "manual" ? " · found by hand" : tool ? ` · from ${tool}` : ""}
         </span>
       </summary>
       <div className="mt-3 space-y-3">
-        {fixed ? <p className="text-sm">{f.withdrawn_reason ? `Withdrawn: ${f.withdrawn_reason}` : "Withdrawn."}</p> : <FindingFields id={f.id} value={draft} onChange={setDraft} disabled={disabled} />}
+        {fixed ? <p className="text-sm">{f.withdrawn_reason ? `Withdrawn: ${f.withdrawn_reason}` : "Withdrawn."}</p> : (
+          <>
+            {f.status === "draft" && <LibraryPicker id={f.id} entries={library ?? []} disabled={disabled} onPick={(w) => setDraft({ ...draft, ...w })} />}
+            <FindingFields id={f.id} value={draft} onChange={setDraft} disabled={disabled} />
+          </>
+        )}
         <EvidenceFingerprint sha256={f.evidence_sha256} shownSha256={f.evidence_shown_sha256} changedAt={f.evidence_changed_at} />
         <div className="flex flex-wrap items-end gap-2">
           {!fixed && (
@@ -316,6 +347,7 @@ function FindingRow({ finding: f, disabled, valid, act }: { finding: LiveFinding
               </Button>
             </>
           )}
+          {!fixed && <SaveToLibrary id={f.id} engagementId={engagementId} wording={wording} hosts={hosts} disabled={busy} act={libraryAct} />}
         </div>
       </div>
     </details>

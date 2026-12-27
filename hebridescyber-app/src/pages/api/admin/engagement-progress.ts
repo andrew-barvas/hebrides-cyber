@@ -6,6 +6,8 @@
 //     coverage         { areas: [{ area, status, note? }] }
 //     coverage_lists   { lists } web, api and cloud: which lists of areas apply
 //     import_findings  the window's scan findings, as drafts
+//     import_results   { items } from the analyst's own tool, as drafts. The file is
+//                      read in their browser (src/lib/toolImport) and never sent.
 //     add_finding      { finding } entered by hand, as a draft
 //     edit_finding     { findingId, changes, status?, withdrawnReason? }
 //     import_activity  one log entry per completed scan in the window
@@ -21,19 +23,21 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
-import { scoreCvss31 } from "@/lib/cvss";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { COVERAGE_AREA_IDS, COVERAGE_LISTS, COVERAGE_LIST_IDS, COVERAGE_STATUSES, listOf, readLists } from "@/lib/engagementCoverage";
 import { summariseDefence } from "@/lib/engagementDefence";
 import { alertCustomer } from "@/lib/engagementAlerts";
+import { findingArea, findingCvss, findingFields } from "@/lib/engagementFindingFields";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import {
   LIST_FULL,
   MAX_ENTRIES,
+  MAX_IMPORTED,
   canRecordProgress,
   countEntries,
   importScanActivity,
   importScanFindings,
+  importToolFindings,
   isIncludedHost,
   loadActivity,
   loadCoverage,
@@ -47,28 +51,10 @@ import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { normaliseScopeHost } from "@/lib/exploitability/scope/scopeGuard";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
+import { IMPORT_CHECK_ID } from "@/lib/toolImport/tools";
 import { parseBody } from "@/lib/validate";
 
-const area = z.enum(COVERAGE_AREA_IDS).nullable();
-const cvss = z
-  .string()
-  .max(120)
-  .nullable()
-  .refine((v) => v === null || scoreCvss31(v) !== null, { message: "Enter a complete CVSS 3.1 base vector, or leave it empty." })
-  .transform((v) => (v === null ? null : scoreCvss31(v)!.vector));
-const severity = z.enum(["critical", "high", "medium", "low", "info"]);
-const text = (max: number) => z.string().max(max);
-
-const newFinding = z.object({
-  host: z.string().min(1).max(253),
-  title: z.string().trim().min(1).max(300),
-  severity,
-  area: area.optional(),
-  cvssVector: cvss.optional(),
-  evidence: text(4000).optional(),
-  businessImpact: text(2000).optional(),
-  remediation: text(6000).optional(),
-});
+const newFinding = findingFields.extend({ host: z.string().min(1).max(253) });
 const findingChanges = newFinding.omit({ host: true }).partial();
 
 const engagementId = z.string().uuid();
@@ -76,6 +62,14 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({ engagementId, action: z.literal("coverage"), areas: z.array(z.object({ area: z.enum(COVERAGE_AREA_IDS), status: z.enum(COVERAGE_STATUSES), note: z.string().trim().max(1000).default("") })).min(1).max(COVERAGE_AREA_IDS.length) }),
   z.object({ engagementId, action: z.literal("coverage_lists"), lists: z.array(z.enum(COVERAGE_LIST_IDS)).min(1).max(COVERAGE_LIST_IDS.length) }),
   z.object({ engagementId, action: z.literal("import_findings") }),
+  z.object({
+    engagementId,
+    action: z.literal("import_results"),
+    items: z
+      .array(newFinding.pick({ host: true, title: true, severity: true }).extend({ checkId: z.string().regex(IMPORT_CHECK_ID), cvssVector: findingCvss, evidence: z.string().max(4000), remediation: z.string().max(6000) }))
+      .min(1)
+      .max(MAX_IMPORTED),
+  }),
   z.object({ engagementId, action: z.literal("add_finding"), finding: newFinding }),
   z.object({ engagementId, action: z.literal("edit_finding"), findingId: z.string().uuid(), changes: findingChanges.optional(), status: z.enum(["draft", "confirmed", "withdrawn"]).optional(), withdrawnReason: z.string().trim().max(500).optional() }),
   z.object({ engagementId, action: z.literal("import_activity") }),
@@ -86,7 +80,7 @@ const bodySchema = z.discriminatedUnion("action", [
       .object({
         host: z.string().min(1).max(253),
         description: z.string().trim().min(1).max(300),
-        area: area.optional(),
+        area: findingArea.optional(),
         sourceIp: z.union([z.ipv4(), z.ipv6()]).nullable().optional(),
         startedAt: z.string().datetime(),
         endedAt: z.string().datetime().nullable().optional(),
@@ -113,7 +107,10 @@ function findingColumns(f: z.infer<typeof findingChanges>): Record<string, unkno
 }
 
 /** Coverage and findings are what the report says; the test log isn't. */
-const REPORT_ACTIONS: ReadonlySet<Body["action"]> = new Set(["coverage", "coverage_lists", "import_findings", "add_finding", "edit_finding"]);
+const REPORT_ACTIONS: ReadonlySet<Body["action"]> = new Set(["coverage", "coverage_lists", "import_findings", "import_results", "add_finding", "edit_finding"]);
+
+/** 400 findings at their longest is over the usual 1 MB. */
+export const config = { api: { bodyParser: { sizeLimit: "5mb" } } };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -209,6 +206,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const done = await (findings ? importScanFindings : importScanActivity)(db, engagement, adminId);
       if (!done.ok) return res.status(500).json({ error: done.error.message });
       await audit(findings ? "engagement_finding.imported" : "engagement_activity.imported", { added: done.data.added });
+      return res.status(200).json(done.data);
+    }
+    case "import_results": {
+      const done = await importToolFindings(db, engagement, adminId, body.items);
+      // 23514: the source column doesn't allow 'import' yet.
+      if (!done.ok) return done.error.code === "23514" ? res.status(503).json({ error: "Bringing in results isn't available yet (database migration 159 pending)." }) : res.status(500).json({ error: done.error.message });
+      await audit("engagement_finding.imported", { tool: body.items[0].checkId.split(":")[1], added: done.data.added });
       return res.status(200).json(done.data);
     }
     case "add_finding": {

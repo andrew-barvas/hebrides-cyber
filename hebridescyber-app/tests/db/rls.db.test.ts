@@ -444,6 +444,34 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("finding_library and imported findings (159)", () => {
+    const LIB = "insert into finding_library (title, severity) values ($1, 'low')";
+    it("the library is service-role-only and holds a title once, whatever its capitals", async () => {
+      await db.pool.query(LIB, ["Weak lock-out"]);
+      try {
+        await expectServiceRoleOnly(["finding_library"]);
+        expect(await asActor(db, service, (c) => attempt(c, LIB, ["WEAK lock-out"]))).toMatchObject({ ok: false, code: "23505" });
+        expect(await asActor(db, { role: "authenticated", uid: A }, (c) => attempt(c, LIB, ["Mine"]))).toMatchObject({ ok: false });
+      } finally {
+        await db.pool.query("delete from finding_library");
+      }
+    });
+
+    it("an imported finding is taken once for each system, and an unknown source isn't", async () => {
+      const ADD = "insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, $3, 'a.example', 'import:nessus:1', 'low', 'T')";
+      await seededEngagement(
+        "ref-import",
+        async (eng) => {
+          await db.pool.query(ADD, [eng, A, "import"]);
+        },
+        async (eng) => {
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, A, "import"]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, ADD.replace("nessus:1", "nessus:2"), [eng, A, "guess"]))).toMatchObject({ ok: false, code: "23514" });
+        },
+      );
+    });
+  });
+
   describe("engagement_finding_work", () => {
     it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
       const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";

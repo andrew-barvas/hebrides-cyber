@@ -175,6 +175,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   trust_document_requests: "About the people who asked for your documents. Ask us for a copy.",
 
   blog_posts: OURS,
+  finding_library: OURS,
   threats: OURS,
   threat_changes: OURS,
   threat_cves: OURS,

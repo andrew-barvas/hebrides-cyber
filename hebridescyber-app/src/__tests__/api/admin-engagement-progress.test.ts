@@ -222,6 +222,77 @@ describe("findings", () => {
   });
 });
 
+describe("bringing in another tool's results", () => {
+  const ITEM = { host: "A.example", checkId: "import:nessus:104743", title: "Old TLS", severity: "medium", cvssVector: null, evidence: "Seen at:\n- 443/tcp", remediation: "Turn it off." };
+  const bring = (...items: object[]) => post("import_results", { items });
+  const imported = () => db.tables.engagement_findings.filter((f) => f.source === "import");
+
+  it("adds them as drafts for a person to confirm, and audits counts only", async () => {
+    const { status, json } = await bring(ITEM);
+    expect(status).toBe(200);
+    expect(json).toEqual({ added: 1, alreadyListed: 0, notInScope: 0, leftOut: 0 });
+    expect(imported()[0]).toMatchObject({ owner: "o1", host: "a.example", check_id: ITEM.checkId, status: "draft", severity: "medium", created_by: "admin-1" });
+    const event = h.audit.mock.calls[0][1];
+    expect(event).toMatchObject({ action: "engagement_finding.imported", metadata: { tool: "nessus", added: 1 } });
+    expect(JSON.stringify(event)).not.toMatch(/Old TLS|a\.example/i);
+  });
+
+  it("doesn't trust the preview: a system out of scope is left out", async () => {
+    expect((await bring(ITEM, { ...ITEM, host: "b.example" }, { ...ITEM, host: "elsewhere.example" })).json).toMatchObject({ added: 1, notInScope: 2 });
+    expect(imported()).toHaveLength(1);
+  });
+
+  it("adds nothing the second time, and leaves an edit alone", async () => {
+    await bring(ITEM);
+    imported()[0].title = "Our wording";
+    expect((await bring(ITEM)).json).toMatchObject({ added: 0, alreadyListed: 1 });
+    expect(imported()).toHaveLength(1);
+    expect(imported()[0].title).toBe("Our wording");
+  });
+
+  it("hides a password the browser let through", async () => {
+    await bring({ ...ITEM, evidence: "password=Winter2026!" });
+    expect(imported()[0].evidence).toBe("[hidden: looks like a secret]");
+  });
+
+  it("stops at the import limit with the worst kept", async () => {
+    db.tables.engagement_findings = Array.from({ length: 399 }, (_, i) => ({ id: `x${i}`, engagement_id: EID, host: "a.example", check_id: `c${i}` }));
+    expect((await bring({ ...ITEM, checkId: "import:zap:1", severity: "low" }, { ...ITEM, checkId: "import:zap:2", severity: "critical" })).json).toMatchObject({ added: 1, leftOut: 1 });
+    expect(imported()[0].severity).toBe("critical");
+  });
+
+  it.each([
+    ["an id that isn't an import's", { checkId: "manual:1" }],
+    ["a severity we don't use", { severity: "urgent" }],
+    ["evidence that is too long", { evidence: "x".repeat(4001) }],
+  ])("refuses %s", async (_what, change) => {
+    expect((await bring({ ...ITEM, ...change })).status).toBe(400);
+  });
+
+  it("refuses an empty list, a test that hasn't begun and a published report", async () => {
+    expect((await bring()).status).toBe(400);
+    db.tables.engagement_reports = [{ engagement_id: EID, status: "published" }];
+    expect((await bring(ITEM)).status).toBe(409);
+    db.tables.engagements[0].state = "authorised";
+    expect((await bring(ITEM)).status).toBe(409);
+  });
+
+  it("says so when it can't read the scope, or the database isn't ready for imports", async () => {
+    db.failing.engagement_scope_hosts = { message: "down" };
+    expect((await bring(ITEM)).status).toBe(500);
+    delete db.failing.engagement_scope_hosts;
+    db.failing.engagement_findings = { message: "down" };
+    expect((await bring(ITEM)).status).toBe(500);
+    delete db.failing.engagement_findings;
+    const from = db.from;
+    db.from = (t) => {
+      const q = from(t);
+      return t === "engagement_findings" ? { ...q, upsert: () => ({ select: async () => ({ data: null, error: { code: "23514", message: "engagement_findings_source_check" } }) }) } : q;
+    };
+    expect((await bring(ITEM)).status).toBe(503);
+  });
+});
+
 describe("the test log", () => {
   const ENTRY = { host: "a.example", description: "Repeated failed sign-ins", area: "ATHN", sourceIp: "192.0.2.1", startedAt: "2026-12-02T09:00:00Z", endedAt: "2026-12-02T10:00:00Z" };
 
