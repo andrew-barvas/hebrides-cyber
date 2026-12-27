@@ -138,9 +138,16 @@ export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
           <p className="mt-2 text-slatedark/80 dark:text-cybermuted">
             Paid plans check new entries on CISA&apos;s list of exploited flaws against your latest website scan, and email you if there&apos;s a match. We can only match software our scans can see.
           </p>
-          <Link href="/signup" className={cn(buttonVariants(), "mt-4")}>
-            Start monitoring
-          </Link>
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link href="/signup" className={buttonVariants()}>
+              Start monitoring
+            </Link>
+            {v.vendor && (
+              <Link href={`/threats?vendor=${encodeURIComponent(v.vendor)}#saved-searches`} className={LINK}>
+                Follow {v.vendor} by email
+              </Link>
+            )}
+          </div>
         </section>
       </article>
     </div>

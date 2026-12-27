@@ -25,7 +25,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.
 export const metadata: Metadata = {
   title: "Threat advisories | Hebrides Cyber",
   description: "Serious software vulnerabilities and the ones attackers are using now, updated through the day, with what to do about each.",
-  alternates: { canonical: `${SITE_URL}/threats`, types: { "application/rss+xml": `${SITE_URL}/threats/feed.xml` } },
+  alternates: { canonical: `${SITE_URL}/threats`, types: { "application/rss+xml": `${SITE_URL}/threats/feed.xml`, "application/json": `${SITE_URL}/threats/list.json` } },
 };
 
 const LINK = "text-atlantic underline-offset-2 hover:underline dark:text-neon";

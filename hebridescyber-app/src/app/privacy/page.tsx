@@ -132,6 +132,13 @@ export default function PrivacyPage() {
             application in the Microsoft Entra admin center.
           </p>
 
+          <h3>2j. Threat emails without an account</h3>
+          <p>
+            If you ask on our threats page to follow a vendor, product or search, we store your email address, what
+            you follow and which entries we have already sent you. We email you one link to confirm, and nothing more
+            unless you use it. Every email has a link to stop, and stopping deletes your address from this list.
+          </p>
+
           <h2>3. Why we process your data (legal basis)</h2>
           <div className="overflow-x-auto">
           <table>
@@ -143,6 +150,7 @@ export default function PrivacyPage() {
               <tr><td>Scan data</td><td>Delivering scan results and reports</td><td>Contract</td></tr>
               <tr><td>Microsoft 365 settings and user names</td><td>Checking your organisation&apos;s accounts for security weaknesses</td><td>Contract; legitimate interests for your staff&apos;s accounts</td></tr>
               <tr><td>Contact enquiries</td><td>Responding to your enquiry</td><td>Legitimate interests</td></tr>
+              <tr><td>Threat emails without an account</td><td>Sending the emails you asked for</td><td>Consent</td></tr>
               <tr><td>Billing</td><td>Processing subscription payments</td><td>Contract</td></tr>
               <tr><td>Analytics</td><td>Improving the site</td><td>Consent</td></tr>
               <tr><td>Server logs</td><td>Security and operations</td><td>Legitimate interests</td></tr>
@@ -161,7 +169,7 @@ export default function PrivacyPage() {
             <li><strong>Microsoft Azure</strong> — hosting, compute, and blob storage</li>
             <li><strong>Google Analytics</strong> — usage analytics (only with your consent)</li>
             <li><strong>Sentry</strong> — error monitoring (technical error reports from the site and our scan jobs)</li>
-            <li><strong>Resend</strong> — transactional email (contact form notifications)</li>
+            <li><strong>Resend</strong> — transactional email (contact form notifications, messages about your account and the threat emails you ask for)</li>
           </ul>
           <p>All processors are bound by data processing agreements and process data only on our instructions.</p>
 
@@ -218,6 +226,7 @@ export default function PrivacyPage() {
             <li><strong>Scan results:</strong> retained for 12 months then purged automatically.</li>
             <li><strong>Microsoft 365 connection:</strong> the tenant ID, until you disconnect or your account is erased. Results are kept as part of the scan.</li>
             <li><strong>Contact enquiries:</strong> retained for 12 months, then deleted.</li>
+            <li><strong>Threat emails without an account:</strong> until you stop them. A request you don&apos;t confirm is deleted after 7 days.</li>
             <li><strong>PDF reports</strong> stored in Azure Blob Storage: deleted after 90 days.</li>
             <li><strong>Server logs:</strong> up to 30 days.</li>
             <li><strong>Audit log:</strong> retained for 12 months, then deleted. If we erase your account sooner, we remove your user ID and email address from it.</li>

@@ -17,6 +17,7 @@ import { advisoryDate, advisoryUrl, epssWording, firstSentence } from "@/lib/thr
 import { autoListEnabled, isCveSlug, loadVuln, reviewedByCve, vulnSlug, type PublicVuln } from "@/lib/threatWatch/publicVulns";
 import { summaryOf } from "@/lib/threatWatch/vulnText";
 import { SeverityBadge } from "@/components/threatWatch/badges";
+import { csafFile } from "@/lib/threatWatch/csaf";
 import AdvisoryCta from "@/components/threatWatch/AdvisoryCta";
 import VulnPage from "@/components/threatWatch/VulnPage";
 
@@ -202,6 +203,11 @@ export default async function ThreatAdvisoryPage({ params }: Props) {
             </ul>
           </Section>
         )}
+        <p className="mt-6 text-sm">
+          <a href={`/threats/csaf/${csafFile(a.slug)}`} className={LINK}>
+            This advisory in CSAF, for security tools
+          </a>
+        </p>
 
         <AdvisoryCta slug={a.slug} checks={a.checks} retired={a.status === "retired"} />
       </article>
