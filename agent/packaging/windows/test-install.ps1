@@ -37,8 +37,12 @@ Write-Output '== a server to report to'
 $cert = New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\LocalMachine\My
 $root = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
 $root.Open('ReadWrite'); $root.Add($cert); $root.Close()
-netsh http add sslcert ipport=0.0.0.0:8443 certhash=$($cert.Thumbprint) appid='{6f1a7c1e-6f0b-4c0e-9d53-6a1d1f0c9b11}' | Out-Host
-if ($LASTEXITCODE -ne 0) { throw 'could not bind the certificate' }
+# localhost may mean either address.
+$addresses = '0.0.0.0:8443', '[::]:8443'
+foreach ($a in $addresses) {
+  netsh http add sslcert ipport=$a certhash=$($cert.Thumbprint) appid='{6f1a7c1e-6f0b-4c0e-9d53-6a1d1f0c9b11}' | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw 'could not bind the certificate' }
+}
 $log = Join-Path $env:RUNNER_TEMP 'reports'
 New-Item -ItemType Directory -Force $log | Out-Null
 $job = Start-Job -ArgumentList $log, $second, $third {
@@ -111,5 +115,5 @@ try {
 } finally {
   Receive-Job $job -ErrorAction Continue
   Stop-Job $job
-  netsh http delete sslcert ipport=0.0.0.0:8443 | Out-Null
+  foreach ($a in $addresses) { netsh http delete sslcert ipport=$a | Out-Null }
 }
