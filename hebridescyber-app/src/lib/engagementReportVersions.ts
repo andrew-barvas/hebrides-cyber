@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Loaded } from "./engagementProgress";
 import { engagementReportJson } from "./engagementReportJson";
-import { loadEngagementReportForPdf } from "./engagementReportPdf";
+import { loadEngagementReportForPdf, type EngagementPdfInput } from "./engagementReportPdf";
 import { addReportVersion, listVersions, openVersion } from "./reportVersions";
 
 export { sha256Hex, type ReportVersion } from "./reportVersions";
@@ -22,6 +22,31 @@ export async function keepReportVersion(admin: SupabaseClient, reportId: string,
   } catch (err) {
     return { ok: false, error: { message: (err as Error).message } };
   }
+}
+
+/** Which kept copy a download is. `matches`: null when that copy's file has been deleted, so it can't be compared. */
+export type KeptVersion = { version: number; sha256: string; matches: boolean | null };
+
+/** What the report says, without when this file was made or whether it has been read. */
+function substance(file: Record<string, unknown>): string {
+  const { generated_at: _made, report, ...rest } = file;
+  return JSON.stringify({ ...rest, summary: (report as { summary?: string } | undefined)?.summary });
+}
+
+/**
+ * The newest kept copy, and whether the report still says the same. Downloads are
+ * made from the record as it is now, and the customer's answers about their own
+ * defences change it without a new version, so each download says which it is.
+ */
+export async function versionOf(admin: SupabaseClient, reportId: string, input: EngagementPdfInput): Promise<Loaded<KeptVersion | null>> {
+  const versions = await listReportVersions(admin, reportId);
+  if (!versions.ok) return versions;
+  const newest = versions.data[0];
+  if (!newest) return { ok: true, data: null };
+  const kept = await openReportVersion(admin, reportId, newest.version);
+  if (!kept.ok) return kept;
+  const matches = kept.data ? substance(JSON.parse(kept.data.content)) === substance(JSON.parse(JSON.stringify(engagementReportJson(input)))) : null;
+  return { ok: true, data: { version: newest.version, sha256: newest.sha256, matches } };
 }
 
 export const listReportVersions = (admin: SupabaseClient, reportId: string) => listVersions(admin, TABLE, reportId);
