@@ -46,7 +46,7 @@ export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: s
   },
   "threat_watch.advisory_seed": {
     label: "Vendor-advisory auto-drafts",
-    help: "Off: the run stops drafting threats from Microsoft, Oracle and NCSC advisories before KEV lists them.",
+    help: "Off: the run stops drafting threats from Microsoft, Oracle, NVD and NCSC advisories before KEV lists them.",
   },
   "threat_watch.safe_checks": {
     label: "Check it's fixed",
@@ -58,7 +58,7 @@ export const THREAT_SWITCH_LABELS: Record<ThreatSwitch, { label: string; help: s
   },
   "threat_watch.auto_list": {
     label: "Automatic vulnerability list",
-    help: "Off: automatic entries (CISA, Microsoft, Oracle, NCSC) leave /threats, the RSS feed and the sitemap, and their CVE pages return 404. Our own advisories stay up.",
+    help: "Off: automatic entries (CISA, Microsoft, Oracle, NVD, NCSC) leave /threats, the RSS feed and the sitemap, and their CVE pages return 404. Our own advisories stay up.",
   },
 };
 

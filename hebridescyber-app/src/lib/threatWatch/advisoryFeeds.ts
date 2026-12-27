@@ -45,6 +45,8 @@ export type AdvisoryCandidate = {
   /** The dedupe key: the CVE id, or the slug of an NCSC alert that names no CVE. */
   key: string;
   cveId: string | null;
+  /** The maker, when the feed covers many. */
+  vendor?: string;
   title: string;
   product: string | null;
   score: number | null;
@@ -97,30 +99,30 @@ export function parseFeedDate(value: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-const day = (d: Date) => d.toISOString().slice(0, 10);
+export const day = (d: Date) => d.toISOString().slice(0, 10);
 export const windowStart = (now: Date, days = ADVISORY_WINDOW_DAYS) => new Date(now.getTime() - days * 86_400_000);
 /** In the window: since its start, and not later than a day after now (a clock skew, never a future date). */
 const inWindow = (d: Date | null, start: Date, now: Date): d is Date => d !== null && d >= start && d.getTime() <= now.getTime() + 86_400_000;
 
-function severityFor(score: number | null, alsoCritical = false): ThreatSeverity {
+export function severityFor(score: number | null, alsoCritical = false): ThreatSeverity {
   return alsoCritical || (score !== null && score >= CRITICAL_SCORE) ? "critical" : "high";
 }
 
-const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+export const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Each distinct name once, as short plain text. */
-function names(values: unknown[]): string[] {
+export function names(values: unknown[]): string[] {
   return [...new Set(values.map((v) => plainText(v, 120)).filter(Boolean))];
 }
 
-const CWE_RE = /^CWE-\d{1,5}$/;
+export const CWE_RE = /^CWE-\d{1,5}$/;
 const VECTOR_RE = /^(?:CVSS:[34]\.\d\/)?[A-Za-z]{1,3}:[A-Za-z]{1,2}(?:\/[A-Za-z]{1,3}:[A-Za-z]{1,6})*$/;
 /** A vector only when it is nothing but metrics: it is stored and shown. */
-const cleanVector = (v: string | null) => (v && v.length <= 200 && VECTOR_RE.test(v) ? v : null);
+export const cleanVector = (v: string | null) => (v && v.length <= 200 && VECTOR_RE.test(v) ? v : null);
 
 /** True when the link is https:// on exactly this host, under the path, and not an exploit link. */
-function onVendorHost(url: string, host: string, path: RegExp): boolean {
+export function onVendorHost(url: string, host: string, path: RegExp): boolean {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -540,7 +542,7 @@ export const advisoryDraftSlug = (c: Pick<AdvisoryCandidate, "cveId" | "key">) =
 export type AdvisoryDraft = {
   threat: { slug: string; name: string; severity: ThreatSeverity; affected_text: string; disclosed_at: string | null; origin: "advisory_auto"; status: "draft" };
   cveId: string | null;
-  source: { kind: "vendor" | "ncsc"; url: string; title: string; retrieved_at: string };
+  source: { kind: "vendor" | "ncsc" | "nvd"; url: string; title: string; retrieved_at: string };
 };
 
 /** The draft a candidate becomes. Summary and fix are left for the curator to write. */
@@ -556,6 +558,6 @@ export function advisoryDraft(c: AdvisoryCandidate, today: string): AdvisoryDraf
       status: "draft",
     },
     cveId: c.cveId,
-    source: { kind: c.feed === "ncsc" ? "ncsc" : "vendor", url: c.source.url, title: plainText(c.source.title, 200) || FEED_LABELS[c.feed], retrieved_at: today },
+    source: { kind: c.feed === "ncsc" ? "ncsc" : c.source.url.startsWith("https://nvd.nist.gov/") ? "nvd" : "vendor", url: c.source.url, title: plainText(c.source.title, 200) || FEED_LABELS[c.feed], retrieved_at: today },
   };
 }

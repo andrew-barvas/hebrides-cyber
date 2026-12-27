@@ -7,14 +7,14 @@
 // public pages show a chosen few of them through publicVulns.ts.
 
 import { draftDue } from "./draftDue";
-export const ADVISORY_FEEDS = ["msrc", "oracle", "ncsc"] as const;
+export const ADVISORY_FEEDS = ["msrc", "oracle", "nvd", "ncsc"] as const;
 export type AdvisoryFeed = (typeof ADVISORY_FEEDS)[number];
-export const FEED_LABELS: Record<AdvisoryFeed, string> = { msrc: "Microsoft", oracle: "Oracle", ncsc: "NCSC" };
+export const FEED_LABELS: Record<AdvisoryFeed, string> = { msrc: "Microsoft", oracle: "Oracle", nvd: "NVD", ncsc: "NCSC" };
 
 /** Why a candidate qualified for a draft (§20.3). */
 export type AdvisorySignal = "exploited" | "critical" | "likely" | "vendor_alert" | "ncsc_alert";
 export const SIGNAL_LABELS: Record<AdvisorySignal, string> = {
-  exploited: "The vendor says it is being exploited",
+  exploited: "Reported as being exploited",
   critical: "Critical score, reachable over the network with no sign-in or user action",
   likely: "High score, and the vendor says exploitation is more likely",
   vendor_alert: "The vendor issued an out-of-band security alert",
@@ -68,6 +68,8 @@ export const NO_FACTS: AdvisoryFacts = {
 export type AdvisoryFactRow = {
   cve_id: string;
   feed: AdvisoryFeed;
+  /** The maker, on rows from NVD, which covers many. */
+  vendor: string | null;
   /** The vulnerability's own title. Null on rows from before migration 110. */
   title: string | null;
   advisory_url: string;
