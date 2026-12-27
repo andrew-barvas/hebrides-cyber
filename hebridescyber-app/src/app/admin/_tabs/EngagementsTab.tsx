@@ -706,7 +706,7 @@ function SignedSection({ view, editable, busy, patch, onDirty }: { view: Engagem
             <Label htmlFor="eng-roe-ref">Document reference and version</Label>
             <Input id="eng-roe-ref" value={roe.documentRef} onChange={(ev) => setRoe({ ...roe, documentRef: ev.target.value })} className="w-64" />
           </div>
-          <div className="space-y-1">
+          <div className="max-w-full space-y-1">
             <Label htmlFor="eng-roe-sha">SHA-256 of the signed file (optional)</Label>
             <Input id="eng-roe-sha" value={roe.documentSha256} onChange={(ev) => setRoe({ ...roe, documentSha256: ev.target.value })} aria-invalid={!shaOk} className="w-96 max-w-full font-mono text-xs" />
           </div>
