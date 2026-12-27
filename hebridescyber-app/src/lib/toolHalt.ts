@@ -42,6 +42,8 @@ export const KILL_GRACE_MS = 3_000;
 export type HaltOptions = {
   /** The only hosts this run may contact. Omitted: no list to hold it to. */
   allowedHosts?: readonly string[];
+  /** Hosts the run may never contact, whatever allowedHosts says. */
+  blockedHosts?: readonly string[];
   /** Replaced in tests. */
   processes?: ProcessControl;
 };
@@ -53,10 +55,12 @@ export class HaltController {
   private readonly stopping: Promise<void>[] = [];
   private readonly processes: ProcessControl;
   private readonly allowedHosts: ReadonlySet<string> | null;
+  private readonly blockedHosts: ReadonlySet<string>;
 
   constructor(options: HaltOptions = {}) {
     this.processes = options.processes ?? systemProcesses;
     this.allowedHosts = options.allowedHosts ? new Set(options.allowedHosts.map(hostKey)) : null;
+    this.blockedHosts = new Set((options.blockedHosts ?? []).map(hostKey));
   }
 
   get halted(): boolean {
@@ -74,6 +78,7 @@ export class HaltController {
 
   /** Exact match only, like the scope guard: a parent domain or a subdomain isn't in scope by association. */
   allowsHost(host: string): boolean {
+    if (this.blockedHosts.has(hostKey(host))) return false;
     return this.allowedHosts === null || this.allowedHosts.has(hostKey(host));
   }
 

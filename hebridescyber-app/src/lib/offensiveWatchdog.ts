@@ -23,16 +23,18 @@ export const CHECK_TIMEOUT_MS = 10_000;
 export type Watchdog = { stop: () => void };
 
 /** Why the watchdog halted a run: a gate refusal, or a check that threw. */
-export type HaltDecision = Extract<OffensiveGateDecision, { allowed: false }> | { allowed: false; reason: "check_failed" };
+export type HaltDecision = Extract<OffensiveGateDecision, { allowed: false }> | { allowed: false; reason: "check_failed" | "host_off_limits" };
 
 /** The sentence a halted scan's error detail carries, e.g. "Testing was stopped part-way: <this>". */
 export function haltText(decision: HaltDecision): string {
-  return decision.reason === "check_failed" ? "the authorisation could not be re-checked" : describeRefusal(decision);
+  if (decision.reason === "check_failed") return "the authorisation could not be re-checked";
+  if (decision.reason === "host_off_limits") return "one of the hosts was marked as not to be tested";
+  return describeRefusal(decision);
 }
 
 export function startOffensiveWatchdog(options: {
   controller: HaltController;
-  check: () => Promise<OffensiveGateDecision>;
+  check: () => Promise<OffensiveGateDecision | HaltDecision>;
   onHalt: (decision: HaltDecision) => void | Promise<void>;
   intervalMs?: number;
 }): Watchdog {
@@ -81,18 +83,17 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
  * The hosts an engagement run may contact: its signed scope, exclusions winning,
  * plus the target, which the gate has just passed. If the scope can't be read,
  * the target alone. Undefined without an engagement: there is no list to apply.
+ * `offLimits` is null when the customer's marks couldn't be read (UP-02): the
+ * target alone too, which the gate has just checked.
  */
-async function hostsForRun(admin: SupabaseClient, job: { owner: string; target_url: string }, engagementId: string | null): Promise<string[] | undefined> {
-  if (!engagementId) return undefined;
+async function hostsForRun(admin: SupabaseClient, job: { owner: string; target_url: string }, engagementId: string | null, offLimits: readonly string[] | null): Promise<string[] | undefined> {
+  if (!engagementId && offLimits) return undefined;
   const target = scopeHostFromUrl(job.target_url);
   if (!target) return [];
+  if (!engagementId || !offLimits) return [target];
   const facts = await loadEngagementScopeFacts(admin, engagementId, target);
   if (facts.lookupFailed || facts.engagement?.owner !== job.owner) return [target];
   const excluded = new Set(facts.scopeHosts.filter((h) => !h.included).map((h) => h.host.toLowerCase()));
-  // Hosts the customer has since put off limits (UP-02). Unreadable: the target alone, which the gate has just checked.
-  const offLimits = await loadOffLimits(admin, job.owner);
-  if (!offLimits.ok) return [target];
-  for (const a of offLimits.rows) excluded.add(a.asset_key);
   return [target, ...facts.scopeHosts.filter((h) => h.included && !excluded.has(h.host.toLowerCase())).map((h) => h.host)];
 }
 
@@ -110,7 +111,21 @@ export async function runOffensiveScan<T>(
   run: () => Promise<T>,
   options: { intervalMs?: number; check?: () => Promise<OffensiveGateDecision> } = {},
 ): Promise<T> {
-  const controller = new HaltController({ allowedHosts: await hostsForRun(admin, job, engagementId) });
+  const marks = await loadOffLimits(admin, job.owner);
+  const offLimits = marks.ok ? marks.rows.map((a) => a.asset_key) : null;
+  const controller = new HaltController({ allowedHosts: await hostsForRun(admin, job, engagementId, offLimits), blockedHosts: offLimits ?? [] });
+  const gate = options.check ?? (() => evaluateOffensiveGate(admin, job.owner, job.target_url));
+  const site = (scopeHostFromUrl(job.target_url) ?? "").replace(/^www\./, "");
+  // A tool may already have been handed a host that is marked part-way, so the run stops rather than carrying on without it.
+  const check = async (): Promise<OffensiveGateDecision | HaltDecision> => {
+    const decision = await gate();
+    if (!decision.allowed) return decision;
+    const now = await loadOffLimits(admin, job.owner);
+    if (!now.ok) return { allowed: false, reason: "check_failed" };
+    // Without an engagement every host is allowed, so only one on this site counts.
+    const marked = now.rows.some((a) => controller.allowsHost(a.asset_key) && (engagementId !== null || a.asset_key === site || a.asset_key.endsWith(`.${site}`)));
+    return marked ? { allowed: false, reason: "host_off_limits" } : decision;
+  };
   // The customer cancelling the scan halts the run around this one; pass it on.
   const outer = currentHalt();
   const unlink = outer?.onHalt(() => {
@@ -120,7 +135,7 @@ export async function runOffensiveScan<T>(
   const watchdog = startOffensiveWatchdog({
     controller,
     intervalMs: options.intervalMs,
-    check: options.check ?? (() => evaluateOffensiveGate(admin, job.owner, job.target_url)),
+    check,
     onHalt: async (decision) => {
       const reason = decision.reason;
       const scopeRefusal = "scopeRefusal" in decision ? (decision.scopeRefusal ?? null) : null;

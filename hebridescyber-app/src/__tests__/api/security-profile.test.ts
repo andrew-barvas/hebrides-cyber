@@ -6,14 +6,14 @@ const { authenticateApiRequestMock, isDomainVerifiedMock, logAuditEventMock, sta
   authenticateApiRequestMock: vi.fn(),
   isDomainVerifiedMock: vi.fn(),
   logAuditEventMock: vi.fn(),
-  state: { existing: null as { slug: string } | null, inserted: [] as unknown[], deleted: 0 },
+  state: { existing: null as { slug: string } | null, inserted: [] as unknown[], deleted: 0, mark: null as string | null },
 }));
 
-function builder() {
+function builder(table: string) {
   const b: Record<string, unknown> = {
     select: () => b,
     eq: () => b,
-    maybeSingle: () => Promise.resolve({ data: state.existing, error: null }),
+    maybeSingle: () => Promise.resolve({ data: table === "assets" ? { ownership_mark: state.mark } : state.existing, error: null }),
     insert: (row: unknown) => {
       state.inserted.push(row);
       return Promise.resolve({ error: null });
@@ -27,7 +27,7 @@ function builder() {
   return b;
 }
 
-vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authenticateApiRequestMock, supabaseAdmin: { from: () => builder() } }));
+vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authenticateApiRequestMock, supabaseAdmin: { from: (table: string) => builder(table) } }));
 vi.mock("@/lib/ownership", () => ({ isDomainVerified: isDomainVerifiedMock }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: logAuditEventMock }));
 
@@ -44,6 +44,7 @@ describe("/api/security-profile", () => {
     isDomainVerifiedMock.mockReset().mockResolvedValue(true);
     logAuditEventMock.mockReset();
     state.existing = null;
+    state.mark = null;
     state.inserted = [];
     state.deleted = 0;
   });
@@ -57,7 +58,11 @@ describe("/api/security-profile", () => {
     isDomainVerifiedMock.mockResolvedValue(false);
     const res = await call("POST", { body: { targetUrl: "https://shop.example" } });
     expect(res._getStatusCode()).toBe(403);
+    expect(res._getJSONData().error).toMatch(/Verify you own/);
     expect(state.inserted).toEqual([]);
+    // Verifying can't help a site marked as someone else's, so it says that instead.
+    state.mark = "third_party";
+    expect((await call("POST", { body: { targetUrl: "https://shop.example" } }))._getJSONData().error).toMatch(/marked as someone else's/);
   });
 
   it("publishes with a fresh slug, and publishing again keeps the existing one", async () => {

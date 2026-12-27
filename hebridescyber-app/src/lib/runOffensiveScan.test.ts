@@ -3,7 +3,6 @@
 // tool, refuses the next one, fails the run before anything is "stored", and is
 // audited. Real timers and real child processes, so the kill path is the real one.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import type { SupabaseClient } from "@supabase/supabase-js";
 
 const { audit, evaluate } = vi.hoisted(() => ({ audit: vi.fn(), evaluate: vi.fn() }));
 vi.mock("./audit", () => ({ logAuditEvent: audit }));
@@ -12,9 +11,10 @@ vi.mock("./offensiveGate", async (original) => ({ ...(await original<typeof impo
 import { execTool } from "./execTool";
 import type { OffensiveGateDecision } from "./offensiveGate";
 import { runOffensiveScan } from "./offensiveWatchdog";
-import { ToolHaltedError, assertNotHalted } from "./toolHalt";
+import { memoryDb } from "./threatWatch/testDb";
+import { ToolHaltedError, assertNotHalted, hostAllowedInRun } from "./toolHalt";
 
-const admin = {} as SupabaseClient;
+const admin = memoryDb({ assets: [] }).client;
 const job = { id: "job-1", owner: "owner-1", target_url: "https://shop.example.com" };
 const NODE = process.execPath;
 const ALLOWED: OffensiveGateDecision = { allowed: true, engagementId: "eng-1" };
@@ -65,6 +65,40 @@ describe("runOffensiveScan", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(check.mock.calls.length).toBe(calls);
     expect(audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("a host marked as not to be tested (UP-02)", () => {
+  const asset = (asset_key: string, ownership_mark: string | null) => ({ id: `a-${asset_key}`, owner: "owner-1", kind: "web_host", asset_key, ownership_mark });
+  const check = async () => ({ allowed: true as const, engagementId: null });
+
+  it("is never contacted, in a run with no list of hosts too", async () => {
+    const d = memoryDb({ assets: [asset("pay.shop.example.com", "third_party"), asset("api.shop.example.com", "ours")] });
+    const seen = await runOffensiveScan(d.client, job, "scan-1", null, async () => ["pay.shop.example.com", "api.shop.example.com", "shop.example.com"].map(hostAllowedInRun), { check });
+    expect(seen).toEqual([false, true, true]);
+  });
+
+  it("stops the run when it is marked part-way", async () => {
+    const d = memoryDb({ assets: [asset("pay.shop.example.com", null)] });
+    const stored: string[] = [];
+    const run = runOffensiveScan(d.client, job, "scan-1", null, () => {
+      d.rows("assets")[0].ownership_mark = "excluded";
+      return fakeScan(stored);
+    }, { intervalMs: 100, check });
+    await expect(run).rejects.toThrow(/marked as not to be tested/);
+    expect(stored).toEqual(["second tool refused"]);
+    expect(audit.mock.calls[0][1]).toMatchObject({ action: "offensive_scan.halted", metadata: { reason: "host_off_limits" } });
+  });
+
+  it("carries on when the mark is on another site, or was there from the start", async () => {
+    const d = memoryDb({ assets: [asset("pay.shop.example.com", "excluded"), asset("other.example.net", null)] });
+    const run = runOffensiveScan(d.client, job, "scan-1", null, async () => {
+      d.rows("assets")[1].ownership_mark = "excluded";
+      await new Promise((r) => setTimeout(r, 300));
+      assertNotHalted();
+      return "done";
+    }, { intervalMs: 50, check });
+    expect(await run).toBe("done");
   });
 });
 
