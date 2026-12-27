@@ -7,6 +7,7 @@ import Header from "@/components/Header";
 import Footer from "@/components/Footer";
 import CookieConsent from "@/components/CookieConsent";
 import GoogleAnalytics from "@/components/GoogleAnalytics";
+import InstallOffer from "@/components/app-shell/InstallOffer";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { showAdvisoryLinks } from "@/lib/threatWatch/advisoryNav";
 import { threatWatchEnabled } from "@/lib/threatWatch/config";
@@ -158,6 +159,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </main>
         <Footer showThreats={showThreats} threatWatch={threatWatch} />
         <CookieConsent />
+        <InstallOffer />
       </body>
     </html>
   );

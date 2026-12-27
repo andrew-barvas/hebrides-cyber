@@ -1,8 +1,10 @@
 // @vitest-environment node
+import { execFileSync } from "node:child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
 import { decryptCredentials, decryptSecret, encryptCredentials, encryptSecret } from "./credentialEncryption";
+import { STRING_SECRET_TARGETS } from "./secretMigration";
 import { resealReport, resealSecrets, totals, type ResealCount } from "./secretReseal";
 
 const OLD = Buffer.alloc(32, 7).toString("base64");
@@ -164,5 +166,28 @@ describe("resealSecrets", () => {
     const db = fakeDb(seed());
     only(NEW);
     expect(totals(await run(db, true))).toMatchObject({ unreadable: 8, toMove: 2 });
+  });
+});
+
+// A key change would leave a forgotten column unreadable. If this fails, add the
+// column to STRING_SECRET_TARGETS, then the file here.
+describe("what a key change covers", () => {
+  it("knows every file that seals something", () => {
+    const files = execFileSync("git", ["grep", "-lE", "\\b(sealSecrets|encryptSecret|encryptCredentials)\\(", "--", "src", ":!*.test.ts", ":!*.test.tsx"], { encoding: "utf8" }).trim().split("\n");
+    expect(files.sort()).toEqual([
+      "src/lib/credentialEncryption.ts",
+      "src/lib/engagementHandling.ts", // engagement_secrets
+      "src/lib/secretMigration.ts",
+      "src/lib/secretReseal.ts",
+      "src/pages/api/account/aws-role-credential.ts", // cloud_credentials
+      "src/pages/api/account/cloud-credentials.ts", // cloud_credentials
+      "src/pages/api/account/oncall-integration.ts", // ticket_integrations
+      "src/pages/api/account/record-login.ts", // target_auth_credentials
+      "src/pages/api/account/target-auth.ts", // target_auth_credentials
+      "src/pages/api/account/ticket-integration.ts", // ticket_integrations
+      "src/pages/api/account/uptime-integration.ts", // uptime_integrations
+      "src/pages/api/account/workspace-callback.ts", // workspace_connections
+    ]);
+    expect(STRING_SECRET_TARGETS.map((t) => t.table)).toEqual(["ticket_integrations", "target_auth_credentials", "uptime_integrations", "workspace_connections", "engagement_secrets"]);
   });
 });
