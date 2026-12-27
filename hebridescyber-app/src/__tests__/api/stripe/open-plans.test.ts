@@ -32,8 +32,13 @@ describe("GET /api/stripe/open-plans", () => {
     vi.stubEnv("STRIPE_PRICE_LOOKOUT_ESSENTIALS_ANNUAL", "price_other");
     const res = await call();
     expect(res._getStatusCode()).toBe(200);
-    expect(plansIn(res)).toEqual({ basic: [], pro: [], agency: [], tier_a: [], lookout_essentials: ["monthly", "annual"], lookout_assured: [] });
+    expect(plansIn(res)).toEqual({ basic: [], pro: [], agency: [], lookout_essentials: ["monthly", "annual"], lookout_assured: [] });
     expect(res._getData()).not.toContain("price_");
+  });
+
+  it("leaves out Tier A, which isn't sold online, even with its price set", async () => {
+    vi.stubEnv("STRIPE_PRICE_TIER_A", "price_1");
+    expect(plansIn(await call())).not.toHaveProperty("tier_a");
   });
 
   it("opens nothing while Stripe itself isn't set up", async () => {
