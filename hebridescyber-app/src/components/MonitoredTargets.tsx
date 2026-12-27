@@ -11,7 +11,10 @@ import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
+import { planIncludes } from "@/lib/planAccess";
+import { groupByClient, type ClientRecords as Records } from "@/lib/clientGroups";
 import { AddManySites } from "./AddManySites";
+import { ClientRecords, SiteClient, loadClientRecords } from "./ClientRecords";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
 import { ScanFrequencyConfig } from "./ScanFrequencyConfig";
@@ -91,6 +94,10 @@ export default function MonitoredTargets() {
   /** How often each of your own sites is scanned (migration 147). null hides the control: it couldn't be read, or a weekly plan has nothing to choose. */
   const [frequency, setFrequency] = useState<Record<string, number | null> | null>(null);
 
+  /** Which client each of your own sites is for (migration 164). null: signed out, or not read yet. */
+  const [clients, setClients] = useState<Records | null>(null);
+  const [clientsUnread, setClientsUnread] = useState(false);
+
   /** Sites on a team's account, by id, with this person's role there (null: not known). They only see these: the settings are the owner's. */
   const [theirs, setTheirs] = useState<ReadonlyMap<string, string | null>>(new Map());
 
@@ -132,11 +139,15 @@ export default function MonitoredTargets() {
     setPaused(new Set(mine.filter((r) => r.paused_at).map((r) => r.id)));
 
     if (user) {
-      const [{ data: often, error: oftenError }, { data: sub, error: subError }] = await Promise.all([
+      const [{ data: often, error: oftenError }, { data: sub, error: subError }, records] = await Promise.all([
         supabase.from("monitored_targets").select("id, scan_every_days").eq("owner", user.id),
         supabase.from("subscriptions").select("plan").eq("owner", user.id).maybeSingle(),
+        loadClientRecords().catch(() => "unread" as const),
       ]);
       const plan = (sub as { plan: Plan } | null)?.plan;
+      if (records !== "unread") setClients(records);
+      // Below Agency most accounts have no clients, so there's nothing to warn about.
+      setClientsUnread(records === "unread" && planIncludes(plan, "agency"));
       const choice = !oftenError && !subError && plan && SCAN_INTERVAL_DAYS[plan] < 7;
       setFrequency(choice ? Object.fromEntries(((often ?? []) as Array<{ id: string; scan_every_days: number | null }>).map((r) => [r.id, r.scan_every_days])) : null);
 
@@ -201,6 +212,7 @@ export default function MonitoredTargets() {
     await load();
   }
 
+  const groups = groupByClient(targets, clients);
   const atCap = cap !== null && targets.length - theirs.size >= cap;
 
   async function removeTarget(id: string) {
@@ -256,6 +268,9 @@ export default function MonitoredTargets() {
       </form>
       {!loading && !listUnread && <AddManySites existing={targets.filter((t) => !theirs.has(t.id)).map((t) => t.target_url)} room={cap === null ? null : cap - (targets.length - theirs.size)} onAdded={(url) => void notifyRegister(url)} onDone={load} />}
 
+      {clientsUnread && <p className="mb-4 text-sm text-warning">We couldn&apos;t load your clients, so sites may not be grouped correctly. Reload the page to try again.</p>}
+      {clients && <ClientRecords records={clients} onChange={load} />}
+
       {error && <p className="mb-2 text-sm text-red-400">{error}</p>}
 
       {loading ? (
@@ -263,67 +278,75 @@ export default function MonitoredTargets() {
       ) : targets.length === 0 ? (
         <p className="text-sm text-cybermuted">No monitored sites yet — add one above.</p>
       ) : (
-        <ul className="divide-y divide-cyberborder text-sm">
-          {targets.map((t) => {
-            const badge = uptime[normaliseMonitorUrl(t.target_url) ?? ""];
-            return (
-              <li key={t.id} className="py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs text-neon/80">{t.target_url}</span>
-                    {paused.has(t.id) && <span className="rounded-sm border border-cyberborder px-1.5 py-0.5 text-[11px] font-semibold text-warning">Paused</span>}
-                    {badge && (
-                      <span
-                        className={`rounded-sm border border-cyberborder px-1.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
-                        title="From your UptimeRobot account (Integrations → Uptime monitoring)"
-                      >
-                        Uptime: {badge.text}
-                      </span>
-                    )}
-                  </span>
-                  {!theirs.has(t.id) && (
-                    <button
-                      onClick={() => removeTarget(t.id)}
-                      className="text-xs text-cybermuted hover:text-red-400 transition-colors"
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-                {theirs.has(t.id) ? (
-                  <p className="mt-1 text-[11px] text-cybermuted">Shared by a team you&apos;re on. Its owner looks after its settings.</p>
-                ) : (
-                  <>
-                    <AuthenticatedScanConfig
-                      monitoredTargetId={t.id}
-                      status={authStatus[t.id] ?? null}
-                      onChange={load}
-                    />
-                    <ScanProfileConfig
-                      monitoredTargetId={t.id}
-                      currentProfile={t.scan_profile ?? "full"}
-                      onChange={load}
-                    />
-                    {frequency && t.id in frequency && <ScanFrequencyConfig targetUrl={t.target_url} everyDays={frequency[t.id]} onChange={load} />}
-                    <ScanWindowConfig
-                      targetUrl={t.target_url}
-                      current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}
-                      onChange={load}
-                    />
-                  </>
-                )}
-                {importance && (!theirs.has(t.id) || rightsFor(theirs.get(t.id) ?? null).siteImportance) && (
-                  <CriticalityConfig
-                    monitoredTargetId={t.id}
-                    targetUrl={t.target_url}
-                    current={importance[t.id] ?? { criticality: "normal", environment: null }}
-                    onChange={load}
-                  />
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        <div className="space-y-5">
+          {groups.map((group) => (
+            <div key={group.client?.id ?? "none"}>
+              {groups[0].client && <h3 className="break-words text-sm font-semibold text-cybertext">{group.client?.name ?? "No client"}</h3>}
+              <ul className="divide-y divide-cyberborder text-sm">
+                {group.sites.map((t) => {
+                  const badge = uptime[normaliseMonitorUrl(t.target_url) ?? ""];
+                  return (
+                    <li key={t.id} className="py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs text-neon/80">{t.target_url}</span>
+                          {paused.has(t.id) && <span className="rounded-sm border border-cyberborder px-1.5 py-0.5 text-[11px] font-semibold text-warning">Paused</span>}
+                          {badge && (
+                            <span
+                              className={`rounded-sm border border-cyberborder px-1.5 py-0.5 text-[11px] font-semibold ${badge.className}`}
+                              title="From your UptimeRobot account (Integrations → Uptime monitoring)"
+                            >
+                              Uptime: {badge.text}
+                            </span>
+                          )}
+                        </span>
+                        {!theirs.has(t.id) && (
+                          <button
+                            onClick={() => removeTarget(t.id)}
+                            className="text-xs text-cybermuted hover:text-red-400 transition-colors"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      {theirs.has(t.id) ? (
+                        <p className="mt-1 text-[11px] text-cybermuted">Shared by a team you&apos;re on. Its owner looks after its settings.</p>
+                      ) : (
+                        <>
+                          {clients && <SiteClient siteId={t.id} targetUrl={t.target_url} records={clients} onChange={load} />}
+                          <AuthenticatedScanConfig
+                            monitoredTargetId={t.id}
+                            status={authStatus[t.id] ?? null}
+                            onChange={load}
+                          />
+                          <ScanProfileConfig
+                            monitoredTargetId={t.id}
+                            currentProfile={t.scan_profile ?? "full"}
+                            onChange={load}
+                          />
+                          {frequency && t.id in frequency && <ScanFrequencyConfig targetUrl={t.target_url} everyDays={frequency[t.id]} onChange={load} />}
+                          <ScanWindowConfig
+                            targetUrl={t.target_url}
+                            current={{ start: t.scan_window_start ?? null, end: t.scan_window_end ?? null, tz: t.scan_window_tz ?? null }}
+                            onChange={load}
+                          />
+                        </>
+                      )}
+                      {importance && (!theirs.has(t.id) || rightsFor(theirs.get(t.id) ?? null).siteImportance) && (
+                        <CriticalityConfig
+                          monitoredTargetId={t.id}
+                          targetUrl={t.target_url}
+                          current={importance[t.id] ?? { criticality: "normal", environment: null }}
+                          onChange={load}
+                        />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

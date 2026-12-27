@@ -221,6 +221,8 @@ const ID_ELSEWHERE: Case[] = [
   ask("team/invites/index", (i) => ({ team_id: i.team })),
   ask("webhooks/deliveries", (i) => ({ webhook_id: i.webhook }), { listing: true }),
   send("account/target-auth", "DELETE", (i) => ({ monitoredTargetId: i.target })),
+  send("account/clients", "PUT", (i) => ({ siteId: i.target, clientId: null })),
+  send("account/clients", "PATCH", (i) => ({ clientId: i.client, archived: true })),
   // One of Ann's two sites, when her plan covers both: past the ownership check, then asked for two.
   send("account/monitored-sites", "POST", (i) => ({ keep: [i.target] }), { owner: 400 }),
   send("account/record-login", "POST", (i) => ({ monitoredTargetId: i.target, loginUrl: "http://127.0.0.1/", username: "a", password: "not-a-real-secret", acknowledged: true }), { owner: 503 }),
@@ -262,6 +264,7 @@ const ID_ELSEWHERE: Case[] = [
   send("account/custom-checks", "DELETE", (i) => ({ id: i.check }), { silent: true }),
   send("account/scheduled-reports", "DELETE", (i) => ({ id: i.scanSchedule }), { silent: true }),
   send("account/siem-integration", "DELETE", (i) => ({ id: i.siem }), { silent: true }),
+  send("account/clients", "DELETE", (i) => ({ clientId: i.client })),
   send("agent/devices", "DELETE", (i) => ({ id: i.device })),
   send("awareness/rules", "DELETE", (i) => ({ id: i.rule })),
   send("threats/report/schedules", "DELETE", (i) => ({ id: i.threatSchedule })),
@@ -348,6 +351,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     const finding = { check_id: "tls.expired", host: HOST, severity: "high", title: `Expired certificate on ${HOST}` };
 
     ids.target = await seed("monitored_targets", { owner, target_url: `https://${HOST}` });
+    ids.client = await seed("clients", { owner, name: `Client of ${HOST}` });
+    await db.pool.query("update monitored_targets set client_id = $1 where id = $2", [ids.client, ids.target]);
     ids.scan = await seed("scans", { owner, target_url: `https://${HOST}`, status: "completed" });
     await seed("scan_results", { scan_id: ids.scan, score: 71, results: { findings: [{ checkId: finding.check_id, id: finding.check_id, title: finding.title, severity: "high", detail: "d", remediation: "r" }] } });
     ids.share = await seed("report_shares", { scan_id: ids.scan, token: "share-token" });

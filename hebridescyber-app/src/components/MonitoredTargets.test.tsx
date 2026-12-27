@@ -80,6 +80,40 @@ beforeEach(() => {
 });
 
 describe("MonitoredTargets", () => {
+  it("groups sites by client once one is assigned, and says when an agency's clients can't be read", async () => {
+    state.targets = ["a", "b"].map((id) => ({ id, target_url: `https://${id}.example.com`, created_at: "2026-01-01T00:00:00Z" }));
+    const client = { id: "c1", name: "Acme", contactName: null, contactEmail: null, archived: false };
+    let sites: Record<string, string> = {};
+    let ok = true;
+    vi.mocked(getSession).mockResolvedValue({ access_token: "t" } as never);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url === "/api/account/clients" ? { ok, json: async () => ({ canEdit: true, clients: [client], sites }) } : { ok: false, json: async () => ({}) })));
+    try {
+      const first = render(<MonitoredTargets />);
+      expect(await screen.findByText("Clients (1)")).toBeInTheDocument();
+      expect(screen.queryByText("No client")).toBeNull();
+      first.unmount();
+
+      sites = { b: "c1" };
+      const second = render(<MonitoredTargets />);
+      expect(await screen.findByRole("heading", { name: "Acme" })).toBeInTheDocument();
+      expect(screen.getAllByText(/example\.com$/, { selector: ".font-mono" }).map((e) => e.textContent)).toEqual(["https://b.example.com", "https://a.example.com"]);
+      second.unmount();
+
+      ok = false;
+      state.plan = "agency";
+      const third = render(<MonitoredTargets />);
+      expect(await screen.findByText(/couldn't load your clients/)).toBeInTheDocument();
+      third.unmount();
+      state.plan = "basic";
+      render(<MonitoredTargets />);
+      await screen.findByText("https://a.example.com");
+      expect(screen.queryByText(/couldn't load your clients/)).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.mocked(getSession).mockResolvedValue(null);
+    }
+  });
+
   it("lets a daily plan choose how often each of its own sites is scanned, and offers a weekly plan nothing", async () => {
     state.targets = [
       { id: "t1", target_url: "https://example.com", created_at: "2026-01-01T00:00:00Z" },
