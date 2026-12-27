@@ -95,3 +95,37 @@ describe("a decision", () => {
     expect((await loadReviewRows(client(db), ["1"])).ok).toBe(false);
   });
 });
+
+describe("the asset list's mark", () => {
+  const asset = (id: string, asset_key: string, ownership_mark: string | null) => ({ id, owner: "o1", kind: "web_host", asset_key, ownership_mark, status: "active" });
+
+  it("is followed where it is stricter than the found-hosts list", async () => {
+    const db = fakeDb({
+      asset_inventory: [host("1", "a.example", "accepted"), host("2", "b.example", "accepted"), host("3", "c.example", "third_party")],
+      assets: [asset("a", "a.example", "excluded"), asset("b", "b.example", "third_party"), asset("d", "unlisted.example", "excluded")],
+    });
+    const r = (await loadHostReview(client(db), "o1"))!;
+    expect(["a.example", "b.example", "c.example", "unlisted.example"].map((h) => [r.isAccepted(h), r.isRejected(h)])).toEqual([[false, true], [false, false], [false, false], [false, true]]);
+    db.failing.assets = { message: "down" };
+    expect(await loadHostReview(client(db), "o1")).toBeNull();
+  });
+
+  it.each([
+    ["accepted", "ours"],
+    ["rejected", "excluded"],
+    ["third_party", "third_party"],
+  ] as const)("a host decided as %s is marked %s", async (decision, mark) => {
+    const db = fakeDb({ asset_inventory: [host("1", "a.example", "candidate")], monitored_targets: [], assets: [asset("a", "a.example", null)] });
+    expect((await decideHosts(client(db), "o1", await rowsOf(db, ["1"]), decision, "u1", now)).ok).toBe(true);
+    expect(db.tables.asset_inventory[0].review_state).toBe(decision);
+    expect(db.tables.assets[0]).toMatchObject({ ownership_mark: mark, ownership_set_by: "u1", ownership_set_at: now.toISOString() });
+  });
+
+  it("that can't be saved fails the decision and leaves it as it was", async () => {
+    const db = fakeDb({ asset_inventory: [host("1", "a.example", "candidate")], monitored_targets: [], assets: [] });
+    const rows = await rowsOf(db, ["1"]);
+    db.failing.assets = { message: "down" };
+    expect(await decideHosts(client(db), "o1", rows, "accepted", "u1", now)).toMatchObject({ ok: false, status: 500 });
+    expect(db.tables.asset_inventory[0].review_state).toBe("candidate");
+  });
+});

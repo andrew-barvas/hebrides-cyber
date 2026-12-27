@@ -9,6 +9,7 @@ export type ScanFailureCode =
   | "temporary"
   | "unreachable"
   | "ownership"
+  | "off_limits"
   | "blocked_address"
   | "invalid_target"
   | "not_allowed"
@@ -70,6 +71,7 @@ const TEXT: ReadonlyMap<string, string> = new Map<ScanFailureCode, string>([
   ["temporary", "A temporary problem, such as a network fault, stopped this scan from finishing. Please run it again later."],
   ["unreachable", "We couldn't find this site's address. Check the domain is spelled correctly and its DNS is working, then run the scan again."],
   ["ownership", "This domain isn't verified on your account, so we didn't scan it. Verify it under Dashboard → Assets, then run the scan again."],
+  ["off_limits", "This site is marked as not yours to test, so we didn't scan it. If that's wrong, change it under Dashboard → Assets, then run the scan again."],
   ["blocked_address", "This site points to a private or reserved network address, which we don't scan. Check its DNS records, then run the scan again."],
   ["invalid_target", "This isn't a web address we can scan. Check it starts with http:// or https://, then run the scan again."],
   ["not_allowed", "This scan isn't allowed with your current plan or authorisation, so it didn't finish. Contact us if you think that's wrong."],

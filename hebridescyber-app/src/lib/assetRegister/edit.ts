@@ -7,6 +7,7 @@ import { z } from "zod";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "../targetCriticality";
 import { canEditField, type AssetEditField, type RegisterRole } from "./access";
 import type { AssetKind } from "./keys";
+import { OWNERSHIP_MARKS, type OwnershipMark } from "./ownershipState";
 import { computeStatus, type AssetStatus, type ExistingSource, type StatusReason } from "./sync";
 
 const optionalText = (max: number) =>
@@ -22,6 +23,8 @@ export const assetEditSchema = z
     environment: z.enum(ENVIRONMENTS).nullable().optional(),
     internet_facing_manual: z.boolean().nullable().optional(),
     internet_facing_note: optionalText(200),
+    // Never "confirmed": only a current ownership proof makes a site that.
+    ownership_mark: z.enum(OWNERSHIP_MARKS).optional(),
     status: z.enum(["retired", "active"]).optional(),
     responsible_user: z.string().uuid().nullable().optional(),
     responsible_name: optionalText(80),
@@ -41,6 +44,7 @@ export type EditableAsset = {
   environment: Environment | null;
   internet_facing_manual: boolean | null;
   internet_facing_note: string | null;
+  ownership_mark: OwnershipMark | null;
   status: AssetStatus;
   status_reason: StatusReason | null;
   responsible_user: string | null;
@@ -54,6 +58,9 @@ export type AssetEditPatch = Partial<{
   environment: Environment | null;
   internet_facing_manual: boolean | null;
   internet_facing_note: string | null;
+  ownership_mark: OwnershipMark;
+  ownership_set_at: string;
+  ownership_set_by: string;
   status: AssetStatus;
   status_reason: StatusReason | null;
   status_changed_at: string;
@@ -88,6 +95,7 @@ const FIELD_OF: Record<keyof AssetEdit, AssetEditField> = {
   environment: "environment",
   internet_facing_manual: "internet_facing",
   internet_facing_note: "internet_facing",
+  ownership_mark: "ownership",
   status: "status",
   responsible_user: "responsible",
   responsible_name: "responsible",
@@ -99,6 +107,7 @@ const FIELD_NAMES: Record<AssetEditField, string> = {
   criticality: "criticality",
   environment: "environment",
   internet_facing: "internet-facing",
+  ownership: "whose it is",
   status: "status",
   responsible: "the responsible person",
   display_name: "the display name",
@@ -139,6 +148,8 @@ export function planAssetEdit(input: {
     return { ok: false, status: 400, error: "The responsible person must be you or a member of your team." };
   }
 
+  if (changed.includes("ownership_mark") && asset.kind !== "web_host") return { ok: false, status: 400, error: "Only a website can be marked as yours or not." };
+
   const patch: AssetEditPatch = {};
   const events: EditEvent[] = [];
   const audits: EditAudit[] = [];
@@ -168,6 +179,14 @@ export function planAssetEdit(input: {
   if (has("internet_facing_note")) {
     patch.internet_facing_note = edit.internet_facing_note ?? null;
     events.push({ kind: "context_changed", from_value: null, to_value: null, detail: { field: "internet_facing_note" } });
+  }
+
+  if (has("ownership_mark") && edit.ownership_mark) {
+    const from = asset.ownership_mark;
+    const to = edit.ownership_mark;
+    Object.assign(patch, { ownership_mark: to, ownership_set_at: nowIso, ownership_set_by: actorId });
+    events.push({ kind: "context_changed", from_value: from, to_value: to, detail: { field: "ownership" } });
+    audits.push({ action: "asset.ownership_changed", metadata: { from, to } });
   }
 
   if (has("display_name")) {

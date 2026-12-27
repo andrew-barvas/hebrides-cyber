@@ -17,6 +17,8 @@
 // Run locally with:
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/run-queued-scan-jobs.ts
 
+import { isOffLimits } from "../lib/assetRegister/ownershipState";
+import { siteMark } from "../lib/assetRegister/ownershipStore";
 import { captureWorkerError, captureWorkerFatal, flushWorkerSentry, initWorkerSentry, logPrefix, type JobContext } from "../lib/workerSentry";
 import { filterConsole, forPublicLog } from "../lib/publicLog";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -362,7 +364,10 @@ export async function runOne(
     // isDomainVerified() answers false for a failed read too. Ask again, so an
     // outage is tried again rather than reported as an unverified domain.
     const { error } = await supabaseAdmin.from("verifications").select("id").eq("owner", job.owner).limit(1);
+    const mark = error ? null : await siteMark(supabaseAdmin, job.owner, job.target_url);
     if (error) await failJob(`Could not read domain verifications: ${error.message}`, true);
+    else if (mark === "error") await failJob("Could not read whether this site may be tested.", true);
+    else if (isOffLimits(mark)) await failJob("The customer marked this site as not to be tested.", false, { temporary: false, code: "off_limits" });
     else await failJob("Domain ownership verification is no longer on file for this target.", false, { temporary: false, code: "ownership" });
     return false;
   }

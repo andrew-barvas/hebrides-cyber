@@ -10,6 +10,7 @@
 // Safe to repeat: a site already monitored is left alone. It never adds a site
 // without a current proof, and never goes over the plan's limit.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { loadOffLimits } from "./assetRegister/ownershipStore";
 import { syncMonitoredHosts } from "./assetRegister/store";
 import { logAuditEvent } from "./audit";
 import { ENTITLEMENTS } from "./entitlements";
@@ -96,13 +97,16 @@ export async function startMonitoring(sb: SupabaseClient, owner: string, options
   if (isLookoutPlan(sub.plan)) return { status: "by_arrangement", added: [], limit };
 
   const readTargets = () => readAllRows<TargetRow>(() => sb.from("monitored_targets").select("id, target_url, created_at").eq("owner", owner));
-  const [proofRead, targetRead] = await Promise.all([
+  const [proofRead, targetRead, offLimitsRead] = await Promise.all([
     readAllRows<ProofRow>(() => sb.from("verifications").select("id, domain, verified_at, expires_at").eq("owner", owner)),
     readTargets(),
+    loadOffLimits(sb, owner),
   ]);
+  const offLimits = new Set(rowsOf("ownership marks", offLimitsRead).map((a) => a.asset_key));
   const only = options.domain?.toLowerCase();
   const proved = rowsOf("proofs", proofRead)
-    .filter((p) => isVerificationCurrent(p))
+    // A site marked as not to be tested isn't started, whatever its proof (UP-02).
+    .filter((p) => isVerificationCurrent(p) && !offLimits.has(p.domain.toLowerCase()))
     .sort((a, b) => Date.parse(b.verified_at ?? "") - Date.parse(a.verified_at ?? ""))
     .map((p) => p.domain.toLowerCase());
   if (proved.length === 0 || (only !== undefined && !proved.includes(only))) return { status: "not_proved", added: [], limit };

@@ -1578,6 +1578,7 @@ Reads are limited to 600 an hour, edits to 120.
 - `GET /api/asset-register` returns `{ assets, nextCursor, summary, kinds, role, readOnly, kindsComplete }`.
   Filters: `kind`, `status` (default active and unknown), `criticality`,
   `environment` (or `none`), `internet_facing` (`yes`/`no`/`unknown`),
+  `ownership` (`confirmed`, `ours`, `third_party`, `excluded` or `undecided`),
   `responsible` (`me`, `unassigned` or a user id), `seen_by` (a source kind),
   `last_seen_before` (a date), `q` (name prefix), `sort` (`name`,
   `criticality`, `last_seen`) and `cursor`. 50 rows a page. Each asset has
@@ -1591,16 +1592,19 @@ Reads are limited to 600 an hour, edits to 120.
   (30 an hour). It is the whole list or an error, never part of it: over 20,000
   matches is a `400`, and a failed plan check a `503`. Audited as `asset.exported`
   with the filters used and the count.
-- `GET /api/asset-register/{id}` returns `{ asset, internet_facing, responsible_label, sources, events, editable, people, known, role }`:
+- `GET /api/asset-register/{id}` returns `{ asset, internet_facing, ownership, responsible_label, sources, events, editable, people, known, role }`:
   the asset, where it was seen, its newest 100 events, the fields the caller
   may change, the team people it can be assigned to, and what its source
   knows now (the estate map host, the device or the kit item).
-- `PATCH /api/asset-register/{id} { criticality?, environment?, internet_facing_manual?, internet_facing_note?, status?: "retired" | "active", responsible_user?, responsible_name?, display_name?, notes? }`
+- `PATCH /api/asset-register/{id} { criticality?, environment?, internet_facing_manual?, internet_facing_note?, ownership_mark?: "ours" | "third_party" | "excluded", status?: "retired" | "active", responsible_user?, responsible_name?, display_name?, notes? }`
   changes only the fields sent (`null` or `""` clears one). The owner and
   team admins may change everything; developers only the responsible person,
   display name and notes (`403` otherwise). Criticality and environment are
-  mirrored onto the host's monitored sites. Audited as
-  `asset.context_changed`, `asset.responsible_changed`, `asset.retired` and
+  mirrored onto the host's monitored sites. `ownership_mark` is for websites
+  only (`400` otherwise), and `409` when a monitored site would be put off
+  limits. Each asset's `ownership` is worked out from the mark and the current
+  proof, so `confirmed` can't be sent. Audited as
+  `asset.context_changed`, `asset.ownership_changed`, `asset.responsible_changed`, `asset.retired` and
   `asset.reactivated`.
 - `PUT /api/asset-register/site { monitoredTargetId, criticality, environment }`
   is the monitored-sites card's save: the same write as the register, so the

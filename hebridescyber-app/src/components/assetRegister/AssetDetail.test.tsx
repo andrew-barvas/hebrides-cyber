@@ -16,6 +16,9 @@ const detail = (over: Partial<DetailResponse> = {}, asset: Partial<DetailRespons
     criticality: "normal",
     environment: null,
     internet_facing_manual: null,
+    ownership_mark: null,
+    ownership_set_at: null,
+    ownership_set_by: null,
     internet_facing_note: null,
     status: "active",
     status_reason: "seen",
@@ -29,6 +32,7 @@ const detail = (over: Partial<DetailResponse> = {}, asset: Partial<DetailRespons
     ...asset,
   },
   internet_facing: { value: "yes", basis: "evidence", conflict: false, evidenceAt: "2026-12-10T00:00:00Z" },
+  ownership: "confirmed",
   responsible_label: null,
   sources: [
     { source: "monitored_target", discovered_via: null, first_linked_at: "2026-11-01T00:00:00Z", last_seen_at: null, removed_at: null, removed_reason: null },
@@ -99,6 +103,32 @@ describe("AssetDetail", { timeout: 15_000 }, () => {
     expect(screen.getByText("by a person")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Back to the register" })).toHaveAttribute("href", "/dashboard/assets/register");
     expect(fetchMock).toHaveBeenCalledWith(`/api/asset-register/${ID}`, expect.anything());
+  });
+
+  it("says whose the site is, and marks it", async () => {
+    respond(200, detail({ ownership: "undecided", editable: ["ownership"] }));
+    respond(200, { ok: true, changed: true });
+    respond(200, detail({ ownership: "excluded", editable: ["ownership"] }, { ownership_mark: "excluded", ownership_set_at: "2026-12-27T00:00:00Z" }));
+    render(<AssetDetail token="t" id={ID} />);
+    const user = userEvent.setup();
+    expect(await screen.findByText("Not decided")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Leave it alone" }));
+    expect(await screen.findByText("Leave alone")).toBeInTheDocument();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ ownership_mark: "excluded" });
+    expect(screen.getByText(/Last decided 27 Dec 2026/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Leave it alone" })).not.toBeInTheDocument();
+  });
+
+  it("offers no change to someone who can't make one, and nothing for a device", async () => {
+    respond(200, detail({ editable: [] }));
+    const { unmount } = render(<AssetDetail token="t" id={ID} />);
+    expect(await screen.findByText("Proved yours")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Leave it alone" })).not.toBeInTheDocument();
+    unmount();
+    respond(200, detail({ ownership: null }, { kind: "device" }));
+    render(<AssetDetail token="t" id={ID} />);
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.queryByText("Whose it is")).not.toBeInTheDocument();
   });
 
   it("saves an edit with only the changed fields, then reloads", async () => {

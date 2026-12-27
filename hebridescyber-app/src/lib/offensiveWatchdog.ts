@@ -12,6 +12,7 @@ import { describeRefusal, evaluateOffensiveGate, type OffensiveGateDecision } fr
 import { loadEngagementScopeFacts } from "./exploitability/load";
 import { scopeHostFromUrl } from "./exploitability/scope/scopeGuard";
 import { currentHalt, HaltController, runWithHalt } from "./toolHalt";
+import { loadOffLimits } from "./assetRegister/ownershipStore";
 import { forPublicLog } from "./publicLog";
 
 /** How often the gate is asked again during an offensive run. */
@@ -88,6 +89,10 @@ async function hostsForRun(admin: SupabaseClient, job: { owner: string; target_u
   const facts = await loadEngagementScopeFacts(admin, engagementId, target);
   if (facts.lookupFailed || facts.engagement?.owner !== job.owner) return [target];
   const excluded = new Set(facts.scopeHosts.filter((h) => !h.included).map((h) => h.host.toLowerCase()));
+  // Hosts the customer has since put off limits (UP-02). Unreadable: the target alone, which the gate has just checked.
+  const offLimits = await loadOffLimits(admin, job.owner);
+  if (!offLimits.ok) return [target];
+  for (const a of offLimits.rows) excluded.add(a.asset_key);
   return [target, ...facts.scopeHosts.filter((h) => h.included && !excluded.has(h.host.toLowerCase())).map((h) => h.host)];
 }
 

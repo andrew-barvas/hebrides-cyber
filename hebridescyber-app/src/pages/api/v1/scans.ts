@@ -16,6 +16,7 @@
 // callers now poll GET /api/v1/scans/{id} (already returns a pending shape
 // with `status`, see pendingScanReport in scanReport.ts — needed no changes)
 // or use webhooks, which were already the documented "don't poll" option.
+import { refusalText } from "@/lib/assetRegister/ownershipStore";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { validateNoSsrf, hostnameFromUrl, isDomainVerified } from "@/lib/ownership";
@@ -113,7 +114,7 @@ async function createScan(req: NextApiRequest, res: NextApiResponse, ownerId: st
 
   if (!(await isDomainVerified(supabaseAdmin, ownerId, targetUrl))) {
     return res.status(403).json({
-      error: `Domain "${domain}" is not verified for this account. Verify it in the dashboard before scanning it via the API.`,
+      error: await refusalText(supabaseAdmin, ownerId, targetUrl, `Domain "${domain}" is not verified for this account. Verify it in the dashboard before scanning it via the API.`),
       domain,
     });
   }

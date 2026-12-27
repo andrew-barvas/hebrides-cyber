@@ -19,6 +19,8 @@
 // Every read and write uses the service role. Before migration 098 queueing
 // reports migrationPending (the caller then alerts the old way) and the sweep
 // and worker hook do nothing.
+import { isOffLimits } from "../assetRegister/ownershipState";
+import { siteMark } from "../assetRegister/ownershipStore";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import { chunk, readAllRows } from "../pagedRead";
@@ -82,7 +84,7 @@ export async function queueKevRechecks(supabase: SupabaseClient, ownerId: string
   for (const [host, h] of hosts) {
     const queued = await queueHost(supabase, ownerId, host, h.scanId);
     if (!queued.ok) {
-      out.errors.push(`owner ${ownerId}: could not queue a recheck of ${host}: ${queued.error}`);
+      if (!queued.offLimits) out.errors.push(`owner ${ownerId}: could not queue a recheck of ${host}: ${queued.error}`);
       // Couldn't recheck: alerted on the last scan by the sweep later this run.
       await supabase.from("emerging_threat_alerts").update({ recheck_status: "unverified", rechecked_at: now.toISOString() }).in("id", h.rowIds);
       continue;
@@ -94,7 +96,8 @@ export async function queueKevRechecks(supabase: SupabaseClient, ownerId: string
   return out;
 }
 
-type Queued = { ok: true; recheckId: string; created: boolean } | { ok: false; error: string };
+/** offLimits: the customer said not to test the site, so not queuing it is right and not an error. */
+type Queued = { ok: true; recheckId: string; created: boolean } | { ok: false; error: string; offLimits?: true };
 
 async function openRecheck(supabase: SupabaseClient, ownerId: string, host: string): Promise<{ id: string } | null> {
   const { data } = await supabase
@@ -115,6 +118,9 @@ async function queueHost(supabase: SupabaseClient, ownerId: string, host: string
   const { data: scan } = scanId ? await supabase.from("scans").select("target_url").eq("id", scanId).maybeSingle() : { data: null };
   const targetUrl = (scan as { target_url?: string } | null)?.target_url;
   if (!targetUrl) return { ok: false, error: "its scan has no target URL" };
+  const mark = await siteMark(supabase, ownerId, targetUrl);
+  if (mark === "error") return { ok: false, error: "could not read whether the site may be tested" };
+  if (isOffLimits(mark)) return { ok: false, error: "marked as not to be tested", offLimits: true };
 
   // The worker re-checks SSRF and domain ownership before it runs this, so a
   // recheck never leaves the customer's verified scope.

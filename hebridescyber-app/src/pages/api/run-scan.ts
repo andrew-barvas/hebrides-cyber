@@ -18,6 +18,8 @@
 // anymore — the scheduled queue calls executeScan() directly instead of
 // going through this HTTP round-trip (see src/scripts/enqueue-scheduled-scans.ts).
 import type { NextApiRequest, NextApiResponse } from "next";
+import { refusalText, siteMark } from "@/lib/assetRegister/ownershipStore";
+import { isOffLimits } from "@/lib/assetRegister/ownershipState";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { validateNoSsrf, isDomainVerified } from "@/lib/ownership";
@@ -50,6 +52,9 @@ async function isOwnershipVerified(
 ): Promise<boolean> {
   if (await isDomainVerified(supabaseAdmin, ownerId, targetUrl)) return true;
   if (!allowDevTokenVerification) return false;
+  // A site marked as not to be tested stays that way in development too.
+  const mark = await siteMark(supabaseAdmin, ownerId, targetUrl);
+  if (mark === "error" || isOffLimits(mark)) return false;
 
   // DEV-ONLY fallback — proves the caller received the token from step 1,
   // NOT that they control the domain.
@@ -240,7 +245,7 @@ async function handleScan(req: NextApiRequest, res: NextApiResponse) {
   // scan, so this is the only branch that verifies ownership and enqueues.
   if (!(await isOwnershipVerified(scan.owner, scan.target_url, scan.proof_token, req))) {
     return res.status(401).json({
-      error: "This domain hasn't been verified yet — verify it under Dashboard → Assets, then run your scan again.",
+      error: await refusalText(supabaseAdmin, scan.owner, scan.target_url, "This domain hasn't been verified yet — verify it under Dashboard → Assets, then run your scan again."),
       code: "domain_not_verified",
     });
   }

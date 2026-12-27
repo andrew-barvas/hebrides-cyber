@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import type { ReviewState } from "@/lib/hostReview";
+import type { Decision, ReviewState } from "@/lib/hostReview";
 import { readAllRows } from "@/lib/pagedRead";
 import { supabase } from "@/lib/supabaseClient";
 
@@ -64,7 +64,7 @@ export default function AssetInventory({ token }: { token: string }) {
     void load();
   }, [load]);
 
-  async function decide(hosts: AssetRow[], decision: "accepted" | "rejected") {
+  async function decide(hosts: AssetRow[], decision: Decision) {
     setBusy(true);
     setError(null);
     try {
@@ -99,6 +99,7 @@ export default function AssetInventory({ token }: { token: string }) {
   // Any account's hosts can be in the list (a team member sees the owner's), so a bulk decision is per site.
   const waiting = groupByTarget(rows.filter((r) => r.review_state === "candidate"));
   const rejected = rows.filter((r) => r.review_state === "rejected");
+  const others = rows.filter((r) => r.review_state === "third_party");
   const groups = groupByTarget(rows.filter((r) => r.review_state === "accepted"));
 
   return (
@@ -114,7 +115,7 @@ export default function AssetInventory({ token }: { token: string }) {
             Are these yours?
           </h3>
           <p className="mt-1 text-sm text-cybermuted">
-            We found these under your domains. Until you accept one, we only check its public records, its certificate and whether it points at a cloud service that has been deleted. Once you do, your scans check it as a website too.
+            We found these under your domains. Until you accept one, we only check its public records, its certificate and whether it points at a cloud service that has been deleted. Once you do, your scans check it as a website too. If it belongs to a supplier, say it&apos;s someone else&apos;s. Reject it and we leave it alone.
           </p>
           {waiting.map((group) => (
             <div key={group.targetUrl} className="mt-3 border-t border-cyberborder pt-3">
@@ -130,9 +131,12 @@ export default function AssetInventory({ token }: { token: string }) {
                 {group.subdomains.map((h) => (
                   <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                     <span className="break-all font-mono text-sm text-cybertext">{h.hostname}</span>
-                    <span className="flex gap-2">
+                    <span className="flex flex-wrap gap-2">
                       <Button size="sm" disabled={busy} aria-label={`Accept ${h.hostname}`} onClick={() => void decide([h], "accepted")}>
                         Accept
+                      </Button>
+                      <Button size="sm" variant="ghost" disabled={busy} aria-label={`${h.hostname} is someone else's`} onClick={() => void decide([h], "third_party")}>
+                        Someone else&apos;s
                       </Button>
                       <Button size="sm" variant="ghost" disabled={busy} aria-label={`Reject ${h.hostname}`} onClick={() => void decide([h], "rejected")}>
                         Reject
@@ -174,12 +178,19 @@ export default function AssetInventory({ token }: { token: string }) {
           )}
         </div>
       ))}
-      {rejected.length > 0 && (
-        <details className="text-sm">
-          <summary className="cursor-pointer py-1 text-cybermuted">Rejected ({rejected.length})</summary>
-          <p className="mt-1 text-xs text-cybermuted">We don&apos;t check these or tell you about them.</p>
+      {(
+        [
+          ["Someone else's", others, "We only read their public records and certificate. We never scan them as websites."],
+          ["Rejected", rejected, "We don't check these or tell you about them."],
+        ] as const
+      ).filter(([, hosts]) => hosts.length > 0).map(([title, hosts, about]) => (
+        <details key={title} className="text-sm">
+          <summary className="cursor-pointer py-1 text-cybermuted">
+            {title} ({hosts.length})
+          </summary>
+          <p className="mt-1 text-xs text-cybermuted">{about}</p>
           <ul className="mt-2 space-y-1">
-            {rejected.map((h) => (
+            {hosts.map((h) => (
               <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
                 <span className="break-all font-mono text-xs text-cybertext/60">{h.hostname}</span>
                 <Button size="sm" variant="ghost" disabled={busy} aria-label={`Accept ${h.hostname} after all`} onClick={() => void decide([h], "accepted")}>
@@ -189,7 +200,7 @@ export default function AssetInventory({ token }: { token: string }) {
             ))}
           </ul>
         </details>
-      )}
+      ))}
     </div>
   );
 }

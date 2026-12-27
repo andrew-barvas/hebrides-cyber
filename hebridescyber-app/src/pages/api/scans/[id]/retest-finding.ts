@@ -17,6 +17,8 @@
 //
 // GET ?checkId= on the new scan says what it proved: still present, fixed, or
 // not checked. "Not seen" is only "fixed" if the check that found it ran.
+import { isOffLimits, OFF_LIMITS_TEXT } from "@/lib/assetRegister/ownershipState";
+import { siteMark } from "@/lib/assetRegister/ownershipStore";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
@@ -183,6 +185,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Q4 #18: a team 'admin'/'developer' can retest on the owner's behalf; the
   // new scan/job rows still belong to the owner (scan.owner), not the caller.
   const actingOwnerId = scan.owner;
+  const mark = await siteMark(supabaseAdmin, actingOwnerId, scan.target_url);
+  if (mark === "error") return respondInternalError(res, ROUTE, null, { publicMessage: "Could not check whether this site may be scanned. Try again shortly." });
+  if (isOffLimits(mark)) return res.status(409).json({ error: OFF_LIMITS_TEXT[mark], code: "off_limits" });
 
   const { data: result } = await supabaseAdmin
     .from("scan_results")

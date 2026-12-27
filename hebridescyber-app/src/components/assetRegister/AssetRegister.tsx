@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { CircleHelp, CircleCheck, Archive, Globe, GlobeLock, TriangleAlert } from "lucide-react";
+import { CircleHelp, CircleCheck, Archive, Globe, GlobeLock, TriangleAlert, ShieldCheck, Users, Ban } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -18,6 +18,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CRITICALITY_LABELS, ENVIRONMENT_LABELS, KIND_LABELS, SOURCE_LABELS, STATUS_LABELS } from "@/lib/assetRegister/labels";
 import type { AssetKind } from "@/lib/assetRegister/keys";
+import { OWNERSHIP_LABELS, OWNERSHIP_STATES, type OwnershipState } from "@/lib/assetRegister/ownershipState";
 import type { AssetStatus, SourceKind, StatusReason } from "@/lib/assetRegister/sync";
 import type { EffectiveInternetFacing } from "@/lib/assetRegister/internetFacing";
 import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
@@ -42,6 +43,8 @@ export type RegisterRow = {
   context_updated_at: string | null;
   seen_by: SourceKind[];
   internet_facing: EffectiveInternetFacing;
+  /** Null for anything but a website. */
+  ownership: OwnershipState | null;
 };
 
 type Summary = { byKind: Partial<Record<AssetKind, number>>; unknown: number; unassigned: number; noCriticality: number };
@@ -54,6 +57,7 @@ export type RegisterFilters = {
   criticality: "low" | "normal" | "high" | "";
   environment: "production" | "staging" | "development" | "test" | "none" | "";
   internet_facing: "yes" | "no" | "unknown" | "";
+  ownership: OwnershipState | "";
   responsible: "me" | "unassigned" | "";
   seen_by: SourceKind | "";
   last_seen_before: string;
@@ -67,6 +71,7 @@ export const DEFAULT_REGISTER_FILTERS: RegisterFilters = {
   criticality: "",
   environment: "",
   internet_facing: "",
+  ownership: "",
   responsible: "",
   seen_by: "",
   last_seen_before: "",
@@ -78,7 +83,7 @@ export const DEFAULT_REGISTER_FILTERS: RegisterFilters = {
 export function registerQuery(f: RegisterFilters, account: string, cursor: string | null): string {
   const p = new URLSearchParams();
   if (account) p.set("account", account);
-  for (const key of ["kind", "status", "criticality", "environment", "internet_facing", "responsible", "seen_by", "last_seen_before"] as const) {
+  for (const key of ["kind", "status", "criticality", "environment", "internet_facing", "ownership", "responsible", "seen_by", "last_seen_before"] as const) {
     if (f[key]) p.set(key, f[key]);
   }
   if (f.q.trim()) p.set("q", f.q.trim());
@@ -127,12 +132,26 @@ export function InternetFacingBadge({ value }: { value: EffectiveInternetFacing 
   );
 }
 
+const OWNERSHIP_ICON: Record<OwnershipState, typeof CircleCheck> = { confirmed: ShieldCheck, ours: CircleCheck, third_party: Users, excluded: Ban, undecided: CircleHelp };
+
+/** Whose a website is, as an icon plus words. */
+export function OwnershipBadge({ state }: { state: OwnershipState }) {
+  const Icon = OWNERSHIP_ICON[state];
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs text-cybertext">
+      <Icon className={cn("size-3.5", state === "confirmed" ? "text-neon" : state === "undecided" ? "text-warning" : "text-cybermuted")} aria-hidden="true" />
+      {OWNERSHIP_LABELS[state]}
+    </span>
+  );
+}
+
 const COLUMNS = [
   { key: "kind", label: "Kind" },
   { key: "responsible", label: "Owner" },
   { key: "criticality", label: "Criticality" },
   { key: "environment", label: "Environment" },
   { key: "internet", label: "Internet-facing" },
+  { key: "ownership", label: "Whose it is" },
   { key: "status", label: "Status" },
   { key: "findings", label: "Open findings" },
   { key: "last_seen", label: "Last seen" },
@@ -337,6 +356,7 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
             options={[["", "Any"], ["production", "Production"], ["staging", "Staging"], ["development", "Development"], ["test", "Test"], ["none", "Not set"]]}
           />
           <FilterSelect id="f-net" label="Internet-facing" value={filters.internet_facing} onChange={(v) => set("internet_facing", v)} options={[["", "Any"], ["yes", "Yes"], ["no", "No"], ["unknown", "Unknown"]]} />
+          <FilterSelect id="f-whose" label="Whose it is" value={filters.ownership} onChange={(v) => set("ownership", v)} options={[["", "Any"], ...OWNERSHIP_STATES.map((s) => [s, OWNERSHIP_LABELS[s]] as [OwnershipState, string])]} />
           <FilterSelect id="f-owner" label="Owner" value={filters.responsible} onChange={(v) => set("responsible", v)} options={[["", "Anyone"], ["me", "Mine"], ["unassigned", "Unassigned"]]} />
           <FilterSelect
             id="f-seen"
@@ -453,6 +473,7 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
                         <InternetFacingBadge value={r.internet_facing} />
                       </td>
                     )}
+                    {show("ownership") && <td className="px-3 py-2">{r.ownership ? <OwnershipBadge state={r.ownership} /> : <span className="text-cybermuted">—</span>}</td>}
                     {show("status") && (
                       <td className="px-3 py-2">
                         <StatusBadge status={r.status} reappeared={Boolean(r.reappeared_at)} />
@@ -489,6 +510,14 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
                   <dd>
                     <InternetFacingBadge value={r.internet_facing} />
                   </dd>
+                  {r.ownership && (
+                    <>
+                      <dt className="text-cybermuted">Whose it is</dt>
+                      <dd>
+                        <OwnershipBadge state={r.ownership} />
+                      </dd>
+                    </>
+                  )}
                   <dt className="text-cybermuted">Last seen</dt>
                   <dd className="text-cybertext">{shortDate(r.last_seen_at)}</dd>
                 </dl>

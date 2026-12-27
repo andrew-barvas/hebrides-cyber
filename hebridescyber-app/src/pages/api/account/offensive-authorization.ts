@@ -8,6 +8,7 @@
 // own the monitored target, and explicitly acknowledge that the platform will
 // send real attack traffic at the host. Session only — never an API key —
 // because it authorises something with real-world impact.
+import { refusalText } from "@/lib/assetRegister/ownershipStore";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
@@ -83,7 +84,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // admin shortcut (isDomainVerifiedByOwner): this consents to attack traffic.
   const verified = await isDomainVerifiedByOwner(supabaseAdmin, caller.ownerId, targetUrl).catch(() => null);
   if (verified === null) return res.status(500).json({ error: "Could not check domain verification — try again." });
-  if (!verified) return res.status(409).json({ error: "Verify you control this domain before authorising offensive scanning.", reason: "domain_not_verified" });
+  if (!verified) return res.status(409).json({ error: await refusalText(supabaseAdmin, caller.ownerId, targetUrl, "Verify you control this domain before authorising offensive scanning."), reason: "domain_not_verified" });
 
   const post = body as z.infer<typeof postBodySchema>;
 

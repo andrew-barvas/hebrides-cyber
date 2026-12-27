@@ -9,7 +9,8 @@
 //     register and single-asset edits on every paid plan; device rows follow
 //     the device agent's gate and kit rows Kit Watch's (Pro and above).
 //   - Roles (§10.2, OT-84 Q4 decided 2026-12-14): the account owner and team
-//     admins change criticality, environment, internet-facing and status;
+//     admins change criticality, environment, internet-facing, whose it is
+//     and status;
 //     developers also set the responsible person, display name and notes;
 //     members and auditors only view.
 //   - Devices are visible to the account owner only (§10.3, the default while
@@ -30,11 +31,11 @@ export function assetRegisterEnabled(env: Record<string, string | undefined> = p
 export const REGISTER_ROLES = ["owner", "admin", "developer", "member", "auditor"] as const;
 export type RegisterRole = (typeof REGISTER_ROLES)[number];
 
-export const EDIT_FIELDS = ["criticality", "environment", "internet_facing", "status", "responsible", "display_name", "notes"] as const;
+export const EDIT_FIELDS = ["criticality", "environment", "internet_facing", "ownership", "status", "responsible", "display_name", "notes"] as const;
 export type AssetEditField = (typeof EDIT_FIELDS)[number];
 
 /** Business decisions: account owner and team admins only. */
-const ADMIN_FIELDS: ReadonlySet<AssetEditField> = new Set(["criticality", "environment", "internet_facing", "status"]);
+const ADMIN_FIELDS: ReadonlySet<AssetEditField> = new Set(["criticality", "environment", "internet_facing", "ownership", "status"]);
 /** Day-to-day upkeep: developers as well. */
 const UPKEEP_FIELDS: ReadonlySet<AssetEditField> = new Set(["responsible", "display_name", "notes"]);
 

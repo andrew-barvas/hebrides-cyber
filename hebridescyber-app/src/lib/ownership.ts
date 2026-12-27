@@ -11,6 +11,8 @@ import { isBlockedIpv4, isBlockedIpv6 } from "./restrictedAddress";
 
 export { mappedIpv4 } from "./restrictedAddress";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isOffLimits } from "./assetRegister/ownershipState";
+import { siteMark } from "./assetRegister/ownershipStore";
 import { isVerificationCurrent, type VerificationTimes } from "./verificationExpiry";
 
 // ---- SSRF protection -------------------------------------------------------
@@ -91,6 +93,10 @@ export function hostnameFromUrl(targetUrl: string): string {
  * flag as isFreeTierExhausted (src/lib/freeTier.ts): they need to test
  * scans against arbitrary targets without going through the DNS/file
  * verification dance every time.
+ *
+ * A site marked as someone else's or to leave alone (UP-02) is refused for
+ * everyone, admins and proved owners included. Being here, that covers every
+ * caller; a mark that can't be read refuses too.
  */
 export async function isDomainVerified(
   supabaseAdmin: SupabaseClient,
@@ -98,7 +104,7 @@ export async function isDomainVerified(
   targetUrl: string
 ): Promise<boolean> {
   const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", ownerId).maybeSingle();
-  if (user?.is_admin) return true;
+  if (user?.is_admin) return mayTest(supabaseAdmin, ownerId, targetUrl);
   return isDomainVerifiedByOwner(supabaseAdmin, ownerId, targetUrl);
 }
 
@@ -122,7 +128,14 @@ export async function isDomainVerifiedByOwner(
     return false;
   }
 
-  return isVerificationCurrent(await loadVerificationTimes(supabaseAdmin, ownerId, domain));
+  if (!isVerificationCurrent(await loadVerificationTimes(supabaseAdmin, ownerId, domain))) return false;
+  return mayTest(supabaseAdmin, ownerId, targetUrl);
+}
+
+/** Whether the customer has left this site open to testing. Says nothing about proof. */
+async function mayTest(supabaseAdmin: SupabaseClient, ownerId: string, targetUrl: string): Promise<boolean> {
+  const mark = await siteMark(supabaseAdmin, ownerId, targetUrl);
+  return mark !== "error" && !isOffLimits(mark);
 }
 
 /**

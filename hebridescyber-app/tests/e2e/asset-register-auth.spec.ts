@@ -30,6 +30,7 @@ const listRow = (over: Record<string, unknown> = {}) => ({
   context_updated_at: null,
   seen_by: ["monitored_target", "scan_inventory"],
   internet_facing: evidence,
+  ownership: "confirmed",
   ...over,
 });
 
@@ -66,6 +67,7 @@ const detail = (asset: Record<string, unknown>, over: Record<string, unknown> = 
     ...asset,
   },
   internet_facing: evidence,
+  ownership: "confirmed",
   responsible_label: null,
   sources: [{ source: "monitored_target", discovered_via: null, first_linked_at: "2026-11-01T00:00:00Z", last_seen_at: null, removed_at: null, removed_reason: null }],
   events: [{ id: 1, at: "2026-11-01T00:00:00Z", kind: "first_seen", from_value: null, to_value: null, actor: null, detail: null }],
