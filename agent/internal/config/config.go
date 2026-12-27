@@ -53,8 +53,7 @@ func Load(path string) (Config, error) {
 }
 
 // Save writes the config readable by its owner only (0600; on Windows the
-// ProgramData ACL applies, and the packaging step tightens it to
-// Administrators and SYSTEM).
+// folder's ACL applies, which install.ps1 sets to Administrators and SYSTEM).
 func Save(path string, c Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

@@ -4,7 +4,7 @@ import { test, expect } from "@playwright/test";
 // public/ci/. The downloads it links to must actually be served.
 test("CI guide lists every CI system and its downloads are served", async ({ page, request }) => {
   await page.goto("/docs/ci");
-  await expect(page.getByRole("heading", { level: 1, name: /Security scans in your CI pipeline/i })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /Security gates for your CI\/CD pipeline/i })).toBeVisible();
 
   for (const name of ["GitHub Actions", "GitLab CI", "Azure DevOps", "Bitbucket Pipelines", "Jenkins"]) {
     await expect(page.getByRole("heading", { level: 3, name })).toBeVisible();

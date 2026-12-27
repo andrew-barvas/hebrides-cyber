@@ -18,6 +18,7 @@
   --color-cybermuted: rgb(var(--c-muted));
   --color-danger: rgb(var(--c-danger));
   --color-warning: rgb(var(--c-warning));
+  --color-chart-warning: rgb(var(--c-chart-warning));
   --color-background: rgb(var(--c-bg));
   --color-foreground: rgb(var(--c-text));
 
@@ -116,6 +117,7 @@
   --c-muted: 97 105 113;
   --c-danger: 185 28 28; /* red-700 — same light-mode swap as .text-red-400 below */
   --c-warning: 180 83 9; /* amber-700 */
+  --c-chart-warning: 217 119 6; /* fills only: further from the red than the text amber */
 }
 
 .dark {
@@ -131,6 +133,7 @@
   --c-muted: 151 153 156; /* 6.9:1 on --c-bg, 6.4:1 on --c-panel */
   --c-danger: 248 113 113; /* red-400 */
   --c-warning: 251 191 36; /* amber-400 */
+  --c-chart-warning: 251 191 36;
 }
 
 /* Print palette — what "Download PDF" (window.print() on the scan report)
@@ -160,6 +163,7 @@
     --c-muted: 51 65 85; /* slate-700 */
     --c-danger: 185 28 28;
     --c-warning: 180 83 9;
+    --c-chart-warning: 217 119 6;
   }
 }
 
