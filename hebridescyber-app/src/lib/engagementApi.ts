@@ -1,7 +1,5 @@
-// What an API key may be shown about the account's own penetration tests: the
-// same as the engagement page, field by field, and no more. No route uses it
-// yet: a key needs a scope of its own for this, which the database doesn't
-// allow yet (api_keys_scopes_check, migration 153).
+// What /api/v1/engagements answers with (docs/EXPLOIT-API.md): the same as the
+// customer's engagement page, field by field, and no more.
 //
 // - Findings are the ones on the work list (loadTestFindings): confirmed ones,
 //   from the report once it is published. Never a draft or a withdrawn one.
@@ -15,6 +13,8 @@ import { scoreCvss31 } from "./cvss";
 import { areaName, listOf } from "./engagementCoverage";
 import { loadFixDates } from "./engagementFixDates";
 import { loadCoverage, type Loaded } from "./engagementProgress";
+import { engagementReportJson } from "./engagementReportJson";
+import { loadEngagementReportForPdf } from "./engagementReportPdf";
 import type { RetestStatus } from "./engagementReportRules";
 import { loadRetests } from "./engagementRetests";
 import type { EngagementRow } from "./engagements";
@@ -162,4 +162,22 @@ export async function loadApiFindings(admin: SupabaseClient, owner: string, id: 
     });
   }
   return { ok: true, data: out.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.host.localeCompare(b.host) || a.title.localeCompare(b.title)) };
+}
+
+/** The published report, as the customer's own JSON file. Null when this account has no such engagement or its report isn't published. */
+export async function loadApiReport(admin: SupabaseClient, owner: string, id: string): Promise<Loaded<ReturnType<typeof engagementReportJson> | null>> {
+  const engagement = await admin.from("engagements").select("id").eq("id", id).eq("owner", owner).maybeSingle();
+  if (engagement.error) return { ok: false, error: engagement.error };
+  if (!engagement.data) return { ok: true, data: null };
+  const report = await admin.from("engagement_reports").select("id").eq("engagement_id", id).maybeSingle();
+  if (report.error) return { ok: false, error: report.error };
+  if (!report.data) return { ok: true, data: null };
+  try {
+    const loaded = await loadEngagementReportForPdf(admin, (report.data as { id: string }).id);
+    // The status read with the content decides, so a report just taken back to draft isn't given.
+    if (!loaded || loaded.owner !== owner || loaded.report.status === "draft") return { ok: true, data: null };
+    return { ok: true, data: engagementReportJson(loaded) };
+  } catch (err) {
+    return { ok: false, error: { message: (err as Error).message } };
+  }
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ERRORS, NOTICE_MONTHS, referenceGroups, SCOPES, type Field, type ReferenceEntry } from "@/lib/apiContract/reference";
+import { ERRORS, NOTICE_MONTHS, publishedScopeHelp, referenceGroups, type Field, type ReferenceEntry } from "@/lib/apiContract/reference";
 
 // Built once at deploy time from the same contract as /openapi.json.
 export const dynamic = "force-static";
@@ -150,7 +150,7 @@ export default function ApiReferencePage() {
           <h2 id="scopes" className="mb-4 text-2xl font-bold">Scopes</h2>
           <p className="mb-4 text-sm text-cybertext/80">A key can do only what its scopes say. Choose the fewest it needs.</p>
           <dl className="space-y-3 text-sm">
-            {SCOPES.map((s) => (
+            {publishedScopeHelp().map((s) => (
               <div key={s.scope}>
                 <dt className="font-mono text-xs text-neon">{s.scope}</dt>
                 <dd className="text-cybertext/70">{s.help}</dd>
