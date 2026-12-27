@@ -466,7 +466,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
       }
       // A key's last use and the month's count of calls are the only record kept.
       const after = await snapshot();
-      expect([...after].filter(([t, rows]) => rows !== before.get(t)).map(([t]) => t).filter((t) => t !== "api_keys" && t !== "account_usage")).toEqual([]);
+      expect([...after].filter(([t, rows]) => rows !== before.get(t)).map(([t]) => t).filter((t) => t !== "api_keys" && t !== "usage_monthly")).toEqual([]);
     });
   });
 
