@@ -583,7 +583,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         const dev = await c.query("insert into agent_devices (owner, name, token_hash, token_prefix) values ($1, 'Reception PC', repeat('e', 64), 'hcd_abcdefgh') returning id", [A]);
         await c.query("insert into agent_inventories (device_id, owner, inventory) values ($1, $2, '{}'::jsonb)", [dev.rows[0].id, A]);
       });
-      for (const table of ["agent_devices", "agent_inventories"]) {
+      for (const table of ["agent_devices", "agent_inventories", "agent_device_days"]) {
         expect(await count(asA, `select 1 from ${table}`)).toBe(0);
         expect(await count(anon, `select 1 from ${table}`)).toBe(0);
       }

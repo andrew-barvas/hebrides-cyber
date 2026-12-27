@@ -101,7 +101,7 @@ the binary in `/usr/bin`:
 
 - Linux: `packaging/linux/hebrides-agent.service` + `.timer` (systemd).
 - macOS: `packaging/macos/uk.co.hebridescyber.agent.plist` (launchd).
-- Windows: `packaging/windows/register-task.ps1` (Task Scheduler, as SYSTEM).
+- Windows: `packaging/windows/install.ps1` sets this up (Task Scheduler, as SYSTEM), and `uninstall.ps1` removes it.
 
 ## Releases
 

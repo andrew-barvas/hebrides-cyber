@@ -122,8 +122,9 @@ exist:
    sign.
 5. Run the workflow by hand and check the `windows` job is green.
 
-It releases one `.zip` per architecture holding the signed `hebrides-agent.exe`
-and `register-task.ps1`.
+It releases one `.zip` per architecture holding the signed `hebrides-agent.exe`,
+`install.ps1` and `uninstall.ps1`. `agent.yml` runs both scripts, unsigned, on a real
+Windows machine on every change.
 
 ## macOS: Developer ID and notarisation (OT-71)
 

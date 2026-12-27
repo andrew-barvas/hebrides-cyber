@@ -20,7 +20,6 @@ const SLOW_EMAIL = "slow@other.example";
 const pg = (iso: unknown) => String(iso).replace(/.000Z$/, "+00:00");
 
 const METRICS = {
-  funnel: null,
   totalCustomers: 1,
   activeSubscriptions: 1,
   totalScans: 0,
@@ -30,6 +29,7 @@ const METRICS = {
   mrrUsd: 0,
   revenue: { payingMrrGbp: 0, payingCount: 0, compedCount: 0, bespokeCount: 0, unknownPeriodCount: 0, byPlan: [], pastDueCount: 0, newSubs30d: 0, cancellations30d: 0, cancelReasons90d: [], churnRatePct: null },
   recentSignups: [],
+  funnel: null,
 };
 
 type Engagement = Record<string, unknown> & { state: string };

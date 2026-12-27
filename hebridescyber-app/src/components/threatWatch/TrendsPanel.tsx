@@ -8,11 +8,20 @@
 
 import { useEffect, useState } from "react";
 import { TrendingUp } from "lucide-react";
+import { ColumnChart } from "@/components/charts/ColumnChart";
+import type { ChartPart } from "@/components/charts/tones";
 import { Card, CardTitle } from "@/components/ui/card";
 import { fixTimeText, type TrendMonth } from "@/lib/threatWatch/trends";
 import { callApi, withAccount } from "./api";
 
+const OPEN_PARTS: readonly ChartPart[] = [{ key: "open", label: "Open and Exposed", tone: "danger" }];
+const FIX_PARTS: readonly ChartPart[] = [
+  { key: "late", label: "After the deadline", tone: "warning" },
+  { key: "inTime", label: "Within the deadline", tone: "good" },
+];
 const monthName = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+
+const columnName = (m: TrendMonth) => `${monthName(m.month)}${m.partial ? " so far" : ""}`;
 
 export function TrendsPanel({ token, account }: { token: string; account?: string }) {
   const [state, setState] = useState<{ kind: "loading" } | { kind: "hidden" } | { kind: "error" } | { kind: "ready"; trends: TrendMonth[] }>({ kind: "loading" });
@@ -38,6 +47,26 @@ export function TrendsPanel({ token, account }: { token: string; account?: strin
       {state.kind === "error" ? (
         <p className="text-sm text-warning">We couldn&apos;t read the history just now, so there are no trends to show. Reload the page to try again.</p>
       ) : (
+        <>
+        {state.trends.length > 1 && (
+          // The table below has the same numbers, so neither chart needs its own.
+          <div className="grid gap-6 sm:grid-cols-2">
+            <ColumnChart
+              title="Open and Exposed at month end"
+              unit="Month"
+              table={false}
+              parts={OPEN_PARTS}
+              columns={state.trends.map((m) => ({ key: m.month, label: columnName(m), values: { open: m.openExposedAtEnd } }))}
+            />
+            <ColumnChart
+              title="Confirmed fixes"
+              unit="Month"
+              table={false}
+              parts={FIX_PARTS}
+              columns={state.trends.map((m) => ({ key: m.month, label: columnName(m), values: { inTime: m.fixedInTime, late: m.fixed - m.fixedInTime } }))}
+            />
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-xs text-cybermuted">
@@ -65,6 +94,7 @@ export function TrendsPanel({ token, account }: { token: string; account?: strin
             </tbody>
           </table>
         </div>
+        </>
       )}
     </Card>
   );

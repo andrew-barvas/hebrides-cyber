@@ -349,7 +349,7 @@ jobs:
           foreach ($arch in 'amd64', 'arm64') {
             New-Item -ItemType Directory -Force "sign/$arch" | Out-Null
             Copy-Item "unsigned/hebrides-agent-$env:VERSION-windows-$arch.exe" "sign/$arch/hebrides-agent.exe"
-            Copy-Item agent/packaging/windows/register-task.ps1 "sign/$arch/"
+            Copy-Item agent/packaging/windows/install.ps1, agent/packaging/windows/uninstall.ps1 "sign/$arch/"
           }
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
@@ -374,7 +374,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $files = @(Get-ChildItem sign -Recurse -File)
-          if ($files.Count -ne 4) { throw "expected 4 files to check, found $($files.Count)" }
+          if ($files.Count -ne 6) { throw "expected 6 files to check, found $($files.Count)" }
           foreach ($f in $files) {
             $s = Get-AuthenticodeSignature $f.FullName
             if ($s.Status -ne 'Valid') { throw "$($f.FullName): signature is $($s.Status)" }

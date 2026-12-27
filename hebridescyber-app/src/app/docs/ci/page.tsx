@@ -43,11 +43,11 @@ export default function CiDocsPage() {
           <p className="mb-3 font-mono text-sm text-neon" aria-hidden="true">
             <span className="text-cybertext/60">$</span> sh ci/hebrides-scan.sh
           </p>
-          <h1 className="mx-auto max-w-2xl text-4xl font-bold sm:text-5xl">Security scans in your CI pipeline</h1>
+          <h1 className="mx-auto max-w-2xl text-4xl font-bold sm:text-5xl">Security gates for your CI/CD pipeline</h1>
           <p className="mx-auto mt-4 max-w-xl text-cybertext/70">
-            Scan your site on every merge request or on a schedule, and fail the build only when a change introduces a new
-            problem, never on the backlog you already know about. Templates for GitHub Actions, GitLab, Jenkins, Azure DevOps
-            and Bitbucket.
+            Put a security scan in front of every release. Set the severity that stops a build, and only findings a change
+            introduces can stop it, never the backlog you already manage. Ready-made templates for GitHub Actions, GitLab,
+            Jenkins, Azure DevOps and Bitbucket.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <a
