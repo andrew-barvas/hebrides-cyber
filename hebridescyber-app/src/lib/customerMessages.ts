@@ -78,7 +78,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
     title: "Your account",
     messages: [
       { id: "sign-in", title: "Sign-up and password", when: "You confirm your address or reset your password.", goesTo: "Email to the person signing in", control: { note: ALWAYS } },
-      { id: "billing", title: "Your plan", when: "A plan starts, a payment fails, or a plan ends or gets smaller.", goesTo: OWNER, control: { note: ALWAYS } },
+      { id: "billing", title: "Your plan", when: "A plan starts, a payment fails, a trial is about to end, or a plan ends or gets smaller.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "ownership", title: "Proof that you own a site", when: "We can't re-confirm it: 14 days before scans would stop, 3 days before, and on the day.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "repository", title: "Repository not linked to a site", when: "A repository you connected isn't being scanned because it has no site. Once per repository.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "chat-broken", title: "Slack or Teams stopped working", when: "A message to your channel isn't accepted. Once until it works again.", goesTo: OWNER, control: { note: ALWAYS } },

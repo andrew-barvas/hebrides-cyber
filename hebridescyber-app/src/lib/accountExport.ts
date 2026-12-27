@@ -25,6 +25,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   // The account
   users: { owner: "id", omit: ["is_admin"] },
   subscriptions: { omit: ["slack_webhook_url", "ms_teams_webhook_url", "granted_by", "grant_reason"] },
+  trials: { order: ["owner"] },
   teams: { owner: "owner_id" },
   team_members: { parent: { table: "teams", column: "team_id" }, order: ["team_id", "user_id"] },
   team_invites: { parent: { table: "teams", column: "team_id" } },

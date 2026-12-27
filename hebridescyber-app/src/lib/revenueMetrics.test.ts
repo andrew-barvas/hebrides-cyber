@@ -30,6 +30,14 @@ describe("computeMrr", () => {
     expect(r.payingCount).toBe(1);
   });
 
+  it("counts free trials apart from paying and given plans, at £0", () => {
+    const r = computeMrr([
+      { plan: "pro", status: "active", source: "trial" },
+      { plan: "pro", status: "active", source: "stripe" },
+    ]);
+    expect(r).toMatchObject({ payingMrrGbp: 35, payingCount: 1, compedCount: 0, trialCount: 1, byPlan: [{ plan: "pro", count: 2, mrrGbp: 35 }] });
+  });
+
   it("counts admin-granted comps separately and adds £0 to MRR", () => {
     const r = computeMrr([
       { plan: "agency", status: "active", source: "admin" },
@@ -95,7 +103,7 @@ describe("computeMrr", () => {
     expect(computeMrr([])).toEqual({
       payingMrrGbp: 0,
       payingCount: 0,
-      compedCount: 0,
+      compedCount: 0, trialCount: 0,
       bespokeCount: 0,
       unknownPeriodCount: 0,
       byPlan: [],

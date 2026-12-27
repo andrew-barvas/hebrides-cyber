@@ -8,7 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "./audit";
 import { isMissingSchemaError } from "./dbErrors";
-import { ENTITLEMENTS } from "./entitlements";
+import { sitesAllowed } from "./entitlements";
 import { chunk, readAllRows } from "./pagedRead";
 import { sendPlainEmail } from "./plainEmail";
 import { isSubscriptionPlan } from "./planAccess";
@@ -54,7 +54,7 @@ async function setPaused(db: SupabaseClient, owner: string, sites: readonly Site
  */
 export async function applySiteLimits(db: SupabaseClient, now: Date = new Date()): Promise<{ paused: number; resumed: number; errors: string[] }> {
   const out = { paused: 0, resumed: 0, errors: [] as string[] };
-  const subs = await readAllRows<{ id: string; owner: string; plan: string | null }>(() => db.from("subscriptions").select("id, owner, plan").eq("status", "active"));
+  const subs = await readAllRows<{ id: string; owner: string; plan: string | null; source?: string | null }>(() => db.from("subscriptions").select("id, owner, plan, source").eq("status", "active"));
   if (!subs.ok) throw new Error(`could not read the plans: ${subs.error.message}`);
   const sites = new Map<string, Site[]>();
   for (const owners of chunk(subs.rows.map((s) => s.owner))) {
@@ -66,9 +66,9 @@ export async function applySiteLimits(db: SupabaseClient, now: Date = new Date()
     for (const row of read.rows) sites.set(row.owner, [...(sites.get(row.owner) ?? []), row]);
   }
 
-  for (const { owner, plan } of subs.rows) {
+  for (const { owner, plan, source } of subs.rows) {
     if (!isSubscriptionPlan(plan)) continue;
-    const places = ENTITLEMENTS[plan].monitoredSites;
+    const places = sitesAllowed(plan, source);
     const all = (sites.get(owner) ?? []).sort(oldestFirst);
     const running = all.filter((s) => !s.paused_at);
     const paused = all.filter((s) => s.paused_at);
@@ -139,7 +139,7 @@ export type ChooseResult = { status: "ok" } | { status: "no_plan" } | { status: 
 
 /** Runs exactly these sites and pauses the rest. Throws when a read or write failed. */
 export async function chooseMonitoredSites(db: SupabaseClient, owner: string, keep: readonly string[], now: Date = new Date()): Promise<ChooseResult> {
-  const { data: sub, error } = await db.from("subscriptions").select("plan, status").eq("owner", owner).maybeSingle();
+  const { data: sub, error } = await db.from("subscriptions").select("plan, status, source").eq("owner", owner).maybeSingle();
   if (error) throw new Error(`could not read the subscription: ${error.message}`);
   if (!sub || sub.status !== "active" || !isSubscriptionPlan(sub.plan)) return { status: "no_plan" };
   const read = await readAllRows<Site>(() => db.from("monitored_targets").select(COLUMNS).eq("owner", owner));
@@ -147,7 +147,7 @@ export async function chooseMonitoredSites(db: SupabaseClient, owner: string, ke
   const chosen = new Set(keep);
   if (read.rows.filter((s) => chosen.has(s.id)).length !== chosen.size) return { status: "not_found" };
   // Fewer would only be topped up again within the hour.
-  const places = Math.min(ENTITLEMENTS[sub.plan].monitoredSites, read.rows.length);
+  const places = Math.min(sitesAllowed(sub.plan, sub.source), read.rows.length);
   if (chosen.size !== places) return { status: "wrong_number", places };
   // Pause first, so there are never more running than the plan covers.
   await setPaused(db, owner, read.rows.filter((s) => !chosen.has(s.id)), now.toISOString(), owner);

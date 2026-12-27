@@ -33,6 +33,7 @@ one level up, at the git root. Paths below are relative to
 | Tier | Price | Advertised (`src/app/pricing/page.tsx`) |
 |---|---|---|
 | Free | £0 | 1 scan, ever |
+| Free trial of Pro | £0 for 14 days | Off unless `TRIALS_ENABLED=true`. Daily scans of one proved website, no card; one per account and per website |
 | Basic | £20/mo | "Weekly automated scans, monthly Security Score email, critical alerts" |
 | Pro | £35/mo | "Daily automated scans, plus everything in Basic — dependency monitoring, Slack alerts" (marked "Most popular") |
 | Agency | £75/mo | "Daily automated scans across multi-site monitoring, white-label PDF reports, priority support" |
@@ -152,6 +153,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `run-scan.ts` | POST | session only | on-demand, two-step | free-tier cap (1 scan ever); 10/hr rate limit | ✅ server (`isFreeTierExhausted`, `checkRateLimit`) |
 | `verify-ownership.ts` | POST | session only | manual | none | ✅ server — 10/hr rate limit (E-12, fixed); no plan gate |
 | `account/terms.ts` | GET, POST | session only | dashboard | none | ✅ server: records the terms version in force, refuses any other (409) |
+| `account/trial.ts` | GET, POST | session only | manual | none: for accounts that have never had a plan. 404 unless `TRIALS_ENABLED=true` | ✅ server: the caller's own account and proved sites only; one an account and one a website in the database; 10/hr rate limit |
 | `account/export.ts` | GET | session only | manual | none | ✅ server: the caller's own account only, 3/hr rate limit |
 | `generate-report.ts` | GET | key-or-session | manual | branding applied only on `plan === "agency"`; 10/hr rate limit (E-12) | ✅ server for branding and rate limit |
 | `generate-fix-pr.ts` | POST | session only | manual, **no UI caller exists** | Pro/Agency | ✅ server — `planGate(…, "pro")` at PR time (a repo connection outlives a downgrade), then 10/hr rate limit (E-12) |

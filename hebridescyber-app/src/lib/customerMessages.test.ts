@@ -25,6 +25,7 @@ const SENDERS: Record<string, readonly string[] | { why: string }> = {
   "src/lib/testFindingReturns.ts": ["test-finding-back"],
   "src/lib/threatWatch/alerts.ts": ["threat-exposure", "threat-change"],
   "src/lib/threatWatch/threatSearches.ts": ["threat-search"],
+  "src/lib/trial.ts": ["billing"],
   "src/lib/uptimeAlerts.ts": ["site-down"],
   "src/lib/weeklyFixEmail.ts": ["weekly-fix"],
   "src/pages/api/admin/engagement-requests.ts": ["engagement"],

@@ -42,6 +42,14 @@ describe("applySiteLimits", () => {
     expect(m.audit.mock.calls.map((c) => c[1].action)).toEqual(["monitored_target.paused", "monitored_target.paused"]);
   });
 
+  it("covers one site on a trial, whatever the plan covers", async () => {
+    const d = seed();
+    Object.assign(d.rows("subscriptions")[0], { source: "trial" });
+    await applySiteLimits(d.client, NOW);
+    expect(running(d)).toEqual(["s1"]);
+    expect(await chooseMonitoredSites(d.client, "ann", ["s1", "s2"], NOW)).toEqual({ status: "wrong_number", places: 1 });
+  });
+
   it("starts paused sites again when the plan has room, oldest first", async () => {
     const d = seed("basic");
     await applySiteLimits(d.client, NOW);
