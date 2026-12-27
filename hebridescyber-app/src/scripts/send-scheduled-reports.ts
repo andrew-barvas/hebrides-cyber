@@ -1,6 +1,7 @@
 // Sends due scheduled reports to their configured recipients.
 // Run by .github/workflows/scheduled-reports.yml as a cron job.
-// Three kinds share the table: scan reports (scheduledReports.ts), Threat
+// Four kinds share the table: scan reports (scheduledReports.ts), the monthly
+// one-page summary for a board (pulseSummaryEmail.ts), Threat
 // Watch reports (threatWatch/threatReportSchedule.ts) and the internal
 // all-clients report (threatWatch/portfolioReport.ts), each sent by its own
 // code so none is ever sent as another.
@@ -13,6 +14,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/send-scheduled-reports.ts
 
 import { appendFileSync } from "node:fs";
+import { runDueSummaryEmail } from "../lib/pulseSummaryEmail";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import {
   FIX_FIRST_IN_REPORT,
@@ -80,6 +82,20 @@ async function main() {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
   for (const report of due) {
+    if (report.kind === "board") {
+      try {
+        const outcome = await runDueSummaryEmail(supabaseAdmin, report, { siteUrl, send: sendEmail, planCheck });
+        if (outcome.kind === "not_entitled") lapsed++;
+        else if (outcome.kind === "no_sites") skipped++;
+        else {
+          for (const f of outcome.failed) errors.push(`Board summary ${report.id}: not delivered to ${f.recipient} (${f.error})`);
+          if (outcome.kind === "sent") sent++;
+        }
+      } catch (err) {
+        errors.push(`Board summary ${report.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      continue;
+    }
     if (report.kind === "threat_portfolio") {
       try {
         const outcome = await runDuePortfolioReport(supabaseAdmin, report as unknown as PortfolioScheduleRow, { siteUrl, send: sendEmail, planCheck: planAt(THREAT_PORTFOLIO_TIER) });
