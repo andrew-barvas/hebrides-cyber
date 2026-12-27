@@ -253,6 +253,8 @@ export default function PrivacyPage() {
               <tr><td><code>hc-theme</code></td><td>Saves your light/dark theme preference</td><td>1 year</td><td>No (functional)</td></tr>
               <tr><td><code>hc-cookie-consent</code></td><td>Records your cookie consent choice</td><td>1 year</td><td>No (functional)</td></tr>
               <tr><td><code>hc-checked-site</code></td><td>If you choose to create an account after a free website check, keeps the address you checked so you needn&apos;t type it again</td><td>1 day</td><td>No (functional)</td></tr>
+              <tr><td><code>hc-install-hint</code></td><td>Remembers that you dismissed the &ldquo;add to your home screen&rdquo; tip</td><td>Until you clear it</td><td>No (functional)</td></tr>
+              <tr><td>Offline page (<code>hc-offline-v1</code>)</td><td>Once you&apos;ve signed in, shows a message when you have no connection. Holds that one page, none of your data</td><td>Until you clear it</td><td>No (functional)</td></tr>
               <tr><td>Supabase auth cookies</td><td>Maintains your signed-in session</td><td>Session / 7 days</td><td>No (essential)</td></tr>
               <tr><td>Google Analytics (<code>_ga</code>, <code>_gid</code>)</td><td>Usage analytics</td><td>Up to 2 years</td><td>Yes</td></tr>
             </tbody>
