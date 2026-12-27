@@ -11,6 +11,7 @@
 import { supabase } from "./supabaseClient";
 import type { Finding } from "./scanners";
 import { recentRecheckRuns } from "./threatWatch/recheckRuns";
+import { samePage, type SpeedPoint } from "./siteHealth";
 import type { ScorePoint } from "@/components/ScoreTrend";
 import { getComplianceRefs, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceFramework } from "./scanners/compliance";
 import { categoryOf } from "@/components/ComplianceTrend";
@@ -102,6 +103,19 @@ export async function findScoreHistoryClient(
   if (currentScore !== null) points.push({ date: currentCreatedAt, score: currentScore });
 
   return points.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+}
+
+/**
+ * How long the same page took to show its main content on earlier scans, oldest
+ * first and ending with this one. Scans that didn't time it are left out.
+ */
+export async function findSpeedHistoryClient(currentScanId: string, currentTargetUrl: string, currentMs: number, currentCreatedAt: string): Promise<SpeedPoint[]> {
+  const earlier = await scansOfSite<{ ms: unknown; created_at: string }>(currentTargetUrl, "ms:results->playwright->siteHealth->speed->largestPaintMs, created_at", 100, { scanId: currentScanId, before: currentCreatedAt });
+  const points = earlier.flatMap((c): SpeedPoint[] => {
+    const r = c.scan_results?.[0];
+    return r && typeof r.ms === "number" && samePage(c.target_url, currentTargetUrl) ? [{ date: r.created_at, ms: r.ms }] : [];
+  });
+  return [...points.slice(0, 19).reverse(), { date: currentCreatedAt, ms: currentMs }];
 }
 
 // E-28 (docs/ENHANCEMENTS.md): per-framework compliance coverage over time,

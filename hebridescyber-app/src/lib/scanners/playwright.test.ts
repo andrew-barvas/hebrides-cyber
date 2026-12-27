@@ -235,6 +235,22 @@ describe("browser failures", () => {
   });
 });
 
+describe("site health", () => {
+  it("is kept with a page that loaded, whatever else could be read from it", async () => {
+    fakeBrowser({});
+    const result = await checkPlaywrightPageLoad("https://www.example.com/");
+    if (result.status !== "checked") throw new Error(result.note);
+    expect(result.siteHealth).toEqual({ speed: null, accessibility: null, outside: null });
+  });
+
+  it("isn't measured on an error page, which isn't the customer's page", async () => {
+    fakeBrowser({ status: 503 });
+    const result = await checkPlaywrightPageLoad("https://www.example.com/");
+    if (result.status !== "checked") throw new Error(result.note);
+    expect(result.siteHealth).toBeUndefined();
+  });
+});
+
 describe("page screenshot", () => {
   it("stores a small JPEG as a data URI", async () => {
     fakeBrowser({ screenshot: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) });

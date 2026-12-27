@@ -85,6 +85,8 @@ import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
 import { triageIfEnabled } from "./scanners/aiTriage";
+import type { SiteHealth } from "./siteHealth";
+import { sendSlowSiteAlert } from "./slowSiteAlerts";
 import { playwrightDomVerifier } from "./scanners/xssConfirm";
 import { EMPTY_TRIAGE_INDEX, excludeFalsePositives, loadTriageIndexForTarget, type TriageIndex } from "./findingTriage";
 import { sendSlaAlerts } from "./slaAlerts";
@@ -1542,6 +1544,8 @@ export async function executeScan(
     await sendAttackSurfaceAlerts(supabaseAdmin, ownerId, scanId, targetUrl, baseResults?.recon as ReconResult | undefined);
     // A port, software, certificate issuer or network none of the site's recent scans saw. Never throws.
     await sendServiceChangeAlerts(supabaseAdmin, ownerId, scanId, targetUrl, { ...(baseResults as ScanEvidence | undefined), ips: (baseResults?.recon as { ips?: string[] } | undefined)?.ips, networkExposure: extended?.networkExposure as ScanEvidence["networkExposure"] });
+    // Much slower than usual, two scans in a row. Never throws.
+    await sendSlowSiteAlert(supabaseAdmin, ownerId, scanId, targetUrl, (baseResults?.playwright as { siteHealth?: SiteHealth } | undefined)?.siteHealth);
     // Lookalike-domain / phishing monitoring: mostly a no-op (it only runs a
     // full candidate sweep once every SWEEP_INTERVAL_DAYS per domain), so it
     // costs nothing on the scans in between. Never throws.

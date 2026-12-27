@@ -53,6 +53,7 @@ const SAFE: Record<string, [number, string]> = {
   "lib/exploitability/load.ts scan_results": [1, "one scan per host in one engagement's signed scope"],
   "lib/findingAssignments.ts users": [1, "the members of one team"],
   "lib/findingsView.ts scan_results": [1, "one scan per host, from at most 500 scans"],
+  "lib/slowSiteAlerts.ts scan_results": [1, "at most 20 scans, one row each"],
   "lib/hostReview.ts asset_inventory": [1, "the hosts in one decision, at most 100 ids"],
   "lib/hostReview.ts assets": [1, "the same hosts in the register, unique per account and kind"],
   "lib/kevRecheck/service.ts emerging_threat_alerts": [1, "the known-exploited CVEs one recheck of one site covers"],
