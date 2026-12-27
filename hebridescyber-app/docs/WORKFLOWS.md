@@ -28,7 +28,8 @@ names it, and closes the issue once every job has succeeded again. The list and
 each job's allowance are in `src/scripts/check-scheduled-jobs.mjs`: 36 hours for
 jobs that run several times a day, 48 hours for daily ones, 9 days for weekly
 and 34 days for monthly, because GitHub starts scheduled runs late. Adding a
-workflow with a cron means adding it there; a test fails until you do. To see
+workflow with a cron means adding it there, and its name to the watchdog's
+`workflow_run` list; tests fail until you do. To see
 the answer without touching the issue, run
 `node src/scripts/check-scheduled-jobs.mjs --dry-run` with `GITHUB_TOKEN` and
 `GITHUB_REPOSITORY` set. If GitHub stops scheduled runs altogether the watchdog
@@ -60,9 +61,10 @@ don't matter to them.
 
 **Until the clock is on,** `schedule-watchdog.yml` starts the jobs customers wait
 on when they are overdue. It wakes only when GitHub starts another scheduled
-job, so it narrows the gaps but can't promise a time: from 20 to 27 December
-2026 half its wakes were within 30 minutes of the last, and the longest wait was
-4.7 hours.
+job, so it narrows the gaps but can't promise a time. It woke for six of those
+jobs until 27 December 2026 and wakes for all of them since. Replayed over the
+runs since 5 December, that cuts the waits of more than 2 hours from 78 to 51 and
+the longest from 10.4 hours to 8.0.
 
 **GitHub's schedule stays on as the fallback**, so a job can also run when it
 wasn't due. Every job in the list must be safe to run twice: it runs one copy at
@@ -139,7 +141,7 @@ minutes, over a week), run `npx tsx src/scripts/measure-job-clock.ts` with
 | `db-size-guard.yml` (DB size guard) — **new, #268** | daily 06:15; manual | Writes the database size and largest tables to the job summary against the Supabase Free plan's 500 MB. Emails a warning from 70% (350 MB) | `DATABASE_URL`, `RESEND_API_KEY`; variable `ALERT_EMAIL` (optional, default admin@hebridescyber.co.uk) | **The database is at or above 85% (425 MB)**, or the size couldn't be read. Over 100% Supabase can make the project read-only. Look at the largest tables in the summary. Expected size after #268: about 17 MB |
 | `data-retention-cleanup.yml` | daily 04:00; manual | Deletes scan results older than 12 months, report PDFs older than 90 days and contact enquiries older than 12 months, as `/privacy` promises, and audit log entries older than 12 months | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AZURE_STORAGE_CONNECTION_STRING` (PDF cleanup skipped without it, OT-29) | Retention wasn't enforced today |
 | `deletion-requests.yml` (Account deletion reminders) | daily 06:47; manual | Emails the operator about erasure requests due within 7 days or overdue. Erasure itself stays a manual command | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CONTACT_EMAIL` (optional) | A due reminder couldn't be sent: check the erasure queue by hand |
-| `schedule-watchdog.yml` (Schedule watchdog) | after other workflows finish; every 2 hours at :23; manual | Starts these when their newest run began too long ago: `uptime-sync` and `webhook-deliveries` (30 minutes), `scan-windows` and `scheduled-reports` (1 hour), `emerging-threats` (3 hours) and `scheduled-scans` (26 hours; runs titled "Queue only" don't count). It also checks that every scheduled workflow has succeeded recently, and that the job clock is alive, keeping one issue labelled `scheduled-jobs` | variables `JOB_CLOCK_ENABLED` (`true` once the clock is on), `THREAT_WATCH_ENABLED` | `late` failed: GitHub's run history couldn't be read, so nothing is known about the jobs. A late job is an open issue, not a failed run |
+| `schedule-watchdog.yml` (Schedule watchdog) | after any other scheduled workflow finishes; every 2 hours at :23; manual | Starts these when their newest run began too long ago: `uptime-sync` and `webhook-deliveries` (30 minutes), `scan-windows` and `scheduled-reports` (1 hour), `emerging-threats` (3 hours) and `scheduled-scans` (26 hours; runs titled "Queue only" don't count). It also checks that every scheduled workflow has succeeded recently, and that the job clock is alive, keeping one issue labelled `scheduled-jobs` | variables `JOB_CLOCK_ENABLED` (`true` once the clock is on), `THREAT_WATCH_ENABLED` | `late` failed: GitHub's run history couldn't be read, so nothing is known about the jobs. A late job is an open issue, not a failed run |
 | `uptime.yml` (Uptime) | every 10 minutes; manual | Probes the live site's `/api/health` and checks the bare domain redirects to www; opens a GitHub issue labelled `uptime` when down or degraded and closes it on recovery | `SITE_URL` | The site is down or degraded (Supabase, Stripe or the queue check failed). Treat as an incident. Actions cron can run late, so this is a backstop, not the primary pager |
 
 ## Manual operations

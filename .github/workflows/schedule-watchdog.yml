@@ -5,9 +5,10 @@ name: Schedule watchdog
 # uptime check, the hourly scheduled reports and the 6-hourly emerging-threat
 # run each ran 1-2 times a day, 6 to 17 hours apart (docs/THREAT-WATCH.md
 # §20.8). More cron lines don't help. Runs started by other events are not
-# affected, so this watchdog wakes whenever one of the frequently scheduled
-# workflows below finishes (and on its own cron). Each time, it dispatches the
-# jobs customers wait on (the `kick` lines) that haven't started recently enough.
+# affected, so this watchdog wakes whenever any other scheduled workflow
+# finishes (and on its own cron). A test fails when one isn't in the list below.
+# Each time, it dispatches the jobs customers wait on (the `kick` lines) that
+# haven't started recently enough.
 #
 # Its second job, `late`, checks that every scheduled workflow has succeeded
 # recently enough and keeps one issue (label `scheduled-jobs`) naming those that
@@ -26,13 +27,38 @@ name: Schedule watchdog
 on:
   workflow_run:
     workflows:
+      - Account deletion reminders
+      - CVE Index Sync
+      - Daily Cyber Security Brief
+      - Data Retention Cleanup
+      - DB size guard
+      - Dependency audit
+      - Device Inventory Match
+      - Due reminders
+      - EASM Discovery
+      - Emerging Threat Alerts
+      - Lookout reports due
+      - Monthly Digest
+      - npm audit fix
+      - Phishing awareness jobs
+      - Publish scheduled blog posts
+      - Re-verify domain ownership
+      - Scan windows
+      - Scanner accuracy benchmark
+      - Scanner tool updates
+      - Scheduled Reports
+      - Scheduled Scans
+      - Threat drafts due
+      - Tool integration
       - Uptime
       - Uptime sync
-      - Phishing awareness jobs
-      - Scheduled Reports
-      - Publish scheduled blog posts
-      - Device Inventory Match
+      - Webhook deliveries
+      - Weekly Fix Email
+      - Weekly Newsletter
+      - Weekly totals
     types: [completed]
+    # Not the runs of pull requests, which some of these also have.
+    branches: [master]
   schedule:
     - cron: "23 */2 * * *"
   workflow_dispatch:
