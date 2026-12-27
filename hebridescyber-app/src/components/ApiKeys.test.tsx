@@ -155,3 +155,21 @@ describe("ApiKeys scopes, create and revoke", () => {
     expect(sent("DELETE")).toEqual({ id: "k1" });
   });
 });
+
+describe("the penetration test scope", () => {
+  const list = (body: object) => fetchMock.mockImplementation(async (url: string) => ok(url === "/api/keys" ? body : { ip: null }));
+
+  it("isn't offered, or named, to an account without an engagement", async () => {
+    list({ keys: [{ ...baseKey, scopes: ["scans:read"] }] });
+    const { container } = render(<ApiKeys token="tok" />);
+    await screen.findByText(/GitHub Actions/);
+    expect(container.textContent).not.toMatch(/penetration/i);
+  });
+
+  it("is offered unticked, saying what it opens, to one that has one", async () => {
+    list({ keys: [], engagement_options: true });
+    render(<ApiKeys token="tok" />);
+    expect(await screen.findByRole("checkbox", { name: "Read penetration tests" })).not.toBeChecked();
+    expect(screen.getByText(/more sensitive than scan findings/)).toBeInTheDocument();
+  });
+});

@@ -2,7 +2,8 @@
 // PATCH (set a key's IP allowlist or its scopes), DELETE (revoke).
 //
 // Scopes (migration 094, docs/THREAT-WATCH.md §7.1): a key made without
-// `scopes` gets DEFAULT_KEY_SCOPES; threats:write and summary:read are opt-in.
+// `scopes` gets DEFAULT_KEY_SCOPES; the rest are opt-in, and engagements:read
+// is offered only to an account with an engagement (engagementOptions.ts).
 //
 // Deliberately session-only: authenticating here with an API key is rejected.
 // A key that can mint further keys turns one leaked CI secret into permanent
@@ -12,14 +13,15 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { mintApiKey } from "@/lib/apiKeys";
-import { API_SCOPES, DEFAULT_KEY_SCOPES, normaliseScopes, readScopes } from "@/lib/apiScopes";
+import { API_SCOPES, DEFAULT_KEY_SCOPES, normaliseScopes, offeredScopes, readScopes } from "@/lib/apiScopes";
 import { logAuditEvent } from "@/lib/audit";
 import { isMissingSchemaError } from "@/lib/dbErrors";
+import { choicesOffered, engagementOptions, notOneOf } from "@/lib/engagementOptions";
 import { validateAllowlist } from "@/lib/ipAllowlist";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 
-const scopesSchema = z.array(z.enum(API_SCOPES)).min(1, "choose at least one scope").max(API_SCOPES.length);
+const scopesSchema = z.array(z.enum(API_SCOPES, { error: () => notOneOf(offeredScopes(false)) })).min(1, "choose at least one scope").max(API_SCOPES.length);
 
 const createSchema = z.object({
   name: z.string().min(1, "name is required").max(60, "name must be 60 characters or fewer"),
@@ -89,12 +91,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .order("created_at", { ascending: false });
 
     if (error) return respondInternalError(res, "keys", error);
-    return res.status(200).json({ keys: ((data ?? []) as ApiKeyRow[]).map(toClientKey) });
+    return res.status(200).json({ keys: ((data ?? []) as ApiKeyRow[]).map(toClientKey), ...(await engagementOptions(supabaseAdmin, caller.ownerId, "keys")) });
   }
 
   if (req.method === "PATCH" && req.body && typeof req.body === "object" && "scopes" in req.body) {
     const parsed = parseBody(scopesUpdateSchema, req.body, res);
     if (!parsed) return;
+    if (!(await choicesOffered(res, "keys", supabaseAdmin, caller.ownerId, "scopes", parsed.scopes, offeredScopes(false)))) return;
     const scopes = normaliseScopes(parsed.scopes);
     const { data: before, error: readError } = await supabaseAdmin
       .from("api_keys")
@@ -162,6 +165,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!parsed) return;
     const keyName = parsed.name.trim();
     if (!keyName) return res.status(400).json({ error: "name is required" });
+    if (!(await choicesOffered(res, "keys", supabaseAdmin, caller.ownerId, "scopes", parsed.scopes ?? [], offeredScopes(false)))) return;
 
     const { data: existing } = await supabaseAdmin
       .from("api_keys")
