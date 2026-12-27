@@ -56,7 +56,7 @@ export default function FollowLink() {
         </>
       ) : (
         <>
-          <p>Stop just the emails this link is for, or every threat email we send to your address.</p>
+          <p>Stop just the emails this link is for, or everything this address follows. Searches saved in an account are changed there.</p>
           <div className="mt-4 flex flex-wrap gap-3">
             <Button disabled={busy} onClick={() => send("stop", { token }, () => "Stopped. You won't get any more of these emails.")}>
               Stop these emails
