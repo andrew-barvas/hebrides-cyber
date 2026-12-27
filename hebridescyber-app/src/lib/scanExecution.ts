@@ -84,6 +84,7 @@ import { consolidateFindings } from "./findingConsolidation";
 import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
+import { recordUsage } from "./accountUsage";
 import { triageIfEnabled } from "./scanners/aiTriage";
 import type { SiteHealth } from "./siteHealth";
 import { sendSlowSiteAlert } from "./slowSiteAlerts";
@@ -1089,6 +1090,8 @@ export async function executeScan(
 
   const scanStartTime = Date.now();
 
+  const countAiCall = () => void recordUsage(supabaseAdmin, ownerId, "ai_call");
+
   await supabaseAdmin.from("scans").update({ started_at: new Date().toISOString() }).eq("id", scanId);
 
   await logAuditEvent(supabaseAdmin, {
@@ -1321,7 +1324,7 @@ export async function executeScan(
     if (options.confirmExploits ?? !isNonIntrusiveProfile(profile)) {
       findings = await confirmExploitable(targetUrl, findings);
       // Runs after the deterministic proofs so it only sees what they couldn't prove.
-      if (!options.skipAi) findings = await triageIfEnabled(targetUrl, findings);
+      if (!options.skipAi) findings = await triageIfEnabled(targetUrl, findings, { onCall: countAiCall });
     }
 
     // Exploitability verdict (confirmed / theoretical / unknown): a final,
@@ -1339,7 +1342,7 @@ export async function executeScan(
     const scoredFindings = triageLoad.host ? excludeFalsePositives(findings, triageLoad.host, triage) : findings;
 
     assertNotHalted();
-    summary = options.skipAi ? summariseResults(results).summary : await generateAiSummary(results, scoredFindings);
+    summary = options.skipAi ? summariseResults(results).summary : await generateAiSummary(results, scoredFindings, countAiCall);
     score = scoreFromFindings(scoredFindings);
 
     // Exploitability (src/lib/exploitability): pure, sends nothing, so it runs

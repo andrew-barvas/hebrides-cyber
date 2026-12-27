@@ -267,6 +267,15 @@ describe("triageFindings", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("reports each call that reached the model, and none when it isn't configured", async () => {
+    stubFetch("body");
+    const onCall = vi.fn();
+    await triageFindings(TARGET, [finding()], { chat: async () => ({ status: "not_configured" }), onCall });
+    expect(onCall).not.toHaveBeenCalled();
+    await triageFindings(TARGET, [finding()], { chat: scripted('{"path":"/debug"}', '{"verdict":"confirmed","evidence":"x","reasoning":"r"}'), onCall });
+    expect(onCall).toHaveBeenCalledTimes(2);
+  });
+
   it("counts failures and keeps going", async () => {
     stubFetch("body");
     const a = finding({ title: "a", checkId: "headers.a" });

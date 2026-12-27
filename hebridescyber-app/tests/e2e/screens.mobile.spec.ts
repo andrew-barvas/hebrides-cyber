@@ -76,7 +76,7 @@ const SCREENS: Screen[] = [
   { name: "Integrations", path: "/dashboard/integrations", ready: (p) => p.getByRole("button", { name: "Save preferences" }), api: { "GET /api/account/notification-prefs": { json: { notify_email: true, notify_score_threshold: null, notify_severity_min: null, notify_weekly_fix: true, alerts_off: [] } } } },
   { name: "Alerts", path: "/dashboard/alerts", ready: (p) => p.getByText("Monthly score digest") },
   { name: "Help", path: "/dashboard/help", ready: (p) => p.getByLabel("What do you need help with?") },
-  { name: "Account", path: "/account", ready: (p) => p.getByRole("heading", { level: 1 }) },
+  { name: "Account", path: "/account", ready: (p) => p.getByText("3 h 20 min"), api: { "GET /api/account/usage": { json: { sites: { count: 2, allowed: 3 }, devices: 12, months: [{ month: "2026-12", scans: 1204, scanSeconds: 12000, apiCalls: 12345, aiCalls: 3 }, { month: "2026-11", scans: 30, scanSeconds: 60, apiCalls: null, aiCalls: null }], callsCountedFrom: "2026-12-28T09:00:00Z" } } } },
 ];
 
 for (const screen of SCREENS) {

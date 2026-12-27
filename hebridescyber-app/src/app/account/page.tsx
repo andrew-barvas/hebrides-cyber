@@ -13,6 +13,7 @@ import { useAppSession } from "@/components/app-shell/AppShell";
 import { PLAN_LABELS, planIncludes } from "@/lib/planAccess";
 import RequestAudit from "@/components/RequestAudit";
 import TeamSection from "@/components/TeamSection";
+import UsageCard from "@/components/UsageCard";
 import TwoFactor from "@/components/TwoFactor";
 import SignedInDevices from "@/components/SignedInDevices";
 import BrandingSection from "@/components/BrandingSection";
@@ -111,6 +112,8 @@ export default function AccountPage() {
           </Alert>
         )}
       </Card>
+
+      <UsageCard token={accessToken} />
 
       {planIncludes(plan, "agency") && branding && (
         <BrandingSection token={accessToken} initialLogoUrl={branding.logoUrl} initialBrandName={branding.name} />

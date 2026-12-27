@@ -1,3 +1,4 @@
+import type { AccountUsage } from "@/lib/accountUsage";
 import { capStatus } from "@/lib/usageCapStatus";
 import type { FunnelWeek } from "@/lib/weeklyFunnelText";
 
@@ -59,6 +60,8 @@ export type CustomerDetail = {
   } | null;
   scans: { id: string; targetUrl: string; status: string; score: number | null; createdAt: string }[];
   scanCount: number;
+  /** Null when it couldn't be read. */
+  monthly: AccountUsage | null;
   usage: {
     monitoredTargets: { count: number; cap: number | null };
     teamMembers: { count: number; cap: number } | null;
