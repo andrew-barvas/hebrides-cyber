@@ -3,7 +3,7 @@ import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { sessionMeetsTwoFactor } from "@/lib/sessionAssurance";
 import { isSubscriptionPlan } from "@/lib/planAccess";
-import { BILLING_PERIODS, PRICE_ENV, type BillingPeriod } from "@/lib/stripePrices";
+import { BILLING_PERIODS, PRICE_ENV, soldOnline, type BillingPeriod } from "@/lib/stripePrices";
 
 // Creates a real Stripe Checkout Session for one of the subscription plans.
 // Called by src/app/pricing/page.tsx and src/app/services/page.tsx. The
@@ -25,6 +25,8 @@ const CHECKOUT_UNAVAILABLE = {
   error: "Online sign-up for this plan isn't open yet. Contact us and we'll set your account up.",
   code: "checkout_unavailable",
 };
+
+const NOT_SOLD_ONLINE = { error: "This plan isn't sold online. Contact us to talk about it.", code: "checkout_unavailable" };
 
 const ALREADY_SUBSCRIBED = {
   error: "You already have a subscription. To change or cancel it, open Manage billing on your account page.",
@@ -101,6 +103,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!isSubscriptionPlan(plan)) {
     return res.status(400).json({ error: "Unknown plan." });
   }
+  if (!soldOnline(plan)) return res.status(400).json(NOT_SOLD_ONLINE);
   // Only a missing period means monthly; null or any other value is a 400.
   const rawPeriod = (req.body?.period === undefined ? "monthly" : req.body.period) as unknown;
   const period = (BILLING_PERIODS as readonly unknown[]).includes(rawPeriod) ? (rawPeriod as BillingPeriod) : undefined;
