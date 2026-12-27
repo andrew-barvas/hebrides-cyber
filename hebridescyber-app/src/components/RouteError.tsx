@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,7 @@ export default function RouteError({
   return (
     <div className="mx-auto max-w-xl px-4 py-12">
       <Alert variant="danger" title="Something went wrong">
-        This part of {section} hit an unexpected error. Your data is safe — try again, and contact us if it keeps happening.
+        This part of {section} hit an unexpected error. Your data is safe — try again, and <Link href="/dashboard/help" className="text-neon underline">tell us</Link> if it keeps happening.
         {error.digest && <span className="mt-2 block font-mono text-xs text-cybermuted">ref: {error.digest}</span>}
       </Alert>
       <Button className="mt-4" onClick={reset}>

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { teamSizeLabel, budgetRangeLabel } from "@/lib/contactOptions";
+import { supportReference } from "@/lib/support";
 import { ContactEnquiry, reltime, apiFetch } from "../_shared";
 
 export default function ContactsTab({ token }: { token: string }) {
@@ -73,6 +74,7 @@ export default function ContactsTab({ token }: { token: string }) {
               </div>
               <div className="shrink-0 text-right">
                 <p className="text-xs text-cybermuted">{reltime(e.created_at)}</p>
+                <p className="font-mono text-xs text-cybermuted">{supportReference(e.id)}</p>
                 {e.url && (
                   <p className="mt-0.5 font-mono text-xs text-neon/60 truncate max-w-[160px]">{e.url}</p>
                 )}
@@ -99,7 +101,7 @@ export default function ContactsTab({ token }: { token: string }) {
                 </div>
                 <div className="flex flex-wrap gap-3 text-xs">
                   <a
-                    href={`mailto:${e.email}?subject=Re: your Hebrides Cyber enquiry`}
+                    href={`mailto:${e.email}?subject=${encodeURIComponent(`Re: your Hebrides Cyber enquiry ${supportReference(e.id)}`)}`}
                     className="rounded-md bg-neon px-4 py-2 font-semibold text-cyberbg hover:opacity-90 shadow-glowsm transition-opacity"
                   >
                     Reply by email

@@ -6,6 +6,7 @@
 // enquiries view, src/app/admin/page.tsx) and sends the same notification
 // email contact.ts sends, with the requester's account email/company
 // pre-filled server-side rather than re-typed.
+import { randomUUID } from "node:crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
@@ -13,6 +14,7 @@ import { sendEmail, escapeHtml } from "@/lib/email";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { getAuditTier, isAuditTierId, type AuditTierId } from "@/lib/auditTiers";
 import { parseBody } from "@/lib/validate";
+import { supportReference } from "@/lib/support";
 
 const bodySchema = z.object({
   tier: z.custom<AuditTierId>(isAuditTierId, "Unknown audit"),
@@ -48,6 +50,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .maybeSingle();
   if (!profile?.email) return res.status(404).json({ error: "Account profile not found" });
 
+  const id = randomUUID();
+  const reference = supportReference(id);
   const auditTier = getAuditTier(tier);
   const trimmedNotes = typeof notes === "string" ? notes.trim() : "";
   const trimmedUrl = typeof targetUrl === "string" ? targetUrl.trim() : "";
@@ -60,6 +64,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     const { error: insertError } = await supabaseAdmin.from("contact_enquiries").insert({
+      id,
       name: profile.company_name ?? profile.email,
       email: profile.email,
       url: trimmedUrl || null,
@@ -77,7 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const toEmail = process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk";
   const result = await sendEmail({
     to: toEmail,
-    subject: `Dashboard audit request: ${auditTier.name} from ${profile.email}`,
+    subject: `Dashboard audit request ${reference}: ${auditTier.name} from ${profile.email}`,
     html: [
       `<p><strong>Tier:</strong> ${escapeHtml(auditTier.name)} (${escapeHtml(auditTier.price)})</p>`,
       `<p><strong>Account email:</strong> ${escapeHtml(profile.email)}</p>`,
@@ -90,5 +95,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     console.error("[request-audit] Resend error:", result.error);
   }
 
-  return res.status(200).json({ ok: true });
+  return res.status(200).json({ ok: true, reference });
 }

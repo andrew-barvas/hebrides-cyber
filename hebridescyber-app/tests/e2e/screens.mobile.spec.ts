@@ -75,6 +75,7 @@ const SCREENS: Screen[] = [
   { name: "Cyber Essentials", path: "/dashboard/cyber-essentials", ready: (p) => p.getByRole("button", { name: "Download evidence pack" }) },
   { name: "Integrations", path: "/dashboard/integrations", ready: (p) => p.getByRole("button", { name: "Save preferences" }), api: { "GET /api/account/notification-prefs": { json: { notify_email: true, notify_score_threshold: null, notify_severity_min: null, notify_weekly_fix: true, alerts_off: [] } } } },
   { name: "Alerts", path: "/dashboard/alerts", ready: (p) => p.getByText("Monthly score digest") },
+  { name: "Help", path: "/dashboard/help", ready: (p) => p.getByLabel("What do you need help with?") },
   { name: "Account", path: "/account", ready: (p) => p.getByRole("heading", { level: 1 }) },
 ];
 

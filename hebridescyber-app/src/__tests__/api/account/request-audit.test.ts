@@ -38,6 +38,7 @@ vi.mock("@/lib/email", () => ({
 }));
 
 import handler from "@/pages/api/account/request-audit";
+import { supportReference } from "@/lib/support";
 
 const OWNER_ID = "33333333-3333-3333-3333-333333333333";
 
@@ -112,7 +113,9 @@ describe("POST /api/account/request-audit", () => {
         message: expect.stringContaining("Small Website Audit"),
       })
     );
-    expect(sendEmailMock).toHaveBeenCalled();
+    const { reference } = res._getJSONData();
+    expect(reference).toBe(supportReference(insertMock.mock.calls[0][0].id));
+    expect(sendEmailMock.mock.calls[0][0].subject).toContain(reference);
   });
 
   it("returns 404 if the caller has no users row", async () => {
