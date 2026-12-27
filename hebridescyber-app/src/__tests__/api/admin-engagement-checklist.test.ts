@@ -70,6 +70,12 @@ describe("GET", () => {
     expect((await read()).json.tests[0].updated_by).toBeNull();
   });
 
+  it("fails when it can't read who set a result, rather than leaving the name out", async () => {
+    await save({ id: "WSTG-ERRH-01", status: "passed" });
+    db.failing.users = { message: "down" };
+    expect((await read()).status).toBe(500);
+  });
+
   it("fails when it can't be read, never an empty checklist, and is empty before migration 164", async () => {
     db.failing.engagement_checklist = { message: "down" };
     expect((await read()).status).toBe(500);

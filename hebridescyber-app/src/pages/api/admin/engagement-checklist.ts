@@ -18,7 +18,7 @@ import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CHECKLIST, TEST_STATUSES, checklistProblem, needsReason } from "@/lib/engagementChecklist";
 import { loadChecklist, saveChecklist } from "@/lib/engagementChecklistStore";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
-import { loadCoverage, loadReportStatus } from "@/lib/engagementProgress";
+import { loadCoverage, loadReportStatus, type Loaded } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
@@ -45,11 +45,12 @@ const bodySchema = z.object({
 });
 
 /** Emails for display. A name that can't be read is left out: the results still matter. */
-async function people(ids: Array<string | null>): Promise<Map<string, string | null>> {
+async function people(ids: Array<string | null>): Promise<Loaded<Map<string, string | null>>> {
   const wanted = [...new Set(ids.filter((i): i is string => i !== null))];
-  if (wanted.length === 0) return new Map();
-  const { data } = await supabaseAdmin.from("users").select("id, email").in("id", wanted);
-  return new Map(((data ?? []) as Array<{ id: string; email: string | null }>).map((u) => [u.id, u.email]));
+  if (wanted.length === 0) return { ok: true, data: new Map() };
+  const { data, error } = await supabaseAdmin.from("users").select("id, email").in("id", wanted);
+  if (error) return { ok: false, error };
+  return { ok: true, data: new Map(((data ?? []) as Array<{ id: string; email: string | null }>).map((u) => [u.id, u.email])) };
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -63,9 +64,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const tests = await loadChecklist(db, id);
     if (!tests.ok) return res.status(500).json({ error: tests.error.message });
     const names = await people(tests.data.map((t) => t.updated_by));
+    if (!names.ok) return res.status(500).json({ error: names.error.message });
     await auditEvidenceRead(db, adminId, id, "checklist");
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json({ tests: tests.data.map((t) => ({ ...t, updated_by: t.updated_by ? (names.get(t.updated_by) ?? null) : null })) });
+    return res.status(200).json({ tests: tests.data.map((t) => ({ ...t, updated_by: t.updated_by ? (names.data.get(t.updated_by) ?? null) : null })) });
   }
   if (req.method !== "POST") {
     res.setHeader("Allow", "GET, POST");
