@@ -44,7 +44,7 @@ export default function SupportForm({ token, email }: { token: string; email: st
           Your reference is <strong className="font-mono">{reference}</strong>. We aim to reply {REPLY_TIME}
           {email ? <>, to {email}</> : null}.
         </Alert>
-        <Button variant="outline" onClick={() => setReference(null)}>
+        <Button variant="secondary" onClick={() => setReference(null)}>
           Send another message
         </Button>
       </div>
