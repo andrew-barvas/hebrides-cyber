@@ -105,14 +105,26 @@ case "$scan_id" in
 esac
 echo "Queued scan $scan_id, waiting for it to finish"
 
+# A lost connection, a server error, "too many requests" or an answer that is
+# not JSON says nothing about the scan, so it is asked again, up to 12 times in
+# a row. Any other refusal will not change, so it stops at once.
 deadline=$(($(date +%s) + timeout))
+failed_checks=0
 while :; do
+  : >"$body_file"
   code=$(api GET "/api/v1/scans/$scan_id")
+  status=""
   case "$code" in
-    2??) ;;
+    2??) status=$(jq -r '.status // empty' "$body_file" 2>/dev/null) || status="" ;;
+    000 | 429 | 5??) ;;
     *) die "could not check scan $scan_id (HTTP $code) $(api_error)" ;;
   esac
-  status=$(jq -r '.status // empty' "$body_file")
+  if [ -n "$status" ]; then
+    failed_checks=0
+  else
+    failed_checks=$((failed_checks + 1))
+    [ "$failed_checks" -ge 12 ] && die "could not check scan $scan_id (HTTP $code) $(api_error)"
+  fi
   [ "$status" = "completed" ] && break
   [ "$status" = "failed" ] && die "scan $scan_id failed while running"
   [ "$(date +%s)" -ge "$deadline" ] && die "scan $scan_id did not finish within $timeout seconds"
