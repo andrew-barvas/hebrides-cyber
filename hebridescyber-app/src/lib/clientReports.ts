@@ -1,6 +1,6 @@
 // A client's own report (renderPortfolioReportHtml over that client's sites),
 // emailed each week or month to the people the agency lists: a
-// scheduled_reports row with kind 'client' (migration 166), one a client.
+// scheduled_reports row with kind 'client' (migration 167), one a client.
 //
 // These go to people outside the account with nobody looking first, so
 // anything that couldn't be read stops the send, including what the download
@@ -31,7 +31,7 @@ const failure = (e: ReadError): ClientFailure => {
   return { ok: false, status: 500, error: e.message };
 };
 
-/** Every schedule the account has, by client. None, before migration 166 has run. */
+/** Every schedule the account has, by client. None, before migration 167 has run. */
 export async function clientReportsOf(db: SupabaseClient, ownerId: string): Promise<{ ok: true; reports: Map<string, ClientReport> } | ClientFailure> {
   const read = await readAllRows<{ id: string; client_id: string; frequency: ClientReport["frequency"]; recipients: string[]; last_sent: string | null; next_due: string | null }>(() =>
     db.from("scheduled_reports").select("id, client_id, frequency, recipients, last_sent, next_due").eq("owner", ownerId).eq("kind", "client"),
