@@ -129,7 +129,7 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
   // Before migration 139 there are none, and the rest must still go.
   if (reasons.error && !isMissingSchemaError(reasons.error)) return { ok: false, error: reasons.error };
   count += (reasons.data ?? []).length;
-  // Migration 167, the same way. The decisions themselves stay.
+  // Migration 168, the same way. The decisions themselves stay.
   for (const [table, column, back] of [["engagement_risk_decisions", "reason", "id"], ["engagement_readiness", "note", "item"]] as const) {
     const cleared = await admin.from(table).update({ [column]: "" }).eq("engagement_id", engagementId).neq(column, "").select(back);
     if (cleared.error && !isMissingSchemaError(cleared.error)) return { ok: false, error: cleared.error };

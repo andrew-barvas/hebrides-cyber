@@ -83,6 +83,7 @@ const UNIQUE: Record<string, string[][]> = {
   saved_views: [["owner", "created_by", "scope", "name"]],
   pulse_days: [["owner", "day"]],
   threat_follows: [["email", "query"], ["token"]],
+  client_sites: [["owner", "host"]],
 };
 
 /** Migration 097's partial unique indexes: one open row per key. */

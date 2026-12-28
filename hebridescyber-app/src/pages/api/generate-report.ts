@@ -16,6 +16,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { hasTwoFactorSession } from "@/lib/adminAuth";
 import { respondInternalError } from "@/lib/apiError";
+import { clientNameFor } from "@/lib/clients";
 import { subscriptionGrants } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { renderExecutiveReportHtml } from "@/lib/executiveReport";
@@ -87,6 +88,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { index: triage } = await loadTriageIndexForTarget(supabaseAdmin, owner as string, targetUrl);
   const results = (scanResult.results ?? null) as Record<string, unknown> | null;
 
+  // A name that can't be read leaves the line out: the report itself is unaffected.
+  const clientName = subscriptionGrants(ownerSub, "agency")
+    ? ((await clientNameFor(supabaseAdmin, owner as string, targetUrl).catch((err: Error) => {
+        console.error("[generate-report] client name:", err.message);
+        return null;
+      })) ?? undefined)
+    : undefined;
+
   const showExploitability = await hasProAccess(supabaseAdmin, owner as string).catch(() => false);
   // Threat Watch per-host answers follow their own tier (threatWatch/config.ts).
   const showThreatWatch = await hasPlanAccess(supabaseAdmin, owner as string, THREAT_EXPOSURES_TIER).catch(() => false);
@@ -101,6 +110,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     showExploitability,
     showThreatWatch,
     branding,
+    clientName,
   });
 
   // A configured brand_logo_url is fetched during render — an https URL we

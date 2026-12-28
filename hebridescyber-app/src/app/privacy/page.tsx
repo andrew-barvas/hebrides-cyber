@@ -50,6 +50,7 @@ export default function PrivacyPage() {
             <li>Email address (used for authentication and service communications)</li>
             <li>Full name and company name (optional, entered in your profile)</li>
             <li>Authentication metadata (sign-in timestamps, MFA enrolment) managed by Supabase Auth</li>
+            <li>The names of your clients, if you use the client list, and which of your sites are theirs. Deleting a client deletes its name from the list</li>
           </ul>
 
           <h3>2b. Scan data</h3>

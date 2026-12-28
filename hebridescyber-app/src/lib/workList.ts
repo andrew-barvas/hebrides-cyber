@@ -82,7 +82,7 @@ export type TestFinding = {
   work: TestWork | null;
   /** A retest showed it fixed, and a scan has seen it since. */
   returned: Returned | null;
-  /** The customer has decided not to fix it for now (migration 167), and that still stands. */
+  /** The customer has decided not to fix it for now (migration 168), and that still stands. */
   accepted: { at: string; reviewOn: string } | null;
 };
 

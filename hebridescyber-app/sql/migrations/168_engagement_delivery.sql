@@ -1,4 +1,4 @@
--- Migration 167: running a penetration test well, around the testing itself
+-- Migration 168: running a penetration test well, around the testing itself
 -- (docs/superpowers/specs/2026-12-28-exploit-delivery-design.md).
 --
 --   engagement_readiness         what the customer has sorted out before a test
