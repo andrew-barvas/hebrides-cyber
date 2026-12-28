@@ -25,6 +25,7 @@ function makeBuilder(table: string) {
     select: () => builder,
     eq: () => builder,
     order: () => builder,
+    limit: () => builder,
     insert: () => builder,
     delete: () => builder,
     single: next,

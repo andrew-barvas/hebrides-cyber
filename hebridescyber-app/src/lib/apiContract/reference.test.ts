@@ -7,18 +7,18 @@ const rows = (schema: z.ZodType) => fields(toSchema(schema) as Parameters<typeof
 
 describe("the reference", () => {
   it("has every route once, under a heading that names it", () => {
-    const groups = referenceGroups();
+    const groups = referenceGroups(OPERATIONS);
     expect(groups.flatMap((g) => g.entries.map((e) => e.id)).sort()).toEqual(OPERATIONS.map((o) => o.id).sort());
     expect(groups.map((g) => g.id)).not.toContain("more");
     expect(referenceGroups([{ ...OPERATIONS[0], path: "/api/v1/new-thing" }]).map((g) => g.id)).toEqual(["more"]);
   });
 
   it("lists only public v1 routes", () => {
-    for (const g of referenceGroups()) for (const e of g.entries) expect(e.path).toMatch(/^\/api\/v1\//);
+    for (const g of referenceGroups(OPERATIONS)) for (const e of g.entries) expect(e.path).toMatch(/^\/api\/v1\//);
   });
 
   it("puts every type into words, never [object Object] or undefined", () => {
-    const all = referenceGroups().flatMap((g) => g.entries).flatMap((e) => [...e.params, ...e.body, ...e.response]);
+    const all = referenceGroups(OPERATIONS).flatMap((g) => g.entries).flatMap((e) => [...e.params, ...e.body, ...e.response]);
     expect(all.length).toBeGreaterThan(200);
     for (const f of all) expect(`${f.name} ${f.type} ${f.description}`).not.toMatch(/undefined|\[object|any value or any value|9007199254740991/);
   });

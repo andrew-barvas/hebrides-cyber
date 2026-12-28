@@ -7,7 +7,9 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Building2 } from "lucide-react";
-import type { ClientsAnswer, ClientSummary, SiteSummary } from "@/lib/clients";
+import type { ClientReport, ClientsPage } from "@/lib/clientReports";
+import type { ClientSummary, SiteSummary } from "@/lib/clients";
+import ClientReportForm from "@/components/ClientReportForm";
 import { savePortfolioReport } from "@/components/PortfolioReportButton";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -21,11 +23,18 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const scoreTone = (score: number | null) => (score === null ? "text-cybermuted" : score >= 80 ? "text-neon" : score >= 50 ? "text-warning" : "text-danger");
 
-type Call = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => Promise<string | null>;
+type Client = ClientsPage["clients"][number];
+type Call = (method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) => Promise<string | null>;
 
 function urgent(counts: ClientSummary["counts"]): string | null {
   const parts = (["critical", "high"] as const).filter((s) => counts[s] > 0).map((s) => `${counts[s]} ${s}`);
   return parts.length ? parts.join(", ") : null;
+}
+
+/** "Emailed every month to 2 people. Next: 4 Feb 2027". */
+function reportLine(r: ClientReport, now: Date = new Date()): string {
+  const when = !r.nextDue || Date.parse(r.nextDue) <= now.getTime() ? "Next: within a few hours" : `Next: ${day(r.nextDue)}`;
+  return `Report emailed every ${r.frequency === "weekly" ? "week" : "month"} to ${plural(r.recipients.length, "person", "people")}. ${when}`;
 }
 
 function SiteLine({ site }: { site: SiteSummary }) {
@@ -113,8 +122,8 @@ function EditClient({ client, choices, call, close }: { client: ClientSummary; c
   );
 }
 
-function ClientCard({ client, choices, token, call }: { client: ClientSummary; choices: { host: string; now: string | null }[]; token: string | null; call: Call }) {
-  const [editing, setEditing] = useState(false);
+function ClientCard({ client, choices, token, call }: { client: Client; choices: { host: string; now: string | null }[]; token: string | null; call: Call }) {
+  const [open, setOpen] = useState<"edit" | "schedule" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const total = client.sites.length;
@@ -162,24 +171,32 @@ function ClientCard({ client, choices, token, call }: { client: ClientSummary; c
           {client.sites.map((s) => <SiteLine key={s.host} site={s} />)}
         </ul>
       )}
+      {/* Nothing is sent while there is nothing to say, so don't promise a date. */}
+      {client.report && <p className="mt-3 text-sm text-cybermuted">{scanned > 0 ? reportLine(client.report) : "Scheduled report waiting: none of their sites has been scanned yet."}</p>}
       {error && <Alert variant="danger" role="alert" className="mt-3">{error}</Alert>}
-      {!editing && (
+      {!open && (
         <div className="mt-4 flex flex-wrap gap-2">
           {total > 0 && (
             <Button variant="secondary" size="sm" onClick={report} disabled={busy || !token} aria-label={`Download report for ${client.name}`}>
               {busy ? "Preparing…" : "↓ Report"}
             </Button>
           )}
-          <Button variant="secondary" size="sm" onClick={() => setEditing(true)} aria-label={`Edit ${client.name}`}>Edit</Button>
+          {(total > 0 || client.report) && (
+            <Button variant="secondary" size="sm" onClick={() => setOpen("schedule")} aria-label={`${client.report ? "Change schedule" : "Schedule report"} for ${client.name}`}>
+              {client.report ? "Change schedule" : "Schedule report"}
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => setOpen("edit")} aria-label={`Edit ${client.name}`}>Edit</Button>
         </div>
       )}
-      {editing && <EditClient client={client} choices={choices} call={call} close={() => setEditing(false)} />}
+      {open === "edit" && <EditClient client={client} choices={choices} call={call} close={() => setOpen(null)} />}
+      {open === "schedule" && <ClientReportForm client={client} call={call} close={() => setOpen(null)} />}
     </li>
   );
 }
 
 export default function ClientsPanel({ token }: { token: string | null }) {
-  const [data, setData] = useState<ClientsAnswer | null>(null);
+  const [data, setData] = useState<ClientsPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
@@ -189,7 +206,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
     if (!token) return;
     try {
       const res = await fetch("/api/clients", { headers: { Authorization: `Bearer ${token}` } });
-      const body = (await res.json()) as ClientsAnswer & { error?: string };
+      const body = (await res.json()) as ClientsPage & { error?: string };
       if (!res.ok) throw new Error(body.error);
       setData(body);
       setError(null);

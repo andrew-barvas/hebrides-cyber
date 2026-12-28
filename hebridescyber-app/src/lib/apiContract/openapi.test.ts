@@ -24,11 +24,11 @@ const routes = files(DIR).map((file) => {
   return {
     path,
     methods: [...new Set(methods)].map((m) => m.toLowerCase()).sort(),
-    scopes: [...new Set([...src.matchAll(/"((?:scans|findings|threats|summary|sites|devices):(?:read|write))"/g)].map((m) => m[1]))].sort(),
+    scopes: [...new Set([...src.matchAll(/"((?:scans|findings|threats|summary|sites|devices|engagements):(?:read|write))"/g)].map((m) => m[1]))].sort(),
     statuses: [...new Set([...src.matchAll(/\.status\((\d{3})\)/g)].map((m) => Number(m[1])))].filter((s) => s !== 405 && s !== 500),
   };
 });
-const doc = buildOpenApi("https://www.hebridescyber.co.uk/") as { servers: Array<{ url: string }>; paths: Record<string, Record<string, { parameters: Array<{ name: string; in: string }>; responses: Record<string, unknown> }>>; components: { responses: Record<string, unknown> } };
+const doc = buildOpenApi("https://www.hebridescyber.co.uk/", OPERATIONS) as { servers: Array<{ url: string }>; paths: Record<string, Record<string, { parameters: Array<{ name: string; in: string }>; responses: Record<string, unknown> }>>; components: { responses: Record<string, unknown> } };
 
 /** For /api/mcp, which isn't one of these routes: it describes its own tools (src/lib/assistant). */
 const ASSISTANT = "assistant:read";

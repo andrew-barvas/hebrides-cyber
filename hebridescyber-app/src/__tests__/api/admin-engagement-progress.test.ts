@@ -44,6 +44,35 @@ async function send(method: "GET" | "POST" | "PUT", body?: unknown, query: Recor
 const post = (action: string, body: object = {}) => send("POST", { engagementId: EID, action, ...body });
 const FINDING = { host: "A.example", title: "Weak lock-out", severity: "high", area: "ATHN", cvssVector: "cvss:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N" };
 
+describe("the webhook event for a confirmed finding", () => {
+  const confirm = () => post("edit_finding", { findingId: FID, status: "confirmed" });
+  const queued = () => db.tables.webhook_deliveries ?? [];
+  beforeEach(() => {
+    db.tables.engagements[0].reference = "HC-1";
+    db.tables.webhooks = [{ id: "w1", owner: "o1", events: ["engagement.finding_confirmed"], disabled_at: null }];
+  });
+
+  it("is queued once, without the finding or the system, and not for other edits", async () => {
+    expect((await post("edit_finding", { findingId: FID, changes: { title: "Weak lock-out" } })).status).toBe(200);
+    expect(queued()).toEqual([]);
+    await confirm();
+    await confirm();
+    await post("edit_finding", { findingId: FID, changes: { severity: "low" } });
+    expect(queued()).toHaveLength(1);
+    expect(queued()[0]).toMatchObject({ webhook_id: "w1", event_type: "engagement.finding_confirmed", payload: { data: { reference: "HC-1", severity: "high" } } });
+    expect(JSON.stringify(queued())).not.toMatch(/Weak lock-out|a\.example/);
+  });
+
+  it("never fails the analyst's action when it can't be queued", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    db.failing.webhooks = { message: "down" };
+    expect((await confirm()).status).toBe(200);
+    expect(db.tables.engagement_findings[0].status).toBe("confirmed");
+    expect(errors.mock.calls.flat().join(" ")).toContain("engagement.finding_confirmed");
+    errors.mockRestore();
+  }, 15_000);
+});
+
 describe("access", () => {
   it("is for admins only", async () => {
     h.requireAdmin.mockResolvedValue(null);
@@ -118,6 +147,42 @@ describe("lists of test areas", () => {
     db.failing.engagement_coverage = { message: "down" };
     expect((await lists("api")).status).toBe(500);
     expect((await post("coverage", { areas: [{ area: "ATHN", status: "done" }] })).status).toBe(500);
+  });
+});
+
+describe("areas whose checklist is in use", () => {
+  const tests = (...rows: Array<[string, string, string?]>) => (db.tables.engagement_checklist = rows.map(([test_id, status, reason = ""]) => ({ engagement_id: EID, test_id, status, reason, note: "" })));
+  const done = (area: string) => post("coverage", { areas: [{ area, status: "done" }] });
+
+  it("can't be done while a test hasn't been started, but others aren't held back", async () => {
+    tests(["WSTG-ERRH-01", "passed"]);
+    const r = await done("ERRH");
+    expect(r.status).toBe(409);
+    expect(r.json.error).toContain("Error handling (1 test)");
+    expect(db.tables.engagement_coverage ?? []).toHaveLength(0);
+    expect((await post("coverage", { areas: [{ area: "ERRH", status: "in_progress" }] })).status).toBe(200);
+    expect((await done("ATHN")).status).toBe(200);
+    tests(["WSTG-ERRH-01", "passed"], ["WSTG-ERRH-02", "not_tested", "Out of time"]);
+    expect((await done("ERRH")).status).toBe(200);
+  });
+
+  it("aren't done on a guess when the checklist can't be read, and need no checklist before migration 168", async () => {
+    db.failing.engagement_checklist = { message: "down" };
+    expect((await done("ERRH")).status).toBe(500);
+    expect((await post("coverage_lists", { lists: ["web", "api"] })).status).toBe(500);
+    db.failing.engagement_checklist = { code: "42P01", message: "missing" };
+    expect((await done("ERRH")).status).toBe(200);
+  });
+
+  it("can't be dropped with their list, or give way to the API list, while a test has a result", async () => {
+    tests(["WSTG-APIT-01", "passed"]);
+    const r = await post("coverage_lists", { lists: ["web", "api"] });
+    expect(r.status).toBe(409);
+    expect(r.json.error).toContain("APIs");
+    expect((await post("coverage_lists", { lists: ["cloud"] })).status).toBe(409);
+    expect((await post("coverage_lists", { lists: ["web", "cloud"] })).status).toBe(200);
+    tests(["WSTG-APIT-01", "not_started"]);
+    expect((await post("coverage_lists", { lists: ["web", "api"] })).status).toBe(200);
   });
 });
 
@@ -248,6 +313,11 @@ describe("bringing in another tool's results", () => {
     expect((await bring(ITEM)).json).toMatchObject({ added: 0, alreadyListed: 1 });
     expect(imported()).toHaveLength(1);
     expect(imported()[0].title).toBe("Our wording");
+  });
+
+  it("takes the ids of every tool it can read, and no others", async () => {
+    for (const tool of ["nuclei", "greenbone", "sarif", "csv"]) expect((await bring({ ...ITEM, checkId: `import:${tool}:a.1` })).json).toMatchObject({ added: 1 });
+    for (const checkId of ["import:other:1", "import:constructor:1", "import:csv:", "import:csv:a b"]) expect((await bring({ ...ITEM, checkId })).status).toBe(400);
   });
 
   it("hides a password the browser let through", async () => {

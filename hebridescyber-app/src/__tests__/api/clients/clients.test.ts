@@ -15,6 +15,7 @@ vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: async () => ({ allowed: true
 
 import list from "@/pages/api/clients/index";
 import one from "@/pages/api/clients/[id]";
+import report from "@/pages/api/clients/[id]/report";
 import portfolio from "@/pages/api/portfolio-report";
 
 const BAKERY = "00000000-0000-4000-8000-000000000001";
@@ -37,6 +38,7 @@ beforeEach(() => {
     users: [{ id: "o1", email: "o1@example.test", is_admin: false }],
     subscriptions: [{ id: "sub", owner: "o1", plan: "agency", status: "active", brand_name: null, brand_logo_url: null }],
     audit_logs: [],
+    scheduled_reports: [],
     finding_triage: [],
     monitored_targets: [
       { id: "t1", owner: "o1", target_url: "https://bakery.test/" },
@@ -170,6 +172,60 @@ describe("an account that has left the Agency plan", () => {
     expect((await send("DELETE", undefined, THEIRS)).status).toBe(404);
     expect((await send("DELETE", undefined, BAKERY)).status).toBe(200);
     expect(db.rows("clients").map((c) => c.id)).toEqual([GARAGE, THEIRS]);
+  });
+});
+
+describe("a client's scheduled report", () => {
+  async function schedule(method: RequestMethod, id: string, body?: Record<string, unknown>) {
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, body, query: { id } });
+    await report(req, res);
+    return res._getStatusCode();
+  }
+  const GOOD = { frequency: "weekly", recipients: ["ann@bakery.test"] };
+  const saved = () => db.rows("scheduled_reports");
+  beforeEach(() => {
+    db.tables.scheduled_reports = [];
+  });
+
+  it("is saved, shown with that client only, logged without the addresses, and stopped", async () => {
+    expect(await schedule("PUT", BAKERY, GOOD)).toBe(200);
+    const { body } = await send("GET");
+    expect(body.clients.map((c: { name: string; report: unknown }) => [c.name, c.report])).toEqual([["Garage", null], ["Bakery", expect.objectContaining(GOOD)]]);
+    expect(await schedule("DELETE", BAKERY)).toBe(200);
+    expect(saved()).toEqual([]);
+    expect(await schedule("DELETE", BAKERY)).toBe(404);
+    expect(db.rows("audit_logs").map((l) => l.action)).toEqual(["client.report_scheduled", "client.report_stopped"]);
+    expect(JSON.stringify(db.rows("audit_logs"))).not.toContain("ann@");
+  });
+
+  it.each([
+    ["no one", { recipients: [] }],
+    ["too many people", { recipients: Array.from({ length: 6 }, (_, i) => `p${i}@bakery.test`) }],
+    ["something that isn't an address", { recipients: ["ann"] }],
+    ["every day", { frequency: "daily" }],
+  ])("refuses %s", async (_name, over) => {
+    expect(await schedule("PUT", BAKERY, { ...GOOD, ...over })).toBe(400);
+    expect(saved()).toEqual([]);
+  });
+
+  it("can't be set for another account's client, or by an API key", async () => {
+    expect(await schedule("PUT", THEIRS, GOOD)).toBe(404);
+    expect(await schedule("PUT", "not-an-id", GOOD)).toBe(404);
+    m.auth.mockResolvedValue({ ownerId: "o1", via: "key" });
+    expect(await schedule("PUT", BAKERY, GOOD)).toBe(403);
+    expect(saved()).toEqual([]);
+  });
+
+  it("can be stopped, not changed, after leaving the Agency plan", async () => {
+    await schedule("PUT", BAKERY, GOOD);
+    db.rows("subscriptions")[0].plan = "pro";
+    expect(await schedule("PUT", BAKERY, GOOD)).toBe(403);
+    expect(await schedule("DELETE", BAKERY)).toBe(200);
+  });
+
+  it("says so when the schedules can't be read, rather than showing none", async () => {
+    db.fail({ table: "scheduled_reports", op: "select", message: "down" });
+    expect((await send("GET")).status).toBe(500);
   });
 });
 

@@ -5,7 +5,9 @@
 //           priority?, outcome?, evidence?, business_impact?, remediation?,
 //           analyst_note?, retest_status?, retested_at? }], seen_updated_at? }
 // Publishing needs a finished engagement (reported, closed or stopped), an
-// executive summary, and every test area accounted for (engagementCoverage.ts). A
+// executive summary, every test area accounted for (engagementCoverage.ts) and nothing the
+// check calls "must fix" (engagementReportCheck.ts). Correcting a report that is
+// already published is refused only for a problem the change itself would add. A
 // published report can go back to draft until the customer acknowledges it, asks
 // for a retest or issues a letter from it. Once acknowledged it is frozen, except
 // for what a retest records (engagement-retests.ts). Each publication, and each
@@ -18,8 +20,9 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { coverageProblem } from "@/lib/engagementCoverage";
 import { alertCustomer } from "@/lib/engagementAlerts";
+import { queueReportPublished } from "@/lib/engagementEvents";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
-import { loadCoverage } from "@/lib/engagementProgress";
+import { addedProblems, checkReport, describeProblems, loadCheckInput } from "@/lib/engagementReportCheck";
 import { keepReportVersion } from "@/lib/engagementReportVersions";
 import { reportReliedOn } from "@/lib/engagementRetests";
 import { loadEngagement } from "@/lib/engagements";
@@ -50,7 +53,7 @@ const patchSchema = z.object({
   seen_updated_at: z.string().max(40).optional(),
 });
 
-type ReportRow = { id: string; engagement_id: string; owner: string; status: ReportStatus; summary: string; updated_at?: string | null; last_edited_by?: string | null; save_started_at?: string | null };
+type ReportRow = { id: string; engagement_id: string; owner: string; status: ReportStatus; summary: string; created_at?: string | null; updated_at?: string | null; last_edited_by?: string | null; save_started_at?: string | null };
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -80,13 +83,29 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const editing = body.summary !== undefined || (body.items ?? []).length > 0;
     const unsigned = signOffProblem({ required: secondReviewerRequired(), report, adminId, moving, status: body.status, current: report.status, editing, seen: body.seen_updated_at });
     if (unsigned) return res.status(409).json({ error: unsigned });
-    if (moving && body.status === "published") {
+    const publishing = moving && body.status === "published";
+    const correcting = report.status === "published" && editing && !moving;
+    /** "Worth a look" rules the analyst saw and passed. */
+    let passed: string[] = [];
+    if (publishing || correcting) {
       const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
       if (loaded.status !== "ok") return res.status(500).json({ error: loaded.status === "error" ? (loaded.error.message ?? "Could not load the engagement") : "Could not load the engagement" });
-      const coverage = await loadCoverage(supabaseAdmin, report.engagement_id);
-      if (!coverage.ok) return res.status(500).json({ error: coverage.error.message });
-      const problem = publishProblem(loaded.data.state, body.summary ?? report.summary) ?? coverageProblem(loaded.data.state, coverage.data);
-      if (problem) return res.status(409).json({ error: problem, state: loaded.data.state });
+      const read = await loadCheckInput(supabaseAdmin, report, loaded.data);
+      if (!read.ok) return res.status(500).json({ error: `The report couldn't be checked, so it wasn't ${publishing ? "published" : "changed"} (${read.error.message}). Try again.` });
+      const stored = read.data;
+      // As it would be with the changes in this request.
+      const changes = new Map((body.items ?? []).map((i) => [i.id, i]));
+      const next = { ...stored, summary: body.summary ?? stored.summary, items: stored.items.map((i) => ({ ...i, ...changes.get(i.id) })) };
+      const check = checkReport(next);
+      if (publishing) {
+        const problem = publishProblem(next.state, next.summary) ?? coverageProblem(next.state, next.coverage);
+        if (problem) return res.status(409).json({ error: problem, state: next.state });
+        if (check.must_fix.length > 0) return res.status(409).json({ error: `The report can't be published yet. ${describeProblems(check.must_fix)}`, check });
+        passed = [...new Set(check.worth_a_look.map((p) => p.rule))];
+      } else {
+        const added = addedProblems(checkReport(stored), check);
+        if (added.length > 0) return res.status(409).json({ error: `The customer can already read this report, and this change would add a problem to it. ${describeProblems(added)}` });
+      }
     }
 
     // Whatever others already rely on can't be rewritten under them, by an edit
@@ -120,10 +139,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (itemError) return stop(itemError.message);
     }
     // Kept before it is published: what the customer reads must be what we hold.
-    const publishing = moving && body.status === "published";
     const publishedAt = new Date().toISOString();
     let kept: { version: number; sha256: string } | null = null;
-    if (publishing || (report.status === "published" && editing && !moving)) {
+    if (publishing || correcting) {
       const copy = await keepReportVersion(supabaseAdmin, id, adminId, publishing ? { publishedAt } : {});
       if (!copy.ok) return stop(publishing ? `The report wasn't published, because a copy of it couldn't be kept (${copy.error.message}). It is still a draft.` : `Your changes were saved, but no copy of the corrected report was kept (${copy.error.message}). Save again to keep one.`);
       kept = copy.data;
@@ -141,12 +159,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         action: body.status === "published" ? "engagement_report.published" : "engagement_report.unpublished",
         resourceType: "engagement_report",
         resourceId: id,
-        metadata: { engagement_id: report.engagement_id, ...(body.status === "published" ? { second_person: !editing && isSecondPerson(report, adminId) } : {}), ...(kept ?? {}) },
+        metadata: { engagement_id: report.engagement_id, ...(body.status === "published" ? { second_person: !editing && isSecondPerson(report, adminId), ...(passed.length > 0 ? { passed } : {}) } : {}), ...(kept ?? {}) },
       });
       if (body.status === "published") {
         const loaded = await loadEngagement(supabaseAdmin, report.engagement_id);
         // Published again after a correction is news too, so each time counts.
         if (loaded.status === "ok") await alertCustomer(supabaseAdmin, loaded.data, "report_published", publishedAt);
+        if (loaded.status === "ok") await queueReportPublished(supabaseAdmin, loaded.data, id, publishedAt);
       }
     }
     return res.status(200).json({ report: saved });

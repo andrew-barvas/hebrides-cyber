@@ -11,8 +11,9 @@ import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { BAND_LABEL, ENGAGEMENT_OUTCOMES, OUTCOME_LABEL, RETEST_LABEL, RETEST_STATUSES, canDraftReport } from "@/lib/engagementReportRules";
+import { BAND_LABEL, ENGAGEMENT_OUTCOMES, OUTCOME_LABEL, REPORT_ANCHORS, RETEST_LABEL, RETEST_STATUSES, canDraftReport } from "@/lib/engagementReportRules";
 import { SIGN_OFF_BLOCKED, type SignOffState } from "@/lib/reportSignOff";
+import type { Problem, ReportCheck } from "@/lib/engagementReportCheck";
 import type { EngagementState } from "@/lib/exploitability/types";
 import { cn } from "@/lib/utils";
 import { ApiError, apiFetch } from "../_shared";
@@ -37,6 +38,9 @@ type Item = {
   found_at: string | null;
 };
 type Edit = Partial<Pick<Item, "included" | "priority" | "outcome" | "evidence" | "business_impact" | "remediation" | "analyst_note" | "retest_status">>;
+/** What a reviewer would send back. An error means it couldn't be read, which is never "nothing to fix". */
+type Check = ReportCheck | { error: string } | null;
+type Data = { report: Report | null; items: Item[]; sign_off?: SignOffState; check?: Check };
 type Notice = { variant: "success" | "danger" | "info"; text: string } | null;
 
 const TEXT_FIELDS: Array<[keyof Edit & ("evidence" | "business_impact" | "remediation" | "analyst_note"), string, number]> = [
@@ -47,7 +51,7 @@ const TEXT_FIELDS: Array<[keyof Edit & ("evidence" | "business_impact" | "remedi
 ];
 
 export default function EngagementReportPanel({ engagementId, state, token }: { engagementId: string; state: EngagementState; token: string }) {
-  const [data, setData] = useState<{ report: Report | null; items: Item[]; sign_off?: SignOffState } | null>(null);
+  const [data, setData] = useState<Data | null>(null);
   const [summary, setSummary] = useState("");
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [notice, setNotice] = useState<Notice>(null);
@@ -56,7 +60,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
 
   const load = useCallback(async () => {
     try {
-      const got = await apiFetch<{ report: Report | null; items: Item[]; sign_off?: SignOffState }>(`/api/admin/engagement-reports?engagementId=${engagementId}`, token);
+      const got = await apiFetch<Data>(`/api/admin/engagement-reports?engagementId=${engagementId}`, token);
       setData(got);
       setSummary(got.report?.summary ?? "");
       setEdits({});
@@ -69,6 +73,17 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
     void load();
   }, [load]);
 
+  /** Only the check, so nothing typed is lost: what it reads can change in the panels above. */
+  const recheck = useCallback(async () => {
+    let check: Check;
+    try {
+      check = (await apiFetch<Data>(`/api/admin/engagement-reports?engagementId=${engagementId}`, token)).check ?? null;
+    } catch (e) {
+      check = { error: (e as Error).message };
+    }
+    setData((d) => (d ? { ...d, check } : d));
+  }, [engagementId, token]);
+
   async function run(path: string, init: RequestInit, done: string) {
     setBusy(true);
     setNotice(null);
@@ -79,6 +94,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
       await load();
     } catch (e) {
       setNotice({ variant: "danger", text: e instanceof ApiError ? e.message : `Request failed: ${(e as Error).message}` });
+      await recheck();
     } finally {
       setBusy(false);
     }
@@ -103,6 +119,8 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
   const { report, items } = data;
   const blocked = data.sign_off?.blocked ?? null;
   const draftable = canDraftReport(state);
+  const check = data.check ?? null;
+  const passes = check !== null && "must_fix" in check && check.must_fix.length === 0;
 
   if (!report) {
     return (
@@ -151,7 +169,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
           Preview board summary
         </Button>
         {report.status === "draft" && (
-          <Button disabled={busy || unsaved || blocked !== null} onClick={() => run(`/api/admin/engagement-reports/${report.id}`, { method: "PATCH", body: JSON.stringify({ status: "published", seen_updated_at: report.updated_at }) }, "Published to the customer.")}>
+          <Button disabled={busy || unsaved || blocked !== null || !passes} onClick={() => run(`/api/admin/engagement-reports/${report.id}`, { method: "PATCH", body: JSON.stringify({ status: "published", seen_updated_at: report.updated_at }) }, "Published to the customer.")}>
             Publish
           </Button>
         )}
@@ -168,6 +186,8 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
       </div>
       {unsaved && report.status === "draft" && <p className="text-xs text-warning">Save your changes before publishing.</p>}
       {!unsaved && blocked && report.status === "draft" && <p className="text-xs text-warning">{SIGN_OFF_BLOCKED[blocked]}</p>}
+
+      {!frozen && <CheckResult check={check} published={report.status === "published"} unsaved={unsaved} busy={busy} onAgain={recheck} />}
 
       {confirmingRebuild && (
         <Alert variant="info">
@@ -210,7 +230,7 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
                 {item.exploitability_band ? ` · ${BAND_LABEL[item.exploitability_band] ?? item.exploitability_band}` : ""}
               </p>
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={value(item, "included")} disabled={frozen} onChange={(e) => edit(item.id, { included: e.target.checked })} />
+                <input id={`included-${item.id}`} type="checkbox" checked={value(item, "included")} disabled={frozen} onChange={(e) => edit(item.id, { included: e.target.checked })} />
                 Include in the report
               </label>
               <div className="grid gap-3 sm:grid-cols-3">
@@ -270,9 +290,85 @@ export default function EngagementReportPanel({ engagementId, state, token }: { 
   );
 }
 
+/** Opens whatever the element is folded inside, then moves to it. */
+function goTo(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  for (let box = el.closest("details"); box; box = box.parentElement?.closest("details") ?? null) box.open = true;
+  el.scrollIntoView?.({ block: "center" });
+  el.focus({ preventScroll: true });
+}
+
+const SHOWN = 20;
+
+function Problems({ problems }: { problems: Problem[] }) {
+  return (
+    <ul className="list-disc space-y-1 pl-5">
+      {problems.slice(0, SHOWN).map((p) => (
+        <li key={p.key} className="break-words">
+          <a
+            href={`#${p.to}`}
+            className="underline underline-offset-2 hover:text-neon"
+            onClick={(e) => {
+              e.preventDefault();
+              goTo(p.to);
+            }}
+          >
+            {p.text}
+          </a>
+        </li>
+      ))}
+      {problems.length > SHOWN && <li>And {problems.length - SHOWN} more.</li>}
+    </ul>
+  );
+}
+
+function CheckResult({ check, published, unsaved, busy, onAgain }: { check: Check; published: boolean; unsaved: boolean; busy: boolean; onAgain: () => Promise<void> }) {
+  const again = (
+    <Button variant="secondary" size="sm" disabled={busy} onClick={() => void onAgain()}>
+      Check again
+    </Button>
+  );
+  if (!check || "error" in check) {
+    return (
+      <Alert variant="danger">
+        <p>The report couldn&apos;t be checked, so it can&apos;t be published{check ? ` (${check.error})` : ""}.</p>
+        <div className="mt-2">{again}</div>
+      </Alert>
+    );
+  }
+  if (published) {
+    return check.must_fix.length === 0 ? null : (
+      <Alert variant="warning" title="If you take it back to draft, these must be fixed before the customer can have it again">
+        <Problems problems={check.must_fix} />
+      </Alert>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {check.must_fix.length > 0 && (
+        <Alert variant="danger" role="status" title={`Must fix before publishing (${check.must_fix.length})`}>
+          <Problems problems={check.must_fix} />
+        </Alert>
+      )}
+      {check.worth_a_look.length > 0 && (
+        <Alert variant="warning" title={`Worth a look (${check.worth_a_look.length})`}>
+          <p className="mb-1 text-cybermuted">These don&apos;t stop you publishing.</p>
+          <Problems problems={check.worth_a_look} />
+        </Alert>
+      )}
+      <div className="flex flex-wrap items-center gap-2 text-sm text-cybermuted">
+        {check.must_fix.length + check.worth_a_look.length === 0 && <span>Nothing to fix.</span>}
+        {unsaved && <span>This is the report as last saved.</span>}
+        {again}
+      </div>
+    </div>
+  );
+}
+
 function PanelSection({ unsaved = false, children }: { unsaved?: boolean; children: React.ReactNode }) {
   return (
-    <section className="space-y-3 border-t border-cyberborder pt-4">
+    <section id={REPORT_ANCHORS.report} tabIndex={-1} className="space-y-3 border-t border-cyberborder pt-4">
       <div className="flex items-baseline gap-3">
         <CardTitle as="h3">Report</CardTitle>
         {unsaved && <span className="text-xs text-warning">Unsaved changes</span>}

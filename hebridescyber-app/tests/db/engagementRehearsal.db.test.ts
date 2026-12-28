@@ -214,7 +214,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       expect((await seen()).findings).toEqual([]);
       const { findings } = await call<{ findings: Array<{ id: string }> }>(ANALYST, "GET", "admin/engagement-progress", { query: { engagementId: id } });
       expect(findings).toHaveLength(3);
-      for (const f of findings) await progress({ action: "edit_finding", findingId: f.id, status: "confirmed" });
+      for (const f of findings) await progress({ action: "edit_finding", findingId: f.id, status: "confirmed", changes: { businessImpact: "Customers could lose trust in the shop." } });
       const { findings: shown } = await seen();
       expect(shown.map((f) => f.title).sort()).toEqual([CRITICAL, "Expired certificate", "Old TLS"]);
       expect(shown.find((f) => f.title === CRITICAL)?.screenshots.map((s) => s.id)).toEqual([shot]);
@@ -243,9 +243,28 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       expect((await publish(409)).error).toMatch(/^Account for every test area first/);
       const { coverage } = await call<{ coverage: Array<{ area: string }> }>(ANALYST, "GET", "admin/engagement-progress", { query: { engagementId: id } });
       expect(COVERAGE_AREAS.map((a) => a.id as string)).toEqual(expect.arrayContaining(coverage.map((c) => c.area)));
+      // Once one test in an area has a result, the area waits for the rest.
+      const check = (tests: Answer[], expected = 200) => call(ANALYST, "POST", "admin/engagement-checklist", { body: { engagementId: id, tests }, expect: expected });
+      const finish = (expected: number) => call(ANALYST, "POST", "admin/engagement-progress", { body: { engagementId: id, action: "coverage", areas: [{ area: "ERRH", status: "done" }] }, expect: expected });
+      await check([{ id: "WSTG-ERRH-01", status: "finding", note: "Our own words" }]);
+      expect((await finish(409)).error).toContain("Error handling (1 test)");
+      await check([{ id: "WSTG-ERRH-01", status: "passed" }, { id: "WSTG-ERRH-02", status: "not_tested", reason: "The shop was offline" }]);
+      await finish(200);
+      const shown = await call<{ coverage: Array<{ area: string; tests?: unknown }> }>(CUSTOMER, "GET", "engagements/[id]/progress", { query: query() });
+      expect(shown.coverage.find((c) => c.area === "ERRH")?.tests).toEqual({ total: 2, done: 1, notTested: 1, reasons: ["The shop was offline"] });
+      expect(JSON.stringify(shown)).not.toContain("Our own words");
       await call(ANALYST, "POST", "admin/engagement-progress", {
         body: { engagementId: id, action: "coverage", areas: coverage.map((c) => (c.area === "APIT" ? { area: c.area, status: "not_applicable", note: "The shop has no API" } : { area: c.area, status: "done" })) },
       });
+
+      // Nor with something a reviewer would send back.
+      const saveItem = (business_impact: string) => call(ANALYST, "PATCH", "admin/engagement-reports/[id]", { query: { id: reportId }, body: { items: [{ id: itemId, business_impact }] } });
+      const { items: drafts } = await call<{ items: Array<{ id: string; title: string }> }>(ANALYST, "GET", "admin/engagement-reports/[id]", { query: { id: reportId } });
+      const itemId = drafts.find((i) => i.title === CRITICAL)!.id;
+      await saveItem("");
+      expect((await publish(409)).error).toMatch(/why it matters is empty/);
+      await saveItem("Every customer's name and address is exposed.");
+      expect((await call<{ check: { must_fix: unknown[] } }>(ANALYST, "GET", "admin/engagement-reports/index", { query: { engagementId: id } })).check.must_fix).toEqual([]);
       await publish(200);
 
       const read = await call<{ report: { updated_at: string }; items: Array<{ title: string; evidence: string }> }>(CUSTOMER, "GET", "engagements/[id]/report", { query: query() });
@@ -261,6 +280,9 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       await call(ANALYST, "POST", "admin/engagement-retests", { body: { engagementId: id, action: "record", retestId, testedAt: at(0), results: [{ itemId: item.id, result: "fixed", note: "Order 1002 is refused now." }] } });
       const read = await call<{ items: Array<{ title: string; retest_status: string }> }>(CUSTOMER, "GET", "engagements/[id]/report", { query: query() });
       expect(read.items.find((i) => i.title === CRITICAL)?.retest_status).toBe("fixed");
+      // The acknowledged report changed, so a second copy was kept, and a download matches it.
+      const file = await call<{ kept_version: Answer }>(CUSTOMER, "GET", "engagements/[id]/report-json", { query: query() });
+      expect(file.kept_version).toMatchObject({ version: 2, same_content: true });
       expect((await call<{ terms: { left: number } }>(CUSTOMER, "GET", "engagements/[id]/retests", { query: query() })).terms.left).toBe(1);
     });
 

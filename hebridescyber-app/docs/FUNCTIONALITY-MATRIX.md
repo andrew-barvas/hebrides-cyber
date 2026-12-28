@@ -155,6 +155,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `verify-ownership.ts` | POST | session only | manual | none | ✅ server — 10/hr rate limit (E-12, fixed); no plan gate |
 | `account/terms.ts` | GET, POST | session only | dashboard | none | ✅ server: records the terms version in force, refuses any other (409) |
 | `clients/index.ts`, `clients/[id].ts` | GET, POST, PATCH, DELETE | session only | `/dashboard/clients` | Agency; GET (names and sites only) and DELETE on any plan | ✅ server: `planGate`, and every read and write names the caller's own account |
+| `clients/[id]/report.ts` | PUT, DELETE | session only | `/dashboard/clients` | Agency; DELETE on any plan | ✅ server: `planGate`, checked again by the sender |
 | `account/usage.ts` | GET | session only | Account page load | none: information only, it limits nothing | ✅ server: the caller's own account, takes no ID |
 | `account/trial.ts` | GET, POST | session only | manual | none: for accounts that have never had a plan. 404 unless `TRIALS_ENABLED=true` | ✅ server: the caller's own account and proved sites only; one an account and one a website in the database; 10/hr rate limit |
 | `account/export.ts` | GET | session only | manual | none | ✅ server: the caller's own account only, 3/hr rate limit |

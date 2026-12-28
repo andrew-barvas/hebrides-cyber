@@ -1,8 +1,8 @@
 // The API contract laid out for people: what /docs/api shows. Read from the same
-// OPERATIONS as /openapi.json, so the page can't describe a route, field or
+// operations as /openapi.json, so the page can't describe a route, field or
 // scope the API doesn't have.
-import { SCOPE_LABELS, type ApiScope } from "../apiScopes";
-import { ERROR_TEXT, NOTICE_MONTHS, OPERATIONS, PATH_PARAMS, toSchema, type Operation } from "./openapi";
+import { SCOPE_LABELS, offeredScopes, type ApiScope } from "../apiScopes";
+import { ERROR_TEXT, NOTICE_MONTHS, PATH_PARAMS, publishedOperations, toSchema, type Operation } from "./openapi";
 
 type Schema = {
   type?: string | string[];
@@ -96,7 +96,7 @@ export function describeOperation(op: Operation): ReferenceEntry {
     scope: op.scope,
     retiring: op.retiring,
     params: [
-      ...[...op.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ place: "path" as const, name, type: "text", required: true, description: PATH_PARAMS[name] ?? "" })),
+      ...[...op.path.matchAll(/\{(\w+)\}/g)].map(([, name]) => ({ place: "path" as const, name, type: "text", required: true, description: op.pathParams?.[name] ?? PATH_PARAMS[name] ?? "" })),
       ...(op.query ?? []).map((q) => ({ place: "query" as const, name: q.name, type: withDefault(q.schema as Schema), required: false, description: q.description ?? "" })),
     ],
     body: op.body ? fields(toSchema(op.body.schema) as Schema) : [],
@@ -114,16 +114,17 @@ const GROUPS: Array<{ id: string; title: string; has: (path: string) => boolean 
   { id: "findings", title: "Findings and dependencies", has: (p) => /^\/api\/v1\/(findings|dependency-diff)\b/.test(p) },
   { id: "estate", title: "Sites and devices", has: (p) => /^\/api\/v1\/(sites|devices)\b/.test(p) },
   { id: "threats", title: "Threat Watch", has: (p) => p.startsWith("/api/v1/threats") },
+  { id: "engagements", title: "Penetration tests", has: (p) => p.startsWith("/api/v1/engagements") },
   // Last, so a route nobody has placed yet is still on the page.
   { id: "more", title: "More", has: () => true },
 ];
 
-export function referenceGroups(operations: Operation[] = OPERATIONS): Array<{ id: string; title: string; entries: ReferenceEntry[] }> {
+export function referenceGroups(operations: Operation[] = publishedOperations()): Array<{ id: string; title: string; entries: ReferenceEntry[] }> {
   const out = GROUPS.map((g) => ({ id: g.id, title: g.title, entries: [] as ReferenceEntry[] }));
   for (const op of operations) out[GROUPS.findIndex((g) => g.has(op.path))].entries.push(describeOperation(op));
   return out.filter((g) => g.entries.length > 0);
 }
 
 export const ERRORS = Object.entries(ERROR_TEXT).map(([status, text]) => ({ status: Number(status), text }));
-export const SCOPES = Object.entries(SCOPE_LABELS).map(([scope, { help }]) => ({ scope, help }));
+export const publishedScopeHelp = () => offeredScopes(false).map((scope) => ({ scope, help: SCOPE_LABELS[scope].help }));
 export { NOTICE_MONTHS };

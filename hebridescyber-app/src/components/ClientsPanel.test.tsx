@@ -4,8 +4,9 @@ import ClientsPanel from "./ClientsPanel";
 
 const none = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
 const site = (host: string, over: object = {}) => ({ host, scanId: `scan-${host}`, completedAt: "2026-12-20T00:00:00Z", score: 80, counts: none, exploited: 0, stale: false, ...over });
-const GARAGE = { id: "c-garage", name: "Garage", score: 60, counts: { ...none, critical: 1, high: 2 }, exploited: 1, notScanned: 1, outOfDate: 0, sites: [site("garage.test", { score: 60 }), site("new.test", { scanId: null, score: null, completedAt: null, stale: true })] };
-const BAKERY = { id: "c-bakery", name: "Bakery", score: 90, counts: none, exploited: 0, notScanned: 0, outOfDate: 0, sites: [site("bakery.test")] };
+const NO_REPORT = { report: null };
+const GARAGE = { ...NO_REPORT, id: "c-garage", name: "Garage", score: 60, counts: { ...none, critical: 1, high: 2 }, exploited: 1, notScanned: 1, outOfDate: 0, sites: [site("garage.test", { score: 60 }), site("new.test", { scanId: null, score: null, completedAt: null, stale: true })] };
+const BAKERY = { ...NO_REPORT, id: "c-bakery", name: "Bakery", score: 90, counts: none, exploited: 0, notScanned: 0, outOfDate: 0, sites: [site("bakery.test")] };
 const ANSWER = { clients: [GARAGE, BAKERY], archived: [{ id: "c-old", name: "Old Ltd" }], unassigned: [site("spare.test")] };
 
 type Reply = { status?: number; body?: unknown };
@@ -44,6 +45,25 @@ describe("ClientsPanel", () => {
     expect(await card("Bakery")).not.toHaveTextContent("No critical or high findings");
     expect(await card("Empty")).toHaveTextContent("No sites yet");
     expect(within(await card("Empty")).queryByRole("button", { name: /report/i })).toBeNull();
+  });
+
+  it("says when a client's report goes, and sends the change", async () => {
+    replies["GET /api/clients"].body = { ...ANSWER, clients: [{ ...GARAGE, report: { frequency: "monthly", recipients: ["a@garage.test", "b@garage.test"], lastSent: "2099-01-04T09:00:00Z", nextDue: "2099-02-04T09:00:00Z" } }, BAKERY] };
+    render(<ClientsPanel token="t" />);
+    expect(await card("Garage")).toHaveTextContent("Report emailed every month to 2 people. Next: 4 Feb 2099");
+    expect(await card("Bakery")).not.toHaveTextContent("Report emailed");
+    fireEvent.click(screen.getByRole("button", { name: "Schedule report for Bakery" }));
+    fireEvent.change(screen.getByLabelText("Who gets it"), { target: { value: "ann@bakery.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start sending" }));
+    await waitFor(() => expect(sent("PUT")).toMatchObject([{ url: "/api/clients/c-bakery/report", body: { frequency: "monthly", recipients: ["ann@bakery.test"] } }]));
+  });
+
+  it("doesn't promise a date while there is nothing to report", async () => {
+    const report = { frequency: "weekly", recipients: ["a@garage.test"], lastSent: null, nextDue: "2020-01-01T00:00:00Z" };
+    replies["GET /api/clients"].body = { ...ANSWER, clients: [{ ...BAKERY, report }, { ...GARAGE, report, notScanned: 2 }] };
+    render(<ClientsPanel token="t" />);
+    expect(await card("Bakery")).toHaveTextContent("every week to 1 person. Next: within a few hours");
+    expect(await card("Garage")).toHaveTextContent("none of their sites has been scanned yet");
   });
 
   it("adds a client, and says why when it can't", async () => {
