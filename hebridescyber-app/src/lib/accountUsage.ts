@@ -45,7 +45,8 @@ type Row = { scans: number; scan_seconds: number; api_calls: number | null; ai_c
 export async function loadAccountUsage(sb: SupabaseClient, owner: string, now = new Date()): Promise<AccountUsage> {
   const months = usageMonths(now);
   const [sites, allowed, devices, ...used] = await Promise.all([
-    sb.from("monitored_targets").select("id", { count: "exact", head: true }).eq("owner", owner),
+    // A paused site isn't scanned and doesn't use the plan's allowance.
+    sb.from("monitored_targets").select("id", { count: "exact", head: true }).eq("owner", owner).is("paused_at", null),
     sb.rpc("monitored_targets_cap", { p_owner: owner }),
     sb.from("agent_devices").select("id", { count: "exact", head: true }).eq("owner", owner).is("revoked_at", null),
     ...months.map((m) => sb.rpc("account_usage", { p_owner: owner, p_month: m })),

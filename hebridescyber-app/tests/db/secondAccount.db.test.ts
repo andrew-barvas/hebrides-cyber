@@ -13,10 +13,14 @@ import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { NextApiHandler } from "next";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createMocks } from "node-mocks-http";
+import { mintApiKey } from "../../src/lib/apiKeys";
+import { API_SCOPES } from "../../src/lib/apiScopes";
+import { TOOLS } from "../../src/lib/assistant/tools";
 import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
 import { POSTGREST_BIN, startPostgrest, type Postgrest } from "./postgrest";
 
@@ -427,6 +431,54 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
   afterAll(async () => {
     api?.stop();
     await db?.drop();
+  });
+
+  // The assistant endpoint takes API keys only, and its tools take a site or a
+  // finding_id. First, because the cases below end by deleting Ann's records.
+  describe("the assistant endpoint (/api/mcp)", () => {
+    const keys: Record<string, ReturnType<typeof mintApiKey>> = { [ANN]: mintApiKey(), [BOB]: mintApiKey() };
+
+    async function ask(user: string, name: string, args: Record<string, unknown> = {}) {
+      const body = Readable.from([Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }))]);
+      const { req, res } = createMocks({ method: "POST", headers: { authorization: `Bearer ${keys[user].plaintext}`, "content-type": "application/json", "mcp-protocol-version": "2025-11-25" } });
+      Object.assign(req, { [Symbol.asyncIterator]: body[Symbol.asyncIterator].bind(body) });
+      await (await routes["../../src/pages/api/mcp.ts"]()).default(req as never, res as never);
+      const { result } = res._getJSONData();
+      return { isError: result.isError as boolean, text: result.content[0].text as string };
+    }
+
+    beforeAll(async () => {
+      for (const owner of [ANN, BOB]) await seed("api_keys", { owner, name: "assistant", key_hash: keys[owner].key_hash, scopes: API_SCOPES.filter((s) => s.endsWith(":read")) });
+      await seed("finding_lifecycle", { owner: ANN, target_host: HOST, check_id: FINDING.checkId, severity: "high", title: `Expired certificate on ${HOST}`, first_seen_at: at(-3), last_seen_at: at(-1), resolved_at: null, last_scan_id: ids.scan, source: "base" });
+    });
+
+    it("answers each key from its own account only, and changes nothing", async () => {
+      const before = await snapshot();
+      const found = await ask(ANN, "what_to_fix_first");
+      expect(found.isError, found.text).toBe(false);
+      const finding_id = JSON.parse(found.text).findings[0].finding_id as string;
+      const asks: Array<[string, Record<string, unknown>]> = [
+        ["account_summary", {}],
+        ["what_to_fix_first", {}],
+        ["list_findings", { site: HOST }],
+        ["explain_finding", { finding_id }],
+        ["latest_scan", { site: HOST }],
+        ["list_sites", {}],
+        ["threat_exposures", {}],
+        ["list_devices", {}],
+      ];
+      expect(asks.map(([name]) => name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+      for (const [name, args] of asks) {
+        const ann = await ask(ANN, name, args);
+        expect(ann.isError, `${name}: ${ann.text}`).toBe(false);
+        if (name !== "account_summary") expect(ann.text, name).toContain(HOST);
+        // Asked about her site by name, we say only that Bob has no scan of it.
+        expect((await ask(BOB, name, args)).text.replace(`no finished scan of ${HOST}`, ""), name).not.toContain(HOST);
+      }
+      // A key's last use and the month's count of calls are the only record kept.
+      const after = await snapshot();
+      expect([...after].filter(([t, rows]) => rows !== before.get(t)).map(([t]) => t).filter((t) => t !== "api_keys" && t !== "usage_monthly")).toEqual([]);
+    });
   });
 
   const bobs = new Map<Case, string>();

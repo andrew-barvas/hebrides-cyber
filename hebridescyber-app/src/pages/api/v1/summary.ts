@@ -4,9 +4,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiScope, respondAuthFailure, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
-import { apiSummary } from "@/lib/apiSummary";
-import { loadPulse } from "@/lib/pulse";
-import { loadPulseTrend } from "@/lib/pulseHistory";
+import { loadApiSummary } from "@/lib/apiSummaryLoader";
 import { checkRateLimit } from "@/lib/rateLimit";
 
 const ROUTE = "v1/summary";
@@ -28,15 +26,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   try {
-    const [pulse, trend] = await Promise.all([
-      loadPulse(supabaseAdmin, ownerId),
-      loadPulseTrend(supabaseAdmin, ownerId).catch((err: Error) => {
-        console.error(`[${ROUTE}] trend could not be read:`, err.message);
-        return "error" as const;
-      }),
-    ]);
+    const summary = await loadApiSummary(supabaseAdmin, ownerId);
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json(apiSummary(pulse, trend));
+    return res.status(200).json(summary);
   } catch (err) {
     return respondInternalError(res, ROUTE, err as Error, { publicMessage: "Could not load your summary." });
   }

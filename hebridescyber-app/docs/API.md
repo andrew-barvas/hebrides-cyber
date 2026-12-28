@@ -68,6 +68,7 @@ Each key carries scopes, chosen when you create it and changeable later under
 | `sites:read` | `GET /api/v1/sites` (opt-in, never a default) |
 | `sites:write` | `POST /api/v1/sites` (opt-in, never a default) |
 | `devices:read` | `GET /api/v1/devices` (Pro and up; opt-in, never a default) |
+| `assistant:read` | `POST /api/mcp`, with the read scopes above for each tool (opt-in, never a default) |
 
 A new key gets `scans:read`, `scans:write`, `findings:read` and `threats:read`
 unless you choose otherwise; keys made before scopes existed were given the
@@ -80,6 +81,78 @@ A real key without the scope an `/api/v1` route needs gets `403
 address that isn't on its allowlist. Until December 2026 the scan, finding and
 dependency routes answered `401` for a missing scope too. Changing a key's
 scopes is audited as `api_key.scopes_changed`.
+
+## AI assistants
+
+`POST /api/mcp` lets a customer's own AI assistant read their account over the
+[Model Context Protocol](https://modelcontextprotocol.io). It is read-only: no
+tool starts a scan or a recheck, or changes anything. It is off until someone
+adds `assistant:read` to a key.
+
+It needs a real API key with that scope (never a signed-in session) in the
+`Authorization` header. Each tool also needs the scope and plan of the REST
+route with the same data, and `tools/list` shows only the tools the key can use:
+
+| Tool | Also needs | Answers |
+|---|---|---|
+| `account_summary` | `summary:read` | Counts for the whole account |
+| `what_to_fix_first` | `findings:read` | The top of `GET /api/v1/findings?sort=priority`, with the reason for each place |
+| `list_findings` | `findings:read` | Open findings by severity, filtered and paged |
+| `explain_finding` | `findings:read`, `scans:read` | One finding: what it is, why it matters, how to fix it |
+| `latest_scan` | `scans:read` | A site's latest finished scan, leaving out rechecks |
+| `list_sites` | `sites:read` | Monitored sites |
+| `threat_exposures` | `threats:read` | Exposures to tracked threats (the Threat Watch API's plans) |
+| `list_devices` | `devices:read` | Devices and patch status (the device agent's plans) |
+
+Setup, for a client that takes an address and a header (the names vary):
+
+```json
+{
+  "mcpServers": {
+    "hebrides-cyber": {
+      "type": "http",
+      "url": "https://www.hebridescyber.co.uk/api/mcp",
+      "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+    }
+  }
+}
+```
+
+A client that can only sign in with OAuth can't connect: we have no OAuth
+server.
+
+**Protocol.** Streamable HTTP with one JSON answer to each POST: no stream, no
+session, and `405` to `GET` and `DELETE`. Versions `2026-07-28` (no handshake;
+the version and method are in headers that must match the body), `2025-11-25`
+and `2025-06-18` (`initialize`). Batches are refused, a message may be 64 KB, an
+`Origin` other than our own gets `403`, and an account may make 300 calls an
+hour. Use shows as the key's last-used time and in the month's count of calls;
+no row is kept for each call.
+
+**What an answer promises.** A failed read is an error (`isError`), never an
+empty list. `important` says what was left out, how old the scans are, and that
+no findings is not proof of being secure. Raw evidence, notes, people's email
+addresses, tokens, webhooks and stored logins are never sent.
+
+**Text from scanned sites.** A finding's title and detail, an asset's name and a
+device's name can hold text written by whoever controls that site or device,
+who could try to give the assistant instructions (prompt injection). We send
+that text only in fields named `quoted_from_scan` and `quoted_from_device`, with
+hidden and direction-changing characters removed, its length limited and
+anything that looks like a secret or an email address hidden, and tell the
+assistant it is information and not instructions. **That lowers the risk and
+does not remove it.** We can't recognise every hostile sentence, and whether the
+assistant obeys one depends on the assistant. The harm is limited here, because
+nothing at this address can change anything, but an assistant that can also send
+messages, run commands or browse could be led to misuse those, or to pass on
+what it read. Advise customers to use a key with only the read scopes they need,
+and to keep a person approving what the assistant does elsewhere.
+
+**Adding a tool.** `src/lib/assistant/tools.ts`. Use the REST route's loader and
+scope, and put scanned text in a `quoted_` field through `quoted()`.
+`registrySafety.test.ts` fails if a tool isn't marked read-only, or if anything
+the endpoint imports can queue or start a scan; the database client it gets
+(`readOnlyDb.ts`) refuses writes as well.
 
 ## Scanning requires a verified domain
 
