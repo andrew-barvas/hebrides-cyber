@@ -30,6 +30,13 @@ ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
 ENV NEXT_OUTPUT_MODE=standalone
 RUN npm run build
 
+# Ruby for wpscan (every 4.x needs Ruby >= 3.3; bookworm's own is 3.1). The
+# official image pinned by digest, on the same Debian release as node:24-slim,
+# so the libraries it was built against match; the scan-worker stage copies it
+# in. The tag stays on docker/scan-tools.sh's RUBY_VERSION
+# (scanWorkerImage.test.ts), and install_wpscan refuses any other Ruby.
+FROM public.ecr.aws/docker/library/ruby:4.0.10-slim-bookworm@sha256:5ac6b9f959a3356af5fc4f6a80a30106d99fd51785633f8a365be73cbe84e199 AS ruby
+
 # Scan worker (`docker build --target scan-worker`): the queue loop
 # (src/scripts/run-queued-scan-jobs.ts) plus every extended scan tool, run by
 # the Azure Container Apps Job in azure/terraform/scan-workers.tf. It runs the
@@ -46,6 +53,13 @@ ENV SCAN_TOOLS_STRICT=1
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
+# Ruby from the `ruby` stage: its commands, libruby and standard library,
+# headers for native gems, and gemrc. Nothing of node's lives at these paths.
+COPY --from=ruby /usr/local/bin/ /usr/local/bin/
+COPY --from=ruby /usr/local/lib/ /usr/local/lib/
+COPY --from=ruby /usr/local/include/ /usr/local/include/
+COPY --from=ruby /usr/local/etc/gemrc /usr/local/etc/gemrc
+RUN ldconfig
 COPY docker/scan-tools.sh /usr/local/bin/scan-tools.sh
 COPY src/worker/tools/wordlists ./src/worker/tools/wordlists
 RUN bash /usr/local/bin/scan-tools.sh system /app && rm -rf /var/lib/apt/lists/*
