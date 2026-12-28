@@ -91,7 +91,7 @@ describe("docker/scan-tools.sh pins", () => {
     });
 
     it("is the image's ruby stage: the official image at that tag, pinned by digest, copied into the scan worker", () => {
-      expect(dockerfile).toMatch(new RegExp(`^FROM public\\.ecr\\.aws/docker/library/ruby:${ruby.replace(/\./g, "\\.")}-slim-bookworm@sha256:[0-9a-f]{64} AS ruby$`, "m"));
+      expect(dockerfile).toMatch(new RegExp(`^FROM public\\.ecr\\.aws/docker/library/ruby:${ruby.replace(/\W/g, "\\$&")}-slim-bookworm@sha256:[0-9a-f]{64} AS ruby$`, "m"));
       const stage = dockerfile.slice(dockerfile.indexOf("AS scan-worker"), dockerfile.indexOf("AS runner"));
       expect(stage).toContain("COPY --from=ruby /usr/local/bin/ /usr/local/bin/");
       expect(stage.indexOf("COPY --from=ruby")).toBeLessThan(stage.indexOf("scan-tools.sh system"));
