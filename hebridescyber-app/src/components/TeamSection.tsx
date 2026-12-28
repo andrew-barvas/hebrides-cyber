@@ -14,8 +14,8 @@ type Membership = { team_id: string; team_name: string; owner_email: string; rol
 const ROLE_LABELS: Record<TeamRole, string> = {
   member: "Member (view only)",
   auditor: "Auditor (view only, plus exec/compliance views)",
-  developer: "Developer (can replay scans, retest findings, create tickets)",
-  admin: "Admin (can invite/remove members)",
+  developer: "Developer (can replay scans, retest findings, create tickets; on Agency, work with your clients)",
+  admin: "Admin (all a developer can do, and invite or remove members)",
 };
 
 export default function TeamSection({ token, currentUserId }: { token: string; currentUserId: string }) {

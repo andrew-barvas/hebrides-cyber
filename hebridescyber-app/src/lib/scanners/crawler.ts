@@ -107,7 +107,12 @@ export type CrawledPage = {
   linkedFrom?: string;
   /** Absent for pages that weren't analysed (non-HTML, off-site redirect). */
   checks?: PageChecks;
+  /** Signed-in crawl only: what the page says about being signed in (authenticatedCrawl.ts). */
+  signIn?: SignInSigns;
 };
+
+/** A password field, and a link or form that signs you out. */
+export type SignInSigns = { form: boolean; signOut: boolean };
 
 export type CrawlResult =
   | {
@@ -308,10 +313,15 @@ const TITLE_RE = /<title[^>]*>([\s\S]*?)<\/title>/i;
 const FORM_RE = /<form\b[^>]*>/gi;
 const FORM_ACTION_RE = /\baction\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
 const PASSWORD_INPUT_RE = /<input\b[^>]*\btype\s*=\s*["']?password/i;
+const SIGN_OUT_RE = /\b(?:href|action)\s*=\s*["'][^"']{0,300}(?:log|sign)[-_]?(?:out|off)\b/i;
 const SUBRESOURCE_TAG_RE = /<(script|img|iframe|source|audio|video|embed|link)\b[^>]*>/gi;
 const SRC_RE = /\b(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
 const REL_STYLESHEET_RE = /\brel\s*=\s*["']?[^"'>]*stylesheet/i;
 const INTEGRITY_RE = /\bintegrity\s*=\s*["'][^"']+["']/i;
+
+export function signInSigns(html: string): SignInSigns {
+  return { form: PASSWORD_INPUT_RE.test(html), signOut: SIGN_OUT_RE.test(html) };
+}
 
 export function extractTitle(html: string): string | null {
   const m = html.match(TITLE_RE)?.[1];
@@ -502,6 +512,7 @@ async function fetchPage(start: URL, first: URL, depth: number, seenKeys: Set<st
     }
     const page: CrawledPage = { url: url.href, status: res.status, contentType, title: extractTitle(html), depth };
     page.checks = analysePage({ url, status: res.status, res, html });
+    if (Object.keys(extraHeaders).length > 0) page.signIn = signInSigns(html);
     return { kind: "page", page, html, finalUrl: url };
   }
   return { kind: "failed" }; // redirect loop

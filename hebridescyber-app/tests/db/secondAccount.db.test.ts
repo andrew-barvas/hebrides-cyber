@@ -138,6 +138,7 @@ const CASES: Case[] = [
   // No such finding: the owner is told so, and the other account that there is no engagement.
   { ...c("engagements/[id]/risks", "POST", "booked", (i) => ({ action: "end", decisionId: i.booked })), owner: 409 },
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
+  { ...c("testing/[id]", "GET", "engagement"), staff: true, refusals: [401] }, // only a tester assigned to it
   c("exploitability/assessments/[id]", "GET", "assessment"),
   c("v1/engagements/[id]", "GET", "engagement"),
   c("v1/engagements/[id]/findings", "GET", "engagement"),
@@ -229,6 +230,9 @@ const ID_ELSEWHERE: Case[] = [
   account("threats/report/schedules"),
   account("threats/trends"),
   account("threats/views/index"),
+  account("clients/index"),
+  { route: "clients/index", method: "POST", query: () => ({ account: ANN }), body: () => ({ name: "Added" }) },
+  { route: "clients/sites", method: "PUT", query: () => ({}), body: (i) => ({ hosts: [HOST], clientId: i.client }) },
   { route: "awareness/templates/index", method: "POST", query: () => ({ account: ANN }), body: () => TEMPLATE },
   { route: "threats/tags/index", method: "POST", query: () => ({ account: ANN }), body: () => ({ name: "added" }) },
   ask("exploitability/assessments/index", (i) => ({ scanId: i.scan })),
@@ -236,6 +240,7 @@ const ID_ELSEWHERE: Case[] = [
   ask("findings/triage", (i) => ({ scanId: i.scan })),
   ask("generate-report", (i) => ({ scan_id: i.scan })),
   ask("portfolio-report", (i) => ({ client: i.client, format: "html" })),
+  account("portfolio-report", { format: "html" }),
   ask("lookout/report-versions", (i) => ({ id: i.lookout })),
   ask("lookout/report-versions", (i) => ({ id: i.lookout, version: "1" })),
   ask("lookout/report-pdf", (i) => ({ id: i.lookout, format: "html" })),

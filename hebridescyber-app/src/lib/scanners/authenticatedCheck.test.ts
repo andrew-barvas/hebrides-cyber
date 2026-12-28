@@ -8,6 +8,7 @@ const { crawlMock, crawlFindingsMock } = vi.hoisted(() => ({
 }));
 vi.mock("./authenticatedCrawl", () => ({
   checkAuthenticatedCrawl: crawlMock,
+  refusedUs: () => false,
   buildAuthenticatedCrawlFindings: crawlFindingsMock,
 }));
 

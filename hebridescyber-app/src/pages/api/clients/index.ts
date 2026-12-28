@@ -1,6 +1,7 @@
 // GET  /api/clients           every client with their sites' figures, worst first
 // POST /api/clients { name }  add one
-// The account owner's own clients (src/lib/clients.ts), on the Agency plan.
+// The caller's own clients (src/lib/clients.ts), or with ?account= an agency's
+// whose team they're on (clientsHttp.ts), on the Agency plan.
 // An account that has left the plan gets { kept } from GET: names and sites only.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
@@ -20,16 +21,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     res.setHeader("Allow", "GET, POST");
     return res.status(405).json({ error: "Method not allowed" });
   }
-  const caller = await requireAgency(await authenticateApiRequest(req), res, { heldToo: req.method === "GET" });
+  const caller = await requireAgency(await authenticateApiRequest(req), req.query.account, res, { heldToo: req.method === "GET" });
   if (!caller) return;
-  const { ownerId } = caller;
+  const { ownerId, actorId } = caller;
 
   if (req.method === "POST") {
     const body = parseBody(bodySchema, req.body, res);
     if (!body) return;
     const made = await createClient(supabaseAdmin, ownerId, body.name);
     if (!made.ok) return respondClientFailure(res, made);
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "client.created", resourceType: "client", resourceId: made.client.id, metadata: { name: made.client.name } });
+    await logAuditEvent(supabaseAdmin, { actorId, ownerId, action: "client.created", resourceType: "client", resourceId: made.client.id, metadata: { name: made.client.name } });
     return res.status(201).json({ client: { id: made.client.id, name: made.client.name } });
   }
 

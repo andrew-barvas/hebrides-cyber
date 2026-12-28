@@ -5,6 +5,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { rightsFor } from "@/lib/accountRights";
+import { planGates } from "@/lib/planAccess";
 import { listViewableAccounts } from "@/lib/teamAccess";
 import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
 
@@ -22,7 +23,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     ? await supabaseAdmin.from("ticket_integrations").select("owner").in("owner", acting).in("provider", [...TICKET_PROVIDERS])
     : { data: [] };
   const tracked = new Set(((trackers ?? []) as Array<{ owner: string }>).map((t) => t.owner));
+  // An agency's clients, for a role that includes them. A plan that couldn't be read leaves them out of the menu.
+  const withClients = teams.filter((t) => rightsFor(t.role).clients).map((t) => t.ownerId);
+  const plan = await planGates(supabaseAdmin, withClients);
+  const hasClients = (id: string) => withClients.includes(id) && plan(id, "agency") === "ok";
   return res.status(200).json({
-    accounts: [{ ownerId: caller.ownerId, email: null, role: "owner", own: true }, ...teams.map((t) => ({ ...t, own: false, ...(acting.includes(t.ownerId) ? { ticketing: tracked.has(t.ownerId) } : {}) }))],
+    accounts: [{ ownerId: caller.ownerId, email: null, role: "owner", own: true }, ...teams.map((t) => ({ ...t, own: false, ...(acting.includes(t.ownerId) ? { ticketing: tracked.has(t.ownerId) } : {}), ...(hasClients(t.ownerId) ? { clients: true } : {}) }))],
   });
 }
