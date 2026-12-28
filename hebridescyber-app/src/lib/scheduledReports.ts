@@ -37,7 +37,7 @@ export type ScheduledReport = {
   next_due: string | null;
   /** "scan" (this file), "threat_watch" (threatWatch/threatReportSchedule.ts) or "threat_portfolio" (threatWatch/portfolioReport.ts) or "board" (pulseSummaryEmail.ts) or "client" (clientReports.ts). Missing on rows read before migration 101. */
   kind?: "scan" | "threat_watch" | "threat_portfolio" | "board" | "client";
-  /** Whose report it is, for kind "client" (migration 168). */
+  /** Whose report it is, for kind "client" (migration 170). */
   client_id?: string | null;
 };
 
