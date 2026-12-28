@@ -5,6 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ActivityArea } from "./activityAreas";
 import { actionsIn, shownAction } from "./auditCatalogue";
+import { isMissingSchemaError } from "./dbErrors";
 import { PAGE_ROWS } from "./pagedRead";
 import { accountRole } from "./teamAccess";
 
@@ -24,6 +25,7 @@ export type ActivityWindow = { from: string; to: string };
 
 const COLUMNS = "id, created_at, action, actor, actor_email, resource_type, resource_id, metadata";
 const STAFF = "Hebrides Cyber";
+const TESTER = "Testing team";
 const AUTOMATIC = "Hebrides Cyber (automatic)";
 /** The least to read at once, so a run of hidden events doesn't take a query each. */
 const MIN_READ = 200;
@@ -62,21 +64,23 @@ function clean(value: unknown): unknown {
 }
 
 /** One row as its account sees it, or null for one it isn't shown. */
-export function readableActivity(row: AuditRow, staff: ReadonlySet<string>, ownerId: string): ActivityRow | null {
+export function readableActivity(row: AuditRow, staff: ReadonlySet<string>, ownerId: string, testers: ReadonlySet<string> = new Set()): ActivityRow | null {
   const entry = shownAction(row.action);
   if (!entry) return null;
   const given = row.metadata ?? {};
   const listed = entry.details === "all" ? given : Object.fromEntries(entry.details.filter((k) => given[k] !== undefined && given[k] !== null).map((k) => [k, given[k]]));
   const metadata = clean(listed) as Record<string, unknown>;
   const byStaff = row.actor !== null && row.actor !== ownerId && staff.has(row.actor);
-  const nobody = entry.by !== undefined || byStaff || row.actor === null;
-  const who = entry.by === "link" ? "Someone with the link" : entry.by === "system" ? AUTOMATIC : byStaff ? STAFF : row.actor === null ? (row.actor_email ?? AUTOMATIC) : (row.actor_email ?? "A person whose address wasn't recorded");
+  // Only for testing: the same person may do other things here as a member of the team.
+  const byTester = !byStaff && entry.area === "testing" && row.actor !== null && row.actor !== ownerId && testers.has(row.actor);
+  const nobody = entry.by !== undefined || byStaff || byTester || row.actor === null;
+  const who = entry.by === "link" ? "Someone with the link" : entry.by === "system" ? AUTOMATIC : byStaff ? STAFF : byTester ? TESTER : row.actor === null ? (row.actor_email ?? AUTOMATIC) : (row.actor_email ?? "A person whose address wasn't recorded");
   return {
     id: row.id,
     created_at: row.created_at,
     action: row.action,
     actor: nobody ? null : row.actor,
-    actor_email: entry.by !== undefined || byStaff ? null : row.actor_email,
+    actor_email: entry.by !== undefined || byStaff || byTester ? null : row.actor_email,
     resource_type: row.resource_type,
     resource_id: row.resource_id,
     metadata: Object.keys(metadata).length > 0 ? metadata : null,
@@ -136,10 +140,15 @@ export async function loadActivity(supabase: SupabaseClient, ownerId: string, q:
 
   const people = [...new Set(kept.flatMap((r) => (r.actor && r.actor !== ownerId ? [r.actor] : [])))];
   const staff = new Set<string>();
+  const testers = new Set<string>();
   for (let i = 0; i < people.length; i += 100) {
     const { data, error } = await supabase.from("users").select("id").eq("is_admin", true).in("id", people.slice(i, i + 100));
     if (error) return { ok: false, error: error.message };
     for (const u of (data ?? []) as Array<{ id: string }>) staff.add(u.id);
+    // Past assignments too: what they did stays the testing team's.
+    const tested = await supabase.from("engagement_testers").select("tester_id").eq("owner", ownerId).in("tester_id", people.slice(i, i + 100));
+    if (tested.error && !isMissingSchemaError(tested.error)) return { ok: false, error: tested.error.message };
+    for (const t of (tested.data ?? []) as Array<{ tester_id: string }>) testers.add(t.tester_id);
   }
-  return { ok: true, rows: kept.map((r) => readableActivity(r, staff, ownerId)!), next: more ? writeCursor(kept[kept.length - 1]) : null };
+  return { ok: true, rows: kept.map((r) => readableActivity(r, staff, ownerId, testers)!), next: more ? writeCursor(kept[kept.length - 1]) : null };
 }

@@ -8,6 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
+import { FoundSecretForm } from "@/components/engagements/FoundSecretForm";
 import { SecretList, type OpenedSecret } from "@/components/engagements/SecretList";
 import type { SecretEntry } from "@/lib/engagementHandling";
 import { apiFetch } from "../_shared";
@@ -18,14 +19,11 @@ type Data = {
   evidence: { days: number; deleteOn: string | null; deletedAt: string | null };
   approval: { required: boolean; createdBy: string | null; changedBy: string | null; approvedBy: string | null; approvedAt: string | null; yours: boolean };
 };
-const EMPTY = { host: "", label: "", username: "", secret: "" };
-const SELECT = "block h-10 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
 
 export default function EngagementHandlingPanel({ engagementId, hosts, token }: { engagementId: string; hosts: string[]; token: string }) {
   const [data, setData] = useState<Data | null>(null);
   const [notice, setNotice] = useState<{ variant: "success" | "danger"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState(EMPTY);
   const [days, setDays] = useState("");
 
   const load = useCallback(async () => {
@@ -62,7 +60,6 @@ export default function EngagementHandlingPanel({ engagementId, hosts, token }: 
   if (!data) return notice ? <Alert variant={notice.variant}>{notice.text}</Alert> : null;
   const { approval, evidence } = data;
   const n = Number(days);
-  const field = (key: keyof typeof EMPTY) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
   return (
     <section className="space-y-3 border-t border-cyberborder pt-4">
       <CardTitle as="h3">Approval, passwords and evidence</CardTitle>
@@ -77,41 +74,7 @@ export default function EngagementHandlingPanel({ engagementId, hosts, token }: 
       <p className="text-sm text-cybermuted">Never put one in a finding, a note or a message. Each time you open one, it&apos;s recorded. They&apos;re erased when the engagement ends.</p>
       <SecretList secrets={data.secrets} busy={busy} canOpen={() => true} onOpen={(id) => send<OpenedSecret>({ action: "open", secretId: id })} onErase={async (id) => void (await send({ action: "erase", secretId: id }, "Erased."))} />
       {!data.ended && (
-        <form
-          className="flex flex-wrap items-end gap-3"
-          autoComplete="off"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (await send({ action: "add", ...form }, "Saved, encrypted. The customer can open it to change it.")) setForm(EMPTY);
-          }}
-        >
-          <div className="space-y-1">
-            <Label htmlFor="found-host">Found on</Label>
-            <select id="found-host" className={SELECT} value={form.host} onChange={field("host")}>
-              <option value="">Choose a system</option>
-              {hosts.map((h) => (
-                <option key={h} value={h}>
-                  {h}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="found-label">What it opens</Label>
-            <Input id="found-label" maxLength={200} value={form.label} onChange={field("label")} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="found-username">Username (optional)</Label>
-            <Input id="found-username" maxLength={300} autoComplete="off" value={form.username} onChange={field("username")} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="found-secret">Password or key</Label>
-            <Input id="found-secret" type="password" maxLength={5000} autoComplete="new-password" value={form.secret} onChange={field("secret")} />
-          </div>
-          <Button type="submit" variant="secondary" disabled={busy || !form.host || !form.label.trim() || !form.secret}>
-            Save a found secret
-          </Button>
-        </form>
+        <FoundSecretForm hosts={hosts} busy={busy} onSave={async (f) => Boolean(await send({ action: "add", ...f }, "Saved, encrypted. The customer can open it to change it."))} />
       )}
 
       <h4 className="text-sm font-medium">Evidence</h4>

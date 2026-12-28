@@ -132,6 +132,7 @@ const CASES: Case[] = [
   { ...c("engagements/[id]/contacts", "PUT", "booked", () => ({ contacts: [{ kind: "technical", name: "Ann", email: "ann@example.test" }] })), staff: true },
   { ...c("engagements/[id]/windows", "PUT", "booked", () => ({ windows: [{ startsAt: at(1), endsAt: at(1.2) }] })), staff: true },
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
+  { ...c("testing/[id]", "GET", "engagement"), staff: true, refusals: [401] }, // only a tester assigned to it
   c("exploitability/assessments/[id]", "GET", "assessment"),
   c("kit-watch/[id]", "PATCH", "kit", () => ({ label: "Office" })),
   c("kit-watch/alerts/[id]", "PATCH", "kitAlert", () => ({ patchedOn: null, note: "Looked at" })),

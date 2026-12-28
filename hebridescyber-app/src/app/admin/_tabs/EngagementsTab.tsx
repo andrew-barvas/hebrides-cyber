@@ -26,6 +26,7 @@ import EngagementProgressPanel from "./EngagementProgressPanel";
 import EngagementReportPanel from "./EngagementReportPanel";
 import EngagementRequestsPanel from "./EngagementRequestsPanel";
 import EngagementRetestPanel from "./EngagementRetestPanel";
+import EngagementTestersPanel from "./EngagementTestersPanel";
 import EngagementTotalsBar from "./EngagementTotalsBar";
 import RecheckPlanPanel from "./RecheckPlanPanel";
 import RepeatEngagementPanel from "./RepeatEngagementPanel";
@@ -428,6 +429,8 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
       </Section>
 
       <EngagementHandlingPanel key={`h-${e.state}`} engagementId={id} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
+
+      <EngagementTestersPanel engagementId={id} state={e.state} expiresAt={e.expires_at} token={token} />
 
       <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
 

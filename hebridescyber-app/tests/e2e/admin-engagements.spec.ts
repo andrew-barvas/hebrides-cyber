@@ -124,6 +124,7 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
       findings[0].screenshots = [{ id: "s1", caption, sha256: "a".repeat(64), width: 2000, height: 1000, created_at: "2026-12-10T12:00:00Z", deleted_at: null }];
       return { status: 201, json: { id: "s1" } };
     },
+    "GET /api/admin/engagement-testers": { json: { testers: [] } },
     "GET /api/admin/finding-library": { json: { entries: [{ id: "l1", title: "Weak lock-out", severity: "medium", area: null, cvss_vector: null, business_impact: "", remediation: "Lock it." }] } },
     // The engagement's Report panel (EngagementReportPanel): no report yet.
     "GET /api/admin/engagement-reports": { json: { report: null, items: [] } },

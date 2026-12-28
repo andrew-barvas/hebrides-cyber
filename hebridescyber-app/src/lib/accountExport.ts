@@ -36,7 +36,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   usage_monthly: { order: ["owner", "month", "kind"] },
   deletion_requests: {},
   // What this person did. The rest of the entry can describe someone else.
-  audit_logs: { owner: "actor", omit: ["target", "metadata", "resource_id", "entry_salt", "entry_hash", "redacted_at", "redacted_hash"] },
+  audit_logs: { owner: "actor", omit: ["owner", "target", "metadata", "resource_id", "entry_salt", "entry_hash", "redacted_at", "redacted_hash"] },
 
   // Sites and scans
   monitored_targets: {},
@@ -164,6 +164,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   engagement_retests: ON_REQUEST,
   engagement_scope_hosts: ON_REQUEST,
   engagement_screenshots: ON_REQUEST,
+  engagement_testers: ON_REQUEST,
   engagement_testing_windows: ON_REQUEST,
   exploit_chains: ON_REQUEST,
   exploit_simulations: ON_REQUEST,
