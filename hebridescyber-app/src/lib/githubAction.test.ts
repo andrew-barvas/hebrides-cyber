@@ -84,6 +84,27 @@ describe("action blockingFindings", () => {
   });
 });
 
+describe("action scan comment", () => {
+  const { buildScanComment } = action as unknown as { buildScanComment: (scan: unknown, o: { targetUrl: string; reportUrl: string; failOn: string }) => string };
+  const where = { targetUrl: "https://shop.example/a-->b", reportUrl: "https://r.example/1", failOn: "high" };
+  const scan = (findings: unknown[], compared = true) => ({ score: 70, compared_to_previous_scan: compared, findings });
+
+  it("puts the worst first, and shows a site's own words as plain text that mentions nobody", () => {
+    const body = buildScanComment(scan([{ status: "new", severity: "low", title: "Low" }, { status: "new", severity: "critical", title: "@octocat <img>\n| x" }]), where);
+    expect(body.split("\n")[0].split("-->")).toHaveLength(2);
+    expect(body).toContain("| critical ⛔ | @\u200boctocat \\<img\\> \\| x |");
+    expect(body.indexOf("critical")).toBeLessThan(body.indexOf("| low"));
+  });
+
+  it("marks triaged findings, caps a long list, and explains a first scan", () => {
+    const triaged = buildScanComment(scan([{ status: "new", severity: "high", title: "T", triage: { state: "accepted", expires_at: null } }]), where);
+    expect(triaged).toContain("T (triaged: accepted)");
+    expect(triaged).not.toContain("⛔");
+    expect(buildScanComment(scan(Array.from({ length: 30 }, () => ({ status: "new", severity: "low", title: "T" }))), where)).toContain("And 5 more in the full report.");
+    expect(buildScanComment(scan([], false), where)).toContain("first scan");
+  });
+});
+
 describe("action dependency check helpers", () => {
   it("picks supported lockfiles out of the changed paths, including monorepo ones", () => {
     expect(action.lockfilesIn(["src/a.ts", "package-lock.json", "web/yarn.lock", "node_modules/x/package-lock.json", "Cargo.lock", "docs/go.mod"])).toEqual([

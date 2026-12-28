@@ -14,34 +14,30 @@ on:
   pull_request:
   schedule:
     - cron: "0 3 * * 1"
+permissions:
+  contents: read
+  pull-requests: write # for the comment
 
 jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
       - uses: andrew-barvas/hebrides-cyber/action@master
-        id: scan
         with:
           api-key: ${{ secrets.HEBRIDES_CYBER_API_KEY }}
           target-url: https://staging.example.com
           fail-on: high
-
-      - name: Comment score on PR
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v8
-        with:
-          script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: `Security score: **${{ steps.scan.outputs.score }}/100** — [full report](${{ steps.scan.outputs.report-url }})`
-            })
+          github-token: ${{ secrets.GITHUB_TOKEN }} # optional: comment on the pull request
 ```
+
+With `github-token`, the pull request gets one comment with the score and what
+is new since the previous scan. Later runs update it instead of adding more.
 
 Create an API key in **Account → API Keys**. The target URL must already be a
 domain verified on your account — there's no interactive verification step
-available to a CI runner.
+available to a CI runner. Give the key only the permissions this needs: **Run
+scans** and **Read scans** (`scans:write` and `scans:read`), or `scans:read`
+alone for `mode: dependencies`.
 
 ## Pull-request dependency check (Pro / Agency)
 
@@ -88,7 +84,9 @@ Supported lockfiles are listed under `POST /api/v1/dependency-diff` in
 | `api-key` | yes | — | Your Hebrides Cyber API key |
 | `mode` | no | `scan` | `scan` or `dependencies` (see above) |
 | `target-url` | scan mode | — | URL to scan (must already be verified) |
-| `github-token` | no | — | `dependencies` mode: token for the PR comment (`secrets.GITHUB_TOKEN`) |
+| `github-token` | no | — | Token for the PR comment (`secrets.GITHUB_TOKEN`) |
+| `on-error` | no | `fail` | When the check itself can't run: `fail`, or `warn` to let the build go on |
+| `sarif-file` | no | — | `scan` mode: also write every finding here as SARIF |
 | `fail-on` | no | `high` | Fail on a new finding at or above this severity: `critical`, `high`, `medium`, `low`, or `none` to never fail |
 | `api-base-url` | no | `https://www.hebridescyber.co.uk` | Override for a self-hosted/staging instance |
 
@@ -96,6 +94,7 @@ Supported lockfiles are listed under `POST /api/v1/dependency-diff` in
 
 | Output | Description |
 |--------|-------------|
+| `result` | `passed`, `findings` or `error` (see below) |
 | `score` | Security score, 0–100 |
 | `compared-to-previous-scan` | `"true"` if there was a previous scan of this target to diff against, `"false"` for a first scan |
 | `new-finding-count` | Findings newly introduced since the previous scan |
@@ -111,12 +110,41 @@ snooze (or any triage with an expiry) runs out, the finding counts again.
 The action reads this from each finding's `triage` field in
 `GET /api/v1/scans/{id}`, and re-checks `expires_at` itself.
 
-## If the connection drops
+## When the check can't run
 
-While it waits for the scan, a lost connection or a server error is tried
-again every five seconds. The step fails after 12 in a row (about a minute), or
-if the scan isn't finished after nine minutes: a scan it couldn't read is never
-a pass.
+A problem with the check is never reported as a finding:
+
+| What happened | `result` | Exit code | Shown as |
+|---|---|---|---|
+| Something new at or above `fail-on` | `findings` | 1 | "new findings" |
+| A wrong key, an unverified site, a mistake in the workflow | `error` | 2 | "check the settings" |
+| Our service or the connection was down, or the scan didn't finish | `error` | 2 | "could not check" |
+
+Starting a scan is tried three times. While it waits for the scan, a lost
+connection or a server error is tried again every five seconds, and the step
+ends after 12 in a row (about a minute) or after nine minutes in all.
+
+By default the step fails when it couldn't check, because a scan that didn't
+run isn't a pass. If you'd rather an outage of ours didn't hold up your build,
+set `on-error: warn`: the step then warns and goes on, for the last row of the
+table only. Use `result` to tell the difference in a later step.
+
+## Findings in GitHub's Security tab
+
+```yaml
+      - uses: andrew-barvas/hebrides-cyber/action@master
+        with:
+          api-key: ${{ secrets.HEBRIDES_CYBER_API_KEY }}
+          target-url: https://staging.example.com
+          sarif-file: hebrides.sarif
+      - uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles('hebrides.sarif') != ''
+        with:
+          sarif_file: hebrides.sarif
+```
+
+The job needs `security-events: write`. GitHub code scanning is free on public
+repositories and part of GitHub Code Security on private ones.
 
 ## First scan of a target
 
