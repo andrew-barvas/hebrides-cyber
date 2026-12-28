@@ -42,7 +42,8 @@ let db: MemoryDb;
 async function call(method: RequestMethod, body?: Record<string, unknown>) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, body });
   await handler(req, res);
-  return { status: res._getStatusCode(), text: String(res._getData()), type: res.getHeader("content-type"), json: () => res._getJSONData() };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return { status: res._getStatusCode(), text: String(res._getData()), type: res.getHeader("content-type"), json: () => res._getJSONData() as any };
 }
 const sub = () => db.rows("subscriptions")[0];
 const keep = (name: string, data: Buffer) => {
