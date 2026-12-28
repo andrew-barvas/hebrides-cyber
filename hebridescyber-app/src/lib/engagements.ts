@@ -263,7 +263,7 @@ export type TakeOutOutcome =
   | { outcome: "not_listed" }
   | { outcome: "not_found" };
 
-/** Calls take_system_out() (migration 174), which rules one system out of a running test in one transaction. */
+/** Calls take_system_out() (migration 176), which rules one system out of a running test in one transaction. */
 export async function takeSystemOut(admin: SupabaseClient, id: string, host: string, reason: string | null, by: string): Promise<EngagementResult<TakeOutOutcome>> {
   const { data, error } = await admin.rpc("take_system_out", { p_engagement_id: id, p_host: host, p_reason: reason, p_by: by });
   if (error) return error.code === "PGRST202" || error.code === "42883" ? { status: "unavailable" } : failure(error);
@@ -407,7 +407,7 @@ export type ScopeHostView = {
   targetUrls: string[];
   /** The current authorisation signed for this engagement, if any. */
   authorization: { authorized_at: string; expires_at: string | null } | null;
-  /** Set when it was tested until then, and taken out part-way (migration 174). */
+  /** Set when it was tested until then, and taken out part-way (migration 176). */
   takenOut: { at: string; reason: string | null } | null;
 };
 

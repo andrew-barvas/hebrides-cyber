@@ -1,7 +1,7 @@
 "use client";
 
 // Takes one system out of a test that is already authorised, without stopping the
-// rest (POST /api/engagements/<id>/take-out, migration 174). For the customer and
+// rest (POST /api/engagements/<id>/take-out, migration 176). For the customer and
 // for admins.
 import { useState } from "react";
 import { Button } from "@/components/ui/button";

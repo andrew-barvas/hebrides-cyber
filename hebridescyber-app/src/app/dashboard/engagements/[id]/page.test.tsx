@@ -1,6 +1,6 @@
 // The customer's engagement page: taking one system out of a running test.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("next/navigation", () => ({ useParams: () => ({ id: "e1" }) }));
 vi.mock("@/components/app-shell/AppShell", () => ({ useAppSession: () => ({ accessToken: "t" }) }));
@@ -37,7 +37,11 @@ beforeEach(() => {
     return { ok: true, json: async () => ({ engagement: { id: "e1", reference: "ENG-1", state, scan_profile: "exposure", window_start: null, window_end: null, expires_at: null }, scope, contacts: [], testingWindows: [] }) } as Response;
   }));
 });
-afterEach(() => vi.unstubAllGlobals());
+// The page goes first: one still on screen would load again with the real fetch.
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("taking a system out, on the customer's page", () => {
   it("moves it to its own list with when and why, and leaves the others in", async () => {

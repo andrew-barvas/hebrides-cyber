@@ -309,7 +309,7 @@ describe("the tester's own pages", () => {
   it("show what they need to test safely, not who signed or the contract", async () => {
     const { status, json, raw } = await call(TESTER, "GET", "testing/[id]", undefined, { id: MINE });
     expect(status).toBe(200);
-    expect(json.scope).toEqual([{ host: "a.example", included: true }]);
+    expect(json.scope).toEqual([{ host: "a.example", included: true, takenOutAt: null }]);
     expect(json.contacts).toMatchObject([{ kind: "emergency", name: "Night Desk", phone: "01851 000000" }]);
     expect(raw).not.toMatch(/Cara|SECRET-REF|customer\.test/);
     expect(raw).not.toContain(OWNER);

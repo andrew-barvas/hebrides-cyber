@@ -160,7 +160,7 @@ export async function loadReportStatus(admin: SupabaseClient, engagementId: stri
   return { ok: true, data: (data as { status: "draft" | "published" | "acknowledged" } | null)?.status ?? null };
 }
 
-/** Is it in scope now, or was it until it was taken out part-way (migration 174)? What was done before then can still be written up. */
+/** Is it in scope now, or was it until it was taken out part-way (migration 176)? What was done before then can still be written up. */
 export async function wasInScope(admin: SupabaseClient, engagementId: string, host: string): Promise<Loaded<boolean>> {
   const { data, error } = await admin.from("engagement_scope_hosts").select("included, taken_out_at").eq("engagement_id", engagementId).eq("host", host).is("removed_at", null).maybeSingle();
   if (error) return { ok: false, error };

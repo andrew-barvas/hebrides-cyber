@@ -4,7 +4,7 @@
 // stop (abort.ts), it has no plan gate and no rate limit: it only ever narrows, and
 // nothing may stand in its way.
 //
-// take_system_out() (migration 174) does it in one transaction. A run already under
+// take_system_out() (migration 176) does it in one transaction. A run already under
 // way that could still reach the system is halted by the watchdog
 // (src/lib/offensiveWatchdog.ts). There is no way back in this engagement: putting a
 // system in needs a new signature.
@@ -33,9 +33,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!caller) return res.status(401).json({ error: "Unauthorized" });
   if (caller.via !== "session") return res.status(403).json({ error: "A system can only be taken out from a logged-in session, not with an API key." });
 
-  const body = parseBody(bodySchema, req.body ?? {}, res);
-  if (!body) return;
-
   const id = req.query.id;
   if (!isUuid(id)) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
   const loaded = await loadEngagement(supabaseAdmin, id);
@@ -46,6 +43,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const isOwner = engagement.owner === caller.ownerId;
   const actorId = isOwner ? caller.ownerId : await requireAdmin(req);
   if (!actorId) return sendEngagementFailure(res, ROUTE, { status: "not_found" });
+
+  const body = parseBody(bodySchema, req.body ?? {}, res);
+  if (!body) return;
 
   const host = normaliseScopeHost(body.host);
   const done = host ? await takeSystemOut(supabaseAdmin, id, host, body.reason ?? null, actorId) : ({ status: "ok", data: { outcome: "not_listed" } } as const);

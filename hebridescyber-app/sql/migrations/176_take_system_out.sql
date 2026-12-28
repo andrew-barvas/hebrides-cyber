@@ -1,4 +1,4 @@
--- Migration 174: taking one system out of a test that has already been
+-- Migration 176: taking one system out of a test that has already been
 -- authorised, without stopping the rest (src/lib/engagements.ts,
 -- docs/ARCHITECTURE-NOTES.md "Taking a system out of a test").
 --
