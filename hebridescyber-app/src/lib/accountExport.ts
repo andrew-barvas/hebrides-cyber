@@ -40,6 +40,8 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
 
   // Sites and scans
   monitored_targets: {},
+  clients: {},
+  client_sites: {},
   verifications: { omit: ["token"] },
   scan_bundles: {},
   scans: { omit: ["proof_token"] },
