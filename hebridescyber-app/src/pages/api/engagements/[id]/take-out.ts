@@ -4,7 +4,7 @@
 // stop (abort.ts), it has no plan gate and no rate limit: it only ever narrows, and
 // nothing may stand in its way.
 //
-// take_system_out() (migration 176) does it in one transaction. A run already under
+// take_system_out() (migration 174) does it in one transaction. A run already under
 // way that could still reach the system is halted by the watchdog
 // (src/lib/offensiveWatchdog.ts). There is no way back in this engagement: putting a
 // system in needs a new signature.
