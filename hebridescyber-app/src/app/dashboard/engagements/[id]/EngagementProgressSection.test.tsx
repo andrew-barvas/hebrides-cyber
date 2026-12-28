@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { fullCoverage } from "@/lib/engagementCoverage";
 import { summariseDefence } from "@/lib/engagementDefence";
 import type { ActivityEntry, CustomerProgress } from "@/lib/engagementProgress";
+import type { Screenshot } from "@/lib/screenshotRules";
 import EngagementProgressSection from "./EngagementProgressSection";
 
 const ENTRY: ActivityEntry = {
@@ -38,6 +39,7 @@ const FINDING = {
   updated_at: "2026-12-03T09:00:00.000Z",
   evidence_sha256: "b".repeat(64),
   evidence_shown_sha256: "b".repeat(64),
+  screenshots: [] as Screenshot[],
   evidence_changed_at: null,
 } as CustomerProgress["findings"][number];
 
@@ -93,6 +95,15 @@ describe("EngagementProgressSection", () => {
     show();
     expect(await screen.findByText("2 of 4 tests done. 1 not tested: No second account.")).toBeInTheDocument();
     expect(screen.getAllByText(/tests? done/)).toHaveLength(1);
+  });
+
+  it("offers a finding's screenshots even when nothing was written down", async () => {
+    data = progress({ findings: [{ ...FINDING, evidence: "", remediation: "", screenshots: [{ id: "s1", caption: "The order page", sha256: "a".repeat(64), width: 800, height: 600, created_at: "2026-12-04T00:00:00Z", deleted_at: null }] }] });
+    show();
+    fireEvent.click(await screen.findByText("Evidence and how to fix it"));
+    fetchMock.mockResolvedValue({ ok: false, status: 500 });
+    fireEvent.click(screen.getByRole("button", { name: "Show screenshot: The order page" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/engagements/e1/screenshots?screenshot=s1", { headers: { Authorization: "Bearer t" } }));
   });
 
   it("groups the areas when more than one list is used", async () => {

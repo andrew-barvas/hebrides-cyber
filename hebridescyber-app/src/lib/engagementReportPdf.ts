@@ -21,6 +21,7 @@ import { loadActivity, loadCoverageWithTests, type ActivityEntry } from "./engag
 import { loadRetests } from "./engagementRetests";
 import { withControls, type ControlRef } from "./engagementControls";
 import { BAND_LABEL, OUTCOME_LABEL, RELATED_CONTROLS_NOTE, RETEST_LABEL, controlsByFramework } from "./engagementReportRules";
+import { openScreenshot, reportScreenshots, type Screenshot } from "./engagementScreenshots";
 
 export { BAND_LABEL, OUTCOME_LABEL, RETEST_LABEL };
 
@@ -48,6 +49,8 @@ export type EngagementPdfItem = {
   cvss_vector?: string | null;
   /** Related controls (engagementControls.ts). Empty unless confirmed. */
   control_refs?: ControlRef[];
+  /** `src` is filled in only for the PDF (withPictures); null there means it couldn't be loaded. */
+  screenshots?: Array<Screenshot & { src?: string | null }>;
 };
 
 /** Which kept copy a download is (engagementReportVersions.ts). `matches`: null when that copy's file has been deleted, so it can't be compared. */
@@ -237,6 +240,19 @@ ${STYLE}</head>
 </body></html>`;
 }
 
+/** Wide enough to read, and never taller than about half a page. */
+const PICTURE = { width: 620, height: 480 };
+
+function screenshotSection(shots: EngagementPdfItem["screenshots"]): string {
+  return (shots ?? [])
+    .map((s) => {
+      if (s.deleted_at) return `<p class="muted">A screenshot was deleted on ${escapeHtml(day(s.deleted_at))}.</p>`;
+      const width = Math.round(Math.min(PICTURE.width, s.width, (PICTURE.height * s.width) / s.height));
+      return `<p><b>Screenshot:</b> ${escapeHtml(s.caption)}</p>${s.src ? `<img style="width: ${width}px" src="${escapeHtml(s.src)}" alt="${escapeHtml(s.caption)}" />` : '<p class="muted">This screenshot could not be loaded. It is on the engagement\'s page.</p>'}`;
+    })
+    .join("");
+}
+
 /** Pure. */
 export function renderEngagementReportHtml(input: EngagementPdfInput): string {
   const e = escapeHtml;
@@ -264,6 +280,7 @@ export function renderEngagementReportHtml(input: EngagementPdfInput): string {
       <h3>${n + 1}. <span class="sev" style="background:${SEVERITY_COLOUR[it.severity] ?? SEVERITY_COLOUR.info}">${e(it.severity)}</span> ${e(it.title)}</h3>
       <div class="muted">${e(it.host)} · Outcome: ${e(OUTCOME_LABEL[it.outcome] ?? it.outcome)}${it.exploitability_band ? ` · ${e(BAND_LABEL[it.exploitability_band] ?? it.exploitability_band)}` : ""} · Retest: ${e(RETEST_LABEL[it.retest_status] ?? it.retest_status)}${it.retested_at ? ` (${e(day(it.retested_at))})` : ""}${cvssText(it.cvss_vector)}</div>
       ${it.evidence.trim() ? `<p><b>Evidence:</b> ${lines(it.evidence)}</p>` : ""}
+      ${screenshotSection(it.screenshots)}
       ${it.retest_note?.trim() ? `<p><b>When tested again:</b> ${lines(it.retest_note)}</p>` : ""}
       ${it.business_impact.trim() ? `<p><b>Why it matters:</b> ${lines(it.business_impact)}</p>` : ""}
       ${it.remediation.trim() ? `<p><b>How to fix it:</b> ${lines(it.remediation)}</p>` : ""}
@@ -332,18 +349,20 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (error) throw new Error(error.message);
   if (!report) return null;
   const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
-  const [engagement, scope, items, coverage, activity, retests] = await Promise.all([
+  const [engagement, scope, items, coverage, activity, retests, shots] = await Promise.all([
     admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at").eq("id", r.engagement_id).maybeSingle(),
     admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
     loadCoverageWithTests(admin, r.engagement_id),
     loadActivity(admin, r.engagement_id, "customer"),
     loadRetests(admin, r.engagement_id),
+    reportScreenshots(admin, r.engagement_id),
   ]);
   for (const res of [engagement, scope, items]) if (res.error) throw new Error(res.error.message);
   if (!coverage.ok) throw new Error(coverage.error.message);
   if (!activity.ok) throw new Error(activity.error.message);
   if (!retests.ok) throw new Error(retests.error.message);
+  if (!shots.ok) throw new Error(shots.error.message);
   // Oldest first, so the newest retest of a finding is the one that stands.
   const notes = new Map([...retests.data].reverse().filter((t) => t.status === "done").flatMap((t) => t.items.map((i) => [i.item_id, i.note] as const)));
   if (!engagement.data) return null;
@@ -355,12 +374,30 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     engagementId: r.engagement_id,
     engagement: engagement.data as EngagementPdfInput["engagement"],
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
-    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
+    items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
     outOfScope: hosts.filter((h) => !h.included).map((h) => h.host).sort(),
     coverage: coverage.data,
     activity: activity.data,
   };
+}
+
+const AT_ONCE = 6;
+
+/** The report with its pictures loaded, for the full PDF. One that can't be loaded is logged, and the report says so in its place. */
+export async function withPictures(admin: SupabaseClient, loaded: EngagementReportForPdf): Promise<EngagementReportForPdf> {
+  const src = new Map<string, string | null>();
+  const wanted = loaded.items.flatMap((i) => i.screenshots ?? []).filter((s) => !s.deleted_at);
+  for (let at = 0; at < wanted.length; at += AT_ONCE) {
+    await Promise.all(
+      wanted.slice(at, at + AT_ONCE).map(async (s) => {
+        const got = await openScreenshot(admin, loaded.engagementId, s.id, "customer");
+        if (!got.ok) console.error(`[engagement-report] screenshot ${s.id}:`, got.error.message);
+        src.set(s.id, got.ok && got.data ? `data:image/jpeg;base64,${got.data.toString("base64")}` : null);
+      }),
+    );
+  }
+  return { ...loaded, items: loaded.items.map((i) => ({ ...i, screenshots: (i.screenshots ?? []).map((s) => ({ ...s, src: src.get(s.id) ?? null })) })) };
 }
 
 /** "security-testing-report-ref-2026-01.pdf": the reference, filename-safe. */

@@ -58,6 +58,7 @@ export function engagementReportJson(input: EngagementPdfInput) {
           outcome: i.outcome,
           exploitability: i.exploitability_band,
           evidence: i.evidence,
+          screenshots: (i.screenshots ?? []).map((s) => ({ caption: s.caption, sha256: s.sha256, added_at: s.created_at, deleted_at: s.deleted_at })),
           business_impact: i.business_impact,
           remediation: i.remediation,
           engineer_note: i.analyst_note,

@@ -18,6 +18,7 @@ import { REPORT_ANCHORS } from "@/lib/engagementReportRules";
 import { RESPONSE_LABEL, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, LiveFinding } from "@/lib/engagementProgress";
 import type { LibraryEntry } from "@/lib/findingLibrary";
+import type { Screenshot } from "@/lib/screenshotRules";
 import { fromLocalInput } from "@/lib/engagementAdmin";
 import { formatWhen } from "@/lib/engagementStatus";
 import type { EngagementState } from "@/lib/exploitability/types";
@@ -26,13 +27,15 @@ import { cn } from "@/lib/utils";
 import { apiFetch } from "../_shared";
 import EngagementChecklist from "./EngagementChecklist";
 import { LibraryList, LibraryPicker, SaveToLibrary, type LibraryAct } from "./FindingLibrary";
+import FindingScreenshots, { type ScreenshotAct } from "./FindingScreenshots";
 import ImportResults, { roomNote } from "./ImportResults";
 
 const SELECT = "h-10 rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
 const LIBRARY = "/api/admin/finding-library";
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
-type Data = { coverage: CoverageEntry[]; lists: CoverageListId[]; findings: LiveFinding[]; activity: ActivityEntry[]; defence: DefenceSummary };
+type Finding = LiveFinding & { screenshots?: Screenshot[] };
+type Data = { coverage: CoverageEntry[]; lists: CoverageListId[]; findings: Finding[]; activity: ActivityEntry[]; defence: DefenceSummary };
 type Notice = { variant: "success" | "danger"; text: string } | null;
 /** Sends one action; true when it went through. */
 type Act = (action: string, body: Record<string, unknown>, done: string | ((r: Record<string, number>) => string)) => Promise<boolean>;
@@ -81,6 +84,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
     }
   };
   const act: Act = (action, body, done) => send("/api/admin/engagement-progress", { engagementId, action, ...body }, done, load);
+  const screenshotAct: ScreenshotAct = (body, done) => send("/api/admin/engagement-screenshots", { engagementId, ...body }, done, load);
   const libraryAct: LibraryAct = (body, done) => send(LIBRARY, body, done, loadLibrary);
 
   if (!data) return notice ? <Alert variant={notice.variant}>{notice.text}</Alert> : null;
@@ -90,7 +94,7 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
       <CoverageForm key={JSON.stringify(data.coverage)} lists={data.lists} entries={data.coverage} disabled={busy} act={act} />
       <EngagementChecklist engagementId={engagementId} token={token} coverage={data.coverage} />
-      <FindingsPanel engagementId={engagementId} findings={data.findings} hosts={hosts} library={library} busy={busy} disabled={busy || !recordable} act={act} libraryAct={libraryAct} />
+      <FindingsPanel engagementId={engagementId} findings={data.findings} hosts={hosts} library={library} busy={busy} disabled={busy || !recordable} act={act} libraryAct={libraryAct} token={token} screenshotAct={screenshotAct} />
       <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} />
     </>
   );
@@ -255,9 +259,9 @@ function HostSelect({ id, hosts, value, onChange, disabled }: { id: string; host
   );
 }
 
-type LibraryProps = { engagementId: string; library: LibraryEntry[] | null; /** The library can be used whatever state the engagement is in. */ busy: boolean; libraryAct: LibraryAct };
+type LibraryProps = { engagementId: string; library: LibraryEntry[] | null; /** The library can be used whatever state the engagement is in. */ busy: boolean; libraryAct: LibraryAct; token: string; screenshotAct: ScreenshotAct };
 
-function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: LiveFinding[]; hosts: string[]; disabled: boolean; act: Act } & LibraryProps) {
+function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: Finding[]; hosts: string[]; disabled: boolean; act: Act } & LibraryProps) {
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<FindingDraft | null>(null);
   const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss31(d.cvssVector) !== null);
@@ -301,7 +305,7 @@ function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: L
   );
 }
 
-function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, library, busy, libraryAct }: { finding: LiveFinding; hosts: string[]; disabled: boolean; valid: (d: FindingDraft) => boolean; act: Act } & LibraryProps) {
+function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, library, busy, libraryAct, token, screenshotAct }: { finding: Finding; hosts: string[]; disabled: boolean; valid: (d: FindingDraft) => boolean; act: Act } & LibraryProps) {
   const [draft, setDraft] = useState(() => draftOf(f));
   const [reason, setReason] = useState("");
   const fixed = f.status === "withdrawn";
@@ -328,6 +332,7 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
           </>
         )}
         <EvidenceFingerprint sha256={f.evidence_sha256} shownSha256={f.evidence_shown_sha256} changedAt={f.evidence_changed_at} />
+        <FindingScreenshots findingId={f.id} status={f.status} engagementId={engagementId} shots={f.screenshots} token={token} disabled={disabled || busy} act={screenshotAct} />
         <div className="flex flex-wrap items-end gap-2">
           {!fixed && (
             <Button variant="secondary" disabled={disabled || !changed || !valid(draft)} onClick={() => edit({}, "Finding saved.")}>

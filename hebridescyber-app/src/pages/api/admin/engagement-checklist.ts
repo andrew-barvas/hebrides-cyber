@@ -1,5 +1,5 @@
 // /api/admin/engagement-checklist — the tests under each area of an engagement
-// (migration 165, src/lib/engagementChecklist.ts).
+// (migration 167, src/lib/engagementChecklist.ts).
 //   GET  ?engagementId=<id> → { tests } every test given a result, with the note,
 //        who set it and when
 //   POST { engagementId, tests: [{ id, status, reason?, note? }] } sets one or
@@ -101,7 +101,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (problem) return res.status(409).json({ error: `${problem} Or set the area back to "In progress" while you work through it.` });
 
   const saved = await saveChecklist(db, engagement.id, adminId, rows);
-  if (!saved.ok) return isMissingSchemaError(saved.error) ? res.status(503).json({ error: "Checklists aren't available yet (database migration 165 pending)." }) : res.status(500).json({ error: saved.error.message });
+  if (!saved.ok) return isMissingSchemaError(saved.error) ? res.status(503).json({ error: "Checklists aren't available yet (database migration 167 pending)." }) : res.status(500).json({ error: saved.error.message });
   await logAuditEvent(db, { actorId: adminId, ownerId: engagement.owner, action: "engagement_checklist.updated", resourceType: "engagement", resourceId: engagement.id, metadata: { tests: rows.map((r) => ({ test: r.test_id, status: r.status })) } });
   return res.status(200).json({ ok: true });
 }

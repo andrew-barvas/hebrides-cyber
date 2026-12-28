@@ -2,6 +2,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
+import { fakeBucket, jpeg } from "@/__tests__/helpers/screenshots";
+import { addScreenshot, readJpeg } from "./engagementScreenshots";
 import { addSecret, applyEngagementRetention, deleteEvidence, endedAt, eraseSecretsAtEnd, evidenceDeleteDate, openSecret, secondApproverRequired } from "./engagementHandling";
 
 const now = new Date("2026-12-23T00:00:00Z");
@@ -79,6 +81,25 @@ describe("the daily job", () => {
     await addSecret(client(db), secret());
     return db;
   };
+
+  it("deletes the screenshots too, and leaves everything else deleted when only their storage is down", async () => {
+    const db = await seeded({ expires_at: "2026-12-20T00:00:00Z" });
+    const picture = readJpeg(jpeg());
+    if (!picture.ok) throw new Error(picture.error);
+    const files = fakeBucket();
+    const admin = { from: db.from, storage: files.storage } as unknown as SupabaseClient;
+    await addScreenshot(admin, { engagementId: "e1", findingId: "f1", owner: "o1", callerId: "a1", caption: "The order page", picture: picture.picture });
+    Object.assign(db.tables.engagement_screenshots[0], { deleted_at: null });
+    files.failing = "storage down";
+    const due = new Date("2027-01-20T00:00:00Z");
+    expect((await applyEngagementRetention(admin, due)).errors).toEqual([expect.stringContaining("storage down")]);
+    expect(db.tables.engagement_findings[0].evidence).toBe("");
+    expect(files.objects.size).toBe(1);
+    files.failing = null;
+    expect(await applyEngagementRetention(admin, due)).toMatchObject({ evidenceDeleted: 1, errors: [] });
+    expect(files.objects.size).toBe(0);
+    expect(db.tables.engagement_screenshots[0]).toMatchObject({ key_sealed: null, caption: "", sha256: picture.picture.sha256 });
+  });
 
   it("leaves an engagement under way alone", async () => {
     const db = await seeded({});

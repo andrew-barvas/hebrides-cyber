@@ -28,6 +28,7 @@
 //     npm run account:erase -- <email or user id> [--confirm] [--keep-stripe-subscription]
 
 import { createScriptSupabase } from "../lib/scriptSupabase";
+import { deleteOwnerScreenshotFiles } from "../lib/engagementScreenshots";
 import { cancelSubscriptionOnce, deleteOwnerBlobs, eraseAccount, findAccount, planErasure } from "../lib/accountErasure";
 import { SCREENSHOT_CONTAINER } from "../lib/estateScreenshots";
 import { getStripe } from "../lib/stripeClient";
@@ -81,7 +82,7 @@ async function main() {
       ? undefined
       : (id) => cancelSubscriptionOnce(getStripe(), id),
     deleteReportBlobs,
-    deleteStoredImages,
+    deleteStoredImages: async (ownerId) => (await deleteOwnerScreenshotFiles(supabaseAdmin, ownerId)) + (await deleteStoredImages(ownerId)),
     deleteTrustDocuments: (ownerId) => deleteOwnerDocumentFiles(supabaseAdmin, ownerId),
   });
 

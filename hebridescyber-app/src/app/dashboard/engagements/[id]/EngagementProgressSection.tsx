@@ -8,6 +8,7 @@
 // the findings, so the ones here are left out (hideFindings).
 import { useCallback, useEffect, useState } from "react";
 import EvidenceFingerprint from "@/components/EvidenceFingerprint";
+import Screenshots from "@/components/Screenshots";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
@@ -56,7 +57,7 @@ export default function EngagementProgressSection({ engagementId, accessToken, h
   return (
     <>
       {started && <Coverage entries={data.coverage} />}
-      {!hideFindings && data.findings.length > 0 && <Findings findings={data.findings} />}
+      {!hideFindings && data.findings.length > 0 && <Findings findings={data.findings} engagementId={engagementId} accessToken={accessToken} />}
       {data.activity.length > 0 && <DefenceCheck activity={data.activity} summary={data.defence} onAnswer={answer} onDownload={() => downloadFile(`/api/engagements/${engagementId}/activity`, accessToken, "test-timeline.csv")} />}
     </>
   );
@@ -96,7 +97,7 @@ function Coverage({ entries }: { entries: CustomerProgress["coverage"] }) {
   );
 }
 
-function Findings({ findings }: { findings: CustomerProgress["findings"] }) {
+function Findings({ findings, engagementId, accessToken }: { findings: CustomerProgress["findings"]; engagementId: string; accessToken: string }) {
   const open = findings.filter((f) => f.status === "confirmed").length;
   return (
     <Card className="mt-6">
@@ -128,11 +129,12 @@ function Findings({ findings }: { findings: CustomerProgress["findings"] }) {
               ) : (
                 <>
                   {f.business_impact && <p className="mt-2 whitespace-pre-line">{f.business_impact}</p>}
-                  {(f.evidence || f.remediation) && (
+                  {(f.evidence || f.remediation || f.screenshots?.length > 0) && (
                     <details className="mt-2">
                       <summary className="cursor-pointer text-cybermuted">Evidence and how to fix it</summary>
                       {f.evidence && <p className="mt-2 whitespace-pre-line break-words">{f.evidence}</p>}
                       {f.evidence && <EvidenceFingerprint sha256={f.evidence_sha256} shownSha256={f.evidence_shown_sha256} changedAt={f.evidence_changed_at} />}
+                      <Screenshots shots={f.screenshots} accessToken={accessToken} url={(id) => `/api/engagements/${engagementId}/screenshots?screenshot=${id}`} />
                       {f.remediation && <p className="mt-2 whitespace-pre-line break-words">{f.remediation}</p>}
                     </details>
                   )}

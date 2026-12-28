@@ -1,5 +1,5 @@
 // Reads and writes for the tests under each area of an engagement
-// (engagement_checklist, migration 165). Before that migration nothing can have
+// (engagement_checklist, migration 167). Before that migration nothing can have
 // been recorded, so it reads as empty; any other failed read is a failure.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";

@@ -24,6 +24,7 @@ let updateMissed: boolean;
 let coverage: Array<{ area: string; status: string; note: string }>;
 let liveFindings: object[];
 let checklist: object[];
+let screenshots: object[];
 /** One finished, confirmed finding on an agreed system, unless a test says otherwise. */
 let items: Array<Record<string, unknown>>;
 let logged: object[];
@@ -40,6 +41,7 @@ function respond(c: Call): { data: unknown; error: unknown } {
   if (c.table === "engagement_report_items") return { data: c.op === "select" ? items : null, error: null };
   if (c.table === "engagement_coverage") return { data: coverage, error: null };
   if (c.table === "engagement_findings") return { data: liveFindings, error: null };
+  if (c.table === "engagement_screenshots") return { data: screenshots, error: null };
   if (c.table === "engagement_checklist") return { data: checklist, error: null };
   if (c.table === "engagement_activity") return { data: logged, error: null };
   if (c.table === "engagement_scope_hosts") return { data: [{ host: "a.example", included: true, removed_at: null }], error: null };
@@ -57,6 +59,7 @@ function builder(table: string) {
     limit: () => b,
     eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
     is: () => b,
+    in: () => b,
     neq: (col: string, val: unknown) => (call.filters.push(["neq", col, val]), b),
     insert: (p: unknown) => ((call.op = "insert"), (call.payload = p), b),
     update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
@@ -92,6 +95,7 @@ beforeEach(() => {
   coverage = COVERAGE_AREAS.map((a) => ({ area: a.id, status: "done", note: "" }));
   checklist = [];
   liveFindings = [];
+  screenshots = [];
   items = [{ id: ITEM, priority: 1, host: "a.example", check_id: "headers.hsts", severity: "medium", title: "Missing HSTS", included: true, outcome: "confirmed", evidence: "No header", business_impact: "Visitors can be redirected", remediation: "Add it", analyst_note: "", cvss_vector: null, retest_status: "not_retested" }];
   logged = [{ id: "log-1" }];
   failing = [];
@@ -280,6 +284,19 @@ describe("/api/admin/engagement-reports/<id>", () => {
     expect(reportUpdate()).toBeUndefined();
     // Judged with the changes sent along with it.
     expect((await patch({ status: "published", items: [{ id: ITEM, business_impact: "Visitors can be redirected" }] })).status).toBe(200);
+  });
+
+  it("takes a live screenshot as a finding's evidence, not a deleted one, and won't guess when they can't be read", async () => {
+    items = [{ ...items[0], evidence: "" }];
+    liveFindings = [{ id: "f1", host: "a.example", check_id: "headers.hsts", severity: "medium", title: "Missing HSTS", status: "confirmed", cvss_vector: null, evidence: "", business_impact: "Visitors can be redirected", remediation: "Add it", updated_at: "2026-12-04T00:00:00Z" }];
+    const shot = { id: "s1", finding_id: "f1", caption: "No header", sha256: "a".repeat(64), width: 800, height: 600, created_at: "2026-12-04T00:00:00Z", deleted_at: null };
+    screenshots = [{ ...shot, caption: "", deleted_at: "2026-12-05T00:00:00Z" }];
+    expect((await patch({ status: "published" })).status).toBe(409);
+    screenshots = [shot];
+    failing = ["engagement_screenshots"];
+    expect((await patch({ status: "published" })).status).toBe(500);
+    failing = [];
+    expect((await patch({ status: "published" })).status).toBe(200);
   });
 
   it("publishes with something only worth a look, and records that it was passed", async () => {

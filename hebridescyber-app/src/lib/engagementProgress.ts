@@ -12,6 +12,7 @@ import { withTestCounts } from "./engagementChecklist";
 import { loadChecklist } from "./engagementChecklistStore";
 import { fullCoverage, readLists, type CoverageEntry, type CoverageListId, type CoverageRow } from "./engagementCoverage";
 import { summariseDefence, type DefenceResponse, type DefenceSummary } from "./engagementDefence";
+import { loadScreenshots, type Screenshot } from "./engagementScreenshots";
 import { MAX_REPORT_ITEMS, draftReportItems, loadEngagementFindings, loadEngagementScans, type DraftEngagementItem } from "./engagementReports";
 import type { EngagementRow } from "./engagements";
 import type { FindingSeverity } from "./findingsView";
@@ -39,6 +40,20 @@ const RECORDABLE: ReadonlySet<EngagementState> = new Set(["in_window", "reported
 /** Findings and the test log can be written once testing could have started, until the engagement is closed. */
 export function canRecordProgress(state: EngagementState): boolean {
   return RECORDABLE.has(state);
+}
+
+/** Why the record can't change in this state, or null when it can. */
+export function whyNotRecordable(state: EngagementState): string | null {
+  if (canRecordProgress(state)) return null;
+  return state === "closed" ? "This engagement is closed, so its record can't change." : "Nothing has been tested yet: this can be recorded once the testing window is open.";
+}
+
+/** Why what the report covers can't change now, or null when it can. */
+export async function whyReportFixed(admin: SupabaseClient, engagementId: string): Promise<Loaded<string | null>> {
+  const report = await loadReportStatus(admin, engagementId);
+  if (!report.ok) return report;
+  if (report.data === "published") return { ok: true, data: "The report is published. Take it back to draft before changing what it covers." };
+  return { ok: true, data: report.data === "acknowledged" ? "The customer has acknowledged the report, so what it covers can't change." : null };
 }
 
 export type LiveFinding = {
@@ -280,21 +295,22 @@ export async function importScanActivity(admin: SupabaseClient, engagement: Enga
   return { ok: true, data: { added: data?.length ?? 0, leftOut } };
 }
 
-export type CustomerFinding = Omit<LiveFinding, "source" | "scan_id" | "check_id">;
+export type CustomerFinding = Omit<LiveFinding, "source" | "scan_id" | "check_id"> & { screenshots: Screenshot[] };
 export type CustomerProgress = { coverage: CoverageEntry[]; findings: CustomerFinding[]; activity: ActivityEntry[]; defence: DefenceSummary };
 
 /** Everything the customer may see about the test so far. A failed read is a failure, never an empty list. */
 export async function loadCustomerProgress(admin: SupabaseClient, engagementId: string): Promise<Loaded<CustomerProgress>> {
-  const [coverage, findings, activity] = await Promise.all([loadCoverageWithTests(admin, engagementId), loadLiveFindings(admin, engagementId, "customer"), loadActivity(admin, engagementId, "customer")]);
+  const [coverage, findings, activity, shots] = await Promise.all([loadCoverageWithTests(admin, engagementId), loadLiveFindings(admin, engagementId, "customer"), loadActivity(admin, engagementId, "customer"), loadScreenshots(admin, engagementId)]);
   if (!coverage.ok) return coverage;
   if (!findings.ok) return findings;
   if (!activity.ok) return activity;
+  if (!shots.ok) return shots;
   return {
     ok: true,
     data: {
       // The analyst's working note stays ours until the area is ruled out, when it is the reason why.
       coverage: coverage.data.map((c) => (c.status === "not_applicable" ? c : { ...c, note: "" })),
-      findings: findings.data.map(customerFinding),
+      findings: findings.data.map((f) => customerFinding(f, shots.data.get(f.id) ?? [])),
       activity: activity.data,
       defence: summariseDefence(activity.data),
     },
@@ -302,9 +318,9 @@ export async function loadCustomerProgress(admin: SupabaseClient, engagementId: 
 }
 
 /** A withdrawn finding keeps its title and the reason, not the detail we no longer stand behind. */
-function customerFinding(f: LiveFinding): CustomerFinding {
+function customerFinding(f: LiveFinding, screenshots: Screenshot[]): CustomerFinding {
   const { source: _source, scan_id: _scan, check_id: _check, ...shown } = f;
-  return f.status === "withdrawn" ? { ...shown, evidence: "", business_impact: "", remediation: "", cvss_vector: null, attack_refs: [] } : shown;
+  return f.status === "withdrawn" ? { ...shown, evidence: "", business_impact: "", remediation: "", cvss_vector: null, attack_refs: [], screenshots: [] } : { ...shown, screenshots };
 }
 
 /**

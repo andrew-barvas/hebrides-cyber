@@ -1,12 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { renderHtmlPdf } from "./htmlPdf";
 import { escapeHtml } from "./executiveReport";
 import { ATTACK_ATTRIBUTION } from "./scanners/attackMap";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
+import { fakeBucket, jpeg, jpegDataUrl } from "@/__tests__/helpers/screenshots";
+import { addScreenshot, readJpeg, reportScreenshots } from "./engagementScreenshots";
 import { fullCoverage } from "./engagementCoverage";
 import type { ActivityEntry } from "./engagementProgress";
-import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderEngagementBoardReportHtml, renderEngagementReportHtml, type EngagementPdfInput, type EngagementPdfItem } from "./engagementReportPdf";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderEngagementBoardReportHtml, renderEngagementReportHtml, withPictures, type EngagementPdfInput, type EngagementPdfItem } from "./engagementReportPdf";
+
+const REAL_JPEG = "/9j/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAFAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAABP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJYBoT//2Q==";
 
 function item(over: Partial<EngagementPdfItem> = {}): EngagementPdfItem {
   return {
@@ -171,6 +175,46 @@ describe("renderEngagementReportHtml", () => {
     expect(html).toContain("1. Update the server.<br>2. Restart it.");
     expect(html).toContain("Seen on /a<br>Seen on /b");
     expect(html).toContain("One<br>Two");
+  });
+
+  const SHOT = { id: "s1", caption: "The <b>order</b> page", sha256: "a".repeat(64), width: 1600, height: 800, created_at: "2026-12-04T00:00:00Z", deleted_at: null };
+
+  it("shows each screenshot with its caption, and says which are missing or deleted", () => {
+    const src = jpegDataUrl();
+    const html = renderEngagementReportHtml(input({ items: [item({ screenshots: [{ ...SHOT, src }, { ...SHOT, id: "s2", src: null }, { ...SHOT, id: "s3", caption: "", deleted_at: "2027-01-02T00:00:00Z" }] })] }));
+    expect(html).toContain(`<img style="width: 620px" src="${src}" alt="The &lt;b&gt;order&lt;/b&gt; page" />`);
+    expect(html).toContain("This screenshot could not be loaded.");
+    expect(html).toContain("A screenshot was deleted on 2027-01-02.");
+    // Tall ones are made narrower, so one never fills a page.
+    expect(renderEngagementReportHtml(input({ items: [item({ screenshots: [{ ...SHOT, width: 500, height: 2000, src }] })] }))).toContain("width: 120px");
+    const board = renderEngagementBoardReportHtml(input({ items: [item({ screenshots: [{ ...SHOT, src }] })] }));
+    expect(board).not.toMatch(/data:image|order page|Screenshot/);
+  });
+
+  it("prints the picture into the PDF", async () => {
+    const src = `data:image/jpeg;base64,${REAL_JPEG}`;
+    const pdf = await renderHtmlPdf(renderEngagementReportHtml(input({ items: [item({ screenshots: [{ ...SHOT, src }] })] })));
+    expect(pdf.toString("latin1")).toContain("/Subtype /Image");
+  });
+
+  it("loads the pictures for the PDF, and leaves a gap to explain when one can't be", async () => {
+    vi.stubEnv("CREDENTIALS_ENC_KEY", Buffer.alloc(32, 7).toString("base64"));
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const db = fakeDb({ engagement_findings: [{ id: "f1", engagement_id: "e1", host: "a.example", check_id: "headers.hsts", status: "confirmed" }] }, { engagement_screenshots: { deleted_at: null } });
+    const files = fakeBucket();
+    const admin = { from: db.from, storage: files.storage } as unknown as SupabaseClient;
+    const picture = readJpeg(jpeg());
+    if (!picture.ok) throw new Error(picture.error);
+    for (let i = 0; i < 2; i++) await addScreenshot(admin, { engagementId: "e1", findingId: "f1", owner: "o1", callerId: "a1", caption: "C", picture: picture.picture });
+    files.objects.delete(db.tables.engagement_screenshots[1].object_key as string);
+    const shots = await reportScreenshots(admin, "e1");
+    if (!shots.ok) throw new Error(shots.error.message);
+    const loaded = { ...input({ items: [item({ screenshots: shots.data("a.example", "headers.hsts") })] }), owner: "o1", engagementId: "e1" };
+    const [first, second] = (await withPictures(admin, loaded)).items[0].screenshots!;
+    expect(first.src).toBe(jpegDataUrl());
+    expect(second.src).toBeNull();
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 
   it("says so when nothing was found", () => {

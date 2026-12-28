@@ -21,6 +21,18 @@ type ApiKey = {
   scopes?: ApiScope[];
 };
 
+function AssistantNote({ scopes }: { scopes: ApiScope[] }) {
+  // No assistant tool reads penetration tests, so that scope alone gives it nothing.
+  const readsSomething = scopes.some((s) => s.endsWith(":read") && s !== "assistant:read" && s !== "engagements:read");
+  return (
+    <p role="note" className="w-full text-xs leading-relaxed text-cybertext/70">
+      An AI assistant you give this key to can read what its Read scopes cover: for example your sites, open findings and how to fix them. It can&apos;t start a scan or change anything through this connection. What it reads goes to the company that runs it, so check you&apos;re happy with that first. Make a separate key for it, with only Read scopes ticked.
+      {!readsSomething && <strong className="font-semibold"> Also tick at least one Read scope, or it will have nothing to read.</strong>}{" "}
+      <Link href="/docs/api#assistant" className="text-neon hover:underline">How to set it up</Link>
+    </p>
+  );
+}
+
 function ScopeChecks({ value, onChange, engagements }: { value: ApiScope[]; onChange: (next: ApiScope[]) => void; engagements: boolean }) {
   const offered = offeredScopes(engagements);
   // One the key already has is always shown, so it can be taken away.
@@ -44,6 +56,7 @@ function ScopeChecks({ value, onChange, engagements }: { value: ApiScope[]; onCh
             {SCOPE_LABELS[s].label}: {SCOPE_LABELS[s].help}
           </p>
         ))}
+      {value.includes("assistant:read") && <AssistantNote scopes={value} />}
     </fieldset>
   );
 }

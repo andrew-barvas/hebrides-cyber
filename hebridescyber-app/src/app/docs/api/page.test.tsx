@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NOTICE_MONTHS, publishedOperations } from "@/lib/apiContract/openapi";
 import { offeredScopes } from "@/lib/apiScopes";
 import { GET as openApiJson } from "@/app/openapi.json/route";
+import { TOOLS } from "@/lib/assistant/tools";
 import ApiReferencePage, { metadata } from "./page";
 
 describe("/docs/api", () => {
@@ -38,5 +39,15 @@ describe("/docs/api", () => {
   it("has a title and a description that fits a search result", () => {
     expect(String(metadata.title)).toMatch(/API reference/);
     expect(String(metadata.description).length).toBeLessThanOrEqual(160);
+  });
+
+  it("tells an assistant's owner every tool, the scopes each needs, and what to be careful of", () => {
+    const { container } = render(<ApiReferencePage />);
+    const section = container.querySelector("#assistant")!.closest("section")!;
+    for (const t of TOOLS) expect(section.textContent, t.name).toContain(`${t.name}: ${t.scopes.join(" and ")}`);
+    expect(section.textContent).toContain("https://www.hebridescyber.co.uk/api/mcp");
+    expect(section.textContent).toMatch(/company that runs/);
+    expect(section.textContent).toMatch(/can't start a scan/);
+    expect(section.textContent).toMatch(/OAuth/);
   });
 });

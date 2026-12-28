@@ -6,7 +6,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
-import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor } from "@/lib/engagementReportPdf";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor, withPictures } from "@/lib/engagementReportPdf";
 import { versionOf } from "@/lib/engagementReportVersions";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -32,7 +32,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const kept = loaded.report.status === "draft" ? ({ ok: true, data: undefined } as const) : await versionOf(supabaseAdmin, id, loaded);
   if (!kept.ok) return res.status(500).json({ error: kept.error.message });
   const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
-  const html = renderReportFor(version, { ...loaded, branding, keptVersion: kept.data });
+  const html = renderReportFor(version, { ...(version === "full" ? await withPictures(supabaseAdmin, loaded) : loaded), branding, keptVersion: kept.data });
   res.setHeader("Cache-Control", "no-store");
   if (req.query.format === "html") {
     res.setHeader("Content-Type", "text/html; charset=utf-8");

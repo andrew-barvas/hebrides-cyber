@@ -11,7 +11,7 @@ import type { ThreatSeverity } from "./catalogue";
 import { toExposureView, type ExposureDbRow, type ExposureView } from "./exposures";
 import { EXPOSURE_SORTS, exposureWorkStatus, toSqlFilters, workStatusLabel, type ExposureFilterSet, type ExposureGroup, type ExposureSort } from "./filters";
 import type { AssetKind } from "./reasons";
-import { DEADLINE_STATUSES } from "./sweep";
+import { DEADLINE_STATUSES } from "./transitions";
 
 export const LIST_PAGE_MAX = 100;
 

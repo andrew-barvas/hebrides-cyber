@@ -2,7 +2,8 @@
 //
 // Keys made before migration 094 have LEGACY_SCOPES plus threats:read, which
 // keeps what they could already do. A new key chooses its scopes;
-// threats:write, summary:read, the sites scopes, devices:read and engagements:read are opt-in. Routes outside /api/v1 that accept a key ("legacy"
+// threats:write, summary:read, the sites scopes, devices:read, assistant:read and
+// engagements:read are opt-in. Routes outside /api/v1 that accept a key ("legacy"
 // routes) need every legacy scope, so a narrowed key can only do what its
 // scopes say.
 //
@@ -10,7 +11,7 @@
 // engagement is offered it, and nothing public names it (exploitLaunch.ts).
 import { exploitLaunched } from "./exploitLaunch";
 
-export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "sites:read", "sites:write", "devices:read", "threats:read", "threats:write", "engagements:read"] as const;
+export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "sites:read", "sites:write", "devices:read", "threats:read", "threats:write", "assistant:read", "engagements:read"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 /** Real and working, but not to be advertised yet. */
@@ -37,6 +38,10 @@ export const SCOPE_LABELS: Record<ApiScope, { label: string; help: string }> = {
   "devices:read": { label: "Read devices", help: "List your devices with their patch status. It can't add or revoke one." },
   "threats:read": { label: "Read Threat Watch", help: "List threats and your exposures to them." },
   "threats:write": { label: "Update Threat Watch", help: "Change an exposure's status, assignee or patched date." },
+  "assistant:read": {
+    label: "Connect an AI assistant",
+    help: "Let an AI assistant you choose ask questions about your account. It sees only what this key's other Read scopes allow, and can't start a scan or change anything. What it reads goes to the company that runs the assistant.",
+  },
   "engagements:read": { label: "Read penetration tests", help: "Read your penetration tests: what was in scope, what we confirmed and the published report, with the evidence in it. This is more sensitive than scan findings, so give it only to a key that needs it. It can't start or change a test." },
 };
 

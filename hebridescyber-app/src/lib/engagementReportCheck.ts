@@ -18,6 +18,7 @@ import { coverageProblem, type CoverageEntry } from "./engagementCoverage";
 import { canRecordProgress, countEntries, loadCoverage, loadLiveFindings, type LiveFinding, type Loaded } from "./engagementProgress";
 import { REPORT_ANCHORS, publishProblem } from "./engagementReportRules";
 import { MAX_REPORT_ITEMS } from "./engagementReports";
+import { reportScreenshots } from "./engagementScreenshots";
 import type { EngagementRow } from "./engagements";
 import type { EngagementState } from "./exploitability/types";
 import { SEVERITIES } from "./findingsView";
@@ -61,6 +62,8 @@ export type CheckItem = {
   analyst_note: string;
   cvss_vector: string | null;
   retest_status: string;
+  /** Screenshots on it that still exist. A deleted one shows nothing. */
+  pictures?: number;
 };
 export type CheckFinding = Pick<LiveFinding, "id" | "host" | "check_id" | "severity" | "title" | "status" | "cvss_vector" | "evidence" | "business_impact" | "remediation" | "updated_at">;
 export type CheckInput = {
@@ -193,7 +196,9 @@ export function checkReport(input: CheckInput): ReportCheck {
       const text = i[field] ?? "";
       const to = `${field}-${i.id}`;
       const needed = confirmed && (field === "evidence" ? !input.evidenceDeleted : field !== "analyst_note" && i.severity !== "info");
-      if (needed && blank(text)) add(true, "incomplete", to, `${about} is confirmed, but ${name} is empty.`);
+      // A picture can stand in for words that aren't there, but not for "TBC", which would be printed beside it.
+      const shown = field === "evidence" && !text.trim() && (i.pictures ?? 0) > 0;
+      if (needed && blank(text) && !shown) add(true, "incomplete", to, `${about} is confirmed, but ${name} is empty.${field === "evidence" && open ? " Write it down, or add a screenshot to the finding." : ""}`);
       // Evidence quotes the customer's own pages, which may say TODO themselves.
       else if (field === "evidence" ? GAP.test(text) : unfinished(text)) add(true, "placeholder", to, `${about} has text left to fill in, under ${name}.`);
       if (holdsSecret(text)) add(true, "secret", to, `${about} has something that looks like a password, key or token in it, under ${name}. Take it out.`);
@@ -288,7 +293,7 @@ const ITEM_COLUMNS = "id, host, check_id, severity, title, included, outcome, ev
 
 /** Everything the check reads. Any failed read fails the whole. */
 export async function loadCheckInput(admin: SupabaseClient, report: { id: string; summary: string; created_at?: string | null }, engagement: Pick<EngagementRow, "id" | "state" | "window_start">): Promise<Loaded<CheckInput>> {
-  const [items, findings, coverage, checklist, log, scope, handling] = await Promise.all([
+  const [items, findings, coverage, checklist, log, scope, handling, shots] = await Promise.all([
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", report.id).order("priority", { ascending: true }),
     loadLiveFindings(admin, engagement.id, "analyst"),
     loadCoverage(admin, engagement.id),
@@ -296,10 +301,11 @@ export async function loadCheckInput(admin: SupabaseClient, report: { id: string
     countEntries(admin, "engagement_activity", engagement.id),
     admin.from("engagement_scope_hosts").select("host, included, removed_at").eq("engagement_id", engagement.id),
     admin.from("engagements").select("evidence_deleted_at").eq("id", engagement.id).maybeSingle(),
+    reportScreenshots(admin, engagement.id),
   ]);
-  for (const read of [findings, coverage, checklist, log]) if (!read.ok) return read;
+  for (const read of [findings, coverage, checklist, log, shots]) if (!read.ok) return read;
   for (const read of [items, scope, handling]) if (read.error) return { ok: false, error: read.error };
-  if (!findings.ok || !coverage.ok || !checklist.ok || !log.ok) return { ok: false, error: { message: "a read failed" } };
+  if (!findings.ok || !coverage.ok || !checklist.ok || !log.ok || !shots.ok) return { ok: false, error: { message: "a read failed" } };
   // No rows at all isn't an empty engagement here: the row is the one being published.
   if (!handling.data) return { ok: false, error: { message: "the engagement could not be read" } };
   return {
@@ -311,7 +317,7 @@ export async function loadCheckInput(admin: SupabaseClient, report: { id: string
       reportId: report.id,
       reportCreatedAt: report.created_at ?? null,
       summary: report.summary,
-      items: (items.data ?? []) as CheckItem[],
+      items: ((items.data ?? []) as CheckItem[]).map((i) => ({ ...i, pictures: shots.data(i.host, i.check_id).filter((s) => !s.deleted_at).length })),
       findings: findings.data,
       coverage: coverage.data,
       checklist: checklist.data,

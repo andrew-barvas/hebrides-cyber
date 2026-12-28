@@ -11,6 +11,7 @@ import { logAuditEvent } from "./audit";
 import { decryptSecret, encryptSecret } from "./credentialEncryption";
 import { isMissingSchemaError } from "./dbErrors";
 import type { Loaded } from "./engagementProgress";
+import { deleteScreenshots } from "./engagementScreenshots";
 import type { EngagementRow } from "./engagements";
 
 const DAY_MS = 86_400_000;
@@ -88,7 +89,7 @@ export async function eraseSecretsAtEnd(admin: SupabaseClient, engagement: { id:
 export const RETEST_NOTE_DAYS = 30;
 
 /**
- * Deletes the evidence, every note about it, the conversation and the content of each kept report,
+ * Deletes the evidence and its screenshots, every note about it, the conversation and the content of each kept report,
  * keeping what was found, its result, what to do about it, and the fingerprints. The number of records it was deleted from.
  * Nothing goes while a retest is waiting under a live permission: it needs the
  * evidence, and that is 31 days at most.
@@ -128,7 +129,7 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
   // Before migration 139 there are none, and the rest must still go.
   if (reasons.error && !isMissingSchemaError(reasons.error)) return { ok: false, error: reasons.error };
   count += (reasons.data ?? []).length;
-  // Nor any before migration 165.
+  // Nor any before migration 167.
   const notes = await admin.from("engagement_checklist").update({ note: "" }).eq("engagement_id", engagementId).neq("note", "").select("test_id");
   if (notes.error && !isMissingSchemaError(notes.error)) return { ok: false, error: notes.error };
   count += (notes.data ?? []).length;
@@ -137,7 +138,9 @@ export async function deleteEvidence(admin: SupabaseClient, engagementId: string
     if (error) return { ok: false, error };
     count += (data ?? []).length;
   }
-  return { ok: true, data: count };
+  // Last, so a file store that is down doesn't keep the rest.
+  const shots = await deleteScreenshots(admin, engagementId, { now });
+  return shots.ok ? { ok: true, data: count + shots.data } : shots;
 }
 
 export type HandlingRun = { secretsErased: number; evidenceDeleted: number; errors: string[] };

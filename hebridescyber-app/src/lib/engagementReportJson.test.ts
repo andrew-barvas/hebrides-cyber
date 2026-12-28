@@ -47,6 +47,12 @@ describe("engagementReportJson", () => {
     expect(engagementReportJson(input())).not.toHaveProperty("kept_version");
   });
 
+  it("lists a screenshot's caption and fingerprint, never the picture", () => {
+    const shot = { ...{ id: "s1", caption: "The order page", sha256: "a".repeat(64), width: 800, height: 600, created_at: "2026-12-04T00:00:00Z", deleted_at: null }, src: "data:image/jpeg;base64,AAAA" };
+    const out = engagementReportJson(input({ items: [item({ screenshots: [shot] }), item({ priority: 2 })] }));
+    expect(out.findings.map((f) => f.screenshots)).toEqual([[{ caption: "The order page", sha256: "a".repeat(64), added_at: shot.created_at, deleted_at: null }], []]);
+  });
+
   it("carries only fields it names, so nothing internal slips in", () => {
     const text = JSON.stringify(engagementReportJson(input({ items: [{ ...item(), scan_id: "scan-secret" } as EngagementPdfItem], activity: [activity, { ...activity, response: null, description: "unanswered" }], branding: { name: "Island IT" } })));
     for (const hidden of ["scan-secret", "act-1", "203.0.113.9", "private words", "unanswered"]) expect(text).not.toContain(hidden);

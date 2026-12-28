@@ -13,6 +13,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
 import { withControls } from "@/lib/engagementControls";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
+import { reportScreenshots } from "@/lib/engagementScreenshots";
 import { findReturned, type Returned } from "@/lib/testFindingWatch";
 import { parseBody } from "@/lib/validate";
 
@@ -37,6 +38,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (error) return respondInternalError(res, ROUTE, error, { publicMessage: "Could not load the report" });
     const listed = await withControls(supabaseAdmin, engagement.id, items ?? []);
     if (!listed.ok) return respondInternalError(res, ROUTE, listed.error, { publicMessage: "Could not load the report" });
+    const shots = await reportScreenshots(supabaseAdmin, engagement.id);
+    if (!shots.ok) return respondInternalError(res, ROUTE, shots.error, { publicMessage: "Could not load the report" });
     // The same ones the work list can put back (workList.ts).
     const fixed = (items ?? []).filter((i) => i.retest_status === "fixed" && i.outcome === "confirmed" && i.severity !== "info").map((i) => ({ id: i.id as string, host: i.host as string, check_id: i.check_id as string, retestedAt: i.retested_at as string | null }));
     let returned: Record<string, Returned> | null = {};
@@ -48,7 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       returned = null;
     }
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).json({ report, items: listed.data, returned });
+    return res.status(200).json({ report, items: listed.data.map((i) => ({ ...i, screenshots: shots.data(i.host as string, i.check_id as string) })), returned });
   }
 
   const body = parseBody(ackSchema, req.body, res);

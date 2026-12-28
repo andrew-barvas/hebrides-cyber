@@ -55,6 +55,14 @@ describe("a confirmed finding", () => {
     for (const empty of ["", "  ", "N/A", "TBC"]) expect(check({ items: [item({ [field]: empty })] }).must_fix).toEqual([expect.objectContaining({ rule: "incomplete", to: `${field}-i1` })]);
   });
 
+  it("can be shown by a screenshot instead of words, but nothing else can be", () => {
+    expect(must({ items: [item({ evidence: "", pictures: 1 })] })).toEqual([]);
+    expect(must({ items: [item({ evidence: "", pictures: 0 })] })).toEqual(["incomplete"]);
+    // Words left to fill in would still be printed beside the picture.
+    expect(must({ items: [item({ evidence: "TBC", pictures: 1 })] })).toEqual(["incomplete"]);
+    expect(must({ items: [item({ remediation: "", pictures: 1 })] })).toEqual(["incomplete"]);
+  });
+
   it("isn't asked for anything when left out, not confirmed, or once its evidence was deleted on its date", () => {
     expect(must({ items: [item({ included: false, evidence: "" })] })).toEqual([]);
     expect(must({ items: [item({ outcome: "false_positive", evidence: "", business_impact: "", remediation: "" })] })).toEqual([]);
