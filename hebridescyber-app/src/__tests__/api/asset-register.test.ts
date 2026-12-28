@@ -29,6 +29,7 @@ import { createFakeDb } from "@/lib/assetRegister/testFakeDb";
 import { encodeCursor } from "@/lib/assetRegister/filters";
 import listHandler from "@/pages/api/asset-register/index";
 import itemHandler from "@/pages/api/asset-register/[id]";
+import bulkHandler from "@/pages/api/asset-register/bulk";
 import siteHandler from "@/pages/api/asset-register/site";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -350,6 +351,74 @@ describe("PATCH /api/asset-register/[id]", () => {
   it("hides a failed write", async () => {
     holder.db.failures.assets = { message: "boom" };
     expect((await call(itemHandler, "PATCH", { query: { id: WEB }, body: { notes: "x" } }))._getStatusCode()).toBe(500);
+  });
+});
+
+describe("/api/asset-register/bulk", () => {
+  const assetRow = (id: string) => holder.db.tables.assets.find((a) => a.id === id)!;
+  const post = (body: unknown, query: Record<string, string> = {}) => call(bulkHandler, "POST", { body, query });
+
+  it("changes every asset named, once each, with an audit row apiece, and says which needed nothing", async () => {
+    const res = await post({ ids: [WEB, SUB, WEB], edit: { criticality: "high" } });
+    expect(json(res).results).toEqual([{ id: WEB, ok: true, changed: true }, { id: SUB, ok: true, changed: true }]);
+    expect([assetRow(WEB).criticality, assetRow(SUB).criticality]).toEqual(["high", "high"]);
+    expect(holder.db.tables.monitored_targets.every((t) => t.criticality === "high")).toBe(true);
+    expect(auditMock).toHaveBeenCalledTimes(2);
+    // Choosing the value it already has confirms it (§4.2), which isn't worth an audit row.
+    await post({ ids: [WEB], edit: { criticality: "high" } });
+    expect(auditMock).toHaveBeenCalledTimes(2);
+    expect(json(await post({ ids: [WEB], edit: { status: "active" } })).results).toEqual([{ id: WEB, ok: true, changed: false }]);
+  });
+
+  it("unassigns, retires and brings back", async () => {
+    await post({ ids: [WEB, DEVICE], edit: { responsible_user: null, responsible_name: null } });
+    expect(assetRow(WEB).responsible_user).toBeNull();
+    expect(assetRow(DEVICE).responsible_name).toBeNull();
+    await post({ ids: [WEB, SUB], edit: { status: "retired" } });
+    expect(assetRow(SUB).status).toBe("retired");
+    await post({ ids: [WEB], edit: { status: "active" } });
+    expect(assetRow(WEB).status).toBe("active");
+  });
+
+  it("doesn't let another account's asset through, or stop at it", async () => {
+    holder.db.tables.assets.push({ ...assetRow(SUB), id: MT1, owner: STRANGER });
+    const res = await post({ ids: [MT1, SUB], edit: { environment: "test" } });
+    expect(json(res).results).toEqual([{ id: MT1, ok: false, error: "Asset not found." }, { id: SUB, ok: true, changed: true }]);
+    expect(assetRow(MT1).environment).toBeNull();
+    as(STRANGER);
+    expect((await post({ ids: [SUB], edit: { environment: "test" } }, { account: OWNER }))._getStatusCode()).toBe(404);
+  });
+
+  it("holds each role to what it may change, and hides devices from the team", async () => {
+    as(VIEWER);
+    expect((await post({ ids: [SUB], edit: { criticality: "high" } }, { account: OWNER }))._getStatusCode()).toBe(403);
+    expect((await call(bulkHandler, "GET", { query: { account: OWNER } }))._getStatusCode()).toBe(403);
+    as(DEV);
+    expect(json(await call(bulkHandler, "GET", { query: { account: OWNER } })).editable).toEqual(["responsible", "display_name", "notes"]);
+    const refused = json(await post({ ids: [SUB], edit: { criticality: "high" } }, { account: OWNER }));
+    expect(refused.results[0]).toMatchObject({ ok: false, error: expect.stringContaining("can't change criticality") });
+    const mine = json(await post({ ids: [SUB, DEVICE], edit: { responsible_user: DEV } }, { account: OWNER }));
+    expect(mine.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false]);
+    expect(json(await post({ ids: [SUB], edit: { responsible_user: STRANGER } }, { account: OWNER })).results[0].ok).toBe(false);
+  });
+
+  it("refuses an empty change, a field for one asset only, too many ids and the usual", async () => {
+    for (const body of [{ ids: [SUB], edit: {} }, { ids: [SUB], edit: { notes: "x" } }, { ids: [], edit: { status: "retired" } }, { ids: Array(26).fill(SUB), edit: { status: "retired" } }, { ids: ["x"], edit: { status: "retired" } }]) {
+      expect((await post(body))._getStatusCode(), JSON.stringify(body).slice(0, 60)).toBe(400);
+    }
+    expect((await call(bulkHandler, "PATCH"))._getStatusCode()).toBe(405);
+    authMock.mockResolvedValue(null);
+    expect((await post({}))._getStatusCode()).toBe(401);
+    as(OWNER);
+    rateMock.mockResolvedValue({ allowed: false, retryAfterSeconds: 9 });
+    expect((await post({}))._getStatusCode()).toBe(429);
+  });
+
+  it("reports a database failure instead of a change", async () => {
+    holder.db.failures.assets = { message: "down" };
+    expect(json(await post({ ids: [SUB], edit: { criticality: "low" } })).results[0]).toMatchObject({ ok: false, error: expect.stringContaining("couldn't be saved") });
+    holder.db.failures = { teams: { message: "down" } };
+    expect((await call(bulkHandler, "GET"))._getStatusCode()).toBe(500);
   });
 });
 
