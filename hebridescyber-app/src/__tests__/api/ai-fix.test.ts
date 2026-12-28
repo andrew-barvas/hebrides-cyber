@@ -50,7 +50,7 @@ describe("POST /api/scans/[id]/ai-fix", () => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
     generateAiRemediationMock.mockReset();
-    rpcMock.mockReset().mockResolvedValue({ error: null });
+    rpcMock.mockReset().mockResolvedValue({ data: null, error: null });
   });
 
   it("returns 405 for non-POST", async () => {
@@ -105,7 +105,18 @@ describe("POST /api/scans/[id]/ai-fix", () => {
     generateAiRemediationMock.mockResolvedValue(outcome);
     const { req, res } = mockReqRes();
     await handler(req, res);
-    expect(rpcMock).toHaveBeenCalledTimes(times);
-    if (times) expect(rpcMock).toHaveBeenCalledWith("count_usage", { p_owner: OWNER_ID, p_kind: "ai_call" });
+    expect(rpcMock.mock.calls.filter((c) => c[0] === "count_usage")).toEqual(Array(times).fill(["count_usage", { p_owner: OWNER_ID, p_kind: "ai_call" }]));
+  });
+
+  it("makes no AI call once the account has used its month's calls, and points to the standard fix", async () => {
+    queues.scans = [{ data: { id: "scan-1", owner: OWNER_ID } }];
+    queues.scan_results = [{ data: { results: { findings: [{ checkId: "headers.missing", severity: "medium", title: "t", detail: "d" }] } } }];
+    queues.subscriptions = [{ data: { plan: "pro", status: "active" }, error: null }];
+    rpcMock.mockResolvedValue({ data: [{ ai_calls: 500 }], error: null });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(429);
+    expect(res._getJSONData()).toMatchObject({ code: "monthly_limit", error: expect.stringContaining("standard fix") });
+    expect(generateAiRemediationMock).not.toHaveBeenCalled();
   });
 });

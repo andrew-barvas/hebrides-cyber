@@ -42,6 +42,7 @@ entry).
 | ...read the independent critical product/security/UX review (dated) | `PRODUCT-REVIEW-2026-10.md` ([private](PRIVATE-DOCS.md)) |
 | ...understand the security model, threat handling, retention | [`security.md`](security.md) |
 | ...use the public REST API or the packaged GitHub Action | [`API.md`](API.md) |
+| ...see the penetration-test routes and webhook events, which are built but **not launched** | [`EXPLOIT-API.md`](EXPLOIT-API.md) |
 | ...know exactly what exists, how it's triggered, and how it's *actually*
   gated by plan (as opposed to how it's advertised) | [`FUNCTIONALITY-MATRIX.md`](FUNCTIONALITY-MATRIX.md) |
 | ...know how this compares to Intruder/Probely/Astra/etc., and where the

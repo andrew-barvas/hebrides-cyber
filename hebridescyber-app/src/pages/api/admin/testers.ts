@@ -1,5 +1,5 @@
 // /api/admin/testers — who tests, what they hold, and who is on an engagement
-// (src/lib/testers.ts, migration 168).
+// (src/lib/testers.ts, migration 170).
 //   GET                      → { testers }
 //   GET ?engagement=<id>     → { testers, assigned } with anyone booked twice
 //   POST { action: "add" | "set_active" | "add_qualification" |
@@ -46,7 +46,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const db = supabaseAdmin;
   res.setHeader("Cache-Control", "private, no-store");
-  const failed = (error: { code?: string; message: string }) => (isMissingSchemaError(error) ? res.status(503).json({ error: "The list of testers isn't available yet (database migration 168 pending)." }) : res.status(500).json({ error: error.message }));
+  const failed = (error: { code?: string; message: string }) => (isMissingSchemaError(error) ? res.status(503).json({ error: "The list of testers isn't available yet (database migration 170 pending)." }) : res.status(500).json({ error: error.message }));
 
   const testers = await listTesters(db);
   if (!testers.ok) return failed(testers.error);

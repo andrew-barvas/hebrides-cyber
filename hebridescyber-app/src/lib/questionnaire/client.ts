@@ -62,7 +62,7 @@ export const reviewAnswers = (token: string, id: string, body: { action: "accept
 export const deleteQuestionnaire = (token: string, id: string) => call<void>(token, `/api/questionnaires/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 export const wordWithAi = (token: string, id: string) =>
-  call<{ status: "ok" | "not_configured" | "error"; worded: number; remaining: number }>(token, `/api/questionnaires/${encodeURIComponent(id)}/word`, { method: "POST" });
+  call<{ status: "ok" | "not_configured" | "monthly_limit" | "error"; worded: number; remaining: number }>(token, `/api/questionnaires/${encodeURIComponent(id)}/word`, { method: "POST" });
 
 export async function downloadExport(token: string, id: string, format: "xlsx" | "csv"): Promise<{ blob: Blob; fileName: string }> {
   const res = await fetch(`/api/questionnaires/${encodeURIComponent(id)}/export?format=${format}`, { headers: { Authorization: `Bearer ${token}` } });

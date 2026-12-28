@@ -1,4 +1,4 @@
-// What a customer sorts out before a penetration test (migration 168). Advice
+// What a customer sorts out before a penetration test (migration 170). Advice
 // from NCSC and GOV.UK, and never a gate: the signed scope, the window and each
 // system's authorisation decide whether anything may be tested.
 import type { SupabaseClient } from "@supabase/supabase-js";

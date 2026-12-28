@@ -2,7 +2,7 @@
 // engagement (migration 114). An email says a message is waiting, never what it
 // says, and only for the first one the other side hasn't read.
 //
-// A message can be about one finding (migration 168), held by its system and check
+// A message can be about one finding (migration 170), held by its system and check
 // because a finding's id changes each time a report is drafted.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
@@ -16,7 +16,7 @@ const COLUMNS = "id, from_team, body, created_at, read_at";
 export async function listMessages(admin: SupabaseClient, engagementId: string): Promise<Loaded<EngagementMessage[]>> {
   const read = (columns: string) => admin.from("engagement_messages").select(columns).eq("engagement_id", engagementId).order("created_at", { ascending: true }).limit(MAX_MESSAGES);
   let { data, error } = await read(`${COLUMNS}, about_host, about_check_id`);
-  // Before migration 168 a message couldn't name one, and the conversation must still open.
+  // Before migration 170 a message couldn't name one, and the conversation must still open.
   if (isMissingSchemaError(error)) ({ data, error } = await read(COLUMNS));
   return error ? { ok: false, error } : { ok: true, data: (data ?? []) as unknown as EngagementMessage[] };
 }

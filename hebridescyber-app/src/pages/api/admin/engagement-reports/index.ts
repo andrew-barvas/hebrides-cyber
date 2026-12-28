@@ -1,5 +1,7 @@
 // /api/admin/engagement-reports — the engagement report (migration 106).
-//   GET  ?engagementId=<id>             → { report, items } or { report: null, items: [] }
+//   GET  ?engagementId=<id>             → { report, items, sign_off, check } or { report: null, items: [] }
+//        `check` is what a reviewer would send back (engagementReportCheck.ts), or
+//        { error } when that couldn't be read. Null once acknowledged.
 //   POST { engagementId, replace? }     → 201 { report, items: <count>, dropped }
 //        a draft from the findings of completed scans of the engagement's
 //        in-scope hosts inside its window (engagementReports.ts), with the
@@ -14,6 +16,7 @@ import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { logAuditEvent } from "@/lib/audit";
 import { loadLiveFindings, mergeLiveFindings } from "@/lib/engagementProgress";
+import { checkReport, loadCheckInput, type ReportCheck } from "@/lib/engagementReportCheck";
 import { loadEngagement } from "@/lib/engagements";
 import { canDraftReport, draftReportItems, draftReportSummary, loadEngagementFindings } from "@/lib/engagementReports";
 import { isUuid } from "@/lib/exploitabilityApi";
@@ -24,6 +27,16 @@ import { parseBody } from "@/lib/validate";
 const createSchema = z.object({ engagementId: z.string().uuid(), replace: z.boolean().optional() });
 
 const EXISTS = "This engagement already has a report. Open it, or rebuild it while it is still a draft.";
+
+/** A failed read is said to be one, never "nothing to fix". The report itself still opens. */
+type Stored = { id: string; summary: string; status: string; created_at?: string | null };
+async function checkNow(report: Stored, engagementId: string): Promise<ReportCheck | { error: string } | null> {
+  if (report.status === "acknowledged") return null;
+  const loaded = await loadEngagement(supabaseAdmin, engagementId);
+  if (loaded.status !== "ok") return { error: loaded.status === "error" ? (loaded.error.message ?? "the engagement could not be read") : "the engagement could not be read" };
+  const read = await loadCheckInput(supabaseAdmin, report, loaded.data);
+  return read.ok ? checkReport(read.data) : { error: read.error.message };
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -38,7 +51,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { data: items, error: itemsError } = await supabaseAdmin.from("engagement_report_items").select("*").eq("report_id", (report as { id: string }).id).order("priority", { ascending: true });
     if (itemsError) return res.status(500).json({ error: itemsError.message });
     await auditEvidenceRead(supabaseAdmin, adminId, engagementId, "report");
-    return res.status(200).json({ report, items: items ?? [], sign_off: signOffState(report, adminId) });
+    return res.status(200).json({ report, items: items ?? [], sign_off: signOffState(report, adminId), check: await checkNow(report as Stored, engagementId) });
   }
 
   if (req.method === "POST") {

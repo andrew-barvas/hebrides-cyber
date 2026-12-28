@@ -3,7 +3,10 @@
 //   POST { engagementId, action, ... }:
 //     record  { retestId, testedAt, results: [{ itemId, result, note }], answer? }
 //             a result for every finding in it. The latest retest can be recorded
-//             again to correct a mistake
+//             again to correct a mistake. Each time, a copy of the report with the
+//             results in it is kept (engagementReportVersions.ts). If that fails the
+//             results still stand, the answer says so, and recording them again
+//             keeps one
 //     decline { retestId, answer } with the reason, which the customer sees
 //     terms   { retestsIncluded, retestDays }
 //
@@ -14,9 +17,12 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { queueRetestRecorded } from "@/lib/engagementEvents";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { notifyCustomer } from "@/lib/engagementNotify";
+import { keepReportVersion } from "@/lib/engagementReportVersions";
 import { closeRetest, loadRetests, recordRetest, unprovedHosts } from "@/lib/engagementRetests";
+import type { Loaded } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
@@ -36,6 +42,15 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({ engagementId, action: z.literal("decline"), retestId, answer: z.string().trim().min(1, "Give the customer a reason.").max(2000) }),
   z.object({ engagementId, action: z.literal("terms"), retestsIncluded: z.number().int().min(0).max(20), retestDays: z.number().int().min(1).max(365) }),
 ]);
+
+/** Keeps the report as it stands with the results in it. Only a report the customer can read has copies. */
+async function keepCopy(engagementId: string, adminId: string): Promise<Loaded<{ version: number; sha256: string } | null>> {
+  const { data, error } = await supabaseAdmin.from("engagement_reports").select("id, status").eq("engagement_id", engagementId).maybeSingle();
+  if (error) return { ok: false, error };
+  const report = data as { id: string; status: string } | null;
+  if (!report || report.status === "draft") return { ok: true, data: null };
+  return keepReportVersion(supabaseAdmin, report.id, adminId);
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
@@ -103,7 +118,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!saved.ok) return res.status(500).json({ error: saved.error.message });
   if (!saved.data) return res.status(409).json({ error: "The retest changed while you were recording it (the customer may have cancelled it). Reload and try again." });
   const fixed = body.results.filter((r) => r.result === "fixed").length;
-  await audit(correcting ? "engagement_retest.corrected" : "engagement_retest.recorded", { retest_id: retest.id, findings: body.results.length, fixed });
+  const kept = await keepCopy(id, adminId);
+  await audit(correcting ? "engagement_retest.corrected" : "engagement_retest.recorded", { retest_id: retest.id, findings: body.results.length, fixed, ...(kept.ok ? (kept.data ?? {}) : { copy_kept: false }) });
   if (!correcting) await notifyCustomer(supabaseAdmin, engagement, "your retest is done", "We've tested the findings you chose again. The results are on your engagement page, and your report now includes them.");
+  // Before any refusal below: the results stand, and recording them again is a correction, which sends nothing.
+  if (!correcting) await queueRetestRecorded(supabaseAdmin, engagement, retest.id);
+  if (!kept.ok) return res.status(500).json({ error: `The results are saved and the customer can see them, but no copy of the updated report was kept (${kept.error.message}). To keep one, record them again with "Correct a mistake".` });
   return res.status(200).json({ ok: true });
 }

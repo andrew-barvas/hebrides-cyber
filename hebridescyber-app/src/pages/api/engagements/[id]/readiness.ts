@@ -1,5 +1,5 @@
 // /api/engagements/<id>/readiness — what the customer has sorted out before a
-// test (src/lib/engagementReadiness.ts, migration 168).
+// test (src/lib/engagementReadiness.ts, migration 170).
 //   GET  → { items, canAnswer }
 //   POST { item, status: "todo" | "ready" | "not_needed", note? }
 // The engagement's owner and admins, session only. An admin can read the answers

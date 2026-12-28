@@ -717,16 +717,16 @@ function SignedSection({ view, editable, busy, patch, onDirty }: { view: Engagem
           )}
         </div>
       </fieldset>
-      <fieldset className="space-y-2" disabled={!editable}>
+      <fieldset className="min-w-0 space-y-2" disabled={!editable}>
         <legend className="text-sm font-medium">Rules of engagement</legend>
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label htmlFor="eng-roe-ref">Document reference and version</Label>
             <Input id="eng-roe-ref" value={roe.documentRef} onChange={(ev) => setRoe({ ...roe, documentRef: ev.target.value })} className="w-64" />
           </div>
-          <div className="space-y-1">
+          <div className="max-w-full space-y-1">
             <Label htmlFor="eng-roe-sha">SHA-256 of the signed file (optional)</Label>
-            <Input id="eng-roe-sha" value={roe.documentSha256} onChange={(ev) => setRoe({ ...roe, documentSha256: ev.target.value })} aria-invalid={!shaOk} className="w-96 font-mono text-xs" />
+            <Input id="eng-roe-sha" value={roe.documentSha256} onChange={(ev) => setRoe({ ...roe, documentSha256: ev.target.value })} aria-invalid={!shaOk} className="w-96 max-w-full font-mono text-xs" />
           </div>
           <DateField id="eng-roe-at" label="Rules signed" value={roe.signedAt} onChange={(v) => setRoe({ ...roe, signedAt: v })} disabled={!editable} />
           <div className="space-y-1">

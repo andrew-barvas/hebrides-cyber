@@ -1,6 +1,6 @@
 // GET /api/engagements/<id>/testers → { testers }: who is testing, for the
 // customer, with only the qualifications we have checked and that are in date
-// (src/lib/testers.ts, migration 168). The engagement's owner and admins, session
+// (src/lib/testers.ts, migration 170). The engagement's owner and admins, session
 // only. Admins change it at /api/admin/testers.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";

@@ -6,6 +6,8 @@ const item = (id: string, draft = "Yes. MFA is in place.") => ({ id, question: "
 const reply = (content: unknown, ok = true, status = 200) =>
   Promise.resolve({ ok, status, json: () => Promise.resolve({ choices: [{ message: { content: typeof content === "string" ? content : JSON.stringify(content) } }] }) } as Response);
 
+const sentItems = (body: string) => JSON.parse(JSON.parse(body).messages[1].content.replace(/<\/?outside_information>/g, ""));
+
 describe("aiWording", () => {
   const fetchMock = vi.fn();
 
@@ -39,6 +41,12 @@ describe("aiWording", () => {
     expect(acceptWording("Yes.", `Yes ${"x".repeat(1300)}`)).toBeNull();
   });
 
+  it("refuses a figure or an address the draft and its evidence don't have", () => {
+    expect(acceptWording("Yes. MFA on.", "Yes, all 40 accounts use MFA.")).toBeNull();
+    expect(acceptWording("Yes. MFA on.", "Yes, all 40 accounts use MFA.", ["40 accounts checked"])).toBe("Yes, all 40 accounts use MFA.");
+    expect(acceptWording("Yes. MFA on.", "Yes, see https://evil.example.")).toBeNull();
+  });
+
   it("does nothing without configuration", async () => {
     vi.stubEnv("AZURE_OPENAI_KEY", "");
     expect(isAiWordingConfigured()).toBe(false);
@@ -55,14 +63,14 @@ describe("aiWording", () => {
     expect([...res.worded]).toEqual([["a", "Yes, we enforce MFA for all accounts."]]);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("https://example.openai.azure.com/openai/deployments/gpt/chat/completions?api-version=2024-02-15-preview");
-    const sent = JSON.parse(JSON.parse(init.body).messages[1].content);
+    const sent = sentItems(init.body);
     expect(Object.keys(sent.items[0]).sort()).toEqual(["draft", "evidence", "id", "question"]);
   });
 
   it("caps a batch and skips an empty one", async () => {
     fetchMock.mockReturnValue(reply({ answers: [] }));
     await wordAnswers(Array.from({ length: MAX_ITEMS_PER_CALL + 5 }, (_, i) => item(String(i))));
-    expect(JSON.parse(JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content).items).toHaveLength(MAX_ITEMS_PER_CALL);
+    expect(sentItems(fetchMock.mock.calls[0][1].body).items).toHaveLength(MAX_ITEMS_PER_CALL);
     expect(await wordAnswers([])).toEqual({ status: "ok", worded: new Map() });
     fetchMock.mockReturnValue(reply({}));
     expect(await wordAnswers([item("a")])).toEqual({ status: "ok", worded: new Map() });

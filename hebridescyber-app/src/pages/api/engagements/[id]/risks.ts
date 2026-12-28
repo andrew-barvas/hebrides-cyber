@@ -1,5 +1,5 @@
 // /api/engagements/<id>/risks — findings the customer has decided not to fix for
-// now (src/lib/engagementRisks.ts, migration 168).
+// now (src/lib/engagementRisks.ts, migration 170).
 //   GET  → { findings, canDecide }
 //   POST { action: "accept", findingId, reason, name, role, reviewOn, agree: true }
 //   POST { action: "end", decisionId }

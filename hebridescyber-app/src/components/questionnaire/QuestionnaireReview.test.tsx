@@ -170,6 +170,14 @@ describe("QuestionnaireReview", () => {
     expect(await screen.findByText("AI reworded 12 drafts. Check each one before accepting.")).toBeInTheDocument();
   });
 
+  it("says when the month's AI wording is used up", async () => {
+    current = detail(base, true);
+    fetchMock.mockImplementation(async (url: string) => (url.endsWith("/word") ? json(200, { status: "monthly_limit", worded: 0, remaining: 4 }) : json(200, current)));
+    render(<QuestionnaireReview token="tok" id="q1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Improve wording with AI" }));
+    expect(await screen.findByText(/used all its AI wording for this month/)).toBeInTheDocument();
+  });
+
   it("says when AI wording isn't available, and shows a failed call", async () => {
     current = detail(base, true);
     fetchMock.mockImplementation(async (url: string) => (url.endsWith("/word") ? json(200, { status: "not_configured", worded: 0, remaining: 4 }) : json(200, current)));

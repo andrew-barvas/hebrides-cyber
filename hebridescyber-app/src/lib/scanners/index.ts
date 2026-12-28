@@ -1,6 +1,8 @@
 // Main scanner orchestration. Imports all check modules and runs them in
 // parallel where possible. Exports the same public API surface as the old
 // single-file scanners.ts so run-scan/index.ts needs no import changes.
+import { aiMessages, callAi, isAiConfigured } from "../ai/call";
+import { contactDetail, inventedCve, inventedNumber } from "../ai/checkAnswer";
 import { applyPlatformGuides, mailProviderFromMx } from "./platformGuides";
 import { checkTls, type TlsResult } from "./tls";
 import type { FindingEvidence } from "../findingEvidence";
@@ -1498,43 +1500,41 @@ export function scoreFromFindings(findings: Finding[]): number {
   return scoreFromPenalties(findings);
 }
 
-export async function generateAiSummary(results: ScanResults, findings: Finding[], onCall?: () => void): Promise<string> {
-  const { summary: fallback } = summariseResults(results);
-  const endpoint = process.env.AZURE_OPENAI_ENDPOINT;
-  const apiKey = process.env.AZURE_OPENAI_KEY;
-  const deployment = process.env.AZURE_OPENAI_DEPLOYMENT;
-  if (!endpoint || !apiKey || !deployment) return fallback;
+const SUMMARY_FINDINGS = 40;
+const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
+
+/** `aiWritten` is false when the standard summary stands: no AI set up, or its answer failed or was refused. */
+export async function generateAiSummary(results: ScanResults, findings: Finding[], onCall?: () => void): Promise<{ summary: string; aiWritten: boolean }> {
+  const { summary } = summariseResults(results);
+  const standard = { summary, aiWritten: false };
+  if (!isAiConfigured()) return standard;
+
+  // Worst first, so a long list loses its least important end.
+  const worstFirst = SEVERITIES.flatMap((s) => findings.filter((f) => f.severity === s));
+  const counts = SEVERITIES.map((s) => `${s}: ${findings.filter((f) => f.severity === s).length}`).join(", ");
+  const outside =
+    `Target: ${results.target_url}\nFindings in total: ${findings.length} (${counts})\nFindings:\n` +
+    worstFirst.slice(0, SUMMARY_FINDINGS).map((f) => `- [${f.severity}] ${f.title}: ${f.detail.slice(0, 400)}`).join("\n");
 
   onCall?.();
-  try {
-    const res = await fetch(
-      `${endpoint}/openai/deployments/${deployment}/chat/completions?api-version=2024-02-15-preview`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "api-key": apiKey },
-        signal: AbortSignal.timeout(15_000),
-        body: JSON.stringify({
-          messages: [
-            {
-              role: "system",
-              content:
-                "You write 2-3 sentence plain-English executive summaries of website security scan findings " +
-                "for small business owners who are not technical. Be direct about risk, avoid jargon.",
-            },
-            {
-              role: "user",
-              content: `Target: ${results.target_url}\nFindings:\n${findings.map((f) => `- [${f.severity}] ${f.title}: ${f.detail}`).join("\n")}`,
-            },
-          ],
-          max_tokens: 200,
-          temperature: 0.3,
-        }),
-      }
-    );
-    if (!res.ok) return fallback;
-    const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return body.choices?.[0]?.message?.content?.trim() || fallback;
-  } catch {
-    return fallback;
+  const reply = await callAi(
+    aiMessages({
+      system:
+        "You write 2-3 sentence plain-English executive summaries of website security scan findings " +
+        "for small business owners who are not technical. Be direct about risk, avoid jargon. Use no " +
+        "figure that isn't in the information, and give no web address, email address or phone number.",
+      outside,
+    }),
+    { maxTokens: 200, temperature: 0.3, timeoutMs: 15_000 }
+  );
+  if (reply.status !== "ok") {
+    if (reply.status === "error") console.warn(`[ai-summary] ${reply.message}`);
+    return standard;
   }
+  const problem = inventedNumber(reply.content, outside) ?? inventedCve(reply.content, outside) ?? contactDetail(reply.content, new URL(results.target_url).hostname);
+  if (problem) {
+    console.warn(`[ai-summary] refused: ${problem}`);
+    return standard;
+  }
+  return { summary: reply.content, aiWritten: true };
 }
