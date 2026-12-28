@@ -76,7 +76,7 @@ describe("GET", () => {
     expect((await read()).status).toBe(500);
   });
 
-  it("fails when it can't be read, never an empty checklist, and is empty before migration 167", async () => {
+  it("fails when it can't be read, never an empty checklist, and is empty before migration 168", async () => {
     db.failing.engagement_checklist = { message: "down" };
     expect((await read()).status).toBe(500);
     db.failing.engagement_checklist = { code: "42P01", message: "missing" };

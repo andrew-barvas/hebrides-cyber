@@ -13,7 +13,7 @@ describe("the catalogue", () => {
     expect(new Set(CHECKLIST.map((t) => t.id)).size).toBe(CHECKLIST.length);
     expect(new Set(CHECKLIST.map((t) => t.name)).size).toBe(CHECKLIST.length);
     for (const t of CHECKLIST) {
-      // The same pattern as the check in migration 167.
+      // The same pattern as the check in migration 168.
       expect(t.id).toMatch(/^(WSTG|API|CLOUD)-[A-Z]{4}-[0-9]{2}$/);
       expect(areaOfTest(t.id)).toBe(t.area);
     }
