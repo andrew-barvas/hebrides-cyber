@@ -31,7 +31,7 @@ const PLAN_NAMES: Record<string, string> = { none: "No plan", ...PLAN_LABELS };
 export default function AccountPage() {
   const { email, userId, accessToken, plan, billingPlan, planStatus, graceUntil, planEndsOn, onTrial } = useAppSession();
   const billing = useBillingPortal();
-  const [branding, setBranding] = useState<{ logoUrl: string | null; name: string | null } | null>(null);
+  const [branding, setBranding] = useState<{ logoUrl: string | null; name: string | null } | "unread" | null>(null);
 
   // White-label branding is Agency-only and not part of the shared session.
   useEffect(() => {
@@ -40,11 +40,9 @@ export default function AccountPage() {
       .from("subscriptions")
       .select("brand_logo_url, brand_name")
       .maybeSingle()
-      .then(({ data }) =>
-        setBranding({
-          logoUrl: (data?.brand_logo_url as string | null) ?? null,
-          name: (data?.brand_name as string | null) ?? null,
-        })
+      .then(({ data, error }) =>
+        // Never as if nothing were set: saving that would wipe the name.
+        setBranding(error ? "unread" : { logoUrl: (data?.brand_logo_url as string | null) ?? null, name: (data?.brand_name as string | null) ?? null })
       );
   }, [plan]);
 
@@ -115,7 +113,8 @@ export default function AccountPage() {
 
       <UsageCard token={accessToken} />
 
-      {planIncludes(plan, "agency") && branding && (
+      {branding === "unread" && <Alert variant="danger">Couldn&apos;t load your report branding. Refresh to try again.</Alert>}
+      {planIncludes(plan, "agency") && branding && branding !== "unread" && (
         <BrandingSection token={accessToken} initialLogoUrl={branding.logoUrl} initialBrandName={branding.name} />
       )}
 
