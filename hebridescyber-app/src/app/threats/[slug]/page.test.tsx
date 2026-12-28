@@ -67,6 +67,18 @@ beforeEach(() => {
 });
 
 describe("/threats/[slug]", () => {
+  it("lists what changed and when, and leaves the section out when there's no log", async () => {
+    state.result = { ok: true, value: advisory({ changeLog: [{ date: "2026-12-14", changes: ["Updated how to fix it."] }, { date: "2026-12-10", changes: ["First published."] }] }) };
+    const { unmount } = await page();
+    expect(screen.getByRole("heading", { name: "What's changed" })).toBeInTheDocument();
+    expect(screen.getByText("Updated how to fix it.")).toBeInTheDocument();
+    expect(screen.getByText("14 Dec 2026", { selector: "time" })).toHaveAttribute("datetime", "2026-12-14");
+    unmount();
+    state.result = { ok: true, value: advisory({ changeLog: null }) };
+    await page();
+    expect(screen.queryByRole("heading", { name: "What's changed" })).toBeNull();
+  });
+
   it("shows the sections in order, the KEV and ransomware markers, and the update date", async () => {
     const { container } = await page();
     const headings = [...container.querySelectorAll("h2")].map((h) => h.textContent);

@@ -78,10 +78,85 @@ describe("a feed with one jump", () => {
   it("tries again when the change couldn't be recorded", async () => {
     const db = seed();
     db.fail({ table: "threat_changes", op: "upsert", message: "down", once: true });
-    expect(await feed(db, 0.42)).toEqual([`likelihood ${CVE}: down`]);
+    expect(await feed(db, 0.42)).toEqual([`changes to ${CVE}: down`]);
     expect(db.rows("threat_cves")[0].epss_alert_base).toBe(0.1);
     await feed(db, 0.42);
     expect(db.rows("threat_changes")).toHaveLength(1);
+  });
+});
+
+// The stages leading up to "being used in attacks": exploit code goes public, CISA lists it, ransomware groups use it.
+describe("a threat that reaches a new stage", () => {
+  const REFRESHED = "2026-12-23T12:00:00.000Z";
+  const listed = (ransomware = false) => new Map([[CVE, { dateAdded: "2026-12-24", ransomware }]]);
+  const stages = async (db: MemoryDb, over: Record<string, unknown>) => {
+    const summary = { errors: [] as string[], intelWarnings: [] as string[], intelRefreshed: 0 };
+    const sources = { kev: null, loadEpss: async () => null, loadExploitDb: async () => null, loadPocIndex: async () => null, ...over };
+    await refreshIntel(sb(db), sources as never, NOW, summary as never, false);
+    return summary.errors;
+  };
+  const known = (over: Row = {}) => {
+    const db = seed();
+    Object.assign(db.rows("threat_cves")[0], { intel_refreshed_at: REFRESHED, kev_ransomware: null, ...over });
+    return db;
+  };
+  const kinds = (db: MemoryDb) => db.rows("threat_changes").map((c) => c.kind);
+
+  it("tells the account once when exploit code goes public, without a link to it", async () => {
+    const db = known();
+    const sources = { loadPocIndex: async () => new Set([CVE]) };
+    expect(await stages(db, sources)).toEqual([]);
+    const d = deps();
+    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    const mail = d.sendEmail.mock.calls[0][0];
+    expect(mail.subject).toBe("Exploit code now public: NemesIIS");
+    expect(mail.html).toContain(`Code that exploits ${CVE} is now public`);
+    expect(mail.html).not.toMatch(/github|exploit-db/i);
+    await stages(db, sources);
+    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    expect(d.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when CISA lists it, and that ransomware groups use it, in one message", async () => {
+    const db = known();
+    await stages(db, { kev: listed(true) });
+    const d = deps();
+    expect(await runChangeAlerts(sb(db), { now: NOW, deps: d })).toMatchObject({ accountsTold: 1, errors: [] });
+    const mail = d.sendEmail.mock.calls[0][0];
+    expect(mail.subject).toBe("Now used in attacks: NemesIIS");
+    expect(mail.html).toContain(`CISA now lists ${CVE} as used in real attacks`);
+    expect(mail.html).toContain(`CISA says ${CVE} is known to be used in ransomware attacks`);
+  });
+
+  it("says when ransomware groups start using one CISA already listed", async () => {
+    const db = known({ kev_date_added: "2026-12-10", kev_ransomware: false });
+    await stages(db, { kev: new Map([[CVE, { dateAdded: "2026-12-10", ransomware: true }]]) });
+    expect(kinds(db)).toEqual(["ransomware"]);
+    const d = deps();
+    await runChangeAlerts(sb(db), { now: NOW, deps: d });
+    expect(d.sendEmail.mock.calls[0][0].subject).toBe("Now used in ransomware attacks: NemesIIS");
+  });
+
+  it("isn't news on the first look at a flaw, on a draft, or when a feed couldn't be read", async () => {
+    const first = known({ intel_refreshed_at: null });
+    await stages(first, { kev: listed(true), loadPocIndex: async () => new Set([CVE]) });
+    const draft = known({ threats: { status: "draft" } });
+    await stages(draft, { kev: listed(true), loadPocIndex: async () => new Set([CVE]) });
+    const unread = known({ kev_date_added: "2026-12-10", kev_ransomware: true, public_exploit_seen_at: REFRESHED });
+    await stages(unread, {});
+    await stages(unread, { kev: new Map([[CVE, { dateAdded: "2026-12-10", ransomware: true }]]) });
+    expect([kinds(first), kinds(draft), kinds(unread)]).toEqual([[], [], []]);
+    // The facts themselves are still kept.
+    expect(first.rows("threat_cves")[0]).toMatchObject({ kev_date_added: "2026-12-24" });
+  });
+
+  it("keeps the old facts when the change couldn't be recorded, so the next run sees it", async () => {
+    const db = known();
+    db.fail({ table: "threat_changes", op: "upsert", message: "down", once: true });
+    expect(await stages(db, { kev: listed() })).toHaveLength(1);
+    expect(db.rows("threat_cves")[0].kev_date_added).toBeNull();
+    await stages(db, { kev: listed() });
+    expect(kinds(db)).toEqual(["exploited"]);
   });
 });
 

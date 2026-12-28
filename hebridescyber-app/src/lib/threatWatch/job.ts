@@ -275,7 +275,18 @@ async function addMissingRules(supabase: SupabaseClient, threatId: string, c: Ke
   summary.rulesAdded.push(c.kev.cveId);
 }
 
-type CveIntelRow = { id: string; cve_id: string; public_exploit_seen_at: string | null; threat_id?: string; epss_alert_base?: number | string | null; threats?: { status: string } | null };
+type CveIntelRow = {
+  id: string;
+  cve_id: string;
+  public_exploit_seen_at: string | null;
+  threat_id?: string;
+  epss_alert_base?: number | string | null;
+  kev_date_added?: string | null;
+  kev_ransomware?: boolean | null;
+  /** Null until the first look, when nothing we learn is a change. */
+  intel_refreshed_at?: string | null;
+  threats?: { status: string } | null;
+};
 
 /** A rise worth an alert: this much, or across the halfway mark. */
 export const EPSS_JUMP = 0.2;
@@ -311,9 +322,25 @@ export function intelUpdate(
   return update;
 }
 
+type StageChange = { kind: "exploit_public" | "exploited" | "ransomware"; change_key: string };
+
+/**
+ * Pure: the stages a flaw has newly reached, given the update about to be
+ * written: exploit code went public, CISA listed it as exploited, or CISA says
+ * ransomware groups use it. Only what we'd looked for before and not found.
+ */
+export function stageChanges(row: CveIntelRow, update: Record<string, unknown>): StageChange[] {
+  if (!row.intel_refreshed_at) return [];
+  const out: StageChange[] = [];
+  if (update.public_exploit_seen_at) out.push({ kind: "exploit_public", change_key: "public" });
+  if (update.kev_date_added && !row.kev_date_added) out.push({ kind: "exploited", change_key: String(update.kev_date_added) });
+  if (update.kev_ransomware === true && row.kev_ransomware !== true) out.push({ kind: "ransomware", change_key: "known" });
+  return out;
+}
+
 export async function refreshIntel(supabase: SupabaseClient, sources: IntelSources, now: Date, summary: CatalogueSummary, dryRun: boolean): Promise<void> {
   const read = await readAllRows<CveIntelRow>(() =>
-    supabase.from("threat_cves").select("id, threat_id, cve_id, public_exploit_seen_at, epss_alert_base, threats!inner(status)").in("threats.status", ["draft", "published"])
+    supabase.from("threat_cves").select("id, threat_id, cve_id, public_exploit_seen_at, epss_alert_base, kev_date_added, kev_ransomware, intel_refreshed_at, threats!inner(status)").in("threats.status", ["draft", "published"])
   );
   if (!read.ok) {
     if (isMissingSchemaError(read.error)) summary.migrationPending = true;
@@ -332,24 +359,27 @@ export async function refreshIntel(supabase: SupabaseClient, sources: IntelSourc
     const update = intelUpdate(row, { kev: sources.kev, epss, exploitDb, poc }, now);
     if (Object.keys(update).length === 0) continue;
     const score = epss?.get(row.cve_id)?.epss;
-    let jump: { from_score: number; to_score: number } | null = null;
+    // Nobody is alerted about a draft.
+    const published = row.threats?.status === "published";
+    const changes: Array<{ kind: string; change_key: string; from_score?: number; to_score?: number }> = published ? stageChanges(row, update) : [];
     if (score !== undefined) {
       const base = row.epss_alert_base === null || row.epss_alert_base === undefined ? null : Number(row.epss_alert_base);
-      // Nobody is alerted about a draft, so its starting point just follows the score.
-      if (base === null || row.threats?.status !== "published") update.epss_alert_base = score;
+      // A draft's starting point just follows the score.
+      if (base === null || !published) update.epss_alert_base = score;
       else if (epssJumped(base, score)) {
-        jump = { from_score: base, to_score: score };
+        changes.push({ kind: "likelihood", from_score: base, to_score: score, change_key: String(score) });
         update.epss_alert_base = score;
       }
     }
     if (!dryRun) {
-      if (jump) {
-        // Recorded first: if this fails the starting point stays put and the next run tries again.
-        const { error: changeError } = await supabase
-          .from("threat_changes")
-          .upsert({ threat_id: row.threat_id, cve_id: row.cve_id, kind: "likelihood", ...jump, change_key: String(jump.to_score), created_at: now.toISOString() }, { onConflict: "threat_id,cve_id,kind,change_key", ignoreDuplicates: true });
+      if (changes.length > 0) {
+        // Recorded first: if this fails the row stays as it was and the next run tries again.
+        const { error: changeError } = await supabase.from("threat_changes").upsert(
+          changes.map((c) => ({ threat_id: row.threat_id, cve_id: row.cve_id, from_score: null, to_score: null, ...c, created_at: now.toISOString() })),
+          { onConflict: "threat_id,cve_id,kind,change_key", ignoreDuplicates: true }
+        );
         if (changeError) {
-          summary.errors.push(`likelihood ${row.cve_id}: ${changeError.message}`);
+          summary.errors.push(`changes to ${row.cve_id}: ${changeError.message}`);
           continue;
         }
       }
