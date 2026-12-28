@@ -114,6 +114,8 @@ describe("renderExecutiveReportHtml", () => {
   it("names the client it was made for, escaped, and only when there is one", () => {
     expect(renderExecutiveReportHtml(input({ clientName: "Smith <& Sons>" }))).toContain("Prepared for Smith &lt;&amp; Sons&gt;");
     expect(renderExecutiveReportHtml(input({}))).not.toContain("Prepared for");
+    expect(renderExecutiveReportHtml(input({ clientName: "Smith", clientLogoUrl: "https://cdn.test/smith.png" }))).toContain('src="https://cdn.test/smith.png"');
+    expect(renderExecutiveReportHtml(input({ clientName: "Smith", clientLogoUrl: "http://cdn.test/smith.png" }))).not.toContain("smith.png");
   });
 
   it("escapes finding text and branding so a hostile value cannot inject markup", () => {

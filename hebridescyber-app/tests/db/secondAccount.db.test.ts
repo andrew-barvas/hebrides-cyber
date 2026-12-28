@@ -187,6 +187,9 @@ const CASES: Case[] = [
   c("clients/[id]", "PATCH", "client", () => ({ name: "Renamed" })),
   c("clients/[id]/report", "PUT", "client", () => ({ frequency: "monthly", recipients: ["ann@example.test"] })),
   c("clients/[id]/report", "DELETE", "client"),
+  { ...c("clients/[id]/logo", "GET", "client"), owner: 404 }, // the client has no logo
+  { ...c("clients/[id]/logo", "PUT", "client", () => ({ dataUrl: "data:image/png;base64,iVBORw0KGgo=" })), owner: 503 }, // the tests have no file storage
+  c("clients/[id]/logo", "DELETE", "client"),
   c("clients/[id]", "DELETE", "client"),
   c("fix-plans/[id]", "DELETE", "plan"),
   c("v1/scans/[id]", "GET", "scan"),

@@ -66,6 +66,8 @@ export type ExecutiveReportInput = {
   branding?: ReportBranding;
   /** The agency's client whose site this is (clients.ts). */
   clientName?: string;
+  /** Their logo, beside the agency's (clientLogos.ts). */
+  clientLogoUrl?: string;
   now?: Date;
 };
 
@@ -170,6 +172,7 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
   const branding = input.branding;
   const brandName = branding?.name?.trim() || (branding ? "Security Report" : "Hebrides Cyber");
   const logo = safeLogoUrl(branding?.logoUrl);
+  const clientLogo = safeLogoUrl(input.clientLogoUrl);
 
   const { open, triaged } = partitionByTriage(input.findings, host, input.triage);
   // A false positive is "not a real issue": leave it out of a client report entirely.
@@ -301,7 +304,7 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
   body { font-family: Arial, Helvetica, sans-serif; color: ${REPORT_TEXT}; font-size: 12px; line-height: 1.45; }
   h1 { font-size: 22px; margin: 0; color: #0b3d5b; } h2 { font-size: 15px; margin: 22px 0 8px; color: #0b3d5b; border-bottom: 1px solid #d5dde5; padding-bottom: 4px; }
   .head { display: flex; align-items: center; gap: 12px; border-bottom: 3px solid #0b3d5b; padding-bottom: 12px; }
-  .head img { height: 40px; max-width: 160px; object-fit: contain; }
+  .head img { height: 40px; max-width: 160px; object-fit: contain; } .head div { flex: 1; }
   .muted { color: ${REPORT_MUTED}; } .meta { margin: 10px 0 0; }
   .overview { display: flex; gap: 18px; align-items: stretch; margin-top: 14px; }
   .score { min-width: 130px; text-align: center; border: 2px solid ${rating.colour}; border-radius: 8px; padding: 12px; }
@@ -322,7 +325,7 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
   .arrow { color: ${REPORT_MUTED}; font-size: 12px; } .chokepoints { background: #f1f7f4; border: 1px solid #0b7a5b33; border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
   .foot { margin-top: 26px; padding-top: 8px; border-top: 1px solid #d5dde5; font-size: 10px; color: ${REPORT_MUTED}; }
 </style></head><body>
-  <div class="head">${logo ? `<img src="${e(logo)}" alt="${e(brandName)}" />` : ""}<div><h1>${e(brandName)}</h1><div class="muted">Security assessment report${input.clientName ? ` · Prepared for ${e(input.clientName)}` : ""}</div></div></div>
+  <div class="head">${logo ? `<img src="${e(logo)}" alt="${e(brandName)}" />` : ""}<div><h1>${e(brandName)}</h1><div class="muted">Security assessment report${input.clientName ? ` · Prepared for ${e(input.clientName)}` : ""}</div></div>${clientLogo ? `<img src="${e(clientLogo)}" alt="" />` : ""}</div>
   <p class="meta"><b>Site:</b> ${e(input.targetUrl)} &nbsp; <b>Scanned:</b> ${e(scanned)} &nbsp; <b>Report date:</b> ${e(generated)}</p>
 
   <div class="overview">
