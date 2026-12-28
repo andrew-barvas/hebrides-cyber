@@ -54,13 +54,14 @@ describe("loadAccountUsage", () => {
     });
     expect(asked).toEqual(expect.arrayContaining([
       ["monitored_targets", "owner", "u1"],
+      ["monitored_targets", "paused_at", null],
       ["agent_devices", "owner", "u1"],
       ["agent_devices", "revoked_at", null],
       ["monitored_targets_cap", { p_owner: "u1" }],
       ["account_usage", { p_owner: "u1", p_month: "2027-01-01" }],
       ["account_usage", { p_owner: "u1", p_month: "2026-12-01" }],
     ]));
-    expect(asked).toHaveLength(6);
+    expect(asked).toHaveLength(7);
   });
 
   it("drops the starting date once both months were counted in full, and keeps null apart from zero", async () => {
