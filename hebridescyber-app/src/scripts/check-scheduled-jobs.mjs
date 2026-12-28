@@ -57,6 +57,7 @@ export const JOBS = [
   { file: "scanner-tool-updates.yml", maxHours: WEEKLY, what: "Updates to the scan tools" },
   { file: "tool-integration.yml", maxHours: WEEKLY, what: "Testing the scan tools for real" },
   { file: "benchmark.yml", maxHours: WEEKLY, what: "The scanner accuracy benchmark" },
+  { file: "test-clock.yml", maxHours: WEEKLY, what: "Finding tests that will expire and stop a release" },
 ];
 
 /** Scheduled, but not checked here, and why. @type {Record<string, string>} */
