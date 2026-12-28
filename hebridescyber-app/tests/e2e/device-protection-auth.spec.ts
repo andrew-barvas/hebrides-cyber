@@ -44,7 +44,7 @@ for (const [width, theme] of [[1280, "dark"], [360, "light"]] as const) {
     await expect(row.getByText("Turn the firewall on for every network, including public ones.")).toBeVisible();
     await expect(row.getByText("Couldn't check")).toBeVisible();
     await expect(row.getByText(/135 \(svchost\), 445 \(System\)\. A firewall may still refuse them\./)).toBeVisible();
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/devices-${width}.png`, fullPage: true });
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/protection-${width}.png`, fullPage: true });
     expect(await overflow(page)).toBeLessThanOrEqual(0);
   });
 }
