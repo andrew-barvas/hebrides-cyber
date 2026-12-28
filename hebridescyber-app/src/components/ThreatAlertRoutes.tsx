@@ -182,7 +182,7 @@ export default function ThreatAlertRoutes({ token }: { token: string }) {
             <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-neon sm:size-4" checked={changeAlerts} onChange={(e) => setChangeAlerts(e.target.checked)} />
             <span>
               Tell me when something changes about a threat I&apos;m already exposed to
-              <span className="block text-cybermuted">When attacks on it become much more likely, or a vendor changes its fix advice. Sent by email, Slack or Teams, as set above.</span>
+              <span className="block text-cybermuted">When attacks on it become much more likely, code to exploit it goes public, it&apos;s used in real attacks or by ransomware groups, or a vendor changes its fix advice. Sent by email, Slack or Teams, as set above.</span>
             </span>
           </label>
 

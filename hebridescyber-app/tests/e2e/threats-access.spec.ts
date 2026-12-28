@@ -30,6 +30,7 @@ const CUSTOMER = [
   ["GET", "/api/threats/exposures/options"],
   ["POST", "/api/threats/exposures/bulk"],
   ["GET", "/api/threats/coverage"],
+  ["GET", "/api/threats/listed"],
   ["PATCH", `/api/threats/assets/${ID}`],
   ["POST", "/api/threats/tags"],
   ["DELETE", `/api/threats/tags/${ID}`],

@@ -147,6 +147,11 @@ Per asset and threat:
   078).
 - **Status:** Open → In progress → Patched (awaiting check) → Verified fixed,
   or Risk accepted (§4.3).
+- **Deadline:** 14 days for a threat CISA lists or that is rated critical,
+  otherwise the account's own days for that severity. An account on Agency can
+  also set 1 to 14 days for assets marked high importance
+  (`sla_policies.threat_important_days`, 167), which only ever brings a
+  deadline forward. It applies to exposures that open after it's set.
 - **Patched date**, entered by the customer or taken from agent evidence (the
   date the KB was installed).
 - **Accepted risk:** a reason, an expiry (90 days at most) and approval by a
@@ -247,6 +252,19 @@ assets, rather than a list to read.
   the answers were last worked out (`sourceFreshness.ts`): 12 hours is late,
   and a record we can't read is "Couldn't check". Each exposure also says when
   its answer was worked out, which can be later than the scan behind it.
+- **"New flaws in things you run":** a board panel (Pro and up) comparing the
+  automatic list (§3.9) with the software and versions last seen on the
+  account's websites, services, devices and office kit (`ownedMatches.ts`,
+  `ownedList.ts`, `GET /api/threats/listed`). No person has checked these
+  entries and they have no match rules, so it only says "Older than the fix"
+  or "Check the version". An entry whose fix is installed is counted, not
+  listed, and only when the version is later than everything the maker lists. A
+  Linux package, an ESR or LTSC release, NetScaler, companion software ("Edge
+  WebView2 Runtime") and a version it can't order are always "Check the
+  version". Windows is compared only with the update for that version of
+  Windows, and one older than any the maker still updates is a check. Flaws in a published threat are left out,
+  because the board answers those. Worked out when asked for, stored nowhere,
+  and never alerted on: a name match is too weak to email anyone about.
 - **Mitigations:** a record of a compensating control ("blocked at the
   firewall", "service turned off") with who and when. It lowers the
   priority score and appears in reports, but it isn't a fix: the exposure
@@ -295,6 +313,12 @@ Retired threats keep their page with a "No longer tracked" banner.
   `src/lib/threatWatch/publicAdvisories.ts`. The snapshot's rules, safe checks
   and change note, exposure data and authors never leave the server. No anon
   RLS policy is added.
+- **What's changed:** a dated log on each advisory (`changeLog.ts`), worked out
+  by comparing its published versions: CVEs added, fix advice updated, our
+  automatic check going live. It adds the days CISA listed a CVE, exploit code
+  was first seen in public, and we stopped tracking it. Fixed sentences only:
+  never the change note, nor what a rule matches. Left out if any version
+  can't be read.
 - **Call to action:** sign-up plus the general free check, with the line that
   the free check doesn't test for the vulnerability. Signed-in customers get a
   link to their own "Am I affected?" page.
@@ -325,7 +349,8 @@ part of `/threats` is automatic: every CVE CISA has added to its KEV list since
 
 - **Separate from threats:** it reads `exploited_vulnerabilities` (migration
   110) and `threat_advisory_facts` (102), never `threats`, so nothing here
-  reaches a customer's board, the engine or an alert. Drafts stay drafts.
+  reaches the engine or an alert. The board only compares it with what an
+  account runs (§3.8). Drafts stay drafts.
 - **Sync:** `emerging-threats.yml`, every six hours. The vendor step stores the
   facts; the last step, `sync-exploited-list.ts` (`exploitedList.ts`), copies
   CISA's list and removes what CISA withdraws. Both stamp `threat_watch_runs`.
@@ -858,6 +883,12 @@ threat it has an unfixed exposure to, first seen before the change:
   slow drift adds up; a fall never alerts.
 - **Fix advice:** a source changes the fixes or workarounds in an advisory it
   revised. A first sighting, an older revision or an empty answer doesn't count.
+- **A new stage** (167): exploit code for a CVE becomes public, CISA lists it as
+  used in attacks, or CISA ties it to ransomware. Each is told once. What was
+  already true when we first looked a CVE up isn't news, and that first look
+  isn't done until CISA's list and both exploit indexes were read. Nor is
+  anything after 14 days without a look, or an old CISA date we read late. The message says that
+  exploit code exists, and never links to it.
 
 One message per account and threat, by email, Slack and Teams, through the same
 routing and lease as §8.3. The ledger `threat_change_alerts` stops repeats and

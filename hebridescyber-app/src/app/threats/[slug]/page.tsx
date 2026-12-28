@@ -190,6 +190,24 @@ export default async function ThreatAdvisoryPage({ params }: Props) {
             </ul>
           </Section>
         )}
+        {a.changeLog && a.changeLog.length > 0 && (
+          <Section title="What's changed">
+            <ol className="space-y-3">
+              {a.changeLog.map((e) => (
+                <li key={e.date} className="sm:flex sm:gap-4">
+                  <time dateTime={e.date} className="block shrink-0 font-mono text-xs leading-6 text-slatedark/60 dark:text-cybermuted sm:w-28">
+                    {advisoryDate(e.date)}
+                  </time>
+                  <ul className="min-w-0 space-y-1">
+                    {e.changes.map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ol>
+          </Section>
+        )}
         {a.sources.length > 0 && (
           <Section title="Sources">
             <ul className="list-disc space-y-1 pl-5">

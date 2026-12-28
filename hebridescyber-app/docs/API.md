@@ -1592,6 +1592,12 @@ plan of the account being looked at, with the same `?account=`:
   owner and team admins; a device's, the account owner only.
 - `GET /api/threats/coverage` returns `{ gaps, complete, sources }`, what we can't see. Each of `sources` has `key` (`exploited`, `vendors` or `answers`), `at` (its last run that worked, or null) and `state` (`fresh`, `late` after 12 hours, or `unknown` when we couldn't look).
   A gap's `total` is `null` when it couldn't be read, which isn't none.
+- `GET /api/threats/listed` returns `{ list }`: entries on the automatic list
+  that name something the account runs. `list` is null while that list is
+  switched off, otherwise `{ matches, total, withFix, lastCheckedAt,
+  lastCheckFailed, allAssets }`. Each match has the CVE, product, date and up to
+  10 `assets`, each with `state`: `behind` (older than the fix, or a version the
+  maker lists as affected) or `check`. No match isn't proof of anything.
 
 Reports and trends (phase 7b). Sessions only, Pro and up on the plan of the
 account being looked at, with the same `?account=`. One account per report;

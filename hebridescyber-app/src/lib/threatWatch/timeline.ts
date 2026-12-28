@@ -235,16 +235,18 @@ export const FIX_STATE_LABELS: Record<FixState, string> = {
 
 // ---- Deadlines ------------------------------------------------------------------------
 
-export type DeadlinePolicy = { critical: number; high: number; medium: number };
+/** `atMost`: the account's shorter limit for its most important assets, where the asset is one. */
+export type DeadlinePolicy = { critical: number; high: number; medium: number; atMost?: number };
 
 /**
  * When a fix is due: 14 days for a threat on CISA's KEV list or rated
  * critical (the Cyber Essentials rule), otherwise the account's own deadline
- * for that severity. Counted from when the exposure opened.
+ * for that severity. `atMost` can only bring that forward. Counted from when
+ * the exposure opened.
  */
 export function dueAt(threat: { severity: "critical" | "high" | "medium"; kevDateAdded: string | null }, openedAt: string, policy: DeadlinePolicy): string {
   const days = threat.kevDateAdded || threat.severity === "critical" ? CE_WINDOW_DAYS : policy[threat.severity];
-  return new Date(Date.parse(openedAt) + days * DAY_MS).toISOString();
+  return new Date(Date.parse(openedAt) + Math.min(days, policy.atMost ?? days) * DAY_MS).toISOString();
 }
 
 /**

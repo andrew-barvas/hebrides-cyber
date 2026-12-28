@@ -88,6 +88,32 @@ const strip = (rows: Array<Record<string, unknown>>) =>
     return r;
   });
 
+describe("a shorter deadline for the most important assets", () => {
+  const owner = { ownerId: "o1", plan: "agency", status: "active", isAdmin: false, slackWebhookUrl: null, teamsWebhookUrl: null } as never;
+  const policy = (days: number | null) => ({ owner: "o1", critical_days: 15, high_days: 30, medium_days: 90, low_days: 180, warn_days: 3, alerts_enabled: true, threat_important_days: days });
+  const run = async (days: number | null, change: (db: MemoryDb) => void = () => {}) => {
+    const db = seed();
+    db.tables.sla_policies = [policy(days)];
+    db.tables.monitored_targets = [{ id: "m1", owner: "o1", target_url: "https://www.example.test", criticality: "high", environment: "production" }];
+    change(db);
+    await evaluateOwner(db.client, owner, await loadPublishedSnapshots(db.client), T0);
+    return { site: exposure(db, "t-iis", "web_host")?.due_at, service: exposure(db, "t-iis", "service")?.due_at, device: exposure(db, "t-kb", "device")?.due_at };
+  };
+
+  it("applies to an important website and its services, and leaves the rest on the usual deadline", async () => {
+    expect(await run(3)).toEqual({ site: iso(72), service: iso(72), device: iso(720) });
+  });
+
+  it("changes nothing when it isn't set", async () => {
+    expect(await run(null)).toEqual({ site: iso(720), service: iso(720), device: iso(720) });
+  });
+
+  it("stops, to be tried again, rather than set a deadline it can't work out", async () => {
+    await expect(run(3, (db) => db.fail({ table: "monitored_targets", op: "select", message: "down" }))).rejects.toThrow(/how important/);
+    await expect(run(3, (db) => db.fail({ table: "sla_policies", op: "select", message: "down" }))).rejects.toThrow(/deadlines/);
+  });
+});
+
 describe("runThreatWatch", () => {
   beforeEach(() => {
     vi.stubEnv("THREAT_WATCH_ENABLED", "true");
