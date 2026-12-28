@@ -1,4 +1,4 @@
--- Migration 168: an agency's own list of clients, and which of its sites are
+-- Migration 164: an agency's own list of clients, and which of its sites are
 -- whose (src/lib/clients.ts).
 --
 --   clients       a name the agency chose. It is a label: it gives nobody

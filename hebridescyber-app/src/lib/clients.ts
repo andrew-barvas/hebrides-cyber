@@ -1,4 +1,4 @@
-// An agency's clients (migration 168): a name, and which of the account's
+// An agency's clients (migration 164): a name, and which of the account's
 // monitored sites are theirs. A client is a label for sorting and reporting.
 // It gives nobody access to anything, and deleting one leaves its sites, scans
 // and findings as they were.
