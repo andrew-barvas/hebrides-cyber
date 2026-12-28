@@ -100,6 +100,13 @@ export function fakeDb(tables: Record<string, Row[]> = {}, defaults: Record<stri
         filters.push((r) => typeof r[c] === "string" && r[c].startsWith(v.slice(0, -1)));
         return q;
       },
+      // Only a whole value, with its wildcards escaped.
+      ilike: (c: string, v: string) => {
+        if (/(^|[^\\])[%_]/.test(v)) throw new Error(`fakeDb: ilike(${v}) isn't supported`);
+        const want = v.replace(/\\(.)/g, "$1").toLowerCase();
+        filters.push((r) => typeof r[c] === "string" && r[c].toLowerCase() === want);
+        return q;
+      },
       neq: (c: string, v: unknown) => (filters.push((r) => r[c] !== v), q),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
       contains: (c: string, v: unknown) => (filters.push((r) => holds(r[c], v)), q),
