@@ -1,5 +1,5 @@
 // Tells an account when something changes about a threat it is already exposed
-// to (migrations 123, 165): a flaw became much more likely to be used in attacks,
+// to (migrations 123, 166): a flaw became much more likely to be used in attacks,
 // exploit code for it went public, CISA listed it as exploited or tied it to
 // ransomware, or a source changed its fix advice. The catalogue jobs record them
 // (job.ts, advisoryFactsStore.ts); this runs after the exposure alerts.

@@ -388,9 +388,9 @@ export async function refreshIntel(supabase: SupabaseClient, sources: IntelSourc
           );
         let { error: changeError } = await record(changes);
         if (changeError?.code === "23514") {
-          // Before migration 165 the table can't hold a stage. CISA's date sets the
+          // Before migration 166 the table can't hold a stage. CISA's date sets the
           // 14-day deadline, so it's saved now rather than held back for the alert.
-          summary.intelWarnings.push(`${row.cve_id}: a new stage wasn't recorded, because migration 165 isn't applied`);
+          summary.intelWarnings.push(`${row.cve_id}: a new stage wasn't recorded, because migration 166 isn't applied`);
           const likelihood = changes.filter((c) => c.kind === "likelihood");
           changeError = likelihood.length > 0 ? (await record(likelihood)).error : null;
         }
