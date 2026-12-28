@@ -172,6 +172,8 @@ const CASES: Case[] = [
   c("trust-documents/[id]", "DELETE", "document"),
   ask("portfolio-report", (i) => ({ client: i.client, format: "html" })),
   c("clients/[id]", "PATCH", "client", () => ({ name: "Renamed" })),
+  c("clients/[id]/report", "PUT", "client", () => ({ frequency: "monthly", recipients: ["ann@example.test"] })),
+  c("clients/[id]/report", "DELETE", "client"),
   c("clients/[id]", "DELETE", "client"),
   c("fix-plans/[id]", "DELETE", "plan"),
   c("v1/scans/[id]", "GET", "scan"),
