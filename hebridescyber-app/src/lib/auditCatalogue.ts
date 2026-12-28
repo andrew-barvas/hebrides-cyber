@@ -44,6 +44,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "two_factor.enabled": show("account", "Two-factor sign-in turned on", ["authenticators"]),
   "two_factor.removed": show("account", "Authenticator app removed", ["authenticators"]),
   "session.ended": show("account", "Signed out other devices", ["count"]),
+  "push.enabled": show("account", "Alerts switched on for a device", ["device"]),
+  "push.disabled": show("account", "Alerts switched off for a device", []),
   "audit_log.exported": show("account", "Activity log downloaded", ["prefix", "area", "format", "from", "to", "rows", "truncated"]),
   "stripe.checkout.completed": show("account", "Plan bought", ["plan", "period"]),
   "stripe.subscription.updated": show("account", "Subscription changed", ["plan", "status"]),

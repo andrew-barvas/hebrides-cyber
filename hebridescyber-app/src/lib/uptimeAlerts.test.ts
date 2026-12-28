@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-const m = vi.hoisted(() => ({ slack: vi.fn(), teams: vi.fn(), email: vi.fn() }));
+const m = vi.hoisted(() => ({ slack: vi.fn(), teams: vi.fn(), email: vi.fn(), push: vi.fn() }));
+vi.mock("./pushAlerts", () => ({ sendPushAlert: m.push }));
 vi.mock("./slack", () => ({ sendSlackNotice: m.slack }));
 vi.mock("./msTeams", () => ({ sendTeamsNotice: m.teams }));
 vi.mock("./email", async (orig) => ({ ...(await orig<typeof import("./email")>()), sendEmail: m.email }));
@@ -37,6 +38,14 @@ describe("buildUptimeMessage", () => {
 });
 
 describe("sendUptimeAlert", () => {
+  it("alerts their devices when a site goes down, not when it's back", async () => {
+    m.push.mockReset();
+    await sendUptimeAlert(db({}, { email: "me@example.co.uk" }), "o1", "recovered", "https://shop.example.co.uk");
+    expect(m.push).not.toHaveBeenCalled();
+    await sendUptimeAlert(db({}, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk");
+    expect(m.push).toHaveBeenCalledWith(expect.anything(), "o1", "/dashboard/integrations");
+  });
+
   it("sends to every configured channel", async () => {
     await sendUptimeAlert(db({ slack_webhook_url: "https://hooks.slack.com/x", ms_teams_webhook_url: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x" }, { email: "me@example.co.uk" }), "o1", "down", "https://shop.example.co.uk");
     expect(m.slack).toHaveBeenCalledTimes(1);

@@ -177,6 +177,14 @@ export default function PrivacyPage() {
           </ul>
           <p>All processors are bound by data processing agreements and process data only on our instructions.</p>
 
+          <h3>Alerts on your devices</h3>
+          <p>
+            If you turn on alerts for a phone or computer, they reach it through the maker of its browser:{" "}
+            <strong>Apple</strong>, <strong>Google</strong>, <strong>Microsoft</strong> or <strong>Mozilla</strong>. We keep the
+            address your browser gives us until you turn alerts off, or until we next send one after that device has signed out.
+            Each message is encrypted, so they can&apos;t read it, and it never says which site or problem it is about.
+          </p>
+
           <h3>Website lookups</h3>
           <p>
             When we scan a website, some checks look it up with outside services that hold public security
