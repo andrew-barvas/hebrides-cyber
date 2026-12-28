@@ -1,21 +1,21 @@
 "use client";
 
-// The Testers box in the admin Engagements tab (/api/admin/engagement-testers,
-// migration 171): give somebody who isn't an admin access to this one engagement.
+// The Tester access box in the admin Engagements tab (/api/admin/engagement-tester-access,
+// migration 172): give somebody who isn't an admin access to this one engagement.
 import { useCallback, useEffect, useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { formatWhen } from "@/lib/engagementStatus";
-import type { TesterEntry } from "@/lib/engagementTesters";
+import type { TesterEntry } from "@/lib/engagementTesterAccess";
 import type { EngagementState } from "@/lib/exploitability/types";
 import { apiFetch } from "../_shared";
 
-const ROUTE = "/api/admin/engagement-testers";
+const ROUTE = "/api/admin/engagement-tester-access";
 const EMPTY = { email: "", endsOn: "", mayOpenSecrets: false, agreed: false };
 
-export default function EngagementTestersPanel({ engagementId, state, expiresAt, token }: { engagementId: string; state: EngagementState; expiresAt: string | null; token: string }) {
+export default function EngagementTesterAccessPanel({ engagementId, state, expiresAt, token }: { engagementId: string; state: EngagementState; expiresAt: string | null; token: string }) {
   const [testers, setTesters] = useState<TesterEntry[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [notice, setNotice] = useState<{ variant: "success" | "danger"; text: string } | null>(null);
@@ -56,10 +56,10 @@ export default function EngagementTestersPanel({ engagementId, state, expiresAt,
   const status = (t: TesterEntry) => (t.removed_at ? `Taken off ${formatWhen(t.removed_at)}` : over || Date.parse(t.ends_at) <= now ? "Access has ended" : `Access until ${formatWhen(until(t))}${t.may_open_secrets ? ", may open passwords" : ""}`);
   return (
     <section className="space-y-3 border-t border-cyberborder pt-4">
-      <CardTitle as="h3">Testers</CardTitle>
-      <p className="text-sm text-cybermuted">Someone who isn&apos;t an admin, on this engagement only. They draft findings and you confirm them. They work at /testing, so send them that address.</p>
+      <CardTitle as="h3">Tester access</CardTitle>
+      <p className="text-sm text-cybermuted">A sign-in for someone who isn&apos;t an admin, on this engagement only. It doesn&apos;t name them to the customer: do that under &quot;Who is testing&quot;. They draft findings and you confirm them. They work at /testing, so send them that address.</p>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
-      {testers.length === 0 && <p className="text-sm text-cybermuted">Nobody assigned.</p>}
+      {testers.length === 0 && <p className="text-sm text-cybermuted">Nobody has access.</p>}
       <ul className="space-y-1 text-sm">
         {testers.map((t) => (
           <li key={t.id} className="flex flex-wrap items-center gap-x-3">
@@ -102,9 +102,9 @@ export default function EngagementTestersPanel({ engagementId, state, expiresAt,
             They have signed our terms, and the customer&apos;s agreement allows an outside tester
           </label>
           <Button type="submit" variant="secondary" disabled={busy || !form.email.trim() || !form.endsOn || !form.agreed}>
-            Assign tester
+            Give access
           </Button>
-          <p className="text-xs text-cybermuted">Assign the same person again to change their date or permission.</p>
+          <p className="text-xs text-cybermuted">Give access to the same person again to change their date or permission.</p>
         </form>
       )}
     </section>

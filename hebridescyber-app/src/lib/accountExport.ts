@@ -112,6 +112,7 @@ const SECRET = "Only holds secrets, such as passwords and tokens.";
 const WORKING = "Our own working record of queues, retries and what has been sent.";
 const ON_REQUEST = "Prepared by our team, and can include unfinished work. Ask us for a copy.";
 const STAFF = "About your staff rather than you. Ask us for a copy.";
+const OUR_TEAM = "About the people who test for us. Who tested your systems is on your engagement page.";
 const NO_ACCOUNT = "Holds the email addresses of people who asked for threat emails without an account. Every email has a link that deletes the address.";
 const OURS = "Published by us. It holds nothing about your account.";
 
@@ -157,14 +158,17 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   engagement_fix_dates: ON_REQUEST,
   engagement_letters: ON_REQUEST,
   engagement_messages: ON_REQUEST,
+  engagement_readiness: ON_REQUEST,
   engagement_report_items: ON_REQUEST,
   engagement_report_versions: ON_REQUEST,
   engagement_reports: ON_REQUEST,
   engagement_requests: ON_REQUEST,
   engagement_retest_items: ON_REQUEST,
   engagement_retests: ON_REQUEST,
+  engagement_risk_decisions: ON_REQUEST,
   engagement_scope_hosts: ON_REQUEST,
   engagement_screenshots: ON_REQUEST,
+  engagement_tester_access: ON_REQUEST,
   engagement_testers: ON_REQUEST,
   engagement_testing_windows: ON_REQUEST,
   exploit_chains: ON_REQUEST,
@@ -183,6 +187,8 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   trial_sites: "Which websites have had a free trial, as a scrambled code that isn't linked to any account.",
   blog_posts: OURS,
   finding_library: OURS,
+  testers: OUR_TEAM,
+  tester_qualifications: OUR_TEAM,
   threats: OURS,
   threat_changes: OURS,
   threat_cves: OURS,

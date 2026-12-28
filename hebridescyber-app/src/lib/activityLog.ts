@@ -146,7 +146,7 @@ export async function loadActivity(supabase: SupabaseClient, ownerId: string, q:
     if (error) return { ok: false, error: error.message };
     for (const u of (data ?? []) as Array<{ id: string }>) staff.add(u.id);
     // Past assignments too: what they did stays the testing team's.
-    const tested = await supabase.from("engagement_testers").select("tester_id").eq("owner", ownerId).in("tester_id", people.slice(i, i + 100));
+    const tested = await supabase.from("engagement_tester_access").select("tester_id").eq("owner", ownerId).in("tester_id", people.slice(i, i + 100));
     if (tested.error && !isMissingSchemaError(tested.error)) return { ok: false, error: tested.error.message };
     for (const t of (tested.data ?? []) as Array<{ tester_id: string }>) testers.add(t.tester_id);
   }

@@ -1,4 +1,4 @@
-// Assigning testers to an engagement (migration 171): who they are, until when, and
+// Assigning testers to an engagement (migration 172): who they are, until when, and
 // whether they may open its passwords. What an assignment allows is in
 // engagementStaff.ts. Used by the admin route only.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -17,7 +17,7 @@ type Row = Omit<TesterEntry, "email"> & { tester_id: string | null };
 
 /** Everyone who has been assigned, newest first. Empty before the migration. */
 export async function listTesters(admin: SupabaseClient, engagementId: string): Promise<Loaded<TesterEntry[]>> {
-  const { data, error } = await admin.from("engagement_testers").select("id, tester_id, may_open_secrets, assigned_at, ends_at, removed_at").eq("engagement_id", engagementId).order("assigned_at", { ascending: false });
+  const { data, error } = await admin.from("engagement_tester_access").select("id, tester_id, may_open_secrets, assigned_at, ends_at, removed_at").eq("engagement_id", engagementId).order("assigned_at", { ascending: false });
   if (error) return isMissingSchemaError(error) ? { ok: true, data: [] } : { ok: false, error };
   const rows = (data ?? []) as Row[];
   const emails = await customerEmails(admin, rows.flatMap((r) => (r.tester_id ? [r.tester_id] : [])));
@@ -58,18 +58,18 @@ export async function assignTester(admin: SupabaseClient, engagement: Engagement
   }
 
   const terms = { may_open_secrets: a.mayOpenSecrets, ends_at: new Date(ends).toISOString() };
-  const failed = (error: { code?: string; message: string }) => (isMissingSchemaError(error) ? refuse(503, "Testers can't be assigned yet (database migration 171 pending).") : error.code === "23505" ? refuse(409, "That person has just been assigned. Reload to see it.") : refuse(500, error.message));
-  const changed = await admin.from("engagement_testers").update(terms).eq("engagement_id", engagement.id).eq("tester_id", testerId).is("removed_at", null).select("id").maybeSingle();
+  const failed = (error: { code?: string; message: string }) => (isMissingSchemaError(error) ? refuse(503, "Testers can't be assigned yet (database migration 172 pending).") : error.code === "23505" ? refuse(409, "That person has just been assigned. Reload to see it.") : refuse(500, error.message));
+  const changed = await admin.from("engagement_tester_access").update(terms).eq("engagement_id", engagement.id).eq("tester_id", testerId).is("removed_at", null).select("id").maybeSingle();
   if (changed.error) return failed(changed.error);
   if (changed.data) return { ok: true, id: (changed.data as { id: string }).id, testerId, changed: true };
-  const added = await admin.from("engagement_testers").insert({ engagement_id: engagement.id, owner: engagement.owner, tester_id: testerId, assigned_by: a.adminId, assigned_at: now.toISOString(), removed_at: null, ...terms }).select("id").single();
+  const added = await admin.from("engagement_tester_access").insert({ engagement_id: engagement.id, owner: engagement.owner, tester_id: testerId, assigned_by: a.adminId, assigned_at: now.toISOString(), removed_at: null, ...terms }).select("id").single();
   if (added.error) return failed(added.error);
   return { ok: true, id: (added.data as { id: string }).id, testerId, changed: false };
 }
 
 /** Takes one off. Their next request is refused. Null when that assignment isn't live. */
 export async function removeTester(admin: SupabaseClient, engagementId: string, id: string, now = new Date()): Promise<Loaded<{ testerId: string | null } | null>> {
-  const { data, error } = await admin.from("engagement_testers").update({ removed_at: now.toISOString() }).eq("id", id).eq("engagement_id", engagementId).is("removed_at", null).select("tester_id").maybeSingle();
+  const { data, error } = await admin.from("engagement_tester_access").update({ removed_at: now.toISOString() }).eq("id", id).eq("engagement_id", engagementId).is("removed_at", null).select("tester_id").maybeSingle();
   if (error) return { ok: false, error };
   return { ok: true, data: data ? { testerId: (data as { tester_id: string | null }).tester_id } : null };
 }

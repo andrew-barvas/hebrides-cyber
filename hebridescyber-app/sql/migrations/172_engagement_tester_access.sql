@@ -1,5 +1,5 @@
--- Migration 171: testers who may work on one engagement without being an admin
--- (src/lib/engagementStaff.ts, src/lib/engagementTesters.ts).
+-- Migration 172: testers who may work on one engagement without being an admin
+-- (src/lib/engagementStaff.ts, src/lib/engagementTesterAccess.ts).
 --
 -- One row is one assignment. It counts until ends_at, until removed_at is set, or
 -- until the engagement ends, whichever is first. Rows stay after that, so the
@@ -13,7 +13,7 @@
 --
 -- Idempotent: safe to re-run.
 
-create table if not exists public.engagement_testers (
+create table if not exists public.engagement_tester_access (
   id uuid primary key default gen_random_uuid(),
   engagement_id uuid not null references public.engagements (id) on delete cascade,
   owner uuid not null references auth.users (id) on delete cascade,
@@ -26,12 +26,12 @@ create table if not exists public.engagement_testers (
   check (tester_id <> owner)
 );
 
-create unique index if not exists engagement_testers_live_idx on public.engagement_testers (engagement_id, tester_id) where removed_at is null;
-create index if not exists engagement_testers_tester_idx on public.engagement_testers (tester_id);
-create index if not exists engagement_testers_owner_idx on public.engagement_testers (owner);
-create index if not exists engagement_testers_assigned_by_idx on public.engagement_testers (assigned_by);
+create unique index if not exists engagement_tester_access_live_idx on public.engagement_tester_access (engagement_id, tester_id) where removed_at is null;
+create index if not exists engagement_tester_access_tester_idx on public.engagement_tester_access (tester_id);
+create index if not exists engagement_tester_access_owner_idx on public.engagement_tester_access (owner);
+create index if not exists engagement_tester_access_assigned_by_idx on public.engagement_tester_access (assigned_by);
 
-alter table public.engagement_testers enable row level security;
+alter table public.engagement_tester_access enable row level security;
 
 -- No policies on purpose: service-role only.
 
@@ -76,7 +76,7 @@ begin
                                and exists (select 1 from public.teams t
                                             where t.id::text = a.resource_id and t.owner_id <> p_user))
                       and not (coalesce(a.resource_type, '') = 'engagement'
-                               and exists (select 1 from public.engagement_testers t
+                               and exists (select 1 from public.engagement_tester_access t
                                             where t.engagement_id::text = a.resource_id and t.tester_id = p_user)))),
              false) as own
       from public.audit_logs a

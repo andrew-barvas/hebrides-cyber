@@ -1,5 +1,5 @@
-// /api/admin/engagement-testers — who, besides admins, may work on an engagement
-// (migration 171, src/lib/engagementStaff.ts).
+// /api/admin/engagement-tester-access — who, besides admins, may work on an engagement
+// (migration 172, src/lib/engagementStaff.ts).
 //   GET  ?engagementId=<id> → { testers } everyone assigned, past ones too
 //   POST { engagementId, action: "assign", email, endsAt, mayOpenSecrets, agreed: true }
 //        again for the same person changes their date and permission
@@ -9,7 +9,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
-import { assignTester, listTesters, removeTester } from "@/lib/engagementTesters";
+import { assignTester, listTesters, removeTester } from "@/lib/engagementTesterAccess";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { parseBody } from "@/lib/validate";
@@ -55,12 +55,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const removed = await removeTester(supabaseAdmin, engagement.id, body.testerId);
     if (!removed.ok) return res.status(500).json({ error: removed.error.message });
     if (!removed.data) return res.status(409).json({ error: "That person has already been taken off." });
-    await audit("engagement_tester.removed", { tester: removed.data.testerId });
+    await audit("engagement_tester_access.ended", { tester: removed.data.testerId });
     return res.status(200).json({ ok: true });
   }
 
   const r = await assignTester(supabaseAdmin, engagement, { email: body.email, endsAt: body.endsAt, mayOpenSecrets: body.mayOpenSecrets, adminId });
   if (!r.ok) return res.status(r.status).json({ error: r.error });
-  await audit(r.changed ? "engagement_tester.changed" : "engagement_tester.assigned", { tester: r.testerId, ends_at: body.endsAt, may_open_secrets: body.mayOpenSecrets });
+  await audit(r.changed ? "engagement_tester_access.changed" : "engagement_tester_access.given", { tester: r.testerId, ends_at: body.endsAt, may_open_secrets: body.mayOpenSecrets });
   return res.status(r.changed ? 200 : 201).json({ id: r.id });
 }

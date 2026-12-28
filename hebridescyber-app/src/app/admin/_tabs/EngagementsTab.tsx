@@ -14,6 +14,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
 import { FixDates } from "@/components/engagements/FixDates";
 import { MessageThread } from "@/components/engagements/MessageThread";
+import { ReadinessList } from "@/components/engagements/ReadinessList";
+import { RiskDecisions } from "@/components/engagements/RiskDecisions";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
 import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, passiveRunWarning, toLocalInput } from "@/lib/engagementAdmin";
@@ -26,11 +28,13 @@ import EngagementProgressPanel from "./EngagementProgressPanel";
 import EngagementReportPanel from "./EngagementReportPanel";
 import EngagementRequestsPanel from "./EngagementRequestsPanel";
 import EngagementRetestPanel from "./EngagementRetestPanel";
-import EngagementTestersPanel from "./EngagementTestersPanel";
+import EngagementTesterAccessPanel from "./EngagementTesterAccessPanel";
 import EngagementTotalsBar from "./EngagementTotalsBar";
 import RecheckPlanPanel from "./RecheckPlanPanel";
 import RepeatEngagementPanel from "./RepeatEngagementPanel";
 import ScopePicker from "./ScopePicker";
+import ExploitReadinessPanel from "./ExploitReadinessPanel";
+import TestersPanel, { EngagementTesters } from "./TestersPanel";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
 type Customer = { id: string; email: string | null };
@@ -128,6 +132,8 @@ export default function EngagementsTab({ token }: { token: string }) {
   return (
     <div className="space-y-6">
       {totals !== undefined && <EngagementTotalsBar totals={totals} />}
+      <ExploitReadinessPanel token={token} />
+      <TestersPanel token={token} />
       <EngagementRequestsPanel
         token={token}
         onBooked={(id) => {
@@ -424,13 +430,21 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
 
       <WindowsSection key={`w-${view.testingWindows.map((w) => w.id).join()}`} view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
 
+      <Section title="Who is testing">
+        <EngagementTesters engagementId={id} ended={e.state === "closed" || e.state === "aborted"} token={token} />
+      </Section>
+
+      <Section title="Getting ready (the customer&apos;s answers)">
+        <ReadinessList engagementId={id} accessToken={token} asTeam />
+      </Section>
+
       <Section title="Messages and alerts">
         <MessageThread engagementId={id} accessToken={token} asTeam />
       </Section>
 
       <EngagementHandlingPanel key={`h-${e.state}`} engagementId={id} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
 
-      <EngagementTestersPanel engagementId={id} state={e.state} expiresAt={e.expires_at} token={token} />
+      <EngagementTesterAccessPanel engagementId={id} state={e.state} expiresAt={e.expires_at} token={token} />
 
       <EngagementProgressPanel engagementId={id} state={e.state} hosts={view.scope.filter((h) => h.included).map((h) => h.host)} token={token} />
 
@@ -440,6 +454,10 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
 
       <Section title="Fix dates">
         <FixDates engagementId={id} accessToken={token} asTeam />
+      </Section>
+
+      <Section title="Accepted risks">
+        <RiskDecisions engagementId={id} accessToken={token} asTeam />
       </Section>
 
       <EngagementRetestPanel engagementId={id} token={token} />

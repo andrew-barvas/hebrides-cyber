@@ -1,5 +1,5 @@
 // Who on our side may do what on one engagement: an admin, everything; a tester
-// assigned to it (migration 171), only what TESTER_MAY lists. The routes testers
+// assigned to it (migration 172), only what TESTER_MAY lists. The routes testers
 // share with admins ask requireEngagementStaff(). Every other admin route asks
 // requireAdmin(), which has never heard of testers and refuses them.
 //
@@ -33,7 +33,7 @@ type Ending = Pick<EngagementRow, "state" | "closed_at" | "aborted_at" | "expire
  * on an engagement that hasn't ended. Throws when they can't be read.
  */
 export async function liveAssignments(admin: SupabaseClient, testerId: string, engagementId?: string, now = new Date()): Promise<Assignment[]> {
-  let q = admin.from("engagement_testers").select("id, engagement_id, may_open_secrets, ends_at").eq("tester_id", testerId).is("removed_at", null).gt("ends_at", now.toISOString());
+  let q = admin.from("engagement_tester_access").select("id, engagement_id, may_open_secrets, ends_at").eq("tester_id", testerId).is("removed_at", null).gt("ends_at", now.toISOString());
   if (engagementId) q = q.eq("engagement_id", engagementId);
   const { data, error } = await q;
   if (error) {

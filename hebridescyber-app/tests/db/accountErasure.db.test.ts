@@ -285,14 +285,14 @@ describe.skipIf(!DB_TESTS_ENABLED)("account erasure (real Postgres)", () => {
     it("keeps the customer's details of what an erased tester did, and only on the engagement they tested", async () => {
       const engagement = async (ref: string) => (await q("insert into engagements (owner, created_by, reference, customer_name) values ($1, $1, $2, 'Bob Ltd') returning id", [BOB, ref])).rows[0].id as string;
       const [tested, other] = [await engagement("ENG-T"), await engagement("ENG-O")];
-      await q("insert into engagement_testers (engagement_id, owner, tester_id, ends_at, removed_at) values ($1, $2, $3, now(), now())", [tested, BOB, ANN]);
+      await q("insert into engagement_tester_access (engagement_id, owner, tester_id, ends_at, removed_at) values ($1, $2, $3, now(), now())", [tested, BOB, ANN]);
       const added = (id: string) => entry({ actor: ANN, actor_email: ANN_EMAIL, action: "engagement_finding.added", resource_type: "engagement", resource_id: id, metadata: { host: "bob.test" } });
       const [read, elsewhere] = [await added(tested), await added(other)];
       await clear();
       expect(await read()).toMatchObject({ actor: null, actor_email: null, resource_id: tested, metadata: { host: "bob.test" } });
       expect(await elsewhere()).toMatchObject({ actor: null, resource_id: null, metadata: null });
       await q("delete from auth.users where id = $1", [ANN]);
-      expect((await q("select tester_id from engagement_testers")).rows).toEqual([{ tester_id: null }]);
+      expect((await q("select tester_id from engagement_tester_access")).rows).toEqual([{ tester_id: null }]);
     });
 
     it("keeps a Stripe event's id, which the webhook uses to ignore repeats", async () => {

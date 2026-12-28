@@ -1,5 +1,5 @@
 // The Testing page: what a tester sees, and that nothing only an admin may do is
-// offered. The server's own refusals are in src/__tests__/api/testers.test.ts.
+// offered. The server's own refusals are in src/__tests__/api/tester-access.test.ts.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

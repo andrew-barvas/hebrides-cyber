@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Testers assigned to one engagement (migration 171): what they may do there, and
+// Testers assigned to one engagement (migration 172): what they may do there, and
 // that everything else stays shut. The real access checks run, against an
 // in-memory database.
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,7 +57,7 @@ beforeEach(() => {
         { id: id(2, "d"), engagement_id: MINE, host: "a.example", description: "Not mine", started_at: soon(-1), shared_at: null, created_by: ADMIN },
         { id: id(3, "d"), engagement_id: MINE, host: "a.example", description: "Shared", started_at: soon(-1), shared_at: soon(0), created_by: TESTER },
       ],
-      engagement_testers: [{ id: id(1, "9"), engagement_id: MINE, owner: OWNER, tester_id: TESTER, may_open_secrets: false, ends_at: soon(4), assigned_at: soon(-1), removed_at: null }],
+      engagement_tester_access: [{ id: id(1, "9"), engagement_id: MINE, owner: OWNER, tester_id: TESTER, may_open_secrets: false, ends_at: soon(4), assigned_at: soon(-1), removed_at: null }],
       engagement_screenshots: [],
       engagement_secrets: [],
       engagement_reports: [],
@@ -87,7 +87,7 @@ const SHOTS = "admin/engagement-screenshots";
 const HANDLING = "admin/engagement-handling";
 const post = (route: string, body: object, engagementId = MINE) => call(TESTER, "POST", route, { engagementId, ...body });
 const row = (fid: string) => db.tables.engagement_findings.find((f) => f.id === fid)!;
-const live = () => db.tables.engagement_testers[0];
+const live = () => db.tables.engagement_tester_access[0];
 const ADD = { action: "add_finding", finding: { host: "a.example", title: "Weak lock-out", severity: "high" } };
 const reads = (engagementId = MINE) => call(TESTER, "GET", PROGRESS, undefined, { engagementId });
 
@@ -107,6 +107,7 @@ describe("everything not listed is refused", () => {
       const { status, raw } = await call(TESTER, method, route, { engagementId: MINE, action: "read" }, { id: MINE, engagementId: MINE });
       // Their own engagements, of which they have none, as for any other account.
       if (route === "engagements/index" && method === "GET") expect(JSON.parse(raw).engagements).toEqual([]);
+      else if (route === "engagements/fix-progress" && method === "GET") expect(JSON.parse(raw)).toMatchObject({ total: 0, tests: 0 });
       else expect([401, 403, 404, 405], `${method} ${status} ${raw.slice(0, 200)}`).toContain(status);
     }
     expect(JSON.stringify({ ...db.tables, audit_logs: [] })).toBe(before);
@@ -154,9 +155,9 @@ describe("whose engagement, and for how long", () => {
     ["closed", () => { db.tables.engagements[0].state = "closed"; }],
     ["stopped", () => { db.tables.engagements[0].state = "aborted"; }],
     ["expired", () => { db.tables.engagements[0].expires_at = soon(-0.01); }],
-    ["unreadable", () => { db.failing.engagement_testers = { message: "down" }; }],
+    ["unreadable", () => { db.failing.engagement_tester_access = { message: "down" }; }],
     ["engagement unreadable", () => { db.failing.engagements = { message: "down" }; }],
-    ["not migrated yet", () => { db.failing.engagement_testers = { code: "42P01", message: "missing" }; }],
+    ["not migrated yet", () => { db.failing.engagement_tester_access = { code: "42P01", message: "missing" }; }],
   ])("stops at once when %s", async (_why, end) => {
     expect((await reads()).status).toBe(200);
     end();
@@ -325,10 +326,10 @@ it("can stop the test they are on, and we are told", async () => {
 });
 
 describe("assigning", () => {
-  const ROUTE = "admin/engagement-testers";
+  const ROUTE = "admin/engagement-tester-access";
   const assign = (over: object = {}) => call(ADMIN, "POST", ROUTE, { engagementId: MINE, action: "assign", email: "tess@example.test", endsAt: soon(3), agreed: true, ...over });
   beforeEach(() => {
-    db.tables.engagement_testers = [];
+    db.tables.engagement_tester_access = [];
   });
 
   it("gives access, changes it, and takes it away, all on the record without an address", async () => {
@@ -343,10 +344,10 @@ describe("assigning", () => {
     expect((await remove()).status).toBe(200);
     expect((await remove()).status).toBe(409);
     expect((await reads()).status).toBe(403);
-    expect(db.tables.audit_logs.filter((a) => String(a.action).startsWith("engagement_tester.")).map((a) => a.action)).toEqual(["engagement_tester.assigned", "engagement_tester.changed", "engagement_tester.removed"]);
+    expect(db.tables.audit_logs.filter((a) => String(a.action).startsWith("engagement_tester_access.")).map((a) => a.action)).toEqual(["engagement_tester_access.given", "engagement_tester_access.changed", "engagement_tester_access.ended"]);
     expect(JSON.stringify(db.tables.audit_logs.map((a) => a.metadata))).not.toContain("tess@");
     expect((await assign()).status).toBe(201);
-    expect(db.tables.engagement_testers).toHaveLength(2);
+    expect(db.tables.engagement_tester_access).toHaveLength(2);
   });
 
   it.each<[string, number, object, () => void]>([
@@ -361,10 +362,10 @@ describe("assigning", () => {
     ["an engagement that has ended", 409, {}, () => { db.tables.engagements[0].state = "closed"; }],
     ["when the team can't be read", 500, {}, () => { db.failing.teams = { message: "down" }; }],
     ["when two-step sign-in can't be checked", 500, {}, () => { db.failing.has_two_step = { message: "down" }; }],
-    ["before the migration", 503, {}, () => { db.failing.engagement_testers = { code: "42P01", message: "missing" }; }],
+    ["before the migration", 503, {}, () => { db.failing.engagement_tester_access = { code: "42P01", message: "missing" }; }],
   ])("refuses %s", async (_who, status, over, arrange) => {
     arrange();
     expect((await assign(over)).status).toBe(status);
-    expect(db.tables.engagement_testers).toEqual([]);
+    expect(db.tables.engagement_tester_access).toEqual([]);
   });
 });

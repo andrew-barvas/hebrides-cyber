@@ -4,7 +4,7 @@ import { mockApi, mockSupabase } from "./helpers/mocks";
 
 // The Testing page (src/app/testing), signed in as a tester assigned to one
 // engagement. The API is a small stateful mock. What the server allows is in
-// src/__tests__/api/testers.test.ts.
+// src/__tests__/api/tester-access.test.ts.
 
 test.use({ timezoneId: "UTC" });
 

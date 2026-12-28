@@ -1,8 +1,8 @@
 // @vitest-environment node
-// Two customers, each with a tester of their own (migration 171), against real
+// Two customers, each with a tester of their own (migration 172), against real
 // Postgres and PostgREST: each tester does their work, tries the other customer's
 // engagement and everything only an admin may do, and is then taken off. The
-// refusals for every route are in src/__tests__/api/testers.test.ts.
+// refusals for every route are in src/__tests__/api/tester-access.test.ts.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { NextApiHandler } from "next";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -51,7 +51,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("two customers and two test
   const progress = (who: string, engagementId: string, status: number, body: object) => call(who, "POST", "admin/engagement-progress", status, { body: { engagementId, ...body } });
   const handling = (who: string, engagementId: string, status: number, body: object) => call(who, "POST", "admin/engagement-handling", status, { body: { engagementId, ...body } });
   const read = (who: string, engagementId: string, status: number) => call(who, "GET", "admin/engagement-progress", status, { query: { engagementId } });
-  const assign = (s: Side, status: number, more: object = {}) => call(ADMIN, "POST", "admin/engagement-testers", status, { body: { engagementId: s.id, action: "assign", email: s.email, endsAt: at(3), agreed: true, ...more } });
+  const assign = (s: Side, status: number, more: object = {}) => call(ADMIN, "POST", "admin/engagement-tester-access", status, { body: { engagementId: s.id, action: "assign", email: s.email, endsAt: at(3), agreed: true, ...more } });
 
   beforeAll(async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -65,7 +65,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("two customers and two test
     Object.defineProperty(client, "storage", { value: fakeBucket().storage });
     state.client = client;
     await vi.waitFor(async () => {
-      const { error } = await client.from("engagement_testers").select("id").limit(1);
+      const { error } = await client.from("engagement_tester_access").select("id").limit(1);
       if (error) throw new Error(error.message);
     }, { timeout: 60_000, interval: 500 });
 
@@ -90,7 +90,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("two customers and two test
     }
     // Again for the same person changes it, and doesn't add a second.
     expect((await assign(a, 200)).id).toBe(a.assignment);
-    expect(await sql("select count(*)::int as n from engagement_testers")).toEqual([{ n: 2 }]);
+    expect(await sql("select count(*)::int as n from engagement_tester_access")).toEqual([{ n: 2 }]);
   });
 
   it("each does their own work", async () => {
@@ -149,7 +149,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("two customers and two test
     await call(TESTER_A, "POST", "engagements/[id]/abort", 200, { query: { id: a.id }, body: { reason: "The site went down" } });
     await read(TESTER_A, a.id, 403);
     await read(TESTER_B, b.id, 200);
-    await call(ADMIN, "POST", "admin/engagement-testers", 200, { body: { engagementId: b.id, action: "remove", testerId: b.assignment } });
+    await call(ADMIN, "POST", "admin/engagement-tester-access", 200, { body: { engagementId: b.id, action: "remove", testerId: b.assignment } });
     await read(TESTER_B, b.id, 403);
     expect((await call(TESTER_B, "GET", "testing/index", 200)).engagements).toEqual([]);
   });
