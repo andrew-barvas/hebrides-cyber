@@ -2,7 +2,8 @@
 
 A small Go program that reports a device's **OS version, installed software
 and pending updates** (and, for Threat Watch, the .NET, Java, IIS, HTTP.sys
-and CPU facts below) to HebridesCyber, so the dashboard can show which
+and CPU facts below), plus **security settings, disk space and open ports** on
+Windows and Linux, to HebridesCyber, so the dashboard can show which
 devices miss the Cyber Essentials rule that high and critical security updates
 are installed within 14 days. (Gap analysis item P1-5.)
 
@@ -69,6 +70,23 @@ enough evidence", never as up to date.
 Windows Update searches can be slow: one took 20 minutes on a Windows 11 test
 machine while another search was running. Each command has a 30-minute limit;
 a timeout is recorded as "pending updates unknown".
+
+### Security settings, health and open ports (Windows and Linux)
+
+| Block | What it answers | Windows | Linux |
+|---|---|---|---|
+| `settings` | disk encryption, firewall, antivirus and its definitions, automatic updates, screen lock, remote sign-in, guest account, and how many administrators | BitLocker, `Get-NetFirewallProfile`, Security Center, Defender, registry policies | `lsblk`, ufw / firewalld / nft / iptables, known antivirus services, unattended-upgrades or dnf-automatic, `sshd -T`, `/etc/group` |
+| `health` | how full each disk is, when the machine last started, whether a restart is waiting | `Win32_LogicalDisk`, `Win32_OperatingSystem`, the pending-restart keys | `df`, `/proc/stat`, `/run/reboot-required` or `needs-restarting` |
+| `ports` | TCP ports open to other machines and the program behind each | `Get-NetTCPConnection` | `/proc/net/tcp`, `/proc/net/tcp6` |
+
+`on` always means protected. A setting that can't be read, or can't be judged
+for certain, is `unknown`, never `off`. Account names are never sent, only how
+many administrators there are, and nor are the addresses ports listen on. Open
+ports are read from the operating system's own list: nothing is connected to.
+
+Left out on purpose: logs, minute-by-minute processor and memory figures, and
+any way for the server to run a command. The agent reports; it can't be told
+to do anything.
 
 ### Threat Watch facts (payload version 2)
 

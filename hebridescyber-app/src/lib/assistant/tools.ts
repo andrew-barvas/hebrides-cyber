@@ -28,6 +28,7 @@ import { loadScanReport } from "../scanReportLoader";
 import { ratingLabel } from "../scorePlanner";
 import { THREAT_API_TIER, THREATS_API_REFUSED, threatsApiAccess } from "../threatWatch/apiV1";
 import { threatWatchEnabled } from "../threatWatch/config";
+import { problemTitle } from "../deviceAgent/posture";
 import { loadExposureList } from "../threatWatch/exposureList";
 import { VERDICTS } from "../threatWatch/reasons";
 import { recentRecheckRuns } from "../threatWatch/recheckRuns";
@@ -406,6 +407,7 @@ export const TOOLS: readonly Tool[] = [
         important: [
           "Only computers with our agent installed are here. One that isn't listed hasn't been checked.",
           "A device that is stale, never reported or whose token has expired has no current evidence, whatever it last said.",
+          "protection_problems is what the last report showed: null means the device hasn't sent its security settings, not that they are fine.",
           `At most ${LISTED} overdue items are listed for each device; overdue_count has them all.`,
           ...(page.pageCount > 1 ? [`This is page ${page.page} of ${page.pageCount}. by_status counts every device.`] : []),
         ],
@@ -420,6 +422,8 @@ export const TOOLS: readonly Tool[] = [
           evaluated_at: d.evaluated_at,
           overdue_count: d.overdue_count,
           due_soon_count: d.due_soon_count,
+          // Our own names for them, not the device's text.
+          protection_problems: d.protection ? d.protection.items.filter((i) => i.state === "problem").map((i) => problemTitle(i.id)) : null,
           quoted_from_device: {
             name: quoted(d.name, 100),
             os: quoted([d.os.name, d.os.version].filter(Boolean).join(" "), 100),

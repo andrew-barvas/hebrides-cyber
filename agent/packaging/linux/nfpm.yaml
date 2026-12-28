@@ -14,9 +14,10 @@ homepage: https://www.hebridescyber.co.uk
 license: MIT
 description: |
   HebridesCyber device patch-audit agent
-  Reports this machine's OS version, installed software and pending updates to
-  HebridesCyber once a day, for the Cyber Essentials 14-day patching check. It
-  collects inventory only: it never scans the network or changes anything.
+  Reports this machine's OS version, installed software, pending updates,
+  security settings, disk space and open ports to HebridesCyber once a day, for
+  the Cyber Essentials 14-day patching check. It never scans the network or
+  changes anything.
 
 # The binary goes in /usr/bin, not /usr/local/bin: /usr/local belongs to the
 # administrator, and sudo on RHEL-family systems leaves it out of its path, so

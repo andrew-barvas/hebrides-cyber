@@ -40,6 +40,24 @@ describe("inventorySchema", () => {
     expect(issueOf({ ...ubuntuInventory(), schema_version: 0 })).toMatch(/^schema_version:/);
   });
 
+  describe("security settings, health and ports", () => {
+    it("reads what the Go agent sends, and leaves an older agent's report alone", () => {
+      for (const os of ["linux", "windows"]) {
+        const r = inventorySchema.parse(golden(os));
+        expect([r.settings?.checked, r.health?.checked, r.ports?.checked], os).toEqual([true, true, true]);
+        expect(r.settings?.items.length, os).toBe(8);
+      }
+      expect(inventorySchema.parse(golden("macos")).settings?.checked).toBe(false);
+      expect(inventorySchema.parse(ubuntuInventory()).settings).toBeUndefined();
+    });
+
+    it("drops a block that doesn't validate, never the whole report", () => {
+      const r = inventorySchema.parse({ ...(golden("linux") as object), settings: { checked: true, items: [{ id: "<b>", state: "on" }] }, health: { checked: true, disks: [{ name: "/", total_mb: 1, used_percent: 101 }] }, ports: { checked: true, open: [{ protocol: "tcp", port: 70000 }] } });
+      expect([r.settings, r.health, r.ports]).toEqual([undefined, undefined, undefined]);
+      expect(r.software.length).toBeGreaterThan(0);
+    });
+  });
+
   describe("Threat Watch facts (schema 2)", () => {
     const facts = () => ({
       dotnet: { checked: true, releases: ["3.5", "4.8.1"], updates: ["KB5137282"], runtimes: [{ name: "Microsoft.NETCore.App", version: "8.0.11" }] },

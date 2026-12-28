@@ -1,5 +1,6 @@
 Filesystem     1024-blocks     Used Available Capacity Mounted on
 /dev/sda1         41152736 37200000   2000000      95% /
+/dev/sdc         1055762868  8396412 993662984       1% /etc/hosts
 tmpfs              4015492        0   4015492       0% /dev/shm
 /dev/sda1         41152736 37200000   2000000      95% /var/lib/docker/x
 /dev/loop3           65536    65536         0     100% /snap/core20/1

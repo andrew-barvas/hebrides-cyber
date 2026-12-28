@@ -88,6 +88,17 @@ func TestWindowsSettingsVariants(t *testing.T) {
 	}
 }
 
+// PowerShell unrolls a list of one: seen on a real PC with only Defender.
+func TestWindowsSettingsWithOneOfEach(t *testing.T) {
+	got := windowsStates(t, `{"firewall":{"name":"Public","on":false},"other_firewall":"ESET Firewall","antivirus":{"name":"Windows Defender","state":397568}}`)
+	if got["firewall"] != on || got["antivirus"] != on || got["antivirus_current"] != on {
+		t.Errorf("got %v", got)
+	}
+	if got := windowsStates(t, `{"firewall":null,"other_firewall":null,"antivirus":null}`); got["firewall"] != unknown || got["antivirus"] != unknown {
+		t.Errorf("nothing read: %v", got)
+	}
+}
+
 func TestWindowsHealth(t *testing.T) {
 	h, err := ParseWindowsHealth(fixture(t, "ps-health.json"))
 	if err != nil || h.StartedAt != "2026-11-19T07:30:00Z" || h.RestartNeeded == nil || !*h.RestartNeeded {

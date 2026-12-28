@@ -84,19 +84,41 @@ const PSPorts = psPrelude + `$n=@{};Get-Process|ForEach-Object{$n[[int]$_.Id]=$_
 	`$t=@(Get-NetTCPConnection -State Listen|ForEach-Object{[pscustomobject]@{protocol='tcp';address=[string]$_.LocalAddress;port=[int]$_.LocalPort;program=[string]$n[[int]$_.OwningProcess]}});` +
 	`ConvertTo-Json -Compress -InputObject $t`
 
+// psList is a list from a PowerShell function, which hands back a list of one
+// as the item by itself.
+type psList[T any] []T
+
+func (l *psList[T]) UnmarshalJSON(data []byte) error {
+	var many []T
+	if json.Unmarshal(data, &many) == nil {
+		*l = many
+		return nil
+	}
+	var one T
+	if err := json.Unmarshal(data, &one); err != nil {
+		return err
+	}
+	*l = psList[T]{one}
+	return nil
+}
+
+type psFirewall struct {
+	Name string `json:"name"`
+	On   bool   `json:"on"`
+}
+
+type psAntivirus struct {
+	Name  string `json:"name"`
+	State int    `json:"state"`
+}
+
 type psSettings struct {
-	Server    *bool `json:"server"`
-	BitLocker *int  `json:"bitlocker"`
-	Firewall  []struct {
-		Name string `json:"name"`
-		On   bool   `json:"on"`
-	} `json:"firewall"`
-	OtherFirewall []string `json:"other_firewall"`
-	Antivirus     []struct {
-		Name  string `json:"name"`
-		State int    `json:"state"`
-	} `json:"antivirus"`
-	Defender *struct {
+	Server        *bool               `json:"server"`
+	BitLocker     *int                `json:"bitlocker"`
+	Firewall      psList[psFirewall]  `json:"firewall"`
+	OtherFirewall psList[string]      `json:"other_firewall"`
+	Antivirus     psList[psAntivirus] `json:"antivirus"`
+	Defender      *struct {
 		On  bool  `json:"on"`
 		Age int64 `json:"age"`
 	} `json:"defender"`
@@ -627,9 +649,14 @@ func ParseDf(out []byte) []inventory.Disk {
 		if err1 != nil || err2 != nil || err3 != nil || used+free <= 0 {
 			continue
 		}
+		name := strings.Join(f[5:], " ")
+		// Containers have single files from the host's disk mounted here.
+		if strings.HasPrefix(name, "/etc/") {
+			continue
+		}
 		seen[f[0]] = true
 		// As df does: out of what people can use, without root's reserve.
-		d := disk(strings.Join(f[5:], " "), (used+free)*1024, used*1024)
+		d := disk(name, (used+free)*1024, used*1024)
 		d.TotalMB = total / 1024
 		disks = append(disks, d)
 	}
