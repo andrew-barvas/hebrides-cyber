@@ -40,7 +40,7 @@ describe("Alerts page", () => {
   it("never guesses On or Off when the switches can't be read", async () => {
     fetchMock.mockResolvedValue({ ok: false });
     render(<AlertsPage />);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't read your switches");
+    expect(await screen.findByText(/Couldn't read your switches/)).toHaveRole("alert");
     expect(screen.queryByText("On")).not.toBeInTheDocument();
     expect(screen.queryByText("Off")).not.toBeInTheDocument();
   });

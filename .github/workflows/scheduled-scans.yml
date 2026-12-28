@@ -216,6 +216,8 @@ jobs:
           # src/lib/email.ts, which skips sending without this key. It was
           # never passed to the workers, so none of those emails ever went.
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          PUSH_PUBLIC_KEY: ${{ secrets.PUSH_PUBLIC_KEY }} # with the private one: alerts on customers' devices
+          PUSH_PRIVATE_KEY: ${{ secrets.PUSH_PRIVATE_KEY }}
           # Decrypts the customer credentials stored encrypted at rest (cloud
           # posture keys, authenticated-scan cookies/passwords, ticket and
           # on-call tokens; src/lib/credentialEncryption.ts). Without it every
