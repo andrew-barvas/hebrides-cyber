@@ -240,7 +240,7 @@ describe("site health", () => {
     fakeBrowser({});
     const result = await checkPlaywrightPageLoad("https://www.example.com/");
     if (result.status !== "checked") throw new Error(result.note);
-    expect(result.siteHealth).toEqual({ speed: null, accessibility: null, outside: null });
+    expect(result.siteHealth).toEqual({ speed: null, accessibility: null, outside: null, timeline: null, savings: null, missing: null, basics: null, phone: null });
   });
 
   it("isn't measured on an error page, which isn't the customer's page", async () => {

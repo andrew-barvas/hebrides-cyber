@@ -16,13 +16,15 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildSignatureHeader } from "./webhooks";
-import { validateNoSsrf } from "./ownership";
+import { DISABLE_AFTER_FAILURES, recordWebhookFailure, recordWebhookSuccess } from "./webhookHealth";
+import { sendWebhook, type AttemptResult, type FetchLike } from "./webhookSend";
+
+export { DELIVERY_TIMEOUT_MS, type AttemptResult, type FetchLike } from "./webhookSend";
+export { DISABLE_AFTER_FAILURES };
 
 export const BACKOFF_MINUTES = [1, 5, 30, 120, 720] as const;
 /** The first attempt plus one per backoff step. */
 export const MAX_ATTEMPTS = BACKOFF_MINUTES.length + 1;
-export const DELIVERY_TIMEOUT_MS = 8_000;
-export const DISABLE_AFTER_FAILURES = 20;
 export const DELIVERY_RETENTION_DAYS = 30;
 
 /** A stable event id from what the event is about, so a re-run produces the same id. */
@@ -62,11 +64,7 @@ export type DeliveryRow = {
   attempt: number;
 };
 
-type HookRow = { id: string; url: string; secret: string; failure_count: number; disabled_at: string | null };
-
-export type AttemptResult = { ok: boolean; responseCode: number | null; error: string | null; durationMs: number };
-
-export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+type HookRow = { id: string; name: string | null; url: string; secret: string; failure_count: number; disabled_at: string | null };
 
 /** The exact bytes sent: the stored body with this attempt's time. */
 export function deliveryBody(row: Pick<DeliveryRow, "payload">, sentAt: string): string {
@@ -81,23 +79,6 @@ export function deliveryHeaders(row: Pick<DeliveryRow, "id" | "event_id" | "even
     "hc-event-id": row.event_id,
     "hc-event": row.event_type,
   };
-}
-
-async function attempt(url: string, headers: Record<string, string>, body: string, fetchImpl: FetchLike): Promise<AttemptResult> {
-  const started = Date.now();
-  try {
-    await validateNoSsrf(url);
-  } catch (err) {
-    return { ok: false, responseCode: null, error: `Refused: ${(err as Error).message}`.slice(0, 500), durationMs: 0 };
-  }
-  try {
-    const res = await fetchImpl(url, { method: "POST", headers, body, redirect: "manual", signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS) });
-    const durationMs = Date.now() - started;
-    return res.ok ? { ok: true, responseCode: res.status, error: null, durationMs } : { ok: false, responseCode: res.status, error: `HTTP ${res.status}`, durationMs };
-  } catch (err) {
-    const e = err as Error;
-    return { ok: false, responseCode: null, error: (e.name === "TimeoutError" ? "Timed out" : "Could not connect").slice(0, 500), durationMs: Date.now() - started };
-  }
 }
 
 export type DeliverySummary = { claimed: number; succeeded: number; retrying: number; dead: number; deadIds: Array<{ id: string; owner: string }>; errors: string[] };
@@ -119,7 +100,7 @@ export async function deliverDueWebhooks(supabase: SupabaseClient, opts: Deliver
   if (rows.length === 0) return out;
 
   const hookIds = [...new Set(rows.map((r) => r.webhook_id))];
-  const { data: hookData, error: hookError } = await supabase.from("webhooks").select("id, url, secret, failure_count, disabled_at").in("id", hookIds);
+  const { data: hookData, error: hookError } = await supabase.from("webhooks").select("id, name, url, secret, failure_count, disabled_at").in("id", hookIds);
   if (hookError) {
     out.errors.push(`could not read webhooks: ${hookError.message}`);
     // Put them back for the next run rather than leaving them claimed.
@@ -138,7 +119,7 @@ export async function deliverDueWebhooks(supabase: SupabaseClient, opts: Deliver
     } else {
       const sentAt = now.toISOString();
       const body = deliveryBody(row, sentAt);
-      result = await attempt(hook.url, deliveryHeaders(row, hook.secret, body, Math.floor(now.getTime() / 1000)), body, fetchImpl);
+      result = await sendWebhook(hook.url, deliveryHeaders(row, hook.secret, body, Math.floor(now.getTime() / 1000)), body, fetchImpl);
     }
 
     const base = { attempt: attemptNo, response_code: result.responseCode, error: result.error, duration_ms: result.durationMs, claimed_at: null, claimed_by: null };
@@ -163,16 +144,12 @@ export async function deliverDueWebhooks(supabase: SupabaseClient, opts: Deliver
 
     if (hook && !hook.disabled_at) {
       if (result.ok) {
-        if (hook.failure_count !== 0) hook.failure_count = 0;
-        await supabase.from("webhooks").update({ failure_count: 0, last_success_at: now.toISOString() }).eq("id", hook.id);
+        hook.failure_count = 0;
+        await recordWebhookSuccess(supabase, hook.id, now);
       } else {
-        hook.failure_count += 1;
-        const hookPatch: Record<string, unknown> = { failure_count: hook.failure_count, last_failure_at: now.toISOString() };
-        if (hook.failure_count >= DISABLE_AFTER_FAILURES) {
-          hookPatch.disabled_at = now.toISOString();
-          hook.disabled_at = now.toISOString();
-        }
-        await supabase.from("webhooks").update(hookPatch).eq("id", hook.id);
+        const after = await recordWebhookFailure(supabase, { ...hook, owner: row.owner }, result.error ?? "Failed", now);
+        hook.failure_count = after.failureCount;
+        hook.disabled_at = after.disabledAt;
       }
     }
   }

@@ -72,6 +72,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "webhook.created": show("keys", "Webhook added", ["url", "name", "events"]),
   "webhook.events_changed": show("keys", "Webhook events changed", ["events"]),
   "webhook.removed": show("keys", "Webhook removed"),
+  "webhook.turned_on": show("keys", "Webhook turned back on"),
   "webhook_delivery.redelivered": show("keys", "Webhook delivery sent again"),
   "webhook_delivery.dead": show("keys", "Webhook delivery given up", [], "system"),
   "siem_integration.created": show("keys", "SIEM connection added", ["type", "endpoint"]),

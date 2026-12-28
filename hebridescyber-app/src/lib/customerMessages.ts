@@ -83,6 +83,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       { id: "ownership", title: "Proof that you own a site", when: "We can't re-confirm it: 14 days before scans would stop, 3 days before, and on the day.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "repository", title: "Repository not linked to a site", when: "A repository you connected isn't being scanned because it has no site. Once per repository.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "chat-broken", title: "Slack or Teams stopped working", when: "A message to your channel isn't accepted. Once until it works again.", goesTo: OWNER, control: { note: ALWAYS } },
+      { id: "webhook-off", title: "Webhook switched off", when: "A webhook didn't accept 20 messages in a row, so we stopped sending to it.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "two-factor", title: "Two-factor sign-in needed", when: "Your team's owner asks everyone to use it and you haven't set it up.", goesTo: "Email to that team member", control: { note: ALWAYS } },
       { id: "document-request", title: "Document request", when: "Someone asks for a document on your public profile. They are emailed your answer.", goesTo: OWNER, control: { note: "Only for documents you offer on request" } },
     ],

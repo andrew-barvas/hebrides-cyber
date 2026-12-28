@@ -43,6 +43,10 @@ vi.mock("@/lib/audit", () => ({
   logAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
+const { planGateMock } = vi.hoisted(() => ({ planGateMock: vi.fn() }));
+vi.mock("@/lib/planAccess", () => ({ planGate: planGateMock }));
+
+import { logAuditEvent } from "@/lib/audit";
 import handler from "@/pages/api/webhooks";
 
 const OWNER_ID = "33333333-3333-3333-3333-333333333333";
@@ -57,6 +61,7 @@ describe("POST /api/webhooks", () => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
     resolve4Mock.mockReset();
     resolve6Mock.mockReset();
+    planGateMock.mockReset().mockResolvedValue("allowed");
   });
 
   it("rejects a non-https URL", async () => {
@@ -94,6 +99,45 @@ describe("POST /api/webhooks", () => {
     const { req, res } = mockReqRes("POST", { url: "https://example.com/hook" });
     await handler(req, res);
     expect(res._getStatusCode()).toBe(201);
+  });
+
+  it("refuses a Teams link Microsoft has switched off", async () => {
+    const { req, res } = mockReqRes("POST", { url: "https://tenant.webhook.office.com/webhookb2/abc" });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(400);
+    expect(res._getJSONData().error).toMatch(/switched off/);
+  });
+
+  it("asks for Pro before adding a chat channel, as the other chat alerts do", async () => {
+    planGateMock.mockResolvedValue("denied");
+    const { req, res } = mockReqRes("POST", { url: "https://hooks.slack.com/services/T/B/x" });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(403);
+  });
+
+  it("never sends back, or records, the key inside a link", async () => {
+    resolve4Mock.mockResolvedValue(["93.184.216.34"]);
+    resolve6Mock.mockRejectedValue(new Error("ENODATA"));
+    const url = "https://hooks.slack.com/services/T/B/s3cret";
+    const row = { id: "wh-1", name: null, url, events: ["scan.completed"], created_at: "2026-01-01T00:00:00Z" };
+    queues.webhooks = [{ data: [], error: null }, { data: row, error: null }, { data: [row], error: null }];
+    const created = mockReqRes("POST", { url });
+    await handler(created.req, created.res);
+    expect(created.res._getJSONData()).toMatchObject({ kind: "slack" });
+    const listed = mockReqRes("GET");
+    await handler(listed.req, listed.res);
+    expect(listed.res._getJSONData().webhooks[0]).toMatchObject({ kind: "slack" });
+    expect(created.res._getData() + listed.res._getData() + JSON.stringify(vi.mocked(logAuditEvent).mock.calls.map((c) => c[1]))).not.toContain("s3cret");
+  });
+
+  it("removes one named in the address, and says when there was nothing to remove", async () => {
+    queues.webhooks = [{ data: [{ id: "wh-1" }], error: null }, { data: [], error: null }];
+    const query = createMocks<NextApiRequest, NextApiResponse>({ method: "DELETE", query: { id: "wh-1" } });
+    await handler(query.req, query.res);
+    expect(query.res._getStatusCode()).toBe(200);
+    const again = mockReqRes("DELETE", { id: "wh-1" });
+    await handler(again.req, again.res);
+    expect(again.res._getStatusCode()).toBe(404);
   });
 
   it("rejects an unsupported HTTP method", async () => {
