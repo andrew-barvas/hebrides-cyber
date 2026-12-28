@@ -8,7 +8,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
+import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
+import { requireTester } from "@/lib/engagementStaff";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { findingFields } from "@/lib/engagementFindingFields";
 import { loadEngagement } from "@/lib/engagements";
@@ -23,17 +25,26 @@ const bodySchema = z.discriminatedUnion("action", [
 const NOT_READY = "The library isn't available yet (database migration 159 pending).";
 const USED = "There is already an entry with that title. Change the title, or delete the old one first.";
 
+type DbError = { code?: string; message: string };
+const sendFailed = (res: NextApiResponse, error: DbError) => (isMissingSchemaError(error) ? res.status(503).json({ error: NOT_READY }) : res.status(500).json({ error: error.message }));
+
+async function list(res: NextApiResponse, forTester = false) {
+  res.setHeader("Cache-Control", "private, no-store");
+  const entries = await listLibrary(supabaseAdmin);
+  if (entries.ok) return res.status(200).json({ entries: entries.data });
+  return forTester ? respondInternalError(res, "admin/finding-library", entries.error) : sendFailed(res, entries.error);
+}
+
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const adminId = await requireAdmin(req);
+  // A tester with a live assignment reads the wording. Saving and deleting stay with us.
+  if (!adminId && req.method === "GET" && (await requireTester(req))?.assignments.length) return list(res, true);
   if (!adminId) return res.status(403).json({ error: "Admin access required" });
   const db = supabaseAdmin;
   res.setHeader("Cache-Control", "private, no-store");
-  const failed = (error: { code?: string; message: string }) => (isMissingSchemaError(error) ? res.status(503).json({ error: NOT_READY }) : res.status(500).json({ error: error.message }));
+  const failed = (error: DbError) => sendFailed(res, error);
 
-  if (req.method === "GET") {
-    const entries = await listLibrary(db);
-    return entries.ok ? res.status(200).json({ entries: entries.data }) : failed(entries.error);
-  }
+  if (req.method === "GET") return list(res);
   if (req.method !== "POST") {
     res.setHeader("Allow", "GET, POST");
     return res.status(405).json({ error: "Method not allowed" });

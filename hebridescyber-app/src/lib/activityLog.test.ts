@@ -71,6 +71,25 @@ describe("loadActivity", () => {
     expect(rows[0]).toMatchObject({ who: "Hebrides Cyber", actor: null, actor_email: null });
   });
 
+  it("calls a tester the testing team, still after they are taken off, and only on the account they tested", async () => {
+    const act = { action: "engagement_secret.opened", actor: MEMBER, actor_email: "member@example.test" };
+    seed(event(act));
+    db.tables.engagement_tester_access = [{ id: "t", owner: OWNER, tester_id: MEMBER, removed_at: "2026-12-21T00:00:00Z" }];
+    expect((await load()).rows[0]).toMatchObject({ who: "Testing team", actor: null, actor_email: null });
+    // What they do here outside testing is their own.
+    seed(event({ action: "webhook.created", actor: MEMBER, actor_email: "member@example.test" }));
+    expect((await load()).rows[0]).toMatchObject({ who: "member@example.test" });
+    seed(event(act));
+    db.tables.engagement_tester_access = [{ id: "t", owner: OTHER, tester_id: MEMBER, removed_at: null }];
+    expect((await load()).rows[0]).toMatchObject({ who: "member@example.test" });
+  });
+
+  it("fails rather than name a tester when it can't tell who is one, but not before the table exists", async () => {
+    seed(event({ actor: MEMBER, actor_email: "member@example.test" }));
+    db.fail({ table: "engagement_tester_access", op: "select", message: "down" });
+    expect(await loadActivity(db.client, OWNER, { window: WINDOW, limit: 50 })).toMatchObject({ ok: false });
+  });
+
   it("fails rather than name staff when it can't tell who is staff", async () => {
     seed(event({ actor: STAFF }));
     db.fail({ table: "users", op: "select", message: "down" });

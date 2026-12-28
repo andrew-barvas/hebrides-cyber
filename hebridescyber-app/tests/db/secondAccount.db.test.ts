@@ -138,6 +138,7 @@ const CASES: Case[] = [
   // No such finding: the owner is told so, and the other account that there is no engagement.
   { ...c("engagements/[id]/risks", "POST", "booked", (i) => ({ action: "end", decisionId: i.booked })), owner: 409 },
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
+  { ...c("testing/[id]", "GET", "engagement"), staff: true, refusals: [401] }, // only a tester assigned to it
   c("exploitability/assessments/[id]", "GET", "assessment"),
   c("v1/engagements/[id]", "GET", "engagement"),
   c("v1/engagements/[id]/findings", "GET", "engagement"),
