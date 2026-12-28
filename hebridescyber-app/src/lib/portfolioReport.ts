@@ -31,6 +31,8 @@ export type PortfolioInput = {
   branding?: ReportBranding;
   /** Set when the report covers one of the agency's clients (clients.ts), not every site. */
   clientName?: string;
+  /** Their logo, beside the agency's (clientLogos.ts). */
+  clientLogoUrl?: string;
   now?: Date;
   /** Days the change column and chart cover (default TREND_DAYS). */
   trendDays?: number;
@@ -161,6 +163,7 @@ export function renderPortfolioReportHtml(input: PortfolioInput): string {
   const branding = input.branding;
   const brandName = branding?.name?.trim() || (branding ? "Security Report" : "Hebrides Cyber");
   const logo = safeLogoUrl(branding?.logoUrl);
+  const clientLogo = safeLogoUrl(input.clientLogoUrl);
   const e = escapeHtml;
   const generated = now.toISOString().slice(0, 10);
   const average = ratingFor(summary.averageScore);
@@ -213,7 +216,7 @@ export function renderPortfolioReportHtml(input: PortfolioInput): string {
   h1 { font-size: 22px; margin: 0; color: #0b3d5b; } h2 { font-size: 15px; margin: 22px 0 8px; color: #0b3d5b; border-bottom: 1px solid #d5dde5; padding-bottom: 4px; }
   h3 { font-size: 13px; margin: 14px 0 4px; }
   .head { display: flex; align-items: center; gap: 12px; border-bottom: 3px solid #0b3d5b; padding-bottom: 12px; }
-  .head img { height: 40px; max-width: 160px; object-fit: contain; }
+  .head img { height: 40px; max-width: 160px; object-fit: contain; } .head div { flex: 1; }
   .muted { color: ${REPORT_MUTED}; } .warn { color: #b45309; font-weight: bold; }
   .overview { display: flex; gap: 18px; margin-top: 14px; }
   .score { min-width: 140px; text-align: center; border: 2px solid ${average.colour}; border-radius: 8px; padding: 12px; }
@@ -228,7 +231,7 @@ export function renderPortfolioReportHtml(input: PortfolioInput): string {
   .foot { margin-top: 26px; border-top: 1px solid #d5dde5; padding-top: 8px; font-size: 10px; color: ${REPORT_MUTED}; }
 </style></head>
 <body>
-  <div class="head">${logo ? `<img src="${e(logo)}" alt="" />` : ""}<div><h1>${input.clientName ? "Security report" : "Security portfolio"}</h1><div class="muted">${e(brandName)}${input.clientName ? ` · Prepared for ${e(input.clientName)}` : ""} · ${summary.sites.length} site${summary.sites.length === 1 ? "" : "s"} · generated ${e(generated)}</div></div></div>
+  <div class="head">${logo ? `<img src="${e(logo)}" alt="" />` : ""}<div><h1>${input.clientName ? "Security report" : "Security portfolio"}</h1><div class="muted">${e(brandName)}${input.clientName ? ` · Prepared for ${e(input.clientName)}` : ""} · ${summary.sites.length} site${summary.sites.length === 1 ? "" : "s"} · generated ${e(generated)}</div></div>${clientLogo ? `<img src="${e(clientLogo)}" alt="" />` : ""}</div>
 
   <div class="overview">
     <div class="score"><b>${summary.averageScore ?? "—"}</b><span>average score across ${summary.scanned} scanned site${summary.scanned === 1 ? "" : "s"}</span></div>

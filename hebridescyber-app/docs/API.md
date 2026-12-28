@@ -1838,6 +1838,13 @@ Reads are limited to 600 an hour, edits to 120.
   proof, so `confirmed` can't be sent. Audited as
   `asset.context_changed`, `asset.ownership_changed`, `asset.responsible_changed`, `asset.retired` and
   `asset.reactivated`.
+- `POST /api/asset-register/import { fileName, dataUrl }` reads an .xlsx or .csv
+  (up to 5 MB and 5,000 rows) and answers `{ rows, ignored }`: each row with its
+  `outcome` (`update`, `add`, `same` or `problem`), `changes` and `reason`, and
+  the columns not used. It saves nothing. `POST { rows }` saves up to 25 of
+  those rows, comparing them again first, and answers `{ results }`. `403` for
+  members and auditors. 30 files and 400 saves an hour. Audited per asset, as
+  editing by hand is, and as `kit_item.created` for new office kit.
 - `PUT /api/asset-register/site { monitoredTargetId, criticality, environment }`
   is the monitored-sites card's save: the same write as the register, so the
   two always agree. Works with the flag off; owner or team admin.
