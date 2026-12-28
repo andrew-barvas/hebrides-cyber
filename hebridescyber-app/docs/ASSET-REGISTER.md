@@ -789,6 +789,28 @@ spreadsheet formula injection. **CSV only: no XLSX, no new npm dependency**
 rate limited, and audited (`asset.exported`, with the filter and the row
 count, never the rows).
 
+### 8.4a Importing a list
+
+**Built 2026-12-28** as `POST /api/asset-register/import`
+(`src/lib/assetRegister/importList.ts` compares, `importStore.ts` saves), with
+"Import a list" on the register page for anyone who may edit. An .xlsx or .csv
+with a Name column, up to 5,000 rows. The page shows what each row would do
+before anything is saved.
+
+- **Matching** is by hostname, label or your own name, ignoring case. A name
+  that fits two assets, or a second row for the same asset, is reported, never
+  guessed.
+- **Changing:** owner, your name, criticality, environment and notes, through
+  the same `editAsset` as editing by hand, so roles, history, the audit log
+  and the monitored-site mirror are the same. An empty cell changes nothing.
+- **Adding** is office kit only, by the account owner on Pro and up, within
+  Kit Watch's own limit. A website has to be proved and monitored first, and a
+  device joins when its agent reports, so those rows say so.
+- **Never taken from a file:** internet-facing, whose it is, status and dates.
+  Those come from evidence.
+- Importing the same file twice changes nothing the second time, so a list
+  that stopped half-way is simply imported again.
+
 ### 8.5 UX
 
 - **WCAG 2.2 AA:** status and internet-facing use an icon plus text, never
