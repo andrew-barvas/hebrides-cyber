@@ -26,12 +26,14 @@ import { RecheckNotice } from "@/components/RecheckNotice";
 import { ScanFailedNotice } from "@/components/ScanFailedNotice";
 import { CancelScan } from "@/components/CancelScan";
 import { assessCeReadiness } from "@/lib/cyberEssentialsReadiness";
-import { findPreviousFindingsClient, findScoreHistoryClient } from "@/lib/clientScanHistory";
+import { findPreviousFindingsClient, findScoreHistoryClient, findSpeedHistoryClient } from "@/lib/clientScanHistory";
 import { TICKET_PROVIDERS } from "@/lib/ticketProviderList";
 import { checkBreakdown } from "@/lib/checkBreakdown";
 import { fetchExecutiveReport } from "@/lib/executiveReportClient";
 import { signedInCrawlStatus } from "@/lib/signedInCrawlStatus";
 import { checkGaps } from "@/lib/checkGaps";
+import { SiteHealthSection } from "@/components/SiteHealthSection";
+import type { SiteHealth, SpeedPoint } from "@/lib/siteHealth";
 import { CheckGaps } from "@/components/CheckGaps";
 import { pickRepoForTarget, type RepoConnectionRow } from "@/lib/repoTargets";
 import { useAppSession } from "@/components/app-shell/AppShell";
@@ -222,7 +224,7 @@ type ScanResult = {
     scriptInventory?: ScriptInventoryResult;
     apiSpec?: ApiSpecResult;
     /** Only the fields the report reads (playwright.ts). */
-    playwright?: { finalUrl?: string; screenshot?: unknown };
+    playwright?: { finalUrl?: string; screenshot?: unknown; siteHealth?: SiteHealth };
     findings?: Finding[];
     /** Threat Watch snapshot (threatWatch/scanSnapshot.ts); read with readScanThreatWatch. */
     threat_watch?: unknown;
@@ -473,6 +475,7 @@ export default function ScanDetailPage() {
   const [diff, setDiff] = useState<FindingsDiff | null>(null);
   const [filter, setFilter] = useState<"all" | "new" | "fixed">("all");
   const [scoreHistory, setScoreHistory] = useState<ScorePoint[]>([]);
+  const [speedHistory, setSpeedHistory] = useState<SpeedPoint[]>([]);
   const [hasTicketIntegration, setHasTicketIntegration] = useState(false);
   const [connectedRepo, setConnectedRepo] = useState<string | null>(null);
   const [wizardMode, setWizardMode] = useState(false);
@@ -567,6 +570,13 @@ export default function ScanDetailPage() {
       .then(setScoreHistory)
       .catch(() => {
         // Non-fatal — the report still renders fully without the trend chart.
+      });
+    const mainContentMs = result.results.playwright?.siteHealth?.speed?.largestPaintMs;
+    if (mainContentMs == null) return;
+    findSpeedHistoryClient(result.scan_id, result.results.target_url, mainContentMs, result.created_at)
+      .then(setSpeedHistory)
+      .catch(() => {
+        // Non-fatal, like the score trend.
       });
   }, [result]);
 
@@ -853,6 +863,7 @@ export default function ScanDetailPage() {
 
           {/* Third-party script inventory (PCI DSS 6.4.3) */}
           <ScriptInventorySection inventory={result.results?.scriptInventory} />
+          <SiteHealthSection health={result.results?.playwright?.siteHealth} history={speedHistory.at(-1)?.date === result.created_at ? speedHistory : []} />
           {sessionToken && <EstateScreenshots scanId={result.scan_id} token={sessionToken} />}
           <PageScreenshotSection
             screenshot={result.results?.playwright?.screenshot}

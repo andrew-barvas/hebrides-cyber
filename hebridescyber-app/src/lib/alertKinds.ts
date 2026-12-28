@@ -1,6 +1,6 @@
 // The alerts about a customer's own sites that they can switch off one by one
 // (subscriptions.alerts_off, migration 130). Everything is on until switched off.
-export const ALERT_KINDS = ["new_hostnames", "dns_changes", "new_services", "lookalike_domains", "certificates", "hosts_gone", "quiet_devices"] as const;
+export const ALERT_KINDS = ["new_hostnames", "dns_changes", "new_services", "lookalike_domains", "certificates", "hosts_gone", "quiet_devices", "slow_site"] as const;
 export type AlertKind = (typeof ALERT_KINDS)[number];
 
 export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
@@ -11,6 +11,7 @@ export const ALERT_KIND_LABELS: Record<AlertKind, string> = {
   certificates: "A site's certificate is about to run out, or comes from a new issuer",
   hosts_gone: "One of your web addresses disappears from DNS and is still gone a day later",
   quiet_devices: "A device with the agent hasn't reported for two weeks",
+  slow_site: "A site loads much more slowly than usual, two scans in a row",
 };
 
 /** What's stored, without anything we don't recognise. */

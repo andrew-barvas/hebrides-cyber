@@ -74,6 +74,8 @@ const NOT_OURS: Record<string, string> = {
   "account/two-factor": "Looks only in the caller's own list of authenticators.",
   "account/ticket-integration": "Linear's team id, sent with the caller's own Linear key.",
   "engagements/index": "The owner's id is read only from an admin.",
+  "threat-follows/confirm": "No account: the random token we emailed is the only key. threatFollows.test.ts tries another's.",
+  "threat-follows/stop": "No account: the random token we emailed is the only key. threatFollows.test.ts tries another's.",
   "work/index": "Filters the caller's own list by person.",
 };
 /** How a route outside the path list takes an id, or lets a caller name another account. */

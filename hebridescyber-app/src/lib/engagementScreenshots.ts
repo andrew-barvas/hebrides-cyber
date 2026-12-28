@@ -1,4 +1,4 @@
-// Screenshots as evidence on an engagement's findings (migration 160).
+// Screenshots as evidence on an engagement's findings (migration 164).
 //
 // Each picture is a file in a private bucket, sealed with a random key of its
 // own; that key is kept in the database, sealed with CREDENTIALS_ENC_KEY. So the

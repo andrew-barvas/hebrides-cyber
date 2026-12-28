@@ -31,7 +31,7 @@ const EPSS_NOTE = "The likelihood is FIRST's EPSS score: the chance that attacke
 
 export function changeLine(c: ThreatChange): string {
   if (c.kind === "likelihood") return `${c.cve_id} is now more likely to be used in attacks: ${percent(c.to_score)}, up from ${percent(c.from_score)}.`;
-  return `${FEED_LABELS[c.source as AdvisoryFeed] ?? "The vendor"} changed its fix advice for ${c.cve_id}. Check that the update you installed is still the one it recommends.`;
+  return `${c.source === "nvd" ? "The vendor" : (FEED_LABELS[c.source as AdvisoryFeed] ?? "The vendor")} changed its fix advice for ${c.cve_id}. Check that the update you installed is still the one it recommends.`;
 }
 
 export function changeTitle(threat: ThreatMeta, changes: ThreatChange[]): string {

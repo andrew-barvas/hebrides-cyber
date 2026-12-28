@@ -1,0 +1,262 @@
+// GA-02: the packaged GitHub Action (action/index.js) run against the real
+// /api/v1 routes. Customers' builds run whatever is on `master`, so a field
+// renamed in a route has to fail here, not in their pipelines. Only the
+// database, the caller's key and the outside world are stand-ins: every
+// request the Action sends and every answer it reads is the real one.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createMocks } from "node-mocks-http";
+import type { NextApiHandler, NextApiRequest, NextApiResponse } from "next";
+import { fakeSupabase, type FakeCall, type FakeResult } from "@/lib/phishing/testFixtures";
+
+const db = vi.hoisted(() => ({ from: null as unknown as (table: string) => unknown }));
+vi.mock("@/lib/apiAuth", () => ({
+  requireApiScope: vi.fn(async (req: NextApiRequest, res: NextApiResponse) => {
+    if (req.headers.authorization === "Bearer hc_test_key") return { ownerId: "owner-1", via: "key" };
+    res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return null;
+  }),
+  supabaseAdmin: { from: (table: string) => db.from(table) },
+}));
+vi.mock("@/lib/ownership", async (orig) => ({ ...(await orig<typeof import("@/lib/ownership")>()), validateNoSsrf: vi.fn(async () => {}), isDomainVerified: vi.fn(async () => true) }));
+vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: vi.fn(async () => ({ allowed: true })) }));
+vi.mock("@/lib/freeTier", () => ({ isFreeTierExhausted: vi.fn(async () => false), FREE_TIER_EXHAUSTED_MESSAGE: "used" }));
+vi.mock("@/lib/onDemandScanTrigger", () => ({ triggerOnDemandWorkflow: vi.fn(async () => {}) }));
+vi.mock("@/lib/planAccess", async (orig) => ({ ...(await orig<typeof import("@/lib/planAccess")>()), hasProAccess: vi.fn(async () => true) }));
+
+import scansRoute from "@/pages/api/v1/scans";
+import scanRoute from "@/pages/api/v1/scans/[id]";
+import dependencyRoute from "@/pages/api/v1/dependency-diff";
+
+const require = createRequire(import.meta.url);
+const action = require(path.resolve(process.cwd(), "..", "action", "index.js")) as { main: () => Promise<void> };
+
+const API = "https://www.hebridescyber.co.uk";
+const SCAN_ID = "b3f1c2d4-0000-4000-8000-000000000001";
+const TARGET = "https://shop.example.com";
+const finding = (checkId: string, severity: string) => ({ checkId, severity, title: `Title of ${checkId}`, detail: "d" });
+
+let dir: string;
+let log: string[];
+let tables: { status: string; findings: unknown[] | null; previous: unknown[] | null; triage: unknown[] };
+/** Answers given before the scan route is asked, one per status check. */
+let interruptions: Array<() => Response | Promise<Response>>;
+let statusChecks: number;
+const savedEnv = { ...process.env };
+
+const answer = (c: FakeCall): FakeResult => {
+  if (c.table === "scans") {
+    if (c.op === "insert") return { data: { id: SCAN_ID } };
+    if (c.filters.some((f) => f[0] === "neq")) return { data: tables.previous ? [{ id: "earlier", target_url: TARGET, scan_results: [{ results: { findings: tables.previous } }] }] : [] };
+    // Only the scan it was given: an Action that lost the id must not be handed a report.
+    const id = c.filters.find((f) => f[0] === "eq" && f[1] === "id");
+    if (id) return id[2] !== SCAN_ID ? { data: null } : { data: { id: SCAN_ID, owner: "owner-1", target_url: TARGET, status: tables.status, created_at: "2026-12-20T10:00:00Z" } };
+    return { data: null };
+  }
+  if (c.table === "scan_results") return { data: tables.findings ? { score: 81, summary: "s", created_at: "2026-12-20T10:02:00Z", results: { findings: tables.findings } } : null };
+  if (c.table === "finding_triage") return { data: tables.triage };
+  return { data: [] };
+};
+
+async function callRoute(route: NextApiHandler, url: URL, init: RequestInit, query: Record<string, string> = {}): Promise<Response> {
+  const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+    method: (init.method ?? "GET") as "GET",
+    query: { ...Object.fromEntries(url.searchParams), ...query },
+    headers: Object.fromEntries(new Headers(init.headers).entries()),
+    body: init.body ? JSON.parse(init.body as string) : undefined,
+  });
+  await route(req, res);
+  return new Response(res._getData(), { status: res.statusCode, headers: { "content-type": "application/json" } });
+}
+
+const OSV = {
+  id: "GHSA-aaaa-bbbb-cccc",
+  aliases: ["CVE-2021-1234"],
+  summary: "Prototype pollution",
+  database_specific: { severity: "HIGH" },
+  affected: [{ package: { ecosystem: "npm", name: "lodash" }, ranges: [{ type: "SEMVER", events: [{ introduced: "0" }, { fixed: "4.17.21" }] }] }],
+};
+
+const fakeFetch = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
+  const url = new URL(String(input));
+  if (url.origin === API) {
+    if (url.pathname === "/api/v1/scans") return callRoute(scansRoute, url, init);
+    if (url.pathname === "/api/v1/dependency-diff") return callRoute(dependencyRoute, url, init);
+    const id = /^\/api\/v1\/scans\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (id) {
+      statusChecks++;
+      const interrupted = interruptions.shift();
+      return interrupted ? interrupted() : callRoute(scanRoute, url, init, { id });
+    }
+  }
+  if (url.hostname === "api.osv.dev") {
+    if (url.pathname.endsWith("/querybatch")) {
+      const { queries } = JSON.parse(init.body as string) as { queries: Array<{ package?: { name?: string; purl?: string } }> };
+      return Response.json({ results: queries.map((q) => (JSON.stringify(q).includes("lodash") ? { vulns: [{ id: OSV.id }] } : {})) });
+    }
+    return Response.json(OSV);
+  }
+  throw new Error(`Unexpected request to ${url}`);
+};
+
+async function run(inputs: Record<string, string>) {
+  for (const [k, v] of Object.entries({ "api-key": "hc_test_key", "target-url": TARGET, ...inputs })) process.env[`INPUT_${k.toUpperCase()}`] = v;
+  const done = action.main().then(() => null, (err: Error) => err);
+  await vi.runAllTimersAsync();
+  const err = await done;
+  // fail() throws to stop the run; anything else is a crash.
+  if (err && process.exitCode !== 1) throw err;
+  const failed = process.exitCode === 1;
+  process.exitCode = undefined;
+  const outputs = Object.fromEntries(readFileSync(path.join(dir, "output"), "utf8").split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  return { failed, outputs, out: log.join("\n") };
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), "hebrides-action-"));
+  for (const f of ["output", "summary"]) writeFileSync(path.join(dir, f), "");
+  process.env.GITHUB_OUTPUT = path.join(dir, "output");
+  process.env.GITHUB_STEP_SUMMARY = path.join(dir, "summary");
+  delete process.env.GITHUB_REPOSITORY;
+  tables = { status: "completed", findings: [], previous: [], triage: [] };
+  interruptions = [];
+  statusChecks = 0;
+  log = [];
+  db.from = fakeSupabase(answer).client.from as unknown as typeof db.from;
+  vi.spyOn(console, "log").mockImplementation((line: string) => void log.push(line));
+  vi.stubGlobal("fetch", fakeFetch);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now: new Date("2026-12-20T10:05:00Z") });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  process.env = { ...savedEnv };
+  process.exitCode = undefined;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("the GitHub Action against the real scan routes", () => {
+  it("fails the build on a new high finding, and reports the score, count and link", async () => {
+    tables = { ...tables, findings: [finding("tls.weak", "high"), finding("dns.spf", "low")], previous: [finding("dns.spf", "low")] };
+    const { failed, outputs, out } = await run({});
+    expect(out).toContain("NEW [high] Title of tls.weak");
+    expect(out).toContain('1 new finding(s) at or above "high"');
+    expect(outputs).toEqual({ score: "81", "compared-to-previous-scan": "true", "new-finding-count": "1", "report-url": `${API}/dashboard/scans/${SCAN_ID}` });
+    expect(failed).toBe(true);
+  });
+
+  it("passes when the new finding has been accepted, and says so", async () => {
+    tables = {
+      ...tables,
+      findings: [finding("tls.weak", "high")],
+      triage: [{ id: "t1", owner: "owner-1", target_host: "shop.example.com", check_id: "tls.weak", state: "accepted_risk", reason: "documented", expires_at: null, created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z" }],
+    };
+    const { failed, out } = await run({});
+    expect(out).toContain("triaged (accepted_risk), not counted");
+    expect(failed).toBe(false);
+  });
+
+  it("passes the first scan of a site, which has nothing to compare with", async () => {
+    tables = { ...tables, findings: [finding("tls.weak", "critical")], previous: null };
+    const { failed, outputs, out } = await run({});
+    expect(out).toContain("First scan of this target");
+    expect(outputs["compared-to-previous-scan"]).toBe("false");
+    expect(failed).toBe(false);
+  });
+
+  it("waits while the scan is queued or running, and fails when it failed", async () => {
+    tables = { ...tables, status: "queued", findings: null };
+    interruptions = [() => callRoute(scanRoute, new URL(API), { headers: { Authorization: "Bearer hc_test_key" } }, { id: SCAN_ID }).then((r) => ((tables.status = "failed"), r))];
+    const { failed, out } = await run({});
+    expect(statusChecks).toBe(2);
+    expect(out).toContain("Scan failed while running");
+    expect(failed).toBe(true);
+  });
+
+  it("shows our reason when the scan can't be queued", async () => {
+    const { failed, out } = await run({ "api-key": "wrong" });
+    expect(out).toContain("HTTP 401): Use: Authorization: Bearer <api-key>");
+    expect(failed).toBe(true);
+  });
+});
+
+describe("the Node version it asks for", () => {
+  it("is one GitHub's runners still have", () => {
+    expect(readFileSync(path.resolve(process.cwd(), "..", "action", "action.yml"), "utf8")).toMatch(/using: "node24"/);
+  });
+});
+
+describe("a status check that goes wrong", () => {
+  const lost = () => Promise.reject(new TypeError("fetch failed"));
+  const proxyError = () => new Response("<html>Bad gateway</html>", { status: 502 });
+  const busy = () => Response.json({ error: "Rate limit exceeded" }, { status: 429 });
+  const page = () => new Response("<html>Starting</html>", { status: 200 });
+
+  it("is tried again: one lost answer doesn't fail a build whose scan is fine", async () => {
+    interruptions = [lost, proxyError, busy, page];
+    const { failed, outputs } = await run({});
+    expect(statusChecks).toBe(5);
+    expect(outputs.score).toBe("81");
+    expect(failed).toBe(false);
+  });
+
+  it("fails after a minute of nothing else, never passes", async () => {
+    interruptions = Array.from({ length: 500 }, () => proxyError);
+    const { failed, outputs, out } = await run({});
+    expect(statusChecks).toBe(12);
+    expect(out).toContain("Could not check scan status (HTTP 502)");
+    expect(outputs).toEqual({});
+    expect(failed).toBe(true);
+  });
+
+  it("starts the count again after a good answer", async () => {
+    tables = { ...tables, status: "running", findings: null };
+    const running = () => callRoute(scanRoute, new URL(API), { headers: { Authorization: "Bearer hc_test_key" } }, { id: SCAN_ID });
+    interruptions = [...Array.from({ length: 11 }, () => lost), running, ...Array.from({ length: 10 }, () => lost), () => running().then((r) => ((tables = { ...tables, status: "completed", findings: [] }), r))];
+    const { failed } = await run({});
+    expect(statusChecks).toBe(24);
+    expect(failed).toBe(false);
+  });
+
+  it("isn't tried again when the answer won't change, such as a scan that isn't there", async () => {
+    interruptions = [() => Response.json({ error: "Scan not found" }, { status: 404 })];
+    const { failed, out } = await run({});
+    expect(statusChecks).toBe(1);
+    expect(out).toContain("(HTTP 404): Scan not found");
+    expect(failed).toBe(true);
+  });
+});
+
+describe("the GitHub Action's dependency check against the real route", () => {
+  const lock = (pkgs: Record<string, string>) =>
+    JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: Object.fromEntries(Object.keys(pkgs).map((n) => [n, "*"])) }, ...Object.fromEntries(Object.entries(pkgs).map(([n, version]) => [`node_modules/${n}`, { version }])) } });
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_DIR: path.join(dir, ".git"), GIT_WORK_TREE: dir } }).trim();
+
+  it("fails on the vulnerable package a pull request adds, and names the package, CVE and fix", async () => {
+    git("init", "-q");
+    const commit = (pkgs: Record<string, string>) => {
+      writeFileSync(path.join(dir, "package-lock.json"), lock(pkgs));
+      git("add", "package-lock.json");
+      git("commit", "-qm", "c", "--no-verify");
+      return git("rev-parse", "HEAD");
+    };
+    const base = commit({ a: "1.0.0" });
+    const head = commit({ a: "1.0.0", lodash: "4.17.0" });
+    writeFileSync(path.join(dir, "event.json"), JSON.stringify({ pull_request: { number: 7, base: { sha: base }, head: { sha: head } } }));
+    process.env.GITHUB_EVENT_PATH = path.join(dir, "event.json");
+    process.env.GIT_DIR = path.join(dir, ".git");
+
+    const { failed, outputs, out } = await run({ mode: "dependencies" });
+    expect(out).toContain("[high] lodash@4.17.0 — CVE-2021-1234 (fixed in 4.17.21)");
+    expect(outputs["new-vulnerable-packages"]).toBe("1");
+    const summary = readFileSync(path.join(dir, "summary"), "utf8");
+    expect(summary).toContain("| high ⛔ | `lodash@4.17.0` | CVE-2021-1234 | `4.17.21` | direct dependency |");
+    expect(failed).toBe(true);
+  });
+});

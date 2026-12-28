@@ -224,6 +224,19 @@ export default function ThreatBrowser({
             Latest vulnerabilities
           </h2>
           {children}
+          {auto.length > 0 && (
+            <p className={cn("mt-2 text-sm", MUTED)}>
+              Download {active === 0 ? "the list" : "these results"}:{" "}
+              {(["csv", "json"] as const).map((f, i) => (
+                <span key={f}>
+                  {i > 0 && " · "}
+                  <a href={`/threats/list.${f}${filterToQuery(filter)}`} className="text-atlantic underline-offset-2 hover:underline dark:text-neon">
+                    {f.toUpperCase()}
+                  </a>
+                </span>
+              ))}
+            </p>
+          )}
           {auto.length === 0 && <p className={cn("mt-6", MUTED)}>Nothing new to show.</p>}
           {applied.sort === "name" ? (
             <ul className="mt-6">

@@ -1,6 +1,6 @@
 // Threat Watch early intake (docs/THREAT-WATCH.md §20): drafts threats from
-// Microsoft's Security Update Guide, Oracle's security advisories and NCSC
-// alerts, before CISA's KEV lists them. Drafts only: a curator publishes.
+// Microsoft's Security Update Guide, Oracle's security advisories, NCSC alerts
+// and the other makers' records in NVD, before CISA's KEV lists them. Drafts only: a curator publishes.
 // Run by .github/workflows/emerging-threats.yml as its own step, after the KEV
 // check; the logic is src/lib/threatWatch/advisoryJob.ts.
 //
@@ -24,12 +24,12 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const supabaseAdmin = createScriptSupabase();
   const startedAt = new Date().toISOString();
-  const s = await runAdvisoryIntake(supabaseAdmin, {}, { dryRun, log: (line) => console.log(line) });
+  const s = await runAdvisoryIntake(supabaseAdmin, { nvdApiKey: process.env.NVD_API_KEY || undefined }, { dryRun, log: (line) => console.log(line) });
 
   const perFeed = ADVISORY_FEEDS.map((f) => `${FEED_LABELS[f]} ${s.candidates[f]}`).join(", ");
   console.log(
     `Vendor advisories${dryRun ? " (dry run)" : ""}: qualifying ${perFeed}; ${s.drafted.length} new draft(s) [${s.drafted.map((k) => logSafe(k, 90)).join(", ")}], ` +
-      `${s.enriched.length} existing draft(s) given a source, ${s.known} already in the catalogue, details stored for ${s.factsStored}, ${s.errors.length} error(s).`
+      `${s.enriched.length} existing draft(s) given a source, ${s.known} already in the catalogue, ${s.listOnly} on the automatic list only, details stored for ${s.factsStored}, ${s.errors.length} error(s).`
   );
   for (const e of s.enriched) console.log(`  + ${logSafe(e)}`);
   for (const f of ADVISORY_FEEDS) {

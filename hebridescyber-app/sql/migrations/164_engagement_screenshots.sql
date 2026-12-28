@@ -1,4 +1,4 @@
--- Migration 160: screenshots as evidence on an engagement's findings
+-- Migration 164: screenshots as evidence on an engagement's findings
 -- (src/lib/engagementScreenshots.ts, docs/ARCHITECTURE-NOTES.md "Engagement progress").
 --
 -- The picture is a file in the private bucket `engagement-screenshots`, sealed

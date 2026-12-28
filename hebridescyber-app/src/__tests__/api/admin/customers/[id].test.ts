@@ -3,9 +3,10 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { makeAdminSupabaseMock } from "../_supabaseQueueMock";
 
-const { requireAdminMock, logAuditEventMock } = vi.hoisted(() => ({
+const { requireAdminMock, logAuditEventMock, loadUsageMock } = vi.hoisted(() => ({
   requireAdminMock: vi.fn(),
   logAuditEventMock: vi.fn(),
+  loadUsageMock: vi.fn(),
 }));
 const mock = makeAdminSupabaseMock();
 
@@ -17,6 +18,8 @@ vi.mock("@/lib/adminAuth", () => ({
   },
 }));
 
+// Its own reads are tested in accountUsage.test.ts; here they would take the queued answers.
+vi.mock("@/lib/accountUsage", () => ({ loadAccountUsage: loadUsageMock }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: logAuditEventMock }));
 
 import handler from "@/pages/api/admin/customers/[id]";
@@ -35,6 +38,7 @@ describe("/api/admin/customers/[id]", () => {
     mock.reset();
     requireAdminMock.mockReset();
     logAuditEventMock.mockReset().mockResolvedValue(undefined);
+    loadUsageMock.mockReset().mockResolvedValue({ devices: 5 });
   });
 
   it("returns 403 when the caller is not an admin", async () => {
@@ -110,6 +114,8 @@ describe("/api/admin/customers/[id]", () => {
     expect(body.subscription.plan).toBe("pro");
     expect(body.scans[0]).toMatchObject({ id: "s1", score: 91 });
     expect(body.scanCount).toBe(7);
+    expect(body).toMatchObject({ monthly: { devices: 5 } });
+    expect(loadUsageMock).toHaveBeenCalledWith(expect.anything(), "owner-1");
     // An active subscription means the free-tier cap no longer applies.
     expect(body.usage).toEqual({
       monitoredTargets: { count: 2, cap: 3 },
@@ -120,6 +126,16 @@ describe("/api/admin/customers/[id]", () => {
       expect.anything(),
       expect.objectContaining({ actorId: "admin-1", action: "admin.customer_viewed", resourceType: "user", resourceId: "owner-1" })
     );
+  });
+
+  it("still loads the customer when their monthly usage can't be read", async () => {
+    requireAdminMock.mockResolvedValue("admin-1");
+    loadUsageMock.mockRejectedValue(new Error("down"));
+    mock.setQueues({ users: [{ data: { id: "owner-1", email: "a@example.com", company_name: null, is_admin: false, created_at: "2026-01-01" }, error: null }] });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(200);
+    expect(res._getJSONData()).toMatchObject({ monthly: null, user: { id: "owner-1" } });
   });
 
   it("returns null subscription when the customer has none, and reports free-tier usage", async () => {

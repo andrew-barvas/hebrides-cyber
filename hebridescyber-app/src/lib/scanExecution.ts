@@ -84,7 +84,10 @@ import { consolidateFindings } from "./findingConsolidation";
 import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
+import { recordUsage } from "./accountUsage";
 import { triageIfEnabled } from "./scanners/aiTriage";
+import type { SiteHealth } from "./siteHealth";
+import { sendSlowSiteAlert } from "./slowSiteAlerts";
 import { playwrightDomVerifier } from "./scanners/xssConfirm";
 import { EMPTY_TRIAGE_INDEX, excludeFalsePositives, loadTriageIndexForTarget, type TriageIndex } from "./findingTriage";
 import { sendSlaAlerts } from "./slaAlerts";
@@ -1087,6 +1090,8 @@ export async function executeScan(
 
   const scanStartTime = Date.now();
 
+  const countAiCall = () => void recordUsage(supabaseAdmin, ownerId, "ai_call");
+
   await supabaseAdmin.from("scans").update({ started_at: new Date().toISOString() }).eq("id", scanId);
 
   await logAuditEvent(supabaseAdmin, {
@@ -1319,7 +1324,7 @@ export async function executeScan(
     if (options.confirmExploits ?? !isNonIntrusiveProfile(profile)) {
       findings = await confirmExploitable(targetUrl, findings);
       // Runs after the deterministic proofs so it only sees what they couldn't prove.
-      if (!options.skipAi) findings = await triageIfEnabled(targetUrl, findings);
+      if (!options.skipAi) findings = await triageIfEnabled(targetUrl, findings, { onCall: countAiCall });
     }
 
     // Exploitability verdict (confirmed / theoretical / unknown): a final,
@@ -1337,7 +1342,7 @@ export async function executeScan(
     const scoredFindings = triageLoad.host ? excludeFalsePositives(findings, triageLoad.host, triage) : findings;
 
     assertNotHalted();
-    summary = options.skipAi ? summariseResults(results).summary : await generateAiSummary(results, scoredFindings);
+    summary = options.skipAi ? summariseResults(results).summary : await generateAiSummary(results, scoredFindings, countAiCall);
     score = scoreFromFindings(scoredFindings);
 
     // Exploitability (src/lib/exploitability): pure, sends nothing, so it runs
@@ -1542,6 +1547,8 @@ export async function executeScan(
     await sendAttackSurfaceAlerts(supabaseAdmin, ownerId, scanId, targetUrl, baseResults?.recon as ReconResult | undefined);
     // A port, software, certificate issuer or network none of the site's recent scans saw. Never throws.
     await sendServiceChangeAlerts(supabaseAdmin, ownerId, scanId, targetUrl, { ...(baseResults as ScanEvidence | undefined), ips: (baseResults?.recon as { ips?: string[] } | undefined)?.ips, networkExposure: extended?.networkExposure as ScanEvidence["networkExposure"] });
+    // Much slower than usual, two scans in a row. Never throws.
+    await sendSlowSiteAlert(supabaseAdmin, ownerId, scanId, targetUrl, (baseResults?.playwright as { siteHealth?: SiteHealth } | undefined)?.siteHealth);
     // Lookalike-domain / phishing monitoring: mostly a no-op (it only runs a
     // full candidate sweep once every SWEEP_INTERVAL_DAYS per domain), so it
     // costs nothing on the scans in between. Never throws.

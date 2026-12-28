@@ -1,5 +1,5 @@
 // GET /api/engagements/<id>/screenshots?screenshot=<id> — one picture from a
-// confirmed finding (migration 160), as a JPEG. The engagement's owner or an
+// confirmed finding (migration 164), as a JPEG. The engagement's owner or an
 // admin, from a logged-in session. One on a draft or a withdrawn finding answers
 // 404, like one that doesn't exist.
 import type { NextApiRequest, NextApiResponse } from "next";

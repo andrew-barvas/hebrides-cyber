@@ -98,7 +98,7 @@ Unverified targets return `403` with the domain named in the error.
 
 Queues a scan and returns immediately — it does not wait for the scan to
 finish. Get the result via `GET /api/v1/scans/{id}` (poll it) or a webhook
-(push, no polling — see below). Usually completes within a minute.
+(push, no polling — see below). Usually completes within a few minutes.
 
 ```bash
 curl -X POST https://www.hebridescyber.co.uk/api/v1/scans \
@@ -114,7 +114,7 @@ curl -X POST https://www.hebridescyber.co.uk/api/v1/scans \
   "scan_id": "b3f1c2d4-...",
   "target_url": "https://example.com",
   "status": "queued",
-  "message": "Scan queued — usually completes within a minute. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed."
+  "message": "Scan queued — usually completes within a few minutes. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed."
 }
 ```
 
@@ -1226,7 +1226,9 @@ documented for customers at **https://www.hebridescyber.co.uk/docs/ci**
   at or above `HEBRIDES_FAIL_ON` (default `high`), and **not triaged**; the
   first scan of a target sets the baseline and passes. Exit codes: `0` pass,
   `1` blocked, `2` could not scan (never treated as a pass). The API key is
-  passed to curl on stdin, never on its command line.
+  passed to curl on stdin, never on its command line. While it waits, a lost
+  connection, a `5xx`, a `429` or an answer that isn't JSON is tried again; 12
+  in a row is `2`. The packaged Action does the same.
 - Templates: `github-actions.yml`, `gitlab-ci.yml`, `azure-pipelines.yml`,
   `bitbucket-pipelines.yml`, `jenkinsfile.groovy`. Each runs the script from
   the customer's own repository (they keep a reviewed copy rather than
@@ -1254,10 +1256,14 @@ pipeline on its first run and the check gets disabled the same day.
 Outputs `score`, `report-url`, `new-finding-count`, `compared-to-previous-scan`;
 `mode: dependencies` runs the pull-request dependency check (see
 `POST /api/v1/dependency-diff`). See [`action/README.md`](../../action/README.md).
-**Customers can't use it yet:** GitHub only lets other accounts `uses:` an
-action from a public repository, and this one is private. Until `action/` is
-published from a public repository, point customers at the GitHub Actions
+**Don't point customers at it yet:** it runs whatever is on `master`, has no
+version tag, and other accounts can only `uses:` it while this repository is
+public. Until `action/` has its own public repository, use the GitHub Actions
 template on `/docs/ci`.
+
+`src/lib/githubActionApi.test.ts` runs the Action against the real scan and
+dependency routes, so renaming a field it reads fails our build, not a
+customer's.
 
 ---
 
@@ -1853,6 +1859,24 @@ The alerts sent about the account's own sites in the last 90 days, newest first,
 ### `GET /PATCH /api/account/notification-prefs`
 
 Reads or updates email preferences on your subscription: `notify_email`, `notify_score_threshold` (0–100 or `null`), `notify_severity_min` (`info`…`critical` or `null`) and `notify_weekly_fix` (the weekly "one thing to fix" email, default `true`). `PATCH` takes any subset.
+
+### `POST /api/threat-follows`, `/confirm`, `/stop`
+
+Public, no sign-in. `{ email, query }` asks for emails about part of the public
+threat list, where `query` is the search part of a `/threats` address. Always
+`202` for a valid request, whether or not the address is known; `400` when the
+query narrows nothing; `429` over the limits. `/confirm { token }` starts them
+and answers `{ following, href }`, or `404`. `/stop { token, all? }` stops one
+or everything for that address; mail apps may post to `/stop?token=...&all=1`.
+
+### `GET /threats/list.json`, `/threats/list.csv`, `/threats/csaf/hc-<slug>.json`
+
+Public, no sign-in, readable from any site. The list takes the same filters as
+the `/threats` address, such as `?vendor=Cisco&status=exploited`. Each entry has
+`id`, `cves`, `title`, `vendor`, `product`, `date`, `exploited`, `ransomware`,
+`cvss`, `epss`, `cwes`, `sources`, `url` and `csaf` (our own advisories, in CSAF
+2.0). `404` while the pages are off; `503`, never an empty list, when it can't
+be read.
 
 ### `GET /POST /api/threat-searches`, `DELETE /api/threat-searches/{id}`
 

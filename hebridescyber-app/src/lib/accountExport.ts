@@ -33,6 +33,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   org_members: { parent: { table: "organizations", column: "org_id" } },
   ip_allowlist: { parent: { table: "organizations", column: "org_id" } },
   sso_providers: { parent: { table: "organizations", column: "org_id" }, omit: ["certificate"] },
+  usage_monthly: { order: ["owner", "month", "kind"] },
   deletion_requests: {},
   // What this person did. The rest of the entry can describe someone else.
   audit_logs: { owner: "actor", omit: ["target", "metadata", "resource_id", "entry_salt", "entry_hash", "redacted_at", "redacted_hash"] },
@@ -109,6 +110,7 @@ const SECRET = "Only holds secrets, such as passwords and tokens.";
 const WORKING = "Our own working record of queues, retries and what has been sent.";
 const ON_REQUEST = "Prepared by our team, and can include unfinished work. Ask us for a copy.";
 const STAFF = "About your staff rather than you. Ask us for a copy.";
+const NO_ACCOUNT = "Holds the email addresses of people who asked for threat emails without an account. Every email has a link that deletes the address.";
 const OURS = "Published by us. It holds nothing about your account.";
 
 /** Shown in the file, so what's missing is never a surprise. */
@@ -132,6 +134,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   kev_alerts: WORKING,
   webhook_deliveries: WORKING,
   threat_alerts: WORKING,
+  threat_follows: NO_ACCOUNT,
   threat_change_alerts: WORKING,
   threat_eval_jobs: WORKING,
   threat_owner_summaries: WORKING,
@@ -173,6 +176,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   training_rules: STAFF,
   trust_document_requests: "About the people who asked for your documents. Ask us for a copy.",
 
+  trial_sites: "Which websites have had a free trial, as a scrambled code that isn't linked to any account.",
   blog_posts: OURS,
   finding_library: OURS,
   threats: OURS,

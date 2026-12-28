@@ -7,7 +7,9 @@ import { buttonVariants } from "@/components/ui/button";
 import { FEED_LABELS } from "@/lib/threatWatch/advisoryFacts";
 import { advisoryDate } from "@/lib/threatWatch/advisoryText";
 import { movedText, percentText } from "@/lib/threatWatch/likelihoodText";
+import { PLUGIN_VENDOR } from "@/lib/threatWatch/nvdNotice";
 import type { PublicVuln } from "@/lib/threatWatch/publicVulns";
+import { NVD_NOTICE } from "@/lib/threatWatch/nvdNotice";
 import { SOURCE_LABELS } from "@/lib/threatWatch/vulnFilter";
 import { weaknessLabel } from "@/lib/threatWatch/weaknesses";
 import { affectedOf, fixOf, summaryOf } from "@/lib/threatWatch/vulnText";
@@ -98,10 +100,11 @@ export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
         <section className="mt-8">
           <h2 className={H2}>Sources</h2>
           <ul className={cn(BODY, "list-disc space-y-1 pl-5")}>
-            {v.vendorFacts.map((f) => (
+            {/* NVD's own page is linked below. */}
+            {v.vendorFacts.filter((f) => !f.url.startsWith("https://nvd.nist.gov/")).map((f) => (
               <li key={f.feed}>
                 <a href={f.url} {...EXTERNAL} className={LINK}>
-                  {FEED_LABELS[f.feed]}&apos;s advisory
+                  {f.vendor === PLUGIN_VENDOR ? "The advisory from the researchers who reported it" : <>{f.vendor ?? FEED_LABELS[f.feed]}&apos;s advisory</>}
                 </a>
               </li>
             ))}
@@ -126,7 +129,7 @@ export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
             )}
           </ul>
         </section>
-        <p className="mt-8 text-sm text-slatedark/70 dark:text-cybermuted">This page was made automatically from the sources above. We haven&apos;t reviewed it.</p>
+        <p className="mt-8 text-sm text-slatedark/70 dark:text-cybermuted">This page was made automatically from the sources above. We haven&apos;t reviewed it.{v.sources.includes("nvd") && ` ${NVD_NOTICE}`}</p>
 
         <section aria-labelledby="vuln-cta" className="mt-10 rounded-lg border border-slate-200 p-6 dark:border-cyberborder">
           <h2 id="vuln-cta" className={H2}>
@@ -135,9 +138,16 @@ export default function VulnPage({ vuln: v }: { vuln: PublicVuln }) {
           <p className="mt-2 text-slatedark/80 dark:text-cybermuted">
             Paid plans check new entries on CISA&apos;s list of exploited flaws against your latest website scan, and email you if there&apos;s a match. We can only match software our scans can see.
           </p>
-          <Link href="/signup" className={cn(buttonVariants(), "mt-4")}>
-            Start monitoring
-          </Link>
+          <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Link href="/signup" className={buttonVariants()}>
+              Start monitoring
+            </Link>
+            {v.vendor && (
+              <Link href={`/threats?vendor=${encodeURIComponent(v.vendor)}#saved-searches`} className={LINK}>
+                Follow {v.vendor} by email
+              </Link>
+            )}
+          </div>
         </section>
       </article>
     </div>

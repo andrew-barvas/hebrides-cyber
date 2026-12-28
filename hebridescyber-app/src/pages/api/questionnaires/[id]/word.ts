@@ -12,6 +12,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { recordUsage } from "@/lib/accountUsage";
 import { respondInternalError } from "@/lib/apiError";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { planGate } from "@/lib/planAccess";
@@ -69,6 +70,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!pending.length) return res.status(200).json({ status: "ok", worded: 0, remaining: 0 });
 
   const result = await wordAnswers(pending.map((p) => ({ id: p.id, question: p.question, draft: p.answer, evidence: (Array.isArray(p.evidence) ? p.evidence : []).map(citationLine) })));
+  if (result.status !== "not_configured") await recordUsage(supabaseAdmin, caller.ownerId, "ai_call");
   if (result.status !== "ok") {
     // The rule-based drafts stand; the page says AI wording isn't available.
     if (result.status === "error") console.error(`[${ROUTE}] ${result.message}`);

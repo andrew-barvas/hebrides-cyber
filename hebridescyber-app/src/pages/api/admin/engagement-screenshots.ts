@@ -1,4 +1,4 @@
-// /api/admin/engagement-screenshots — pictures as evidence on a finding (migration 160).
+// /api/admin/engagement-screenshots — pictures as evidence on a finding (migration 164).
 //   GET  ?engagementId=<id>&screenshot=<id> → the JPEG, on the record
 //   POST { engagementId, action: "add", findingId, caption, dataUrl, covered: true } → 201 { id }
 //        `covered`: a person looked, and no password or personal detail shows.
@@ -34,7 +34,7 @@ const bodySchema = z.discriminatedUnion("action", [
   }),
   z.object({ engagementId, action: z.literal("remove"), screenshotId: z.string().uuid() }),
 ]);
-const NOT_READY = "Screenshots aren't available yet (database migration 160 pending).";
+const NOT_READY = "Screenshots aren't available yet (database migration 164 pending).";
 
 /** 1 MB of picture is 1.4 MB as text. */
 export const config = { api: { bodyParser: { sizeLimit: "2mb" } } };

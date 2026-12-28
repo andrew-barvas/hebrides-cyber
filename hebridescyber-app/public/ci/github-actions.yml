@@ -25,7 +25,7 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Hebrides Cyber security scan
         env:
@@ -51,7 +51,7 @@ jobs:
 
       - name: Keep the full result
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: hebrides-scan
           path: hebrides-scan.json
