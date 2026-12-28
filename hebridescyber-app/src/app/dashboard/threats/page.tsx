@@ -7,6 +7,7 @@ import PlanUpsell from "@/components/PlanUpsell";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { AccountPicker } from "@/components/threatWatch/AccountPicker";
 import { CoveragePanel } from "@/components/threatWatch/CoveragePanel";
+import { ListedPanel } from "@/components/threatWatch/ListedPanel";
 import { BOARD_PATH, ThreatBoard } from "@/components/threatWatch/ThreatBoard";
 import { TrendsPanel } from "@/components/threatWatch/TrendsPanel";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,7 @@ function Board() {
       {allowed ? (
         <>
           <ThreatBoard key={account} token={accessToken} account={account || undefined} />
+          <ListedPanel key={`listed-${account}`} token={accessToken} account={account || undefined} />
           <CoveragePanel key={`gaps-${account}`} token={accessToken} account={account || undefined} />
           <TrendsPanel key={`trends-${account}`} token={accessToken} account={account || undefined} />
         </>

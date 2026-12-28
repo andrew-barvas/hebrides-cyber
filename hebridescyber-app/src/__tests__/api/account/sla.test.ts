@@ -149,6 +149,20 @@ describe("/api/account/sla", () => {
     expect(upserted).toBeNull();
   });
 
+  it("saves, clears or leaves alone the days for threats on important assets, and never allows over 14", async () => {
+    await call("PUT", { ...validPolicy, threatImportantDays: 3 });
+    expect(upserted!.row.threat_important_days).toBe(3);
+    expect(logAuditEventMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ metadata: expect.objectContaining({ threat_important_days: 3 }) }));
+    await call("PUT", { ...validPolicy, threatImportantDays: null });
+    expect(upserted!.row.threat_important_days).toBeNull();
+    // An older caller that doesn't know about it mustn't wipe it.
+    await call("PUT", validPolicy);
+    expect(upserted!.row).not.toHaveProperty("threat_important_days");
+    upserted = null;
+    for (const bad of [0, 15, 2.5]) expect((await call("PUT", { ...validPolicy, threatImportantDays: bad }))._getStatusCode()).toBe(400);
+    expect(upserted).toBeNull();
+  });
+
   it("returns 503 when saving before migration 043", async () => {
     results.upsert = { data: null, error: { code: "PGRST205", message: "Could not find the table" } };
     expect((await call("PUT", validPolicy))._getStatusCode()).toBe(503);

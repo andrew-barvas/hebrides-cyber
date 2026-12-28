@@ -108,6 +108,9 @@ describe("deadlines", () => {
     expect(dueAt({ severity: "high", kevDateAdded: "2026-10-01" }, day(0), POLICY)).toBe(day(14));
     expect(dueAt({ severity: "critical", kevDateAdded: null }, day(0), { ...POLICY, critical: 60 })).toBe(day(14));
     expect(dueAt({ severity: "high", kevDateAdded: null }, day(0), POLICY)).toBe(day(30));
+    // A shorter limit for the most important assets only ever brings it forward.
+    expect(dueAt({ severity: "high", kevDateAdded: "2026-10-01" }, day(0), { ...POLICY, atMost: 3 })).toBe(day(3));
+    expect(dueAt({ severity: "high", kevDateAdded: null }, day(0), { ...POLICY, high: 2, atMost: 5 })).toBe(day(2));
   });
 
   it("a KEV listing after the exposure opened brings the deadline forward, once", () => {
