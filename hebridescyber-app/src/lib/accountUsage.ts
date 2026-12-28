@@ -1,6 +1,6 @@
 // What an account uses in a month (CO-01, migration 163): scans, scan time, API
-// calls and AI calls, with its sites and devices now. Information only: nothing
-// reads these figures to limit, charge or hold back anything.
+// calls and AI calls, with its sites and devices now. Nothing is
+// charged by them. ai/allowance.ts reads the AI calls for its monthly ceiling.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type UsageKind = "api_call" | "ai_call";

@@ -332,6 +332,7 @@ export function renderExecutiveReportHtml(input: ExecutiveReportInput): string {
 
   <h2>Summary</h2>
   <p>${e(input.summary?.trim() || "No summary was recorded for this scan.")}</p>
+  ${input.summary?.trim() && input.results?.summary_by_ai === true ? '<p class="muted">Written by AI from this scan\'s findings.</p>' : ""}
 
   <h2>Top priorities</h2>
   ${topHtml}
