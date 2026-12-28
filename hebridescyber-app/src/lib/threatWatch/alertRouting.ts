@@ -14,6 +14,7 @@
 // escalation on Pro and up; SIEM on Agency and up. A channel the plan doesn't
 // include is never sent, whatever the route says.
 import { z } from "zod";
+import { exploitLaunched } from "../exploitLaunch";
 import type { Verdict } from "./reasons";
 
 export const ALERT_ROUTES = ["urgent", "exposed", "possibly"] as const;
@@ -114,9 +115,18 @@ export function machineChannels(route: AlertRoute, routing: RoutingTable, plan: 
 export const THREAT_EVENT_TYPES = ["threat.exposure.opened", "threat.exposure.changed", "threat.exposure.resolved"] as const;
 export type ThreatEventType = (typeof THREAT_EVENT_TYPES)[number];
 
+/** Exploit's, which isn't launched (engagementEvents.ts, exploitLaunch.ts). */
+export const ENGAGEMENT_EVENT_TYPES = ["engagement.finding_confirmed", "engagement.report_published", "engagement.retest_recorded"] as const;
+export type EngagementEventType = (typeof ENGAGEMENT_EVENT_TYPES)[number];
+
 /** Every event a webhook can subscribe to. scan.completed keeps its inline delivery (§7.3); the rest are queued. */
-export const WEBHOOK_EVENT_TYPES = ["scan.completed", "scan.failed", "findings.new", ...THREAT_EVENT_TYPES] as const;
+export const WEBHOOK_EVENT_TYPES = ["scan.completed", "scan.failed", "findings.new", ...THREAT_EVENT_TYPES, ...ENGAGEMENT_EVENT_TYPES] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
+
+/** The events to show. Without an engagement, only the ones we advertise. */
+export function offeredEvents(hasEngagement: boolean): WebhookEventType[] {
+  return WEBHOOK_EVENT_TYPES.filter((e) => hasEngagement || exploitLaunched() || !(ENGAGEMENT_EVENT_TYPES as readonly string[]).includes(e));
+}
 
 export function isWebhookEventType(value: unknown): value is WebhookEventType {
   return typeof value === "string" && (WEBHOOK_EVENT_TYPES as readonly string[]).includes(value);

@@ -158,7 +158,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.8, §4.5 and [`ASSET-REGISTER.m
 | `threat_exposure_mitigations` | Compensating controls on an exposure, with who and when. Removing one keeps the row | The account and its team read. No client writes |
 | `threat_exposures` (092, extended) | Gains `priority` (0 to 100) and `priority_reason` | Unchanged |
 | `threat_risk_acceptances` (097, extended) | Gains `kind` (`accept_risk`, or `not_affected` for phase 7b) | Unchanged |
-| `scheduled_reports` (extended) | Gains `kind` (`scan` by default), `threat_view_id` and `sections`, for phase 7b | Unchanged |
+| `scheduled_reports` (extended) | Gains `kind` (`scan` by default), `threat_view_id` and `sections`, for phase 7b. Migration 170 adds kind `client` and `client_id`: one a client, deleted with it, and the key on (client, owner) stops it naming another account's | Unchanged |
 
 `threat_exposure_matches()`, `threat_exposure_page()` and `threat_exposure_groups()` are the list's queries, for the service role only. `cleanup-retention.ts` deletes a personal view once its maker's login is gone.
 
@@ -233,6 +233,7 @@ erDiagram
     engagement_reports ||--o{ engagement_report_items : contains
     engagement_reports ||--o{ engagement_report_versions : "kept as published"
     engagements ||--o{ engagement_coverage : "test areas"
+    engagements ||--o{ engagement_checklist : "tests in each area"
     engagements ||--o{ engagement_findings : "confirmed as we go"
     engagements ||--o{ engagement_activity : "test log"
     engagements ||--o{ engagement_finding_work : "who is fixing it"
@@ -375,7 +376,7 @@ flowchart TB
     T1[Tier 1 - owner read + owner write via RLS:<br/>scans, monitored_targets, verifications, repo_connections,<br/>api_keys, webhooks, subscriptions webhook URLs]:::t1
     T2[Tier 2 - owner read, SERVICE-ROLE write only:<br/>scan_results, scan_jobs, finding_lifecycle, finding_triage,<br/>asset_inventory, dns_snapshots, emerging_threat_alerts,<br/>lookalike_domains, ticket_links, deletion_requests,<br/>m365_tenants - tenant ID only, no secret,<br/>exploitability_assessments, engagements, engagement_scope_hosts,<br/>engagement_contacts, engagement_testing_windows,<br/>exploit_chains, exploit_simulations,<br/>finding_comments - team members read too]:::t2
     T3[Tier 3 - validate-before-save, service-role write:<br/>ticket_integrations, oncall, siem_integrations,<br/>cloud_credentials, target_auth_credentials,<br/>uptime_integrations - key encrypted, no client policy,<br/>workspace_connections - refresh token sealed, no client policy]:::t3
-    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items, lookout_report_versions, certificate_reminders, pulse_days, trials, trial_sites, usage_monthly,<br/>clients, client_sites,<br/>engagement_report_versions, threat_changes, threat_change_alerts, chat_alert_failures,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_finding_work, engagement_finding_returns,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts, engagement_screenshots, engagement_testers, finding_library<br/>read and written only through API routes]:::t4
+    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items, lookout_report_versions, certificate_reminders, pulse_days, trials, trial_sites, usage_monthly,<br/>clients, client_sites,<br/>engagement_report_versions, threat_changes, threat_change_alerts, chat_alert_failures,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_checklist, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_finding_work, engagement_finding_returns,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts, engagement_screenshots, engagement_testers, finding_library<br/>read and written only through API routes]:::t4
     N1["Secrets at rest: Tier-3 tokens, keys, session cookies and cloud credentials<br/>are sealed with AES-256-GCM on write (credentialEncryption.ts); legacy plaintext rows<br/>are rewritten by encrypt-stored-secrets.yml. S-1/S-2 are fixed in code; OT-05 confirms the key in Azure"]:::t3
     N3["No CVE tables: 069's cve_cpe_matches, cve_records, cve_index_state dropped in 081.<br/>The index is objects in the Supabase Storage bucket cve-index"]:::t2
     N2["Dead schema: organizations, org_members, rbac, sso_providers<br/>migrations 034-036 - zero code importers. No multi-org/MSP tenancy exists."]:::t4

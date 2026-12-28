@@ -26,7 +26,7 @@ const capabilities: Capability[] = [
   {
     icon: "🗂️",
     title: "Clients in order of need",
-    body: "Group sites by client and see who needs help first: exploited, critical and high findings, average score, and which sites are still to be scanned. Then download a report for that client alone, with their name on it.",
+    body: "Group sites by client and see who needs help first: exploited, critical and high findings, average score, and which sites are still to be scanned. Then download a report for that client alone, with their name on it, or have it emailed to them every week or month.",
   },
   {
     icon: "🎨",
@@ -72,7 +72,7 @@ const pricingFeatures = [
   "Up to 15 client sites",
   "Daily scheduled scans",
   "Fleet overview dashboard",
-  "Clients list, with a report for each client",
+  "Clients list, with a report for each client, on demand or by email",
   "White-label PDF reports",
   "Per-site scan profiles",
   "Priority email support",

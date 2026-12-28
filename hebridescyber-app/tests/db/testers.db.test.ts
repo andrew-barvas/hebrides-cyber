@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Two customers, each with a tester of their own (migration 168), against real
+// Two customers, each with a tester of their own (migration 171), against real
 // Postgres and PostgREST: each tester does their work, tries the other customer's
 // engagement and everything only an admin may do, and is then taken off. The
 // refusals for every route are in src/__tests__/api/testers.test.ts.

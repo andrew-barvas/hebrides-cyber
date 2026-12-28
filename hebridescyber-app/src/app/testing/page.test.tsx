@@ -55,6 +55,9 @@ describe("the Testing page", () => {
     expect(screen.queryByRole("button", { name: /confirm|withdraw|share \d|erase|library|show standard/i })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete Someone else's, a.example" })).toBeNull();
     expect(screen.queryByText("What kind of test")).toBeNull();
+    // The checklist names who on our side set each result.
+    expect(screen.queryByText("Tests in each area")).toBeNull();
+    expect(fetchMock.mock.calls.some(([u]) => u.includes("engagement-checklist"))).toBe(false);
     expect(screen.getAllByLabelText("Add a screenshot")).toHaveLength(1);
     expect((document.getElementById("f2-title") as HTMLInputElement).disabled).toBe(true);
     expect((document.getElementById("f1-title") as HTMLInputElement).disabled).toBe(false);

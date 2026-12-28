@@ -119,6 +119,7 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
       findings.push(...items.map((i, n) => ({ ...i, id: `f${n}`, check_id: i.checkId, source: "import", area: null, cvss_vector: null, business_impact: "", attack_refs: [], status: "draft", withdrawn_reason: null, updated_at: "1" })));
       return { json: { added: items.length, alreadyListed: 0, notInScope: 0, leftOut: 0 } };
     },
+    "GET /api/admin/engagement-checklist": { json: { tests: [] } },
     "POST /api/admin/engagement-screenshots": (call) => {
       const { caption } = call.body as { caption: string };
       findings[0].screenshots = [{ id: "s1", caption, sha256: "a".repeat(64), width: 2000, height: 1000, created_at: "2026-12-10T12:00:00Z", deleted_at: null }];
@@ -291,6 +292,8 @@ test("a re-check plan shows what is worth confirming and what is in the way, on 
   const panel = page.getByRole("heading", { name: "Re-check plan" }).locator("xpath=ancestor::section[1]");
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/plan-desk.png` });
   await page.setViewportSize({ width: 375, height: 812 });
+  // The whole page, not only this panel: a wide box in any form makes all of it scroll sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
@@ -353,6 +356,8 @@ test("a screenshot is redrawn in the browser, checked by a person, and opens aga
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const rightEdge = (label: string) => panel.getByLabel(label, { exact: true }).evaluate((el) => el.getBoundingClientRect().right);
+  expect(await rightEdge("Test area")).toBeLessThanOrEqual(await rightEdge("Title"));
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/shot-phone.png` });
   await page.setViewportSize(desktop);
   await add.click();

@@ -134,6 +134,9 @@ const CASES: Case[] = [
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
   { ...c("testing/[id]", "GET", "engagement"), staff: true, refusals: [401] }, // only a tester assigned to it
   c("exploitability/assessments/[id]", "GET", "assessment"),
+  c("v1/engagements/[id]", "GET", "engagement"),
+  c("v1/engagements/[id]/findings", "GET", "engagement"),
+  c("v1/engagements/[id]/report", "GET", "engagement"),
   c("kit-watch/[id]", "PATCH", "kit", () => ({ label: "Office" })),
   c("kit-watch/alerts/[id]", "PATCH", "kitAlert", () => ({ patchedOn: null, note: "Looked at" })),
   c("kit-watch/[id]", "DELETE", "kit"),
@@ -176,6 +179,8 @@ const CASES: Case[] = [
   c("trust-documents/[id]", "PATCH", "document", () => ({ title: "Renamed" })),
   c("trust-documents/[id]", "DELETE", "document"),
   c("clients/[id]", "PATCH", "client", () => ({ name: "Renamed" })),
+  c("clients/[id]/report", "PUT", "client", () => ({ frequency: "monthly", recipients: ["ann@example.test"] })),
+  c("clients/[id]/report", "DELETE", "client"),
   c("clients/[id]", "DELETE", "client"),
   c("fix-plans/[id]", "DELETE", "plan"),
   c("v1/scans/[id]", "GET", "scan"),

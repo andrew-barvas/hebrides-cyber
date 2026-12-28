@@ -3,7 +3,8 @@
 //   GET  ?engagementId=<id>  → { coverage, findings, activity, defence }, drafts
 //        and unshared log entries included
 //   POST { engagementId, action, ... }:
-//     coverage         { areas: [{ area, status, note? }] }
+//     coverage         { areas: [{ area, status, note? }] } An area whose checklist
+//                      is in use can't be done with tests not started.
 //     coverage_lists   { lists } web, api and cloud: which lists of areas apply
 //     import_findings  the window's scan findings, as drafts
 //     import_results   { items } from the analyst's own tool, as drafts. The file is
@@ -28,9 +29,12 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { isMissingSchemaError } from "@/lib/dbErrors";
-import { COVERAGE_AREA_IDS, COVERAGE_LISTS, COVERAGE_LIST_IDS, COVERAGE_STATUSES, listOf, readLists } from "@/lib/engagementCoverage";
+import { areaOfTest, checklistProblem } from "@/lib/engagementChecklist";
+import { loadChecklist } from "@/lib/engagementChecklistStore";
+import { COVERAGE_AREA_IDS, COVERAGE_LISTS, COVERAGE_LIST_IDS, COVERAGE_STATUSES, areaName, fullCoverage, listOf, readLists } from "@/lib/engagementCoverage";
 import { summariseDefence } from "@/lib/engagementDefence";
 import { alertCustomer } from "@/lib/engagementAlerts";
+import { queueFindingConfirmed } from "@/lib/engagementEvents";
 import { findingArea, findingCvss, findingFields } from "@/lib/engagementFindingFields";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
 import { failFor, requireEngagementStaff } from "@/lib/engagementStaff";
@@ -192,6 +196,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const current = await loadCoverage(db, engagement.id);
       if (!current.ok) return fail(current.error);
       if (body.areas.some((a) => !current.data.some((c) => c.area === a.area))) return res.status(400).json({ error: "That area isn't on this engagement's lists. Reload and try again." });
+      const finishing = body.areas.filter((a) => a.status === "done").map((a) => a.area);
+      if (finishing.length > 0) {
+        const checklist = await loadChecklist(db, engagement.id);
+        if (!checklist.ok) return fail(checklist.error);
+        const unfinished = checklistProblem(finishing, checklist.data);
+        if (unfinished) return res.status(409).json({ error: unfinished });
+      }
       const saved = await saveCoverage(db, engagement.id, staffId, body.areas);
       if (!saved.ok) return fail(saved.error);
       await audit("engagement_coverage.updated", { areas: body.areas.map((a) => ({ area: a.area, status: a.status })) });
@@ -204,6 +215,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Dropping a list would drop what has been recorded in it from the report.
       const used = COVERAGE_LISTS.find((l) => !lists.includes(l.id) && current.data.some((c) => listOf(c.area) === l.id && c.status !== "not_started"));
       if (used) return res.status(409).json({ error: `Progress is already recorded in the ${used.name} list. Set its areas back to "Not started" before removing it.` });
+      const checklist = await loadChecklist(db, engagement.id);
+      if (!checklist.ok) return fail(checklist.error);
+      const kept = fullCoverage(current.data, lists);
+      const lost = current.data.find((c) => !kept.some((k) => k.area === c.area) && checklist.data.some((t) => t.status !== "not_started" && areaOfTest(t.test_id) === c.area));
+      if (lost) return res.status(409).json({ error: `Tests already have results under ${areaName(lost.area)}. Set them back to "Not started" before changing the lists.` });
       const saved = await saveCoverageLists(db, engagement.id, lists);
       if (!saved.ok) return isMissingSchemaError(saved.error) ? res.status(503).json({ error: "Other lists aren't available yet (database migration 134 pending)." }) : fail(saved.error);
       await audit("engagement_coverage.lists_changed", { lists });
@@ -263,6 +279,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       // Also when one already confirmed turns out to be critical. The alert goes once per finding.
       const { severity, status } = data as { severity: string; status: string };
       if (status === "confirmed" && severity === "critical") await alertCustomer(db, engagement, "critical_finding", body.findingId);
+      if (body.status === "confirmed") await queueFindingConfirmed(db, engagement, body.findingId, severity);
       return res.status(200).json({ ok: true });
     }
     case "add_activity": {

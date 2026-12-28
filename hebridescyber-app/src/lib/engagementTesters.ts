@@ -1,4 +1,4 @@
-// Assigning testers to an engagement (migration 168): who they are, until when, and
+// Assigning testers to an engagement (migration 171): who they are, until when, and
 // whether they may open its passwords. What an assignment allows is in
 // engagementStaff.ts. Used by the admin route only.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -58,7 +58,7 @@ export async function assignTester(admin: SupabaseClient, engagement: Engagement
   }
 
   const terms = { may_open_secrets: a.mayOpenSecrets, ends_at: new Date(ends).toISOString() };
-  const failed = (error: { code?: string; message: string }) => (isMissingSchemaError(error) ? refuse(503, "Testers can't be assigned yet (database migration 168 pending).") : error.code === "23505" ? refuse(409, "That person has just been assigned. Reload to see it.") : refuse(500, error.message));
+  const failed = (error: { code?: string; message: string }) => (isMissingSchemaError(error) ? refuse(503, "Testers can't be assigned yet (database migration 171 pending).") : error.code === "23505" ? refuse(409, "That person has just been assigned. Reload to see it.") : refuse(500, error.message));
   const changed = await admin.from("engagement_testers").update(terms).eq("engagement_id", engagement.id).eq("tester_id", testerId).is("removed_at", null).select("id").maybeSingle();
   if (changed.error) return failed(changed.error);
   if (changed.data) return { ok: true, id: (changed.data as { id: string }).id, testerId, changed: true };

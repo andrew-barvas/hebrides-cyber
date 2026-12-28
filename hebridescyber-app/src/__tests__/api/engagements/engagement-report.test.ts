@@ -14,6 +14,7 @@ const m = vi.hoisted(() => ({
   loadPdf: vi.fn(),
   branding: vi.fn(),
   watch: vi.fn(),
+  version: vi.fn(),
 }));
 
 const EID = "e1000000-0000-4000-8000-000000000001";
@@ -27,6 +28,7 @@ let reportRow: Record<string, unknown> | null;
 let reportError: { message: string } | null;
 let itemOver: Record<string, unknown> = {};
 let ackRow: Record<string, unknown> | null;
+let findingsError: { message: string } | null = null;
 
 function respond(c: Call): { data: unknown; error: unknown } {
   if (c.table === "engagement_reports") {
@@ -34,6 +36,7 @@ function respond(c: Call): { data: unknown; error: unknown } {
     return { data: reportRow, error: reportError };
   }
   if (c.table === "engagement_report_items") return { data: [{ id: "i1", host: "a.example", priority: 1, ...itemOver }], error: null };
+  if (c.table === "engagement_findings") return { data: [{ host: "a.example", check_id: "manual:1", area: "ATHZ" }], error: findingsError };
   return { data: null, error: null };
 }
 
@@ -43,6 +46,7 @@ function builder(table: string) {
   const b: Record<string, unknown> = {
     select: (cols: string) => ((call.columns ??= cols), b),
     order: () => b,
+    limit: () => b,
     eq: (col: string, val: unknown) => (call.filters.push(["eq", col, val]), b),
     is: (col: string, val: unknown) => (call.filters.push(["is", col, val]), b),
     update: (p: unknown) => ((call.op = "update"), (call.payload = p), b),
@@ -55,6 +59,7 @@ function builder(table: string) {
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: m.auth, supabaseAdmin: { from: (t: string) => builder(t) } }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: m.requireAdmin, supabaseAdmin: {} }));
 vi.mock("@/lib/testFindingWatch", () => ({ findReturned: m.watch }));
+vi.mock("@/lib/engagementReportVersions", () => ({ versionOf: m.version }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: m.audit }));
 vi.mock("@/lib/htmlPdf", () => ({ renderHtmlPdf: m.pdf }));
 vi.mock("@/lib/engagements", async (original) => ({ ...(await original<typeof import("@/lib/engagements")>()), loadEngagement: m.load }));
@@ -78,6 +83,8 @@ const json = (res: ReturnType<typeof createMocks>["res"]) => JSON.parse(res._get
 
 beforeEach(() => {
   itemOver = {};
+  findingsError = null;
+  m.version.mockReset().mockResolvedValue({ ok: true, data: { version: 2, sha256: "abc", matches: false } });
   m.watch.mockReset().mockResolvedValue(new Map());
   calls = [];
   reportRow = { id: RID, status: "published", summary: "S", published_at: "2026-12-10T00:00:00Z", acknowledged_at: null };
@@ -101,6 +108,16 @@ beforeEach(() => {
 });
 
 describe("GET /api/engagements/<id>/report", () => {
+  it("gives a confirmed finding its related controls, and fails rather than leaving them out", async () => {
+    itemOver = { check_id: "manual:1", outcome: "confirmed" };
+    expect((json(await call(reportHandler, "GET")).items as Array<{ control_refs: Array<{ control: string }> }>)[0].control_refs.map((r) => r.control)).toContain("A01:2021 – Broken Access Control");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    findingsError = { message: "secret table" };
+    const res = await call(reportHandler, "GET");
+    expect(res._getStatusCode()).toBe(500);
+    expect(res._getData()).not.toContain("secret table");
+  });
+
   it("needs a signed-in session, not an API key", async () => {
     m.auth.mockResolvedValue(null);
     expect((await call(reportHandler, "GET"))._getStatusCode()).toBe(401);
@@ -215,6 +232,18 @@ describe("GET /api/engagements/<id>/report-json", () => {
     expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="security-testing-report-eng-1.json"');
     expect(res.getHeader("Cache-Control")).toBe("private, no-store");
     expect(json(res)).toMatchObject({ format: "security-testing-report", version: 1, engagement: { reference: "ENG-1" }, findings: [] });
+  });
+
+  it("says in each download which kept copy it is, and makes none when that can't be read", async () => {
+    expect(json(await call(jsonHandler, "GET")).kept_version).toEqual({ version: 2, sha256: "abc", same_content: false });
+    await call(pdfHandler, "GET");
+    expect(m.pdf.mock.calls.at(-1)![0]).toContain("The record has changed since version 2");
+    m.version.mockResolvedValue({ ok: false, error: { message: "secret table" } });
+    for (const handler of [jsonHandler, pdfHandler]) {
+      const res = await call(handler, "GET");
+      expect(res._getStatusCode()).toBe(500);
+      expect(res._getData()).not.toContain("secret table");
+    }
   });
 
   it("answers a fixed message when the report can't be read", async () => {

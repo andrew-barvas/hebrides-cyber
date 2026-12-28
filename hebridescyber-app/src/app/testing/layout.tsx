@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-// For testers assigned to an engagement (migration 168). Exploit isn't launched, so
+// For testers assigned to an engagement (migration 171). Exploit isn't launched, so
 // nothing links here: an admin sends the tester the address.
 export const metadata: Metadata = {
   title: "Testing | Hebrides Cyber",

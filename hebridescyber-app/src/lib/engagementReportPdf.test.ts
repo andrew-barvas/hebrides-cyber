@@ -267,6 +267,25 @@ describe("what was tested, and whether defences noticed", () => {
     expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "nonsense" })] }))).not.toContain("CVSS");
   });
 
+  it("lists a finding's related controls by framework, and says what they aren't", () => {
+    const control_refs = [{ framework: "iso-27001" as const, framework_name: "ISO 27001", control: "A.9 <Access>" }, { framework: "iso-27001" as const, framework_name: "ISO 27001", control: "A.12" }];
+    const html = renderEngagementReportHtml(input({ items: [item({ control_refs })] }));
+    expect(html).toContain("ISO 27001: A.9 &lt;Access&gt;, A.12");
+    expect(html).toContain("Related controls, not an assessment against them.");
+    expect(renderEngagementReportHtml(input())).not.toContain("Related controls");
+    expect(renderEngagementBoardReportHtml(input({ items: [item({ control_refs })] }))).not.toContain("ISO 27001");
+  });
+
+  it("says on the first page which kept copy it matches", () => {
+    const keptVersion = (matches: boolean | null) => ({ version: 3, sha256: "a".repeat(64), matches });
+    for (const render of [renderEngagementReportHtml, renderEngagementBoardReportHtml]) {
+      expect(render(input({ keptVersion: keptVersion(true) }))).toContain("The report as kept in version 3.");
+      expect(render(input({ keptVersion: keptVersion(false) }))).toContain("The record has changed since version 3, the last copy kept.");
+      expect(render(input({ keptVersion: keptVersion(null) }))).toContain("The file kept as version 3 has been deleted, so this can&#39;t be compared with it.");
+      expect(render(input())).not.toMatch(/version \d/i);
+    }
+  });
+
   it("prints with both sections in", async () => {
     const pdf = await renderHtmlPdf(renderEngagementReportHtml(input({ coverage: fullCoverage([]), activity: [entry({ response: "logged" })] })));
     expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
@@ -292,10 +311,43 @@ describe("loadEngagementReportForPdf", () => {
     expect(await load(seeded(), "none")).toBeNull();
   });
 
+  it("gives a confirmed finding its related controls", async () => {
+    const db = seeded();
+    Object.assign(db.tables.engagement_report_items[0], { host: "a.example", check_id: "manual:1", outcome: "confirmed" });
+    db.tables.engagement_findings = [{ engagement_id: "e1", host: "a.example", check_id: "manual:1", area: "ATHN" }];
+    expect((await load(db))?.items[0].control_refs?.length).toBeGreaterThan(0);
+    db.failing.engagement_findings = { message: "down" };
+    await expect(load(db)).rejects.toThrow("down");
+  });
+
   it.each(["engagement_reports", "engagements", "engagement_coverage", "engagement_activity"])("throws when %s can't be read, rather than printing a report with a hole in it", async (table) => {
     const db = seeded();
     db.failing[table] = { message: "down" };
     await expect(load(db)).rejects.toThrow("down");
+  });
+});
+
+describe("the tests in each area", () => {
+  const tests = { total: 4, done: 3, notTested: 1, reasons: ["No <second> account"] };
+
+  it("are counted under the area, with why any weren't done", () => {
+    const html = renderEngagementReportHtml(input({ coverage: fullCoverage([{ area: "ATHZ", status: "done", note: "" }]).map((c) => (c.area === "ATHZ" ? { ...c, tests } : c)) }));
+    expect(html).toContain("3 of 4 tests done. 1 not tested: No &lt;second&gt; account.");
+    expect(html.match(/tests? done/g)).toHaveLength(1);
+  });
+
+  it("come from the engagement's checklist, and never bring a note", async () => {
+    const db = fakeDb({
+      engagement_reports: [{ id: "r1", engagement_id: "e1", owner: "o1", status: "published", summary: "S" }],
+      engagements: [{ id: "e1", reference: "ENG-1" }],
+      engagement_checklist: [{ engagement_id: "e1", test_id: "WSTG-ERRH-01", status: "passed", reason: "", note: "private words" }],
+    });
+    const load = () => loadEngagementReportForPdf(db as unknown as SupabaseClient, "r1");
+    const got = await load();
+    expect(got?.coverage?.find((c) => c.area === "ERRH")?.tests).toEqual({ total: 2, done: 1, notTested: 0, reasons: [] });
+    expect(JSON.stringify(got)).not.toContain("private words");
+    db.failing.engagement_checklist = { message: "down" };
+    await expect(load()).rejects.toThrow("down");
   });
 });
 

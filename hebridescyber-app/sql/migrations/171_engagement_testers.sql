@@ -1,4 +1,4 @@
--- Migration 168: testers who may work on one engagement without being an admin
+-- Migration 171: testers who may work on one engagement without being an admin
 -- (src/lib/engagementStaff.ts, src/lib/engagementTesters.ts).
 --
 -- One row is one assignment. It counts until ends_at, until removed_at is set, or

@@ -1,5 +1,5 @@
 // /api/admin/engagement-testers — who, besides admins, may work on an engagement
-// (migration 168, src/lib/engagementStaff.ts).
+// (migration 171, src/lib/engagementStaff.ts).
 //   GET  ?engagementId=<id> → { testers } everyone assigned, past ones too
 //   POST { engagementId, action: "assign", email, endsAt, mayOpenSecrets, agreed: true }
 //        again for the same person changes their date and permission
