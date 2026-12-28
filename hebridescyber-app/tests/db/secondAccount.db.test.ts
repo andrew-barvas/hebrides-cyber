@@ -256,6 +256,8 @@ const ID_ELSEWHERE: Case[] = [
   send("account/monitored-sites", "POST", (i) => ({ keep: [i.target] }), { owner: 400 }),
   send("account/record-login", "POST", (i) => ({ monitoredTargetId: i.target, loginUrl: "http://127.0.0.1/", username: "a", password: "not-a-real-secret", acknowledged: true }), { owner: 503 }),
   send("account/offensive-authorization", "POST", (i) => ({ targetUrl: "https://both.test", acknowledge: true, expiresAt: at(3), engagementId: i.engagement }), { owner: 409 }),
+  account("asset-register/bulk"),
+  { route: "asset-register/bulk", method: "POST", query: () => ({ account: ANN }), body: (i) => ({ ids: [i.asset], edit: { environment: "test" } }) },
   { route: "asset-register/import", method: "POST", query: () => ({ account: ANN }), body: () => ({ rows: [{ line: 2, name: HOST, kind: "", your_name: "Renamed", owner: "", criticality: "", environment: "", notes: "", model: "", version: "", quantity: "" }] }) },
   send("asset-register/site", "PUT", (i) => ({ monitoredTargetId: i.target, criticality: "high", environment: null })),
   send("engagement-requests", "POST", (i) => ({ action: "cancel", requestId: i.request }), { refusals: [409] }),

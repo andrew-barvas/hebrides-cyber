@@ -226,6 +226,7 @@ type ScanResult = {
     apiSpec?: ApiSpecResult;
     /** Only the fields the report reads (playwright.ts). */
     playwright?: { finalUrl?: string; screenshot?: unknown; siteHealth?: SiteHealth };
+    crawl?: unknown;
     findings?: Finding[];
     /** Threat Watch snapshot (threatWatch/scanSnapshot.ts); read with readScanThreatWatch. */
     threat_watch?: unknown;
@@ -865,7 +866,7 @@ export default function ScanDetailPage() {
 
           {/* Third-party script inventory (PCI DSS 6.4.3) */}
           <ScriptInventorySection inventory={result.results?.scriptInventory} />
-          <SiteHealthSection health={result.results?.playwright?.siteHealth} history={speedHistory.at(-1)?.date === result.created_at ? speedHistory : []} />
+          <SiteHealthSection health={result.results?.playwright?.siteHealth} crawl={result.results?.crawl} history={speedHistory.at(-1)?.date === result.created_at ? speedHistory : []} />
           {sessionToken && <EstateScreenshots scanId={result.scan_id} token={sessionToken} />}
           <PageScreenshotSection
             screenshot={result.results?.playwright?.screenshot}
