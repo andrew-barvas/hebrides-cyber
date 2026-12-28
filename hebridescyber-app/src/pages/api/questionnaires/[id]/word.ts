@@ -8,16 +8,17 @@
 // answer a person has accepted, edited or rejected, and never a reused answer
 // (the customer's own words). The model sees the question, the draft and its
 // evidence lines, nothing else.
-//   → { worded, remaining, status: "ok" | "not_configured" | "error" }
+//   → { worded, remaining, status: "ok" | "not_configured" | "monthly_limit" | "error" }
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { recordUsage } from "@/lib/accountUsage";
+import { aiCallsLeft } from "@/lib/ai/allowance";
 import { respondInternalError } from "@/lib/apiError";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { planGate } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
-import { MAX_ITEMS_PER_CALL, wordAnswers } from "@/lib/questionnaire/aiWording";
+import { MAX_ITEMS_PER_CALL, isAiWordingConfigured, wordAnswers } from "@/lib/questionnaire/aiWording";
 import { NOT_ENABLED } from "@/lib/questionnaire/store";
 import { citationLine, type EvidenceCitation } from "@/lib/questionnaire/types";
 
@@ -68,6 +69,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const pending = (data ?? []) as Pending[];
   if (!pending.length) return res.status(200).json({ status: "ok", worded: 0, remaining: 0 });
+
+  if (isAiWordingConfigured() && !(await aiCallsLeft(supabaseAdmin, caller.ownerId))) {
+    return res.status(200).json({ status: "monthly_limit", worded: 0, remaining: count ?? pending.length });
+  }
 
   const result = await wordAnswers(pending.map((p) => ({ id: p.id, question: p.question, draft: p.answer, evidence: (Array.isArray(p.evidence) ? p.evidence : []).map(citationLine) })));
   if (result.status !== "not_configured") await recordUsage(supabaseAdmin, caller.ownerId, "ai_call");

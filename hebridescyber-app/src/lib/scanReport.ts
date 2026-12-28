@@ -29,6 +29,8 @@ export type ScanReport = {
   completed_at?: string;
   score: number | null;
   summary?: string | null;
+  /** The AI wrote the summary. Absent when it is our standard wording. */
+  summary_by_ai?: true;
   counts?: Record<string, number>;
   compared_to_previous_scan?: boolean;
   new_finding_count?: number | null;
@@ -185,6 +187,7 @@ export function buildScanReport(
     completed_at: result.created_at,
     score: result.score,
     summary: result.summary,
+    ...(result.results?.summary_by_ai === true ? { summary_by_ai: true as const } : {}),
     counts,
     compared_to_previous_scan: Boolean(diff),
     new_finding_count: diff ? diff.added.length : null,

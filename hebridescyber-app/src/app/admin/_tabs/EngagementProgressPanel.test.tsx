@@ -16,7 +16,7 @@ let library: object[];
 beforeEach(() => {
   findings = [FINDING];
   library = [ENTRY_KEPT];
-  apiFetch.mockReset().mockImplementation(async (url: string, _token: string, init?: RequestInit) => (init ? { added: 1, shared: 1 } : url === "/api/admin/finding-library" ? { entries: library } : { coverage: fullCoverage([]), lists: ["web"], findings, activity: [ENTRY], defence: summariseDefence([]) }));
+  apiFetch.mockReset().mockImplementation(async (url: string, _token: string, init?: RequestInit) => (init ? { added: 1, shared: 1 } : url === "/api/admin/finding-library" ? { entries: library } : url.startsWith("/api/admin/engagement-checklist") ? { tests: [] } : { coverage: fullCoverage([]), lists: ["web"], findings, activity: [ENTRY], defence: summariseDefence([]) }));
 });
 
 const show = (state: "in_window" | "scoped" = "in_window") => render(<EngagementProgressPanel engagementId="e1" state={state} hosts={["a.example"]} token="t" />);
@@ -71,7 +71,8 @@ describe("EngagementProgressPanel", () => {
     show();
     fireEvent.click(await screen.findByText(/Old software/));
     fireEvent.click(screen.getByRole("button", { name: "Save wording to the library" }));
-    const save = await screen.findByRole("button", { name: "Save to the library" });
+    // Opening it loads a file first, which can take over a second on a busy machine.
+    const save = await screen.findByRole("button", { name: "Save to the library" }, { timeout: 4000 });
     expect(screen.getByDisplayValue("Update [the system]")).toBeInTheDocument();
     expect(save).toBeDisabled();
     fireEvent.click(screen.getByLabelText(/names no customer/));

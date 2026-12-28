@@ -45,6 +45,8 @@ export default function EngagementRetestPanel({ engagementId, token }: { engagem
       await load();
     } catch (e) {
       setNotice({ variant: "danger", text: (e as Error).message });
+      // The results can be saved even so. A row that hasn't changed keeps what was typed.
+      await load();
     } finally {
       setBusy(false);
     }

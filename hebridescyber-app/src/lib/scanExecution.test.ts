@@ -33,7 +33,7 @@ vi.mock("./scanners", () => ({
   runAllChecks: vi.fn(async () => (calls.push("runAllChecks"), { fingerprint: { status: "error", note: "stub" }, recon: { status: "checked", ip: null, shodan: null, subdomains: [] } })),
   summariseResults: vi.fn(() => ({ findings: [{ checkId: "headers.hsts", severity: "medium", title: "No HSTS", detail: "", remediation: "" }] })),
   scoreFromFindings: vi.fn(() => 88),
-  generateAiSummary: vi.fn(async () => "summary"),
+  generateAiSummary: vi.fn(async () => ({ summary: "summary", aiWritten: false })),
   enrichFindingsWithCvss: vi.fn(async () => {}),
   enrichFindingsWithThreatIntel: vi.fn(async () => {}),
 }));
@@ -250,10 +250,38 @@ describe("executeScan wiring", () => {
     expect(triageIfEnabled).toHaveBeenCalledTimes(1);
   });
 
+  it("makes no AI call once the account has used its month's calls", async () => {
+    const { triageIfEnabled } = await import("./scanners/aiTriage");
+    for (const name of ["AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_KEY", "AZURE_OPENAI_DEPLOYMENT"]) vi.stubEnv(name, "x");
+    const run = async (used: number) => {
+      vi.mocked(generateAiSummary).mockClear();
+      vi.mocked(triageIfEnabled).mockClear();
+      const { client, resultInserts } = fakeSupabase({ rows: { subscriptions: { plan: "basic", status: "active" } } });
+      const rpc = vi.fn(async (name: string) => ({ data: name === "account_usage" ? [{ ai_calls: used }] : null, error: null }));
+      expect((await executeScan(Object.assign(client, { rpc }) as never, "scan-7", "owner-1", "https://shop.example", { confirmExploits: true })).ok).toBe(true);
+      expect(resultInserts).toHaveLength(1);
+      return [vi.mocked(generateAiSummary).mock.calls.length, vi.mocked(triageIfEnabled).mock.calls.length];
+    };
+    expect(await run(199)).toEqual([1, 1]);
+    expect(await run(200)).toEqual([0, 0]);
+    vi.unstubAllEnvs();
+  });
+
+  it("marks a summary the AI wrote, and only that", async () => {
+    const stored = async (aiWritten: boolean) => {
+      vi.mocked(generateAiSummary).mockResolvedValueOnce({ summary: "s", aiWritten });
+      const { client, resultInserts } = fakeSupabase();
+      await executeScan(client, "scan-8", "owner-1", "https://shop.example");
+      return resultInserts[0].results.summary_by_ai;
+    };
+    expect(await stored(true)).toBe(true);
+    expect(await stored(false)).toBeUndefined();
+  });
+
   it("counts AI calls for the scan's owner", async () => {
     const { client } = fakeSupabase();
     const rpc = vi.fn(async () => ({ data: null, error: null }));
-    vi.mocked(generateAiSummary).mockImplementationOnce(async (_r, _f, onCall) => (onCall?.(), "summary"));
+    vi.mocked(generateAiSummary).mockImplementationOnce(async (_r, _f, onCall) => (onCall?.(), { summary: "summary", aiWritten: true }));
     expect((await executeScan(Object.assign(client, { rpc }) as never, "scan-6", "owner-1", "https://shop.example", {})).ok).toBe(true);
     expect(rpc.mock.calls.filter((c: unknown[]) => c[0] === "count_usage")).toEqual([["count_usage", { p_owner: "owner-1", p_kind: "ai_call" }]]);
   });
