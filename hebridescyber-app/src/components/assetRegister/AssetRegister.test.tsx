@@ -221,6 +221,20 @@ describe("AssetRegister", { timeout: 15_000 }, () => {
     expect(await screen.findByText(/couldn't check your plan for devices and office kit/)).toBeInTheDocument();
   });
 
+  it("offers importing a list to someone who can edit, and not to a viewer", async () => {
+    on("/api/findings/accounts", { accounts: [] });
+    on("/api/estate/map", { domains: [] });
+    on("/api/asset-register?", listBody([row()]));
+    const { unmount } = render(<AssetRegister token="t" />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Import a list" }));
+    expect(screen.getByLabelText(/Spreadsheet/)).toBeInTheDocument();
+    unmount();
+    on("/api/asset-register?", listBody([row()], { role: "member", readOnly: true }));
+    render(<AssetRegister token="t" />);
+    await screen.findByRole("table");
+    expect(screen.queryByRole("button", { name: "Import a list" })).not.toBeInTheDocument();
+  });
+
   it("does nothing without a session", () => {
     render(<AssetRegister token={null} />);
     expect(fetchMock).not.toHaveBeenCalled();

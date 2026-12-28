@@ -49,7 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!known.ok) return respondInternalError(res, "portfolio-report", { message: known.error }, { publicMessage: "Could not load your clients. Try again." });
     const client = known.clients.find((c) => c.id === req.query.client);
     if (!client) return res.status(404).json({ error: "Client not found", code: "no_client" });
-    input = { ...sitesOfClient(input, known.clientOf, client.id), clientName: client.name };
+    input = { ...sitesOfClient(input, known.clientOf, client.id), clientName: client.name, clientLogoUrl: client.logo_url ?? undefined };
     if (input.sites.length === 0) return res.status(404).json({ error: "This client has no monitored sites yet.", code: "no_client_sites" });
   }
   if (input.sites.length === 0) {
