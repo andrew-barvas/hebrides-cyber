@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import WebhookDeliveries from "./WebhookDeliveries";
 import { offeredEvents, type WebhookEventType } from "@/lib/threatWatch/alertRouting";
 
-// The events a webhook can receive (migrations 094, 153 and 166). Threat Watch events are
+// The events a webhook can receive (migrations 094, 153 and 168). Threat Watch events are
 // Pro and up, and the engagement ones are shown to an account with an engagement.
 const EVENTS: Array<{ id: WebhookEventType; label: string }> = [
   { id: "scan.completed", label: "Scan completed" },
