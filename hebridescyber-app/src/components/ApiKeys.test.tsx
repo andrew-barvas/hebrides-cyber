@@ -155,3 +155,28 @@ describe("ApiKeys scopes, create and revoke", () => {
     expect(sent("DELETE")).toEqual({ id: "k1" });
   });
 });
+
+describe("ApiKeys and AI assistants", () => {
+  it("is off to begin with, and says what an assistant sees and where the data goes once ticked", async () => {
+    serve([]);
+    render(<ApiKeys token="tok" />);
+    const box = await screen.findByRole("checkbox", { name: "Connect an AI assistant" });
+    expect(box).not.toBeChecked();
+    expect(screen.queryByText(/company that runs/)).not.toBeInTheDocument();
+    fireEvent.click(box);
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent(/company that runs it/);
+    expect(note).toHaveTextContent(/can't start a scan or change anything/);
+    expect(note).toHaveTextContent(/separate key/);
+    expect(within(note).getByRole("link")).toHaveAttribute("href", "/docs/api#assistant");
+  });
+
+  it("says when the key would give an assistant nothing to read", async () => {
+    serve([{ ...baseKey, scopes: ["assistant:read", "scans:write"] } as typeof baseKey]);
+    render(<ApiKeys token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Scopes" }));
+    expect(screen.getByRole("note")).toHaveTextContent(/Also tick at least one Read scope/);
+    fireEvent.click(within(screen.getByRole("note").parentElement!).getByRole("checkbox", { name: "Read findings" }));
+    expect(screen.getByRole("note")).not.toHaveTextContent(/Also tick/);
+  });
+});

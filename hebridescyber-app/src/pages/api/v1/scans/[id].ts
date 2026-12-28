@@ -12,8 +12,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
-import { loadTriageIndexForTarget } from "@/lib/findingTriage";
-import { buildScanReport, findPreviousFindings, pendingScanReport } from "@/lib/scanReport";
+import { loadScanReport } from "@/lib/scanReportLoader";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
@@ -23,38 +22,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const scanId = req.query.id as string;
 
-  const { data: scan, error: scanError } = await supabaseAdmin
-    .from("scans")
-    .select("id, owner, target_url, status, created_at")
-    .eq("id", scanId)
-    .maybeSingle();
-
-  if (scanError) return respondInternalError(res, "v1/scans/[id]", scanError);
-  if (!scan) return res.status(404).json({ error: "Scan not found" });
-  if (scan.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
-
-  const { data: result, error: resultError } = await supabaseAdmin
-    .from("scan_results")
-    .select("results, summary, score, created_at")
-    .eq("scan_id", scanId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (resultError) return respondInternalError(res, "v1/scans/[id]", resultError);
-  if (!result) {
-    // A CI check passes on "completed" with no findings, so never say that of
-    // a scan whose results we don't have.
-    if (scan.status === "completed") {
-      return respondInternalError(res, "v1/scans/[id]", new Error(`completed scan ${scanId} has no results`), { publicMessage: "This scan's results couldn't be read. Try again." });
-    }
-    return res.status(200).json(pendingScanReport(scan));
-  }
-
-  const [previous, triage] = await Promise.all([
-    // Null means "can't tell what is new", which is what a failed read leaves us with.
-    findPreviousFindings(supabaseAdmin, scan.owner, scan.id, scan.target_url, scan.created_at).catch(() => null),
-    loadTriageIndexForTarget(supabaseAdmin, scan.owner, scan.target_url),
-  ]);
-  return res.status(200).json(buildScanReport(scan, result, previous, triage.index));
+  const loaded = await loadScanReport(supabaseAdmin, caller.ownerId, scanId);
+  if (loaded.ok) return res.status(200).json(loaded.report);
+  if (loaded.status === 500) return respondInternalError(res, "v1/scans/[id]", loaded.cause, { publicMessage: loaded.error });
+  return res.status(loaded.status).json({ error: loaded.error });
 }

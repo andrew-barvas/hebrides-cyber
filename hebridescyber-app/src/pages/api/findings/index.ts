@@ -23,15 +23,12 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { callerCanView } from "@/lib/teamAccess";
-import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "@/lib/estatePriority";
+import type { PrioritisedFinding } from "@/lib/estatePriority";
+import { queryFindings } from "@/lib/findingsQuery";
 import {
-  applyFilters,
   buildFacets,
-  compareFindings,
   findingsToCsv,
   groupFindings,
-  type FindingRow,
-  loadFindingsView,
   paginate,
   parseFindingsQuery,
 } from "@/lib/findingsView";
@@ -63,19 +60,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
  *  GET /api/v1/findings so the two paths can't drift. */
 export async function respondWithFindings(req: NextApiRequest, res: NextApiResponse, ownerId: string, opts: { readOnly?: boolean } = {}) {
   const query = parseFindingsQuery(req.query);
-  const [loaded, targets] = await Promise.all([
-    loadFindingsView(supabaseAdmin, ownerId),
-    query.sort === "priority" ? loadTargetContexts(supabaseAdmin, ownerId) : null,
-  ]);
-  if (!loaded.ok) return res.status(500).json({ error: loaded.error });
-  const { data } = loaded;
-
-  const matching = applyFilters(data.rows, query.filters);
-  // Ranked rows keep every findingsView field, so CSV, grouping and paging
-  // below work on either order.
-  const filtered: Array<FindingRow | PrioritisedFinding> = targets
-    ? rankFindings(matching, targets.contexts, buildHostSignals(data.detailByHost))
-    : matching.sort(compareFindings);
+  const found = await queryFindings(supabaseAdmin, ownerId, query);
+  if (!found.ok) return res.status(500).json({ error: found.error });
+  const { data, targets, filtered } = found;
 
   if (query.format === "csv") {
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
