@@ -11,7 +11,15 @@ import { triageApi } from "./helpers/triage";
 
 const issue = (id: string, impact: "critical" | "serious" | "moderate" | "minor", help: string, count: number, example: string) => ({ id, impact, help, helpUrl: `https://dequeuniversity.com/rules/axe/4.13/${id}`, count, examples: [example] });
 const health: SiteHealth = {
-  speed: { firstResponseMs: 210, firstPaintMs: 1100, largestPaintMs: 3400, loadMs: 5200, requests: 96, bytes: 3_900_000 },
+  speed: { firstResponseMs: 210, firstPaintMs: 1100, largestPaintMs: 3400, loadMs: 5200, requests: 96, bytes: 3_900_000, layoutShift: 0.18, blockedMs: 120, mainContent: { what: "img.hero-banner.is-wide", answerMs: 210, waitMs: 700, downloadMs: 1900, drawMs: 590 } },
+  phone: { firstResponseMs: 900, firstPaintMs: 3100, largestPaintMs: 6200, loadMs: 14_000, requests: 90, bytes: 3_700_000, layoutShift: 0.31, blockedMs: 740, mainContent: null },
+  savings: [
+    { id: "blocking", total: 5, files: [{ host: "www.example.com", path: "/assets/a-very-long-stylesheet-name-from-a-page-builder.min.css", bytes: 180_000 }, { host: "fonts.example.net", path: "/css2", bytes: 2_000 }, { host: "www.example.com", path: "/theme.css", bytes: 1_900 }, { host: "www.example.com", path: "/print.css", bytes: 900 }] },
+    { id: "heavy-image", total: 1, files: [{ host: "www.example.com", path: "/images/hero.jpg", bytes: 1_400_000 }] },
+  ],
+  timeline: { total: 96, files: Array.from({ length: 20 }, (_, i) => ({ host: "www.example.com", path: i === 0 ? "/" : `/assets/file-${i}.js`, kind: i === 0 ? ("page" as const) : ("script" as const), startMs: i * 200, ms: 300 + i * 20, bytes: 20_000, blocking: i === 1 })) },
+  missing: { total: 1, files: [{ host: "www.example.com", path: "/images/old-logo.png", kind: "image", status: 404 }] },
+  basics: { titleLength: 82, descriptionLength: 0, headings: 1, language: true, fitsPhones: true, canonical: true, sharePreview: false, hiddenFromSearch: false },
   accessibility: {
     rules: 38,
     issues: [
@@ -35,7 +43,7 @@ const health: SiteHealth = {
 };
 
 const day = (n: number) => `2026-09-${String(n).padStart(2, "0")}T09:00:00.000Z`;
-const result = { ...LATEST_SCAN.scan_results[0], results: { ...LATEST_SCAN.scan_results[0].results, playwright: { finalUrl: "https://example.com/", siteHealth: health } } };
+const result = { ...LATEST_SCAN.scan_results[0], results: { ...LATEST_SCAN.scan_results[0].results, playwright: { finalUrl: "https://example.com/", siteHealth: health }, crawl: { status: "partial", tracksLinks: true, pages: [{ url: "https://example.com/", status: 200 }, { url: "https://example.com/products/a-discontinued-product-with-a-very-long-address-that-has-to-wrap", status: 404, linkedFrom: "https://example.com/" }] } } };
 const earlier = [1900, 1800, 2000, 1700, 2100, 1900, 3300].map((ms, i) => ({ ...LATEST_SCAN, id: `earlier-${i}`, created_at: day(i + 10), scan_results: [{ ...LATEST_SCAN.scan_results[0], id: `r-${i}`, ms, created_at: day(i + 10) }] }));
 
 async function open(page: Page, theme: "light" | "dark", results: Record<string, unknown> = result) {
@@ -61,6 +69,9 @@ for (const [width, theme] of [[1280, "dark"], [1280, "light"], [360, "light"], [
     await expect(chart).toHaveAttribute("aria-valuetext", /3\.4 seconds/);
     await page.getByRole("button", { name: "Show all 6" }).click();
     await expect(page.getByText("<ul> and <ol> must only directly contain").first()).toBeVisible();
+    for (const part of ["On a phone", "What would make it faster", "How it loaded", "Broken links and missing files", "Search engines and sharing"]) await expect(page.getByRole("heading", { name: part })).toBeVisible();
+    await page.getByRole("button", { name: "Show 20 files" }).click();
+    await expect(page.getByText("file-19.js")).toBeVisible();
     if (width === 360) expect(await phoneProblems(page, "main")).toEqual([]);
     if (process.env.SHOTS) await page.getByRole("heading", { name: /site health/ }).locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]").screenshot({ path: `${process.env.SHOTS}/site-health-${width}-${theme}.png` });
   });

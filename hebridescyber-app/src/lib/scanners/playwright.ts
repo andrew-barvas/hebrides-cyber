@@ -5,7 +5,7 @@
 // scripts at runtime, where a plain HTML fetch can't see them.
 import { chromium, type Page, type Request } from "playwright";
 import type { SiteHealth } from "../siteHealth";
-import { collectSiteHealth, warmUp, watchRequests } from "./siteHealth";
+import { collectSiteHealth, visitAsPhone, warmUp, watchRequests } from "./siteHealth";
 import { confirmDomXss, type DomXssVerdict } from "./xssConfirm";
 
 export type RuntimeScripts = {
@@ -174,6 +174,9 @@ export async function checkPlaywrightPageLoad(targetUrl: string): Promise<Playwr
         await probePage.close();
       }
     }).catch((err): DomXssVerdict => ({ status: "error", note: `DOM XSS probe failed: ${(err as Error).message}` }));
+
+    // After everything else, so a slow phone visit can't take time from a check.
+    if (siteHealth) siteHealth.phone = await visitAsPhone(browser, targetUrl);
 
     const loadedOk = Boolean(response?.ok());
     // A firewall's or error page isn't the customer's page, and a probe that
