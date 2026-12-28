@@ -8,6 +8,7 @@
 //
 // The shapes here are the API's: snake_case, and no raw evidence beyond what
 // the dashboard shows.
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { respondAuthFailure, supabaseAdmin, type ApiCaller, type ScopedAuth } from "../apiAuth";
 import { respondInternalError } from "../apiError";
@@ -38,6 +39,19 @@ export function threatsApiOpen(req: NextApiRequest, res: NextApiResponse, method
   return true;
 }
 
+export const THREATS_API_REFUSED = {
+  error: "Could not check your plan. Try again.",
+  plan: "The Threat Watch API is on the Agency and Lookout Assured plans.",
+  paused: BOARD_PAUSED,
+} as const;
+
+/** Whether the account's plan has the Threat Watch API, and it is switched on. The assistant's tool (src/lib/assistant) asks the same. */
+export async function threatsApiAccess(sb: SupabaseClient, ownerId: string): Promise<"ok" | keyof typeof THREATS_API_REFUSED> {
+  const gate = await planGate(sb, ownerId, THREAT_API_TIER);
+  if (gate !== "ok") return gate === "error" ? "error" : "plan";
+  return (await readThreatSwitches(sb))?.has("threat_watch.board") ? "paused" : "ok";
+}
+
 export async function threatsApiGate(res: NextApiResponse, route: string, auth: ScopedAuth): Promise<ApiCaller | null> {
   if (!auth.ok) {
     respondAuthFailure(res, auth);
@@ -50,18 +64,17 @@ export async function threatsApiGate(res: NextApiResponse, route: string, auth: 
     res.status(429).json({ error: "Too many requests. Try again later.", code: "rate_limited" });
     return null;
   }
-  const gate = await planGate(supabaseAdmin, caller.ownerId, THREAT_API_TIER);
-  if (gate === "error") {
-    respondInternalError(res, route, { message: "plan lookup failed" }, { publicMessage: "Could not check your plan. Try again." });
+  const access = await threatsApiAccess(supabaseAdmin, caller.ownerId);
+  if (access === "error") {
+    respondInternalError(res, route, { message: "plan lookup failed" }, { publicMessage: THREATS_API_REFUSED.error });
     return null;
   }
-  if (gate === "denied") {
-    res.status(403).json({ error: "The Threat Watch API is on the Agency and Lookout Assured plans.", code: "plan_required" });
+  if (access === "plan") {
+    res.status(403).json({ error: THREATS_API_REFUSED.plan, code: "plan_required" });
     return null;
   }
-  const off = await readThreatSwitches(supabaseAdmin);
-  if (off?.has("threat_watch.board")) {
-    res.status(503).json({ error: BOARD_PAUSED, code: "paused" });
+  if (access === "paused") {
+    res.status(503).json({ error: THREATS_API_REFUSED.paused, code: "paused" });
     return null;
   }
   res.setHeader("Cache-Control", "private, no-store");

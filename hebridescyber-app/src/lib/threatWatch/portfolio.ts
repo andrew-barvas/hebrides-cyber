@@ -18,7 +18,7 @@ import { THREAT_SEVERITIES } from "./catalogue";
 import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER } from "./config";
 import { byNeed, clientTotals, type ClientAccess, type ClientMetrics, type Portfolio, type PortfolioCell, type PortfolioClient, type PortfolioMetricsView, type PortfolioThreat } from "./portfolioView";
 import { loadPublishedSnapshots } from "./runner";
-import { DEADLINE_STATUSES } from "./sweep";
+import { DEADLINE_STATUSES } from "./transitions";
 import { poolMetrics } from "./timeline";
 import { loadThreatReports, type ThreatReportItem } from "./tracker";
 

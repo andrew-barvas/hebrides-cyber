@@ -10,45 +10,16 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
+import { loadApiSites } from "@/lib/apiSites";
 import { refusalText } from "@/lib/assetRegister/ownershipStore";
 import { respondInternalError } from "@/lib/apiError";
-import { readAllRows } from "@/lib/pagedRead";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { siteAddress } from "@/lib/siteList";
 import { startMonitoring, twinOf, type MonitoringResult } from "@/lib/startMonitoring";
 import { parseBody } from "@/lib/validate";
-import { isVerificationCurrent } from "@/lib/verificationExpiry";
 
 const ROUTE = "v1/sites";
 const addSchema = z.object({ target_url: z.string().min(1, "target_url is required").max(300) });
-
-type SiteRow = { id: string; target_url: string; created_at: string; criticality: string; environment: string | null; paused_at: string | null };
-type ProofRow = { id: string; domain: string; verified_at: string | null; expires_at: string | null };
-
-const hostOf = (url: string): string | null => {
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return null;
-  }
-};
-
-/** Throws when either read fails: an unread proof must not look like an unproved site. */
-async function readSites(ownerId: string) {
-  const [sites, proofs] = await Promise.all([
-    readAllRows<SiteRow>(() => supabaseAdmin.from("monitored_targets").select("id, target_url, created_at, criticality, environment, paused_at").eq("owner", ownerId)),
-    readAllRows<ProofRow>(() => supabaseAdmin.from("verifications").select("id, domain, verified_at, expires_at").eq("owner", ownerId)),
-  ]);
-  if (!sites.ok) throw new Error(sites.error.message);
-  if (!proofs.ok) throw new Error(proofs.error.message);
-  const proved = new Set(proofs.rows.filter((p) => isVerificationCurrent(p)).map((p) => p.domain.toLowerCase()));
-  return sites.rows
-    .map((s) => {
-      const host = hostOf(s.target_url);
-      return { id: s.id, target_url: s.target_url, host, verified: host !== null && proved.has(host), paused: s.paused_at !== null, criticality: s.criticality, environment: s.environment, added_at: s.created_at };
-    })
-    .sort((a, b) => (a.host ?? "").localeCompare(b.host ?? "") || a.id.localeCompare(b.id));
-}
 
 /** The hostname, or null for anything but an https site with nothing after its name. */
 function siteHost(raw: string): string | null {
@@ -76,7 +47,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (req.method === "GET") {
     try {
-      const sites = await readSites(ownerId);
+      const sites = await loadApiSites(supabaseAdmin, ownerId);
       return res.status(200).json({ sites, count: sites.length });
     } catch (err) {
       return respondInternalError(res, ROUTE, err as Error, { publicMessage: "Could not load your sites. Try again." });
@@ -101,7 +72,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   try {
     // www.example.com covers example.com and the other way round, so the site may be listed under its twin.
-    const sites = await readSites(ownerId);
+    const sites = await loadApiSites(supabaseAdmin, ownerId);
     const site = sites.find((s) => s.host === host) ?? sites.find((s) => s.host === twinOf(host));
     if (!site) throw new Error("the site isn't on the list after being added");
     if (result.added.length === 0) return res.status(200).json({ added: false, site });

@@ -2,11 +2,12 @@
 //
 // Keys made before migration 094 have LEGACY_SCOPES plus threats:read, which
 // keeps what they could already do. A new key chooses its scopes;
-// threats:write, summary:read, the sites scopes and devices:read are opt-in. Routes outside /api/v1 that accept a key ("legacy"
+// threats:write, summary:read, the sites scopes, devices:read and
+// assistant:read are opt-in. Routes outside /api/v1 that accept a key ("legacy"
 // routes) need every legacy scope, so a narrowed key can only do what its
 // scopes say.
 
-export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "sites:read", "sites:write", "devices:read", "threats:read", "threats:write"] as const;
+export const API_SCOPES = ["summary:read", "scans:read", "scans:write", "findings:read", "sites:read", "sites:write", "devices:read", "threats:read", "threats:write", "assistant:read"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 /** What every key could do before scopes existed. */
@@ -25,6 +26,10 @@ export const SCOPE_LABELS: Record<ApiScope, { label: string; help: string }> = {
   "devices:read": { label: "Read devices", help: "List your devices with their patch status. It can't add or revoke one." },
   "threats:read": { label: "Read Threat Watch", help: "List threats and your exposures to them." },
   "threats:write": { label: "Update Threat Watch", help: "Change an exposure's status, assignee or patched date." },
+  "assistant:read": {
+    label: "Connect an AI assistant",
+    help: "Let an AI assistant you choose ask questions about your account. It sees only what this key's other Read scopes allow, and can't start a scan or change anything. What it reads goes to the company that runs the assistant.",
+  },
 };
 
 export function isApiScope(value: unknown): value is ApiScope {
