@@ -11,7 +11,11 @@ import type { AlertRecord, EngagementEvent } from "@/lib/engagementAlerts";
 import type { EngagementMessage } from "@/lib/engagementMessages";
 import { formatWhen } from "@/lib/engagementStatus";
 
-type Data = { messages: EngagementMessage[]; alerts: AlertRecord[]; chatAlerts: boolean; closed: boolean };
+const SELECT = "mt-1 block h-10 w-full rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext";
+
+/** `finding_id`: which finding it is about. `about_gone`: one that is no longer on the list. */
+type Shown = EngagementMessage & { finding_id?: string | null; about_gone?: boolean };
+type Data = { messages: Shown[]; findings?: Array<{ id: string; title: string; host: string }> | null; alerts: AlertRecord[]; chatAlerts: boolean; closed: boolean };
 const EVENT_LABEL: Record<EngagementEvent, string> = { testing_started: "Testing started", stopped: "Testing stopped", critical_finding: "Critical finding confirmed", report_published: "Report ready" };
 const CHANNEL: Record<string, string> = { email: "email", slack: "Slack", teams: "Teams" };
 
@@ -19,6 +23,7 @@ export function MessageThread({ engagementId, accessToken, asTeam = false }: { e
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [text, setText] = useState("");
+  const [about, setAbout] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const url = `/api/engagements/${engagementId}/messages`;
@@ -58,6 +63,11 @@ export function MessageThread({ engagementId, accessToken, asTeam = false }: { e
 
   if (!data) return failed ? <p className="text-sm text-cybermuted">Messages couldn&apos;t be loaded. Refresh to try again.</p> : null;
   const id = `message-${asTeam ? "team" : "customer"}`;
+  const findings = data.findings ?? [];
+  const aboutText = (m: Shown) => {
+    const f = findings.find((x) => x.id === m.finding_id);
+    return f ? `About: ${f.title} (${f.host})` : m.about_gone ? "About a finding that is no longer listed" : null;
+  };
   return (
     <div className="space-y-4">
       {error && (
@@ -75,6 +85,7 @@ export function MessageThread({ engagementId, accessToken, asTeam = false }: { e
                   {own ? "You" : asTeam ? "Customer" : "Testing team"} · {formatWhen(m.created_at)}
                   {own && m.read_at ? " · read" : ""}
                 </p>
+                {aboutText(m) && <p className="break-words text-xs font-medium">{aboutText(m)}</p>}
                 <p className="whitespace-pre-wrap break-words">{m.body}</p>
               </li>
             );
@@ -87,9 +98,22 @@ export function MessageThread({ engagementId, accessToken, asTeam = false }: { e
           className="space-y-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await act({ action: "send", body: text })) setText("");
+            if (await act({ action: "send", body: text, ...(about ? { findingId: about } : {}) })) setText("");
           }}
         >
+          {findings.length > 0 && (
+            <div>
+              <Label htmlFor={`${id}-about`}>What is it about?</Label>
+              <select id={`${id}-about`} className={SELECT} value={about} onChange={(e) => setAbout(e.target.value)}>
+                <option value="">The test in general</option>
+                {findings.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.title} ({f.host})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <Label htmlFor={id}>{asTeam ? "Message the customer" : "Message the testing team"}</Label>
           <Textarea id={id} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} />
           <Button type="submit" variant="secondary" disabled={busy || !text.trim()}>

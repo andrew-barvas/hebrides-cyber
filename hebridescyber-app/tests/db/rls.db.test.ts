@@ -533,6 +533,38 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("delivery (171)", () => {
+    it("is service-role-only, holds one open decision for a finding, and goes with its engagement", async () => {
+      const RISK = "insert into engagement_risk_decisions (engagement_id, owner, host, check_id, reason, accepted_by_name, accepted_by_role, review_on) values ($1, $2, 'a.example', 'manual:1', 'Going soon', 'Ann', 'Owner', current_date + $3::int)";
+      const READY = "insert into engagement_readiness (engagement_id, item, owner, status) values ($1, 'backups', $2, $3)";
+      const tester = (await db.pool.query("insert into testers (name, role) values ('T', 'Tester') returning id")).rows[0].id;
+      const ON = "insert into engagement_testers (engagement_id, owner, tester_id) values ($1, $2, $3)";
+      try {
+        await db.pool.query("insert into tester_qualifications (tester_id, title, awarded_by) values ($1, 'Q', 'Board')", [tester]);
+        await seededEngagement(
+          "ref-delivery",
+          async (eng) => {
+            await db.pool.query(RISK, [eng, A, 30]);
+            await db.pool.query(READY, [eng, A, "ready"]);
+            await db.pool.query(ON, [eng, A, tester]);
+          },
+          async (eng) => {
+            await expectServiceRoleOnly(["engagement_risk_decisions", "engagement_readiness", "testers", "tester_qualifications", "engagement_testers"]);
+            expect(await asActor(db, asA, (c) => attempt(c, RISK, [eng, A, 30]))).toMatchObject({ ok: false, code: "42501" });
+            expect(await asActor(db, service, (c) => attempt(c, RISK, [eng, A, 30]))).toMatchObject({ ok: false, code: "23505" });
+            expect(await asActor(db, service, (c) => attempt(c, RISK, [eng, A, 500]))).toMatchObject({ ok: false, code: "23514" });
+            expect(await asActor(db, service, (c) => attempt(c, READY, [eng, A, "maybe"]))).toMatchObject({ ok: false });
+            expect(await asActor(db, service, (c) => attempt(c, ON, [eng, A, tester]))).toMatchObject({ ok: false, code: "23505" });
+            expect(await asActor(db, service, (c) => attempt(c, "update engagement_risk_decisions set reason = ''"))).toMatchObject({ ok: true });
+          },
+        );
+        for (const t of ["engagement_risk_decisions", "engagement_readiness", "engagement_testers"]) expect(await count(service, `select 1 from ${t}`)).toBe(0);
+      } finally {
+        await db.pool.query("delete from testers where id = $1", [tester]);
+      }
+    });
+  });
+
   describe("engagement_screenshots (164)", () => {
     it("are service-role-only, and the database refuses an unsealed key or a half-done deletion", async () => {
       const FINDING = "insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:shot', 'low', 'T') returning id";
