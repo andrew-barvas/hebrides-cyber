@@ -16,13 +16,12 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { readForSure } from "./saveForSure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanReport } from "./scanReport";
-import { validateNoSsrf } from "./ownership";
+import { recordWebhookFailure, recordWebhookSuccess } from "./webhookHealth";
+import { sendWebhook } from "./webhookSend";
 import { forPublicLog } from "./publicLog";
 
 const SECRET_BYTES = 24;
-const DELIVERY_TIMEOUT_MS = 8_000;
 const RETRY_DELAY_MS = 2_000;
-const DISABLE_AFTER_FAILURES = 20;
 
 export function generateWebhookSecret(): string {
   return `whsec_${randomBytes(SECRET_BYTES).toString("base64url")}`;
@@ -64,6 +63,7 @@ export function verifySignatureHeader(
 
 export type WebhookRow = {
   id: string;
+  name?: string | null;
   url: string;
   secret: string;
   failure_count: number;
@@ -71,86 +71,33 @@ export type WebhookRow = {
   events?: string[] | null;
 };
 
-async function attemptDelivery(url: string, body: string, signatureHeader: string, ids: { deliveryId: string; eventId: string }): Promise<boolean> {
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      // Only this address was checked (deliverOne), not where it might redirect.
-      redirect: "manual",
-      // The same identifying headers the queued Threat Watch events carry
-      // (webhookQueue.ts): hc-delivery-id per endpoint, hc-event-id per event.
-      headers: {
-        "content-type": "application/json",
-        "hc-signature": signatureHeader,
-        "hc-delivery-id": ids.deliveryId,
-        "hc-event-id": ids.eventId,
-        "hc-event": "scan.completed",
-      },
-      body,
-      signal: AbortSignal.timeout(DELIVERY_TIMEOUT_MS),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**
  * Delivers to one webhook: one attempt, one retry on failure, then records
- * the outcome. Never throws — a delivery failure is data (failure_count),
+ * the outcome. Never throws: a delivery failure is data (webhookHealth.ts),
  * not an exception the caller needs to handle.
  */
-async function deliverOne(supabaseAdmin: SupabaseClient, webhook: WebhookRow, body: string, eventId: string): Promise<void> {
-  const timestamp = Math.floor(Date.now() / 1000);
-  const ids = { deliveryId: randomUUID(), eventId };
-  const signature = buildSignatureHeader(webhook.secret, body, timestamp);
-
-  // Re-validated on every delivery, not just at registration (src/pages/api/
-  // webhooks.ts also checks at save time, but that result can go stale —
-  // DNS can legitimately repoint at internal infrastructure between
-  // registration and a scan firing weeks or months later). This is the
-  // single choke point every outbound delivery passes through regardless of
-  // how the row was created, which is what makes it the check that actually
-  // matters. One check per delivery, not per retry attempt — a target that
-  // fails SSRF validation won't pass on a second try 2 seconds later, so
-  // there's nothing to retry.
-  let ok: boolean;
-  try {
-    await validateNoSsrf(webhook.url);
-    ok = await attemptDelivery(webhook.url, body, signature, ids);
-    if (!ok) {
-      await sleep(RETRY_DELAY_MS);
-      ok = await attemptDelivery(webhook.url, body, signature, ids);
-    }
-  } catch (err) {
-    console.error(`[webhooks] refusing to deliver to webhook ${webhook.id}:`, forPublicLog((err as Error).message));
-    ok = false;
-  }
-
-  if (ok) {
-    await supabaseAdmin
-      .from("webhooks")
-      .update({ failure_count: 0, last_success_at: new Date().toISOString() })
-      .eq("id", webhook.id);
-    return;
-  }
-
-  const nextFailureCount = webhook.failure_count + 1;
-  const update: Record<string, unknown> = {
-    failure_count: nextFailureCount,
-    last_failure_at: new Date().toISOString(),
+async function deliverOne(supabaseAdmin: SupabaseClient, ownerId: string, webhook: WebhookRow, body: string, eventId: string): Promise<void> {
+  // The same identifying headers the queued events carry (webhookQueue.ts):
+  // hc-delivery-id per endpoint, hc-event-id per event.
+  const headers = {
+    "content-type": "application/json",
+    "hc-signature": buildSignatureHeader(webhook.secret, body, Math.floor(Date.now() / 1000)),
+    "hc-delivery-id": randomUUID(),
+    "hc-event-id": eventId,
+    "hc-event": "scan.completed",
   };
-  // Auto-disable rather than retry forever against a dead or wrong URL — a
-  // customer who registers a typo'd endpoint shouldn't cost every future scan
-  // an extra 10 seconds indefinitely.
-  if (nextFailureCount >= DISABLE_AFTER_FAILURES) {
-    update.disabled_at = new Date().toISOString();
+  let result = await sendWebhook(webhook.url, headers, body);
+  if (!result.ok && !result.refused) {
+    await sleep(RETRY_DELAY_MS);
+    result = await sendWebhook(webhook.url, headers, body);
   }
-  await supabaseAdmin.from("webhooks").update(update).eq("id", webhook.id);
+  if (result.ok) return recordWebhookSuccess(supabaseAdmin, webhook.id);
+  if (result.refused) console.error(`[webhooks] refusing to deliver to webhook ${webhook.id}:`, forPublicLog(result.error ?? ""));
+  await recordWebhookFailure(supabaseAdmin, { ...webhook, owner: ownerId }, result.error ?? "Failed");
 }
 
 /**
@@ -183,7 +130,7 @@ export async function dispatchScanCompletedWebhooks(
     });
 
     const eventId = `evt_${createHmac("sha256", "scan.completed").update(report.scan_id).digest("hex").slice(0, 32)}`;
-    await Promise.allSettled(subscribed.map((webhook) => deliverOne(supabaseAdmin, webhook, body, eventId)));
+    await Promise.allSettled(subscribed.map((webhook) => deliverOne(supabaseAdmin, ownerId, webhook, body, eventId)));
   } catch (err) {
     console.error("[webhooks] dispatch failed:", (err as Error).message);
   }

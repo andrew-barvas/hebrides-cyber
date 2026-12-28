@@ -274,6 +274,8 @@ const ID_ELSEWHERE: Case[] = [
   send("work/test-finding", "PATCH", (i) => ({ id: i.reportItem, status: "in_progress" })),
   send("work/ticket", "POST", (i) => ({ id: i.reportItem }), { owner: 409 }),
   send("webhooks/deliveries", "POST", (i) => ({ id: i.delivery }), { refusals: [409] }),
+  // Its address answers nothing, so the owner hears that the test failed.
+  send("webhooks/test", "POST", (i) => ({ id: i.webhook }), { owner: 502, silent: true }),
   send("webhooks", "PATCH", (i) => ({ id: i.webhook, events: ["scan.completed", "threat.exposure.opened"] })),
   send("keys", "PATCH", (i) => ({ id: i.key, scopes: ["scans:read"] })),
   send("keys", "PATCH", (i) => ({ id: i.key, allowed_cidrs: ["203.0.113.0/24"] })),
