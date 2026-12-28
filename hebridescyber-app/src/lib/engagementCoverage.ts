@@ -95,8 +95,18 @@ export function areaName(id: string | null | undefined): string | null {
   return COVERAGE_AREAS.find((a) => a.id === id)?.name ?? null;
 }
 
+/** What the customer sees of an area's tests. Never which tests raised a finding: one may still be a draft. */
+export type TestCounts = { /** Tests that apply. */ total: number; done: number; notTested: number; reasons: string[] };
+
+/** The counts as a sentence, for the customer's page and the report. */
+export function testsLine(c: TestCounts): string {
+  if (c.total === 0) return "None of the tests in this area applied.";
+  const why = c.reasons.length > 0 ? `: ${c.reasons.map((r) => r.replace(/[.\s]+$/, "")).join("; ")}` : "";
+  return `${c.done} of ${c.total} test${c.total === 1 ? "" : "s"} done.${c.notTested > 0 ? ` ${c.notTested} not tested${why}.` : ""}`;
+}
+
 export type CoverageRow = { area: string; status: CoverageStatus; note: string };
-export type CoverageEntry = { area: CoverageAreaId; name: string; plain: string; status: CoverageStatus; note: string };
+export type CoverageEntry = { area: CoverageAreaId; name: string; plain: string; status: CoverageStatus; note: string; /** The area's tests, where its checklist was used (engagementChecklist.ts). */ tests?: TestCounts };
 
 /**
  * Every area of the engagement's lists in order, "not started" where nothing is

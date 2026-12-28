@@ -183,7 +183,11 @@ export default function QuestionnaireReview({ token, id }: { token: string | nul
         setWording(`Rewording drafts… ${total} done`);
         const res = await wordWithAi(token, id);
         if (res.status !== "ok") {
-          setNotice("AI wording isn't available right now. Your rule-based drafts are unchanged.");
+          setNotice(
+            res.status === "monthly_limit"
+              ? `This account has used all its AI wording for this month. More is available from the 1st.${total ? ` ${total} draft${total === 1 ? " was" : "s were"} reworded first.` : ""} The other drafts are unchanged.`
+              : "AI wording isn't available right now. Your rule-based drafts are unchanged."
+          );
           break;
         }
         total += res.worded;

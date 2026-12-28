@@ -85,6 +85,8 @@ import { redirectOnlyFindings } from "./scanners/redirectOnlyTarget";
 import { enrichWithProofOfExploit } from "./scanners/proofOfExploit";
 import { applyExploitability } from "./scanners/exploitabilityVerdict";
 import { recordUsage } from "./accountUsage";
+import { aiCallsLeft } from "./ai/allowance";
+import { isAiConfigured } from "./ai/call";
 import { triageIfEnabled } from "./scanners/aiTriage";
 import type { SiteHealth } from "./siteHealth";
 import { sendSlowSiteAlert } from "./slowSiteAlerts";
@@ -1091,6 +1093,8 @@ export async function executeScan(
   const scanStartTime = Date.now();
 
   const countAiCall = () => void recordUsage(supabaseAdmin, ownerId, "ai_call");
+  // Read once: a scan makes a handful of calls at most.
+  const mayUseAi = !options.skipAi && (!isAiConfigured() || (await aiCallsLeft(supabaseAdmin, ownerId)));
 
   await supabaseAdmin.from("scans").update({ started_at: new Date().toISOString() }).eq("id", scanId);
 
@@ -1324,7 +1328,7 @@ export async function executeScan(
     if (options.confirmExploits ?? !isNonIntrusiveProfile(profile)) {
       findings = await confirmExploitable(targetUrl, findings);
       // Runs after the deterministic proofs so it only sees what they couldn't prove.
-      if (!options.skipAi) findings = await triageIfEnabled(targetUrl, findings, { onCall: countAiCall });
+      if (mayUseAi) findings = await triageIfEnabled(targetUrl, findings, { onCall: countAiCall });
     }
 
     // Exploitability verdict (confirmed / theoretical / unknown): a final,
@@ -1342,7 +1346,8 @@ export async function executeScan(
     const scoredFindings = triageLoad.host ? excludeFalsePositives(findings, triageLoad.host, triage) : findings;
 
     assertNotHalted();
-    summary = options.skipAi ? summariseResults(results).summary : await generateAiSummary(results, scoredFindings, countAiCall);
+    const written = mayUseAi ? await generateAiSummary(results, scoredFindings, countAiCall) : { summary: summariseResults(results).summary, aiWritten: false };
+    summary = written.summary;
     score = scoreFromFindings(scoredFindings);
 
     // Exploitability (src/lib/exploitability): pure, sends nothing, so it runs
@@ -1390,7 +1395,7 @@ export async function executeScan(
 
     const { error: resultsError } = await supabaseAdmin.from("scan_results").insert({
       scan_id: scanId,
-      results: extended ? { ...results, extended, findings, threat_watch: threatWatch } : { ...results, findings, threat_watch: threatWatch },
+      results: { ...results, ...(extended ? { extended } : {}), findings, threat_watch: threatWatch, ...(written.aiWritten ? { summary_by_ai: true } : {}) },
       summary,
       score,
     });

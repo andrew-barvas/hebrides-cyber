@@ -156,6 +156,24 @@ describe("ApiKeys scopes, create and revoke", () => {
   });
 });
 
+describe("the penetration test scope", () => {
+  const list = (body: object) => fetchMock.mockImplementation(async (url: string) => ok(url === "/api/keys" ? body : { ip: null }));
+
+  it("isn't offered, or named, to an account without an engagement", async () => {
+    list({ keys: [{ ...baseKey, scopes: ["scans:read"] }] });
+    const { container } = render(<ApiKeys token="tok" />);
+    await screen.findByText(/GitHub Actions/);
+    expect(container.textContent).not.toMatch(/penetration/i);
+  });
+
+  it("is offered unticked, saying what it opens, to one that has one", async () => {
+    list({ keys: [], engagement_options: true });
+    render(<ApiKeys token="tok" />);
+    expect(await screen.findByRole("checkbox", { name: "Read penetration tests" })).not.toBeChecked();
+    expect(screen.getByText(/more sensitive than scan findings/)).toBeInTheDocument();
+  });
+});
+
 describe("ApiKeys and AI assistants", () => {
   it("is off to begin with, and says what an assistant sees and where the data goes once ticked", async () => {
     serve([]);
@@ -178,5 +196,12 @@ describe("ApiKeys and AI assistants", () => {
     expect(screen.getByRole("note")).toHaveTextContent(/Also tick at least one Read scope/);
     fireEvent.click(within(screen.getByRole("note").parentElement!).getByRole("checkbox", { name: "Read findings" }));
     expect(screen.getByRole("note")).not.toHaveTextContent(/Also tick/);
+  });
+
+  it("doesn't count reading penetration tests, which no assistant tool does", async () => {
+    serve([{ ...baseKey, scopes: ["assistant:read", "engagements:read"] } as typeof baseKey]);
+    render(<ApiKeys token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Scopes" }));
+    expect(screen.getByRole("note")).toHaveTextContent(/Also tick at least one Read scope/);
   });
 });

@@ -410,16 +410,17 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
-  describe("engagement_coverage, engagement_findings and engagement_activity", () => {
+  describe("engagement_coverage, engagement_checklist, engagement_findings and engagement_activity", () => {
     it("are service-role-only, so a draft finding or an unshared log entry can't be read around the API", async () => {
       await seededEngagement(
         "ref-progress",
         async (eng) => {
           await db.pool.query("insert into engagement_coverage (engagement_id, area, status) values ($1, 'ATHN', 'done')", [eng]);
+          await db.pool.query("insert into engagement_checklist (engagement_id, test_id, status) values ($1, 'WSTG-ATHN-01', 'passed')", [eng]);
           await db.pool.query("insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:1', 'high', 'Draft')", [eng, A]);
           await db.pool.query("insert into engagement_activity (engagement_id, owner, host, kind, description, started_at) values ($1, $2, 'a.example', 'manual', 'D', now())", [eng, A]);
         },
-        () => expectServiceRoleOnly(["engagement_coverage", "engagement_findings", "engagement_activity"]),
+        () => expectServiceRoleOnly(["engagement_coverage", "engagement_checklist", "engagement_findings", "engagement_activity"]),
       );
       const ins = "insert into engagement_coverage (engagement_id, area) values (gen_random_uuid(), 'ATHN')";
       expect(await asActor(db, asA, (c) => attempt(c, ins))).toMatchObject({ ok: false, code: "42501" });
