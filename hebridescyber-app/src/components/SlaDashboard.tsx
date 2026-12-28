@@ -54,6 +54,7 @@ function PolicyForm({ policy, token, onSaved }: { policy: SlaPolicy; token: stri
   );
   const [warnDays, setWarnDays] = useState(String(policy.warnDays));
   const [alertsEnabled, setAlertsEnabled] = useState(policy.alertsEnabled);
+  const [importantDays, setImportantDays] = useState(policy.threatImportantDays ? String(policy.threatImportantDays) : "");
   const [status, setStatus] = useState<{ kind: "idle" | "saving" | "saved" } | { kind: "error"; message: string }>({ kind: "idle" });
 
   async function save(e: React.FormEvent) {
@@ -68,6 +69,7 @@ function PolicyForm({ policy, token, onSaved }: { policy: SlaPolicy; token: stri
           days: Object.fromEntries(SLA_SEVERITIES.map((s) => [s, Number(days[s])])),
           warnDays: Number(warnDays),
           alertsEnabled,
+          threatImportantDays: importantDays === "" ? null : Number(importantDays),
         }),
       });
       const body = await res.json();
@@ -123,6 +125,24 @@ function PolicyForm({ policy, token, onSaved }: { policy: SlaPolicy; token: stri
             <input type="checkbox" checked={alertsEnabled} onChange={(e) => setAlertsEnabled(e.target.checked)} className="size-4 accent-neon" />
             Email me when a finding nears or passes its SLA
           </label>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${id}-important`}>Days to fix a threat on your most important assets</Label>
+          <Input
+            id={`${id}-important`}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={14}
+            placeholder="Not set"
+            value={importantDays}
+            onChange={(e) => setImportantDays(e.target.value)}
+            aria-describedby={`${id}-important-help`}
+            className="w-28"
+          />
+          <p id={`${id}-important-help`} className="text-sm text-cybermuted">
+            Optional, 1 to 14. For Threat Watch, on assets you&apos;ve marked high importance. It applies to threats found from now on, and never makes a deadline later.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={!token || status.kind === "saving"}>

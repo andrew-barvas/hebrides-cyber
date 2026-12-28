@@ -49,6 +49,14 @@ describe("the recorded answers", () => {
   });
 });
 
+describe("a range with an end we can't use", () => {
+  it("is never written as if it were one version", () => {
+    const affected = [{ affectedData: [{ product: "Widget", versions: [{ status: "affected", version: "7.0.1", lessThanOrEqual: "7.0.*" }, { status: "affected", version: "8.0", lessThan: "*" }, { status: "affected", version: "9.1.2" }] }] }];
+    const [c] = parse(record({ affected, metrics: score(9.8, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H") })).candidates;
+    expect(c.facts.affected).toEqual(["Cisco Widget from 7.0.1", "Cisco Widget from 8.0", "Cisco Widget 9.1.2"]);
+  });
+});
+
 describe("parseNvdPage", () => {
   it("wants a critical score that needs no sign-in and no click", () => {
     const why = (metrics: unknown) => parse(record({ metrics })).candidates.map((c) => c.signal);

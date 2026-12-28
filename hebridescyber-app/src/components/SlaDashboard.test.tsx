@@ -70,6 +70,22 @@ describe("SlaDashboard", () => {
     expect(await screen.findByText("Nothing open against an SLA")).toBeInTheDocument();
   });
 
+  it("sends the days for threats on important assets, or nothing set when it's blank", async () => {
+    fetchMock.mockResolvedValue(available([]));
+    render(<SlaDashboard token="tok" />);
+    const field = await screen.findByLabelText("Days to fix a threat on your most important assets");
+    expect(field).toHaveValue(null);
+    const sent = () => JSON.parse(String(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT").at(-1)![1].body)).threatImportantDays;
+    for (const [value, expected] of [["3", 3], ["", null]] as const) {
+      fireEvent.change(screen.getByLabelText("Days to fix a threat on your most important assets"), { target: { value } });
+      const before = fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT").length;
+      fireEvent.click(await screen.findByRole("button", { name: "Save targets" }));
+      await waitFor(() => expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT")).toHaveLength(before + 1));
+      expect(sent()).toBe(expected);
+      await screen.findByText("Saved.");
+    }
+  });
+
   it("saves new targets and reloads the deadlines", async () => {
     fetchMock.mockResolvedValueOnce(available([row("late", "critical", 20)]));
     fetchMock.mockResolvedValueOnce(ok({ policy: { ...DEFAULT_SLA_POLICY, days: { ...DEFAULT_SLA_POLICY.days, critical: 30 } } }));
@@ -84,7 +100,7 @@ describe("SlaDashboard", () => {
     const [url, init] = fetchMock.mock.calls[1];
     expect(url).toBe("/api/account/sla");
     expect(init.method).toBe("PUT");
-    expect(JSON.parse(init.body)).toEqual({ days: { critical: 30, high: 30, medium: 90, low: 180 }, warnDays: 3, alertsEnabled: false });
+    expect(JSON.parse(init.body)).toEqual({ days: { critical: 30, high: 30, medium: 90, low: 180 }, warnDays: 3, alertsEnabled: false, threatImportantDays: null });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
   });
 
