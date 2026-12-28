@@ -1,0 +1,115 @@
+// Which entries on the automatic list name something an account runs.
+import { describe, expect, it } from "vitest";
+import type { AssetFacts } from "./assets";
+import { matchOwned, type OwnedAsset } from "./ownedMatches";
+import type { PublicVuln, VendorFacts } from "./publicVulns";
+
+const facts = (over: Partial<VendorFacts> = {}): VendorFacts => ({ feed: "nvd", vendor: "Mozilla", url: "https://example.test", exploited: false, exploitability: null, remote: false, affected: [], affectedTotal: over.affected?.length ?? 0, fixes: [], ...over });
+const fix = (build: string, ...products: string[]) => ({ kb: null, build, restart: null, products });
+const vuln = (over: Partial<PublicVuln> = {}): PublicVuln => ({ cveId: "CVE-2026-1000", vendor: "Mozilla", product: "Mozilla Firefox", name: "Mozilla Firefox flaw", kind: "other", date: "2026-12-20", exploited: true, ransomware: false, score: null, sources: ["cisa"], description: null, cwes: [], epss: null, vendorLinks: [], vendorFacts: [], ...over });
+const asset = (kind: OwnedAsset["kind"], label: string, f: AssetFacts): OwnedAsset => ({ kind, label, facts: f });
+const device = (software: Array<{ name: string; version: string }>, over: Record<string, unknown> = {}, label = "LAPTOP-1") =>
+  asset("device", label, { device: { osFamily: "windows", osName: "Microsoft Windows 11 Pro", osVersion: "10.0.22631.3447", osBuild: "22631", softwareChecked: true, software, hotfixes: [], ...over } as never });
+const web = (tech: string, version: string | null, packagedBy: string | null = null) => asset("web_host", "shop.example", { web: [{ tech, version, packagedBy }] });
+const FIREFOX = vuln({ vendorFacts: [facts({ affected: ["Mozilla Firefox"], fixes: [fix("162", "Mozilla Firefox", "Mozilla Thunderbird")] })] });
+/** "state software version fixedIn" for each asset matched. */
+const states = (v: PublicVuln, ...assets: OwnedAsset[]) => matchOwned([v], assets).matches.flatMap((m) => m.assets.map((a) => [a.state, a.fixedIn]));
+
+describe("matchOwned: the name", () => {
+  it("matches installed software by the maker's name for it, and never a different product", () => {
+    expect(states(FIREFOX, device([{ name: "Mozilla Firefox (x64 en-GB)", version: "161.0.1" }]))).toEqual([["behind", "162"]]);
+    expect(states(FIREFOX, device([{ name: "Firefox Colour Themes", version: "1.0" }, { name: "Mozilla Maintenance Service", version: "1.0" }]))).toEqual([]);
+  });
+
+  it("matches a website's software and a named service, but a plugin is not WordPress", () => {
+    expect(states(vuln({ vendor: "Apache", product: "Apache HTTP Server" }), web("Apache", "2.4.49"))).toEqual([["check", null]]);
+    expect(states(vuln({ vendor: "Apache", product: "Apache HTTP Server" }), asset("service", "shop.example:80", { service: { port: 80, protocol: "tcp", service: "http", product: "Apache httpd", version: "2.4.49" } }))).toEqual([["check", null]]);
+    expect(states(vuln({ vendor: "WordPress plugins", product: "Shop Helper (WordPress plugin)" }), web("WordPress", "6.4"))).toEqual([]);
+  });
+
+  it("matches office kit by the product in its catalogue name", () => {
+    const v = vuln({ vendor: "Fortinet", product: "Fortinet FortiOS" });
+    expect(states(v, asset("kit_item", "Office firewall", { kit: { catalogueId: "fortinet-fortigate", product: "Fortinet FortiGate firewall (FortiOS)", version: null } }))).toEqual([["check", null]]);
+  });
+
+  it("reads CISA's Chromium entries as Chrome and Edge", () => {
+    expect(states(vuln({ vendor: "Google", product: "Google Chromium V8" }), device([{ name: "Google Chrome", version: "158.0.1.1" }, { name: "Microsoft Edge", version: "158.0.1.1" }]))).toHaveLength(2);
+  });
+
+  it("matches nothing when no product is named", () => {
+    for (const product of ["Microsoft multiple products", "the software it names"]) expect(states(vuln({ vendor: "Microsoft", product }), device([{ name: "Microsoft multiple products", version: "1.0" }, { name: "the software it names", version: "1" }]))).toEqual([]);
+  });
+});
+
+describe("matchOwned: the version", () => {
+  const VCENTER = vuln({ vendor: "VMware", product: "VMware vCenter Server", vendorFacts: [facts({ vendor: "VMware", affected: ["VMware vCenter Server before 9.1.2", "VMware vCenter Server before 9.0.2.0300", "VMware vCenter Server 8.0"], fixes: [fix("9.1.2", "VMware vCenter Server"), fix("9.0.2.0300", "VMware vCenter Server"), fix("5.2.5", "VMware Cloud Foundation")] })] });
+  const vc = (version: string) => states(VCENTER, device([{ name: "VMware vCenter Server", version }]));
+
+  it("compares with the fix for the same release line, never another product's", () => {
+    expect(vc("9.0.1")).toEqual([["behind", "9.0.2.0300"]]);
+    expect(vc("9.1.0")).toEqual([["behind", "9.1.2"]]);
+    expect(vc("9.0.2.0300")).toEqual([]);
+    expect(vc("9.1.2")).toEqual([]);
+  });
+
+  it("leaves out, and counts, one that has the fix", () => {
+    expect(matchOwned([FIREFOX], [device([{ name: "Mozilla Firefox (x64 en-GB)", version: "162.0" }])])).toMatchObject({ matches: [], total: 0, withFix: 1 });
+  });
+
+  it("uses the versions the maker lists as affected", () => {
+    const web = vuln({ vendor: "Fortinet", product: "Fortinet FortiWeb", vendorFacts: [facts({ vendor: "Fortinet", affected: ["Fortinet FortiWeb 8.0.2 to 8.0.5", "Fortinet FortiWeb 7.6.5"] })] });
+    const at = (version: string) => states(web, device([{ name: "Fortinet FortiWeb", version }]));
+    expect(at("8.0.3")).toEqual([["behind", null]]);
+    expect(at("7.6.5")).toEqual([["behind", null]]);
+    expect(at("8.0.6")).toEqual([]);
+  });
+
+  it("asks for a check, never an answer, when the version can't settle it", () => {
+    const at = (name: string, version: string) => states(FIREFOX, device([{ name, version }]));
+    // ESR has its own fixed versions.
+    expect(at("Mozilla Firefox ESR (x64 en-GB)", "140.7.0")).toEqual([["check", null]]);
+    expect(at("Mozilla Firefox", "nightly")).toEqual([["check", null]]);
+    expect(at("Mozilla Firefox", "")).toEqual([["check", null]]);
+    // A distribution fixes the flaw without changing the version.
+    const nginx = vuln({ vendor: "F5", product: "F5 Nginx", vendorFacts: [facts({ vendor: "F5", affected: ["F5 Nginx before 1.28.0"], fixes: [fix("1.28.0", "F5 Nginx")] })] });
+    expect(states(nginx, web("Nginx", "1.18.0", "Ubuntu"))).toEqual([["check", null]]);
+    expect(states(nginx, web("Nginx", "1.18.0"))).toEqual([["behind", "1.28.0"]]);
+    expect(states(nginx, device([{ name: "nginx", version: "1.18.0" }], { osFamily: "linux", osName: "Ubuntu" }))).toEqual([["check", null]]);
+    // The maker's list was cut short, so not being on it means nothing.
+    const cut = vuln({ product: "Acme Widget", vendor: "Acme", vendorFacts: [facts({ vendor: "Acme", affected: ["Acme Widget 1.2.3"], affectedTotal: 200 })] });
+    expect(states(cut, device([{ name: "Acme Widget", version: "1.2.4" }]))).toEqual([["check", null]]);
+  });
+});
+
+describe("matchOwned: Windows", () => {
+  const WINDOWS = vuln({ vendor: "Microsoft", product: "Microsoft Windows", vendorFacts: [facts({ feed: "msrc", vendor: null, affected: ["Windows 11 Version 23H2 for x64-based Systems", "Windows Server 2016"], fixes: [fix("10.0.22631.4000", "Windows 11 Version 23H2 for x64-based Systems"), fix("10.0.14393.9784", "Windows Server 2016")] })] });
+  const at = (osVersion: string) => states(WINDOWS, device([{ name: "Microsoft Windows Desktop Runtime - 8.0", version: "8.0.1" }], { osVersion }));
+
+  it("compares the build with the update for that version of Windows only", () => {
+    expect(at("10.0.22631.3447")).toEqual([["behind", "10.0.22631.4000"]]);
+    expect(at("10.0.22631.4000")).toEqual([]);
+    expect(at("10.0.26100.1")).toEqual([]);
+    expect(at("10.0.22631")).toEqual([["check", null]]);
+  });
+
+  it("asks for a check when only CISA has it", () => {
+    expect(states(vuln({ vendor: "Microsoft", product: "Microsoft Windows" }), device([]))).toEqual([["check", null]]);
+  });
+});
+
+describe("matchOwned: the list", () => {
+  it("puts what is behind first, then what is used in attacks, then the newest, and leaves out threats already on the board", () => {
+    const chrome = (cveId: string, over: Partial<PublicVuln>) => vuln({ cveId, vendor: "Google", product: "Google Chrome", ...over });
+    const list = [chrome("CVE-2026-1", { date: "2026-12-26", exploited: false }), chrome("CVE-2026-2", { date: "2026-12-01" }), chrome("CVE-2026-3", { date: "2026-12-10" }), FIREFOX, chrome("CVE-2026-4", {})];
+    const d = device([{ name: "Google Chrome", version: "158.0.1.1" }, { name: "Mozilla Firefox", version: "161.0" }]);
+    const r = matchOwned(list, [d], new Set(["CVE-2026-4"]));
+    expect(r.matches.map((m) => m.cveId)).toEqual(["CVE-2026-1000", "CVE-2026-3", "CVE-2026-2", "CVE-2026-1"]);
+    expect(r.matches[0]).toEqual({ cveId: "CVE-2026-1000", product: "Mozilla Firefox", name: "Mozilla Firefox flaw", date: "2026-12-20", exploited: true, ransomware: false, state: "behind", assets: [{ kind: "device", label: "LAPTOP-1", software: "Mozilla Firefox", version: "161.0", state: "behind", fixedIn: "162" }], assetTotal: 1 });
+  });
+
+  it("shows a few assets and says how many there are", () => {
+    const many = Array.from({ length: 30 }, (_, i) => device([{ name: "Mozilla Firefox", version: i === 29 ? "100.0" : "" }], {}, `PC-${i}`));
+    const [m] = matchOwned([FIREFOX], many).matches;
+    expect([m.assets.length, m.assetTotal, m.assets[0].label, m.state]).toEqual([10, 30, "PC-29", "behind"]);
+  });
+});

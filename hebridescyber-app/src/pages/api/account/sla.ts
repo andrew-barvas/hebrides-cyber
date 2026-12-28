@@ -3,7 +3,8 @@
 // GET: the account's policy plus where every open finding stands against it,
 // and time-to-fix over findings resolved in the last 90 days — computed by
 // slaMonitoring.ts from finding_lifecycle, which the scan worker maintains.
-// PUT: replace the policy (targets per severity, warning window, alerts).
+// PUT: replace the policy (targets per severity, warning window, alerts, and
+// the days to fix a threat on the most important assets, for Threat Watch).
 //
 // Before migration 043 GET reports `available: false` rather than failing,
 // so the page can say what's missing; PUT returns 503.
@@ -31,6 +32,8 @@ const putSchema = z.object({
   days: z.object({ critical: days, high: days, medium: days, low: days }),
   warnDays: z.number().int().min(0).max(30),
   alertsEnabled: z.boolean(),
+  // Left out: keep what is stored. The 14-day rule is the most it can be.
+  threatImportantDays: z.number().int().min(1, "must be at least 1 day").max(14, "must be 14 days or fewer").nullable().optional(),
 });
 
 const LIFECYCLE_SELECT = "id, target_host, check_id, severity, title, first_seen_at, last_seen_at, resolved_at";
@@ -58,6 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       warn_days: parsed.warnDays,
       alerts_enabled: parsed.alertsEnabled,
       updated_at: new Date().toISOString(),
+      ...(parsed.threatImportantDays === undefined ? {} : { threat_important_days: parsed.threatImportantDays }),
     };
     const { error } = await supabaseAdmin.from("sla_policies").upsert(row, { onConflict: "owner" });
     if (error) {
@@ -72,7 +76,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       action: "sla_policy.updated",
       resourceType: "sla_policy",
       resourceId: caller.ownerId,
-      metadata: { days: parsed.days, warn_days: parsed.warnDays, alerts_enabled: parsed.alertsEnabled },
+      metadata: { days: parsed.days, warn_days: parsed.warnDays, alerts_enabled: parsed.alertsEnabled, ...(parsed.threatImportantDays === undefined ? {} : { threat_important_days: parsed.threatImportantDays }) },
     });
     return res.status(200).json({ policy: policyFromRow(row) });
   }
@@ -82,7 +86,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const [policyResult, openResult, resolvedResult, triage] = await Promise.all([
     supabaseAdmin
       .from("sla_policies")
-      .select("critical_days, high_days, medium_days, low_days, warn_days, alerts_enabled")
+      .select("*")
       .eq("owner", caller.ownerId)
       .maybeSingle(),
     readAllRows<LifecycleRow>(() => supabaseAdmin.from("finding_lifecycle").select(LIFECYCLE_SELECT).eq("owner", caller.ownerId).is("resolved_at", null)),
