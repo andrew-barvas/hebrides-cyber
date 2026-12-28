@@ -164,7 +164,7 @@ describe("command-line tools", () => {
     const THEME = "wpscan.theme-vulnerability:astra";
     const IDS = ["wpscan.db-export:db-export", THEME];
     it("can close findings after a full run", async () => {
-      stdout("{}");
+      stdout(JSON.stringify({ stop_time: 1766040000 }));
       expect(closes(extended("wpscan", await runWpScanCli(SITE)), IDS)).toEqual(IDS);
     });
     it("a run WPScan aborted is an error, whatever it exits with", async () => {
@@ -179,7 +179,7 @@ describe("command-line tools", () => {
       expect((await runWpScanCli(SITE)).status).toBe("error");
     });
     it("without the vulnerability service, theme findings stay open and the rest can close", async () => {
-      stdout(JSON.stringify({ vuln_api: { error: "quota" } }));
+      stdout(JSON.stringify({ stop_time: 1766040000, vuln_api: { error: "quota" } }));
       expect(closes(extended("wpscan", await runWpScanCli(SITE)), IDS)).toEqual(IDS.filter((id) => id !== THEME));
     });
   });
