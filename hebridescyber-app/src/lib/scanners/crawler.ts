@@ -103,6 +103,8 @@ export type CrawledPage = {
   contentType: string | null;
   title: string | null;
   depth: number;
+  /** The page or sitemap the address came from. Only on pages that aren't there (404, 410). */
+  linkedFrom?: string;
   /** Absent for pages that weren't analysed (non-HTML, off-site redirect). */
   checks?: PageChecks;
 };
@@ -112,6 +114,8 @@ export type CrawlResult =
       status: "checked" | "partial";
       startUrl: string;
       pages: CrawledPage[];
+      /** Missing pages say what linked to them. Absent on scans from before that. */
+      tracksLinks?: true;
       /** More pages were found than the page cap or time budget allowed. */
       truncated: boolean;
       /**
@@ -650,10 +654,10 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
 
   const seenKeys = new Set<string>([urlKey(startUrl)]);
   const shapeCounts = new Map<string, number>([[urlShape(startUrl), 1]]);
-  const queue: { url: URL; depth: number }[] = [];
+  const queue: { url: URL; depth: number; from?: string }[] = [];
   const documentUrls = new Map<string, string>();
 
-  const enqueue = (candidate: URL | null, depth: number): void => {
+  const enqueue = (candidate: URL | null, depth: number, from?: string): void => {
     if (!candidate || !isSameSite(candidate, startUrl)) return;
     // A document linked from a visited page is recorded even one level past
     // maxDepth: it is never crawled, and the page linking it was.
@@ -672,7 +676,7 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
     if ((shapeCounts.get(shape) ?? 0) >= CRAWL_LIMITS.maxPerShape) return;
     seenKeys.add(key);
     shapeCounts.set(shape, (shapeCounts.get(shape) ?? 0) + 1);
-    queue.push({ url: candidate, depth });
+    queue.push({ url: candidate, depth, ...(from ? { from } : {}) });
   };
 
   // Start page: if it can't be read as the site's page, nothing else is trustworthy.
@@ -699,10 +703,10 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
   } else if (!robotsUnreadable) {
     if (first.html) {
       const { base, hrefs } = extractLinks(first.html);
-      for (const href of hrefs) enqueue(normaliseUrl(href, resolveBase(base, first.finalUrl)), 1);
+      for (const href of hrefs) enqueue(normaliseUrl(href, resolveBase(base, first.finalUrl)), 1, first.finalUrl.href);
     }
     const sitemapUrls = rules.sitemaps.length > 0 ? rules.sitemaps : [`${startUrl.origin}/sitemap.xml`];
-    for (const u of await readSitemaps(startUrl, sitemapUrls)) enqueue(u, 1);
+    for (const u of await readSitemaps(startUrl, sitemapUrls)) enqueue(u, 1, sitemapUrls[0]);
     if (first.html) for (const u of await readNextRoutes(startUrl, first.html, first.finalUrl)) enqueue(u, 1);
     for (const p of options.seedPaths ?? []) enqueue(normaliseUrl(p, startUrl.origin), 1);
   }
@@ -741,11 +745,12 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
           if (isNoAnswer(fetched.page.status)) noAnswer(path);
           else if (fetched.page.status === 403 || fetched.page.status === 500) unreadPaths.add(path);
         }
+        if (item.from && (fetched.page.status === 404 || fetched.page.status === 410)) fetched.page.linkedFrom = item.from;
         results[slot] = fetched.page;
         if (fetched.html && fetched.page.status < 400 && item.depth < maxDepth) {
           const { base, hrefs } = extractLinks(fetched.html);
           const baseHref = resolveBase(base, fetched.finalUrl);
-          for (const href of hrefs) enqueue(normaliseUrl(href, baseHref), item.depth + 1);
+          for (const href of hrefs) enqueue(normaliseUrl(href, baseHref), item.depth + 1, fetched.finalUrl.href);
         }
       } finally {
         inFlight--;
@@ -768,6 +773,7 @@ export async function checkCrawl(targetUrl: string, options: CrawlOptions = {}):
     status: notes.length > 0 ? "partial" : "checked",
     startUrl: first.finalUrl.href,
     pages,
+    tracksLinks: true,
     truncated,
     documentUrls: [...documentUrls.values()],
     ...(unreadPaths.size ? { unreadPaths: [...unreadPaths] } : {}),
