@@ -1,4 +1,4 @@
-// Migration 174 on a real Postgres: only the server can see or change who gets alerts.
+// Migration 175 on a real Postgres: only the server can see or change who gets alerts.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { asActor, attempt, createTestDb, DB_TESTS_ENABLED, type TestDb } from "./harness";
 

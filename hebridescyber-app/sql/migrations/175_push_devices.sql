@@ -1,4 +1,4 @@
--- Migration 174: browsers and phones that asked for urgent alerts
+-- Migration 175: browsers and phones that asked for urgent alerts
 -- (src/lib/pushAlerts.ts).
 --
 -- One row a browser. endpoint is the address its maker gave it; p256dh and auth
