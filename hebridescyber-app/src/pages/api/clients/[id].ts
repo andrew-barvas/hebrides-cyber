@@ -5,6 +5,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { dropLogo } from "@/lib/clientLogos";
 import { deleteClient, updateClient } from "@/lib/clients";
 import { clientName, requireAgency, respondClientFailure } from "@/lib/clientsHttp";
 import { parseBody } from "@/lib/validate";
@@ -27,6 +28,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "DELETE") {
     const gone = await deleteClient(supabaseAdmin, ownerId, id.data);
     if (!gone.ok) return respondClientFailure(res, gone);
+    await dropLogo(ownerId, gone.logoUrl);
     await logAuditEvent(supabaseAdmin, { actorId, ownerId, action: "client.deleted", resourceType: "client", resourceId: id.data, metadata: { name: gone.name } });
     return res.status(200).json({ ok: true });
   }
