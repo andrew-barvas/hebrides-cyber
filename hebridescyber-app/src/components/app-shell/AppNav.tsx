@@ -39,7 +39,7 @@ const LOOKOUT_ITEM: NavItem = { href: "/dashboard/lookout", label: "Reports", ic
 /** The way to an engagement's stop button (EngagementBanner.tsx). High in the list, so a phone shows it without scrolling far. */
 const TESTING_ITEM: NavItem = { href: "/dashboard/engagements", label: "Testing engagements", icon: Crosshair };
 
-/** An agency's clients (clients.ts), on the plan that has them. */
+/** An agency's clients (clients.ts), on the plan that has them, or as part of an agency's team. */
 const CLIENTS_ITEM: NavItem = { href: "/dashboard/clients", label: "Clients", icon: Building2 };
 
 type NavOptions = { clients?: boolean; threatWatch?: boolean; lookout?: boolean; testing?: boolean };
@@ -110,8 +110,8 @@ const groupId = (group: string) => `app-nav-${group.toLowerCase().replace(/\s+/g
 const hasClients = (summary: PlanSummary) => Boolean(summary && (planIncludes(summary.plan, "agency") || planIncludes(summary.billingPlan, "agency")));
 const hasLookout = (summary: PlanSummary) => Boolean(summary && isLookoutPlan(summary.billingPlan));
 
-export function AppSidebar({ summary, className, threatWatch = false, testing = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean }) {
-  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: hasClients(summary) });
+export function AppSidebar({ summary, className, threatWatch = false, testing = false, teamClients = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean; teamClients?: boolean }) {
+  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: teamClients || hasClients(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   return (
     <aside className={cn("w-52 shrink-0", className)}>
@@ -154,8 +154,8 @@ export function AppSidebar({ summary, className, threatWatch = false, testing = 
 
 /** Below lg: a horizontally scrolling row instead of a second hamburger — the
  *  global Header already owns one, and two stacked menus is a known trap. */
-export function AppMobileNav({ summary = null, className, threatWatch = false, testing = false }: { summary?: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean }) {
-  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: hasClients(summary) });
+export function AppMobileNav({ summary = null, className, threatWatch = false, testing = false, teamClients = false }: { summary?: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean; teamClients?: boolean }) {
+  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: teamClients || hasClients(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   const row = useRef<HTMLElement>(null);
   // Bring the current page's pill into view: later items start off-screen.

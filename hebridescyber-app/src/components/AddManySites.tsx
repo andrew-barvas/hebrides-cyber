@@ -19,7 +19,17 @@ const WORDS: Record<SiteLineState, string> = {
   not_a_site: "Not a site address",
 };
 
-export function AddManySites({ existing, room, onAdded, onDone }: { existing: string[]; room: number | null; onAdded: (url: string) => void; onDone: () => Promise<void> }) {
+type Props = {
+  existing: string[];
+  room: number | null;
+  onAdded: (url: string) => void;
+  onDone: () => Promise<void>;
+  /** An agency's clients to choose from, and how to give one the sites (null when it worked). */
+  clients?: { id: string; name: string }[];
+  chooseClient?: (urls: string[], clientId: string) => Promise<string | null>;
+};
+
+export function AddManySites({ existing, room, onAdded, onDone, clients = [], chooseClient }: Props) {
   const id = useId();
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<SiteList | null>(null);
@@ -27,12 +37,15 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
   const status = useRef<HTMLParagraphElement>(null);
   const [result, setResult] = useState<{ added: number; failed: string[]; full: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [clientId, setClientId] = useState("");
+  const [notGiven, setNotGiven] = useState<{ to: string; why: string } | null>(null);
 
   function change(next: string) {
     setText(next);
     setPreview(null);
     setResult(null);
     setError(null);
+    setNotGiven(null);
   }
 
   async function chooseFile(file: File | undefined) {
@@ -65,14 +78,14 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
       return;
     }
     const failed: string[] = [];
-    let added = 0;
+    const added: string[] = [];
     let full = false;
     // One at a time: the database counts what's already there before each one.
     for (const [i, url] of toAdd.entries()) {
       setProgress(`Adding ${i + 1} of ${toAdd.length}`);
       const { error: insertError } = await supabase.from("monitored_targets").insert({ owner: user.id, target_url: url });
       if (!insertError) {
-        added++;
+        added.push(url);
         onAdded(url);
       } else if (insertError.code === "42501") {
         full = true;
@@ -80,11 +93,16 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
         break;
       } else failed.push(url);
     }
+    const client = clients.find((c) => c.id === clientId);
+    if (client && chooseClient && added.length > 0) {
+      const why = await chooseClient(added, client.id);
+      setNotGiven(why ? { to: client.name, why } : null);
+    }
     setProgress(null);
     setPreview(null);
     // What wasn't added stays in the box, ready to try again.
     setText(failed.join("\n"));
-    setResult({ added, failed, full });
+    setResult({ added: added.length, failed, full });
     await onDone();
   }
 
@@ -108,6 +126,25 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
             Or choose a CSV file. Other columns are ignored. At most {MAX_SITE_LINES} lines. Nothing is added until you&apos;ve seen the list.
           </p>
         </div>
+        {clients.length > 0 && (
+          <div className="max-w-sm space-y-1">
+            <Label htmlFor={`${id}-client`}>Client for these sites</Label>
+            <select
+              id={`${id}-client`}
+              value={clientId}
+              disabled={progress !== null}
+              onChange={(e) => setClientId(e.target.value)}
+              className="h-9 w-full rounded-md border border-cyberborder bg-cyberbg px-2 text-sm text-cybertext focus-visible:border-neon focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-neon/40 max-md:h-11"
+            >
+              <option value="">None</option>
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <input
             type="file"
@@ -154,6 +191,11 @@ export function AddManySites({ existing, room, onAdded, onDone }: { existing: st
         <p ref={status} role="status" tabIndex={-1} className="text-xs text-cybermuted focus:outline-hidden">
           {progress ?? (preview ? `${toAdd.length} of ${preview.lines.length} would be added.` : result && `${result.added} site${result.added === 1 ? "" : "s"} added.`)}
         </p>
+        {notGiven && (
+          <Alert variant="warning">
+            The sites were added but weren&apos;t given to {notGiven.to}. {notGiven.why} You can choose their client in the list below.
+          </Alert>
+        )}
         {result && result.failed.length > 0 && (
           <Alert variant="warning">
             {result.failed.length} {result.failed.length === 1 ? "site wasn't" : "sites weren't"} added{result.full ? " because your plan's limit was reached" : ""}. {result.failed.length === 1 ? "It's" : "They're"} still in the box above.

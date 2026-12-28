@@ -35,7 +35,7 @@ export default function AssetsPage() {
           018_monitored_targets_plan_cap.sql); this only mirrors that gate. */}
       {plan !== "none" ? (
         <>
-          <MonitoredTargets />
+          <MonitoredTargets clients={planIncludes(plan, "agency")} />
           {planIncludes(plan, "pro") && <TenantDomainSuggestions token={accessToken} />}
         </>
       ) : (
