@@ -533,7 +533,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
-  describe("delivery (170)", () => {
+  describe("delivery (171)", () => {
     it("is service-role-only, holds one open decision for a finding, and goes with its engagement", async () => {
       const RISK = "insert into engagement_risk_decisions (engagement_id, owner, host, check_id, reason, accepted_by_name, accepted_by_role, review_on) values ($1, $2, 'a.example', 'manual:1', 'Going soon', 'Ann', 'Owner', current_date + $3::int)";
       const READY = "insert into engagement_readiness (engagement_id, item, owner, status) values ($1, 'backups', $2, $3)";

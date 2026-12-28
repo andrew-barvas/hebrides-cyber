@@ -1,4 +1,4 @@
-// The panels of migration 170, for the customer and our team.
+// The panels of migration 171, for the customer and our team.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MessageThread } from "./MessageThread";

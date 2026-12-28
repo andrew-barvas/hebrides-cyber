@@ -1,6 +1,7 @@
 // Sends due scheduled reports to their configured recipients.
 // Run by .github/workflows/scheduled-reports.yml as a cron job.
-// Four kinds share the table: scan reports (scheduledReports.ts), the monthly
+// Five kinds share the table: scan reports (scheduledReports.ts), a report for
+// one of an agency's clients (clientReports.ts), the monthly
 // one-page summary for a board (pulseSummaryEmail.ts), Threat
 // Watch reports (threatWatch/threatReportSchedule.ts) and the internal
 // all-clients report (threatWatch/portfolioReport.ts), each sent by its own
@@ -14,6 +15,7 @@
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... npx tsx src/scripts/send-scheduled-reports.ts
 
 import { appendFileSync } from "node:fs";
+import { runDueClientReport } from "../lib/clientReports";
 import { runDueSummaryEmail } from "../lib/pulseSummaryEmail";
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import {
@@ -96,6 +98,22 @@ async function main() {
       }
       continue;
     }
+    if (report.kind === "client") {
+      try {
+        const outcome = await runDueClientReport(supabaseAdmin, report, { send: sendEmail, planCheck: planAt("agency") });
+        if (outcome.kind === "skipped") {
+          if (outcome.reason === "not_entitled") lapsed++;
+          else skipped++;
+          console.log(`  - Client report ${report.id}: skipped (${outcome.reason}), still due`);
+        } else {
+          for (const f of outcome.failed) errors.push(`Client report ${report.id}: not delivered to ${f.recipient} (${f.error})`);
+          if (outcome.kind === "sent") sent++;
+        }
+      } catch (err) {
+        errors.push(`Client report ${report.id}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      continue;
+    }
     if (report.kind === "threat_portfolio") {
       try {
         const outcome = await runDuePortfolioReport(supabaseAdmin, report as unknown as PortfolioScheduleRow, { siteUrl, send: sendEmail, planCheck: planAt(THREAT_PORTFOLIO_TIER) });
@@ -164,7 +182,7 @@ async function main() {
   }
 
   console.log(
-    `Scheduled reports: sent ${sent}, skipped ${skipped} (no sites), ${lapsed} skipped (no active paid plan), Threat Watch ${threatSent} sent and ${threatSkipped} skipped, ${errors.length} error(s), ${pdfFallbacks.length} PDF(s) sent as CSV.`,
+    `Scheduled reports: sent ${sent}, skipped ${skipped} (nothing to report), ${lapsed} skipped (no active paid plan), Threat Watch ${threatSent} sent and ${threatSkipped} skipped, ${errors.length} error(s), ${pdfFallbacks.length} PDF(s) sent as CSV.`,
   );
   for (const err of errors) console.error(`  - ${forPublicLog(err)}`);
   for (const fallback of pdfFallbacks) console.error(`  - ${forPublicLog(fallback)}`);

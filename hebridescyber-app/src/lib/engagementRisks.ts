@@ -1,5 +1,5 @@
 // A penetration-test finding the customer has decided not to fix for now, with
-// why, who decided and when they will look again (migration 170).
+// why, who decided and when they will look again (migration 171).
 //
 //   - Only the customer decides. We can read it.
 //   - It takes the finding off the work list until the review date. Then the
