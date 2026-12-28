@@ -1,4 +1,4 @@
--- Migration 164:
+-- Migration 165:
 --   api_keys.scopes   may hold assistant:read, which lets a key be used by the
 --                     customer's own AI assistant at /api/mcp (read-only).
 --                     Never added to an existing key, or a default.
