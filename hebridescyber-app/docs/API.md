@@ -1853,6 +1853,13 @@ Reads are limited to 600 an hour, edits to 120.
   proof, so `confirmed` can't be sent. Audited as
   `asset.context_changed`, `asset.ownership_changed`, `asset.responsible_changed`, `asset.retired` and
   `asset.reactivated`.
+- `GET /api/asset-register/bulk` returns `{ editable, people }`: the fields the
+  caller may change and who can be responsible for an asset. `POST
+  /api/asset-register/bulk { ids, edit }` makes one change to up to 25 assets
+  (`criticality`, `environment`, `status`, `responsible_user`,
+  `responsible_name`) and answers `{ results: [{ id, ok, changed?, error? }] }`.
+  An id on another account comes back as not found. `403` for members and
+  auditors. 200 requests an hour. Audited per asset, as a single edit is.
 - `POST /api/asset-register/import { fileName, dataUrl }` reads an .xlsx or .csv
   (up to 5 MB and 5,000 rows) and answers `{ rows, ignored }`: each row with its
   `outcome` (`update`, `add`, `same` or `problem`), `changes` and `reason`, and
