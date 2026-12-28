@@ -16,6 +16,8 @@ const ALLOWED = {
   ticket: ACTING_ROLES,
   /** How much a monitored site matters (assetRegister/access.ts). */
   siteImportance: new Set(["admin"]),
+  /** An agency's clients: see, sort and report on them (clientsHttp.ts). Not the read-only roles: a client may hold one, and mustn't learn who the others are. */
+  clients: ACTING_ROLES,
   // The owner's alone.
   export: new Set<string>(),
   aiFix: new Set<string>(),

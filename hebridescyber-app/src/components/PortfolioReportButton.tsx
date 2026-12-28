@@ -13,9 +13,10 @@ const MESSAGES: Record<string, string> = {
   no_sites: "Add sites to monitoring first: the report covers every monitored site.",
 };
 
-/** Every site, or one client's (clients.ts). */
-export async function fetchPortfolioReport(token: string, clientId?: string): Promise<Blob> {
-  const res = await fetch(`/api/portfolio-report${clientId ? `?client=${encodeURIComponent(clientId)}` : ""}`, { headers: { Authorization: `Bearer ${token}` } });
+/** Every site, or one client's (clients.ts). `account`: an agency whose team you're on. */
+export async function fetchPortfolioReport(token: string, clientId?: string, account?: string): Promise<Blob> {
+  const query = new URLSearchParams({ ...(clientId && { client: clientId }), ...(account && { account }) }).toString();
+  const res = await fetch(`/api/portfolio-report${query && `?${query}`}`, { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { code?: string };
     if (body.code && MESSAGES[body.code]) throw new Error(MESSAGES[body.code]);
@@ -25,8 +26,8 @@ export async function fetchPortfolioReport(token: string, clientId?: string): Pr
 }
 
 /** Fetches the PDF and hands it to the browser to save. Throws with words for the person. */
-export async function savePortfolioReport(token: string, clientId?: string): Promise<void> {
-  const url = URL.createObjectURL(await fetchPortfolioReport(token, clientId));
+export async function savePortfolioReport(token: string, clientId?: string, account?: string): Promise<void> {
+  const url = URL.createObjectURL(await fetchPortfolioReport(token, clientId, account));
   const a = document.createElement("a");
   a.href = url;
   a.download = `security-${clientId ? "report" : "portfolio"}-${new Date().toISOString().slice(0, 10)}.pdf`;

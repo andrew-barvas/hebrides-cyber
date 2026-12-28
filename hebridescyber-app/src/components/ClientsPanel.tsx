@@ -54,7 +54,7 @@ function SiteLine({ site }: { site: SiteSummary }) {
   );
 }
 
-function EditClient({ client, choices, call, close }: { client: ClientSummary; choices: { host: string; now: string | null }[]; call: Call; close: () => void }) {
+function EditClient({ client, choices, own, call, close }: { client: ClientSummary; choices: { host: string; now: string | null }[]; own: boolean; call: Call; close: () => void }) {
   const [name, setName] = useState(client.name);
   const [hosts, setHosts] = useState(() => new Set(client.sites.map((s) => s.host)));
   const [asking, setAsking] = useState(false);
@@ -110,7 +110,7 @@ function EditClient({ client, choices, call, close }: { client: ClientSummary; c
         <Button type="submit" size="sm" disabled={busy}>Save</Button>
         <Button variant="secondary" size="sm" onClick={close} disabled={busy}>Cancel</Button>
         <Button variant="secondary" size="sm" onClick={() => void run("PATCH", { archived: true })} disabled={busy}>Archive</Button>
-        {!asking && <Button variant="danger" size="sm" onClick={() => setAsking(true)} disabled={busy}>Delete client</Button>}
+        {own && !asking && <Button variant="danger" size="sm" onClick={() => setAsking(true)} disabled={busy}>Delete client</Button>}
       </div>
       {asking && (
         <div className="space-y-2 text-sm text-cybertext">
@@ -122,8 +122,9 @@ function EditClient({ client, choices, call, close }: { client: ClientSummary; c
   );
 }
 
-function ClientCard({ client, choices, token, call }: { client: Client; choices: { host: string; now: string | null }[]; token: string | null; call: Call }) {
+function ClientCard({ client, choices, token, account, call }: { client: Client; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call }) {
   const [open, setOpen] = useState<"edit" | "schedule" | null>(null);
+  const own = !account;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const total = client.sites.length;
@@ -135,7 +136,7 @@ function ClientCard({ client, choices, token, call }: { client: Client; choices:
     setBusy(true);
     setError(null);
     try {
-      await savePortfolioReport(token, client.id);
+      await savePortfolioReport(token, client.id, account);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -181,7 +182,7 @@ function ClientCard({ client, choices, token, call }: { client: Client; choices:
               {busy ? "Preparing…" : "↓ Report"}
             </Button>
           )}
-          {(total > 0 || client.report) && (
+          {own && (total > 0 || client.report) && (
             <Button variant="secondary" size="sm" onClick={() => setOpen("schedule")} aria-label={`${client.report ? "Change schedule" : "Schedule report"} for ${client.name}`}>
               {client.report ? "Change schedule" : "Schedule report"}
             </Button>
@@ -189,13 +190,15 @@ function ClientCard({ client, choices, token, call }: { client: Client; choices:
           <Button variant="secondary" size="sm" onClick={() => setOpen("edit")} aria-label={`Edit ${client.name}`}>Edit</Button>
         </div>
       )}
-      {open === "edit" && <EditClient client={client} choices={choices} call={call} close={() => setOpen(null)} />}
+      {open === "edit" && <EditClient client={client} choices={choices} own={own} call={call} close={() => setOpen(null)} />}
       {open === "schedule" && <ClientReportForm client={client} call={call} close={() => setOpen(null)} />}
     </li>
   );
 }
 
-export default function ClientsPanel({ token }: { token: string | null }) {
+/** `account`: an agency whose team you're on. Deleting a client and emailing one are its owner's. */
+export default function ClientsPanel({ token, account = "" }: { token: string | null; account?: string }) {
+  const query = account ? `?account=${encodeURIComponent(account)}` : "";
   const [data, setData] = useState<ClientsPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -205,7 +208,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await fetch("/api/clients", { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`/api/clients${query}`, { headers: { Authorization: `Bearer ${token}` } });
       const body = (await res.json()) as ClientsPage & { error?: string };
       if (!res.ok) throw new Error(body.error);
       setData(body);
@@ -213,7 +216,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
     } catch (err) {
       setError((err as Error).message || FAILED);
     }
-  }, [token]);
+  }, [token, query]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -221,7 +224,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
   /** Null when it worked and the list is up to date; otherwise what to tell the person. */
   const call: Call = async (method, path, body) => {
     try {
-      const res = await fetch(`/api/clients${path}`, {
+      const res = await fetch(`/api/clients${path}${query}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -265,7 +268,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
           <Input id="new-client" className="min-w-0 flex-1 basis-56" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
           <Button type="submit" disabled={busy}>Add client</Button>
         </div>
-        <p className="mt-2 text-xs text-cybermuted">Only you see this list. The name also goes on their reports. Adding a client doesn&apos;t give them access or tell them.</p>
+        <p className="mt-2 text-xs text-cybermuted">{account ? "The account owner and the team's admins and developers see this list." : "You and your team's admins and developers see this list."} The name also goes on their reports. Adding a client doesn&apos;t give them access or tell them.</p>
         {addError && <Alert variant="danger" role="alert" className="mt-3">{addError}</Alert>}
       </form>
 
@@ -275,7 +278,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
         <section aria-labelledby="clients-list">
           <h2 id="clients-list" className="mb-3 text-lg font-semibold text-cybertext">Most in need of help first</h2>
           <ul className="space-y-4">
-            {data.clients.map((c) => <ClientCard key={c.id} client={c} choices={choicesFor(c)} token={token} call={call} />)}
+            {data.clients.map((c) => <ClientCard key={c.id} client={c} choices={choicesFor(c)} token={token} account={account} call={call} />)}
           </ul>
         </section>
       )}

@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { Label } from "@/components/ui/input";
 
-export type Account = { ownerId: string; email: string | null; own: boolean; role?: string };
+export type Account = { ownerId: string; email: string | null; own: boolean; role?: string; /** An agency whose clients you can open (clientsHttp.ts). */ clients?: boolean };
 
 /** `roles` leaves out the teams where yours isn't one of them. Give it a constant. */
 export function AccountPicker({ token, account, path, roles }: { token: string; account: string; path: string; roles?: readonly string[] }) {
@@ -20,7 +20,14 @@ export function AccountPicker({ token, account, path, roles }: { token: string; 
 
 /** The accounts whose teams you're on. Empty until they're read, and when they can't be. */
 export function useTeamAccounts(token: string | null, roles?: readonly string[]): Account[] {
-  const [teams, setTeams] = useState<Account[]>([]);
+  return useTeamAccountsOnceRead(token, roles) ?? NONE;
+}
+
+const NONE: Account[] = [];
+
+/** The same, but undefined until they're read. A failed read is none. */
+export function useTeamAccountsOnceRead(token: string | null, roles?: readonly string[]): Account[] | undefined {
+  const [teams, setTeams] = useState<Account[]>();
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
@@ -31,6 +38,7 @@ export function useTeamAccounts(token: string | null, roles?: readonly string[])
         if (!cancelled) setTeams((body.accounts ?? []).filter((a) => !a.own && (!roles || roles.includes(a.role ?? ""))));
       } catch {
         // Your own board still works without the list of teams.
+        if (!cancelled) setTeams((known) => known ?? NONE);
       }
     })();
     return () => {

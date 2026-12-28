@@ -1,3 +1,6 @@
+// @vitest-environment node
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { buildAuthenticatedCrawlFindings, checkAuthenticatedCrawl, credentialHeaders, landedOnLoginWall } from "./authenticatedCrawl";
 import { checkAuthenticated, buildAuthenticatedFindings } from "./authenticatedCheck";
@@ -85,11 +88,9 @@ describe("checkAuthenticatedCrawl", () => {
     expect(visited).toContain("/app/settings");
     expect(visited).not.toContain("/app/billing");
     expect(visited).not.toContain("/logout");
-    // Every page request carried the cookie; robots.txt and sitemaps did not.
-    for (const s of seen) {
-      const isPage = !/robots\.txt|sitemap/.test(s.url);
-      expect(s.cookie).toBe(isPage ? "sid=ok" : null);
-    }
+    // robots.txt and sitemaps were read without the cookie, and so was one page, to see whether a stranger is refused.
+    const bare = seen.filter((s) => s.cookie === null).map((s) => new URL(s.url).pathname);
+    expect(bare.filter((p) => !/robots\.txt|sitemap/.test(p))).toEqual(["/app"]);
   });
 
   it("is an error, not a clean result, when the credential is not accepted", async () => {
@@ -128,6 +129,123 @@ describe("checkAuthenticatedCrawl", () => {
   it("returns nothing for a crawl that did not run", () => {
     expect(buildAuthenticatedCrawlFindings(undefined)).toEqual([]);
     expect(buildAuthenticatedCrawlFindings({ status: "error", note: "x" })).toEqual([]);
+  });
+});
+
+describe("whether we were signed in, and still are", () => {
+  const COOKIE = { type: "cookie", cookieValue: "sid=ok" } as const;
+  type Visitor = { path: string; signedIn: boolean };
+  /** A site that answers each visitor itself. `lastsFor`: signed-in requests before it ends the session. */
+  function stubSite(answer: (v: Visitor) => Response, lastsFor = Infinity) {
+    const seen: Visitor[] = [];
+    let used = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/robots.txt") return new Response("User-agent: *\nAllow: /", { headers: { "content-type": "text/plain" } });
+        if (path === "/sitemap.xml") return new Response("", { status: 404 });
+        const v = { path, signedIn: new Headers(init?.headers).get("cookie") === "sid=ok" && ++used <= lastsFor };
+        seen.push(v);
+        return answer(v);
+      })
+    );
+    return seen;
+  }
+  const html = (body: string, status = 200) => new Response(`<html><title>T</title><body>${body}</body></html>`, { status, headers: { "content-type": "text/html", ...SECURE } });
+  const to = (location: string) => new Response("", { status: 302, headers: { location } });
+  const FORM = '<form action="/session" method="post"><input type="password" name="p"></form>';
+  const LINKS = '<a href="/a">a</a><a href="/b">b</a>';
+  const run = () => checkAuthenticatedCrawl("https://x.test/", COOKIE, { maxPages: 6 });
+  const LOST = { status: "error", note: expect.stringContaining("stopped accepting the saved credential part-way") };
+
+  it.each([
+    ["sends strangers to its login page", (v: Visitor) => (v.path === "/login" ? html(FORM) : v.signedIn ? html(LINKS) : to("/login"))],
+    ["refuses strangers", (v: Visitor) => (v.signedIn ? html(LINKS) : html("no", 401))],
+    ["hides its pages from strangers", (v: Visitor) => (v.signedIn ? html(LINKS) : html("no", 404))],
+    ["sends strangers to a sign-in site elsewhere", (v: Visitor) => (v.signedIn ? html(LINKS) : to("https://id.example/authorize"))],
+    ["shows strangers a sign-in form at the same address", (v: Visitor) => html(v.signedIn ? LINKS : FORM)],
+    ["shows only signed-in people a way to sign out", (v: Visitor) => html(v.signedIn ? `${LINKS}<form action="/users/sign_out"></form>` : LINKS)],
+  ])("on a site that %s: clean while the session lasts, an error once it's lost", async (_n, answer) => {
+    stubSite(answer);
+    expect((await run()).status).toBe("checked");
+    // Start page, then /a; signed out from then on.
+    stubSite(answer, 2);
+    expect(await run()).toMatchObject(LOST);
+  });
+
+  it("finds its proof on another page when the start page is public", async () => {
+    const answer = (v: Visitor) => (v.path === "/" || v.path === "/a" ? html(LINKS) : v.path === "/b" && v.signedIn ? html("private") : html("no", 403));
+    stubSite(answer);
+    expect((await run()).status).toBe("checked");
+    stubSite(answer, 3);
+    expect(await run()).toMatchObject(LOST);
+  });
+
+  it("is never clean when every page looks the same to a stranger", async () => {
+    const seen = stubSite((v) => html(`${LINKS}<a href="/${v.path.length}x">more</a>`));
+    const crawl = await run();
+    expect(crawl).toMatchObject({ status: "partial", note: expect.stringContaining("couldn't confirm") });
+    // It stays light: no more than five pages are asked for again.
+    expect(seen.filter((v) => !v.signedIn).length).toBeLessThanOrEqual(5);
+  });
+
+  it("is an error when the start page only shows its sign-in form", async () => {
+    stubSite(() => html(FORM));
+    expect(await run()).toMatchObject({ status: "error", note: expect.stringContaining("not accepted") });
+  });
+
+  it("is an error when the start page sends us to sign in somewhere else", async () => {
+    stubSite(() => to("https://id.example/authorize"));
+    expect(await run()).toMatchObject({ status: "error", note: expect.stringContaining("not accepted") });
+  });
+
+  it("is partial when the last look gets no answer", async () => {
+    let own = 0;
+    stubSite((v) => (!v.signedIn ? html("no", 401) : ++own > 3 ? html("busy", 503) : html(LINKS)));
+    expect(await run()).toMatchObject({ status: "partial", note: expect.stringContaining("couldn't confirm") });
+  });
+
+  it("keeps the reason a crawl was already partial", async () => {
+    stubSite((v) => (v.signedIn ? html(LINKS) : html("no", 401)));
+    expect(await checkAuthenticatedCrawl("https://x.test/", COOKIE, { maxPages: 1 })).toMatchObject({ status: "partial", note: expect.stringContaining("limit") });
+    stubSite(() => html(LINKS));
+    expect(await checkAuthenticatedCrawl("https://x.test/", COOKIE, { maxPages: 1 })).toMatchObject({ status: "partial", note: expect.stringMatching(/limit.*couldn't confirm/) });
+  });
+
+  it("notices on a real server that ends the session half-way", async () => {
+    let used = 0;
+    let lastsFor = Infinity;
+    const server = createServer((req, res) => {
+      if (req.url === "/robots.txt" || req.url === "/sitemap.xml") return void res.writeHead(404).end();
+      if (req.url === "/login") return void res.writeHead(200, { "content-type": "text/html" }).end(FORM);
+      if (req.headers.cookie !== "sid=ok" || ++used > lastsFor) return void res.writeHead(302, { location: "/login" }).end();
+      res.writeHead(200, { "content-type": "text/html" }).end(LINKS);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    try {
+      // The header check's request, then the crawl's three pages and its last look.
+      expect(await checkAuthenticated(site, COOKIE)).toMatchObject({ status: "checked", crawl: { status: "checked" } });
+      used = 0;
+      lastsFor = 3;
+      expect(await checkAuthenticated(site, COOKIE)).toMatchObject({ status: "checked", crawl: LOST });
+      used = lastsFor;
+      expect(await checkAuthenticated(site, COOKIE)).toMatchObject({ status: "error", note: expect.stringContaining("not accepted") });
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it("doesn't read the login page's headers as the signed-in page's", async () => {
+    for (const refuse of [() => html("no", 401), () => html("no", 403)]) {
+      stubSite(refuse);
+      expect(await checkAuthenticated("https://x.test/", COOKIE)).toMatchObject({ status: "error", note: expect.stringContaining("not accepted") });
+    }
+    for (const landed of ["https://x.test/login", "https://id.example/authorize"]) {
+      vi.stubGlobal("fetch", vi.fn(async () => Object.defineProperty(html(FORM), "url", { value: landed })));
+      expect(await checkAuthenticated("https://x.test/", COOKIE)).toMatchObject({ status: "error", note: expect.stringContaining("not accepted") });
+    }
   });
 });
 

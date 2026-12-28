@@ -4,7 +4,7 @@ import type { SiteSummary } from "../../src/lib/clients";
 import { SUBSCRIPTION } from "./helpers/fixtures";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { phoneProblems } from "./helpers/phone";
-import { signIn } from "./helpers/session";
+import { signIn, TEST_USER } from "./helpers/session";
 
 // An agency's clients: the list, editing one, and how it fits a phone. Every
 // name and number is made up.
@@ -69,3 +69,53 @@ test("another plan is told where clients are, and can delete the ones it had", a
   await page.getByRole("button", { name: "Yes, delete Bakery" }).click();
   await expect.poll(() => api.to("DELETE", "/api/clients/c2").length).toBe(1);
 });
+
+// Someone who works for an agency, with no plan of their own.
+const TEAM = { "GET /api/findings/accounts": { json: { accounts: [{ ownerId: "me", email: null, role: "owner", own: true }, { ownerId: "agency-1", email: "accounts-department@example-holdings-group.co.uk", role: "developer", own: false, clients: true }] } } };
+for (const width of [1280, 360]) {
+  test(`someone on an agency's team works with its clients at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mockSupabase(page, { subscriptions: [] });
+    const api = await mockApi(page, { ...TEAM, "GET /api/clients": { json: ANSWER }, "PATCH /api/clients/c2": { json: { ok: true } } });
+    await page.goto("/dashboard/clients");
+    await expect(page.getByRole("heading", { level: 3 })).toHaveText([/Example Holdings/, "Bakery", "Florist"]);
+    await expect(page.getByLabel("Account", { exact: true })).toHaveValue("agency-1");
+    await expect(page.getByRole("link", { name: "Clients", exact: true }).filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: /schedule/i })).toHaveCount(0);
+    await page.getByRole("button", { name: "Edit Bakery" }).click();
+    await expect(page.getByRole("button", { name: "Delete client" })).toHaveCount(0);
+    if (width === 360) expect(await phoneProblems(page, "main")).toEqual([]);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/team-clients-${width}.png`, fullPage: true });
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect.poll(() => api.to("PATCH", "/api/clients/c2").length).toBe(1);
+    // Their own account comes with the offer, not the agency's list.
+    await page.getByLabel("Account", { exact: true }).selectOption("");
+    await expect(page.getByText("Clients are part of the Agency plan.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bakery" })).toHaveCount(0);
+  });
+
+  for (const theme of ["dark", "light"] as const) {
+    test(`a site's client is chosen on the Assets page at ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript((t) => localStorage.setItem("hc-theme", t), theme);
+      const target = { id: "t1", owner: TEST_USER.id, target_url: `https://${LONG}`, created_at: "2026-12-01T00:00:00Z", scan_profile: "full" };
+      await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "agency" }], monitored_targets: [target] });
+      const known = { clients: [{ id: "c1", name: "Example Holdings Group and Partners (Accounts Department)", archived: false }, { id: "c2", name: "Bakery", archived: false }], clientOf: { [LONG]: "c1" } };
+      const api = await mockApi(page, { "GET /api/clients/sites": { json: known }, "PUT /api/clients/sites": { json: { ok: true } } });
+      await page.goto("/dashboard/assets");
+      const choice = page.getByLabel(`Client: https://${LONG}`);
+      await expect(choice).toHaveValue("c1");
+      await page.getByText("Add several at once").click();
+      await expect(page.getByLabel("Client for these sites")).toBeVisible();
+      if (width === 360) {
+        const box = await choice.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+      }
+      await choice.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/assets-client-${width}-${theme}.png` });
+      await choice.selectOption("c2");
+      await expect.poll(() => api.to("PUT", "/api/clients/sites").map((c) => c.body)).toEqual([{ hosts: [LONG], clientId: "c2" }]);
+    });
+  }
+}

@@ -39,6 +39,21 @@ describe("ClientsPanel", () => {
     expect(screen.getByText(/1 site has no client/)).toHaveTextContent("spare.test");
   });
 
+  it("on a team's account, asks about that account and leaves out what only its owner may do", async () => {
+    replies["GET /api/clients?account=o1"] = { body: ANSWER };
+    render(<ClientsPanel token="t" account="o1" />);
+    const bakery = await card("Bakery");
+    expect(within(bakery).queryByRole("button", { name: /schedule/i })).toBeNull();
+    fireEvent.click(within(bakery).getByRole("button", { name: "Edit Bakery" }));
+    const form = screen.getByRole("form", { name: "Edit Bakery" });
+    expect(within(form).queryByRole("button", { name: "Delete client" })).toBeNull();
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(sent("PATCH").map((c) => c.url)).toEqual(["/api/clients/c-bakery?account=o1"]));
+    fireEvent.click(await screen.findByRole("button", { name: "Download report for Bakery" }));
+    await waitFor(() => expect(calls.map((c) => c.url)).toContain("/api/portfolio-report?client=c-bakery&account=o1"));
+    expect(calls.every((c) => c.url.includes("account=o1"))).toBe(true);
+  });
+
   it("never calls a client with nothing scanned clear", async () => {
     replies["GET /api/clients"].body = { ...ANSWER, clients: [{ ...BAKERY, score: null, notScanned: 1, sites: [site("bakery.test", { scanId: null, score: null })] }, { ...BAKERY, id: "c-none", name: "Empty", score: null, sites: [] }] };
     render(<ClientsPanel token="t" />);
