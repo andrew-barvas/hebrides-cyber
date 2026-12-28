@@ -24,6 +24,7 @@ import type { EffectiveInternetFacing } from "@/lib/assetRegister/internetFacing
 import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
 import { downloadFile } from "@/lib/downloadFile";
 import { cn } from "@/lib/utils";
+import AssetBulkBar from "./AssetBulkBar";
 import ImportAssets from "./ImportAssets";
 
 export const REGISTER_PATH = "/dashboard/assets/register";
@@ -178,6 +179,8 @@ function FilterSelect<T extends string>({ id, label, value, onChange, options }:
   );
 }
 
+const NO_SELECTION: ReadonlyMap<string, string> = new Map();
+
 const detailHref = (id: string, account: string) => `${REGISTER_PATH}/${id}${account ? `?account=${encodeURIComponent(account)}` : ""}`;
 
 export default function AssetRegister({ token, initialAccount = "", agentAvailable = AGENT_AVAILABLE }: { token: string | null; initialAccount?: string; agentAvailable?: boolean }) {
@@ -196,8 +199,10 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
   const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);
   const [importing, setImporting] = useState(false);
-  /** Counts imports, so the list loads again after one. */
-  const [imported, setImported] = useState(0);
+  /** Counts imports and bulk changes, so the list loads again after one. */
+  const [saves, setSaves] = useState(0);
+  /** Selected asset ids, with the name shown for each. */
+  const [selected, setSelected] = useState(NO_SELECTION);
 
   const set = <K extends keyof RegisterFilters>(key: K, value: RegisterFilters[K]) => setFilters((f) => ({ ...f, [key]: value }));
 
@@ -231,6 +236,8 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    // A hidden asset must never be changed: a new list starts with nothing selected.
+    setSelected(NO_SELECTION);
     fetch(`/api/asset-register?${registerQuery(filters, account, null)}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
@@ -247,7 +254,7 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [token, filters, account, imported]);
+  }, [token, filters, account, saves]);
 
   async function loadMore() {
     if (!token || !meta?.nextCursor) return;
@@ -280,6 +287,20 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
   const kinds = meta?.kinds ?? ["web_host"];
   const show = (c: ColumnKey) => !hidden.has(c);
   const summary = meta?.summary ?? null;
+  const canEdit = Boolean(token && meta && !meta.readOnly);
+  const nameOf = (r: RegisterRow) => r.display_name ?? r.label;
+  const toggle = (r: RegisterRow) =>
+    setSelected((s) => {
+      const next = new Map(s);
+      if (!next.delete(r.id)) next.set(r.id, nameOf(r));
+      return next;
+    });
+  const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const selectBox = (r: RegisterRow) => (
+    <label className="inline-flex size-6 items-center justify-center">
+      <input type="checkbox" className="size-4 accent-neon" aria-label={`Select ${nameOf(r)}`} checked={selected.has(r.id)} onChange={() => toggle(r)} />
+    </label>
+  );
   const filtered = useMemo(() => JSON.stringify(filters) !== JSON.stringify(DEFAULT_REGISTER_FILTERS), [filters]);
 
   return (
@@ -405,7 +426,7 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
       {error && <Alert variant="danger">{error}</Alert>}
 
       {token && meta && !meta.readOnly && (importing ? (
-        <ImportAssets key={account} token={token} account={account} onSaved={() => setImported((n) => n + 1)} onClose={() => setImporting(false)} />
+        <ImportAssets key={account} token={token} account={account} onSaved={() => setSaves((n) => n + 1)} onClose={() => setImporting(false)} />
       ) : (
         <Button size="sm" variant="secondary" onClick={() => setImporting(true)}>
           Import a list
@@ -441,6 +462,12 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-end gap-3">
+            {canEdit && (
+              <label className="mr-auto inline-flex min-h-6 items-center gap-2 text-sm text-cybertext">
+                <input type="checkbox" className="size-4 accent-neon" checked={allSelected} onChange={() => setSelected(allSelected ? NO_SELECTION : new Map(rows.map((r) => [r.id, nameOf(r)])))} />
+                Select all {rows.length} shown
+              </label>
+            )}
             {exportFailed && (
               <p role="alert" className="text-sm text-danger">
                 The list couldn&apos;t be downloaded. Try again in a minute.
@@ -457,6 +484,11 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
               <caption className="sr-only">Your assets</caption>
               <thead className="border-b border-cyberborder bg-cyberpanel text-xs text-cybermuted">
                 <tr>
+                  {canEdit && (
+                    <th scope="col" className="py-2 pl-3">
+                      <span className="sr-only">Select</span>
+                    </th>
+                  )}
                   <th scope="col" className="px-3 py-2 font-medium">
                     Name
                   </th>
@@ -470,6 +502,7 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
               <tbody className="divide-y divide-cyberborder">
                 {rows.map((r) => (
                   <tr key={r.id} className="align-top">
+                    {canEdit && <td className="py-2 pl-3">{selectBox(r)}</td>}
                     <th scope="row" className="px-3 py-2 font-normal">
                       <Link href={detailHref(r.id, account)} className="inline-flex min-h-6 items-center font-mono text-xs text-neon hover:underline">
                         {r.display_name ?? r.label}
@@ -507,6 +540,7 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
             {rows.map((r) => (
               <li key={r.id} className="rounded-xl border border-cyberborder bg-cyberpanel p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
+                  {canEdit && selectBox(r)}
                   <Link href={detailHref(r.id, account)} className="inline-flex min-h-6 items-center font-mono text-sm text-neon hover:underline">
                     {r.display_name ?? r.label}
                   </Link>
@@ -544,6 +578,8 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
           )}
         </>
       )}
+
+      {token && canEdit && <AssetBulkBar key={account} token={token} account={account} selected={selected} onClear={() => setSelected(NO_SELECTION)} onDone={() => setSaves((n) => n + 1)} />}
     </div>
   );
 }
