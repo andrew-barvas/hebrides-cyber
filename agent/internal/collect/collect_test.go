@@ -69,6 +69,7 @@ func fakeEnv(t *testing.T, goos string, cmds map[string]fakeCmd, files map[strin
 		GOARCH:   "amd64",
 		Glob:     fakeGlob(files),
 		CPUID:    fakeCPU(cpuRegs{}),
+		Readlink: func(string) (string, error) { return "", os.ErrNotExist },
 	}, &calls
 }
 
@@ -500,7 +501,7 @@ func TestCollectWindows(t *testing.T) {
 			return Result{Stdout: fixture(t, "ps-hotfix.json")}, nil
 		case PSPendingUpdates:
 			return Result{ExitCode: 1, Stderr: []byte("Exception from HRESULT: 0x8024402C\r\nmore")}, nil
-		case PSDotnetFramework, PSIIS, PSHTTPSys, PSJavaHomes:
+		case PSDotnetFramework, PSIIS, PSHTTPSys, PSJavaHomes, PSSettings, PSHealth, PSPorts:
 			return Result{ExitCode: 1, Stderr: []byte("access denied")}, nil
 		}
 		return Result{}, errors.New("unexpected script")
@@ -516,8 +517,8 @@ func TestCollectWindows(t *testing.T) {
 	if !strings.Contains(joined, "0x8024402C") || strings.Contains(joined, "more") {
 		t.Errorf("error should carry the first stderr line only: %q", joined)
 	}
-	if len(scripts) != 8 {
-		t.Errorf("want 8 PowerShell calls, got %d", len(scripts))
+	if len(scripts) != 11 {
+		t.Errorf("want 11 PowerShell calls, got %d", len(scripts))
 	}
 	// Every fact collector failed: none may read as checked (Couldn't check,
 	// never Not seen).
@@ -525,7 +526,10 @@ func TestCollectWindows(t *testing.T) {
 	if f.Dotnet.Checked || f.IIS.Checked || f.HTTPSys.Checked || f.Java.Checked {
 		t.Errorf("failed fact collectors must not read as checked: %#v", f)
 	}
-	for _, want := range []string{".NET Framework", "IIS", "HTTP.sys version", "Java runtimes (registry)"} {
+	if inv.Settings.Checked || inv.Health.Checked || inv.Ports.Checked {
+		t.Errorf("failed checks must not read as checked: %#v %#v %#v", inv.Settings, inv.Health, inv.Ports)
+	}
+	for _, want := range []string{"security settings", "machine health", "open ports", ".NET Framework", "IIS", "HTTP.sys version", "Java runtimes (registry)"} {
 		if !strings.Contains(joined, want+": ") {
 			t.Errorf("no error recorded for %s: %q", want, joined)
 		}
@@ -593,13 +597,31 @@ func TestSystemEnv(t *testing.T) {
 // goldenEnvs are the full-collection fakes above, one per OS.
 func goldenEnvs(t *testing.T) map[string]Env {
 	linux, _ := fakeEnv(t, "linux", map[string]fakeCmd{
-		"uname -r":      {stdout: "5.15.0-101-generic\n"},
-		"dpkg-query -W": {stdout: string(fixture(t, "dpkg-query.txt"))},
-		"apt-get -s":    {stdout: string(fixture(t, "apt-get-simulate.txt"))},
+		"uname -r":              {stdout: "5.15.0-101-generic\n"},
+		"dpkg-query -W":         {stdout: string(fixture(t, "dpkg-query.txt"))},
+		"apt-get -s":            {stdout: string(fixture(t, "apt-get-simulate.txt"))},
+		"df -P":                 {stdout: string(fixture(t, "df.txt"))},
+		"lsblk --json":          {stdout: `{"blockdevices":[{"type":"disk","mountpoint":null,"children":[{"type":"part","mountpoint":"/"}]}]}`},
+		"sshd -T":               {stdout: "port 22\npermitrootlogin without-password\npasswordauthentication no\n"},
+		"iptables -S":           {stdout: "-P INPUT ACCEPT\n"},
+		"systemctl get-default": {stdout: "multi-user.target\n"},
+		"apt-config dump":       {stdout: "APT::Periodic::Unattended-Upgrade \"0\";\n"},
 	}, map[string][]byte{
 		"/etc/os-release": fixture(t, "os-release-ubuntu.txt"),
 		"/usr/lib/jvm/java-17-openjdk-amd64/release": fixture(t, "java-release-ubuntu.txt"),
+		"/etc/group":           []byte("root:x:0:\nsudo:x:27:ann,bob\nwheel:x:10:ann\nusers:x:100:carl\n"),
+		"/proc/stat":           []byte("cpu 1 2 3\nbtime 1700000000\n"),
+		"/run/reboot-required": []byte("*** System restart required ***\n"),
+		"/proc/net/tcp":        fixture(t, "proc-net-tcp.txt"),
+		"/proc/net/tcp6":       fixture(t, "proc-net-tcp6.txt"),
+		"/proc/812/fd/3":       nil,
+		"/proc/812/comm":       []byte("sshd\n"),
+		"/proc/900/fd/7":       nil,
+		"/proc/900/comm":       []byte("postgres\n"),
 	})
+	linux.Readlink = func(p string) (string, error) {
+		return map[string]string{"/proc/812/fd/3": "socket:[20001]", "/proc/900/fd/7": "socket:[20003]"}[p], nil
+	}
 	macos, _ := fakeEnv(t, "darwin", map[string]fakeCmd{
 		"sw_vers":               {stdout: string(fixture(t, "sw_vers.txt"))},
 		"uname -r":              {stdout: "23.4.0\n"},
@@ -627,6 +649,12 @@ func goldenEnvs(t *testing.T) map[string]Env {
 			return Result{Stdout: fixture(t, "ps-httpsys.txt")}, nil
 		case PSJavaHomes:
 			return Result{Stdout: fixture(t, "ps-javahomes.json")}, nil
+		case PSSettings:
+			return Result{Stdout: fixture(t, "ps-settings.json")}, nil
+		case PSHealth:
+			return Result{Stdout: fixture(t, "ps-health.json")}, nil
+		case PSPorts:
+			return Result{Stdout: fixture(t, "ps-ports.json")}, nil
 		}
 		return Result{}, errors.New("unexpected")
 	}
