@@ -42,6 +42,16 @@ describe("the Testing page", () => {
     expect(screen.getByText("Night Desk, 01851 000000")).toBeTruthy();
   });
 
+  it("moves a system taken out part-way to what must never be tested, but it can still be written up", async () => {
+    const view = answers["GET /api/testing/e1"] as { scope: object[] };
+    answers["GET /api/testing/e1"] = { ...view, scope: [...view.scope, { host: "out.example", included: false, takenOutAt: "2026-12-28T10:00:00Z" }] };
+    await open();
+    expect(screen.getByText("What you may test").nextSibling?.textContent).toBe("a.example");
+    expect(screen.getByText("Never test").nextSibling?.textContent).toMatch(/out\.example \(taken out .*28 Dec/);
+    fireEvent.click(screen.getByRole("button", { name: "Add a finding by hand" }));
+    expect(screen.getAllByRole("option", { name: "out.example" }).length).toBeGreaterThan(0);
+  });
+
   it("warns when nothing may be tested now, and why", async () => {
     answers["GET /api/testing/e1"] = { ...(answers["GET /api/testing/e1"] as object), notNow: "Outside today's testing times" };
     await open();

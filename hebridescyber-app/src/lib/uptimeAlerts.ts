@@ -8,6 +8,7 @@ import { sendTracked } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { escapeHtml, sendEmail } from "./email";
 import { forPublicLog } from "./publicLog";
+import { sendPushAlert } from "./pushAlerts";
 import { readForSure } from "./saveForSure";
 import { sendSlackNotice } from "./slack";
 import { sendTeamsNotice } from "./msTeams";
@@ -74,6 +75,7 @@ export async function sendUptimeAlert(db: SupabaseClient, ownerId: string, kind:
       sends.push(outcome("email", email));
     }
     const sent = await Promise.all(sends);
+    if (kind === "down") await sendPushAlert(db, ownerId, "/dashboard/integrations");
     return sent.length === 0 || sent.includes(true);
   } catch (err) {
     console.error("[uptimeAlerts] failed:", (err as Error).message);

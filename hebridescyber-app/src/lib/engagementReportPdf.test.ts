@@ -311,6 +311,17 @@ describe("loadEngagementReportForPdf", () => {
     expect(await load(seeded(), "none")).toBeNull();
   });
 
+  it("says a system was taken out part-way and when, never that it wasn't tested", async () => {
+    const db = seeded();
+    db.tables.engagement_scope_hosts.push({ engagement_id: "e1", host: "out.example", included: false, removed_at: null, taken_out_at: "2026-12-03T10:00:00Z" });
+    const got = (await load(db))!;
+    expect(got).toMatchObject({ outOfScope: ["x.example"], takenOut: [{ host: "out.example", at: "2026-12-03T10:00:00Z" }] });
+    const html = renderEngagementReportHtml(input({ takenOut: got.takenOut }));
+    expect(html).toContain("Taken out part-way");
+    expect(html).toMatch(/out\.example, 2026-12-03/);
+    expect(renderEngagementReportHtml(input())).not.toContain("Taken out part-way");
+  });
+
   it("gives a confirmed finding its related controls", async () => {
     const db = seeded();
     Object.assign(db.tables.engagement_report_items[0], { host: "a.example", check_id: "manual:1", outcome: "confirmed" });

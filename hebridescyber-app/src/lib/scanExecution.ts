@@ -94,6 +94,7 @@ import { playwrightDomVerifier } from "./scanners/xssConfirm";
 import { EMPTY_TRIAGE_INDEX, excludeFalsePositives, loadTriageIndexForTarget, type TriageIndex } from "./findingTriage";
 import { sendSlaAlerts } from "./slaAlerts";
 import { triggerOncallAlerts, resolveOncallAlerts } from "./oncallAlerts";
+import { pushNewCriticals } from "./pushAlerts";
 import { logAuditEvent } from "./audit";
 import { assertNotHalted } from "./toolHalt";
 import { forwardToSiem } from "./siemIntegration";
@@ -1529,6 +1530,7 @@ export async function executeScan(
     await queueNewFindings(supabaseAdmin, ownerId, report, syncedHost ? opened : null);
     await sendChangeAlertIfDue(supabaseAdmin, ownerId, report, findings);
     await sendCriticalAlertEmail(supabaseAdmin, ownerId, report);
+    await pushNewCriticals(supabaseAdmin, ownerId, report);
     await sendScanCompletionEmail(supabaseAdmin, ownerId, report);
     // Opt-in and off by default — no-ops entirely unless the owner enabled
     // auto-close on their Jira/Linear integration.
