@@ -29,7 +29,7 @@ const seed = (engagementOwner: string) => {
 async function call(handler: NextApiHandler, method: RequestMethod, body?: Record<string, unknown>) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, body });
   await handler(req, res);
-  return { status: res._getStatusCode(), text: String(res._getData()), json: res._getJSONData() };
+  return { status: res._getStatusCode(), text: String(res._getData()), json: res._getJSONData() as Record<string, unknown> };
 }
 
 const CHOICES = [
