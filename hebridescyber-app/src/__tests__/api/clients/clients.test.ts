@@ -27,7 +27,7 @@ let db: MemoryDb;
 async function send(method: RequestMethod, body?: Record<string, unknown>, id?: string) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, body, query: id ? { id } : {} });
   await (id ? one : list)(req, res);
-  return { status: res._getStatusCode(), body: res._getData() ? res._getJSONData() : null };
+  return { status: res._getStatusCode(), body: (res._getData() ? res._getJSONData() : null) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 const linked = () => Object.fromEntries(db.rows("client_sites").map((s) => [`${s.owner}:${s.host}`, s.client_id]));
 
