@@ -30,7 +30,9 @@ describe("engagementReportJson", () => {
     expect(noted.coverage.find((c) => c.area === "APIT")?.note).toBe("There is no API");
     expect(counted.coverage[0].tests).toEqual({ total: 4, done: 3, not_tested: 1, not_tested_reasons: ["No account"] });
     expect(out.defences).toBeNull();
-    expect(out.scope).toEqual({ in_scope: ["a.example"], out_of_scope: ["old.example"] });
+    expect(out.scope).toEqual({ in_scope: ["a.example"], out_of_scope: ["old.example"], taken_out: [] });
+    const at = "2026-12-03T10:00:00Z";
+    expect(engagementReportJson(input({ takenOut: [{ host: "out.example", at }] })).scope.taken_out).toEqual([{ host: "out.example", at }]);
   });
 
   it("gives each finding's related controls, and says what they aren't, in the same version of the format", () => {

@@ -16,7 +16,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { ENCRYPTION_NOT_CONFIGURED_MESSAGE, isCredentialEncryptionConfigured } from "@/lib/credentialEncryption";
 import { EVIDENCE_DAYS, MAX_SECRETS, addSecret, endedAt, eraseSecrets, evidenceDeleteDate, lastSetBy, listSecrets, loadHandling, openSecret, secondApproverRequired } from "@/lib/engagementHandling";
 import { failFor, requireEngagementStaff, testingOpen } from "@/lib/engagementStaff";
-import { isIncludedHost } from "@/lib/engagementProgress";
+import { wasInScope } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { holdsSecret } from "@/lib/secretText";
@@ -106,7 +106,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!isCredentialEncryptionConfigured()) return res.status(503).json({ error: ENCRYPTION_NOT_CONFIGURED_MESSAGE });
   const host = body.host.toLowerCase();
-  const inScope = await isIncludedHost(supabaseAdmin, id, host);
+  const inScope = await wasInScope(supabaseAdmin, id, host);
   if (!inScope.ok) return fail(inScope.error);
   if (!inScope.data) return res.status(400).json({ error: "That system isn't in the engagement's scope." });
   if (holdsSecret(body.label)) return res.status(400).json({ error: "Keep the value out of the description: that part isn't sealed." });

@@ -23,12 +23,13 @@ export const CHECK_TIMEOUT_MS = 10_000;
 export type Watchdog = { stop: () => void };
 
 /** Why the watchdog halted a run: a gate refusal, or a check that threw. */
-export type HaltDecision = Extract<OffensiveGateDecision, { allowed: false }> | { allowed: false; reason: "check_failed" } | { allowed: false; reason: "host_off_limits" };
+export type HaltDecision = Extract<OffensiveGateDecision, { allowed: false }> | { allowed: false; reason: "check_failed" } | { allowed: false; reason: "host_off_limits" } | { allowed: false; reason: "host_taken_out" };
 
 /** The sentence a halted scan's error detail carries, e.g. "Testing was stopped part-way: <this>". */
 export function haltText(decision: HaltDecision): string {
   if (decision.reason === "check_failed") return "the authorisation could not be re-checked";
   if (decision.reason === "host_off_limits") return "one of the hosts was marked as not to be tested";
+  if (decision.reason === "host_taken_out") return "one of the systems was taken out of the test";
   return describeRefusal(decision);
 }
 
@@ -113,7 +114,8 @@ export async function runOffensiveScan<T>(
 ): Promise<T> {
   const marks = await loadOffLimits(admin, job.owner);
   const offLimits = marks.ok ? marks.rows.map((a) => a.asset_key) : null;
-  const controller = new HaltController({ allowedHosts: await hostsForRun(admin, job, engagementId, offLimits), blockedHosts: offLimits ?? [] });
+  const allowedHosts = await hostsForRun(admin, job, engagementId, offLimits);
+  const controller = new HaltController({ allowedHosts, blockedHosts: offLimits ?? [] });
   const gate = options.check ?? (() => evaluateOffensiveGate(admin, job.owner, job.target_url));
   const site = (scopeHostFromUrl(job.target_url) ?? "").replace(/^www\./, "");
   // A tool may already have been handed a host that is marked part-way, so the run stops rather than carrying on without it.
@@ -124,7 +126,14 @@ export async function runOffensiveScan<T>(
     if (!now.ok) return { allowed: false, reason: "check_failed" };
     // Without an engagement every host is allowed, so only one on this site counts.
     const marked = now.rows.some((a) => controller.allowsHost(a.asset_key) && (engagementId !== null || a.asset_key === site || a.asset_key.endsWith(`.${site}`)));
-    return marked ? { allowed: false, reason: "host_off_limits" } : decision;
+    if (marked) return { allowed: false, reason: "host_off_limits" };
+    // The gate asks about the target. The run may reach the other systems in scope too, so one taken out since it started stops it as well.
+    const others = (allowedHosts ?? []).filter((h) => h.toLowerCase() !== scopeHostFromUrl(job.target_url));
+    if (!engagementId || others.length === 0) return decision;
+    const facts = await loadEngagementScopeFacts(admin, engagementId, others[0]);
+    if (facts.lookupFailed) return { allowed: false, reason: "check_failed" };
+    const stillIn = (host: string) => facts.scopeHosts.some((s) => s.host.toLowerCase() === host) && !facts.scopeHosts.some((s) => s.host.toLowerCase() === host && !s.included);
+    return others.every((h) => stillIn(h.toLowerCase())) ? decision : { allowed: false, reason: "host_taken_out" };
   };
   // The customer cancelling the scan halts the run around this one; pass it on.
   const outer = currentHalt();

@@ -256,6 +256,23 @@ export async function abortEngagement(admin: SupabaseClient, id: string, reason:
   return { status: "ok", data: { outcome: row.outcome, from: row.from as EngagementState, revokedHosts: row.revoked_hosts ?? [], simulationsWithdrawn: row.simulations_withdrawn ?? 0 } };
 }
 
+export type TakeOutOutcome =
+  | { outcome: "taken_out"; authorisationsRevoked: number; simulationsWithdrawn: number; signInsErased: number }
+  | { outcome: "already_out"; authorisationsRevoked: number; simulationsWithdrawn: number; signInsErased: number }
+  | { outcome: "not_running"; state: EngagementState }
+  | { outcome: "not_listed" }
+  | { outcome: "not_found" };
+
+/** Calls take_system_out() (migration 174), which rules one system out of a running test in one transaction. */
+export async function takeSystemOut(admin: SupabaseClient, id: string, host: string, reason: string | null, by: string): Promise<EngagementResult<TakeOutOutcome>> {
+  const { data, error } = await admin.rpc("take_system_out", { p_engagement_id: id, p_host: host, p_reason: reason, p_by: by });
+  if (error) return error.code === "PGRST202" || error.code === "42883" ? { status: "unavailable" } : failure(error);
+  const row = data as { outcome: TakeOutOutcome["outcome"]; state?: EngagementState; authorisations_revoked?: number; simulations_withdrawn?: number; sign_ins_erased?: number };
+  if (row.outcome === "not_running") return { status: "ok", data: { outcome: row.outcome, state: row.state as EngagementState } };
+  if (row.outcome === "not_listed" || row.outcome === "not_found") return { status: "ok", data: { outcome: row.outcome } };
+  return { status: "ok", data: { outcome: row.outcome, authorisationsRevoked: row.authorisations_revoked ?? 0, simulationsWithdrawn: row.simulations_withdrawn ?? 0, signInsErased: row.sign_ins_erased ?? 0 } };
+}
+
 /** The details still editable before an engagement is authorised. After that, what was checked stays on record. */
 export function isEditableState(state: EngagementState): boolean {
   return state === "booked" || state === "scoped";
@@ -390,6 +407,8 @@ export type ScopeHostView = {
   targetUrls: string[];
   /** The current authorisation signed for this engagement, if any. */
   authorization: { authorized_at: string; expires_at: string | null } | null;
+  /** Set when it was tested until then, and taken out part-way (migration 174). */
+  takenOut: { at: string; reason: string | null } | null;
 };
 
 export type EngagementView = {
@@ -405,7 +424,7 @@ export type EngagementView = {
  * customer nothing is authorised when something is.
  */
 export async function loadEngagementView(admin: SupabaseClient, engagement: EngagementRow, now: Date = new Date()): Promise<EngagementResult<EngagementView>> {
-  const scope = await admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", engagement.id).is("removed_at", null).order("host", { ascending: true });
+  const scope = await admin.from("engagement_scope_hosts").select("host, included, taken_out_at, taken_out_reason").eq("engagement_id", engagement.id).is("removed_at", null).order("host", { ascending: true });
   if (scope.error) return failure(scope.error);
   const auths = await admin.from("offensive_scan_authorizations").select("target_host, authorized_at, expires_at, revoked_at").eq("owner", engagement.owner).eq("engagement_id", engagement.id).is("revoked_at", null);
   if (auths.error) return failure(auths.error);
@@ -419,13 +438,14 @@ export async function loadEngagementView(admin: SupabaseClient, engagement: Enga
   const authRows = (auths.data ?? []) as { target_host: string; authorized_at: string; expires_at: string | null; revoked_at: string | null }[];
   const targetUrls = targets.rows.map((t) => t.target_url);
   const hostOf = (url: string) => normaliseScopeHost(safeHostname(url) ?? "");
-  const view: ScopeHostView[] = ((scope.data ?? []) as { host: string; included: boolean }[]).map(({ host, included }) => {
+  const view: ScopeHostView[] = ((scope.data ?? []) as { host: string; included: boolean; taken_out_at?: string | null; taken_out_reason?: string | null }[]).map(({ host, included, taken_out_at, taken_out_reason }) => {
     const current = authRows.filter((a) => a.target_host === host && isAuthorizationCurrent(a, now)).sort((a, b) => b.authorized_at.localeCompare(a.authorized_at))[0];
     return {
       host,
       included,
       targetUrls: included ? targetUrls.filter((u) => hostOf(u) === host) : [],
       authorization: current ? { authorized_at: current.authorized_at, expires_at: current.expires_at } : null,
+      takenOut: taken_out_at ? { at: taken_out_at, reason: taken_out_reason ?? null } : null,
     };
   });
   return { status: "ok", data: { engagement, scope: view, contacts: contacts.data, testingWindows: windows.data } };
