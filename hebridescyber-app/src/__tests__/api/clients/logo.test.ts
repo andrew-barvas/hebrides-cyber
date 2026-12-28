@@ -57,7 +57,7 @@ const as = (ownerId: string, via = "session") => m.auth.mockResolvedValue({ owne
 async function call(handler: NextApiHandler, method: RequestMethod, query: Record<string, string> = {}, body?: Record<string, unknown>) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, query, body });
   await handler(req, res);
-  const data = res._isJSON() ? res._getJSONData() : null;
+  const data = (res._isJSON() ? res._getJSONData() : null) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
   return { status: res._getStatusCode(), body: data, text: String(res._getData()), type: res.getHeader("content-type") };
 }
 const put = (id = BAKERY, dataUrl = png, query = {}) => call(logo, "PUT", { id, ...query }, { dataUrl });
