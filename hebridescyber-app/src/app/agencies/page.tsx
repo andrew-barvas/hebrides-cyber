@@ -26,7 +26,7 @@ const capabilities: Capability[] = [
   {
     icon: "🗂️",
     title: "Clients in order of need",
-    body: "Group sites by client and see who needs help first: exploited, critical and high findings, average score, and which sites are still to be scanned. Then download a report for that client alone, with their name on it, or have it emailed to them every week or month.",
+    body: "Group sites by client and see who needs help first: exploited, critical and high findings, average score, and which sites are still to be scanned. Then download a report for that client alone, with their name on it, or have it emailed to them every week or month. Your team's admins and developers work from the same list.",
   },
   {
     icon: "🎨",

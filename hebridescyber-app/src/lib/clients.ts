@@ -48,6 +48,45 @@ export async function createClient(db: SupabaseClient, ownerId: string, name: st
   return { ok: true, client: data as ClientRow };
 }
 
+async function monitoredHosts(db: SupabaseClient, ownerId: string): Promise<{ ok: true; hosts: Set<string | null> } | ClientFailure> {
+  const targets = await readAllRows<{ id: string; target_url: string }>(() => db.from("monitored_targets").select("id, target_url").eq("owner", ownerId));
+  return targets.ok ? { ok: true, hosts: new Set(targets.rows.map((t) => hostOf(t.target_url))) } : failure(targets.error);
+}
+const notMonitored = (host: string): ClientFailure => ({ ok: false, status: 400, error: `${host} isn't one of your monitored sites.` });
+const uniqueHosts = (hosts: string[]) => [...new Set(hosts.map((h) => h.toLowerCase()))];
+
+const giveSites = (db: SupabaseClient, ownerId: string, hosts: string[], clientId: string) =>
+  db.from("client_sites").upsert(hosts.map((host) => ({ owner: ownerId, host, client_id: clientId })), { onConflict: "owner,host" });
+
+/** Makes these sites one client's, or nobody's. The client's other sites stay as they are. */
+export async function chooseClientFor(db: SupabaseClient, ownerId: string, hosts: string[], clientId: string | null): Promise<{ ok: true; name: string | null } | ClientFailure> {
+  const wanted = uniqueHosts(hosts);
+  const [monitored, existing] = await Promise.all([monitoredHosts(db, ownerId), readClients(db, ownerId)]);
+  if (!monitored.ok) return monitored;
+  if (!existing.ok) return failure(existing.error);
+  const client = clientId === null ? null : existing.rows.find((c) => c.id === clientId);
+  if (client === undefined) return NOT_FOUND;
+  if (client?.archived_at) return { ok: false, status: 409, error: "This client is archived. Bring them back first." };
+  const unknown = wanted.find((h) => !monitored.hosts.has(h));
+  if (unknown) return notMonitored(unknown);
+  if (client === null) {
+    for (const some of chunk(wanted)) {
+      const { error } = await db.from("client_sites").delete().eq("owner", ownerId).in("host", some);
+      if (error) return failure(error);
+    }
+    return { ok: true, name: null };
+  }
+  const { error } = await giveSites(db, ownerId, wanted, client.id);
+  return error ? failure(error) : { ok: true, name: client.name };
+}
+
+/** For the Assets page: the names to choose from, and whose each site is. */
+export type SiteClients = { clients: { id: string; name: string; archived: boolean }[]; clientOf: Record<string, string> };
+export const siteClients = (clients: ClientRow[], clientOf: Map<string, string>): SiteClients => ({
+  clients: clients.map(({ id, name, archived_at }) => ({ id, name, archived: archived_at !== null })).sort((a, b) => a.name.localeCompare(b.name)),
+  clientOf: Object.fromEntries(clientOf),
+});
+
 export type ClientChange = { name?: string; archived?: boolean; /** Every monitored site that is theirs from now on. One that isn't monitored just now keeps its client. */ hosts?: string[] };
 
 export async function updateClient(db: SupabaseClient, ownerId: string, clientId: string, change: ClientChange, now: Date = new Date()): Promise<{ ok: true } | ClientFailure> {
@@ -62,12 +101,12 @@ export async function updateClient(db: SupabaseClient, ownerId: string, clientId
   let hosts: string[] | null = null;
   let monitored = new Set<string | null>();
   if (change.hosts) {
-    hosts = [...new Set(change.hosts.map((h) => h.toLowerCase()))];
-    const targets = await readAllRows<{ id: string; target_url: string }>(() => db.from("monitored_targets").select("id, target_url").eq("owner", ownerId));
-    if (!targets.ok) return failure(targets.error);
-    monitored = new Set(targets.rows.map((t) => hostOf(t.target_url)));
+    hosts = uniqueHosts(change.hosts);
+    const read = await monitoredHosts(db, ownerId);
+    if (!read.ok) return read;
+    monitored = read.hosts;
     const unknown = hosts.find((h) => !monitored.has(h));
-    if (unknown) return { ok: false, status: 400, error: `${unknown} isn't one of your monitored sites.` };
+    if (unknown) return notMonitored(unknown);
   }
 
   const row = {
@@ -84,7 +123,7 @@ export async function updateClient(db: SupabaseClient, ownerId: string, clientId
   if (!links.ok) return failure(links.error);
   // Added first: if the second step fails, the client has a site too many, never too few.
   if (hosts.length > 0) {
-    const { error } = await db.from("client_sites").upsert(hosts.map((host) => ({ owner: ownerId, host, client_id: clientId })), { onConflict: "owner,host" });
+    const { error } = await giveSites(db, ownerId, hosts, clientId);
     if (error) return failure(error);
   }
   const wanted = new Set(hosts);

@@ -22,6 +22,7 @@ import { endOldSignIn, getSession, getMfaAssuranceLevel } from "@/lib/auth";
 import { readForSure } from "@/lib/saveForSure";
 import { SIGN_IN_DAYS, signInEnded } from "@/lib/signInAge";
 import type { Plan } from "@/components/PlanUpsell";
+import { useTeamAccountsOnceRead, type Account } from "@/components/threatWatch/AccountPicker";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -52,6 +53,8 @@ export type AppSession = {
   slackWebhookUrl: string;
   teamsWebhookUrl: string;
   refreshSubscription: () => Promise<void>;
+  /** Agencies whose clients this person can open as part of the team. Undefined until read. */
+  clientTeams?: Account[];
 };
 
 const AppSessionContext = createContext<AppSession | null>(null);
@@ -156,6 +159,9 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     return () => clearInterval(timer);
   }, [accessToken]);
 
+  const teams = useTeamAccountsOnceRead(accessToken ?? null);
+  const clientTeams = useMemo(() => teams?.filter((t) => t.clients), [teams]);
+
   const value = useMemo<AppSession | null>(() => {
     if (!identity || !sub) return null;
     return {
@@ -163,8 +169,9 @@ export default function AppShell({ children, threatWatch = false }: { children: 
       ...sub,
       plan: effectivePlan(sub.billingPlan, sub.planStatus),
       refreshSubscription,
+      clientTeams,
     };
-  }, [identity, sub, refreshSubscription]);
+  }, [identity, sub, refreshSubscription, clientTeams]);
 
   const engagements = useEngagements(identity?.accessToken, pathname);
   const testing = showTestingLink(engagements);
@@ -175,9 +182,9 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     <div className="relative bg-cyberbg text-cybertext print:bg-white">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-20 print:hidden" aria-hidden="true" />
       <div className="relative mx-auto flex max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:py-10 print:block print:max-w-none print:p-0">
-        <AppSidebar summary={summary} threatWatch={threatWatch} testing={testing} className="hidden lg:block print:hidden" />
+        <AppSidebar summary={summary} threatWatch={threatWatch} testing={testing} teamClients={Boolean(clientTeams?.length)} className="hidden lg:block print:hidden" />
         <div className="min-w-0 flex-1">
-          <AppMobileNav summary={summary} threatWatch={threatWatch} testing={testing} className="mb-6 lg:hidden print:hidden" />
+          <AppMobileNav summary={summary} threatWatch={threatWatch} testing={testing} teamClients={Boolean(clientTeams?.length)} className="mb-6 lg:hidden print:hidden" />
           <EngagementBanner engagements={engagements} pathname={pathname} />
           {status === "loading" && <ShellLoading />}
           {(status === "signed-out" || status === "too-old") && (
