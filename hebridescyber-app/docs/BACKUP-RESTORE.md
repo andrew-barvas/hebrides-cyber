@@ -46,7 +46,9 @@ It only reads, so the site carries on as normal. It saves one encrypted file end
 than this computer. It is still customer data: delete copies you no longer need,
 so an erased customer doesn't live on in an old one.
 
-**Not in it:** report PDFs (made again from scan results), Supabase's own settings
+**Not in it:** report PDFs (made again from scan results), files in Supabase Storage
+(profile documents, and screenshots from a test: after a restore into a new project
+their entries are there but the files aren't), Supabase's own settings
 (`RUNBOOK.md` 8.10), anything in Supabase Vault, and `CREDENTIALS_ENC_KEY`, without
 which stored tokens can't be read. If that key has been changed since the backup,
 you need the old one (`RUNBOOK.md` 7.4).
