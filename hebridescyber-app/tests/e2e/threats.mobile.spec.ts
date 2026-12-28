@@ -77,6 +77,7 @@ async function setUp(page: Page) {
     "GET /api/threats/nemesiis": { json: { threat: card } },
     "GET /api/threats/nemesiis/exposures": { json: { exposures: [row(1, HOST, "exposed", "Exposed"), row(2, "www.example.test", "possibly_exposed", "Possibly exposed")], nextCursor: "n" } },
     "GET /api/threats/coverage": { json: coverage },
+    "GET /api/threats/listed": { json: { list: { matches: [{ cveId: "CVE-2026-1001", product: "Mozilla Firefox", name: "Mozilla Firefox flaw", date: "2026-12-20", exploited: true, ransomware: false, state: "behind", assets: [{ kind: "device", label: "accounts-department-laptop-01.example.test", software: "Mozilla Firefox (x64 en-GB)", version: "161.0.1", state: "behind", fixedIn: "162" }], assetTotal: 3 }], total: 1, withFix: 2, lastCheckedAt: null, lastCheckFailed: false, allAssets: true } } },
     "GET /api/threats/views": { json: { views: [] } },
     "GET /api/threats/exposures/options": { json: options },
     "GET /api/threats/exposures": { json: { exposures: [listed(1, HOST), listed(2, "www.example.test")], nextCursor: "n", total: 2, groups: null } },
@@ -98,6 +99,7 @@ test("the threat board fits a phone, and shows which page you're on", async ({ p
   await page.goto("/dashboard/threats");
   const article = page.getByRole("article", { name: "NemesIIS" });
   await expect(article).toBeVisible();
+  await expect(page.getByRole("link", { name: "Mozilla Firefox: CVE-2026-1001" })).toBeVisible();
   await expect(article.getByText("The other 2 CVEs are on the details page.")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Threats" })).toBeInViewport({ ratio: 1 });
   await shot(page, "board-360");

@@ -29,7 +29,8 @@ import { evaluateThreat } from "./engine";
 import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe";
 import { PAGE_ROWS, readAllById, readAllRows, type ReadAll } from "../pagedRead";
 import { readForThreats, readPublishedThreats } from "./catalogueReads";
-import { refreshPriorities } from "./priorityWrite";
+import type { AssetKind } from "./reasons";
+import { readImportantAssets, refreshPriorities } from "./priorityWrite";
 import { withdrawStatement } from "./riskAcceptance";
 import { closeVerifiedThreatTickets } from "./threatTickets";
 import { claimEvalJobs, enqueueEvalJobs, finishEvalJob, type EvalJob, type EvalJobInput } from "./queue";
@@ -85,10 +86,20 @@ async function loadKevDates(supabase: SupabaseClient, threatIds: string[]): Prom
 export const EXPOSURE_COLUMNS =
   "id, threat_id, asset_id, verdict, confidence, reason, evidence, evidence_hash, catalogue_version, status, check_error, first_seen_at, last_checked_at, last_changed_at, verified_at, patched_at, due_at, sla_breached_at, accepted_until";
 
-/** The account's own deadlines, for threats the 14-day rule doesn't cover. The defaults when it set none, or they can't be read. */
-async function readDeadlinePolicy(supabase: SupabaseClient, ownerId: string): Promise<DeadlinePolicy> {
-  const { data, error } = await supabase.from("sla_policies").select("critical_days, high_days, medium_days, low_days, warn_days, alerts_enabled").eq("owner", ownerId).maybeSingle();
-  return policyFromRow(error ? null : (data as SlaPolicyRow | null)).days;
+/**
+ * The account's own deadlines for an asset: by severity, for threats the
+ * 14-day rule doesn't cover, and its shorter limit where the asset is one of
+ * its most important. The defaults when it set none. A deadline stays as it
+ * was first set, so one that can't be worked out stops the job, which is retried.
+ */
+async function readDeadlines(supabase: SupabaseClient, ownerId: string): Promise<(kind: AssetKind, key: string) => DeadlinePolicy> {
+  // Every column, so this works on either side of migration 167.
+  const { data, error } = await supabase.from("sla_policies").select("*").eq("owner", ownerId).maybeSingle();
+  if (error && !isMissingSchemaError(error)) throw new Error(`Could not read the account's deadlines: ${error.message}`);
+  const { days, threatImportantDays } = policyFromRow(error ? null : (data as SlaPolicyRow | null));
+  if (threatImportantDays === null) return () => days;
+  const important = await readImportantAssets(supabase, ownerId);
+  return (kind, key) => (important(kind, key) ? { ...days, atMost: threatImportantDays } : days);
 }
 
 /** When each of these exposures opened (episodeStart()), from its event log. */
@@ -218,7 +229,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const finalState = new Map<string, Pick<ExposureRow, "verdict" | "status" | "check_error" | "threat_id" | "asset_id">>();
   for (const [k, r] of existing) if (!removedIds.has(r.asset_id)) finalState.set(k, r);
 
-  const policy = await readDeadlinePolicy(supabase, ownerId);
+  const deadlinesFor = await readDeadlines(supabase, ownerId);
   const deviceFacts = new Map(merged.assets.filter((a) => a.kind === "device").map((a) => [a.key, a.facts.device]));
   const threatById = new Map(threats.map((t) => [t.id, { severity: t.snapshot.severity, kevDateAdded: t.kevDateAdded ?? null }]));
   const opened = await readOpenedAt(supabase, [...existing.values()].filter((r) => threatById.has(r.threat_id) && needsOpenedAt(r, threatById.get(r.threat_id)!)));
@@ -232,6 +243,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
       const assetId = idByKey.get(`${a.assetKind}|${a.assetKey}`);
       if (!assetId) continue;
       const key = `${t.id}|${assetId}`;
+      const policy = deadlinesFor(a.assetKind, a.assetKey);
       const prior = existing.get(key) ?? null;
       const plan = planExposure(prior, a, nowIso);
       if (plan.action === "insert") {

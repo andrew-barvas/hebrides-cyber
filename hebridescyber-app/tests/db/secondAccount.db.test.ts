@@ -213,6 +213,7 @@ const ID_ELSEWHERE: Case[] = [
   account("threats/exposures/index"),
   account("threats/exposures/options"),
   account("threats/index"),
+  account("threats/listed"),
   account("threats/report/index"),
   account("threats/report/schedules"),
   account("threats/trends"),

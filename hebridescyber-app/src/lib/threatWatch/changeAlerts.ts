@@ -1,6 +1,7 @@
 // Tells an account when something changes about a threat it is already exposed
-// to (migration 123): a flaw became much more likely to be used in attacks, or a
-// source changed its fix advice. The catalogue jobs record the changes
+// to (migrations 123, 167): a flaw became much more likely to be used in attacks,
+// exploit code for it went public, CISA listed it as exploited or tied it to
+// ransomware, or a source changed its fix advice. The catalogue jobs record them
 // (job.ts, advisoryFactsStore.ts); this runs after the exposure alerts.
 //
 //   - Only accounts with an open Exposed or Possibly exposed asset, first seen
@@ -21,7 +22,8 @@ import { accessFor, loadOwnerSettings, loadThreatMeta, MAX_SEND_ATTEMPTS, realDe
 import { readThreatSwitches, threatWatchEnabled } from "./config";
 import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
 
-export type ThreatChange = { id: string; threat_id: string; cve_id: string; kind: "likelihood" | "fix_advice"; from_score: number | string | null; to_score: number | string | null; source: string | null; created_at: string };
+export type ChangeKind = "ransomware" | "exploited" | "exploit_public" | "likelihood" | "fix_advice";
+export type ThreatChange = { id: string; threat_id: string; cve_id: string; kind: ChangeKind; from_score: number | string | null; to_score: number | string | null; source: string | null; created_at: string };
 type Exposure = { id: string; owner: string; threat_id: string; verdict: string; status: string | null; first_seen_at: string };
 type Ledger = { change_id: string; owner: string; channels_sent: string[]; attempts: number; notified_at: string | null; gave_up_at: string | null };
 export type ChangeAlertSummary = { skipped: string | null; changes: number; messagesSent: number; accountsTold: number; gaveUp: number; errors: string[] };
@@ -31,10 +33,20 @@ const EPSS_NOTE = "The likelihood is FIRST's EPSS score: the chance that attacke
 
 export function changeLine(c: ThreatChange): string {
   if (c.kind === "likelihood") return `${c.cve_id} is now more likely to be used in attacks: ${percent(c.to_score)}, up from ${percent(c.from_score)}.`;
+  if (c.kind === "exploit_public") return `Code that exploits ${c.cve_id} is now public, so attacks need less skill. Fix it sooner if you can.`;
+  if (c.kind === "exploited") return `CISA now lists ${c.cve_id} as used in real attacks. Your fix deadline may have moved closer.`;
+  if (c.kind === "ransomware") return `CISA says ${c.cve_id} is known to be used in ransomware attacks.`;
   return `${c.source === "nvd" ? "The vendor" : (FEED_LABELS[c.source as AdvisoryFeed] ?? "The vendor")} changed its fix advice for ${c.cve_id}. Check that the update you installed is still the one it recommends.`;
 }
 
+/** The stages worth a subject line of their own, the most serious news first. */
+const LEAD_ORDER = ["exploited", "ransomware", "exploit_public"] as const;
+const LEAD_TITLES: Record<(typeof LEAD_ORDER)[number], string> = { exploited: "Now used in attacks", ransomware: "Now used in ransomware attacks", exploit_public: "Exploit code now public" };
+
 export function changeTitle(threat: ThreatMeta, changes: ThreatChange[]): string {
+  // CISA adding a flaw and naming ransomware is one piece of news: that it is being used.
+  const lead = LEAD_ORDER.find((kind) => changes.some((c) => c.kind === kind));
+  if (lead) return `${LEAD_TITLES[lead]}: ${threat.name}`;
   if (changes.every((c) => c.kind === "likelihood")) return `Attacks now more likely: ${threat.name}`;
   if (changes.every((c) => c.kind === "fix_advice")) return `Fix advice changed: ${threat.name}`;
   return `New details: ${threat.name}`;
