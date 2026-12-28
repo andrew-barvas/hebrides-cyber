@@ -150,7 +150,7 @@ Per asset and threat:
 - **Deadline:** 14 days for a threat CISA lists or that is rated critical,
   otherwise the account's own days for that severity. An account on Agency can
   also set 1 to 14 days for assets marked high importance
-  (`sla_policies.threat_important_days`, 166), which only ever brings a
+  (`sla_policies.threat_important_days`, 167), which only ever brings a
   deadline forward. It applies to exposures that open after it's set.
 - **Patched date**, entered by the customer or taken from agent evidence (the
   date the KB was installed).
@@ -883,7 +883,7 @@ threat it has an unfixed exposure to, first seen before the change:
   slow drift adds up; a fall never alerts.
 - **Fix advice:** a source changes the fixes or workarounds in an advisory it
   revised. A first sighting, an older revision or an empty answer doesn't count.
-- **A new stage** (166): exploit code for a CVE becomes public, CISA lists it as
+- **A new stage** (167): exploit code for a CVE becomes public, CISA lists it as
   used in attacks, or CISA ties it to ransomware. Each is told once. What was
   already true when we first looked a CVE up isn't news, and that first look
   isn't done until CISA's list and both exploit indexes were read. Nor is

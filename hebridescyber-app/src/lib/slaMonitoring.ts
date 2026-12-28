@@ -42,7 +42,7 @@ export type SlaPolicyRow = {
   low_days: number;
   warn_days: number;
   alerts_enabled: boolean;
-  /** Migration 166. Absent where a query doesn't need it. */
+  /** Migration 167. Absent where a query doesn't need it. */
   threat_important_days?: number | null;
 };
 

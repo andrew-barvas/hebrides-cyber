@@ -1,4 +1,4 @@
--- Migration 166: Threat Watch stage alerts and shorter deadlines.
+-- Migration 167: Threat Watch stage alerts and shorter deadlines.
 --
 --   threat_changes.kind   may now also be a stage a flaw has reached:
 --                           exploit_public  code that exploits it is public

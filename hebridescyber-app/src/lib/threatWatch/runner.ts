@@ -93,7 +93,7 @@ export const EXPOSURE_COLUMNS =
  * was first set, so one that can't be worked out stops the job, which is retried.
  */
 async function readDeadlines(supabase: SupabaseClient, ownerId: string): Promise<(kind: AssetKind, key: string) => DeadlinePolicy> {
-  // Every column, so this works on either side of migration 166.
+  // Every column, so this works on either side of migration 167.
   const { data, error } = await supabase.from("sla_policies").select("*").eq("owner", ownerId).maybeSingle();
   if (error && !isMissingSchemaError(error)) throw new Error(`Could not read the account's deadlines: ${error.message}`);
   const { days, threatImportantDays } = policyFromRow(error ? null : (data as SlaPolicyRow | null));
