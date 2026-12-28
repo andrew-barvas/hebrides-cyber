@@ -4,7 +4,7 @@
 // theirs, and a report for each. A client is only a label on sites, so nothing
 // here gives a client access or touches a scan.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { Building2 } from "lucide-react";
 import type { ClientReport, ClientsPage } from "@/lib/clientReports";
@@ -18,6 +18,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
+const accountQuery = (account: string) => (account ? `?account=${encodeURIComponent(account)}` : "");
 const FAILED = "Something went wrong. Try again.";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -54,7 +55,88 @@ function SiteLine({ site }: { site: SiteSummary }) {
   );
 }
 
-function EditClient({ client, choices, own, call, close }: { client: ClientSummary; choices: { host: string; now: string | null }[]; own: boolean; call: Call; close: () => void }) {
+const LOGO_TYPES = ["image/png", "image/jpeg"];
+const MAX_LOGO_BYTES = 1024 * 1024;
+const dataUrlOf = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+/** Saved as soon as it's chosen, apart from the rest of the form. */
+function ClientLogo({ client, token, query, call }: { client: ClientSummary; token: string | null; query: string; call: Call }) {
+  const id = useId();
+  const [shown, setShown] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Our file storage isn't a place the page may load pictures from, so this asks the API for it.
+  useEffect(() => {
+    let gone = false;
+    let made: string | null = null;
+    void (async () => {
+      if (!client.logo) return;
+      const res = await fetch(`/api/clients/${client.id}/logo${query}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+      if (!res?.ok || gone) return;
+      const picture = await res.blob();
+      if (gone) return;
+      made = URL.createObjectURL(picture);
+      setShown(made);
+    })();
+    return () => {
+      gone = true;
+      setShown(null);
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [client.id, client.logo, query, token]);
+
+  async function run(send: () => Promise<string | null>) {
+    setBusy(true);
+    setError(await send().catch(() => FAILED));
+    setBusy(false);
+  }
+  const choose = (file: File) =>
+    run(async () => {
+      if (!LOGO_TYPES.includes(file.type)) return "The logo must be a PNG or JPG file.";
+      if (file.size > MAX_LOGO_BYTES) return "The logo must be 1 MB or smaller.";
+      return call("PUT", `/${client.id}/logo`, { dataUrl: await dataUrlOf(file) });
+    });
+
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>Logo</Label>
+      <div className="flex flex-wrap items-center gap-3">
+        {client.logo && (
+          // White, as it will be on the report.
+          <span className="flex h-14 w-32 shrink-0 items-center justify-center rounded-md border border-cyberborder bg-white p-1">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {shown ? <img src={shown} alt={`${client.name}'s logo`} className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-slate-600">Logo saved</span>}
+          </span>
+        )}
+        <input
+          id={id}
+          type="file"
+          accept={LOGO_TYPES.join(",")}
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void choose(file);
+          }}
+          className="min-h-11 min-w-0 max-w-full text-sm text-cybermuted file:mr-3 file:min-h-9 file:rounded-md file:border file:border-solid file:border-cyberborder file:bg-cyberbg file:px-3 file:text-sm file:text-cybertext disabled:opacity-50 max-md:file:min-h-11"
+        />
+        {client.logo && <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => call("DELETE", `/${client.id}/logo`))}>Remove logo</Button>}
+      </div>
+      <p className="text-xs text-cybermuted">Goes on their reports, opposite your own. PNG or JPG, up to 1 MB. Saved as soon as you choose it.</p>
+      {error && <Alert variant="danger" role="alert">{error}</Alert>}
+    </div>
+  );
+}
+
+function EditClient({ client, choices, token, account, call, close }: { client: ClientSummary; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call; close: () => void }) {
+  const own = !account;
   const [name, setName] = useState(client.name);
   const [hosts, setHosts] = useState(() => new Set(client.sites.map((s) => s.host)));
   const [asking, setAsking] = useState(false);
@@ -88,6 +170,7 @@ function EditClient({ client, choices, own, call, close }: { client: ClientSumma
         <Label htmlFor={`name-${client.id}`}>Name</Label>
         <Input id={`name-${client.id}`} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
       </div>
+      <ClientLogo client={client} token={token} query={accountQuery(account)} call={call} />
       <fieldset>
         <legend className="text-sm font-medium text-cybertext">Their sites</legend>
         {choices.length === 0 ? (
@@ -190,7 +273,7 @@ function ClientCard({ client, choices, token, account, call }: { client: Client;
           <Button variant="secondary" size="sm" onClick={() => setOpen("edit")} aria-label={`Edit ${client.name}`}>Edit</Button>
         </div>
       )}
-      {open === "edit" && <EditClient client={client} choices={choices} own={own} call={call} close={() => setOpen(null)} />}
+      {open === "edit" && <EditClient client={client} choices={choices} token={token} account={account} call={call} close={() => setOpen(null)} />}
       {open === "schedule" && <ClientReportForm client={client} call={call} close={() => setOpen(null)} />}
     </li>
   );
@@ -198,7 +281,7 @@ function ClientCard({ client, choices, token, account, call }: { client: Client;
 
 /** `account`: an agency whose team you're on. Deleting a client and emailing one are its owner's. */
 export default function ClientsPanel({ token, account = "" }: { token: string | null; account?: string }) {
-  const query = account ? `?account=${encodeURIComponent(account)}` : "";
+  const query = accountQuery(account);
   const [data, setData] = useState<ClientsPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");

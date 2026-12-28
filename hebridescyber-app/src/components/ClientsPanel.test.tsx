@@ -54,6 +54,44 @@ describe("ClientsPanel", () => {
     expect(calls.every((c) => c.url.includes("account=o1"))).toBe(true);
   });
 
+  describe("a client's logo", () => {
+    const open = async (over: object, account = "") => {
+      replies[`GET /api/clients${account && `?account=${account}`}`] = { body: { ...ANSWER, clients: [{ ...BAKERY, ...over }] } };
+      render(<ClientsPanel token="t" account={account} />);
+      fireEvent.click(within(await card("Bakery")).getByRole("button", { name: "Edit Bakery" }));
+      return screen.getByRole("form", { name: "Edit Bakery" });
+    };
+    const choose = (form: HTMLElement, file: File) => fireEvent.change(within(form).getByLabelText("Logo"), { target: { files: [file] } });
+    const png = new File(["png"], "logo.png", { type: "image/png" });
+
+    it("is sent as soon as it's chosen, for the right account", async () => {
+      const form = await open({ logo: null }, "o1");
+      expect(within(form).queryByRole("button", { name: "Remove logo" })).toBeNull();
+      choose(form, png);
+      await waitFor(() => expect(sent("PUT")).toEqual([{ method: "PUT", url: "/api/clients/c-bakery/logo?account=o1", body: { dataUrl: "data:image/png;base64,cG5n" } }]));
+    });
+
+    it("refuses the wrong kind or size before sending, and shows the server's reason", async () => {
+      replies["PUT /api/clients/c-bakery/logo"] = { status: 400, body: { error: "That file isn't a picture we can use." } };
+      const form = await open({ logo: null });
+      choose(form, new File(["x"], "logo.svg", { type: "image/svg+xml" }));
+      expect(await within(form).findByRole("alert")).toHaveTextContent("PNG or JPG");
+      choose(form, new File([new Uint8Array(1024 * 1024 + 1)], "big.png", { type: "image/png" }));
+      await waitFor(() => expect(within(form).getByRole("alert")).toHaveTextContent("1 MB"));
+      expect(sent("PUT")).toEqual([]);
+      choose(form, png);
+      await waitFor(() => expect(within(form).getByRole("alert")).toHaveTextContent("isn't a picture we can use"));
+    });
+
+    it("can be seen and removed", async () => {
+      vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:logo", revokeObjectURL: () => {} }));
+      const form = await open({ logo: "https://files.test/a.png" });
+      expect(await within(form).findByRole("img", { name: "Bakery's logo" })).toHaveAttribute("src", "blob:logo");
+      fireEvent.click(within(form).getByRole("button", { name: "Remove logo" }));
+      await waitFor(() => expect(sent("DELETE").map((c) => c.url)).toEqual(["/api/clients/c-bakery/logo"]));
+    });
+  });
+
   it("never calls a client with nothing scanned clear", async () => {
     replies["GET /api/clients"].body = { ...ANSWER, clients: [{ ...BAKERY, score: null, notScanned: 1, sites: [site("bakery.test", { scanId: null, score: null })] }, { ...BAKERY, id: "c-none", name: "Empty", score: null, sites: [] }] };
     render(<ClientsPanel token="t" />);
