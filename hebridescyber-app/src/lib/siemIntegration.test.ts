@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { forwardToSiem, validateSiemWebhook, type SiemPayload } from "./siemIntegration";
 
+const { validateNoSsrfMock } = vi.hoisted(() => ({ validateNoSsrfMock: vi.fn(async (url: string) => url) }));
+vi.mock("./ownership", () => ({ validateNoSsrf: validateNoSsrfMock }));
+
 function mockSupabase(integrations: unknown[] | null) {
   const updateChain = { eq: vi.fn().mockResolvedValue({ error: null }) };
   return {
@@ -48,6 +51,17 @@ describe("siemIntegration", () => {
       const result = await validateSiemWebhook("https://siem.example.com/events", null, "json");
       expect(result.ok).toBe(false);
       expect(result.error).toContain("timeout");
+    });
+
+    it("never contacts a private address, or follows a redirect to one", async () => {
+      const mockFetch = vi.fn().mockResolvedValue({ ok: false, status: 302 });
+      vi.stubGlobal("fetch", mockFetch);
+      validateNoSsrfMock.mockRejectedValueOnce(new Error("resolves to restricted IP address"));
+      expect(await validateSiemWebhook("https://internal.example.com", null, "json")).toMatchObject({ ok: false });
+      expect(mockFetch).not.toHaveBeenCalled();
+
+      expect((await validateSiemWebhook("https://siem.example.com", null, "json")).ok).toBe(false);
+      expect(mockFetch.mock.calls[0][1].redirect).toBe("manual");
     });
 
     it("sends CEF format when configured", async () => {

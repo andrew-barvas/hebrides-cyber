@@ -11,10 +11,11 @@
 // generate-fix-pr.ts's githubRepo.
 const OWN_GITHUB_REPO = "andrew-barvas/hebrides-cyber";
 
-async function dispatch(workflow: string, inputs?: Record<string, string>): Promise<boolean> {
+/** Start one of this repository's workflows now. False, never a throw, when it couldn't be started. */
+export async function dispatchWorkflow(workflow: string, inputs?: Record<string, string>): Promise<boolean> {
   const pat = process.env.GITHUB_PAT;
   if (!pat) {
-    console.warn(`[onDemandScanTrigger] GITHUB_PAT not set — the queued scan will wait for the next scheduled-scans.yml cron (${workflow} not dispatched).`);
+    console.warn(`[onDemandScanTrigger] GITHUB_PAT not set — ${workflow} not dispatched; it waits for its own schedule.`);
     return false;
   }
   try {
@@ -29,12 +30,12 @@ async function dispatch(workflow: string, inputs?: Record<string, string>): Prom
       signal: AbortSignal.timeout(6_000),
     });
     if (!res.ok) {
-      console.warn(`[onDemandScanTrigger] ${workflow} dispatch failed (${res.status}) — falling back to the daily cron.`);
+      console.warn(`[onDemandScanTrigger] ${workflow} dispatch failed (${res.status}) — it waits for its own schedule.`);
       return false;
     }
     return true;
   } catch (err) {
-    console.warn(`[onDemandScanTrigger] ${workflow} dispatch threw — falling back to the daily cron:`, (err as Error).message);
+    console.warn(`[onDemandScanTrigger] ${workflow} dispatch threw — it waits for its own schedule:`, (err as Error).message);
     return false;
   }
 }
@@ -51,7 +52,7 @@ async function dispatch(workflow: string, inputs?: Record<string, string>): Prom
  * use this to surface better feedback to the user about expected wait time.
  */
 export async function triggerOnDemandWorkflow(): Promise<boolean> {
-  return dispatch("on-demand-scan.yml");
+  return dispatchWorkflow("on-demand-scan.yml");
 }
 
 /**
@@ -60,5 +61,5 @@ export async function triggerOnDemandWorkflow(): Promise<boolean> {
  * day's scheduled scans early (its skip_enqueue input).
  */
 export async function triggerPortToolsWorkflow(): Promise<boolean> {
-  return dispatch("scheduled-scans.yml", { skip_enqueue: "true" });
+  return dispatchWorkflow("scheduled-scans.yml", { skip_enqueue: "true" });
 }

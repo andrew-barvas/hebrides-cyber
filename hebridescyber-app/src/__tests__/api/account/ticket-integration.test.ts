@@ -14,7 +14,8 @@ const { authMock, validators, upsertMock, integrationRow } = vi.hoisted(() => ({
   integrationRow: { current: null as Record<string, unknown> | null },
 }));
 
-vi.mock("@/lib/ticketIntegrations", () => ({
+vi.mock("@/lib/ticketIntegrations", async (importOriginal) => ({
+  isJiraCloudUrl: (await importOriginal<typeof import("@/lib/ticketIntegrations")>()).isJiraCloudUrl,
   validateJiraCredentials: validators.validateJiraCredentials,
   validateLinearCredentials: validators.validateLinearCredentials,
 }));

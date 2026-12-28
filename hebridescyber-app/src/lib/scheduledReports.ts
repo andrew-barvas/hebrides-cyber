@@ -20,6 +20,7 @@ import { STALE_AFTER_DAYS } from "./portfolioReport";
 import { hostOf } from "./findingLifecycle";
 import { buildTriageIndex, loadTriageForOwner, partitionByTriage } from "./findingTriage";
 import type { FixFirstList } from "./estatePriority";
+import { readAllRows } from "./pagedRead";
 
 export type ReportFrequency = "daily" | "weekly" | "monthly";
 export type ReportFormat = "pdf" | "csv" | "json";
@@ -34,6 +35,10 @@ export type ScheduledReport = {
   enabled: boolean;
   last_sent: string | null;
   next_due: string | null;
+  /** "scan" (this file), "threat_watch" (threatWatch/threatReportSchedule.ts) or "threat_portfolio" (threatWatch/portfolioReport.ts) or "board" (pulseSummaryEmail.ts) or "client" (clientReports.ts). Missing on rows read before migration 101. */
+  kind?: "scan" | "threat_watch" | "threat_portfolio" | "board" | "client";
+  /** Whose report it is, for kind "client" (migration 170). */
+  client_id?: string | null;
 };
 
 function computeNextDue(frequency: ReportFrequency, from: Date): Date {
@@ -45,11 +50,48 @@ function computeNextDue(frequency: ReportFrequency, from: Date): Date {
     case "weekly":
       next.setUTCDate(next.getUTCDate() + 7);
       break;
-    case "monthly":
-      next.setUTCMonth(next.getUTCMonth() + 1);
+    case "monthly": {
+      // The last day of a shorter month: 31 January goes to 28 February, not 3 March.
+      const lastDay = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 2, 0)).getUTCDate();
+      next.setUTCMonth(from.getUTCMonth() + 1, Math.min(from.getUTCDate(), lastDay));
       break;
+    }
   }
   return next;
+}
+
+/** One period after the last send, when the frequency changes. Null (leave it) for a report never sent: it is due already. */
+function dueAfterFrequencyChange(frequency: ReportFrequency, lastSent: string | null): string | null {
+  return lastSent ? computeNextDue(frequency, new Date(lastSent)).toISOString() : null;
+}
+
+/**
+ * What to save when a report's frequency is set. When it really changes, the
+ * due date moves too: weekly to daily otherwise waited out the week first, and
+ * daily to monthly sent one more the next day.
+ */
+export async function dueAtNewFrequency(
+  supabase: SupabaseClient,
+  report: { id: string; ownerId: string; kind: NonNullable<ScheduledReport["kind"]> },
+  frequency: ReportFrequency,
+): Promise<{ ok: true; patch: { frequency: ReportFrequency; next_due?: string } } | { ok: false; error: { message: string; code?: string } }> {
+  const { data, error } = await supabase.from("scheduled_reports").select("frequency, last_sent").eq("id", report.id).eq("owner", report.ownerId).eq("kind", report.kind).maybeSingle();
+  if (error) return { ok: false, error };
+  const row = data as { frequency: ReportFrequency; last_sent: string | null } | null;
+  const due = row && row.frequency !== frequency ? dueAfterFrequencyChange(frequency, row.last_sent) : null;
+  return { ok: true, patch: { frequency, ...(due ? { next_due: due } : {}) } };
+}
+
+/**
+ * The next date after `now` on the report's own schedule. Counting from when
+ * the run got to it instead would make a daily report an hour later each time
+ * a run started slightly early.
+ */
+function followingDue(frequency: ReportFrequency, due: string | null, now: Date): Date {
+  let next = computeNextDue(frequency, now);
+  // Only a report running to time: one sent hours late starts afresh, or a daily report would follow it the same day.
+  if (due && now.getTime() - Date.parse(due) < 6 * 60 * 60 * 1000 && Date.parse(due) <= now.getTime()) next = computeNextDue(frequency, new Date(due));
+  return next > now ? next : computeNextDue(frequency, now);
 }
 
 /**
@@ -68,12 +110,13 @@ export const PDF_CHECK_LOOKAHEAD_MS = 15 * 60 * 1000;
  * it will, rather than on every hourly run.
  */
 export function pdfReportDue(
-  reports: Pick<ScheduledReport, "enabled" | "format" | "next_due">[],
+  reports: Pick<ScheduledReport, "enabled" | "format" | "next_due" | "kind">[],
   now: Date,
   lookaheadMs: number = PDF_CHECK_LOOKAHEAD_MS,
 ): boolean {
   const horizon = new Date(now.getTime() + lookaheadMs);
-  return reports.some((r) => r.enabled && r.format === "pdf" && isReportDue(r.next_due, horizon));
+  // Only a scan report prints with a browser: a Threat Watch PDF (either kind) and the board summary draw without a browser (htmlPdf.ts), so they never need Chromium.
+  return reports.some((r) => r.enabled && (r.kind ?? "scan") === "scan" && r.format === "pdf" && isReportDue(r.next_due, horizon));
 }
 
 export type FindingSummary = {
@@ -111,18 +154,14 @@ export async function gatherReportData(
 ): Promise<FindingSummary[]> {
   const summaries: FindingSummary[] = [];
 
-  let targetsQuery = supabaseAdmin
-    .from("monitored_targets")
-    .select("target_url")
-    .eq("owner", ownerId);
-
-  if (targetUrl) {
-    targetsQuery = targetsQuery.eq("target_url", targetUrl);
-  }
-
-  const { data: targets, error: targetsError } = await targetsQuery;
-  if (targetsError) throw new Error(`Could not read monitored sites: ${targetsError.message}`);
-  if (!targets || targets.length === 0) return summaries;
+  const read = await readAllRows<{ id: string; target_url: string }>(() => {
+    const query = supabaseAdmin.from("monitored_targets").select("id, target_url").eq("owner", ownerId);
+    return targetUrl ? query.eq("target_url", targetUrl) : query;
+  });
+  if (!read.ok) throw new Error(`Could not read monitored sites: ${read.error.message}`);
+  if (read.rows.length === 0) return summaries;
+  // Paging reads in id order, which means nothing to the reader.
+  const targets = read.rows.sort((a, b) => a.target_url.localeCompare(b.target_url));
 
   const triage = await loadTriageForOwner(supabaseAdmin, ownerId);
   if (triage.error) throw new Error(`Could not read triage decisions: ${triage.error}`);
@@ -425,12 +464,13 @@ export async function markReportSent(
   reportId: string,
   frequency: ReportFrequency,
   now: Date = new Date(),
+  due: string | null = null,
 ): Promise<void> {
   const { error } = await supabaseAdmin
     .from("scheduled_reports")
     .update({
       last_sent: now.toISOString(),
-      next_due: computeNextDue(frequency, now).toISOString(),
+      next_due: followingDue(frequency, due, now).toISOString(),
       updated_at: now.toISOString(),
     })
     .eq("id", reportId);
@@ -520,6 +560,6 @@ export async function runDueReport(supabaseAdmin: SupabaseClient, report: Schedu
   const delivery = await deliverReportEmail(report.recipients, email, deps.send);
   if (delivery.delivered.length === 0) return { kind: "undelivered", failed: delivery.failed };
 
-  await markReportSent(supabaseAdmin, report.id, report.frequency, now);
+  await markReportSent(supabaseAdmin, report.id, report.frequency, now, report.next_due);
   return { kind: "sent", delivered: delivery.delivered, failed: delivery.failed, sentFormat: email.sentFormat, pdfError: email.pdfError };
 }

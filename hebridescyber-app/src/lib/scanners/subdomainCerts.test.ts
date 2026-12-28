@@ -13,6 +13,7 @@ const cert = (host: string, overrides: Partial<CertificateRead> = {}): Certifica
   subject: host,
   subjectAltNames: [host],
   issuer: "Let's Encrypt",
+  validFrom: null,
   validTo: "Dec  1 00:00:00 2026 GMT",
   daysUntilExpiry: 60,
   fingerprint: `FP:${host}`,

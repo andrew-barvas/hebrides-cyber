@@ -73,7 +73,7 @@ describe("POST /api/agent/inventory", () => {
   beforeEach(() => {
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
     planGateMock.mockReset().mockResolvedValue("ok");
-    deviceLookup = { data: { id: "dev-1", owner: "owner-1", name: "PC", token_hash: token.token_hash, revoked_at: null, pending_first_seen: {}, last_match: null, matched_at: null }, error: null };
+    deviceLookup = { data: { id: "dev-1", owner: "owner-1", name: "PC", token_hash: token.token_hash, revoked_at: null, token_expires_at: "2026-12-20T09:00:00Z", pending_first_seen: {}, last_match: null, matched_at: null }, error: null };
     insertResult = { data: null, error: null };
     updateResult = { data: null, error: null };
     trimRows = { data: [], error: null };

@@ -7,12 +7,17 @@ type ToolFlag = { tool: string; disabled: boolean };
 
 export default function ToolsTab({ token }: { token: string }) {
   const [tools, setTools] = useState<ToolFlag[]>([]);
+  // offensive.all: one switch for every offensive-only tool, runs under way included.
+  const [offensiveOff, setOffensiveOff] = useState<boolean | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    apiFetch<{ tools: ToolFlag[] }>("/api/admin/tool-flags", token)
-      .then((d) => setTools(d.tools))
+    apiFetch<{ tools: ToolFlag[]; offensiveAll?: { disabled: boolean } }>("/api/admin/tool-flags", token)
+      .then((d) => {
+        setTools(d.tools);
+        setOffensiveOff(d.offensiveAll?.disabled ?? false);
+      })
       .catch((e) => setErr((e as Error).message));
   }, [token]);
 
@@ -26,7 +31,8 @@ export default function ToolsTab({ token }: { token: string }) {
         method: "PATCH",
         body: JSON.stringify({ tool, disabled }),
       });
-      setTools((prev) => prev.map((t) => (t.tool === tool ? { ...t, disabled } : t)));
+      if (tool === "offensive.all") setOffensiveOff(disabled);
+      else setTools((prev) => prev.map((t) => (t.tool === tool ? { ...t, disabled } : t)));
     } catch (e) {
       setErr((e as Error).message);
     } finally {
@@ -47,6 +53,25 @@ export default function ToolsTab({ token }: { token: string }) {
           )}
         </p>
       </div>
+      {offensiveOff !== null && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyberborder bg-cyberpanel p-5">
+          <div>
+            <h3 className="font-mono text-xs uppercase tracking-wide text-cybermuted">// all offensive tools</h3>
+            <p className="mt-1 text-xs text-cybermuted">
+              Stops every offensive-only tool on every account, including runs already under way (within about 20 seconds).
+            </p>
+          </div>
+          <button
+            onClick={() => toggle("offensive.all", !offensiveOff)}
+            disabled={busy === "offensive.all"}
+            className={`rounded px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-40 ${
+              offensiveOff ? "bg-red-400/10 text-red-400 hover:bg-red-400/20" : "bg-neon/10 text-neon hover:bg-neon/20"
+            }`}
+          >
+            {busy === "offensive.all" ? "…" : offensiveOff ? "Stopped — allow again" : "Allowed — stop all"}
+          </button>
+        </div>
+      )}
       {err && <p className="text-sm text-red-400">{err}</p>}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {tools.map((t) => (

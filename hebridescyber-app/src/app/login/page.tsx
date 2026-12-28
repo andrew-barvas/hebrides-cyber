@@ -3,9 +3,10 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getSession, signInWithMagicLink, signInWithPassword } from "@/lib/auth";
+import { getUser, signInWithMagicLink, signInWithPassword } from "@/lib/auth";
 import { safeNextPath } from "@/lib/safeRedirect";
 import GoogleSignInButton from "@/components/GoogleSignInButton";
+import { showsDeveloperHints } from "@/lib/siteEnv";
 
 // Magic link is the primary sign-in flow. Password sign-in is available so
 // the seeded demo accounts (admin, basic/pro/agency/no-plan customers from
@@ -33,8 +34,10 @@ function LoginForm() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    getSession().then((session) => {
-      if (session) router.replace(redirectTo);
+    // Ask the server: a saved sign-in may have been ended from another device,
+    // and forwarding on that would only bounce back here.
+    getUser().then((user) => {
+      if (user) router.replace(redirectTo);
     });
   }, [router, redirectTo]);
 
@@ -49,7 +52,9 @@ function LoginForm() {
       if (signInError) {
         setError(signInError.message);
       } else {
-        router.replace(redirectTo);
+        // A full page load: the router may still hold a redirect back to this page
+        // from before they signed in, and would reuse it.
+        window.location.assign(redirectTo);
       }
       return;
     }
@@ -144,10 +149,12 @@ function LoginForm() {
           <Link href="/signup" className="text-neon hover:underline">Create an account</Link>
         </p>
 
-        <p className="mt-10 text-center text-xs text-cybermuted">
-          Demo accounts: run <code className="text-neon">npm run seed:users</code> then sign in with the
-          printed credentials.
-        </p>
+        {showsDeveloperHints() && (
+          <p className="mt-10 text-center text-xs text-cybermuted">
+            Demo accounts: run <code className="text-neon">npm run seed:users</code>, then sign in with
+            one of the emails it prints and the SEED_USER_PASSWORD you set.
+          </p>
+        )}
       </div>
     </div>
   );

@@ -184,6 +184,16 @@ describe("createDraft and saveDraft", () => {
     expect(sb.calls.filter((c) => c.op === "delete").map((c) => c.table)).toEqual(["threat_cves", "threat_match_rules", "threat_safe_checks", "threat_guidance", "threat_sources"]);
   });
 
+  it("refuses to change the slug once published, since it is the public page's address", async () => {
+    for (const status of ["published", "retired"] as const) {
+      const sb = catalogue(row({ status, current_version: 1 }));
+      expect(await saveDraft(sb.client, ID, draft({ slug: "renamed" }))).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("public page") });
+      expect(sb.calls.every((c) => c.op === "select")).toBe(true);
+    }
+    expect(await saveDraft(catalogue(row({ status: "published", current_version: 1 })).client, ID, draft({ name: "New name" }))).toMatchObject({ ok: true });
+    expect(await saveDraft(catalogue(row()).client, ID, draft({ slug: "renamed" }))).toMatchObject({ ok: true });
+  });
+
   it("answers 404 for an unknown threat and surfaces a child write failure", async () => {
     expect(await saveDraft(fakeSupabase(() => ({ data: null })).client, ID, draft())).toMatchObject({ ok: false, status: 404 });
     const sb = fakeSupabase((c) => (c.table === "threats" ? { data: { id: ID } } : c.table === "threat_sources" && c.op === "insert" ? { error: { message: "bad url" } } : { data: [] }));

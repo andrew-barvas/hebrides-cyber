@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "For Agencies & MSPs — Hebrides Cyber",
   description:
     "White-label security scanning for digital agencies. Monitor up to 15 client sites with a fleet overview, per-site scan profiles, branded PDF reports and one-click ticketing — from £75/month.",
+  alternates: { canonical: "/agencies" },
 };
 
 type Capability = {
@@ -21,6 +22,11 @@ const capabilities: Capability[] = [
     icon: "📊",
     title: "Fleet overview",
     body: "See every client site at a glance: latest score, trend, open findings and last scan date. Worst scores surface first so you catch problems before your clients do.",
+  },
+  {
+    icon: "🗂️",
+    title: "Clients in order of need",
+    body: "Group sites by client and see who needs help first: exploited, critical and high findings, average score, and which sites are still to be scanned. Then download a report for that client alone, with their name on it, or have it emailed to them every week or month.",
   },
   {
     icon: "🎨",
@@ -66,6 +72,7 @@ const pricingFeatures = [
   "Up to 15 client sites",
   "Daily scheduled scans",
   "Fleet overview dashboard",
+  "Clients list, with a report for each client, on demand or by email",
   "White-label PDF reports",
   "Per-site scan profiles",
   "Priority email support",
@@ -206,7 +213,7 @@ export default function AgenciesPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Try it free

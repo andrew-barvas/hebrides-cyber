@@ -38,7 +38,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     }
     const { error } = await supabaseAdmin.from("workspace_connections").delete().eq("owner", caller.ownerId);
     if (error) return respondInternalError(res, "account/workspace-connect", error);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "workspace_connection.disconnected", resourceType: "workspace_connection" });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "workspace_connection.disconnected", resourceType: "workspace_connection" });
     return res.status(200).json({ ok: true });
   }
 
@@ -49,6 +49,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const nonce = newNonce();
   res.setHeader("Set-Cookie", workspaceNonceCookie(nonce));
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "workspace_connection.consent_started", resourceType: "workspace_connection" });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "workspace_connection.consent_started", resourceType: "workspace_connection" });
   return res.status(200).json({ url: workspaceAuthUrl(config, signState(caller.ownerId, nonce, config)) });
 }

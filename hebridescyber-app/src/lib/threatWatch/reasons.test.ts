@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { affectsYou, ASSET_KIND_LABELS, ASSET_KINDS, CONFIDENCE_LABELS, CONFIDENCES, confidenceText, isReason, NOT_SEEN_CAVEAT, REASONS, reasonText, SOURCE_ASSET_KIND, VERDICT_LABELS, VERDICTS, type Reason } from "./reasons";
+import { affectsYou, ASSET_KIND_LABELS, ASSET_KINDS, CONFIDENCE_LABELS, CONFIDENCES, confidenceText, isReason, NOT_SEEN_CAVEAT, nextStepText, REASONS, reasonText, SOURCE_ASSET_KIND, VERDICT_LABELS, VERDICTS, type Reason } from "./reasons";
 import { RULE_SOURCES } from "./catalogue";
 
 describe("reasons", () => {
@@ -23,10 +23,25 @@ describe("reasons", () => {
   });
 
   it("explains IIS without a version the way the acceptance test asks", () => {
-    expect(reasonText("version_unknown", { product: "IIS" })).toBe("We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.");
+    expect(reasonText("version_unknown", { product: "IIS" }, true)).toBe("We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.");
+    expect(reasonText("version_unknown", { product: "IIS" }, false)).toBe("We can see IIS, but not which version or update it has. Check the version on this machine.");
+    expect(reasonText("patch_level_unknown", { product: "IIS" }, true)).toContain("Install the device agent on this server to find out.");
+    expect(reasonText("patch_level_unknown", { product: "IIS" }, false)).toContain("Check the installed updates on this server.");
     expect(reasonText("patch_level_unknown", { product: "IIS" })).toContain("That can't be seen from outside.");
     expect(reasonText("version_in_range", { product: "Apache", version: "2.4.58" })).toBe("Exposed: we saw Apache 2.4.58, a version the fix doesn't cover.");
     expect(reasonText("version_in_range")).toBe("Exposed: we saw the affected software, a version the fix doesn't cover.");
+  });
+
+  it("every exposed, possible or unchecked verdict says what to do next, and Not seen asks for nothing", () => {
+    // These say it in the reason itself, so a second sentence would repeat it.
+    const inTheReason = ["version_unknown", "distro_packaged", "patch_level_unknown", "condition_unknown", "condition_not_met_now"];
+    for (const reason of Object.keys(REASONS) as Reason[]) {
+      const step = nextStepText(reason);
+      if (REASONS[reason] === "not_seen" || inTheReason.includes(reason)) expect(step, reason).toBeNull();
+      else expect(step, reason).toMatch(/^[A-Z].{20,}\.$/);
+    }
+    expect(nextStepText("version_in_range", "kit_item")).toContain("update the version you've listed");
+    for (const reason of inTheReason as Reason[]) expect(reasonText(reason), reason).toMatch(/[Cc]heck|Update it/);
   });
 
   it("isReason", () => {

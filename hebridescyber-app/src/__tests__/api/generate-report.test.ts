@@ -90,6 +90,41 @@ describe("GET /api/generate-report", () => {
     expect(res._getStatusCode()).toBe(400);
   });
 
+  // Reading another owner's report is an admin power: it needs a two-factor
+  // session, the same as requireAdmin, and never an API key.
+  describe("an admin reading another owner's scan", () => {
+    const otherOwnersScan = { data: { scan_id: "scan-1", score: 80, results: { findings: [] }, scans: { owner: "owner-2", target_url: "https://www.example.com/", created_at: "2026-10-01T00:00:00Z" } }, error: null };
+    const b64url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const token = (aal: string) => [b64url({ alg: "none" }), b64url({ sub: "owner-1", aal }), "sig"].join(".");
+    const withBearer = (bearer: string) =>
+      createMocks<NextApiRequest, NextApiResponse>({ method: "GET", query: { scan_id: "scan-1" }, headers: { authorization: `Bearer ${bearer}` } });
+
+    it("is allowed with a two-factor session", async () => {
+      queues.scan_results = [otherOwnersScan];
+      queues.users = [{ data: { is_admin: true }, error: null }];
+      const { req, res } = withBearer(token("aal2"));
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+    });
+
+    it("is refused with a one-factor session", async () => {
+      queues.scan_results = [otherOwnersScan];
+      queues.users = [{ data: { is_admin: true }, error: null }];
+      const { req, res } = withBearer(token("aal1"));
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(403);
+    });
+
+    it("is refused with an API key, even an admin's", async () => {
+      authenticateApiRequestMock.mockResolvedValue({ ownerId: "owner-1", via: "key", scopes: ["reports:read"] });
+      queues.scan_results = [otherOwnersScan];
+      queues.users = [{ data: { is_admin: true }, error: null }];
+      const { req, res } = withBearer("hc_live_example");
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(403);
+    });
+  });
+
   describe("the PDF", () => {
     const scanRow = { data: { scan_id: "scan-1", score: 80, results: { findings: [] }, scans: { owner: "owner-1", target_url: "https://www.example.com/", created_at: "2026-10-01T00:00:00Z" } }, error: null };
 
@@ -132,6 +167,30 @@ describe("GET /api/generate-report", () => {
       await handler(req, res);
       expect(res._getStatusCode()).toBe(200);
       expect(renderMock).toHaveBeenCalledWith(expect.objectContaining({ branding: { name: "Acme Security", logoUrl: "https://blob.example/logo.png" } }));
+    });
+
+    it("names the client whose site it is", async () => {
+      queues.scan_results = [scanRow];
+      queues.subscriptions = [{ data: { plan: "agency", status: "active", ...brand }, error: null }];
+      queues.client_sites = [{ data: { client_id: "c1" }, error: null }];
+      queues.clients = [{ data: { name: "Bakery", archived_at: null }, error: null }];
+      await handler(mockReqRes().req, mockReqRes().res);
+      expect(renderMock).toHaveBeenCalledWith(expect.objectContaining({ clientName: "Bakery" }));
+    });
+
+    it.each([
+      ["an archived client", "agency", { data: { name: "Bakery", archived_at: "2026-12-01T00:00:00Z" }, error: null }],
+      ["a name that can't be read", "agency", { data: null, error: { message: "down" } }],
+      ["another plan", "pro", { data: { name: "Bakery", archived_at: null }, error: null }],
+    ])("still makes the report, with no client named, for %s", async (_why, plan, client) => {
+      queues.scan_results = [scanRow];
+      queues.subscriptions = [{ data: { plan, status: "active" }, error: null }];
+      queues.client_sites = [{ data: { client_id: "c1" }, error: null }];
+      queues.clients = [client];
+      const { req, res } = mockReqRes();
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+      expect(renderMock).toHaveBeenCalledWith(expect.objectContaining({ clientName: undefined }));
     });
 
     it.each(["cancelled", "past_due"])("drops the branding once the Agency subscription is %s", async (status) => {

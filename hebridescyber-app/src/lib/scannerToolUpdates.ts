@@ -1,9 +1,10 @@
 // Scanner-tool version pins and how to move them (src/scripts/update-scanner-tools.ts,
 // .github/workflows/scanner-tool-updates.yml).
 //
-// The workflows stay the source of truth: every tool is pinned in place, as a
+// Every tool is pinned in two places that must agree. The workflows hold it as a
 // `<ENV>_VERSION:` + `<ENV>_SHA256:` env pair, a `git clone --branch <tag>`, or a
-// `pkg==<version>` pip install. This module knows where each pin lives and how
+// `pkg==<version>` pip install. docker/scan-tools.sh, which the scan workers
+// install from, holds it as a shell variable (shellVar). This module knows where each pin lives and how
 // to rewrite it; the script does the network part (release lists, downloading
 // the asset to hash it, licence lookups) and calls in here.
 //
@@ -62,7 +63,7 @@ export const SCANNER_TOOLS: readonly ScannerTool[] = [
   { id: "ffuf", kind: "release-asset", env: "FFUF", repo: "ffuf/ffuf", licence: "MIT", keepV: false, asset: (v) => `ffuf_${v}_linux_amd64.tar.gz` },
   { id: "gitleaks", kind: "release-asset", env: "GITLEAKS", repo: "gitleaks/gitleaks", licence: "MIT", keepV: false, asset: (v) => `gitleaks_${v}_linux_x64.tar.gz` },
   { id: "trivy", kind: "release-asset", env: "TRIVY", repo: "aquasecurity/trivy", licence: "Apache-2.0", keepV: false, asset: (v) => `trivy_${v}_Linux-64bit.tar.gz` },
-  { id: "opengrep", kind: "release-asset", env: "OPENGREP", repo: "opengrep/opengrep", licence: "LGPL-2.1", keepV: false, asset: () => "opengrep_manylinux_x86" },
+  { id: "opengrep", kind: "release-asset", env: "OPENGREP", repo: "opengrep/opengrep", licence: "LGPL-2.1", keepV: false, asset: (v) => (compareVersions(v, "2") >= 0 ? "opengrep_linux_x86" : "opengrep_manylinux_x86") },
   { id: "dalfox", kind: "release-asset", env: "DALFOX", repo: "hahwul/dalfox", licence: "MIT", keepV: false, asset: (v) => `dalfox-v${v}-linux-x86_64.tar.gz` },
   { id: "gospider", kind: "release-asset", env: "GOSPIDER", repo: "jaeles-project/gospider", licence: "MIT", keepV: false, asset: (v) => `gospider_v${v}_linux_x86_64.zip` },
   { id: "kiterunner", kind: "release-asset", env: "KITERUNNER", repo: "assetnote/kiterunner", licence: "AGPL-3.0", keepV: false, asset: (v) => `kiterunner_${v}_linux_amd64.tar.gz` },
@@ -152,12 +153,21 @@ function cloneRe(tool: GitTagTool): RegExp {
   return new RegExp(`--branch\\s+"?([^\\s"]+)"?\\s+https://github\\.com/${esc(tool.repo)}(?:\\.git)?\\b`, "g");
 }
 
-/** Every pinned value for this tool in one workflow file (normally one distinct value). */
+/** The variable docker/scan-tools.sh pins this tool in. */
+export function shellVar(tool: ScannerTool): string {
+  if (tool.kind === "pypi") return `${tool.package.toUpperCase().replace(/-/g, "_")}_VERSION`;
+  return tool.env ? `${tool.env}_VERSION` : `${tool.id.toUpperCase()}_TAG`;
+}
+
+const setShell = (text: string, name: string, value: string) => text.replace(new RegExp(`^(${esc(name)}=)[^\\s#]+`, "gm"), `$1${value}`);
+
+/** Every pinned value for this tool in one file (normally one distinct value). */
 export function readPins(tool: ScannerTool, text: string): string[] {
   const found = new Set<string>();
   const add = (re: RegExp) => {
     for (const m of text.matchAll(re)) found.add(m[1]);
   };
+  add(new RegExp(`^${esc(shellVar(tool))}=([^\\s#]+)`, "gm"));
   if (tool.kind === "pypi") add(new RegExp(`\\b${esc(tool.package)}==([0-9][^\\s"'\\\\]*)`, "g"));
   else if (tool.kind === "git-tag") {
     if (tool.env) add(new RegExp(`^\\s*${tool.env}_VERSION:\\s*["']?([^\\s"']+)`, "gm"));
@@ -169,8 +179,13 @@ export function readPins(tool: ScannerTool, text: string): string[] {
 
 export type PinUpdate = { version: string; sha256?: string; wheelUrl?: string };
 
-/** Rewrite every pin of `tool` in a workflow file. Returns the text unchanged when it holds none. */
+/** Rewrite every pin of `tool` in a workflow or in scan-tools.sh. Returns the text unchanged when it holds none. */
 export function applyUpdate(tool: ScannerTool, text: string, update: PinUpdate): string {
+  const out = setShell(applyToYaml(tool, text, update), shellVar(tool), update.version);
+  return update.sha256 && "env" in tool && tool.env ? setShell(out, `${tool.env}_SHA256`, update.sha256) : out;
+}
+
+function applyToYaml(tool: ScannerTool, text: string, update: PinUpdate): string {
   const { version } = update;
   const env = "env" in tool ? tool.env : undefined;
   const setEnv = (t: string, suffix: "VERSION" | "SHA256", value: string) =>
@@ -197,8 +212,10 @@ export function applyUpdate(tool: ScannerTool, text: string, update: PinUpdate):
     for (const old of olds) {
       const from = template(old);
       const to = template(version);
-      // Only names that carry the pinned value verbatim can be matched as a template.
-      if (from !== to && from.includes("${")) out = out.split(from).join(to);
+      if (from === to) continue;
+      // A name without the version in it (opengrep's) is only safe to match inside its download URL.
+      if (from.includes("${")) out = out.split(from).join(to);
+      else out = out.replace(new RegExp(`(github\\.com/${esc(tool.repo)}/releases/download/[^/\\s"]+/)${esc(from)}\\b`, "g"), `$1${to}`);
     }
   }
   if (tool.kind === "pypi-wheel") {
@@ -220,7 +237,7 @@ export function prBody(tool: ScannerTool, from: string, to: string, release: Rel
     `Release notes: https://github.com/${tool.repo}/releases/tag/${release.tag}`,
     sha256 ? `New SHA-256 (computed from the downloaded asset): \`${sha256}\`` : "",
     "",
-    "Opened by `.github/workflows/scanner-tool-updates.yml`. The tool's real-binary integration tests (`tool-integration.yml`) run on this PR; a parser or flag change shows up there. If they fail, the weekly Claude maintenance routine (or a session) fixes the wrapper and fixtures on this branch. Never merged automatically.",
+    "Opened by `.github/workflows/scanner-tool-updates.yml`. The checks that run the real tool start on this PR by themselves (`sast-rules.yml` for opengrep, `db-tests.yml` for postgrest, `tool-integration.yml` for the rest); a parser or flag change shows up there. If they fail, the weekly Claude maintenance routine (or a session) fixes the wrapper and fixtures on this branch. Never merged automatically.",
   ]
     .filter((l, i, a) => l !== "" || a[i - 1] !== "")
     .join("\n");

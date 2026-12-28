@@ -76,9 +76,9 @@ describe("checkDirectoryListing", () => {
     expect(await listed()).toEqual([]);
   });
 
-  it("treats network errors as no findings", async () => {
+  it("is an error, never a clean result, when the site answers nothing", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNRESET")));
-    expect(await listed()).toEqual([]);
+    expect((await checkDirectoryListing("https://example.com")).status).toBe("error");
   });
 
   it("returns an error result for an unparseable target", async () => {

@@ -275,6 +275,13 @@ const PAID_SUB: Row = { plan: "pro", status: "active", slack_webhook_url: null, 
 const USER: Row = { email: "owner@example.com", is_admin: false };
 
 describe("sendLookalikeDomainAlerts", () => {
+  it("doesn't look at all when the owner switched this alert off", async () => {
+    const { supabase } = fakeSupabase({ subscription: { ...PAID_SUB, alerts_off: ["lookalike_domains"] }, user: USER });
+    const checkCandidate = vi.fn();
+    expect((await sendLookalikeDomainAlerts(supabase as never, "owner-1", "https://example.com/", { checkCandidate })).swept).toBe(false);
+    expect(checkCandidate).not.toHaveBeenCalled();
+  });
+
   beforeEach(() => {
     sendEmailMock.mockReset();
     sendEmailMock.mockResolvedValue({ ok: true });

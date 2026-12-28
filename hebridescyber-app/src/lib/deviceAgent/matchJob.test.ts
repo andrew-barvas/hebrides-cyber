@@ -14,11 +14,13 @@ function fakeDb(opts: { devices: Result; inventories: Record<string, Result>; up
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
       let values: Record<string, unknown> | null = null;
+      let later = false;
       const b: Record<string, unknown> = {
         select: () => b,
         is: () => b,
         not: () => b,
         order: () => b,
+        gt: () => ((later = true), b),
         eq: (col: string, val: unknown) => {
           filters.push([col, val]);
           if (values) {
@@ -34,7 +36,7 @@ function fakeDb(opts: { devices: Result; inventories: Record<string, Result>; up
           values = v;
           return b;
         },
-        limit: () => (table === "agent_devices" ? Promise.resolve(opts.devices) : b),
+        limit: () => (table === "agent_devices" ? Promise.resolve(later && !opts.devices.error ? { data: [], error: null } : opts.devices) : b),
         maybeSingle: () => {
           const id = filters.find(([c]) => c === "device_id")?.[1] as string;
           return Promise.resolve(opts.inventories[id] ?? { data: null, error: null });

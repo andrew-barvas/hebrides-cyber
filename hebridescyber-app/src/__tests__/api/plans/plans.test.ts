@@ -106,7 +106,7 @@ describe("shared fix plan link", () => {
     const res = await done(TOKEN, { checkId: "headers.hsts", done: true, note: "Added it in Cloudflare" });
     expect(res._getStatusCode()).toBe(200);
     expect(updates[0]).toMatchObject({ table: "fix_plan_items", row: { client_note: "Added it in Cloudflare" } });
-    expect(auditMock.mock.calls[0][1]).toMatchObject({ actorId: "o1", action: "fix_plan.item_marked_done" });
+    expect(auditMock.mock.calls[0][1]).toMatchObject({ actorId: null, ownerId: "o1", action: "fix_plan.item_marked_done" });
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
     expect(sendEmailMock.mock.calls[0][0].to).toBe("owner@example.com");
     expect(sendEmailMock.mock.calls[0][0].html).toContain("Added it in Cloudflare");

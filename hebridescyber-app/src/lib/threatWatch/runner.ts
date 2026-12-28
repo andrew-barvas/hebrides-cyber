@@ -17,20 +17,27 @@
 // fails the job, which is retried, and the run exits 1.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
+import { readsRegister } from "../assetRegister/readSwitch";
 import { isMissingSchemaError } from "../dbErrors";
 import { EVIDENCE_STATUSES } from "../scanEvidence";
+import { forPublicLog } from "../publicLog";
 import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
 import { compactFacts, sha256, stableJson, type ObservedAsset } from "./assets";
 import { readSnapshot, type ThreatSnapshot } from "./catalogue";
 import { threatWatchEnabled } from "./config";
 import { evaluateThreat } from "./engine";
 import { mergeObservations, readOwnerSources, type StoredAsset } from "./observe";
-import { PAGE_ROWS, readAllById } from "./pages";
-import { refreshPriorities } from "./priorityWrite";
+import { PAGE_ROWS, readAllById, readAllRows, type ReadAll } from "../pagedRead";
+import { readForThreats, readPublishedThreats } from "./catalogueReads";
+import type { AssetKind } from "./reasons";
+import { readImportantAssets, refreshPriorities } from "./priorityWrite";
+import { withdrawStatement } from "./riskAcceptance";
+import { closeVerifiedThreatTickets } from "./threatTickets";
 import { claimEvalJobs, enqueueEvalJobs, finishEvalJob, type EvalJob, type EvalJobInput } from "./queue";
 import { emptyCounts, planExposure, sameCounts, summarise, type EventDraft, type ExposurePatch, type ExposureRow, type SummaryCounts } from "./reconcile";
 import { policyFromRow, type SlaPolicyRow } from "../slaMonitoring";
 import { episodeStart, EPISODE_KINDS, type DeadlinePolicy, type TimelineEvent } from "./timeline";
+import { linkToRegister, storedFromRegister } from "./registerList";
 import { needsOpenedAt, trackerInsert, trackerPatch } from "./trackerFields";
 import { catchUpSince, fullSweepDue, readRun, recordRun, RUN_JOBS, succeededRecently } from "./watermark";
 
@@ -50,14 +57,12 @@ export type PublishedThreat = {
  * can't cost it the matches.
  */
 export async function loadPublishedSnapshots(supabase: SupabaseClient, opts: { kevDates?: boolean } = {}): Promise<PublishedThreat[]> {
-  const { data, error } = await supabase.from("threats").select("id, slug, current_version").eq("status", "published").limit(500);
-  if (error) throw new Error(`Could not load published threats: ${error.message}`);
-  const rows = (data ?? []) as Array<{ id: string; slug: string; current_version: number }>;
+  const rows = await readPublishedThreats(supabase);
   if (rows.length === 0) return [];
-  const { data: versions, error: vError } = await supabase.from("threat_versions").select("threat_id, version, snapshot").in("threat_id", rows.map((r) => r.id));
-  if (vError) throw new Error(`Could not load threat versions: ${vError.message}`);
+  const versions = await readForThreats<{ id: string; threat_id: string; version: number; snapshot: unknown }>(supabase, "threat_versions", "id, threat_id, version, snapshot", rows.map((r) => r.id));
+  if (!versions.ok) throw new Error(`Could not load threat versions: ${versions.error.message}`);
   const kev = opts.kevDates === false ? null : await loadKevDates(supabase, rows.map((r) => r.id));
-  const byKey = new Map(((versions ?? []) as Array<{ threat_id: string; version: number; snapshot: unknown }>).map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
+  const byKey = new Map(versions.rows.map((v) => [`${v.threat_id}:${v.version}`, v.snapshot]));
   const out: PublishedThreat[] = [];
   for (const r of rows) {
     const snapshot = readSnapshot(byKey.get(`${r.id}:${r.current_version}`));
@@ -68,10 +73,10 @@ export async function loadPublishedSnapshots(supabase: SupabaseClient, opts: { k
 
 /** Each threat's earliest KEV listing. Throws when it can't be read: a deadline set without it would be too late. */
 async function loadKevDates(supabase: SupabaseClient, threatIds: string[]): Promise<Map<string, string>> {
-  const { data, error } = await supabase.from("threat_cves").select("threat_id, kev_date_added").in("threat_id", threatIds);
-  if (error) throw new Error(`Could not load KEV dates: ${error.message}`);
+  const read = await readForThreats<{ id: string; threat_id: string; kev_date_added: string | null }>(supabase, "threat_cves", "id, threat_id, kev_date_added", threatIds);
+  if (!read.ok) throw new Error(`Could not load KEV dates: ${read.error.message}`);
   const kev = new Map<string, string>();
-  for (const c of (data ?? []) as Array<{ threat_id: string; kev_date_added: string | null }>) {
+  for (const c of read.rows) {
     const known = kev.get(c.threat_id);
     if (c.kev_date_added && (!known || c.kev_date_added < known)) kev.set(c.threat_id, c.kev_date_added);
   }
@@ -81,10 +86,20 @@ async function loadKevDates(supabase: SupabaseClient, threatIds: string[]): Prom
 export const EXPOSURE_COLUMNS =
   "id, threat_id, asset_id, verdict, confidence, reason, evidence, evidence_hash, catalogue_version, status, check_error, first_seen_at, last_checked_at, last_changed_at, verified_at, patched_at, due_at, sla_breached_at, accepted_until";
 
-/** The account's own deadlines, for threats the 14-day rule doesn't cover. The defaults when it set none, or they can't be read. */
-async function readDeadlinePolicy(supabase: SupabaseClient, ownerId: string): Promise<DeadlinePolicy> {
-  const { data, error } = await supabase.from("sla_policies").select("critical_days, high_days, medium_days, low_days, warn_days, alerts_enabled").eq("owner", ownerId).maybeSingle();
-  return policyFromRow(error ? null : (data as SlaPolicyRow | null)).days;
+/**
+ * The account's own deadlines for an asset: by severity, for threats the
+ * 14-day rule doesn't cover, and its shorter limit where the asset is one of
+ * its most important. The defaults when it set none. A deadline stays as it
+ * was first set, so one that can't be worked out stops the job, which is retried.
+ */
+async function readDeadlines(supabase: SupabaseClient, ownerId: string): Promise<(kind: AssetKind, key: string) => DeadlinePolicy> {
+  // Every column, so this works on either side of migration 167.
+  const { data, error } = await supabase.from("sla_policies").select("*").eq("owner", ownerId).maybeSingle();
+  if (error && !isMissingSchemaError(error)) throw new Error(`Could not read the account's deadlines: ${error.message}`);
+  const { days, threatImportantDays } = policyFromRow(error ? null : (data as SlaPolicyRow | null));
+  if (threatImportantDays === null) return () => days;
+  const important = await readImportantAssets(supabase, ownerId);
+  return (kind, key) => (important(kind, key) ? { ...days, atMost: threatImportantDays } : days);
 }
 
 /** When each of these exposures opened (episodeStart()), from its event log. */
@@ -158,7 +173,10 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
     return q.order("id", { ascending: true }).limit(PAGE_ROWS);
   });
   if (!storedRead.ok) throw new Error(`Could not load assets: ${storedRead.error.message}`);
-  const stored = storedRead.rows;
+  // Which list this run reads (docs/ASSET-REGISTER.md 6.6). An unreadable register fails the job, which is retried.
+  const onRegister = readsRegister("threat_watch");
+  const fromRegister = onRegister ? await storedFromRegister(supabase, ownerId, storedRead.rows, { create: !opts.dryRun }) : null;
+  const stored = fromRegister?.stored ?? storedRead.rows;
 
   // Read before the evidence, so an exposure is never paired with evidence
   // older than its status: if it changes while we work, the guarded update
@@ -181,7 +199,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const storedByKey = new Map(stored.map((s) => [`${s.kind}|${s.asset_key}`, s]));
   const idByKey = new Map(stored.map((s) => [`${s.kind}|${s.asset_key}`, s.id]));
   const assetRows = merged.assets
-    .map((a) => ({ a, w: assetWrite(a, storedByKey.get(`${a.kind}|${a.key}`)) }))
+    .map((a) => ({ a, w: assetWrite({ ...a, label: fromRegister?.names(a.kind, a.key) ?? a.label }, storedByKey.get(`${a.kind}|${a.key}`)) }))
     .filter((x) => x.w !== null)
     .map(({ a, w }) => ({ owner: ownerId, kind: a.kind, asset_key: a.key, ...w!, updated_at: nowIso }));
   if (!opts.dryRun) {
@@ -193,6 +211,11 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
     if (merged.removed.length > 0) {
       const { error } = await supabase.from("threat_assets").delete().in("id", merged.removed.map((r) => r.id));
       if (error) throw new Error(`Could not remove assets: ${error.message}`);
+    }
+    const linked = await linkToRegister(supabase, ownerId, { create: onRegister });
+    if (!linked.ok) {
+      if (onRegister) throw new Error(`Could not tie assets to the register: ${linked.error}`);
+      console.error(`[threatWatch] assets not tied to the register for account ${ownerId}: ${forPublicLog(linked.error)}`);
     }
   } else {
     for (const r of assetRows) if (!idByKey.has(`${r.kind}|${r.asset_key}`)) idByKey.set(`${r.kind}|${r.asset_key}`, `dry:${r.kind}|${r.asset_key}`);
@@ -206,7 +229,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
   const finalState = new Map<string, Pick<ExposureRow, "verdict" | "status" | "check_error" | "threat_id" | "asset_id">>();
   for (const [k, r] of existing) if (!removedIds.has(r.asset_id)) finalState.set(k, r);
 
-  const policy = await readDeadlinePolicy(supabase, ownerId);
+  const deadlinesFor = await readDeadlines(supabase, ownerId);
   const deviceFacts = new Map(merged.assets.filter((a) => a.kind === "device").map((a) => [a.key, a.facts.device]));
   const threatById = new Map(threats.map((t) => [t.id, { severity: t.snapshot.severity, kevDateAdded: t.kevDateAdded ?? null }]));
   const opened = await readOpenedAt(supabase, [...existing.values()].filter((r) => threatById.has(r.threat_id) && needsOpenedAt(r, threatById.get(r.threat_id)!)));
@@ -220,6 +243,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
       const assetId = idByKey.get(`${a.assetKind}|${a.assetKey}`);
       if (!assetId) continue;
       const key = `${t.id}|${assetId}`;
+      const policy = deadlinesFor(a.assetKind, a.assetKey);
       const prior = existing.get(key) ?? null;
       const plan = planExposure(prior, a, nowIso);
       if (plan.action === "insert") {
@@ -251,6 +275,7 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
         if (id) toEvents(id, b.events);
       }
     }
+    const verifiedIds: string[] = [];
     for (const u of updates) {
       let write = supabase.from("threat_exposures").update({ ...u.patch, last_checked_at: nowIso }).eq("id", u.prior.id).eq("last_changed_at", u.prior.last_changed_at);
       write = u.prior.status === null ? write.is("status", null) : write.eq("status", u.prior.status);
@@ -263,8 +288,15 @@ export async function evaluateOwner(supabase: SupabaseClient, owner: OwnerContex
       toEvents(u.prior.id, u.events);
       const verified = u.events.find((e) => e.kind === "verified");
       if (verified) {
+        verifiedIds.push(u.prior.id);
         await logAuditEvent(supabase, { actorId: null, ownerId, action: "threat_exposure.verified", resourceType: "threat_exposure", resourceId: u.prior.id, metadata: { from: verified.from_value, source: "threat-watch" } });
       }
+      if (u.prior.status === "not_affected" && u.patch.status === "open") await withdrawStatement(supabase, ownerId, u.prior.id, nowIso);
+    }
+    // A confirmed fix closes the tickets made for it, where the account turned that on. Never throws.
+    if (verifiedIds.length > 0) {
+      const closed = await closeVerifiedThreatTickets(supabase, ownerId, verifiedIds);
+      if (closed.failed > 0) result.sourceNotes.push(`${closed.failed} ticket(s) for confirmed fixes couldn't be closed; the next run tries again.`);
     }
     for (const batch of chunks(touches, 300)) {
       const { error } = await supabase.from("threat_exposures").update({ last_checked_at: nowIso }).in("id", batch);
@@ -345,26 +377,27 @@ export type ThreatWatchRunSummary = {
 /** Accounts whose inputs changed since `since`: scans finished, agents reported, kit edited. */
 async function changedOwners(supabase: SupabaseClient, since: string): Promise<Set<string>> {
   const owners = new Set<string>();
-  const reads: Array<[string, PromiseLike<{ data: unknown; error: { message: string; code?: string } | null }>]> = [
-    ["scans", supabase.from("scans").select("owner").in("status", EVIDENCE_STATUSES).gte("completed_at", since).limit(5000)],
-    ["agent_devices", supabase.from("agent_devices").select("owner").gte("last_seen_at", since).limit(5000)],
-    ["kit_items", supabase.from("kit_items").select("owner").gte("updated_at", since).limit(5000)],
+  type Changed = { id: string; owner: string };
+  const reads: Array<[string, () => Promise<ReadAll<Changed>>]> = [
+    ["scans", () => readAllRows<Changed>(() => supabase.from("scans").select("id, owner").in("status", EVIDENCE_STATUSES).gte("completed_at", since))],
+    ["agent_devices", () => readAllRows<Changed>(() => supabase.from("agent_devices").select("id, owner").gte("last_seen_at", since))],
+    ["kit_items", () => readAllRows<Changed>(() => supabase.from("kit_items").select("id, owner").gte("updated_at", since))],
   ];
-  for (const [table, read] of reads) {
-    const { data, error } = await read;
-    if (error) {
-      if (isMissingSchemaError(error)) continue;
-      throw new Error(`Could not read changes in ${table}: ${error.message}`);
+  for (const [table, readAll] of reads) {
+    const read = await readAll();
+    if (!read.ok) {
+      if (isMissingSchemaError(read.error)) continue;
+      throw new Error(`Could not read changes in ${table}: ${read.error.message}`);
     }
-    for (const r of (data ?? []) as Array<{ owner: string }>) owners.add(r.owner);
+    for (const r of read.rows) owners.add(r.owner);
   }
   return owners;
 }
 
 async function versionsSince(supabase: SupabaseClient, since: string): Promise<Array<{ threat_id: string; version: number }>> {
-  const { data, error } = await supabase.from("threat_versions").select("threat_id, version").gte("published_at", since).limit(500);
-  if (error) throw new Error(`Could not read new threat versions: ${error.message}`);
-  return (data ?? []) as Array<{ threat_id: string; version: number }>;
+  const read = await readAllRows<{ id: string; threat_id: string; version: number }>(() => supabase.from("threat_versions").select("id, threat_id, version").gte("published_at", since));
+  if (!read.ok) throw new Error(`Could not read new threat versions: ${read.error.message}`);
+  return read.rows;
 }
 
 export async function runThreatWatch(supabase: SupabaseClient, opts: RunOptions = {}): Promise<ThreatWatchRunSummary> {

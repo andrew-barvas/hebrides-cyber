@@ -52,6 +52,7 @@ import { buildLicenseFindings } from "./dependencyLicense";
 import { LOCKFILES, packageKey, type LockfilePackage, type OsvEcosystem } from "./dependencyLockfiles";
 import { resolveGithubAuth } from "../githubApp";
 import { assessTyposquatCandidates, buildTyposquatFinding, findTyposquatCandidates } from "./typosquatRisk";
+import { assessUnclaimedCandidates, findUnclaimedCandidates, REGISTRY_CONFIG_FILES } from "./unclaimedPackage";
 
 const githubApi = "https://api.github.com";
 const GITHUB_API_TIMEOUT_MS = 15_000;
@@ -148,6 +149,8 @@ export type DependencyManifestResult =
       findings: Finding[];
       inventory?: DependencyInventory;
       note?: string;
+      /** checkIds this scan could not decide (a failed registry lookup): findingLifecycle.ts leaves them as they were. */
+      incompleteChecks?: string[];
     }
   | { status: "error"; repo: string; findings: []; note: string; inventory?: DependencyInventory }
   | { status: "not_applicable"; repo: string; findings: []; note: string }
@@ -432,6 +435,8 @@ export type CollectedPackages = {
   /** Dependencies found, including manifest entries whose range couldn't be reduced to a version. */
   declared: number;
   notes: string[];
+  /** Files that were read but not understood. */
+  unparsed: string[];
 };
 
 function fromLockfile(p: LockfilePackage, file: string): ScannedPackage {
@@ -458,6 +463,7 @@ export function collectDependencyPackages(contents: Record<string, string>): Col
   const packages: ScannedPackage[] = [];
   const files: DependencyInventoryFile[] = [];
   const notes: string[] = [];
+  const unparsed: string[] = [];
   let declared = 0;
 
   for (const ecosystem of ECOSYSTEM_ORDER) {
@@ -475,6 +481,7 @@ export function collectDependencyPackages(contents: Record<string, string>): Col
         break;
       } catch (err) {
         notes.push(`${lock.file} could not be parsed (${(err as Error).message}).`);
+        unparsed.push(lock.file);
       }
     }
     if (usedLockfile) continue;
@@ -491,9 +498,10 @@ export function collectDependencyPackages(contents: Record<string, string>): Col
       if (skipped > 0) notes.push(`${skipped} of ${m.declared} dependencies declared in ${manifest} had a version range that couldn't be reduced to a concrete version and were not queried.`);
     } catch {
       notes.push(`${manifest} could not be parsed.`);
+      unparsed.push(manifest);
     }
   }
-  return { packages, files, declared, notes };
+  return { packages, files, declared, notes, unparsed };
 }
 
 /** Merges duplicates (same ecosystem/name/version from one file) and orders direct packages first, so a cap drops the deepest transitive ones. */
@@ -767,7 +775,7 @@ export async function buildDependencyFindings(
   pkg: PackageJsonShape
 ): Promise<{ findings: Finding[]; dependenciesDeclared: number; dependenciesChecked: number; note?: string }> {
   const m = npmManifestPackages(pkg);
-  const collected: CollectedPackages = { packages: m.packages, files: [{ file: "package.json", ecosystem: "npm", kind: "manifest", graph: false }], declared: m.declared, notes: [] };
+  const collected: CollectedPackages = { packages: m.packages, files: [{ file: "package.json", ecosystem: "npm", kind: "manifest", graph: false }], declared: m.declared, notes: [], unparsed: [] };
   const evaluated = await evaluateDependencyPackages(collected);
   if (evaluated.error) throw new Error(evaluated.error);
   const notes = [...collected.notes, ...evaluated.notes];
@@ -848,12 +856,17 @@ export async function scanDependencyManifest(options: DependencyManifestOptions)
       };
     }
 
-    const fetched = await Promise.all(candidates.map(async (f) => [f, await fetchRepoFile(githubRepo, f, token)] as const));
+    const configFiles = REGISTRY_CONFIG_FILES.filter((f) => root.has(f));
+    const fetched = await Promise.all([...candidates, ...configFiles].map(async (f) => [f, await fetchRepoFile(githubRepo, f, token)] as const));
     const contents: Record<string, string> = {};
     const fetchNotes: string[] = [];
+    const unreadable: string[] = [];
     for (const [file, r] of fetched) {
       if (r.status === "ok") contents[file] = r.content;
-      else if (r.status === "error") fetchNotes.push(`${file} could not be read (${r.reason}).`);
+      else if (r.status === "error") {
+        fetchNotes.push(`${file} could not be read (${r.reason}).`);
+        unreadable.push(file);
+      }
     }
 
     const collected = collectDependencyPackages(contents);
@@ -883,6 +896,29 @@ export async function scanDependencyManifest(options: DependencyManifestOptions)
     const typosquatAssessment = typosquatCandidates.length > 0 ? await assessTyposquatCandidates(typosquatCandidates) : { findings: [], checked: 0, notes: [] };
     notes.push(...typosquatAssessment.notes);
 
+    // Unclaimed private package names: same reasoning, same place. A name with
+    // licence data is on the public registry, so it needs no lookup.
+    const publicNames = new Set(evaluated.inventory.packages.filter((p) => p.license?.length).map((p) => `${p.ecosystem}:${p.name}`));
+    const unclaimedCandidates = findUnclaimedCandidates({ contents, files: collected.files, packages: collected.packages, publicNames, unreadable });
+    const unclaimed = await assessUnclaimedCandidates(unclaimedCandidates.candidates);
+    // A dependency file that couldn't be read or parsed hides that ecosystem's
+    // packages, or all but the direct ones when the manifest stood in for it.
+    // An unread manifest matters only when no lockfile was used in its place.
+    const unread = new Set([...unreadable, ...collected.unparsed]);
+    const unreadEcosystems = ECOSYSTEM_ORDER.filter(
+      (e) =>
+        LOCKFILES.some((l) => l.ecosystem === e && unread.has(l.file)) ||
+        (unread.has(MANIFEST_FALLBACK[e] ?? "") && !collected.files.some((f) => f.ecosystem === e && f.kind === "lockfile"))
+    );
+    const incompleteChecks = [
+      ...unclaimedCandidates.incompleteChecks,
+      ...unclaimed.incompleteChecks,
+      ...unreadEcosystems.map((e) => `dependency-manifest.${ECOSYSTEM_SLUG[e]}`),
+      // These ids don't say which ecosystem they came from.
+      ...(unreadEcosystems.length ? ["dependency-manifest.additional-vulnerable", "dependency-manifest.typosquat-risk", "dependency-license.copyleft", "dependency-license.unknown"] : []),
+    ];
+    notes.push(...unclaimedCandidates.notes, ...unclaimed.notes);
+
     const scanned = collected.files.map((f) => f.file);
     return {
       status: "completed",
@@ -891,8 +927,9 @@ export async function scanDependencyManifest(options: DependencyManifestOptions)
       lockfilesScanned: collected.files.filter((f) => f.kind === "lockfile").map((f) => f.file),
       dependenciesDeclared: collected.declared,
       dependenciesChecked: evaluated.checked,
-      findings: [...evaluated.findings, ...typosquatAssessment.findings.map(buildTyposquatFinding)],
+      findings: [...evaluated.findings, ...typosquatAssessment.findings.map(buildTyposquatFinding), ...unclaimed.findings],
       inventory: evaluated.inventory,
+      ...(incompleteChecks.length ? { incompleteChecks } : {}),
       ...(notes.length ? { note: notes.join(" ") } : {}),
     };
   } catch (err) {

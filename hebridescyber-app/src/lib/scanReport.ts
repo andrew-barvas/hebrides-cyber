@@ -2,6 +2,7 @@
 // webhook fired on scan completion — one contract, whether a caller polls or
 // gets pushed to, rather than two JSON shapes that can drift apart.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readForSure } from "./saveForSure";
 import { diffFindings } from "./findingsDiff";
 import { computeCriticalPaths, type CriticalPath } from "./attackPathAnalysis";
 import { canDetectFromResults, hostOf } from "./findingLifecycle";
@@ -28,6 +29,8 @@ export type ScanReport = {
   completed_at?: string;
   score: number | null;
   summary?: string | null;
+  /** The AI wrote the summary. Absent when it is our standard wording. */
+  summary_by_ai?: true;
   counts?: Record<string, number>;
   compared_to_previous_scan?: boolean;
   new_finding_count?: number | null;
@@ -108,18 +111,22 @@ export async function findPreviousFindings(
     return null;
   }
 
-  const { data: candidates } = await supabaseAdmin
-    .from("scans")
-    .select("id, target_url, scan_results(results)")
-    .eq("owner", ownerId)
-    .eq("status", "completed")
-    .neq("id", currentScanId)
-    .lt("created_at", createdAt)
-    .order("created_at", { ascending: false })
-    .limit(100);
+  // "No earlier scan" means nothing can be called new, so nobody is alerted: a
+  // failed read must not say that. Throws when it can't be read.
+  const candidates = await readForSure("the earlier scans", () =>
+    supabaseAdmin
+      .from("scans")
+      .select("id, target_url, scan_results(results)")
+      .eq("owner", ownerId)
+      .eq("status", "completed")
+      .neq("id", currentScanId)
+      .lt("created_at", createdAt)
+      .order("created_at", { ascending: false })
+      .limit(100)
+  );
 
   const rechecks = (await recentRecheckRuns(supabaseAdmin, ownerId)).scanIds;
-  for (const c of (candidates ?? []) as Array<{
+  for (const c of (candidates ?? []) as unknown as Array<{
     id: string;
     target_url: string;
     scan_results: { results: { findings?: Finding[] } }[];
@@ -180,6 +187,7 @@ export function buildScanReport(
     completed_at: result.created_at,
     score: result.score,
     summary: result.summary,
+    ...(result.results?.summary_by_ai === true ? { summary_by_ai: true as const } : {}),
     counts,
     compared_to_previous_scan: Boolean(diff),
     new_finding_count: diff ? diff.added.length : null,

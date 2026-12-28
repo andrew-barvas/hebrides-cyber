@@ -2,6 +2,10 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
+import { requestCancel } from "@/lib/scanCancel";
+import { isMissingSchemaError } from "@/lib/dbErrors";
+import { isOffLimits } from "@/lib/assetRegister/ownershipState";
+import { siteMark } from "@/lib/assetRegister/ownershipStore";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { parseBody } from "@/lib/validate";
 
@@ -73,32 +77,51 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // from the deleted BullMQ worker — nothing writes it, so keying on it
     // meant cancel/retry never reached the job at all.)
     if (action === "cancel") {
-      await supabaseAdmin.from("scans").update({ status: "failed" }).eq("id", scanId);
-      await supabaseAdmin
-        .from("scan_jobs")
-        .update({ status: "failed", last_error: "Cancelled by admin" })
-        .eq("scan_id", scanId)
-        .in("status", ["pending", "running"]);
+      // The same way a customer's cancel works: marking the rows failed left the
+      // worker running its tools, and it then saved the scan as completed.
+      let state;
+      try {
+        state = await requestCancel(supabaseAdmin, scanId, new Date());
+      } catch (err) {
+        return res.status(500).json({ error: (err as Error).message });
+      }
+      if (state === "finished") return res.status(409).json({ error: "This scan has already finished." });
+      if (state === "recheck") return res.status(409).json({ error: "This is a quick recheck of one thing. It finishes on its own." });
+      if (state === "unstarted") {
+        // Never queued, so there is no worker to ask.
+        const { error } = await supabaseAdmin.from("scans").update({ status: "failed" }).eq("id", scanId).neq("status", "completed").neq("status", "rechecked");
+        if (error) return res.status(500).json({ error: error.message });
+      }
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
+        ownerId: null,
         action: "admin.scan_cancelled",
         resourceType: "scan",
         resourceId: scanId,
+        metadata: { state },
       });
-      return res.status(200).json({ ok: true });
+      return res.status(200).json({ ok: true, state });
     }
     if (action === "retry") {
+      const { data: scanRow } = await supabaseAdmin.from("scans").select("owner, target_url").eq("id", scanId).maybeSingle();
+      const mark = scanRow ? await siteMark(supabaseAdmin, scanRow.owner, scanRow.target_url) : null;
+      // The worker would refuse it anyway; say so here rather than queue it.
+      if (mark !== "error" && isOffLimits(mark)) return res.status(409).json({ error: "The customer marked this site as not to be tested, so it can't be scanned." });
       await supabaseAdmin.from("scans").update({ status: "queued" }).eq("id", scanId);
-      const { data: resetJobs } = await supabaseAdmin
-        .from("scan_jobs")
-        .update({ status: "pending", claimed_at: null, claimed_by: null, last_error: null })
-        .eq("scan_id", scanId)
-        .select("id");
+      // A person asking is what a job marked no_auto_retry was waiting for, so
+      // that mark goes too (the worker sets it again for an offensive run), and
+      // the automatic retries start afresh. failure_notified_at stays: the
+      // owner is emailed about a job once.
+      const fresh = { status: "pending", claimed_at: null, claimed_by: null, last_error: null, run_after: null, retry_count: 0, no_auto_retry: false, failure_code: null };
+      const reset = (values: object) => supabaseAdmin.from("scan_jobs").update(values).eq("scan_id", scanId).select("id");
+      let { data: resetJobs, error: resetError } = await reset({ ...fresh, cancel_requested_at: null });
+      // Before migration 138 there is no cancel to forget.
+      if (isMissingSchemaError(resetError)) ({ data: resetJobs, error: resetError } = await reset(fresh));
+      if (resetError) return res.status(500).json({ error: resetError.message });
       // A scan that failed before it was ever enqueued has no job to reset —
       // queue a fresh one, exactly as run-scan.ts does, or it would sit at
       // "queued" forever.
       if (!resetJobs?.length) {
-        const { data: scanRow } = await supabaseAdmin.from("scans").select("owner, target_url").eq("id", scanId).maybeSingle();
         if (scanRow) {
           await supabaseAdmin.from("scan_jobs").insert({ owner: scanRow.owner, target_url: scanRow.target_url, scan_id: scanId, status: "pending" });
         }
@@ -107,6 +130,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await triggerOnDemandWorkflow();
       await logAuditEvent(supabaseAdmin, {
         actorId: adminId,
+        ownerId: null,
         action: "admin.scan_retried",
         resourceType: "scan",
         resourceId: scanId,

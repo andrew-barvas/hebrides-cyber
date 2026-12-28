@@ -1,7 +1,8 @@
 # Asset register: design and phased build plan
 
-**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off by default),
-2026-12-14; phases 2 to 4 are design only.** No page, email, pricing or
+**Status: phase 1 built behind `ASSET_REGISTER_ENABLED` (off unless the site
+sets it to `true`), 2026-12-14; account tags built with Threat Watch phase 7a (migration 101);
+the rest of phases 2 to 4, including CSV import and export, is design only.** No page, email, pricing or
 marketing copy may describe any part of the register until the phase that
 builds it has merged, deployed and the owner has switched the flag on. The owner's decisions are listed
 in §17 and tracked as OT-84 in the private repo's `docs/OWNER-TODO.md`.
@@ -85,8 +86,8 @@ open findings into `EstateHost`: `host`, `kind`, first and last seen, `web`
 (status, title, server, URL), `certificate`, `exposedPorts`, `openFindings` by
 severity and `scanId`. **Services** (open ports) exist only as open findings
 with check ids `network-exposure.open-port:<port>` and
-`network-exposure.service-cve`. `dns_snapshots` (049) holds NS, MX, SPF and
-DMARC per domain: context for a domain, not an asset.
+`network-exposure.service-cve`. `dns_snapshots` (049, 133) holds NS, MX, SPF,
+DMARC, DKIM, DNSSEC and CAA per domain: context for a domain, not an asset.
 
 **`agent_devices`** (086): one device enrolled in the patch-audit agent.
 
@@ -415,6 +416,30 @@ finding our scanner reached from outside.
   "marked retired, still answering" note: the evidence says it is live.
 - The register's default view hides retired assets; a filter shows them.
 
+### 4.4a Whose it is (UP-02, migration 154)
+
+For websites only. A person sets `ownership_mark` to `ours`, `third_party` or
+`excluded`; the register shows one of five states (`ownershipState.ts`):
+
+| State | When | What we may do |
+|---|---|---|
+| Proved yours | A current ownership proof, and no restricting mark | Whatever the plan allows |
+| Yours, not proved | Marked ours, monitored, or proved once and lapsed | Not scanned as a site of its own until proved. As a found host, checked as part of its parent site's scan |
+| Someone else's | Marked `third_party` | Public records and certificate only |
+| Leave alone | Marked `excluded` | Nothing |
+| Not decided | Found by us, no decision | Public records and certificate only |
+
+- **"Proved" is never stored**, so nobody can set it, and it ends with the proof.
+- **A restricting mark beats a proof**, admins included. The check is inside
+  `isDomainVerified()` and `isDomainVerifiedByOwner()`, so every scan route,
+  the queue, the worker, uptime checks and Exploit's gates follow it. A mark that can't be read refuses.
+- Discovery never sets a mark, so it can't widen what is tested.
+- A monitored site can't be marked `third_party` or `excluded` until monitoring
+  stops, and the database refuses to monitor a marked one.
+- A mark covers that exact host, not its subdomains or its `www` twin.
+- `asset_inventory.review_state` holds the same decision for found hosts.
+  Where the two differ, a scan follows the stricter.
+
 ### 4.5 Tags
 
 - One **account-wide vocabulary**, `account_tags`: 1–40 characters, unique per
@@ -610,6 +635,54 @@ Whichever of register phase 4 and Threat Watch phase 7a comes first builds
 (migration 101): the table allows all three scopes, and only
 `threat_exposures` is used so far.
 
+### 6.6 Moving Threat Watch and the estate map onto the register
+
+**Status (2026-12-25): built, switched off.** Each move is made in steps that
+can be undone.
+
+- **Tie.** `threat_assets.register_asset_id` (migration 124) points each
+  Threat Watch row at its register asset. A service has no register entry, so
+  it points at its website's. The engine keeps the links right on every run,
+  whether or not anything is switched on.
+- **Compare.** `npm run assets:compare` runs nightly after the reconcile and
+  records, per account and list, how many assets were compared and how many
+  differ (`asset_list_checks`). `src/lib/assetRegister/compare.ts` gives every
+  difference a reason. Some are expected and count as explained: a site never
+  scanned, a device that has never reported, a retired asset, a plan without
+  devices, anything under a day old. The rest are unexplained. The log is
+  public, so it prints counts and account ids only. A list that couldn't be read
+  is a failed check, and that day doesn't count as clean.
+- **Switch.** `ONE_ASSET_LIST` names the readers on the register:
+  `threat_watch` (a repository variable) and `estate_map` (a site setting).
+  Removing a name switches that reader back, because the older lists are still
+  written. After switching back, an asset nothing has seen lately keeps its
+  register name until it is seen again.
+- **Retire.** Not built. The older lists can stop being written only after 30
+  days with no unexplained difference, and dropping anything is a separate
+  release. Both need the owner's approval on the day.
+
+What changes when a reader is switched on:
+
+- **Threat Watch** takes each asset's name from the register, so a name set
+  there shows on the board and in alerts and tickets ("Shop
+  (www.example.com)"). It adds an asset the register lacks, and an unreadable
+  register fails the run, which is retried. What was found on an asset is kept in
+  `threat_assets` and doesn't depend on the switch, so verdicts don't either
+  (`registerList.test.ts` compares both lists, with every benchmark case).
+- **The estate map** lists the register's websites, less retired ones, those
+  with no source left, and any host the customer said isn't theirs. It adds
+  monitored sites that haven't been scanned yet.
+
+The review of found hosts (migration 122) still lives on `asset_inventory`. The
+register has no ownership states yet, so "confirmed" below means a current
+ownership proof in `verifications`.
+
+**Exploit scope.** The admin's scope form offers the customer's register
+websites whose ownership proof is current. Adding one goes through the same
+check as a typed host. The scope keeps its own copy of the hostname;
+`engagement_scope_hosts.asset_id` is a reference only, so no edit to the
+register can change what was signed.
+
 ## 7. Keeping it current
 
 ### 7.1 Event hooks (fast path)
@@ -660,11 +733,11 @@ they are. The estate map remains the "what is each host doing" view; the
 register is the "what do we have and who looks after it" view.
 
 - **Columns:** name, kind, responsible, criticality, environment,
-  internet-facing (Yes, No, Unknown, with a conflict marker), status, tags,
+  internet-facing (Yes, No, Unknown, with a conflict marker), whose it is, status, tags,
   open findings (web hosts and services, from the estate map counts), last
   seen, seen by. Columns can be hidden.
 - **Filters:** kind, status (retired hidden by default), criticality,
-  environment, internet-facing, responsible (including "Mine" and
+  environment, internet-facing, whose it is, responsible (including "Mine" and
   "Unassigned"), tag, seen by, last seen before a date, and a prefix search on
   the name.
 - **Sort:** name, criticality, last seen, open findings. Cursor pagination,
@@ -702,6 +775,11 @@ names the number of assets and the change. Each asset changed gets its own
 audit row and event (§11), as Threat Watch's bulk actions do.
 
 ### 8.4 CSV export (phase 2)
+
+**Built 2026-12-24** as `GET /api/asset-register?format=csv`
+(`src/lib/assetRegister/csv.ts`), with a download button on the register page.
+It differs from the design below: no tags column yet, not streamed, and over
+20,000 matches it refuses instead of cutting the list short.
 
 `GET /api/assets/export?format=csv` with the page's current filters: one row
 per asset with every §4 field, tag names joined by `; `, and the sources.
@@ -772,7 +850,7 @@ other table's.
 | Action | Account owner | Team admin | Team developer | Team member / auditor |
 |---|---|---|---|---|
 | View the register, detail and history | ✓ | ✓ | ✓ | ✓ |
-| Edit criticality, environment, internet-facing, status | ✓ | ✓ | – | – |
+| Edit criticality, environment, internet-facing, whose it is, status | ✓ | ✓ | – | – |
 | Set the responsible person, tags, notes | ✓ | ✓ | ✓ | – |
 | Bulk edit, confirm relations | ✓ | ✓ | – | – |
 | Create, rename or delete tags | ✓ | ✓ | – | – |
@@ -814,6 +892,7 @@ the action (rule 22), in the stable `"<resource>.<verb>"` form:
 |---|---|
 | `asset.context_changed` | Criticality, environment, internet-facing (manual) or display name changed. Metadata: field, from, to |
 | `asset.responsible_changed` | Responsible person set or cleared (metadata holds the user id or "free text", never the free-text value) |
+| `asset.ownership_changed` | Whose a website is changed. Metadata: from, to |
 | `asset.retired` / `asset.reactivated` | Status set or cleared by a person |
 | `asset.tagged` / `asset.untagged` | A tag added or removed |
 | `asset.related` / `asset.relation_dismissed` | A `serves` or `replaces` relation confirmed or dismissed |

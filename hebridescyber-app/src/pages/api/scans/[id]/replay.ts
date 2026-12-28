@@ -43,12 +43,14 @@
 // run claims it — the same "fallback if the fast dispatch path can't help"
 // reasoning onDemandScanTrigger.ts already documents for its own failure
 // case, just applied deliberately here instead of as an error recovery.
+import { refusalText } from "@/lib/assetRegister/ownershipStore";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { validateNoSsrf, isDomainVerified } from "@/lib/ownership";
 import { triggerOnDemandWorkflow } from "@/lib/onDemandScanTrigger";
 import { callerCanActFor } from "@/lib/teamAccess";
+import { FREE_TIER_EXHAUSTED_MESSAGE, isFreeTierExhausted } from "@/lib/freeTier";
 import { respondInternalError } from "@/lib/apiError";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
@@ -76,6 +78,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // belongs to keeps the plan cap, rate-limit bucket, and dashboard listing.
   const actingOwnerId = scan.owner;
 
+  // A replay is a whole new scan, so it counts against the same allowance.
+  let freeScansUsedUp: boolean;
+  try {
+    freeScansUsedUp = await isFreeTierExhausted(supabaseAdmin, actingOwnerId);
+  } catch (err) {
+    return respondInternalError(res, "scans/[id]/replay", err as Error, { publicMessage: "Could not check your plan. Try again." });
+  }
+  if (freeScansUsedUp) {
+    return res.status(402).json({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
+  }
+
   try {
     await validateNoSsrf(scan.target_url);
   } catch (err) {
@@ -83,7 +96,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   if (!(await isDomainVerified(supabaseAdmin, actingOwnerId, scan.target_url))) {
-    return res.status(403).json({ error: "Domain ownership verification is no longer on file for this target." });
+    return res.status(403).json({ error: await refusalText(supabaseAdmin, actingOwnerId, scan.target_url, "Domain ownership verification is no longer on file for this target.") });
   }
 
   const { data: target } = await supabaseAdmin

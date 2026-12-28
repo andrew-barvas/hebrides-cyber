@@ -131,7 +131,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return respondInternalError(res, "fix-plans", itemsError, { publicMessage: "Couldn't create the plan." });
     }
 
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "fix_plan.created", resourceType: "fix_plan", resourceId: (plan as { id: string }).id, metadata: { host, items: items.length } });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: scan.owner, action: "fix_plan.created", resourceType: "fix_plan", resourceId: (plan as { id: string }).id, metadata: { host, items: items.length } });
     return res.status(201).json({ id: (plan as { id: string }).id, url: planUrl(token), expiresAt });
   }
 

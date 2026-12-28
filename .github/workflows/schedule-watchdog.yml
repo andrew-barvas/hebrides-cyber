@@ -5,25 +5,61 @@ name: Schedule watchdog
 # uptime check, the hourly scheduled reports and the 6-hourly emerging-threat
 # run each ran 1-2 times a day, 6 to 17 hours apart (docs/THREAT-WATCH.md
 # §20.8). More cron lines don't help. Runs started by other events are not
-# affected, so this watchdog wakes whenever one of the frequently scheduled
-# workflows below finishes (and on its own cron). Each time, it dispatches
-# emerging-threats.yml if none of its scheduled or dispatched runs started in
-# the last 3 hours.
+# affected, so this watchdog wakes whenever any other scheduled workflow
+# finishes (and on its own cron). A test fails when one isn't in the list below.
+# Each time, it dispatches the jobs customers wait on (the `kick` lines) that
+# haven't started recently enough.
 #
-# It reads run history and dispatches, nothing else: no checkout, no secrets,
-# only `actions: write`. Pull-request runs of the watched workflows don't wake
-# it. To watch another workflow, add a `kick <file> <minutes>` line.
+# Its second job, `late`, checks that every scheduled workflow has succeeded
+# recently enough and keeps one issue (label `scheduled-jobs`) naming those that
+# haven't: hebridescyber-app/src/scripts/check-scheduled-jobs.mjs, which holds
+# the list. A test fails when a workflow with a cron isn't on it.
+#
+# The job clock (docs/WORKFLOWS.md) starts the frequent jobs on time by
+# dispatching them. Those runs don't wake this: they come every few minutes. The
+# ones GitHub's own schedule starts still do, so this outlives the clock, and
+# `late` reports a clock that has stopped (variable JOB_CLOCK_ENABLED).
+#
+# The jobs read run history, dispatch and write that issue, nothing else, and
+# hold no secrets. Pull-request runs of the watched workflows don't wake it. To
+# start another workflow when it's overdue, add a `kick <file> <minutes>` line.
 
 on:
   workflow_run:
     workflows:
+      - Account deletion reminders
+      - CVE Index Sync
+      - Daily Cyber Security Brief
+      - Data Retention Cleanup
+      - DB size guard
+      - Dependency audit
+      - Device Inventory Match
+      - Due reminders
+      - EASM Discovery
+      - Emerging Threat Alerts
+      - Lookout reports due
+      - Monthly Digest
+      - npm audit fix
+      - Phishing awareness jobs
+      - Publish scheduled blog posts
+      - Re-verify domain ownership
+      - Scan windows
+      - Scanner accuracy benchmark
+      - Scanner tool updates
+      - Scheduled Reports
+      - Scheduled Scans
+      - Tests with the clock ahead
+      - Threat drafts due
+      - Tool integration
       - Uptime
       - Uptime sync
-      - Phishing awareness jobs
-      - Scheduled Reports
-      - Publish scheduled blog posts
-      - Device Inventory Match
+      - Webhook deliveries
+      - Weekly Fix Email
+      - Weekly Newsletter
+      - Weekly totals
     types: [completed]
+    # Not the runs of pull requests, which some of these also have.
+    branches: [master]
   schedule:
     - cron: "23 */2 * * *"
   workflow_dispatch:
@@ -36,7 +72,7 @@ concurrency:
 
 jobs:
   kick:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch' }}
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -47,15 +83,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
         run: |
           set -euo pipefail
           # kick <workflow file> <minutes>: dispatch it when its newest scheduled
           # or dispatched run (cancelled and skipped ones aside; a running one
-          # counts) started longer ago than that.
+          # counts) started longer ago than that. A "Queue only" run of
+          # scheduled-scans.yml adds no daily scans, so it doesn't count.
           kick() {
             local wf="$1" max="$2" last age
-            last=$(gh run list -R "$REPO" --workflow "$wf" --limit 30 --json createdAt,event,conclusion \
-              --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch") | select(.conclusion != "cancelled" and .conclusion != "skipped")][0].createdAt // ""')
+            last=$(gh run list -R "$REPO" --workflow "$wf" --limit 100 --json createdAt,event,conclusion,displayTitle \
+              --jq '[.[] | select(.event == "schedule" or .event == "workflow_dispatch") | select(.conclusion != "cancelled" and .conclusion != "skipped") | select(.displayTitle != "Queue only")][0].createdAt // ""')
             if [ -n "$last" ]; then
               age=$(( ($(date -u +%s) - $(date -u -d "$last" +%s)) / 60 ))
             else
@@ -69,3 +107,36 @@ jobs:
             fi
           }
           kick emerging-threats.yml 180
+          kick scan-windows.yml 60
+          kick uptime-sync.yml 30
+          kick scheduled-reports.yml 60
+          # A day GitHub skipped. A site scanned in the last 18 hours isn't scanned again.
+          kick scheduled-scans.yml 1560
+          # Switched off, it would skip itself and be started again every time.
+          if [ "$THREAT_WATCH_ENABLED" = "true" ]; then
+            kick webhook-deliveries.yml 30
+          fi
+
+  late:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: hebridescyber-app/src/scripts
+      - name: Create the issue label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh label create scheduled-jobs --color B60205 --description "A scheduled job has stopped succeeding" 2>/dev/null || true
+      - name: Check that every scheduled job has succeeded recently
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          JOB_CLOCK_ENABLED: ${{ vars.JOB_CLOCK_ENABLED }}
+        run: node hebridescyber-app/src/scripts/check-scheduled-jobs.mjs

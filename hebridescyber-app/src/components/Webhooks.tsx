@@ -2,13 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import WebhookDeliveries from "./WebhookDeliveries";
+import { offeredEvents, type WebhookEventType } from "@/lib/threatWatch/alertRouting";
 
-// The events a webhook can receive (migration 094). Threat Watch events are Pro and up.
-const EVENTS: Array<{ id: string; label: string }> = [
+// The events a webhook can receive (migrations 094, 153 and 169). Threat Watch events are
+// Pro and up, and the engagement ones are shown to an account with an engagement.
+const EVENTS: Array<{ id: WebhookEventType; label: string }> = [
   { id: "scan.completed", label: "Scan completed" },
+  { id: "scan.failed", label: "Scan failed" },
+  { id: "findings.new", label: "New findings" },
   { id: "threat.exposure.opened", label: "Threat Watch: newly exposed" },
   { id: "threat.exposure.changed", label: "Threat Watch: exposure changed" },
   { id: "threat.exposure.resolved", label: "Threat Watch: exposure resolved" },
+  { id: "engagement.finding_confirmed", label: "Penetration test: finding confirmed" },
+  { id: "engagement.report_published", label: "Penetration test: report published" },
+  { id: "engagement.retest_recorded", label: "Penetration test: retest result recorded" },
 ];
 
 type Webhook = {
@@ -35,6 +42,8 @@ export default function Webhooks({ token }: { token: string }) {
   const [freshSecret, setFreshSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [events, setEvents] = useState<string[]>(["scan.completed"]);
+  /** The account has an engagement, so its events are offered. */
+  const [engagements, setEngagements] = useState(false);
   const [openDeliveries, setOpenDeliveries] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -43,6 +52,7 @@ export default function Webhooks({ token }: { token: string }) {
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not load webhooks");
       setWebhooks(body.webhooks ?? []);
+      setEngagements(body.engagement_options === true);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -117,15 +127,19 @@ export default function Webhooks({ token }: { token: string }) {
     setTimeout(() => setCopied(false), 2000);
   }
 
+  const offered: readonly string[] = offeredEvents(engagements);
+  /** One a webhook already has is always shown, so it can be taken away. */
+  const eventsFor = (current: readonly string[]) => EVENTS.filter((ev) => offered.includes(ev.id) || current.includes(ev.id));
+
   return (
     <section className="rounded-xl border border-cyberborder bg-cyberpanel p-5">
       <h2 className="mb-4 font-mono text-xs text-cybermuted uppercase tracking-wide">// webhooks</h2>
 
       <p className="mb-4 text-xs text-cybertext/50 leading-relaxed">
-        Get a signed POST when a scan completes, instead of polling{" "}
+        Get a signed POST when a scan completes, fails or finds something new, instead of polling{" "}
         <code className="font-mono text-neon/70">GET /api/v1/scans/{"{id}"}</code>. Payloads are
         signed with the secret below via an <code className="font-mono text-neon/70">hc-signature</code> header.
-        Threat Watch events are queued and retried, and carry <code className="font-mono text-neon/70">hc-delivery-id</code> and{" "}
+        Everything except scan completed is queued and retried, so it can arrive a little later. Every event carries <code className="font-mono text-neon/70">hc-delivery-id</code> and{" "}
         <code className="font-mono text-neon/70">hc-event-id</code> headers so you can ignore repeats.
       </p>
 
@@ -181,7 +195,7 @@ export default function Webhooks({ token }: { token: string }) {
           {creating ? "Creating…" : "Add webhook"}
         </button>
         <fieldset className="flex w-full flex-wrap gap-3" aria-label="Events to send">
-          {EVENTS.map((ev) => (
+          {eventsFor(events).map((ev) => (
             <label key={ev.id} className="flex items-center gap-1 text-xs text-cybertext/70">
               <input
                 type="checkbox"
@@ -223,7 +237,7 @@ export default function Webhooks({ token }: { token: string }) {
                   )}
                 </p>
                 <div className="mt-1 flex flex-wrap gap-3">
-                  {EVENTS.map((ev) => {
+                  {eventsFor(w.events ?? []).map((ev) => {
                     const current = w.events ?? ["scan.completed"];
                     const on = current.includes(ev.id);
                     return (

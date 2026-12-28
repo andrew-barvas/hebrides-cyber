@@ -191,6 +191,48 @@ describe("GET /api/asset-register", () => {
   });
 });
 
+describe("GET /api/asset-register?format=csv", () => {
+  const rows = (res: { _getData: () => string }) => res._getData().trimEnd().split("\r\n");
+
+  it("downloads every match, past a thousand, with formulas neutralised", async () => {
+    const base = holder.db.tables.assets[0];
+    holder.db.tables.assets = Array.from({ length: 1001 }, (_, i) => ({ ...base, id: `99999999-0000-4000-8000-${String(i).padStart(12, "0")}`, label: `host-${String(i).padStart(4, "0")}.example`, asset_key: `host-${i}` }));
+    holder.db.tables.assets[0].display_name = "=HYPERLINK(1)";
+    const res = await call(listHandler, "GET", { query: { format: "csv" } });
+    expect(res._getStatusCode()).toBe(200);
+    expect(res.getHeader("Content-Type")).toBe("text/csv; charset=utf-8");
+    expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="asset-register.csv"');
+    expect(res.getHeader("Cache-Control")).toBe("no-store");
+    const lines = rows(res);
+    expect(lines).toHaveLength(1002);
+    expect(new Set(lines.map((l) => l.split(",")[0])).size).toBe(1002);
+    expect(lines[0]).toBe("name,your_name,kind,owner,criticality,environment,internet_facing,whose,status,seen_by,first_seen,last_seen");
+    expect(lines[1]).toContain("host-0000.example,'=HYPERLINK(1),Website host,admin@shop.example,Normal,,Yes,Not decided,Active");
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "asset.exported", actorId: OWNER, ownerId: OWNER, metadata: expect.objectContaining({ count: 1001 }) }));
+  });
+
+  it("keeps the page's filters and never gives a team member the devices", async () => {
+    expect(rows(await call(listHandler, "GET", { query: { format: "csv", status: "unknown" } }))).toHaveLength(2);
+    as(VIEWER);
+    const res = await call(listHandler, "GET", { query: { format: "csv", account: OWNER } });
+    expect(res._getData()).not.toContain("Reception PC");
+    expect(rows(res)).toHaveLength(3);
+  });
+
+  it("refuses another format and someone outside the team", async () => {
+    expect((await call(listHandler, "GET", { query: { format: "xlsx" } }))._getStatusCode()).toBe(400);
+    as(STRANGER);
+    expect((await call(listHandler, "GET", { query: { format: "csv", account: OWNER } }))._getStatusCode()).toBe(404);
+  });
+
+  it("sends an error, never part of the list, when a page can't be read", async () => {
+    holder.db.failures.assets = { message: "down" };
+    const res = await call(listHandler, "GET", { query: { format: "csv" } });
+    expect(res._getStatusCode()).toBe(500);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /api/asset-register/[id]", () => {
   it("shows the context, sources, history, what we know and what the caller may edit", async () => {
     const res = await call(itemHandler, "GET", { query: { id: WEB } });
@@ -269,6 +311,29 @@ describe("PATCH /api/asset-register/[id]", () => {
     const res = await call(itemHandler, "PATCH", { query: { id: SUB }, body: { status: "active" } });
     expect(json(res)).toEqual({ ok: true, changed: true });
     expect(holder.db.tables.assets.find((a) => a.id === SUB)).toMatchObject({ status: "unknown", status_reason: "source_removed", retired_at: null });
+  });
+
+  it("marks a site as not to be tested, keeps the found-hosts list in step, and shows it", async () => {
+    holder.db.tables.asset_inventory = [{ id: "inv-9", owner: OWNER, hostname: "api.shop.example", review_state: "accepted", notified_at: null }];
+    const res = await call(itemHandler, "PATCH", { query: { id: SUB }, body: { ownership_mark: "excluded" } });
+    expect(res._getStatusCode()).toBe(200);
+    expect(holder.db.tables.asset_inventory[0]).toMatchObject({ review_state: "rejected" });
+    expect(holder.db.tables.asset_inventory[0].notified_at).toBeTruthy();
+    expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "asset.ownership_changed", metadata: expect.objectContaining({ to: "excluded" }) }));
+    expect(json(await call(itemHandler, "GET", { query: { id: SUB } }))).toMatchObject({ ownership: "excluded", asset: { ownership_set_by: OWNER } });
+    const listed = json(await call(listHandler, "GET", { query: { ownership: "excluded" } }));
+    expect(listed.assets.map((a: { id: string; ownership: string }) => [a.id, a.ownership])).toEqual([[SUB, "excluded"]]);
+    await call(itemHandler, "PATCH", { query: { id: SUB }, body: { ownership_mark: "ours" } });
+    expect(holder.db.tables.asset_inventory[0]).toMatchObject({ review_state: "accepted" });
+  });
+
+  it("won't put a monitored site off limits, or let anyone claim proof", async () => {
+    const res = await call(itemHandler, "PATCH", { query: { id: WEB }, body: { ownership_mark: "third_party" } });
+    expect(res._getStatusCode()).toBe(409);
+    expect(json(res).error).toMatch(/Stop monitoring it first/);
+    expect((await call(itemHandler, "PATCH", { query: { id: SUB }, body: { ownership_mark: "confirmed" } }))._getStatusCode()).toBe(400);
+    as(DEV);
+    expect((await call(itemHandler, "PATCH", { query: { id: SUB, account: OWNER }, body: { ownership_mark: "ours" } }))._getStatusCode()).toBe(403);
   });
 
   it("answers changed: false for a no-op", async () => {

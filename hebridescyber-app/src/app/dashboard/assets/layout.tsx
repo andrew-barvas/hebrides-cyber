@@ -11,10 +11,9 @@ export const metadata: Metadata = {
 
 // The register's tab only appears once ASSET_REGISTER_ENABLED=true (docs/ASSET-REGISTER.md §15).
 export default function AssetsLayout({ children }: { children: React.ReactNode }) {
-  if (!assetRegisterEnabled()) return children;
   return (
     <>
-      <AssetsTabs />
+      <AssetsTabs register={assetRegisterEnabled()} />
       {children}
     </>
   );

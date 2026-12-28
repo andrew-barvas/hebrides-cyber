@@ -16,14 +16,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Lock } from "lucide-react";
+import { CloudOff, Lock } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { getSession, getMfaAssuranceLevel } from "@/lib/auth";
+import { endOldSignIn, getSession, getMfaAssuranceLevel } from "@/lib/auth";
+import { readForSure } from "@/lib/saveForSure";
+import { SIGN_IN_DAYS, signInEnded } from "@/lib/signInAge";
 import type { Plan } from "@/components/PlanUpsell";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/skeleton";
+import TermsPrompt from "@/components/TermsPrompt";
 import { AppMobileNav, AppSidebar } from "./AppNav";
+import { EngagementBanner, showTestingLink, useEngagements } from "./EngagementBanner";
+import IdleCover from "./IdleCover";
 
 export type AppSession = {
   userId: string;
@@ -37,6 +43,12 @@ export type AppSession = {
    *  past_due account still sees which plan it's paying for. */
   billingPlan: Plan;
   planStatus: string | null;
+  /** Set while a failed payment is in its grace period: when the plan pauses. */
+  graceUntil: string | null;
+  /** The last day of a trial or a plan we gave them, YYYY-MM-DD (planEnd.ts). */
+  planEndsOn: string | null;
+  /** On a free trial (trial.ts), so there is nothing to bill or manage yet. */
+  onTrial?: boolean;
   slackWebhookUrl: string;
   teamsWebhookUrl: string;
   refreshSubscription: () => Promise<void>;
@@ -51,7 +63,7 @@ export function useAppSession(): AppSession {
 }
 
 type Identity = { userId: string; email: string | null; accessToken: string };
-type Subscription = { billingPlan: Plan; planStatus: string | null; slackWebhookUrl: string; teamsWebhookUrl: string };
+type Subscription = { billingPlan: Plan; planStatus: string | null; graceUntil: string | null; planEndsOn: string | null; onTrial: boolean; slackWebhookUrl: string; teamsWebhookUrl: string };
 
 export function effectivePlan(billingPlan: Plan, planStatus: string | null): Plan {
   return planStatus === "active" ? billingPlan : "none";
@@ -60,26 +72,42 @@ export function effectivePlan(billingPlan: Plan, planStatus: string | null): Pla
 export default function AppShell({ children, threatWatch = false }: { children: React.ReactNode; threatWatch?: boolean }) {
   const router = useRouter();
   const pathname = usePathname() ?? "/dashboard";
-  const [status, setStatus] = useState<"loading" | "signed-out" | "ready">("loading");
+  const [status, setStatus] = useState<"loading" | "signed-out" | "too-old" | "failed" | "ready">("loading");
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [sub, setSub] = useState<Subscription | null>(null);
 
-  const refreshSubscription = useCallback(async () => {
-    const { data } = await supabase
-      .from("subscriptions")
-      .select("plan, status, slack_webhook_url, ms_teams_webhook_url")
-      .maybeSingle();
+  const [attempt, setAttempt] = useState(0);
+
+  // Throws when it can't be read: taken as "no subscription", a paying
+  // customer's features and saved channels would vanish until a reload.
+  const loadSubscription = useCallback(async () => {
+    const data = await readForSure("the subscription", () =>
+      supabase.from("subscriptions").select("plan, status, source, grace_until, plan_ends_on, slack_webhook_url, ms_teams_webhook_url").maybeSingle()
+    );
     setSub({
       billingPlan: ((data?.plan as Plan | undefined) ?? "none"),
       planStatus: (data?.status as string | undefined) ?? null,
+      graceUntil: data?.status === "active" ? ((data?.grace_until as string | null) ?? null) : null,
+      planEndsOn: data?.status === "active" && (data?.source === "admin" || data?.source === "trial") ? ((data?.plan_ends_on as string | null) ?? null) : null,
+      onTrial: data?.status === "active" && data?.source === "trial",
       slackWebhookUrl: (data?.slack_webhook_url as string | null) ?? "",
       teamsWebhookUrl: (data?.ms_teams_webhook_url as string | null) ?? "",
     });
   }, []);
 
+  /** For pages that just changed it. A failed read keeps what is already shown. */
+  const refreshSubscription = useCallback(
+    () => loadSubscription().catch((err) => console.error("[app-shell] refresh failed:", (err as Error).message)),
+    [loadSubscription]
+  );
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      if (await endOldSignIn()) {
+        if (!cancelled) setStatus("too-old");
+        return;
+      }
       const session = await getSession();
       if (!session) {
         if (!cancelled) setStatus("signed-out");
@@ -90,18 +118,43 @@ export default function AppShell({ children, threatWatch = false }: { children: 
         router.replace("/login/mfa-challenge");
         return;
       }
-      await refreshSubscription();
+      await loadSubscription();
       if (cancelled) return;
       setIdentity({ userId: session.user.id, email: session.user.email ?? null, accessToken: session.access_token });
       setStatus("ready");
     })().catch((err) => {
       console.error("[app-shell] init error:", (err as Error).message);
-      if (!cancelled) setStatus("signed-out");
+      if (!cancelled) setStatus("failed");
     });
     return () => {
       cancelled = true;
     };
-  }, [router, refreshSubscription]);
+  }, [router, loadSubscription, attempt]);
+
+  // The token changes when it's refreshed (hourly) and when two-step sign-in is
+  // completed. Pages must send the current one: the API refuses an expired
+  // token, and one from before the second step.
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) return;
+      setIdentity((prev) =>
+        prev && prev.userId === session.user.id && prev.accessToken !== session.access_token
+          ? { ...prev, accessToken: session.access_token }
+          : prev
+      );
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  // A page left open past the limit says so, but stays: there may be something
+  // typed on it. The sign-in itself ends at /login (getUser).
+  const [ended, setEnded] = useState(false);
+  const accessToken = identity?.accessToken;
+  useEffect(() => {
+    if (!accessToken) return;
+    const timer = setInterval(() => setEnded(signInEnded(accessToken)), 60_000);
+    return () => clearInterval(timer);
+  }, [accessToken]);
 
   const value = useMemo<AppSession | null>(() => {
     if (!identity || !sub) return null;
@@ -113,21 +166,25 @@ export default function AppShell({ children, threatWatch = false }: { children: 
     };
   }, [identity, sub, refreshSubscription]);
 
+  const engagements = useEngagements(identity?.accessToken, pathname);
+  const testing = showTestingLink(engagements);
+
   const summary = sub ? { plan: effectivePlan(sub.billingPlan, sub.planStatus), billingPlan: sub.billingPlan, planStatus: sub.planStatus } : null;
 
   return (
     <div className="relative bg-cyberbg text-cybertext print:bg-white">
       <div className="bg-grid pointer-events-none absolute inset-0 opacity-20 print:hidden" aria-hidden="true" />
       <div className="relative mx-auto flex max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:py-10 print:block print:max-w-none print:p-0">
-        <AppSidebar summary={summary} threatWatch={threatWatch} className="hidden lg:block print:hidden" />
+        <AppSidebar summary={summary} threatWatch={threatWatch} testing={testing} className="hidden lg:block print:hidden" />
         <div className="min-w-0 flex-1">
-          <AppMobileNav threatWatch={threatWatch} className="mb-6 lg:hidden print:hidden" />
+          <AppMobileNav summary={summary} threatWatch={threatWatch} testing={testing} className="mb-6 lg:hidden print:hidden" />
+          <EngagementBanner engagements={engagements} pathname={pathname} />
           {status === "loading" && <ShellLoading />}
-          {status === "signed-out" && (
+          {(status === "signed-out" || status === "too-old") && (
             <EmptyState
               icon={<Lock />}
               title="Your session has ended"
-              description="Sign in again to pick up where you left off."
+              description={status === "too-old" ? `It has been ${SIGN_IN_DAYS} days since you signed in. Sign in again to pick up where you left off.` : "Sign in again to pick up where you left off."}
               action={
                 <Button asChild>
                   <Link href={`/login?redirect=${encodeURIComponent(pathname)}`}>Sign in</Link>
@@ -135,6 +192,34 @@ export default function AppShell({ children, threatWatch = false }: { children: 
               }
             />
           )}
+          {status === "failed" && (
+            <EmptyState
+              icon={<CloudOff />}
+              title="We couldn't load your account"
+              description="Something went wrong on our side or with your connection. You're still signed in, and nothing has changed."
+              action={
+                <Button
+                  onClick={() => {
+                    setStatus("loading");
+                    setAttempt((n) => n + 1);
+                  }}
+                >
+                  Try again
+                </Button>
+              }
+            />
+          )}
+          {status === "ready" && value && <IdleCover />}
+          {status === "ready" && ended && (
+            <Alert variant="warning" role="alert" title="Your session has ended" className="sticky top-2 z-40 mb-6 bg-cyberpanel print:hidden">
+              It has been {SIGN_IN_DAYS} days since you signed in, so nothing more can be saved from this page. Copy anything you need, then{" "}
+              <Link href={`/login?redirect=${encodeURIComponent(pathname)}`} className="text-neon underline">
+                sign in again
+              </Link>
+              .
+            </Alert>
+          )}
+          {status === "ready" && value && <TermsPrompt token={value.accessToken} />}
           {status === "ready" && value && <AppSessionContext.Provider value={value}>{children}</AppSessionContext.Provider>}
         </div>
       </div>

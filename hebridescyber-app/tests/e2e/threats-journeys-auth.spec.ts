@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { signIn } from "./helpers/session";
+import { signIn, TEST_USER } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
 import { COLLEAGUE, ME, OPENED, exposure, mockThreatWatch, openTracker, refused, threatCard, trackerPath, trackerView } from "./helpers/threats";
 import { STATUS_LABELS } from "@/lib/threatWatch/transitions";
@@ -228,7 +228,7 @@ test.describe("accepting a risk", () => {
       tracker: () => now,
       handlers: {
         [`POST ${trackerPath}/risk`]: () => {
-          now = trackerView("risk_requested", { nextStatuses: [], people: [ME, COLLEAGUE], risk: risk({ pending: { requester: ME.id, reason: REASON, requestedAt: OPENED, until, mine: true } }) });
+          now = trackerView("risk_requested", { nextStatuses: [], people: [ME, COLLEAGUE], risk: risk({ pending: { kind: "accept_risk", requester: ME.id, reason: REASON, requestedAt: OPENED, until, mine: true, justification: null } }) });
           return { json: { status: "risk_requested" } };
         },
       },
@@ -249,7 +249,7 @@ test.describe("accepting a risk", () => {
   });
 
   test("a second person approves it from the link, and it's never called a fix", async ({ page }) => {
-    const pending = { requester: COLLEAGUE.id, reason: REASON, requestedAt: OPENED, until, mine: false };
+    const pending = { kind: "accept_risk" as const, requester: COLLEAGUE.id, reason: REASON, requestedAt: OPENED, until, mine: false, justification: null };
     let now = trackerView("risk_requested", { ownerId: COLLEAGUE.id, nextStatuses: [], people: [ME, COLLEAGUE], risk: risk({ pending }) });
     const api = await mockThreatWatch(page, {
       tracker: () => now,
@@ -271,7 +271,7 @@ test.describe("accepting a risk", () => {
   });
 
   test("someone alone on the account has to type it out", async ({ page }) => {
-    const pending = { requester: ME.id, reason: REASON, requestedAt: OPENED, until, mine: true };
+    const pending = { kind: "accept_risk" as const, requester: ME.id, reason: REASON, requestedAt: OPENED, until, mine: true, justification: null };
     const api = await mockThreatWatch(page, {
       tracker: () => trackerView("risk_requested", { nextStatuses: [], risk: risk({ pending, selfApproval: true }) }),
       handlers: { [`POST ${trackerPath}/risk`]: { json: { status: "risk_accepted" } } },
@@ -338,7 +338,8 @@ test("alert settings save what was chosen, and a refused save says so", async ({
 });
 
 test.describe("Cyber Essentials evidence", () => {
-  const scan = { id: "s1", status: "completed", created_at: OPENED, scan_results: [{ results: { findings: [] } }] };
+  // The page asks for this account's own scans, not a team owner's.
+  const scan = { id: "s1", owner: TEST_USER.id, status: "completed", created_at: OPENED, scan_results: [{ results: { findings: [] } }] };
   async function openEvidence(page: Page, answer: { status?: number; json: unknown }) {
     await mockSupabase(page, { subscriptions: [{ plan: "pro", status: "active" }], scans: [scan] });
     await mockApi(page, { "GET /api/threats/ce-evidence": answer, "GET /api/account/ce-assessment": { json: { available: true, answers: [] } } });
@@ -346,7 +347,7 @@ test.describe("Cyber Essentials evidence", () => {
   }
 
   test("a late fix and an accepted risk count against the 14 days", async ({ page }) => {
-    const evidence: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 1, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 1, acceptedLate: 0, gone: 0 };
+    const evidence: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 1, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 1, acceptedLate: 0, notAffected: 0, gone: 0 };
     await openEvidence(page, { json: { evidence } });
     await expect(page.getByText(/1 asset still exposed to a major threat more than 14 days/)).toBeVisible();
     await expect(page.getByText(/Accepting a risk doesn't meet the 14-day requirement/)).toBeVisible();
@@ -404,6 +405,11 @@ test.describe("an admin", () => {
     expect(api.to("POST", "/api/admin/threats")[0].body).toMatchObject({ draft: { slug: "example-flaw", name: "Example flaw", cves: ["CVE-2026-140097"] } });
 
     await expect(editor.getByText("Write a summary.", { exact: true })).toBeVisible();
+    // Publishing asks first, naming the public page.
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toContain("/threats/");
+      void dialog.accept();
+    });
     await editor.getByRole("button", { name: "Publish saved draft" }).click();
     await expect(page.getByText("Not ready to publish: Write a summary.")).toBeVisible();
     await expect(page.getByText(/Published as version/)).toHaveCount(0);

@@ -15,7 +15,8 @@ export const MERGE_FIELD_LABELS: Record<MergeField, string> = {
   link: "The tracked link (every link in the email goes here)",
 };
 
-const FIELD_RE = /\{\{\s*([^{}]{0,40}?)\s*\}\}/g;
+// Spaces are capped: unlimited, "{{" and a long run of spaces takes minutes.
+const FIELD_RE = /\{\{\s{0,20}([^{}]{0,40}?)\s{0,20}\}\}/g;
 
 export type MergeValues = {
   firstName?: string | null;

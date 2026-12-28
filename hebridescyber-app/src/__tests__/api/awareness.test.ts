@@ -273,7 +273,7 @@ describe("campaign results for the customer", () => {
     serve((c) => {
       if (c.table === "phishing_campaigns" && c.filters.some((f) => f[1] === "id")) return { data: { id: CAMP_ID, owner: OWNER, status: "done", window_start: "2026-11-01T00:00:00Z", summary: null, name: "Nov" } };
       if (c.table === "phishing_recipients") return { data: [{ id: "r1", email: "ann@acme.example", first_name: "Ann", last_name: null, department: null, delivery_status: "sent", sent_at: null }] };
-      if (c.table === "phishing_events") return { data: [{ recipient_id: "r1", type: "reported" }] };
+      if (c.table === "phishing_events") return { data: [{ id: "e1", recipient_id: "r1", type: "reported" }] };
       return undefined;
     });
     const res = await call(campaignItem, "GET", { query: { id: CAMP_ID } });

@@ -263,8 +263,8 @@ describe("/api/admin/phishing/campaigns", () => {
 describe("/api/admin/phishing/campaigns/[id]", () => {
   const serve = (over: Record<string, unknown> = {}) => {
     state.respond = (c) => {
-      if (c.table === "phishing_campaigns" && c.op === "select" && c.filters.some((f) => f[1] === "id")) return { data: { ...CAMPAIGN, ...over } };
-      if (c.table === "phishing_recipients" && c.filters.some((f) => f[1] === "id")) return { data: { id: REC_ID, campaign_id: CAMP_ID, owner: "owner-1", email: "ann@acme.example" } };
+      if (c.table === "phishing_campaigns" && c.op === "select" && c.filters.some((f) => f[0] === "eq" && f[1] === "id")) return { data: { ...CAMPAIGN, ...over } };
+      if (c.table === "phishing_recipients" && c.filters.some((f) => f[0] === "eq" && f[1] === "id")) return { data: { id: REC_ID, campaign_id: CAMP_ID, owner: "owner-1", email: "ann@acme.example" } };
       if (c.table === "phishing_recipients") return { data: [{ id: REC_ID, email: "ann@acme.example", first_name: "Ann", last_name: null, department: null, delivery_status: "sent", sent_at: null }] };
       if (c.table === "phishing_events" && c.op === "select") return { data: [] };
       if (c.table === "phishing_campaigns" && c.op === "select") return { data: [] };

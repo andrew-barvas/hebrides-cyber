@@ -79,7 +79,13 @@ jobs:
           AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
           AZURE_OPENAI_KEY: ${{ secrets.AZURE_OPENAI_KEY }}
           AZURE_OPENAI_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_DEPLOYMENT }}
+          # A post held for review (it named a customer domain) is emailed here.
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
           # Passed as env, never spliced into the script; the script validates the date.
           BRIEF_DATE: ${{ inputs.date }}
           BRIEF_FORCE: ${{ inputs.force }}
+          # The brief's "New from Hebrides Cyber" section appears only when this is "true" and the
+          # public-pages switch is on, so a permanent post never links to an advisory page that 404s.
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
         run: npm run newsletter:daily

@@ -1,7 +1,7 @@
 # Threat Watch: design and phased build plan
 
-**Status: phases 1 to 6 and 7a built (2026-12-16), behind `THREAT_WATCH_ENABLED`
-(off by default); phase 7b is design only.** The "Built" note under
+**Status: phases 1 to 6, 7a (2026-12-16) and 7b (2026-12-17, migration 103)
+built, behind `THREAT_WATCH_ENABLED` (off by default).** The "Built" note under
 each phase in §18 says exactly what exists. No page, email, pricing or marketing copy may describe a part of
 Threat Watch until the phase that builds it has merged and deployed. Owner decisions are tracked as
 OT items in the private repo's `docs/OWNER-TODO.md` (see §17).
@@ -95,7 +95,7 @@ running the agent, or a Kit Watch item. Each row shows:
 | Asset | Hostname or device name, with its type |
 | Verdict | Exposed, Possibly exposed, Not seen or Couldn't check, shown with an icon and text (never colour alone) |
 | Confidence | High, Medium or Low, with the reason in words ("Agent reported the installed .NET update list") |
-| Evidence | Expandable: source, observed values, matched rule, catalogue version, time |
+| Why we say this | Expandable: source, observed values, matched rule, catalogue version, when we saw it and when we worked the answer out. On the exposures page, also how bad the flaw is, the chance of attack and the priority for you, each on its own |
 | First seen / last checked | Dates, plus "checked 3 hours ago" |
 | Fix status | From the fix tracker (§3.4) |
 
@@ -147,6 +147,11 @@ Per asset and threat:
   078).
 - **Status:** Open → In progress → Patched (awaiting check) → Verified fixed,
   or Risk accepted (§4.3).
+- **Deadline:** 14 days for a threat CISA lists or that is rated critical,
+  otherwise the account's own days for that severity. An account on Agency can
+  also set 1 to 14 days for assets marked high importance
+  (`sla_policies.threat_important_days`, 167), which only ever brings a
+  deadline forward. It applies to exposures that open after it's set.
 - **Patched date**, entered by the customer or taken from agent evidence (the
   date the KB was installed).
 - **Accepted risk:** a reason, an expiry (90 days at most) and approval by a
@@ -242,7 +247,24 @@ assets, rather than a list to read.
 - **"What we can't see":** a coverage panel listing websites with no scan in
   14 days, devices whose agent hasn't reported for 7 days, office kit with no
   version recorded, and assets whose verdict is Couldn't check. It's shown on
-  the board, because "Not seen" is only as good as what we can see.
+  the board, because "Not seen" is only as good as what we can see. Under it,
+  when CISA's list and the vendor advisories were last read in full and when
+  the answers were last worked out (`sourceFreshness.ts`): 12 hours is late,
+  and a record we can't read is "Couldn't check". Each exposure also says when
+  its answer was worked out, which can be later than the scan behind it.
+- **"New flaws in things you run":** a board panel (Pro and up) comparing the
+  automatic list (§3.9) with the software and versions last seen on the
+  account's websites, services, devices and office kit (`ownedMatches.ts`,
+  `ownedList.ts`, `GET /api/threats/listed`). No person has checked these
+  entries and they have no match rules, so it only says "Older than the fix"
+  or "Check the version". An entry whose fix is installed is counted, not
+  listed, and only when the version is later than everything the maker lists. A
+  Linux package, an ESR or LTSC release, NetScaler, companion software ("Edge
+  WebView2 Runtime") and a version it can't order are always "Check the
+  version". Windows is compared only with the update for that version of
+  Windows, and one older than any the maker still updates is a check. Flaws in a published threat are left out,
+  because the board answers those. Worked out when asked for, stored nowhere,
+  and never alerted on: a name match is too weak to email anyone about.
 - **Mitigations:** a record of a compensating control ("blocked at the
   firewall", "service turned off") with who and when. It lowers the
   priority score and appears in reports, but it isn't a fix: the exposure
@@ -251,8 +273,9 @@ assets, rather than a list to read.
   affected with one of the five CycloneDX justifications (component not
   present, vulnerable code not present, vulnerable code not in the execute
   path, vulnerable code can't be controlled by an attacker, inline mitigations
-  already exist) and a note. It needs a second person's approval, like a risk
-  acceptance. It reopens if later evidence shows the asset Exposed. Statements
+  already exist) and a note. It needs a second person's approval, unless
+  nobody else on the account could approve (§6.3). It reopens if later
+  evidence shows the asset Exposed. Statements
   export as a CycloneDX VEX document per threat.
 - **Tickets:** create a ticket (Jira, Linear, GitHub, ServiceNow, through the
   existing ticket integration) from one exposure or in bulk. The ticket is
@@ -278,6 +301,96 @@ assets, rather than a list to read.
 - **Trends:** percentage fixed within the deadline, median time to fix, and
   open Exposed over time, by month, from `threat_exposure_events`. They
   appear on the dashboard and in reports.
+
+### 3.9 Public advisory pages
+
+Design: `docs/superpowers/specs/2026-12-19-public-threat-advisories-design.md`.
+Every published threat is public at `/threats/<slug>`, and listed at
+`/threats` (owner decision 2026-12-19: always public, no per-threat switch).
+Retired threats keep their page with a "No longer tracked" banner.
+
+- **Content:** the published snapshot only, read server-side through
+  `src/lib/threatWatch/publicAdvisories.ts`. The snapshot's rules, safe checks
+  and change note, exposure data and authors never leave the server. No anon
+  RLS policy is added.
+- **What's changed:** a dated log on each advisory (`changeLog.ts`), worked out
+  by comparing its published versions: CVEs added, fix advice updated, our
+  automatic check going live. It adds the days CISA listed a CVE, exploit code
+  was first seen in public, and we stopped tracking it. Fixed sentences only:
+  never the change note, nor what a rule matches. Left out if any version
+  can't be read.
+- **Call to action:** sign-up plus the general free check, with the line that
+  the free check doesn't test for the vulnerability. Signed-in customers get a
+  link to their own "Am I affected?" page.
+  Retired threats offer sign-up only, since the engine no longer checks them.
+- **Address:** a threat's slug is fixed at its first publish (`saveDraft`
+  answers `409`), because the brief and the feed link to it for good.
+- **Menu links:** the header and footer link to `/threats` only while the
+  pages are on (`advisoryNav.ts`, read at most once a minute, hidden if the
+  read fails or takes over a second).
+- **Also:** new advisories go into `/feed.xml` (30 days, keyed on first
+  publish), the sitemap, and the daily brief's "New from Hebrides Cyber"
+  section (threats first published the day before). Retired threats are never
+  announced.
+- **Threats-only feed:** `/threats/feed.xml` has one item for each published
+  advisory and each entry on the automatic list, at most 100. The `/threats`
+  page links to it.
+- **Gated** by `THREAT_WATCH_ENABLED` and the `threat_watch.public_pages`
+  kill switch. An unreadable switch counts as off, and the pages return 404.
+  Results are cached in process for 5 minutes.
+
+#### The automatic list
+
+Design: `docs/superpowers/specs/2026-12-23-exploited-now-design.md`. The first
+part of `/threats` is automatic: every CVE CISA has added to its KEV list since
+2026-12-15, plus the vendor and NCSC advisories that qualify for a draft
+(§20.3), one entry per CVE, for 60 days. Each keeps its own page at
+`/threats/cve-...`.
+
+- **Separate from threats:** it reads `exploited_vulnerabilities` (migration
+  110) and `threat_advisory_facts` (102), never `threats`, so nothing here
+  reaches the engine or an alert. The board only compares it with what an
+  account runs (§3.8). Drafts stay drafts.
+- **Sync:** `emerging-threats.yml`, every six hours. The vendor step stores the
+  facts; the last step, `sync-exploited-list.ts` (`exploitedList.ts`), copies
+  CISA's list and removes what CISA withdraws. Both stamp `threat_watch_runs`.
+  The page shows CISA's last check, and warns when either failed or CISA's is
+  over 12 hours old.
+- **Text:** `vulnText.ts` picks fixed sentences by stored fact: who reports it,
+  what that kind of flaw can do (`vulnKinds.ts`), the score, the affected
+  versions and the named updates. CISA's description is quoted. No AI, and a
+  vendor's silence is reported as such.
+- **Search and filters** (`vulnFilter.ts`, `ThreatBrowser.tsx`): status, vendor,
+  type of flaw, weakness (CWE), likelihood (EPSS), date, source and order, over the automatic entries and our own
+  advisories. Kept in the address. Misspellings are forgiven only when nothing
+  matches as typed, never for a term with a digit in it.
+- **Weakness and likelihood** (123): the CWEs are the ones CISA states, and the
+  scores are FIRST's. An entry without one never matches that filter. No feed
+  states ATT&CK techniques, so there is no filter for them.
+- **Saved searches** (142): someone signed in can ask for an email when
+  something new matches a search (`threatSearches.ts`, sent by
+  `send-threat-search-emails.ts` after the sync). One email a day at most, each
+  entry once. What is about to go out is recorded first and put back if the
+  send fails. Near spellings are left out.
+- **Following without an account** (162): "Follow Cisco" on `/threats` takes an
+  email address and the filters (`threatFollows.ts`, `/api/threat-follows`).
+  One confirmation goes out, and nothing else until its button is pressed, as
+  mail filters open links. The answer never says whether an address is known.
+  Every email has a link to stop, and mail apps' own unsubscribe button works
+  (RFC 8058); stopping deletes the row, and a request nobody confirms goes
+  after 7 days. Limits: 10 requests an hour per caller, 3 a day per address,
+  20 confirmations and 40 list emails a day in all, 10 follows an address.
+  The last two protect the sending allowance alerts depend on: whoever waited
+  longest goes first, and the job's log warns when someone has to wait.
+- **As data:** `/threats/list.json` and `/threats/list.csv` give the list, with
+  the same filters as the page's address (`listDownload.ts`). Each of our own
+  advisories is also at `/threats/csaf/hc-<slug>.json` in CSAF 2.0 (`csaf.ts`),
+  profile `csaf_base`. It holds only what the published version says.
+- **Our advisory wins:** the list links to a published threat with the same
+  CVE, and the CVE's address redirects to it.
+- **RSS** gets one item a day (14 days); the **sitemap** gets every CVE page.
+- **Switch:** `threat_watch.auto_list` hides it without touching our own
+  advisories. `threat_watch.public_pages` hides both.
 
 ## 4. Data model
 
@@ -628,6 +741,14 @@ account owner or a team admin. A single-user account approves its own request
 after a typed confirmation, and the record says "self-approved". Approving,
 rejecting and expiring are all audited.
 
+A "not affected" statement (phase 7b) follows the same rule, decided by
+whether anyone else on the account could approve: an owner whose team has no
+admin approves their own, with no typed confirmation. That is worked out from
+the team at approval time, never stored. A self-approved statement says so in
+the audit log, on the fix tracker and in the VEX export. It stays valid when
+the account later gains an admin; statements asked for after that need the
+admin.
+
 ### 6.4 RLS summary
 
 - `threat_exposures`, `threat_assets`, `threat_exposure_events`,
@@ -743,6 +864,49 @@ and the on-call integration, if there is one. If it is still `open` at 7 days,
 the job escalates again, and the item appears at the top of the weekly fix
 email. Escalation timings are per-account settings with these defaults.
 
+### 8.4a Likelihood history (migration 140)
+
+`likelihood.ts` keeps how each CVE's EPSS score has moved. Both six-hourly
+refreshes record the days it changed by a whole point or more, at most 60 a CVE
+(`cve_likelihood`), so the table doesn't grow with time. The board, the advisory
+pages and the automatic pages then say, for example, "Up from 2% on 25 Nov 2026
+to 34% now", against 30 days ago or the first score kept. If the history can't
+be read, they say nothing about it.
+
+### 8.5 Change alerts (migration 123)
+
+`changeAlerts.ts` tells an account when something changes about a published
+threat it has an unfixed exposure to, first seen before the change:
+
+- **Likelihood:** a CVE's EPSS score rises by 0.2 or more, or crosses 0.5,
+  measured from the score last alerted on (`threat_cves.epss_alert_base`). A
+  slow drift adds up; a fall never alerts.
+- **Fix advice:** a source changes the fixes or workarounds in an advisory it
+  revised. A first sighting, an older revision or an empty answer doesn't count.
+- **A new stage** (167): exploit code for a CVE becomes public, CISA lists it as
+  used in attacks, or CISA ties it to ransomware. Each is told once. What was
+  already true when we first looked a CVE up isn't news, and that first look
+  isn't done until CISA's list and both exploit indexes were read. Nor is
+  anything after 14 days without a look, or an old CISA date we read late. The message says that
+  exploit code exists, and never links to it.
+
+One message per account and threat, by email, Slack and Teams, through the same
+routing and lease as §8.3. The ledger `threat_change_alerts` stops repeats and
+retries only the channel that failed. `threat_alert_routes.change_alerts`
+switches it off, and what happened while it was off is never sent later.
+
+### 8.6 Alert history and the review queue
+
+- **What we sent.** `GET /api/threats/alert-history` (`alertHistory.ts`), under
+  the alert settings: 90 days of alerts sent, reminders, ones we gave up on and
+  ones still waiting. Sent and failed ones come from `audit_logs`, because the
+  ledger drops an exposure's rows once it is dealt with. The raw send error
+  stays on the server: it can hold a webhook address.
+- **Drafts waiting for us.** `draftDue.ts` gives each draft a review target: a
+  day when exploited, three for a CVSS of 9 or more, otherwise two weeks. The
+  admin tab shows and sorts by it, and `threat-drafts-due.yml` emails us daily
+  while any are due. These are our own targets, not a promise to customers.
+
 ## 9. Audit log
 
 All writes go through `logAuditEvent` (`audit.ts`), best-effort, never gating
@@ -774,8 +938,8 @@ form:
 
 Engine-driven events have `actor: null` with `metadata.source` set to the job
 name. **Export:** `GET /api/account/audit-export?prefix=threat&format=csv|json`
-(session, account owner or team admin, the account's own rows, 90 days per
-request, rate limited). Admins keep the existing Audit tab.
+(session, account owner or a team admin or auditor, the account's own rows, 366
+days per request, rate limited; see "activity log" in [API.md](API.md)). Admins keep the existing Audit tab.
 `threat_exposure_events` is the customer-visible history. The audit log is
 the tamper-evident record.
 
@@ -821,16 +985,20 @@ workflows can be skipped or delayed without warning. So:
   dispatches the workflow when no run has started in the last 3 hours.
 - A **staleness check** in the existing daily `db-size-guard` style emails the
   admin when `last_success_at` is older than 12 hours, and the admin panel
-  shows it.
+  shows it. Customers see it too (TW-12): past the same limit the board and
+  each threat's page carry a "running late" notice, and "not checked yet"
+  always says when the last complete check was.
 
 ### 10.4 Kill switch and feature flag
 
 - `THREAT_WATCH_ENABLED` (env, default off) hides every page and route
   (`404`) and stops the jobs. This lets each phase merge dark.
 - An admin kill switch row (the `tool_kill_switches` pattern) has separate
-  switches for `threat_watch.alerts`, `threat_watch.safe_checks` and
-  `threat_watch.webhooks`, so one misbehaving part can be stopped without a
-  deploy.
+  switches for `threat_watch.alerts`, `threat_watch.safe_checks`,
+  `threat_watch.webhooks`, `threat_watch.public_pages` (the public advisory
+  pages, feed items, sitemap entries and brief section, §3.9) and
+  `threat_watch.auto_list` (the automatic list, §3.9), so one
+  misbehaving part can be stopped without a deploy.
 
 ### 10.5 Errors and monitoring
 
@@ -965,6 +1133,11 @@ product (OT-74, closed):
 | Mitigations, "not affected" statements, tickets (phase 7) | – | ✓ | ✓ | ✓ | ✓ |
 | Report builder, scheduled reports, trends (phase 7) | – | ✓ | ✓ | ✓ | ✓ |
 | Cross-threat exposures API and VEX export (phase 7) | – | – | ✓ | – | ✓ |
+
+Since the public advisory pages (§3.9), a threat's card content (summary,
+fixes, sources) is public. What the plans pay for is "Am I affected?", the
+alerts and the fix tracking. The product page (`/threat-watch`) carries a short
+version of this table: change both together.
 
 Phase 7's rows follow the confirmed split: per-host tools on Pro and up and
 both Lookout plans, API on Agency and Lookout Assured.
@@ -1297,17 +1470,16 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
     `threat_exposure.status_changed`/`.assigned`, `threat_alert_route.updated`,
     `webhook.events_changed`, `webhook_delivery.redelivered`/`.dead`,
     `api_key.scopes_changed`, `audit_log.exported`.
-    `GET /api/account/audit-export` (CSV or JSON, at most 90 days) for the
-    owner or a team admin.
+    `GET /api/account/audit-export` (CSV or JSON, at most 366 days) for the
+    owner, or a team admin or auditor.
   - Kill switches `threat_watch.alerts` and `threat_watch.webhooks` on the
     admin Threats tab.
   - Deviations:
     - `audit_logs` gained an `owner` column: engine events have no actor, and
       the export filters on it. Rows from before 094 have none and aren't
       exported (no backfill).
-    - A key without the scope gets `403 insufficient_scope` on the Threat
-      Watch routes; the older `/api/v1` routes answer `401` for a missing
-      scope, as they do for a bad key.
+    - A key without the scope gets `403 insufficient_scope`. The older
+      `/api/v1` routes answered `401` until December 2026.
     - `PATCH /api/v1/threats/{slug}/exposures/{id}` (`threats:write`, opt-in)
       came forward from phase 5; risk acceptance stays in the dashboard.
     - Alert runs hold a 20-minute lease on the `alerts` run row, so the two
@@ -1510,7 +1682,9 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - Reports (`fixReport.ts`): "Major threats and how they were fixed" in the
     evidence pack (the last year) and the Lookout report (its period), on the
     page, in HTML and in PDF, with no browser. If the record can't be read the
-    section says so; with nothing to show it's left out.
+    section says so; with nothing to show it's left out. The Lookout analyst
+    can also put a still-open threat in the report's fix list
+    (`lookoutThreatItems.ts`).
   - Weekly fix email: threats still open after the second escalation come
     first; checks failing for 48 hours or more come last. Either is enough to
     send the email. `weekly-fix-email.yml` passes `THREAT_WATCH_ENABLED`.
@@ -1695,10 +1869,92 @@ There are eight PRs (phases 1 to 6, then 7a and 7b), each shippable behind
   - The PDFs render without Chromium and pass the existing PDF tests'
     checks.
   - Verifying a fix closes its ticket; resolving a ticket queues a recheck.
-  - A `not_affected` statement needs a second person and reopens on new
-    Exposed evidence.
+  - A `not_affected` statement needs a second person (unless nobody else on
+    the account could approve; the user decided this on 2026-12-18) and
+    reopens on new Exposed evidence.
   - The VEX export validates against the CycloneDX 1.5 schema.
 - **Depends on:** phase 7a; phase 6 for reports across clients.
+- **Built (2026-12-17):**
+  - Migration 103: `not_affected` joins the exposure statuses; the statement
+    (`vex_justification`, `vex_detail`) is stored on the request and, once
+    approved, on the exposure; `ticket_links` gains `exposure_id` (cascades
+    with the exposure) and `resolved_seen_at`; `scheduled_reports` gains
+    `created_by` (ON DELETE SET NULL) and the `threat_portfolio` kind.
+    `threat_risk_approved_expires` (097)
+    now asks for an end date only on an accepted risk, since a statement has
+    none. `tests/db/threatNotAffected.db.test.ts` covers the checks and that a
+    deleted login or view leaves the report waiting rather than blocking.
+  - **"Not affected" statements** (`riskAcceptance.ts`, the fix tracker's
+    "Mark not affected"). A request is `threat_risk_acceptances.kind =
+    'not_affected'` and reuses the `risk_requested` status. The owner or a
+    team admin asks; someone else approves. **When nobody else on the account
+    could approve** (no team admin, read from the team at approval time;
+    `noOtherApprover()`), whoever asked approves it themselves, with no typed
+    confirmation. The audit entry carries `self_approved: true`, the tracker
+    shows "self-approved", and the VEX export adds a note to `detail`
+    (CycloneDX 1.5 has no approver field). An approval given that way stays
+    valid when an admin joins; new statements then need the admin. It reopens
+    only when a run sees the asset Exposed with changed evidence
+    (`evidenceChanged`), and gets a new deadline. `SETTLED_STATUSES` (closed
+    plus `not_affected`) replaces `CLOSED_STATUSES` wherever "no work left"
+    was meant; retention still deletes only closed rows. It is never counted
+    as fixed: fix rates, evidence, trends, VEX and reports count it on its own.
+  - **Justifications**: the five CISA/OpenVEX names are stored, because they
+    describe the asset rather than the code, and each is mapped to CycloneDX
+    1.5's list on export (`vexJustifications.ts`), the original kept as a
+    property. The plan said "CycloneDX justifications"; this keeps both.
+  - **Tickets** (`threatTickets.ts`): from the fix tracker or in bulk (50 at a
+    time), through `findTicketIntegration()` and the existing Jira/Linear
+    clients, on the `ticket_links` ledger (`check_id = threat_watch.<slug>`,
+    `target_host` the asset key). A verified fix closes the ticket with a
+    comment when the integration's auto-close is on. A ticket resolved in the
+    tracker asks for a recheck (`requestRecheck`, `source: "ticket_resolved"`,
+    phase 5's limits and allowlist): resolving a ticket never marks anything
+    fixed. The poll runs at the end of the Threat Watch job (50 open tickets
+    per account per run), not in the scan ticket sync, and retries closing a
+    ticket whose close failed. A recheck refused for the hourly limit or a
+    busy asset waits for the next run.
+  - **VEX**: `GET /api/v1/threats/{slug}/vex` (Agency, `threats:read`), one
+    entry per CVE per asset, validated in tests against the vendored
+    CycloneDX 1.5 schema (`tests/fixtures/cyclonedx-1.5/`, SHA-256 in its
+    README) with ajv. `not_affected` only for an approved statement,
+    `resolved` only for a verified fix, Couldn't check is `in_triage`.
+  - **Reports** (`reportBuilder.ts`, `/dashboard/threats/report`, linked from
+    the board as "Reports"): run now as PDF, CSV or JSON
+    (`GET /api/threats/report`, 20 an hour), or by email on a schedule. The
+    PDF is drawn by `htmlPdf.ts`, so it needs no browser, and the one-page
+    board summary is tested to stay one page at 400 rows. A report reads at
+    most 1,000 rows, counts the rest and says so; each list in the PDF prints
+    150 and points to the CSV. Every part that couldn't be read says
+    "Couldn't check" in its place, never zero.
+  - **Scheduled reports** are `scheduled_reports` rows with `kind =
+    'threat_watch'`, sent by the existing scheduled-reports job
+    (`threatReportSchedule.ts`). Each needs a saved view, which is read as
+    whoever chose it while they are still on the account; a deleted view
+    leaves it waiting for another, never widened to everything. The plan,
+    the Threat Watch switch and the recipients are checked again at each
+    send. **Recipients are the account owner and its team only** (the user's
+    decision): anyone else is refused on setup and skipped at send. The scan
+    report API now touches only `kind = 'scan'` rows, and a Threat Watch PDF
+    never makes the job install Chromium. The job runs on GitHub's schedule,
+    so the page promises "the first run after it falls due", not a time
+    (OT-87).
+  - **Trends** (`trends.ts`, on the board and the reports page): by month, the
+    share of confirmed fixes made within their deadline, the median time to
+    fix and how many exposures were open and Exposed at the month's end,
+    replayed from `threat_exposure_events`. A report whose view was cut at
+    its row limit has no trends rather than partial ones.
+  - **The internal all-clients report** (`portfolioReport.ts`; the user's
+    decision): `?format=pdf` on the portfolio route, and by email as
+    `scheduled_reports` kind `threat_portfolio` (migration 103 adds it), Agency
+    only. It is kept apart from the client-ready report: its own module,
+    route, file name (`internal-...`) and kind, no white-label branding, and
+    "Internal: lists all your clients, not for sending to a client" on every
+    page (`renderHtmlPdf`'s new `pageBanner`) and in the email. Recipients are
+    the account's own people; the plan, the Threat Watch switch, the clients
+    the account can see that day and the recipients are checked at every
+    send. A list of clients that can't be read fails the send and leaves it
+    due.
 
 **Order and size:** 1 (M) → 2 (L) → 3 (M–L) → 4 (M) → 5 (L) → 6 (M) →
 7a (M) → 7b (M). Phase 4 can run after phase 2 in parallel with phase 3, if
@@ -1905,14 +2161,14 @@ this when it dispatches `scheduled-scans.yml`.
 
 **Built: a schedule watchdog** (`.github/workflows/schedule-watchdog.yml`).
 
-- **When it runs.** It runs when any of six frequently scheduled workflows
-  completes (`workflow_run`), and on its own cron. Those six are Uptime,
-  Uptime sync, Phishing awareness jobs, Scheduled Reports, Publish scheduled
-  blog posts and Device Inventory Match.
+- **When it runs.** It runs when any other scheduled workflow completes
+  (`workflow_run`), and on its own cron. Until 27 December 2026 it was six of
+  them: Uptime, Uptime sync, Phishing awareness jobs, Scheduled Reports, Publish
+  scheduled blog posts and Device Inventory Match.
 - **What it does.** Each time, it looks at the newest `schedule` or
   `workflow_dispatch` run of `emerging-threats.yml`. A cancelled or skipped
   run doesn't count. If none started in the last 3 hours, it dispatches one.
-- **Expected effect.** Each of the six workflows arrives about twice a day,
+- **Expected effect.** Each of the first six workflows arrives about twice a day,
   at its own times. That should give the job several more chances a day.
   This is to be measured, not promised: OT-87 asks the owner to count a
   week's runs after merge.
@@ -1924,7 +2180,11 @@ this when it dispatches `scheduled-scans.yml`.
   dispatched run waits behind one that is still running. E-79's dispatch of
   the scan worker is unchanged.
 
-**Recommended next (owner, OT-87).** Use a scheduler outside GitHub. The
+**Since built: the job clock** (`docs/WORKFLOWS.md`), which starts this job at its
+own cron times once the owner turns it on. It replaces the recommendation below;
+the watchdog stays as the fallback.
+
+**Recommended at the time (owner, OT-87).** Use a scheduler outside GitHub. The
 simplest is a schedule-triggered Azure Container Apps Job running
 `threats:check` and `threats:advisories`, alongside the scan-worker job once
 `scan-workers.tf` is applied. That removes the dependency on GitHub's
@@ -2012,3 +2272,27 @@ so the curator can see when two sources disagree.
 **What customers see is a separate decision.** Nothing changes for them here.
 Showing a score, versions, KB numbers or "restart needed" on the board would
 need new fields in the draft that a curator confirms before publishing.
+
+### 20.11 Other makers, through NVD
+
+Cisco, Fortinet, Palo Alto Networks, SonicWall and most other makers publish
+their own advisories, but the terms on the sites we checked bar automated
+reading or commercial reuse. The makers also give the same facts to the CVE
+programme, and NVD republishes them for services to use. So `nvdFeed.ts` reads
+NVD, asking for one maker at a time by its CVE source id (`NVD_VENDORS`: 20
+makers and three sources for WordPress plugins).
+
+- **What qualifies:** CISA's assessment says it is being exploited, or CVSS 9.0
+  or more over the network with no sign-in and no click.
+- **What is kept:** product, versions, fixed versions, score, weakness and the
+  maker's advisory address. NVD's descriptions are not stored.
+- **Drafts:** one per maker's advisory, so an Apple update that fixes 30 flaws
+  is one draft. A plugin's flaw is listed but drafted only if exploited.
+- **Limits:** NVD asks for six seconds between requests, which the job keeps to
+  with or without `NVD_API_KEY`. Each maker is tried three times. One that still
+  fails is reported, and the others are stored.
+- **Notice:** NVD asks services to show "This product uses data from the NVD API
+  but is not endorsed or certified by the NVD." It is on `/threats`, on each
+  entry that uses NVD, and in the JSON download (`nvdNotice.ts`).
+- **A source id that NVD no longer lists** fails the run, so a maker can't go
+  quiet unnoticed.

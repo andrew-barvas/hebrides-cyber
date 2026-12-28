@@ -16,21 +16,26 @@ export default function ScanDiffPage() {
   const [targetUrl, setTargetUrl] = useState<string | null>(null);
   const [scans, setScans] = useState<ScanListEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     if (!params?.id) return;
     (async () => {
-      const { data } = await supabase.from("scan_results").select("results").eq("scan_id", params.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await supabase.from("scan_results").select("results").eq("scan_id", params.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+      if (error) throw new Error(error.message);
       const url = (data?.results as { target_url?: string } | undefined)?.target_url;
       if (!url) {
         setLoading(false);
         return;
       }
       setTargetUrl(url);
-      const list = await listCompletedScansForTarget(url);
+      const list = await listCompletedScansForTarget(url, params.id);
       setScans(list);
       setLoading(false);
-    })();
+    })().catch(() => {
+      setLoadFailed(true);
+      setLoading(false);
+    });
   }, [params?.id]);
 
   return (
@@ -48,6 +53,10 @@ export default function ScanDiffPage() {
 
       {loading ? (
         <Skeleton className="h-64 rounded-xl" />
+      ) : loadFailed ? (
+        <Alert variant="danger" title="We couldn't load these scans">
+          Reload the page to try again.
+        </Alert>
       ) : !targetUrl || !params?.id ? (
         <Alert variant="danger" title="Could not load this scan">
           It may have been deleted, or it hasn&apos;t finished yet.{" "}

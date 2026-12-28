@@ -71,8 +71,11 @@ describe("loadScoreHistory", () => {
     ({
       from: (table: string) => {
         const q: Record<string, unknown> = {};
+        let laterPage = false;
         for (const m of ["select", "eq", "gte", "lte", "order", "limit", "in"]) q[m] = () => q;
-        q.then = (r: (v: unknown) => void) => r(tables[table] ?? { data: [], error: null });
+        // The page after the last row: always empty here (pagedRead.ts asks for it).
+        q.gt = () => ((laterPage = true), q);
+        q.then = (r: (v: unknown) => void) => r(laterPage ? { data: [], error: null } : tables[table] ?? { data: [], error: null });
         return q;
       },
     }) as unknown as SupabaseClient;
@@ -80,7 +83,7 @@ describe("loadScoreHistory", () => {
   it("groups monitored sites' scored scans by host and skips unscored ones", async () => {
     const history = await loadScoreHistory(
       db({
-        monitored_targets: { data: [{ target_url: "https://shop.example.com" }], error: null },
+        monitored_targets: { data: [{ id: "m1", target_url: "https://shop.example.com" }], error: null },
         scans: { data: [{ id: "s1", target_url: "https://shop.example.com/", created_at: "2026-10-10T00:00:00Z" }, { id: "s2", target_url: "https://other.example.com", created_at: "2026-10-11T00:00:00Z" }, { id: "s3", target_url: "https://shop.example.com", created_at: "2026-10-12T00:00:00Z" }], error: null },
         scan_results: { data: [{ scan_id: "s1", score: 70 }, { scan_id: "s2", score: 10 }, { scan_id: "s3", score: null }], error: null },
       }),
@@ -108,6 +111,6 @@ describe("loadScoreHistory", () => {
   it("is null on a read failure, and loadReportTrends then reports no trend", async () => {
     const broken = db({ scans: { data: null, error: { message: "boom" } } });
     expect(await loadScoreHistory(broken, "o", new Date(), new Date())).toBeNull();
-    expect(await loadReportTrends(broken, "o", "2026-10-01", "2026-10-31")).toEqual({ available: false, sites: [], average: [] });
+    expect(await loadReportTrends(broken, "o", "2026-10-01", "2026-10-31")).toEqual({ available: false, failed: true, sites: [], average: [] });
   });
 });

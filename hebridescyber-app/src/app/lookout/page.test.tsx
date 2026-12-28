@@ -25,6 +25,11 @@ describe("/lookout", () => {
     for (const price of ["£149", "£299", "£399 a quarter", "£1,490 a year", "£799 a quarter", "£2,990 a year"]) expect(t).toContain(price);
   });
 
+  it("says how many sites each plan covers", () => {
+    const t = text();
+    for (const sites of ["Up to 3 monitored sites", "Up to 10 monitored sites"]) expect(t).toContain(sites);
+  });
+
   it("makes none of the claims the brand rules forbid, and names no tools", () => {
     const t = text();
     expect(t).not.toMatch(/24\/7 monitoring(?! or incident response)/);

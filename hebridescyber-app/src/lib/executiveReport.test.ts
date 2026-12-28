@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { collectWhatToLog, escapeHtml, incompleteChecks, plainText, prioritise, ratingFor, renderExecutiveReportHtml, safeLogoUrl, REPORT_MUTED, REPORT_TEXT, type ExecutiveReportInput } from "./executiveReport";
+import { collectWhatToLog, escapeHtml, plainText, prioritise, ratingFor, renderExecutiveReportHtml, safeLogoUrl, REPORT_MUTED, REPORT_TEXT, type ExecutiveReportInput } from "./executiveReport";
 import { buildTriageIndex, EMPTY_TRIAGE_INDEX, type TriageDbRow } from "./findingTriage";
 import type { Finding } from "./scanners";
 
@@ -22,6 +22,14 @@ function input(over: Partial<ExecutiveReportInput> = {}): ExecutiveReportInput {
 
 const triageRow = (checkId: string, state: TriageDbRow["state"]): TriageDbRow => ({
   id: "1", owner: "o", target_host: "www.example.com", check_id: checkId, state, reason: "internal note", expires_at: null, created_by: null, created_at: "", updated_at: "",
+});
+
+describe("the summary", () => {
+  it("is labelled only when the AI wrote it", () => {
+    expect(renderExecutiveReportHtml(input({ results: { summary_by_ai: true } }))).toContain("Written by AI");
+    expect(renderExecutiveReportHtml(input())).not.toContain("Written by AI");
+    expect(renderExecutiveReportHtml(input({ summary: null, results: { summary_by_ai: true } }))).not.toContain("Written by AI");
+  });
 });
 
 describe("helpers", () => {
@@ -51,17 +59,16 @@ describe("helpers", () => {
     ];
     expect(prioritise(list).map((x) => x.title)).toEqual(["crit", "kev", "epss", "easy", "hard", "unrated", "unrated2"]);
   });
-  it("lists only checks that did not finish", () => {
-    expect(incompleteChecks({ tls: { status: "checked" }, dns: { status: "error" }, ports: { status: "partial" }, waf: { status: "not_configured" }, extended: { status: "error" }, n: null, s: "x" })).toEqual([
-      { name: "dns", status: "error" },
-      { name: "ports", status: "partial" },
-      { name: "waf", status: "not_configured" },
-    ]);
-    expect(incompleteChecks(null)).toEqual([]);
-  });
 });
 
 describe("renderExecutiveReportHtml", () => {
+  it("names a deep check that failed, and never says every check completed", () => {
+    const html = renderExecutiveReportHtml(input({ results: { tls: { status: "checked" }, extended: { deepTls: { status: "error" } } } }));
+    expect(html).toContain("Detailed encryption check");
+    expect(html).not.toContain("Every automated check in this scan completed");
+    expect(renderExecutiveReportHtml(input())).toContain("Every automated check in this scan completed");
+  });
+
   it("prints text in the shared dark report colours, not the old hard-to-read grey", () => {
     const html = renderExecutiveReportHtml(input());
     expect(html).toContain(`color: ${REPORT_TEXT}`);
@@ -104,6 +111,11 @@ describe("renderExecutiveReportHtml", () => {
     expect(renderExecutiveReportHtml(input({ branding: { logoUrl: "https://cdn.test/l.png" } }))).toContain("<h1>Security Report</h1>");
   });
 
+  it("names the client it was made for, escaped, and only when there is one", () => {
+    expect(renderExecutiveReportHtml(input({ clientName: "Smith <& Sons>" }))).toContain("Prepared for Smith &lt;&amp; Sons&gt;");
+    expect(renderExecutiveReportHtml(input({}))).not.toContain("Prepared for");
+  });
+
   it("escapes finding text and branding so a hostile value cannot inject markup", () => {
     const html = renderExecutiveReportHtml(input({ findings: [f({ title: `<img src=x onerror="alert(1)">`, severity: "high", detail: "<script>x</script>" })], branding: { name: `"><script>y</script>` } }));
     expect(html).not.toContain("<script>");
@@ -124,11 +136,11 @@ describe("renderExecutiveReportHtml", () => {
   it("says which checks did not finish, singular and plural", () => {
     const one = renderExecutiveReportHtml(input({ results: { dns: { status: "error" } } }));
     expect(one).toContain("Checks that did not finish");
-    expect(one).toContain("dns — could not complete");
+    expect(one).toContain("DNS and email protection — could not complete");
     expect(one).toContain("it was not able");
     const two = renderExecutiveReportHtml(input({ results: { dns: { status: "error" }, ports: { status: "partial" }, waf: { status: "not_configured" } } }));
     expect(two).toContain("they were not able");
-    expect(two).toContain("ports — completed only in part");
+    expect(two).toContain("Open ports — completed only in part");
   });
 
   it("handles an unscored scan with no findings, no summary and no scan date", () => {

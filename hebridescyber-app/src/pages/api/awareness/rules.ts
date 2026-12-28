@@ -37,7 +37,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const access = await awarenessCaller(req, res, ROUTE, await authenticateApiRequest(req), "editRules");
   if (!access) return;
   const audit = (action: string, id: string, metadata: Record<string, unknown>) =>
-    logAuditEvent(supabaseAdmin, { actorId: access.callerId, action, resourceType: "training_rule", resourceId: id, metadata: { owner: access.ownerId, ...metadata } });
+    logAuditEvent(supabaseAdmin, { actorId: access.callerId, ownerId: access.ownerId, action, resourceType: "training_rule", resourceId: id, metadata: { owner: access.ownerId, ...metadata } });
   const fail = (r: StoreResult<unknown> & { ok: false }) => (r.status >= 500 ? respondInternalError(res, ROUTE, { message: r.error }) : res.status(r.status).json({ error: r.error }));
 
   if (req.method === "DELETE") {

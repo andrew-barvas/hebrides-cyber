@@ -91,6 +91,10 @@ describe("emailRow", () => {
   it("passes on SPF + DMARC, without requiring DKIM (a custom selector can't be seen)", () => {
     expect(emailRow(dns(true, true, false))).toMatchObject({ pass: true, detail: "SPF ✓ · DMARC ✓ · DKIM not found" });
   });
+
+  it.each(["dns.spf-missing", "dns.dmarc-missing"])("shows no verdict when the lookup behind %s got no answer", (id) => {
+    expect(emailRow({ ...dns(false, false), incompleteChecks: [id] } as unknown as DnsResult)).toBeNull();
+  });
 });
 
 describe("exposureRow", () => {

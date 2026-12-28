@@ -25,13 +25,15 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { planGate } from "@/lib/planAccess";
 import { lookupOsvFixInfo } from "@/lib/scanners/osv";
 import { resolveGithubAuth } from "@/lib/githubApp";
+import { checkRepoProof, repoProofInstructions } from "@/lib/repoProof";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
 
 const bodySchema = z.object({
   scanId: z.string().min(1, "scanId is required"),
   githubRepo: z.string().regex(/^[\w.-]+\/[\w.-]+$/, "githubRepo must look like 'owner/repo'"),
-  baseBranch: z.string().optional().default("main"),
+  // Goes into API paths, so only what a branch name can hold, and no "..".
+  baseBranch: z.string().max(200).regex(/^(?!.*\.\.)[\w][\w./-]*$/, "baseBranch must be a branch name").optional().default("main"),
 });
 
 const githubApi = "https://api.github.com";
@@ -91,6 +93,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!token) {
     return res.status(501).json({ error: "No GitHub access configured for this deployment (neither a GitHub App installation nor GITHUB_PAT) — see .env.example." });
   }
+
+  // Checked again here, not only when connecting: this route writes to the
+  // repository, and a connection may predate the check or outlive the access.
+  const proof = await checkRepoProof(githubRepo, caller.ownerId, token);
+  if (proof === "error") return res.status(502).json({ error: "GitHub didn't answer when we checked the repository. Please try again." });
+  if (proof === "missing") return res.status(403).json({ error: repoProofInstructions(githubRepo, caller.ownerId), code: "repo_proof_required" });
 
   const { data: scan, error: scanError } = await supabaseAdmin
     .from("scans")

@@ -65,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     reason: body.reason ?? "",
   });
   if (error) return respondInternalError(res, "profile/documents/id/request", error);
-  await logAuditEvent(supabaseAdmin, { actorId: doc.owner, action: "trust_document_request.received", resourceType: "trust_document", resourceId: doc.id, metadata: {} });
+  await logAuditEvent(supabaseAdmin, { actorId: null, ownerId: doc.owner, action: "trust_document_request.received", resourceType: "trust_document", resourceId: doc.id, metadata: {} });
 
   try {
     const { data: owner } = await supabaseAdmin.from("users").select("email").eq("id", doc.owner).maybeSingle();

@@ -26,6 +26,9 @@ export function parseAgentRelease(raw: { version: string | null; platforms: stri
 
 export const AGENT_RELEASE = parseAgentRelease(manifest);
 
+/** Whether to suggest installing the agent. Until there's a release, that advice is a dead end. */
+export const AGENT_AVAILABLE = AGENT_RELEASE !== null;
+
 const REPO = "andrew-barvas/hebrides-cyber";
 const WORKFLOW = `${REPO}/.github/workflows/agent-release.yml`;
 
@@ -82,21 +85,16 @@ export function installGuides(release: AgentRelease | null, token: string | null
   }
   if (platforms.includes("windows")) {
     const zip = `hebrides-agent-${version}-windows-amd64.zip`;
-    const dir = '"$env:ProgramFiles\\HebridesCyber"';
     guides.push({
       platform: "windows",
       label: "Windows (PowerShell, as Administrator)",
       files: [download("x64", zip), download("ARM64", `hebrides-agent-${version}-windows-arm64.zip`)],
       steps: [
         verify(zip),
-        { title: "Install", command: `Expand-Archive ${zip} ${dir} -Force` },
+        { title: "Unpack", command: `Expand-Archive ${zip} hebrides-agent -Force` },
         {
-          title: "Connect this device, and keep its token readable by administrators only",
-          command: `& "$env:ProgramFiles\\HebridesCyber\\hebrides-agent.exe" enrol --token ${t}; icacls "$env:ProgramData\\HebridesCyber" /inheritance:r /grant "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F"`,
-        },
-        {
-          title: "Send the first report, then one every day",
-          command: `& "$env:ProgramFiles\\HebridesCyber\\hebrides-agent.exe" report; & "$env:ProgramFiles\\HebridesCyber\\register-task.ps1"`,
+          title: "Install, connect this device and send the first report. It then reports every day.",
+          command: `powershell -NoProfile -ExecutionPolicy Bypass -File .\\hebrides-agent\\install.ps1 -Token ${t}`,
         },
       ],
     });

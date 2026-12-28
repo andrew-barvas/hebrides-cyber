@@ -1,6 +1,8 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { getStripe } from "@/lib/stripeClient";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { respondInternalError } from "@/lib/apiError";
+import { sessionMayAct } from "@/lib/sessionAssurance";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "POST") {
@@ -18,19 +20,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // supabaseAdmin's client is constructed lazily on first access — a
     // missing SUPABASE_URL/SERVICE_ROLE_KEY throws here rather than at
     // import, so it's caught below instead of an unhandled 500.
-    const { data: userData, error: authError } = await supabaseAdmin.auth.getUser(
-      authHeader.slice("Bearer ".length)
-    );
-    if (authError || !userData.user) {
+    const token = authHeader.slice("Bearer ".length);
+    const { data: userData, error: authError } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !userData.user || !sessionMayAct(userData.user, token)) {
       return res.status(401).json({ error: "Invalid session" });
     }
 
     // Look up the Stripe customer ID from the subscriptions table.
-    const { data: sub } = await supabaseAdmin
+    const { data: sub, error: subError } = await supabaseAdmin
       .from("subscriptions")
       .select("stripe_customer_id")
       .eq("owner", userData.user.id)
       .maybeSingle();
+    if (subError) return respondInternalError(res, "stripe/customer-portal", subError, { publicMessage: "We couldn't open billing. Please try again, or contact us if it keeps happening." });
 
     if (!sub?.stripe_customer_id) {
       return res.status(404).json({ error: "No active subscription found. Subscribe first from the pricing page." });
@@ -40,7 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(401).json({ error: "Invalid session" });
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.hebridescyber.co.uk";
 
   try {
     const portalSession = await getStripe().billingPortal.sessions.create({
@@ -49,7 +51,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     });
     return res.status(200).json({ url: portalSession.url });
   } catch (err) {
-    console.error("[customer-portal] Stripe error:", err);
-    return res.status(502).json({ error: (err as Error).message });
+    return respondInternalError(res, "stripe/customer-portal", err as Error, { status: 502, publicMessage: "We couldn't open billing. Please try again, or contact us if it keeps happening." });
   }
 }

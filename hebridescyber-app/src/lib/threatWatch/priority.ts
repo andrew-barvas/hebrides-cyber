@@ -57,6 +57,7 @@ const unranked = (reason: string): ThreatPriority => ({ score: 0, reason, factor
 
 export function threatPriority(i: PriorityInput): ThreatPriority {
   if (i.status === null || CLOSED_STATUSES.has(i.status)) return unranked("");
+  if (i.status === "not_affected") return unranked("Marked not affected, so it isn't ranked");
   if (i.status === "risk_accepted") return unranked("Risk accepted for now, so it isn't ranked until that ends");
   if (i.verdict !== "exposed" && i.verdict !== "possibly_exposed") return unranked("");
 

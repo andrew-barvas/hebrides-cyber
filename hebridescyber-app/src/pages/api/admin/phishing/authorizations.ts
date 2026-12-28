@@ -33,7 +33,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!data) return res.status(404).json({ error: "Authorisation not found" });
     const r = await revokeAuthorization(supabaseAdmin, data as AuthorizationRow, body.reason);
     if (!r.ok) return res.status(r.status).json({ error: r.error });
-    await logAuditEvent(supabaseAdmin, { actorId: adminId, action: "phishing_authorization.revoked", resourceType: "phishing_authorization", resourceId: body.id, metadata: { owner: r.value.owner, reason: body.reason } });
+    await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: r.value.owner, action: "phishing_authorization.revoked", resourceType: "phishing_authorization", resourceId: body.id, metadata: { owner: r.value.owner, reason: body.reason } });
     return res.status(200).json({ authorization: r.value });
   }
 
@@ -45,6 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!r.ok) return res.status(r.status).json({ error: r.error });
   await logAuditEvent(supabaseAdmin, {
     actorId: adminId,
+    ownerId: r.value.owner,
     action: "phishing_authorization.recorded",
     resourceType: "phishing_authorization",
     resourceId: r.value.id,

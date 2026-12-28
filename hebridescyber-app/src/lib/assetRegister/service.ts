@@ -4,14 +4,17 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
+import { followMark, monitoredHost, stopMonitoringFirst } from "../hostReview";
 import { loadEstateMap, type EstateHost } from "../estateMap";
 import { refreshForRegisterAsset } from "../threatWatch/assetRefresh";
 import { threatWatchEnabled } from "../threatWatch/config";
 import { canViewKind, editableFields, type AssetEditField, type RegisterRole } from "./access";
 import { planAssetEdit, type AssetEdit, type EditableAsset } from "./edit";
-import { cursorFilter, cursorFor, decodeCursor, effectiveStatuses, internetFacingFilter, likePrefix, PAGE_SIZE, sortOrder, type RegisterQuery } from "./filters";
+import { cursorFilter, cursorFor, decodeCursor, effectiveStatuses, internetFacingFilter, likePrefix, PAGE_SIZE, quoteValue, sortOrder, type RegisterQuery } from "./filters";
 import { effectiveInternetFacing, type EffectiveInternetFacing } from "./internetFacing";
 import type { AssetKind } from "./keys";
+import { isOffLimits, ownershipState, type KnownSites, type OwnershipMark, type OwnershipState } from "./ownershipState";
+import { loadKnownSites } from "./ownershipStore";
 import { mirrorTargetContext } from "./store";
 import type { AssetStatus, ExistingSource, SourceKind, StatusReason } from "./sync";
 
@@ -19,8 +22,8 @@ type DbError = { code?: string; message?: string } | null;
 export type ServiceResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string; cause?: DbError };
 
 const LIST_COLUMNS =
-  "id, kind, asset_key, label, display_name, criticality, environment, internet_facing_derived, internet_facing_derived_at, internet_facing_manual, status, status_reason, reappeared_at, responsible_user, responsible_name, first_seen_at, last_seen_at, context_updated_at";
-const DETAIL_COLUMNS = `${LIST_COLUMNS}, internet_facing_note, notes, retired_at, retired_by, status_changed_at, created_at, updated_at, context_updated_by`;
+  "id, kind, asset_key, label, display_name, criticality, environment, internet_facing_derived, internet_facing_derived_at, internet_facing_manual, ownership_mark, status, status_reason, reappeared_at, responsible_user, responsible_name, first_seen_at, last_seen_at, context_updated_at";
+const DETAIL_COLUMNS = `${LIST_COLUMNS}, internet_facing_note, notes, retired_at, retired_by, status_changed_at, created_at, updated_at, context_updated_by, ownership_set_at, ownership_set_by`;
 
 export type AssetListRow = {
   id: string;
@@ -33,6 +36,7 @@ export type AssetListRow = {
   internet_facing_derived: boolean | null;
   internet_facing_derived_at: string | null;
   internet_facing_manual: boolean | null;
+  ownership_mark: OwnershipMark | null;
   status: AssetStatus;
   status_reason: StatusReason | null;
   reappeared_at: string | null;
@@ -71,18 +75,35 @@ export function responsibleLabel(row: Pick<AssetListRow, "responsible_user" | "r
   return row.responsible_name;
 }
 
-export type ListedAsset = AssetListRow & { seen_by: SourceKind[]; internet_facing: EffectiveInternetFacing; responsible_label: string | null };
+export type ListedAsset = AssetListRow & { seen_by: SourceKind[]; internet_facing: EffectiveInternetFacing; ownership: OwnershipState | null; responsible_label: string | null };
 export type RegisterSummary = { byKind: Partial<Record<AssetKind, number>>; unknown: number; unassigned: number; noCriticality: number };
 export type RegisterList = { assets: ListedAsset[]; nextCursor: string | null; summary: RegisterSummary | null; kinds: AssetKind[] };
+
+/** Whose a website is. Null for anything that isn't one. */
+const ownershipOf = (row: Pick<AssetListRow, "kind" | "asset_key" | "ownership_mark">, sites: KnownSites): OwnershipState | null =>
+  row.kind === "web_host" ? ownershipState(row.asset_key, row.ownership_mark, sites) : null;
+
+/** The ownership filter's conditions: the same rules as ownershipState(), over stored columns. */
+export function ownershipConditions(state: OwnershipState, sites: KnownSites): { mark?: OwnershipMark | null; or?: string; in?: string[]; notIn?: string[] } {
+  if (state === "third_party" || state === "excluded") return { mark: state };
+  if (state === "confirmed") return { or: "ownership_mark.is.null,ownership_mark.eq.ours", in: [...sites.proved] };
+  if (state === "undecided") return { mark: null, notIn: [...new Set([...sites.proved, ...sites.named])] };
+  const named = [...sites.named];
+  return { or: named.length ? `ownership_mark.eq.ours,and(ownership_mark.is.null,asset_key.in.(${named.map(quoteValue).join(",")}))` : "ownership_mark.eq.ours", notIn: [...sites.proved] };
+}
 
 /** One page of the register, filtered on indexed columns only (§13). */
 export async function listAssets(
   sb: SupabaseClient,
-  input: { ownerId: string; callerId: string; query: RegisterQuery; kinds: AssetKind[]; now: Date }
+  /** A pageSize is for the CSV export, which has no summary strip. */
+  input: { ownerId: string; callerId: string; query: RegisterQuery; kinds: AssetKind[]; now: Date; pageSize?: number }
 ): Promise<ServiceResult<RegisterList>> {
-  const { ownerId, query, now } = input;
-  const kinds = query.kind ? input.kinds.filter((k) => query.kind!.includes(k)) : input.kinds;
+  const { ownerId, query, now, pageSize = PAGE_SIZE } = input;
+  const kinds = (query.kind ? input.kinds.filter((k) => query.kind!.includes(k)) : input.kinds).filter((k) => !query.ownership || k === "web_host");
   if (kinds.length === 0) return { ok: true, value: { assets: [], nextCursor: null, summary: null, kinds: input.kinds } };
+
+  const known = await loadKnownSites(sb, ownerId, now);
+  if (!known.ok) return { ok: false, status: 500, error: "sites", cause: known.error };
 
   const seenBy = query.seen_by;
   let q = sb
@@ -101,6 +122,13 @@ export async function listAssets(
     else q = q.in("environment", named);
   }
   if (query.internet_facing) q = q.or(internetFacingFilter(query.internet_facing, now));
+  if (query.ownership) {
+    const c = ownershipConditions(query.ownership, known.sites);
+    if (c.mark !== undefined) q = c.mark === null ? q.is("ownership_mark", null) : q.eq("ownership_mark", c.mark);
+    if (c.or) q = q.or(c.or);
+    if (c.in) q = q.in("asset_key", c.in);
+    if (c.notIn?.length) q = q.not("asset_key", "in", `(${c.notIn.map(quoteValue).join(",")})`);
+  }
   if (query.responsible === "me") q = q.eq("responsible_user", input.callerId);
   else if (query.responsible === "unassigned") q = q.is("responsible_user", null).is("responsible_name", null);
   else if (query.responsible) q = q.eq("responsible_user", query.responsible);
@@ -110,7 +138,7 @@ export async function listAssets(
   if (cursor) q = q.or(cursorFilter(query.sort, cursor));
   for (const o of sortOrder(query.sort)) q = q.order(o.column, { ascending: o.ascending, ...(o.nullsFirst === undefined ? {} : { nullsFirst: o.nullsFirst }) });
 
-  const { data, error } = await q.limit(PAGE_SIZE + 1);
+  const { data, error } = await q.limit(pageSize + 1);
   if (error) return { ok: false, status: isMissingSchemaError(error) ? 503 : 500, error: "register", cause: error };
   const rows = ((data ?? []) as unknown as Array<AssetListRow & { seen?: Array<{ source: SourceKind; removed_at: string | null }> | null; by?: unknown }>).map(
     ({ seen, ...r }) => {
@@ -118,17 +146,18 @@ export async function listAssets(
       return { ...r, seen_by: [...new Set((seen ?? []).filter((s) => !s.removed_at).map((s) => s.source))] } as AssetListRow & { seen_by: SourceKind[] };
     }
   );
-  const page = rows.slice(0, PAGE_SIZE);
-  const nextCursor = rows.length > PAGE_SIZE ? cursorFor(query.sort, page[page.length - 1]) : null;
+  const page = rows.slice(0, pageSize);
+  const nextCursor = rows.length > pageSize ? cursorFor(query.sort, page[page.length - 1]) : null;
 
   const people = page.some((r) => r.responsible_user) ? await loadTeamPeople(sb, ownerId) : [];
   const assets = page.map((r) => ({
     ...r,
     internet_facing: effectiveInternetFacing({ derived: r.internet_facing_derived, derivedAt: r.internet_facing_derived_at, manual: r.internet_facing_manual }, now),
+    ownership: ownershipOf(r, known.sites),
     responsible_label: responsibleLabel(r, people),
   }));
 
-  const summary = query.cursor ? null : await loadSummary(sb, ownerId, input.kinds);
+  const summary = query.cursor || input.pageSize ? null : await loadSummary(sb, ownerId, input.kinds);
   return { ok: true, value: { assets, nextCursor, summary, kinds: input.kinds } };
 }
 
@@ -155,8 +184,10 @@ export type AssetSourceView = { source: SourceKind; discovered_via: string | nul
 export type AssetEventView = { id: number; at: string; kind: string; from_value: string | null; to_value: string | null; actor: string | null; detail: Record<string, unknown> | null };
 
 export type AssetDetail = {
-  asset: AssetListRow & { internet_facing_note: string | null; notes: string | null; retired_at: string | null; status_changed_at: string };
+  asset: AssetListRow & { internet_facing_note: string | null; notes: string | null; retired_at: string | null; status_changed_at: string; ownership_set_at: string | null; ownership_set_by: string | null };
   internet_facing: EffectiveInternetFacing;
+  /** Null for anything but a website. */
+  ownership: OwnershipState | null;
   responsible_label: string | null;
   sources: AssetSourceView[];
   events: AssetEventView[];
@@ -186,10 +217,12 @@ export async function loadAssetDetail(
   const asset = read.value;
   if (!asset || !canViewKind(input.role, asset.kind) || !input.kinds.includes(asset.kind)) return { ok: false, status: 404, error: "Asset not found." };
 
-  const [sources, events] = await Promise.all([
+  const [sources, events, known] = await Promise.all([
     sb.from("asset_sources").select("source, discovered_via, first_linked_at, last_seen_at, removed_at, removed_reason").eq("owner", input.ownerId).eq("asset_id", asset.id).order("first_linked_at", { ascending: true }),
     sb.from("asset_events").select("id, at, kind, from_value, to_value, actor, detail").eq("owner", input.ownerId).eq("asset_id", asset.id).order("at", { ascending: false }).limit(EVENT_LIMIT),
+    loadKnownSites(sb, input.ownerId, input.now),
   ]);
+  if (!known.ok) return { ok: false, status: 500, error: "sites", cause: known.error };
   if (sources.error) return { ok: false, status: 500, error: "sources", cause: sources.error };
   if (events.error) return { ok: false, status: 500, error: "events", cause: events.error };
 
@@ -202,6 +235,7 @@ export async function loadAssetDetail(
     value: {
       asset,
       internet_facing: effectiveInternetFacing({ derived: asset.internet_facing_derived, derivedAt: asset.internet_facing_derived_at, manual: asset.internet_facing_manual }, input.now),
+      ownership: ownershipOf(asset, known.sites),
       responsible_label: responsibleLabel(asset, people),
       sources: (sources.data ?? []) as AssetSourceView[],
       events: (events.data ?? []) as AssetEventView[],
@@ -244,7 +278,7 @@ async function loadKnown(sb: SupabaseClient, ownerId: string, asset: Pick<AssetL
 }
 
 const EDIT_COLUMNS =
-  "id, kind, asset_key, criticality, environment, internet_facing_manual, internet_facing_note, status, status_reason, responsible_user, responsible_name, display_name, notes";
+  "id, kind, asset_key, criticality, environment, internet_facing_manual, internet_facing_note, ownership_mark, status, status_reason, responsible_user, responsible_name, display_name, notes";
 
 /**
  * A person's edit (§10.2): checks the role per field, writes the asset, its
@@ -283,6 +317,18 @@ export async function editAsset(
   });
   if (!plan.ok) return { ok: false, status: plan.status, error: plan.error };
   if (Object.keys(plan.patch).length === 0) return { ok: true, value: { changed: false } };
+
+  const mark = plan.patch.ownership_mark;
+  if (mark) {
+    if (isOffLimits(mark)) {
+      const clash = await monitoredHost(sb, input.ownerId, [asset.asset_key]);
+      if (!clash.ok) return { ok: false, status: 500, error: "sites", cause: { message: clash.error } };
+      if (clash.host) return { ok: false, status: 409, error: stopMonitoringFirst(clash.host) };
+    }
+    // First, so a failure leaves the asset unchanged and saving again tries both.
+    const failed = await followMark(sb, input.ownerId, asset.asset_key, mark, input.now);
+    if (failed) return { ok: false, status: 500, error: "review", cause: { message: failed } };
+  }
 
   const { error } = await sb.from("assets").update(plan.patch).eq("owner", input.ownerId).eq("id", asset.id);
   if (error) return { ok: false, status: 500, error: "update", cause: error };

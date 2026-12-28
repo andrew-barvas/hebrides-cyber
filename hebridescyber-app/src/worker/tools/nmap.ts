@@ -101,6 +101,14 @@ export function parseNmapXml(xml: string): NmapPort[] {
   return ports;
 }
 
+/**
+ * nmap's own "host seems down": it exits 0 with no ports, having scanned none.
+ * That is not a host with nothing open.
+ */
+export function nmapSawNoHost(xml: string): boolean {
+  return /<hosts\b[^>]*\bup="0"/.test(xml);
+}
+
 export async function runNmap(targetUrl: string): Promise<NmapResult> {
   let hostname: string;
   try {
@@ -122,6 +130,7 @@ export async function runNmap(targetUrl: string): Promise<NmapResult> {
       { timeout: NMAP_TIMEOUT_MS }
     );
 
+    if (nmapSawNoHost(stdout)) return { status: "error", host: hostname, ports: [], note: "nmap got no answer from the host, so no port was checked." };
     const ports = parseNmapXml(stdout);
 
     // Only present if OS detection (-O, root only) ever runs; null today.

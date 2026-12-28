@@ -49,8 +49,17 @@ describe("installGuides", () => {
     ]);
     for (const g of installGuides(all, null)) {
       expect(g.steps[0].command).toContain(`gh attestation verify ${g.files[0].file} `);
-      expect(g.steps.some((s) => s.command.includes("enrol --token <device token>"))).toBe(true);
+      expect(g.steps.some((s) => /(enrol --token|install\.ps1 -Token) <device token>/.test(s.command))).toBe(true);
     }
+  });
+
+  it("installs on Windows with the script the download holds", () => {
+    const windows = installGuides({ version: "1.2.3", platforms: ["windows"] }, "hcd_x")[0].steps.map((s) => s.command);
+    expect(windows.slice(1)).toEqual([
+      "Expand-Archive hebrides-agent-1.2.3-windows-amd64.zip hebrides-agent -Force",
+      "powershell -NoProfile -ExecutionPolicy Bypass -File .\\hebrides-agent\\install.ps1 -Token hcd_x",
+    ]);
+    expect(readFileSync(path.join(agentDir, "packaging/windows/install.ps1"), "utf8")).toContain("[string]$Token");
   });
 
   it("links exactly the files the release workflow publishes", () => {

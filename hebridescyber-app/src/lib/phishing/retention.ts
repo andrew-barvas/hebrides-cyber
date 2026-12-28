@@ -7,10 +7,10 @@
 // completed or waived more than 12 months ago are deleted too.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { readAllRows } from "../pagedRead";
 import { summariseCampaign, type EventRow, type RecipientRow } from "./results";
 
 export const PHISHING_RETENTION_DAYS = 365;
-const BATCH = 200;
 
 export type RetentionOutcome = { ok: boolean; summarised: number; campaignsCleared: number; assignmentsDeleted: number; errors: string[] };
 
@@ -22,28 +22,31 @@ export async function applyPhishingRetention(sb: SupabaseClient, now: Date = new
     out.errors.push(`${what}: ${message}`);
   };
 
-  const { data: campaigns, error } = await sb.from("phishing_campaigns").select("id, summary").lt("window_end", cutoff).limit(BATCH);
-  if (error) {
+  // All of them: a campaign already cleared stays on this list, so a first
+  // page would fill up with those and never reach a newer one.
+  const campaigns = await readAllRows<{ id: string; summary: unknown }>(() => sb.from("phishing_campaigns").select("id, summary").lt("window_end", cutoff));
+  if (!campaigns.ok) {
     // Before migration 089 there is nothing to clean.
-    if (isMissingSchemaError(error)) return out;
-    fail("phishing_campaigns", error.message);
+    if (isMissingSchemaError(campaigns.error)) return out;
+    fail("phishing_campaigns", campaigns.error.message);
     return out;
   }
 
-  for (const c of (campaigns ?? []) as Array<{ id: string; summary: unknown }>) {
-    const { data: recipients, error: rErr } = await sb.from("phishing_recipients").select("id, department, delivery_status").eq("campaign_id", c.id);
-    if (rErr) {
-      fail(`recipients of ${c.id}`, rErr.message);
+  for (const c of campaigns.rows) {
+    // In full: the summary kept in their place is worked out from these.
+    const recipients = await readAllRows<RecipientRow>(() => sb.from("phishing_recipients").select("id, department, delivery_status").eq("campaign_id", c.id));
+    if (!recipients.ok) {
+      fail(`recipients of ${c.id}`, recipients.error.message);
       continue;
     }
-    if (!recipients?.length) continue;
+    if (recipients.rows.length === 0) continue;
     if (!c.summary) {
-      const { data: events, error: eErr } = await sb.from("phishing_events").select("recipient_id, type").eq("campaign_id", c.id);
-      if (eErr) {
-        fail(`events of ${c.id}`, eErr.message);
+      const events = await readAllRows<EventRow & { id: string }>(() => sb.from("phishing_events").select("id, recipient_id, type").eq("campaign_id", c.id));
+      if (!events.ok) {
+        fail(`events of ${c.id}`, events.error.message);
         continue;
       }
-      const summary = summariseCampaign(recipients as RecipientRow[], (events ?? []) as EventRow[]);
+      const summary = summariseCampaign(recipients.rows, events.rows);
       const { error: uErr } = await sb.from("phishing_campaigns").update({ summary }).eq("id", c.id);
       if (uErr) {
         // Never delete the detail without the summary that replaces it.

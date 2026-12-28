@@ -177,7 +177,9 @@ export function compareVersions(detected: string, bound: string): VersionCompari
     }
   }
   const rest = (a.length > b.length ? a : b).slice(n);
-  if (rest.length === 0 || rest.every((t) => t === 0)) return "eq";
+  // Zeros first, so 2.4.0-rc1 against 2.4 is judged by its "rc", not its 0.
+  while (rest[0] === 0) rest.shift();
+  if (rest.length === 0) return "eq";
   const detectedLonger = a.length > b.length;
   if (rest[0] === "p" && (rest.length === 1 || typeof rest[1] === "number")) return detectedLonger ? "gt" : "lt";
   if (typeof rest[0] === "number") return detectedLonger ? "gt" : "unknown";
@@ -333,6 +335,8 @@ export interface CveIndexStore {
 
 export type CveIndex = {
   lookup(query: CveQuery): Promise<CveLookupResult>;
+  /** CVSS v3 scores by CVE id. A CVE the index has no v3 score for is absent. */
+  scores(cveIds: string[]): Promise<{ status: "checked"; scores: Map<string, number> } | { status: "error"; note: string }>;
 };
 
 /** Null when the index is usable; otherwise why it isn't. */
@@ -435,6 +439,24 @@ export function createCveIndex(store: CveIndexStore, options: { now?: Date; maxA
           undetermined: [...undetermined].sort(),
           indexedThrough: state?.last_modified_through ?? null,
         };
+      } catch (err) {
+        return { status: "error", note: `CVE index read failed: ${(err as Error).message}` };
+      }
+    },
+
+    async scores(cveIds) {
+      try {
+        const { unusable } = await loadState();
+        if (unusable) return { status: "error", note: unusable };
+        const wanted = [...new Set(cveIds)].filter((id) => CVE_RE.test(id));
+        const missing = wanted.filter((id) => !recordCache.has(id));
+        if (missing.length > 0) for (const rec of await store.readRecords(missing)) recordCache.set(rec.cve_id, rec);
+        const scores = new Map<string, number>();
+        for (const id of wanted) {
+          const rec = recordCache.get(id);
+          if (typeof rec?.cvss_score === "number" && rec.cvss_version?.startsWith("3")) scores.set(id, rec.cvss_score);
+        }
+        return { status: "checked", scores };
       } catch (err) {
         return { status: "error", note: `CVE index read failed: ${(err as Error).message}` };
       }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -5,6 +6,7 @@ import { sendEmail, escapeHtml } from "@/lib/email";
 import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
 import { isTeamSize, isBudgetRange, teamSizeLabel, budgetRangeLabel } from "@/lib/contactOptions";
 import { parseBody } from "@/lib/validate";
+import { supportReference } from "@/lib/support";
 
 const TEAM_SIZE_VALUES = ["solo", "2_10", "11_50", "51_200", "200_plus"] as const;
 const BUDGET_RANGE_VALUES = ["unsure", "under_300", "300_800", "800_1800", "1800_plus"] as const;
@@ -37,12 +39,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!parsed) return;
   const { name, email, url, message, company, teamSize, budgetRange } = parsed;
 
+  const id = randomUUID();
+  const reference = supportReference(id);
+
   // supabaseAdmin's client is constructed lazily on first access, so a
   // missing SUPABASE_URL/SERVICE_ROLE_KEY throws here rather than at import —
   // caught below and folded into the same "failed to save" response used for
   // an ordinary insert error, rather than an unhandled 500.
   try {
     const { error: insertError } = await supabaseAdmin.from("contact_enquiries").insert({
+      id,
       name: name.trim(),
       email: email.trim().toLowerCase(),
       url: url && url.trim() ? url.trim() : null,
@@ -62,7 +68,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // Set RESEND_API_KEY and CONTACT_EMAIL in environment variables.
   // sendEmail() never throws and resolves { ok: false } when RESEND_API_KEY
   // is unset, so this stays non-fatal exactly as the inline fetch was.
-  const toEmail = process.env.CONTACT_EMAIL ?? "hello@hebridescyber.co.uk";
+  const toEmail = process.env.CONTACT_EMAIL || "admin@hebridescyber.co.uk";
   // Budget surfaced in the subject line (when answered and not "unsure") so
   // a high-budget lead is visible from an inbox/notification preview
   // without opening the email at all.
@@ -70,8 +76,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     budgetRange && isBudgetRange(budgetRange) && budgetRange !== "unsure" ? ` — budget ${budgetRangeLabel(budgetRange)}` : "";
   const result = await sendEmail({
     to: toEmail,
-    subject: `New enquiry from ${name.trim()}${budgetSubjectSuffix}`,
+    subject: `New enquiry ${reference} from ${name.trim()}${budgetSubjectSuffix}`,
     html: [
+      `<p><strong>Reference:</strong> ${reference}</p>`,
       `<p><strong>Name:</strong> ${escapeHtml(name.trim())}</p>`,
       `<p><strong>Email:</strong> ${escapeHtml(email.trim())}</p>`,
       url && url.trim()
@@ -91,5 +98,5 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     console.error("[contact] Resend error:", result.error);
   }
 
-  return res.status(200).json({ ok: true });
+  return res.status(200).json({ ok: true, reference });
 }

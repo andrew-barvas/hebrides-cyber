@@ -58,6 +58,24 @@ describe("POST /api/generate-fix-pr", () => {
     subscriptionMock.error = null;
   });
 
+  it("won't write to a connected repository that doesn't name this account", async () => {
+    resolveGithubAuthMock.mockResolvedValue({ token: "gh-token", via: "app" });
+    const fetchMock = vi.fn(async () => new Response("", { status: 404 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(403);
+    expect(res._getJSONData()).toMatchObject({ code: "repo_proof_required" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["../../other/repo", "main/../../x", "a b", "?x=1"])("rejects the branch name %s", async (baseBranch) => {
+    const { req, res } = mockReqRes({ scanId: "scan-1", githubRepo: "owner/repo", baseBranch });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(400);
+  });
+
   it.each([
     ["Basic", { plan: "basic", status: "active" }],
     ["a cancelled Pro", { plan: "pro", status: "cancelled" }],

@@ -21,7 +21,7 @@
 // to the target). `incompleteChecks` lists the checkId prefixes that matching
 // could not evaluate, so findingLifecycle.ts leaves those findings as they were.
 import { execTool } from "../../lib/execTool";
-import { parseNmapXml, type NmapPort } from "./nmap";
+import { nmapSawNoHost, parseNmapXml, type NmapPort } from "./nmap";
 import { PORT_RISK, type PortRisk } from "../../lib/scanners/portRisk";
 import type { CveIndex } from "../../lib/cveIndex";
 import { matchServiceCves, incompleteServiceChecks, SERVICE_EOL_CHECK, SERVICE_VERSION_UNKNOWN_CHECK, type ServiceCveOptions, type ServiceCveResult } from "./serviceCve";
@@ -199,6 +199,7 @@ export async function runNetworkExposure(targetUrl: string, options: NetworkExpo
       ["-sV", "--open", "-p", openPorts.join(","), "-oX", "-", hostname],
       { timeout: NMAP_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }
     );
+    if (nmapSawNoHost(stdout)) throw new Error("nmap got no answer from the host");
     nmapPorts = parseNmapXml(stdout);
   } catch {
     // nmap missing or failed — fall back to the discovered ports with no service.
@@ -209,6 +210,8 @@ export async function runNetworkExposure(targetUrl: string, options: NetworkExpo
   // naabu found a port but nmap reported it closed on its own connect → trust
   // naabu (the port answered), carry it through with no service detail.
   const byPort = new Map(nmapPorts.map((p) => [p.port, p]));
+  // A port nmap left out wasn't identified, so what runs on it is unknown.
+  const unidentified = nmapFailed || openPorts.some((port) => !byPort.has(port));
   for (const port of openPorts) {
     if (!byPort.has(port)) byPort.set(port, { port, protocol: "tcp", state: "open", service: "unknown", version: null });
   }
@@ -223,7 +226,7 @@ export async function runNetworkExposure(targetUrl: string, options: NetworkExpo
     : await matchServiceCves(identified, options.cveIndex ?? null, options);
   const incompleteChecks = incompleteServiceChecks(serviceCves);
   // No banners at all: every service check is unevaluated, not just the CVE one.
-  if (nmapFailed) incompleteChecks.push(SERVICE_EOL_CHECK, SERVICE_VERSION_UNKNOWN_CHECK);
+  if (unidentified) incompleteChecks.push(SERVICE_EOL_CHECK, SERVICE_VERSION_UNKNOWN_CHECK);
 
   // 3. Per-service follow-ups on what nmap identified. Without nmap, nothing
   // says which ports speak SSH or TLS, so both are unevaluated.
@@ -237,7 +240,7 @@ export async function runNetworkExposure(targetUrl: string, options: NetworkExpo
   for (const o of sshOutcomes) collect(o, [SSH_ALGORITHM_CHECK, SSH_CVE_CHECK]);
   collect(tlsOutcome, [TLS_CERT_CHECK]);
   collect(zoneOutcome, [ZONE_TRANSFER_CHECK]);
-  if (nmapFailed) helperIncomplete.push(SSH_ALGORITHM_CHECK, SSH_CVE_CHECK, TLS_CERT_CHECK);
+  if (unidentified) helperIncomplete.push(SSH_ALGORITHM_CHECK, SSH_CVE_CHECK, TLS_CERT_CHECK);
 
   return {
     status: "completed",

@@ -1,19 +1,20 @@
-// What a vendor advisory says about a CVE, for the curator only
-// (docs/THREAT-WATCH.md §20.10). Pure, and safe to import in the browser: the
+// What a vendor advisory says about a CVE, for the curator and the automatic
+// public list (docs/THREAT-WATCH.md §20.10, §3.9). Pure, and safe to import in the browser: the
 // admin Threats tab uses the labels, notes and filters below.
 //
 // The facts live in threat_advisory_facts (migration 102), which only the
-// service role can read. They are never part of a published snapshot, so a
-// customer sees one only after a curator has written it into the draft.
+// service role can read. They are never part of a published snapshot. The
+// public pages show a chosen few of them through publicVulns.ts.
 
-export const ADVISORY_FEEDS = ["msrc", "oracle", "ncsc"] as const;
+import { draftDue } from "./draftDue";
+export const ADVISORY_FEEDS = ["msrc", "oracle", "nvd", "ncsc"] as const;
 export type AdvisoryFeed = (typeof ADVISORY_FEEDS)[number];
-export const FEED_LABELS: Record<AdvisoryFeed, string> = { msrc: "Microsoft", oracle: "Oracle", ncsc: "NCSC" };
+export const FEED_LABELS: Record<AdvisoryFeed, string> = { msrc: "Microsoft", oracle: "Oracle", nvd: "NVD", ncsc: "NCSC" };
 
 /** Why a candidate qualified for a draft (§20.3). */
 export type AdvisorySignal = "exploited" | "critical" | "likely" | "vendor_alert" | "ncsc_alert";
 export const SIGNAL_LABELS: Record<AdvisorySignal, string> = {
-  exploited: "The vendor says it is being exploited",
+  exploited: "Reported as being exploited",
   critical: "Critical score, reachable over the network with no sign-in or user action",
   likely: "High score, and the vendor says exploitation is more likely",
   vendor_alert: "The vendor issued an out-of-band security alert",
@@ -67,6 +68,10 @@ export const NO_FACTS: AdvisoryFacts = {
 export type AdvisoryFactRow = {
   cve_id: string;
   feed: AdvisoryFeed;
+  /** The maker, on rows from NVD, which covers many. */
+  vendor: string | null;
+  /** The vulnerability's own title. Null on rows from before migration 110. */
+  title: string | null;
   advisory_url: string;
   advisory_title: string;
   product: string | null;
@@ -167,13 +172,13 @@ export function summariseFacts(rows: Array<Pick<AdvisoryFactRow, "score" | "expl
   return { score: scores.length > 0 ? Math.max(...scores) : null, exploited: kevDateAdded !== null || rows.some((r) => r.exploited) };
 }
 
-export type ListFilter = { text: string; source: string; exploitedOnly: boolean; sort: "newest" | "score" };
+export type ListFilter = { text: string; source: string; exploitedOnly: boolean; sort: "newest" | "score" | "due" };
 export const NO_FILTER: ListFilter = { text: "", source: "", exploitedOnly: false, sort: "newest" };
 
-type Filterable = { name: string; slug: string; cves: string[]; sources: string[]; score: number | null; exploited: boolean };
+type Filterable = { name: string; slug: string; cves: string[]; sources: string[]; score: number | null; exploited: boolean; created_at?: string };
 
-/** The list as filtered. "newest" keeps the server's order; "score" puts unscored threats last. */
-export function filterThreats<T extends Filterable>(items: T[], f: ListFilter): T[] {
+/** The list as filtered. "newest" keeps the server's order; "score" puts unscored threats last; "due" puts the drafts to review first at the top. */
+export function filterThreats<T extends Filterable>(items: T[], f: ListFilter, now: Date = new Date()): T[] {
   const text = f.text.trim().toLowerCase();
   const kept = items.filter(
     (t) =>
@@ -181,5 +186,9 @@ export function filterThreats<T extends Filterable>(items: T[], f: ListFilter): 
       (!f.exploitedOnly || t.exploited) &&
       (!text || [t.name, t.slug, ...t.cves].some((v) => v.toLowerCase().includes(text)))
   );
+  if (f.sort === "due") {
+    const left = (t: T) => (t.created_at ? draftDue({ ...t, created_at: t.created_at }, now).daysLeft : Infinity);
+    return [...kept].sort((a, b) => left(a) - left(b));
+  }
   return f.sort === "score" ? [...kept].sort((a, b) => (b.score ?? -1) - (a.score ?? -1)) : kept;
 }

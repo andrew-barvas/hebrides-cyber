@@ -9,6 +9,8 @@
 // Requires the same running ZAP daemon as zap.ts. When ZAP_API_URL
 // is not set, returns { status: "not_configured" }.
 
+import { assertNotHalted, currentHalt } from "../../lib/toolHalt";
+
 const ZAP_AJAX_SPIDER_POLL_MS = 10_000;
 const ZAP_AJAX_SPIDER_TIMEOUT_MS = 300_000;
 
@@ -60,7 +62,13 @@ export async function runZapAjaxSpider(targetUrl: string): Promise<AjaxSpiderRes
     return { status: "not_configured" };
   }
 
+  // ZAP crawls from its own service: unless told to stop it carries on after we stop waiting.
+  const stop = () => zapPost(zapApiUrl, "/JSON/ajaxSpider/action/stop/", {}, zapApiKey);
+  let release: (() => void) | undefined;
+  let running = false;
+
   try {
+    assertNotHalted();
     await zapPost<{ scan: string }>(
       zapApiUrl,
       "/JSON/ajaxSpider/action/scan/",
@@ -68,14 +76,21 @@ export async function runZapAjaxSpider(targetUrl: string): Promise<AjaxSpiderRes
       zapApiKey
     );
 
+    running = true;
+    release = currentHalt()?.onHalt(stop);
+
     const deadline = Date.now() + ZAP_AJAX_SPIDER_TIMEOUT_MS;
     while (Date.now() < deadline) {
+      assertNotHalted();
       const statusResp = await zapGet<{ status: string }>(
         zapApiUrl,
         "/JSON/ajaxSpider/view/status/",
         zapApiKey
       );
-      if (statusResp.status === "stopped") break;
+      if (statusResp.status === "stopped") {
+        running = false;
+        break;
+      }
       await new Promise((r) => setTimeout(r, ZAP_AJAX_SPIDER_POLL_MS));
     }
 
@@ -96,5 +111,9 @@ export async function runZapAjaxSpider(targetUrl: string): Promise<AjaxSpiderRes
       status: "error",
       note: `ZAP AJAX Spider failed: ${(err as Error).message}`,
     };
+  } finally {
+    release?.();
+    // On a halt the controller has already sent the stop.
+    if (running && !currentHalt()?.halted) await stop().catch(() => undefined);
   }
 }

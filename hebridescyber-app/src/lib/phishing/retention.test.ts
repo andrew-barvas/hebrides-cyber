@@ -12,7 +12,7 @@ describe("applyPhishingRetention", () => {
         if (has(call, "eq", "campaign_id", "c3")) return { data: [] };
         return { data: [{ id: "r1", department: null, delivery_status: "sent" }] };
       }
-      if (call.table === "phishing_events") return { data: [{ recipient_id: "r1", type: "reported" }] };
+      if (call.table === "phishing_events") return { data: [{ id: "ev1", recipient_id: "r1", type: "reported" }] };
       if (call.table === "training_assignments") return { data: [{ id: "a1" }] };
       return {};
     });

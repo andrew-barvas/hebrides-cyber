@@ -24,7 +24,7 @@ describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1")("ZAP against the local
     const result = await runZap(`${base}/`, { passiveOnly: true });
     if (result.status !== "completed") throw new Error(`expected completed, got ${JSON.stringify(result)}`);
     expect(result.alerts.length, "ZAP's passive rules should report at least one alert").toBeGreaterThan(0);
-    expect(result.findings.length).toBe(result.alerts.length);
+    expect(new Set(result.findings.map((f) => f.title.slice("[ZAP] ".length)))).toEqual(new Set(result.alerts.map((a) => a.name)));
     for (const f of result.findings) {
       expect(f.checkId).toMatch(/^zap\.alert:/);
       expect(["info", "low", "medium", "high"]).toContain(f.severity);
@@ -47,7 +47,7 @@ describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1")("ZAP against the local
     expect(Array.isArray(result.alerts)).toBe(true);
     expect(result.alerts.length, "ZAP should report at least one alert").toBeGreaterThan(0);
     // Every alert must map to a Finding with a stable, prefixed checkId.
-    expect(result.findings.length).toBe(result.alerts.length);
+    expect(new Set(result.findings.map((f) => f.title.slice("[ZAP] ".length)))).toEqual(new Set(result.alerts.map((a) => a.name)));
     for (const f of result.findings) {
       expect(f.checkId).toMatch(/^zap\.alert:/);
       expect(["info", "low", "medium", "high"]).toContain(f.severity);

@@ -33,6 +33,11 @@ is one lower than the highest number, so count from the filename, never from
   with `42P17 "infinite recursion"`. Put the read in a `SECURITY DEFINER`
   function with a pinned `search_path`, as `047` does and as
   `caller_team_ids()` in `007_teams.sql` does.
+- **A policy for signed-in people needs the two-step rule beside it.** On the
+  same table, drop-if-exists then create `"Two-step sign-in must be complete"`,
+  exactly as `116_two_step_sign_in.sql` words it. `twoStepSignIn.db.test.ts`
+  fails without it. Only a table anyone may read signed out is exempt, and goes
+  on that test's `PUBLIC_TABLES`.
 - **Decide the sensitivity tier.** Most new tables are owner-readable and
   service-role-write-only — a forgeable row in `ticket_links` could suppress
   ticketing for a real finding, so writes go through a server route, not RLS.

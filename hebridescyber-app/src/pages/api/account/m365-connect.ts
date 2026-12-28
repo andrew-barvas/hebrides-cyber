@@ -14,6 +14,7 @@ import { isMissingSchemaError } from "@/lib/dbErrors";
 import { logAuditEvent } from "@/lib/audit";
 import { m365AppConfig } from "@/lib/m365Graph";
 import { adminConsentUrl, newNonce, nonceCookie, signState, M365_REVOKE_URL } from "@/lib/m365Consent";
+import { respondInternalError } from "@/lib/apiError";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET" && req.method !== "POST" && req.method !== "DELETE") {
@@ -34,7 +35,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .select("tenant_id, consented_at, last_checked_at")
       .eq("owner", caller.ownerId)
       .maybeSingle();
-    if (error && !isMissingSchemaError(error)) return res.status(500).json({ error: error.message });
+    if (error && !isMissingSchemaError(error)) return respondInternalError(res, "account/m365-connect", error);
     return res.status(200).json({
       configured: Boolean(config),
       connected: Boolean(data),
@@ -48,9 +49,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const { error } = await supabaseAdmin.from("m365_tenants").delete().eq("owner", caller.ownerId);
     if (error) {
       if (isMissingSchemaError(error)) return res.status(503).json({ error: "Microsoft 365 connections aren't available yet — try again shortly." });
-      return res.status(500).json({ error: error.message });
+      return respondInternalError(res, "account/m365-connect", error);
     }
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "m365_tenant.disconnected", resourceType: "m365_tenant" });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "m365_tenant.disconnected", resourceType: "m365_tenant" });
     return res.status(200).json({
       ok: true,
       // Forgetting the tenant stops our scans. Removing the consent itself is
@@ -71,6 +72,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const nonce = newNonce();
   res.setHeader("Set-Cookie", nonceCookie(nonce));
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "m365_tenant.consent_started", resourceType: "m365_tenant" });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "m365_tenant.consent_started", resourceType: "m365_tenant" });
   return res.status(200).json({ url: adminConsentUrl(config, signState(caller.ownerId, nonce, config)) });
 }

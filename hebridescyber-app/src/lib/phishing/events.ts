@@ -21,7 +21,8 @@ type RecipientLookup = { id: string; campaign_id: string; owner: string; email: 
 async function recipientForToken(sb: SupabaseClient, token: string, config: PhishingConfig, now: Date): Promise<RecipientLookup | null> {
   const v = verifyToken(config.tokenSecret, token, now);
   if (!v || v.kind !== "r") return null;
-  const { data } = await sb.from("phishing_recipients").select("id, campaign_id, owner, email, sent_at, token_hash").eq("id", v.id).maybeSingle();
+  const { data, error } = await sb.from("phishing_recipients").select("id, campaign_id, owner, email, sent_at, token_hash").eq("id", v.id).maybeSingle();
+  if (error) throw new Error(`could not read the recipient: ${error.message}`);
   const r = data as RecipientLookup | null;
   // The stored hash must match too, so a token from a deleted (retained-away) recipient is dead.
   return r && r.token_hash === tokenHash(token) ? r : null;
@@ -140,7 +141,8 @@ export async function recordReport(
   opts: { now?: Date; send?: (i: SendEmailInput) => Promise<SendEmailResult> } = {},
 ): Promise<{ status: "recorded" | "already" | "not_found" | "error"; thanked: boolean }> {
   const now = opts.now ?? new Date();
-  const { data } = await sb.from("phishing_recipients").select("id, campaign_id, owner, email").eq("id", recipientId).maybeSingle();
+  const { data, error } = await sb.from("phishing_recipients").select("id, campaign_id, owner, email").eq("id", recipientId).maybeSingle();
+  if (error) return { status: "error", thanked: false };
   const r = data as (Pick<RecipientLookup, "id" | "campaign_id" | "owner"> & { email: string }) | null;
   if (!r) return { status: "not_found", thanked: false };
   const outcome = await recordEvent(sb, r, "reported", { source }, now);
@@ -155,11 +157,15 @@ export async function recordReport(
 export async function handleInboundReport(sb: SupabaseClient, text: string, config: PhishingConfig, opts: { now?: Date; send?: (i: SendEmailInput) => Promise<SendEmailResult> } = {}): Promise<{ recorded: number }> {
   const now = opts.now ?? new Date();
   let recorded = 0;
+  let lost = 0;
   for (const token of tokensInReport(text)) {
     const r = await recipientForToken(sb, token, config, now);
     if (!r) continue;
     const out = await recordReport(sb, r.id, "report_address", config, opts);
     if (out.status === "recorded") recorded++;
+    if (out.status === "error") lost++;
   }
+  // The mail provider sends it again on an error. A report already saved counts once.
+  if (lost > 0) throw new Error(`${lost} report(s) could not be saved`);
   return { recorded };
 }

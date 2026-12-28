@@ -1,11 +1,12 @@
 "use client";
 
-// Lets a logged-in user request one of the three one-off audit tiers
+// Lets a logged-in user request a one-off audit
 // without leaving the app — posts to /api/account/request-audit, which
 // reuses the same contact_enquiries pipeline the public /contact form
 // writes to. Tier copy is the shared src/lib/auditTiers.ts, the same
 // numbers src/app/pricing/page.tsx shows publicly.
 import { useState } from "react";
+import { REPLY_TIME } from "@/lib/support";
 import { AUDIT_TIERS, type AuditTierId } from "@/lib/auditTiers";
 
 export default function RequestAudit({ token }: { token: string }) {
@@ -13,6 +14,7 @@ export default function RequestAudit({ token }: { token: string }) {
   const [notes, setNotes] = useState("");
   const [requestingTier, setRequestingTier] = useState<AuditTierId | null>(null);
   const [sentTier, setSentTier] = useState<AuditTierId | null>(null);
+  const [reference, setReference] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function request(tier: AuditTierId) {
@@ -28,6 +30,7 @@ export default function RequestAudit({ token }: { token: string }) {
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not send request");
       setSentTier(tier);
+      setReference(body.reference ?? null);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -39,8 +42,8 @@ export default function RequestAudit({ token }: { token: string }) {
     <section className="rounded-xl border border-cyberborder bg-cyberpanel p-5">
       <h2 className="mb-4 font-mono text-xs text-cybermuted uppercase tracking-wide">// request an audit</h2>
       <p className="mb-4 text-xs text-cybertext/50 leading-relaxed">
-        Want a scoped, invoiced engagement instead of continuous monitoring? Request one of
-        these directly — we&apos;ll follow up at your account email.
+        Want a scoped, invoiced engagement instead of continuous monitoring? Request one
+        here and we&apos;ll follow up at your account email.
       </p>
 
       <div className="mb-4 grid gap-2 sm:grid-cols-2">
@@ -61,6 +64,12 @@ export default function RequestAudit({ token }: { token: string }) {
       </div>
 
       {error && <p className="mb-3 text-xs text-red-400" role="alert">{error}</p>}
+
+      {sentTier && reference && (
+        <p className="mb-3 text-xs text-cybertext" role="status">
+          Your reference is <strong className="font-mono">{reference}</strong>. We aim to reply {REPLY_TIME}.
+        </p>
+      )}
 
       <ul className="divide-y divide-cyberborder rounded-lg border border-cyberborder">
         {AUDIT_TIERS.map((tier) => (

@@ -21,7 +21,10 @@ export function fakeSupabase(respond: (call: FakeCall) => FakeResult = () => ({}
     const call: FakeCall = { table, op: "select", filters: [] };
     const run = () => {
       calls.push(call);
-      return Promise.resolve({ data: null, error: null, count: null, ...respond(call) });
+      const answer = respond(call);
+      // The page after the last row (pagedRead.ts asks for it) is empty; a failure is still a failure.
+      if (call.op === "select" && !answer.error && call.filters.some(([kind, column]) => kind === "gt" && column === "id")) return Promise.resolve({ data: [], error: null, count: null });
+      return Promise.resolve({ data: null, error: null, count: null, ...answer });
     };
     const filter = (kind: string) => (column: string, value?: unknown, extra?: unknown) => {
       call.filters.push([kind, column, extra === undefined ? value : [value, extra]]);
@@ -45,6 +48,7 @@ export function fakeSupabase(respond: (call: FakeCall) => FakeResult = () => ({}
       in: filter("in"),
       not: filter("not"),
       gte: filter("gte"),
+      gt: filter("gt"),
       lt: filter("lt"),
       order: filter("order"),
       limit: filter("limit"),

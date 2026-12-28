@@ -231,3 +231,25 @@ func TestRetryAfterOf(t *testing.T) {
 		t.Fatal("Retry-After parsing wrong")
 	}
 }
+
+func TestSendOffersRenewalAndReadsTheNewToken(t *testing.T) {
+	next := "hcd_" + strings.Repeat("n", 43)
+	for answer, want := range map[string]string{
+		`{"device_id":"d","new_token":"` + next + `"}`: next,
+		`{"device_id":"d"}`:                            "",
+		`{"device_id":"d","new_token":"junk"}`:         "",
+	} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get(RenewalHeader) != "1" {
+				t.Error("the agent must say it can keep a new token")
+			}
+			_, _ = io.WriteString(w, answer)
+		}))
+		c, _ := newClient(t, srv)
+		res, err := c.Send(context.Background(), sample())
+		srv.Close()
+		if err != nil || res.NewToken != want {
+			t.Errorf("%s: got %#v %v", answer, res, err)
+		}
+	}
+}

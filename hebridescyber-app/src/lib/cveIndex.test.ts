@@ -108,6 +108,9 @@ describe("compareVersions", () => {
   it("can't place a partial version or an unorderable scheme", () => {
     expect(compareVersions("2.4", "2.4.49")).toBe("unknown");
     expect(compareVersions("r22", "1.0")).toBe("unknown");
+    // A release candidate isn't the release, however many zeros come before the "rc".
+    expect(compareVersions("2.4.0-rc1", "2.4")).toBe("unknown");
+    expect(compareVersions("2.4.0", "2.4")).toBe("eq");
     expect(compareVersions("1.0", "99999999999999999999")).toBe("unknown");
   });
 });
@@ -262,5 +265,23 @@ describe("createCveIndex", () => {
       cpe: "cpe:/a:openbsd:openssh:8.9p1",
     });
     expect(result.status === "checked" && result.matches.map((m) => m.cveId)).toEqual(["CVE-2024-6387", "CVE-2023-0001"]);
+  });
+});
+
+describe("createCveIndex scores", () => {
+  const record = (cve_id: string, cvss_score: number | null, cvss_version: string | null) => ({ cve_id, cvss_score, cvss_version, cvss_vector: null, summary: null, published_at: null, last_modified_at: "2026-10-01T00:00:00Z" });
+  const records = [record("CVE-2026-1001", 8.8, "3.1"), record("CVE-2026-1002", 9.3, "2.0"), record("CVE-2026-1003", null, null)];
+
+  it("gives the CVSS v3 score of each CVE that has one", async () => {
+    const index = createCveIndex(memoryCveIndexStore({ state: FRESH, matches: [], records }), { now: NOW });
+    const res = await index.scores(["CVE-2026-1001", "CVE-2026-1002", "CVE-2026-1003", "CVE-2026-1004", "not a CVE"]);
+    expect(res).toEqual({ status: "checked", scores: new Map([["CVE-2026-1001", 8.8]]) });
+  });
+
+  it("is an error, not an absence of scores, when the index can't be trusted or read", async () => {
+    const stale = createCveIndex(memoryCveIndexStore({ state: { ...FRESH, last_success_at: "2026-09-01T00:00:00Z" }, matches: [], records }), { now: NOW });
+    expect(await stale.scores(["CVE-2026-1001"])).toMatchObject({ status: "error", note: expect.stringMatching(/stale/) });
+    const broken = { ...memoryCveIndexStore({ state: FRESH, matches: [], records }), readRecords: async () => Promise.reject(new Error("timeout")) };
+    expect(await createCveIndex(broken, { now: NOW }).scores(["CVE-2026-1001"])).toMatchObject({ status: "error", note: expect.stringMatching(/timeout/) });
   });
 });

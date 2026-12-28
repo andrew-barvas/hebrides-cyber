@@ -8,6 +8,7 @@
 //     reclaim, not callable by signed-in users;
 //   - the webhooks.events and api_keys.scopes defaults and allow-lists.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { API_SCOPES } from "../../src/lib/apiScopes";
 import { DB_TESTS_ENABLED, asActor, attempt, createTestDb, type Actor, type TestDb } from "./harness";
 
 const A = "aaaaaaaa-0000-0000-0000-0000000000a1"; // account A
@@ -137,6 +138,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("Threat Watch alerting tables (real Postgres)
     const { rows } = await q("select events from webhooks where id = $1", [ids[A].webhook]);
     expect(rows[0].events).toEqual(["scan.completed"]);
     await q("update webhooks set events = '{scan.completed,threat.exposure.opened}' where id = $1", [ids[A].webhook]);
+    // Migration 153's events can be chosen, and are never given.
+    await q("update webhooks set events = '{scan.failed,findings.new}' where id = $1", [ids[A].webhook]);
     await expect(q("update webhooks set events = '{scan.deleted}' where id = $1", [ids[A].webhook])).rejects.toThrow(/webhooks_events_check/);
     await expect(q("update webhooks set events = '{}' where id = $1", [ids[A].webhook])).rejects.toThrow(/webhooks_events_check/);
   });
@@ -144,6 +147,15 @@ describe.skipIf(!DB_TESTS_ENABLED)("Threat Watch alerting tables (real Postgres)
   it("gives existing API keys the read and scan scopes, never threats:write, and refuses unknown scopes", async () => {
     const { rows } = await q("insert into api_keys (owner, name, key_hash, key_prefix) values ($1, 'k', 'hash-ta', 'hc_ta') returning scopes", [A]);
     expect(rows[0].scopes).toEqual(["scans:read", "scans:write", "findings:read", "threats:read"]);
+    // summary:read (migration 148) can be chosen, and is never given.
+    await q("update api_keys set scopes = '{summary:read}' where owner = $1", [A]);
+    // So can the sites and devices scopes (migration 153): every scope the code knows, at once.
+    await q("update api_keys set scopes = $2 where owner = $1", [A, [...API_SCOPES]]);
+    // assistant:read (migration 165) can be chosen on its own too. The default above, and so every other key, is without it.
+    await q("update api_keys set scopes = '{assistant:read}' where owner = $1", [A]);
+    const other = await q("insert into api_keys (owner, name, key_hash, key_prefix) values ($1, 'k2', 'hash-tb', 'hc_tb') returning scopes", [B]);
+    expect(other.rows[0].scopes).not.toContain("assistant:read");
+    await expect(q("update api_keys set scopes = '{assistant:write}' where owner = $1", [A])).rejects.toThrow(/api_keys_scopes_check/);
     await expect(q("update api_keys set scopes = '{admin}' where owner = $1", [A])).rejects.toThrow(/api_keys_scopes_check/);
     await expect(q("update api_keys set scopes = '{}' where owner = $1", [A])).rejects.toThrow(/api_keys_scopes_check/);
   });

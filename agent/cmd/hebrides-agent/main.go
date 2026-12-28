@@ -134,12 +134,25 @@ func report(ctx context.Context, path string, insecure bool, stdout, stderr io.W
 		UserAgent: fmt.Sprintf("hebrides-agent/%s (%s/%s)", version, runtime.GOOS, runtime.GOARCH),
 	}
 	res, err := client.Send(ctx, inv)
+	if errors.Is(err, upload.ErrTokenRejected) && upload.TokenPattern.MatchString(cfg.PreviousToken) {
+		// The saved token never took effect (two runs at once can do this).
+		client.Token = cfg.PreviousToken
+		res, err = client.Send(ctx, inv)
+	}
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		if errors.Is(err, upload.ErrTokenRejected) {
 			return 3
 		}
 		return 1
+	}
+	if res.NewToken != "" {
+		// The report is in, and the old token keeps working until the new one is
+		// used, so failing to save it isn't a failed run.
+		next := config.Config{Server: cfg.Server, Token: res.NewToken, PreviousToken: client.Token}
+		if err := config.Save(path, next); err != nil {
+			fmt.Fprintln(stderr, "warning: couldn't save the renewed device token, so the old one stays in use:", err)
+		}
 	}
 	fmt.Fprintf(stdout, "Sent: %d software items, %d pending updates. %s\n", len(inv.Software), len(inv.PendingUpdates), res.Summary)
 	return 0

@@ -12,6 +12,9 @@ import type { EstateHost, EstateMap as EstateMapData } from "@/lib/estateMap";
 import { cn } from "@/lib/utils";
 
 const EXPIRING_DAYS = 30;
+/** A labelled line on a phone, a table cell above it: the same pattern as ScanList.tsx. */
+const CELL =
+  "flex items-center justify-between gap-3 py-1 text-xs before:font-mono before:text-[10px] before:uppercase before:tracking-wide before:text-cybermuted before:content-[attr(data-label)] sm:table-cell sm:py-1.5 sm:before:hidden";
 
 function WebCell({ web }: { web: EstateHost["web"] }) {
   if (!web) return <span className="text-cybermuted">not probed</span>;
@@ -73,10 +76,10 @@ export default function EstateMap({ token }: { token: string | null }) {
         <StatCard label="Hosts with critical/high issues" value={map.totals.withCriticalOrHigh} tone={map.totals.withCriticalOrHigh ? "danger" : "default"} />
       </div>
       {map.domains.map((d) => (
-        <Card key={d.domain} className="space-y-2 overflow-x-auto">
+        <Card key={d.domain} className="space-y-2 sm:overflow-x-auto">
           <h3 className="font-mono text-sm font-semibold text-neon">{d.domain}</h3>
-          <table className="w-full min-w-[640px] text-left text-sm">
-            <thead>
+          <table className="block w-full text-left text-sm sm:table sm:min-w-[640px]">
+            <thead className="hidden sm:table-header-group">
               <tr className="text-xs uppercase text-cybermuted">
                 <th className="py-1 pr-3 font-normal">Host</th>
                 <th className="py-1 pr-3 font-normal">Web</th>
@@ -85,24 +88,24 @@ export default function EstateMap({ token }: { token: string | null }) {
                 <th className="py-1 font-normal">Open issues</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-cyberborder">
+            <tbody className="block divide-y divide-cyberborder sm:table-row-group">
               {d.hosts.map((h) => (
-                <tr key={h.host}>
-                  <td className="py-1.5 pr-3 font-mono text-xs break-all">
+                <tr key={h.host} className="block py-2 sm:table-row sm:py-0">
+                  <td className="block font-mono text-xs break-all sm:table-cell sm:py-1.5 sm:pr-3">
                     {h.scanId ? (
-                      <a href={`/dashboard/scans/${h.scanId}`} className="text-cybertext hover:text-neon hover:underline">
+                      <a href={`/dashboard/scans/${h.scanId}`} className="text-cybertext hover:text-neon hover:underline max-md:inline-flex max-md:items-center">
                         {h.host}
                       </a>
                     ) : (
                       h.host
                     )}
                   </td>
-                  <td className="py-1.5 pr-3 text-xs"><WebCell web={h.web} /></td>
-                  <td className="py-1.5 pr-3 text-xs"><CertCell cert={h.certificate} /></td>
-                  <td className="py-1.5 pr-3 text-xs">
+                  <td data-label="Web" className={cn(CELL, "sm:pr-3")}><WebCell web={h.web} /></td>
+                  <td data-label="Certificate" className={cn(CELL, "sm:pr-3")}><CertCell cert={h.certificate} /></td>
+                  <td data-label="Exposed services" className={cn(CELL, "sm:pr-3")}>
                     {h.exposedPorts.length ? <span className="text-warning">{h.exposedPorts.map((p) => `port ${p}`).join(", ")}</span> : <span className="text-cybermuted">none found</span>}
                   </td>
-                  <td className="py-1.5 text-xs"><IssuesCell counts={h.openFindings} /></td>
+                  <td data-label="Open issues" className={CELL}><IssuesCell counts={h.openFindings} /></td>
                 </tr>
               ))}
             </tbody>

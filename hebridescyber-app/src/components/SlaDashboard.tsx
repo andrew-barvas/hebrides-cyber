@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useState } from "react";
+import { Legend } from "@/components/charts/Legend";
+import { SplitBar } from "@/components/charts/SplitBar";
+import type { ChartPart } from "@/components/charts/tones";
 import LockedFeature from "@/components/LockedFeature";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -20,6 +23,12 @@ type SlaResponse = {
   resolvedWindowDays?: number;
   summary: (SlaSummary & { truncated: boolean }) | null;
 };
+
+const STATE_PARTS: readonly ChartPart[] = [
+  { key: "breached", label: "Breached", tone: "danger" },
+  { key: "dueSoon", label: "Due soon", tone: "warning" },
+  { key: "onTrack", label: "On track", tone: "good" },
+];
 
 type Filter = "all" | "breached" | "due_soon";
 
@@ -45,6 +54,7 @@ function PolicyForm({ policy, token, onSaved }: { policy: SlaPolicy; token: stri
   );
   const [warnDays, setWarnDays] = useState(String(policy.warnDays));
   const [alertsEnabled, setAlertsEnabled] = useState(policy.alertsEnabled);
+  const [importantDays, setImportantDays] = useState(policy.threatImportantDays ? String(policy.threatImportantDays) : "");
   const [status, setStatus] = useState<{ kind: "idle" | "saving" | "saved" } | { kind: "error"; message: string }>({ kind: "idle" });
 
   async function save(e: React.FormEvent) {
@@ -59,6 +69,7 @@ function PolicyForm({ policy, token, onSaved }: { policy: SlaPolicy; token: stri
           days: Object.fromEntries(SLA_SEVERITIES.map((s) => [s, Number(days[s])])),
           warnDays: Number(warnDays),
           alertsEnabled,
+          threatImportantDays: importantDays === "" ? null : Number(importantDays),
         }),
       });
       const body = await res.json();
@@ -114,6 +125,24 @@ function PolicyForm({ policy, token, onSaved }: { policy: SlaPolicy; token: stri
             <input type="checkbox" checked={alertsEnabled} onChange={(e) => setAlertsEnabled(e.target.checked)} className="size-4 accent-neon" />
             Email me when a finding nears or passes its SLA
           </label>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`${id}-important`}>Days to fix a threat on your most important assets</Label>
+          <Input
+            id={`${id}-important`}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={14}
+            placeholder="Not set"
+            value={importantDays}
+            onChange={(e) => setImportantDays(e.target.value)}
+            aria-describedby={`${id}-important-help`}
+            className="w-28"
+          />
+          <p id={`${id}-important-help`} className="text-sm text-cybermuted">
+            Optional, 1 to 14. For Threat Watch, on assets you&apos;ve marked high importance. It applies to threats found from now on, and never makes a deadline later.
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={!token || status.kind === "saving"}>
@@ -289,6 +318,7 @@ export default function SlaDashboard({ token }: { token: string | null }) {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardTitle>by site</CardTitle>
+          {summary.hosts.length > 0 && <div className="mt-2"><Legend parts={STATE_PARTS} /></div>}
           {summary.hosts.length === 0 ? (
             <CardDescription className="mt-2">No open findings on any site.</CardDescription>
           ) : (
@@ -301,6 +331,7 @@ export default function SlaDashboard({ token }: { token: string | null }) {
                     {h.dueSoon > 0 && <span className="text-warning"> · {h.dueSoon} due soon</span>}
                     {h.breached > 0 && <span className="text-danger"> · {h.breached} breached</span>}
                   </span>
+                  <SplitBar className="w-full" label={h.host} parts={STATE_PARTS} values={{ breached: h.breached, dueSoon: h.dueSoon, onTrack: h.open - h.breached - h.dueSoon }} />
                 </li>
               ))}
             </ul>

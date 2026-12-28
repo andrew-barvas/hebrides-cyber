@@ -110,9 +110,9 @@ describe("checkRecon", () => {
     try {
       const fetchMock = serve({ dns: A, crt: { status: 503 } });
       const pending = checkRecon("https://example.com");
-      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       expect(await pending).toMatchObject({ status: "checked", subdomains: [], ctLookupFailed: true });
-      expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith("https://crt.sh/"))).toHaveLength(2); // one retry
+      expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith("https://crt.sh/"))).toHaveLength(3); // two retries
     } finally {
       vi.useRealTimers();
     }
@@ -123,7 +123,7 @@ describe("checkRecon", () => {
     try {
       serve({ crt: [{ status: 502 }, { status: 200, body: [{ name_value: "shop.example.com" }] }] });
       const pending = checkRecon("https://example.com");
-      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.advanceTimersByTimeAsync(30_000);
       const result = await pending;
       expect(result).toMatchObject({ status: "checked", subdomains: [{ name: "shop.example.com" }] });
       expect(result).not.toHaveProperty("ctLookupFailed");

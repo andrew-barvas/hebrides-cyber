@@ -22,7 +22,9 @@ export function fakeSupabase(resolve: (q: FakeQuery) => FakeResult) {
     const finish = (terminal: FakeQuery["terminal"]) => {
       q.terminal = terminal;
       calls.push(q);
-      const r = resolve(q);
+      // The page after the last row (pagedRead.ts asks for it) is empty; a failure is still a failure.
+      const answer = resolve(q);
+      const r = !answer.error && q.filters.some(([name, col]) => name === "gt" && col === "id") ? { data: [] } : answer;
       return Promise.resolve({ data: r.data ?? null, error: r.error ?? null, count: r.count ?? null });
     };
     const b: Record<string, unknown> = {};
@@ -43,6 +45,7 @@ export function fakeSupabase(resolve: (q: FakeQuery) => FakeResult) {
       neq: chain("neq"),
       is: chain("is"),
       in: chain("in"),
+      gt: chain("gt"),
       order: () => b,
       limit: () => b,
       single: () => finish("single"),

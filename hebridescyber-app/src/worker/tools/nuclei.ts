@@ -45,6 +45,8 @@
 // from any other nuclei CVE template already in BASELINE_TAGS.
 
 import { execTool } from "../../lib/execTool";
+import { isNoAnswer } from "../../lib/scanners/httpProbe";
+import { haltableFetch } from "../../lib/toolHalt";
 import { readFile, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 
@@ -256,6 +258,16 @@ export function buildNucleiArgs(
   ];
 }
 
+async function siteAnswers(targetUrl: string): Promise<boolean> {
+  try {
+    const res = await haltableFetch(targetUrl, { redirect: "manual", signal: AbortSignal.timeout(10_000) });
+    await res.body?.cancel().catch(() => undefined);
+    return !isNoAnswer(res.status);
+  } catch {
+    return false;
+  }
+}
+
 export async function runNuclei(targetUrl: string, detectedTechnologies: string[] = [], options: NucleiOptions = {}): Promise<NucleiResult> {
   const tmpFile = `/tmp/nuclei-${randomUUID()}.json`;
   const tags = buildTagArgument(detectedTechnologies, options);
@@ -267,15 +279,28 @@ export async function runNuclei(targetUrl: string, detectedTechnologies: string[
       { timeout: NUCLEI_TIMEOUT_MS }
     );
 
-    let raw: string;
+    let raw = "";
     try {
       raw = await readFile(tmpFile, "utf8");
-    } catch {
-      // nuclei ran but produced no output file — no findings
-      return { status: "completed", findings: [] };
+    } catch (err) {
+      // No file: nuclei matched nothing. Any other failure is not "nothing found".
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") return { status: "error", findings: [], note: "nuclei's results file couldn't be read" };
+    }
+    // parseNucleiOutput() reads a damaged file as no findings.
+    if (raw.trim().startsWith("[")) {
+      try {
+        JSON.parse(raw);
+      } catch {
+        return { status: "error", findings: [], note: "nuclei's results file was cut short" };
+      }
     }
 
-    return { status: "completed", findings: parseNucleiOutput(raw, targetUrl) };
+    const findings = parseNucleiOutput(raw, targetUrl);
+    // nuclei also exits 0 without a word when the site doesn't answer.
+    if (findings.length === 0 && !(await siteAnswers(targetUrl))) {
+      return { status: "error", findings: [], note: "The site didn't answer, so nuclei's silence would mean nothing." };
+    }
+    return { status: "completed", findings };
   } catch (err) {
     const error = err as NodeJS.ErrnoException;
     if (error.code === "ENOENT") {

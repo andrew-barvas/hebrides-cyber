@@ -14,11 +14,15 @@ import { supabase } from "@/lib/supabaseClient";
 import { deriveOnboardingFlags } from "@/lib/onboardingFlags";
 import PortfolioReportButton from "@/components/PortfolioReportButton";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import PaymentNotice from "@/components/PaymentNotice";
 import PlanUpsell from "@/components/PlanUpsell";
 import { planIncludes } from "@/lib/planAccess";
 import OnboardingChecklist from "@/components/OnboardingChecklist";
+import TrialCard from "@/components/TrialCard";
+import MonitoringNotice from "@/components/MonitoringNotice";
 import FleetOverview from "@/components/FleetOverview";
 import PartnerPortalPanel from "@/components/PartnerPortalPanel";
+import PulsePanel from "@/components/PulsePanel";
 import EmergingThreatsPanel from "@/components/EmergingThreatsPanel";
 import FixFirstPanel from "@/components/FixFirstPanel";
 import LookoutReportsBanner from "@/components/LookoutReportsBanner";
@@ -59,13 +63,14 @@ type Overview = {
 };
 
 async function fetchOverview(): Promise<Overview | null> {
-  const { data: latest } = await supabase
+  const { data: latest, error } = await supabase
     .from("scans")
     .select("id, target_url, created_at, scan_results(results, score, created_at)")
     .eq("status", "completed")
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
+  if (error) throw new Error(error.message);
 
   const resultRow = (latest as { scan_results?: { results?: { findings?: ViewFinding[] }; score: number | null; created_at: string }[] } | null)
     ?.scan_results?.[0];
@@ -94,17 +99,22 @@ async function fetchOverview(): Promise<Overview | null> {
 // since the checklist needs booleans, not rows. What counts as done is
 // decided by onboardingFlags.ts.
 async function fetchOnboardingCounts() {
-  const [{ data: verified }, { data: webhook }, { data: startedScan }, { data: onCall }] = await Promise.all([
+  const reads = await Promise.all([
     supabase.from("verifications").select("id").not("verified_at", "is", null).limit(1),
     supabase.from("webhooks").select("id").limit(1),
     // A refused attempt (domain not verified) leaves a `pending` row; that isn't a scan.
     supabase.from("scans").select("id").neq("status", "pending").limit(1),
+    supabase.from("scans").select("id").not("status", "in", "(pending,failed)").limit(1),
     supabase.from("ticket_integrations").select("provider").in("provider", ["pagerduty", "opsgenie"]).limit(1),
   ]);
+  const broken = reads.find((r) => r.error);
+  if (broken?.error) throw new Error(broken.error.message);
+  const [verified, webhook, startedScan, unfailedScan, onCall] = reads.map((r) => r.data);
   return {
     verifiedDomainCount: verified?.length ?? 0,
     webhookCount: webhook?.length ?? 0,
     startedScanCount: startedScan?.length ?? 0,
+    unfailedScanCount: unfailedScan?.length,
     onCallCount: onCall?.length ?? 0,
   };
 }
@@ -131,7 +141,11 @@ function CheckoutBanner() {
   if (result === "success") {
     return (
       <Alert variant="success" title="Subscription activated">
-        Your first automated scan will run within 24 hours. Welcome aboard.
+        Welcome aboard. See{" "}
+        <Link href="/dashboard/assets" className="font-medium text-neon hover:underline">
+          which of your sites are monitored
+        </Link>
+        .
       </Alert>
     );
   }
@@ -149,13 +163,16 @@ function CheckoutBanner() {
 }
 
 export default function DashboardPage() {
-  const { plan, planStatus, slackWebhookUrl, teamsWebhookUrl, userId } = useAppSession();
+  const { plan, planStatus, graceUntil, planEndsOn, onTrial, slackWebhookUrl, teamsWebhookUrl, userId, refreshSubscription } = useAppSession();
   const billing = useBillingPortal();
   const sessionToken = useSessionToken();
 
   const [loaded, setLoaded] = useState(false);
   const [overview, setOverview] = useState<Overview | null>(null);
-  const [counts, setCounts] = useState({ verifiedDomainCount: 0, webhookCount: 0, startedScanCount: 0, onCallCount: 0 });
+  const [counts, setCounts] = useState<Awaited<ReturnType<typeof fetchOnboardingCounts>>>({ verifiedDomainCount: 0, webhookCount: 0, startedScanCount: 0, unfailedScanCount: undefined, onCallCount: 0 });
+  // Not the same as having no scans, which invites a customer to run their first.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [overviewFilter, setOverviewFilter] = useState<FindingsFilter>("all");
 
   useEffect(() => {
@@ -165,15 +182,19 @@ export default function DashboardPage() {
         if (cancelled) return;
         setOverview(o);
         setCounts(f);
+        setLoadFailed(false);
       })
-      .catch((err) => console.error("[dashboard] overview load error:", (err as Error).message))
+      .catch((err) => {
+        console.error("[dashboard] overview load error:", (err as Error).message);
+        if (!cancelled) setLoadFailed(true);
+      })
       .finally(() => {
         if (!cancelled) setLoaded(true);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   const overviewScan = overview?.scan ?? null;
   const flags = deriveOnboardingFlags({
@@ -231,17 +252,15 @@ export default function DashboardPage() {
         }
       />
 
-      {planStatus === "past_due" && (
-        <Alert variant="danger" title="Your last payment failed">
-          <p>Paid features are paused until your billing details are updated.</p>
-          <Button variant="secondary" size="sm" className="mt-2" onClick={billing.open} disabled={billing.loading}>
-            {billing.loading ? "Opening…" : "Update billing"}
-          </Button>
-          {billing.error && <p className="mt-2 text-danger">{billing.error}</p>}
-        </Alert>
-      )}
+      <PaymentNotice planStatus={planStatus} graceUntil={graceUntil} billing={billing} />
 
-      <OnboardingChecklist {...flags} />
+      <TrialCard token={sessionToken} plan={plan} trialEndsOn={onTrial ? planEndsOn : null} onStarted={refreshSubscription} />
+
+      <MonitoringNotice ownerId={userId} plan={plan} />
+
+      {!loadFailed && <OnboardingChecklist {...flags} />}
+
+      <PulsePanel token={sessionToken} />
 
       {planIncludes(plan, "agency") && <PortfolioReportButton token={sessionToken} />}
 
@@ -258,6 +277,21 @@ export default function DashboardPage() {
 
       {!loaded ? (
         <OverviewSkeleton />
+      ) : loadFailed ? (
+        <Alert variant="danger" title="We couldn't load your latest scan">
+          <p>Your scans are safe. This is usually a short connection problem.</p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={() => {
+              setLoaded(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </Button>
+        </Alert>
       ) : overviewScan ? (
         <section aria-labelledby="security-overview-heading" className="space-y-4">
           <h2 id="security-overview-heading" className="sr-only">
@@ -380,23 +414,25 @@ export default function DashboardPage() {
       ) : (
         <EmptyState
           icon={<ScanSearch />}
-          title={flags.hasScanned ? "Your first scan is on its way" : "No completed scans yet"}
+          title={flags.onlyFailedScans ? "Your first scan didn\u2019t finish" : flags.hasScanned ? "Your first scan is on its way" : "No completed scans yet"}
           description={
-            flags.hasScanned
-              ? "A first scan usually takes about 3 to 5 minutes, including a short wait for a scanner to pick it up; larger sites take longer. When it finishes, your score, findings and trends appear here."
-              : "Verify a domain you own and run a scan — your score, findings and trends will appear here."
+            flags.onlyFailedScans
+              ? "Something went wrong before we had a result, so there is nothing to show yet. Please run it again. If it keeps failing, contact us and we\u2019ll look into it."
+              : flags.hasScanned
+                ? "A first scan usually takes about 3 to 5 minutes, including a short wait for a scanner to pick it up; larger sites take longer. When it finishes, your score, findings and trends appear here."
+                : "Verify a domain you own and run a scan — your score, findings and trends will appear here."
           }
           action={
             <Button asChild>
-              <Link href={flags.hasScanned ? "/dashboard/scans#scan-history" : "/dashboard/scans#run-a-scan"}>
-                {flags.hasScanned ? "View scans" : "Run your first scan"}
+              <Link href={flags.hasScanned && !flags.onlyFailedScans ? "/dashboard/scans#scan-history" : "/dashboard/scans#run-a-scan"}>
+                {flags.onlyFailedScans ? "Run it again" : flags.hasScanned ? "View scans" : "Run your first scan"}
               </Link>
             </Button>
           }
         />
       )}
 
-      {planIncludes(plan, "agency") && <PartnerPortalPanel />}
+      {planIncludes(plan, "agency") && <PartnerPortalPanel token={sessionToken} />}
 
       <PlanUpsell plan={plan} />
     </div>

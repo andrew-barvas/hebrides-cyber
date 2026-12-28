@@ -185,9 +185,11 @@ describe("checkBackendExposure", () => {
     expect(JSON.stringify(result)).not.toContain(SERVICE);
   });
 
-  it("is not_applicable when the page doesn't use Supabase, and ignores a script that fails to load", async () => {
-    stub({ [`${SITE}/`]: { body: `<script src="/broken.js"></script><script src="/gone.js"></script>` }, [`${SITE}/broken.js`]: boom });
+  it("is not_applicable when the page doesn't use Supabase, and leaves open what a script that failed to load might have shown", async () => {
+    stub({ [`${SITE}/`]: { body: `<script src="/gone.js"></script>` } });
     expect(await checkBackendExposure(`${SITE}/`)).toEqual({ status: "not_applicable" });
+    stub({ [`${SITE}/`]: { body: `<script src="/broken.js"></script>` }, [`${SITE}/broken.js`]: boom });
+    expect(await checkBackendExposure(`${SITE}/`)).toMatchObject({ status: "not_applicable", incompleteChecks: expect.arrayContaining(["backend-exposure.service-key", "backend-exposure.open-table"]) });
   });
 
   it("is an error, never a clean result, when the page can't be read", async () => {

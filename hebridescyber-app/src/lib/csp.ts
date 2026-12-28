@@ -24,6 +24,8 @@ export function buildCsp(nonce: string, isDev = process.env.NODE_ENV === "develo
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob: ${SUPABASE}`,
     `connect-src 'self' ${SUPABASE} wss://*.supabase.co wss://*.supabase.in https://www.google-analytics.com https://region1.google-analytics.com https://*.sentry.io`,
+    // Named, as it would otherwise follow script-src. Only public/sw.js uses it.
+    "worker-src 'self'",
     "font-src 'self' data:",
     "frame-src https://js.stripe.com https://checkout.stripe.com",
     "frame-ancestors 'none'",

@@ -7,7 +7,7 @@ import { deviceAssetKey, kitAssetKey, webHostKey } from "./keys";
 import type { SourceObservation } from "./sync";
 
 export type MonitoredTargetRow = { id: string; target_url: string; criticality?: unknown; environment?: unknown };
-export type InventoryRow = { id: string; hostname: string; last_seen_at: string | null };
+export type InventoryRow = { id: string; hostname: string; last_seen_at: string | null; first_seen_at?: string | null };
 export type DeviceRow = { id: string; name: string; last_seen_at: string | null; revoked_at: string | null };
 export type KitRow = { id: string; label: string | null; model: string | null; catalogue_id: string | null; other_name: string | null };
 
@@ -51,6 +51,7 @@ export function observeInventoryHost(
     sourceId: row.id,
     discoveredVia,
     seenAt: row.last_seen_at,
+    ...(row.first_seen_at ? { firstSeenAt: row.first_seen_at } : {}),
     ...(reachedAt ? { reachedAt } : {}),
   };
 }

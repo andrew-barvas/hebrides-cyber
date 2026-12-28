@@ -83,13 +83,15 @@ describe("runDueReport with loadFixFirst", () => {
   // Enough of the Supabase builder for gatherReportData: one site, no scans.
   function db(): SupabaseClient {
     const responses: Record<string, unknown> = {
-      monitored_targets: { data: [{ target_url: "https://shop.example" }], error: null },
+      monitored_targets: { data: [{ id: "m1", target_url: "https://shop.example" }], error: null },
       scans: { data: null, error: null },
       finding_triage: { data: [], error: null },
     };
     const builder = (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "order", "limit", "update", "is", "gt", "or"]) b[m] = () => b;
+      for (const m of ["select", "eq", "in", "order", "limit", "update", "is", "or"]) b[m] = () => b;
+      // The page after the last row: always empty here (pagedRead.ts asks for it).
+      b.gt = () => ({ order: () => ({ limit: async () => ({ data: [], error: null }) }) });
       b.maybeSingle = async () => responses[table] ?? { data: null, error: null };
       b.then = (resolve: (v: unknown) => void) => resolve(responses[table] ?? { data: null, error: null });
       return b;

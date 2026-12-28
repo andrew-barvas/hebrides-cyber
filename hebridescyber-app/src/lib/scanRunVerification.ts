@@ -18,6 +18,7 @@ export type ScanRunJob = {
   status: string;
   scan_id: string | null;
   last_error: string | null;
+  failure_code?: string | null;
 };
 
 export type ScanRunResult = {
@@ -51,8 +52,8 @@ function statusOf(value: unknown): string {
 export function verifyScanRun(jobs: ScanRunJob[], results: ScanRunResult[]): ScanRunVerification {
   const problems: string[] = [];
   const completedJobs = jobs.filter((j) => j.status === "completed");
-  const failedJobs = jobs.filter((j) => j.status === "failed");
-  const unfinished = jobs.length - completedJobs.length - failedJobs.length;
+  const failedJobs = jobs.filter((j) => j.status === "failed" && j.failure_code !== "cancelled");
+  const unfinished = jobs.filter((j) => j.status !== "completed" && j.status !== "failed").length;
 
   const resultByScan = new Map(results.map((r) => [r.scan_id, r]));
   const toolStatus: Record<string, Record<string, number>> = {};

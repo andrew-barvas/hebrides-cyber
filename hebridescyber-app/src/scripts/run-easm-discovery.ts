@@ -21,6 +21,8 @@ async function main() {
       `${r.newAssets} new asset(s), ${r.hostnamesReported} new hostname(s) reported, ` +
       `${r.skippedUnverified} unverified, ${r.skippedNoDomain} no-domain, ${r.errors} error(s).`,
   );
+  console.log(`${r.hostsGoneReported} missing host(s) reported.`);
+  if (r.hostChecksMissed > 0) console.warn(`${r.hostChecksMissed} account(s) had no check for missing hosts this run; the next sweep tries again.`);
   if (r.ctFailed > 0) {
     // Not fatal: crt.sh is often briefly down and the next sweep tries again. But say so,
     // because those targets got no certificate evidence and so no alert decision this run.
@@ -33,7 +35,7 @@ async function main() {
   // customers go unwarned with every run still green. The hostnames are released
   // and retried on the next sweep.
   if (r.alertFailures > 0) {
-    console.error(`${r.alertFailures} new-hostname alert(s) could not be delivered (is RESEND_API_KEY set?). They will be retried.`);
+    console.error(`${r.alertFailures} alert(s) could not be delivered (is RESEND_API_KEY set?). They will be retried.`);
     process.exit(1);
   }
 }

@@ -3,12 +3,18 @@ import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
 const { authMock, proMock, rateMock, diffMock } = vi.hoisted(() => ({ authMock: vi.fn(), proMock: vi.fn(), rateMock: vi.fn(), diffMock: vi.fn() }));
-vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authMock, supabaseAdmin: {} }));
+vi.mock("@/lib/apiAuth", () => ({ requireApiScope: async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
+    const caller = await authMock(req, scope);
+    if (!caller) res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return caller;
+  }, supabaseAdmin: {} }));
 vi.mock("@/lib/planAccess", () => ({ hasProAccess: proMock }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
 vi.mock("@/lib/dependencyDiff", async (orig) => ({ ...(await orig<typeof import("@/lib/dependencyDiff")>()), computeDependencyDiff: diffMock }));
 
 import handler from "@/pages/api/v1/dependency-diff";
+import { dependencyDiffSchema } from "@/lib/apiContract/schemas";
+import { expectContract } from "@/lib/apiContract/testContract";
 
 function call(body: unknown, method = "POST") {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: method as "POST", body: body as Record<string, unknown>, headers: { authorization: "Bearer k" } });
@@ -81,6 +87,7 @@ describe("POST /api/v1/dependency-diff", () => {
     expect(res._getStatusCode()).toBe(200);
     expect(diffMock).toHaveBeenCalledWith([{ name: "Cargo.lock", base: null, head: "x", base_companion: null, head_companion: null }]);
     expect((res._getJSONData() as { code?: string; status?: string }).status).toBe("completed");
+    expectContract(dependencyDiffSchema, res._getJSONData());
   });
 
   it("treats an absent head as a deleted lockfile", async () => {

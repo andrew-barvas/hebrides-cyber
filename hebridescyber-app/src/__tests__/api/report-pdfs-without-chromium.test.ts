@@ -22,13 +22,8 @@ vi.mock("playwright", () => ({ chromium: { launch: launchMock } }));
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authMock, supabaseAdmin: { tag: "admin" } }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: adminMock, supabaseAdmin: { tag: "admin" } }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
-vi.mock("@/lib/lookoutLookalikes", () => ({ loadReportLookalikes: async () => ({ available: false, newInPeriod: [], totalKnown: 0 }) }));
-vi.mock("@/lib/lookoutBreaches", () => ({ loadReportBreaches: async () => ({ available: false, sites: [] }) }));
-vi.mock("@/lib/reportTrends", async (orig) => ({
-  ...(await orig<typeof import("@/lib/reportTrends")>()),
-  loadReportTrends: async () => ({ available: true, sites: [{ host: "www.example.com", start: 50, end: 80, change: 30 }], average: [{ at: "2026-10-27", score: 50 }, { at: "2026-11-19", score: 80 }] }),
-}));
-vi.mock("@/lib/lookoutReportPdf", async (orig) => ({ ...(await orig<typeof import("@/lib/lookoutReportPdf")>()), loadReportForPdf: loadMock, loadEstateGallery: galleryMock }));
+vi.mock("@/lib/lookoutReportVersions", () => ({ loadLookoutReport: loadMock }));
+vi.mock("@/lib/lookoutReportPdf", async (orig) => ({ ...(await orig<typeof import("@/lib/lookoutReportPdf")>()), loadEstateGallery: galleryMock }));
 
 import customer from "@/pages/api/lookout/report-pdf";
 import admin from "@/pages/api/admin/lookout/report-pdf";
@@ -38,9 +33,24 @@ const JPEG =
   "data:image/jpeg;base64,/9j/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAAFAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAABP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJYBoT//2Q==";
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const loaded = (status: string) => ({
-  customer: "c1",
-  report: { period_start: "2026-10-20", period_end: "2026-11-19", status, summary: "One new issue.\n\nTwo were fixed.", published_at: "2026-11-19T10:00:00Z", acknowledged_at: null },
+  ok: true,
+  data: {
+    report: { id: ID, customer: "c1", period_start: "2026-10-20", period_end: "2026-11-19", status, summary: "", published_at: "2026-11-19T10:00:00Z", acknowledged_at: null },
+    keptVersion: 1,
+    content: {
+      period_start: "2026-10-20",
+      period_end: "2026-11-19",
+      summary: "One new issue.\n\nTwo were fixed.",
+      galleryScanId: null,
+      lookalikes: { available: false, newInPeriod: [], totalKnown: 0 },
+      breaches: { available: false, sites: [] },
+      trends: { available: true, sites: [{ host: "www.example.com", start: 50, end: 80, change: 30 }], average: [{ at: "2026-10-27", score: 50 }, { at: "2026-11-19", score: 80 }] },
+      awareness: null,
+      threats: null,
+      lastReport: { ok: true, periodEnd: "2026-10-20", items: [{ host: "www.example.com", title: "Old software", severity: "high", outcome: "fixed", fixedOn: "2026-11-02" }] },
   items: [{ host: "www.example.com", severity: "high", title: "Certificate expired 🚀", priority: 1, analyst_note: "Renew it", business_impact: "Visitors see a warning", fix_owner: "it_supplier" }],
+    },
+  },
 });
 
 async function call(handler: typeof customer, query: Record<string, string>) {

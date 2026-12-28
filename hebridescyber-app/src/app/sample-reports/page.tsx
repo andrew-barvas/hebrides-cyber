@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "Sample Security Reports — Hebrides Cyber",
   description:
     "Illustrative sample reports showing what a Hebrides Cyber scan reports: the score, each finding with its severity, and the specific fix.",
+  alternates: { canonical: "/sample-reports" },
 };
 
 // Illustrative examples: fictional sites, built from the kinds of findings

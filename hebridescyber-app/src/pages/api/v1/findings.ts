@@ -6,15 +6,13 @@
 // is /api/findings' respondWithFindings, so the two paths can't drift —
 // docs/API.md documents both.
 import type { NextApiRequest, NextApiResponse } from "next";
-import { authenticateApiRequest } from "@/lib/apiAuth";
+import { requireApiScope } from "@/lib/apiAuth";
 import { respondWithFindings } from "../findings";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
-  const caller = await authenticateApiRequest(req, "findings:read");
-  if (!caller) {
-    return res.status(401).json({ error: "Missing or invalid Authorization header. Use: Authorization: Bearer <api-key>" });
-  }
+  const caller = await requireApiScope(req, res, "findings:read");
+  if (!caller) return;
   return respondWithFindings(req, res, caller.ownerId);
 }

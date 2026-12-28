@@ -31,7 +31,7 @@ func TestDefaultPath(t *testing.T) {
 
 func TestSaveLoadRoundTripOwnerOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "agent.json")
-	want := Config{Server: "https://www.hebridescyber.co.uk", Token: "hcd_x"}
+	want := Config{Server: "https://www.hebridescyber.co.uk", Token: "hcd_x", PreviousToken: "hcd_w"}
 	if err := Save(path, want); err != nil {
 		t.Fatal(err)
 	}

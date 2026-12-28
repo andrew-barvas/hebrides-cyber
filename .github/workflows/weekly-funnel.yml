@@ -1,0 +1,41 @@
+name: Weekly totals
+
+# Emails us every Monday how many people ran a free check, signed up, proved a
+# first site and started paying last week (hebridescyber-app/src/lib/weeklyFunnel.ts).
+# Totals only, and the figures are never in this log, which is public. An email
+# that can't be sent fails the run, so it's visible.
+#
+# Requires: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY.
+# Optional: CONTACT_EMAIL (admin@hebridescyber.co.uk when unset).
+
+on:
+  schedule:
+    # Mondays at 07:11 UTC.
+    - cron: "11 7 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+      - name: Install dependencies
+        working-directory: hebridescyber-app
+        run: npm ci
+      - name: Email last week's totals
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+        run: npm run funnel:weekly

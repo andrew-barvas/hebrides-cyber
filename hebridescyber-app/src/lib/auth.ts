@@ -1,5 +1,6 @@
 import { supabase } from "./supabaseClient";
 import { safeNextPath } from "./safeRedirect";
+import { signInEnded } from "./signInAge";
 import type { Session, User } from "@supabase/supabase-js";
 
 // Thin helpers around Supabase Auth, used by the dashboard pages.
@@ -46,7 +47,7 @@ export async function getSession(): Promise<Session | null> {
         console.error("[auth] getSession error:", error.message);
         return null;
       }
-      return data.session;
+      return (await endIfOld(data.session)) ? null : data.session;
     })(),
     "getSession",
     null
@@ -58,7 +59,8 @@ export async function getUser(): Promise<User | null> {
     (async () => {
       const { data, error } = await supabase.auth.getUser();
       if (error) return null;
-      return data.user;
+      // Supabase still knows an old sign-in until the nightly job removes it.
+      return (await endOldSignIn()) ? null : data.user;
     })(),
     "getUser",
     null
@@ -104,6 +106,21 @@ export async function signInWithGoogle(next?: string) {
 
 export async function signOut() {
   return supabase.auth.signOut();
+}
+
+/**
+ * Ends this device's sign-in when it has run its 30 days (signInAge.ts). True
+ * when it had. getSession() and getUser() do it too, so no page is handed a
+ * sign-in that every request would refuse; call this first to be able to say why.
+ */
+export async function endOldSignIn(): Promise<boolean> {
+  return withAuthTimeout(supabase.auth.getSession().then(({ data }) => endIfOld(data?.session)), "endOldSignIn", false);
+}
+
+async function endIfOld(session: Session | null | undefined): Promise<boolean> {
+  if (!session || !signInEnded(session.access_token)) return false;
+  await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+  return true;
 }
 
 // ---- Password reset --------------------------------------------------------

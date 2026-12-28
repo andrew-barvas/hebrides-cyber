@@ -16,6 +16,11 @@ on:
     - cron: "15 * * * *"
   workflow_dispatch: {}
 
+# One run at a time: two at once could send a report twice.
+concurrency:
+  group: scheduled-reports
+  cancel-in-progress: false
+
 jobs:
   send:
     runs-on: ubuntu-latest
@@ -66,4 +71,6 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+          # Threat Watch reports are sent only while Threat Watch is on.
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
         run: npm run reports:send

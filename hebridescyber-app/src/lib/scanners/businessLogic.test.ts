@@ -101,6 +101,21 @@ describe("checkRateLimiting", () => {
     expect(await checkRateLimiting("https://example.com")).toMatchObject({ checked: true, endpoint: "/login", rateLimited: false });
   });
 
+  it.each([
+    ["the login page's POSTs end in 503", () => [503]],
+    ["every path, login or not, answers 429", () => [429]],
+  ])("is incomplete when %s", async (_what, posts) => {
+    stubSite((p) => (p === "/login" ? 200 : 404), posts);
+    expect(await checkRateLimiting("https://example.com")).toMatchObject({ checked: false, incomplete: true });
+  });
+
+  it("is complete when only the login page answers 429: that is its rate limit", async () => {
+    stubSite((p) => (p === "/login" ? 200 : 404), (p) => (p === "/login" ? [429] : [404]));
+    const result = await checkRateLimiting("https://example.com");
+    expect(result).toMatchObject({ checked: true, rateLimited: true });
+    expect(result.incomplete).toBeUndefined();
+  });
+
   it("falls back to judging the endpoint alone when the catch-all probe fails", async () => {
     let posts = 0;
     vi.stubGlobal(

@@ -1,11 +1,11 @@
 // Sensitive file exposure scanner — probes for commonly exposed files that
 // should never be publicly accessible: git repos, env files, backups,
 // debug pages, and admin panels. Uses only HTTP fetch — no binary tools.
-import { type Baseline, normaliseBody, fetchBaseline, matchesBaselineHeaders, isCatchAllBody } from "./httpProbe";
+import { type Baseline, normaliseBody, fetchBaseline, isNoAnswer, matchesBaselineHeaders, isCatchAllBody } from "./httpProbe";
 import { buildHttpEvidence, type FindingEvidence } from "../findingEvidence";
 
 export type ExposureResult =
-  | { status: "checked"; exposed: ExposedFile[]; securityTxt: boolean }
+  | { status: "checked"; exposed: ExposedFile[]; securityTxt: boolean; /** checkIds whose request got no answer (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "error"; note: string };
 
 export type ExposedFile = {
@@ -120,7 +120,7 @@ const PROBE_TARGETS: ProbeTarget[] = [
   { path: "/adminer.php", name: "Adminer DB tool exposed", severity: "high", hint: "Single-file DB admin tool exposed.", bodyContains: "Adminer", expectHtml: true },
 ];
 
-async function probeFile(baseUrl: string, target: ProbeTarget, baseline: Baseline): Promise<ExposedFile | null> {
+async function probeFile(baseUrl: string, target: ProbeTarget, baseline: Baseline): Promise<ExposedFile | null | "no-answer"> {
   const url = baseUrl.replace(/\/$/, "") + target.path;
   try {
     const res = await fetch(url, {
@@ -128,6 +128,7 @@ async function probeFile(baseUrl: string, target: ProbeTarget, baseline: Baselin
       signal: AbortSignal.timeout(6000),
     });
 
+    if (isNoAnswer(res.status)) return "no-answer";
     if (res.status !== 200) return null;
 
     // Files like .env, .git, backups are never legitimately served as text/html.
@@ -148,7 +149,7 @@ async function probeFile(baseUrl: string, target: ProbeTarget, baseline: Baselin
     let body: string | undefined;
     let matched: string | undefined;
     if (needsBody) {
-      const text = await res.text().catch(() => "");
+      const text = await res.text();
       body = text;
 
       // The decisive check: this path returns the same document as a URL we know
@@ -167,6 +168,10 @@ async function probeFile(baseUrl: string, target: ProbeTarget, baseline: Baselin
       matched = target.bodyPattern ? target.bodyPattern.exec(text)?.[0] : target.bodyContains;
     }
 
+    // Nothing to check the content against, and we couldn't learn whether this
+    // server answers 200 to everything: no proof either way.
+    if (!target.bodyContains && !target.bodyPattern && baseline.unread) return "no-answer";
+
     return {
       path: target.path,
       name: target.name,
@@ -175,7 +180,7 @@ async function probeFile(baseUrl: string, target: ProbeTarget, baseline: Baselin
       evidence: buildHttpEvidence({ url, status: res.status, headers: res.headers, body, matched }),
     };
   } catch {
-    return null; // Network errors are not findings.
+    return "no-answer"; // Not a finding, and not proof the file is gone either.
   }
 }
 
@@ -189,13 +194,12 @@ export async function checkExposure(targetUrl: string): Promise<ExposureResult> 
     // Files that are good to have (security.txt) are not exposures: they used
     // to be probed here too and reported as "exposed files", with leaked-file
     // remediation and compliance refs. securityTxt below covers them.
-    const results = await Promise.allSettled(
-      PROBE_TARGETS.filter((t) => !t.goodIfPresent).map((t) => probeFile(origin, t, baseline))
-    );
+    const targets = PROBE_TARGETS.filter((t) => !t.goodIfPresent);
+    const results = await Promise.all(targets.map((t) => probeFile(origin, t, baseline)));
+    if (results.every((r) => r === "no-answer")) return { status: "error", note: "The site didn't answer, so exposed files weren't checked." };
 
-    const exposed: ExposedFile[] = results
-      .filter((r): r is PromiseFulfilledResult<ExposedFile> => r.status === "fulfilled" && r.value !== null)
-      .map((r) => r.value);
+    const exposed = results.filter((r): r is ExposedFile => r !== null && r !== "no-answer");
+    const incompleteChecks = targets.filter((_, i) => results[i] === "no-answer").map((t) => `exposure.exposed-file:${t.path}`);
 
     // Check security.txt separately as info (present = good)
     const securityTxtTarget = PROBE_TARGETS.find((t) => t.path === "/.well-known/security.txt")!;
@@ -203,17 +207,18 @@ export async function checkExposure(targetUrl: string): Promise<ExposureResult> 
     let securityTxt = false;
     try {
       const res = await fetch(securityTxtUrl, { signal: AbortSignal.timeout(4000) });
+      if (isNoAnswer(res.status)) incompleteChecks.push("exposure.no-security-txt");
       if (res.status === 200) {
         // A real security.txt declares at least a Contact: field. Without this
         // check every SPA catch-all would be credited with having one.
-        const text = await res.text().catch(() => "");
+        const text = await res.text();
         securityTxt = /^Contact:\s*\S/im.test(text);
       }
     } catch {
-      // Not present — fine.
+      incompleteChecks.push("exposure.no-security-txt");
     }
 
-    return { status: "checked", exposed, securityTxt };
+    return { status: "checked", exposed, securityTxt, ...(incompleteChecks.length ? { incompleteChecks } : {}) };
   } catch (err) {
     return { status: "error", note: `Exposure scan failed: ${(err as Error).message}` };
   }

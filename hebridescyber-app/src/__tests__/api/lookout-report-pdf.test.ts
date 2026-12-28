@@ -15,16 +15,21 @@ vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: authMock, supabaseAdmi
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: adminMock, supabaseAdmin: { tag: "admin" } }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
 vi.mock("@/lib/htmlPdf", () => ({ renderHtmlPdf: pdfMock }));
-vi.mock("@/lib/lookoutReportPdf", async (orig) => ({ ...(await orig<typeof import("@/lib/lookoutReportPdf")>()), loadReportForPdf: loadMock, loadEstateGallery: galleryMock }));
+vi.mock("@/lib/lookoutReportVersions", () => ({ loadLookoutReport: loadMock }));
+vi.mock("@/lib/lookoutReportPdf", async (orig) => ({ ...(await orig<typeof import("@/lib/lookoutReportPdf")>()), loadEstateGallery: galleryMock }));
 
 import customer from "@/pages/api/lookout/report-pdf";
 import admin from "@/pages/api/admin/lookout/report-pdf";
 
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const EMPTY = { galleryScanId: null, lookalikes: { available: false, newInPeriod: [], totalKnown: 0 }, breaches: { available: false, sites: [] }, trends: { available: false, sites: [], average: [] }, awareness: null, threats: null, lastReport: null };
 const report = (status: string) => ({
-  customer: "c1",
-  report: { period_start: "2026-10-20", period_end: "2026-11-19", status, summary: "s", published_at: null, acknowledged_at: null },
-  items: [],
+  ok: true as const,
+  data: {
+    report: { id: ID, customer: "c1", period_start: "2026-10-20", period_end: "2026-11-19", status, summary: "s", published_at: null, acknowledged_at: null },
+    content: { period_start: "2026-10-20", period_end: "2026-11-19", summary: "s", items: [], ...EMPTY },
+    keptVersion: null,
+  },
 });
 
 async function call(handler: typeof customer, query: Record<string, string>) {
@@ -54,7 +59,7 @@ describe("Lookout report PDF", () => {
   it("hides drafts, other customers' reports and malformed ids", async () => {
     loadMock.mockResolvedValue(report("draft"));
     expect((await call(customer, { id: ID }))._getStatusCode()).toBe(404);
-    loadMock.mockResolvedValue({ ...report("published"), customer: "someone-else" });
+    loadMock.mockResolvedValue({ ok: true, data: { ...report("published").data, report: { ...report("published").data.report, customer: "someone-else" } } });
     expect((await call(customer, { id: ID }))._getStatusCode()).toBe(404);
     expect((await call(customer, { id: "x" }))._getStatusCode()).toBe(404);
     expect(pdfMock).not.toHaveBeenCalled();
@@ -89,9 +94,9 @@ describe("admin Lookout report PDF failures", () => {
     const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method: "POST", query: { id: ID } });
     await admin(req, res);
     expect(res._getStatusCode()).toBe(405);
-    loadMock.mockResolvedValueOnce(null);
+    loadMock.mockResolvedValueOnce({ ok: true, data: null });
     expect((await call(admin, { id: ID }))._getStatusCode()).toBe(404);
-    loadMock.mockRejectedValueOnce(new Error("db"));
+    loadMock.mockResolvedValueOnce({ ok: false, error: { message: "db" } });
     expect((await call(admin, { id: ID }))._getStatusCode()).toBe(500);
     pdfMock.mockRejectedValueOnce(new Error("render failed"));
     const r = await call(admin, { id: ID });
@@ -124,7 +129,7 @@ describe("customer Lookout report PDF failures", () => {
     expect((await call(customer, { id: ID }))._getStatusCode()).toBe(401);
     const html = await call(customer, { id: ID, format: "html" });
     expect(html.getHeader("Content-Type")).toContain("text/html");
-    loadMock.mockRejectedValueOnce(new Error("db"));
+    loadMock.mockResolvedValueOnce({ ok: false, error: { message: "db" } });
     expect((await call(customer, { id: ID }))._getStatusCode()).toBe(500);
     pdfMock.mockRejectedValueOnce(new Error("render failed"));
     expect((await call(customer, { id: ID }))._getStatusCode()).toBe(500);

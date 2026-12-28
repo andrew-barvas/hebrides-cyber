@@ -12,12 +12,18 @@ type Result = { data: unknown; error: { code?: string; message: string } | null 
 let results: { policy: Result; open: Result; resolved: Result; upsert: Result; triage: Result };
 let upserted: { row: Record<string, unknown>; options: unknown } | null;
 
+/** The page after the last row: always empty here (pagedRead.ts asks for it). */
+const emptyPage = { order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) };
+
 function builder(table: string) {
   let kind: "open" | "resolved" | null = null;
   const b: Record<string, unknown> = {
     select: () => b,
     eq: () => b,
     is: () => ((kind = "open"), b),
+    order: () => b,
+    limit: () => b,
+    gt: () => emptyPage,
     gte: () => ((kind = "resolved"), b),
     maybeSingle: () => Promise.resolve(results.policy),
     upsert: (row: Record<string, unknown>, options: unknown) => {
@@ -140,6 +146,20 @@ describe("/api/account/sla", () => {
     ["a missing field", { days: validPolicy.days, warnDays: 3 }],
   ])("rejects %s", async (_label, body) => {
     expect((await call("PUT", body as Record<string, unknown>))._getStatusCode()).toBe(400);
+    expect(upserted).toBeNull();
+  });
+
+  it("saves, clears or leaves alone the days for threats on important assets, and never allows over 14", async () => {
+    await call("PUT", { ...validPolicy, threatImportantDays: 3 });
+    expect(upserted!.row.threat_important_days).toBe(3);
+    expect(logAuditEventMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ metadata: expect.objectContaining({ threat_important_days: 3 }) }));
+    await call("PUT", { ...validPolicy, threatImportantDays: null });
+    expect(upserted!.row.threat_important_days).toBeNull();
+    // An older caller that doesn't know about it mustn't wipe it.
+    await call("PUT", validPolicy);
+    expect(upserted!.row).not.toHaveProperty("threat_important_days");
+    upserted = null;
+    for (const bad of [0, 15, 2.5]) expect((await call("PUT", { ...validPolicy, threatImportantDays: bad }))._getStatusCode()).toBe(400);
     expect(upserted).toBeNull();
   });
 

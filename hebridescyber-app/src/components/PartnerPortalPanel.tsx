@@ -12,13 +12,17 @@ type PartnerStats = {
   avgScore: number | null;
 };
 
-export default function PartnerPortalPanel() {
+export default function PartnerPortalPanel({ token }: { token: string | null }) {
   const [stats, setStats] = useState<PartnerStats | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
     async function load() {
-      const res = await fetch("/api/account/partner-portal");
+      // The API takes the session token, not a cookie: without it every request is a 401.
+      const res = await fetch("/api/account/partner-portal", { headers: { Authorization: `Bearer ${token}` } });
+      if (cancelled) return;
       // 403 = not on Agency plan — hide the panel silently.
       if (res.status === 403) {
         setLoading(false);
@@ -29,12 +33,18 @@ export default function PartnerPortalPanel() {
         return;
       }
       const data = (await res.json()) as PartnerStats;
+      if (cancelled) return;
       setStats(data);
       setLoading(false);
     }
 
-    load();
-  }, []);
+    load().catch(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   if (loading) {
     return (

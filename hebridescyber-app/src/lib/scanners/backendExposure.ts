@@ -33,15 +33,18 @@
 //   firebaseExposure.ts, from the same page material.
 
 import { discoverFirebase, hasFirebase, probeFirebase, type FirebaseExposure, type FirebaseSource } from "./firebaseExposure";
+import { isNoAnswer } from "./httpProbe";
 
 export type BackendExposureResult =
   | {
       status: "checked";
+      /** checkIds whose request got no answer (findingLifecycle.ts). */
+      incompleteChecks?: string[];
       projects: BackendProject[];
       /** Firebase stores the page points at (firebaseExposure.ts); absent when none, or in scans stored before it existed. */
       firebase?: FirebaseExposure;
     }
-  | { status: "not_applicable" }
+  | { status: "not_applicable"; incompleteChecks?: string[] }
   | { status: "error"; note: string };
 
 export type BackendProject = {
@@ -144,6 +147,9 @@ export function tablesFromOpenApi(doc: unknown): string[] {
     .map((p) => p.slice(1));
 }
 
+/** Everything this check can report; a script we couldn't read might have held any of it. */
+const BACKEND_CHECKS = ["service-key", "open-table", "storage-bucket", "firebase-rtdb", "firebase-storage", "firestore"].map((c) => `backend-exposure.${c}`);
+
 async function fetchText(url: string, timeoutMs: number, maxChars: number): Promise<{ ok: boolean; status: number; text: string }> {
   const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), redirect: "follow" });
   const text = res.ok ? (await res.text()).slice(0, maxChars) : "";
@@ -162,7 +168,7 @@ export function storageListHasObject(status: number, body: unknown): boolean {
   return status === 200 && Array.isArray(body) && body.length > 0;
 }
 
-async function probeProject(ref: string, anonKey: string | undefined, hintedTables: string[], hintedBuckets: string[]): Promise<Pick<BackendProject, "openTables" | "tablesProbed" | "schemaListed" | "openBuckets" | "bucketsProbed">> {
+async function probeProject(ref: string, anonKey: string | undefined, hintedTables: string[], hintedBuckets: string[], unread: Set<string>): Promise<Pick<BackendProject, "openTables" | "tablesProbed" | "schemaListed" | "openBuckets" | "bucketsProbed">> {
   if (!anonKey) return { openTables: [], tablesProbed: 0, schemaListed: false, openBuckets: [], bucketsProbed: 0 };
   const base = `https://${ref}.supabase.co/rest/v1`;
   const headers = { apikey: anonKey, authorization: `Bearer ${anonKey}` };
@@ -176,9 +182,11 @@ async function probeProject(ref: string, anonKey: string | undefined, hintedTabl
       listed = tablesFromOpenApi(await root.json().catch(() => null));
       schemaListed = listed.length > 0;
     } else {
+      if (isNoAnswer(root.status)) unread.add(`backend-exposure.open-table:${ref}`);
       await root.body?.cancel();
     }
   } catch {
+    unread.add(`backend-exposure.open-table:${ref}`);
     // root unreachable — fall back to the page's own table names
   }
 
@@ -191,10 +199,11 @@ async function probeProject(ref: string, anonKey: string | undefined, hintedTabl
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
       });
       await res.body?.cancel();
+      if (isNoAnswer(res.status)) unread.add(`backend-exposure.open-table:${ref}:${table}`);
       const total = totalFromContentRange(res.headers.get("content-range"));
       if ((res.status === 200 || res.status === 206) && total !== null && total > 0) openTables.push({ table, rowCount: total });
     } catch {
-      // unreachable table probe: nothing evidenced
+      unread.add(`backend-exposure.open-table:${ref}:${table}`);
     }
   }
 
@@ -207,10 +216,11 @@ async function probeProject(ref: string, anonKey: string | undefined, hintedTabl
         body: JSON.stringify({ prefix: "", limit: 1 }),
         signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
       });
+      if (isNoAnswer(res.status)) unread.add(`backend-exposure.storage-bucket:${ref}:${bucket}`);
       const parsed: unknown = await res.json().catch(() => null);
       if (storageListHasObject(res.status, parsed)) openBuckets.push({ bucket });
     } catch {
-      // unreachable bucket probe: nothing evidenced
+      unread.add(`backend-exposure.storage-bucket:${ref}:${bucket}`);
     }
   }
   return { openTables, tablesProbed: candidates.length, schemaListed, openBuckets, bucketsProbed: hintedBuckets.length };
@@ -242,23 +252,28 @@ export async function checkBackendExposure(targetUrl: string): Promise<BackendEx
       // not a URL
     }
   }
+  /** checkIds a request that got no answer leaves undecided (findingLifecycle.ts). */
+  const unread = new Set<string>();
+  const scriptUnread = () => BACKEND_CHECKS.forEach((id) => unread.add(id));
   for (const url of scriptUrls.slice(0, MAX_SCRIPTS)) {
     try {
       const s = await fetchText(url, SCRIPT_TIMEOUT_MS, MAX_SCRIPT_CHARS);
       if (s.ok) sources.push({ label: url, text: s.text });
+      else if (isNoAnswer(s.status)) scriptUnread();
     } catch {
-      // a script we couldn't read just contributes nothing
+      scriptUnread();
     }
   }
 
   const found = discoverBackends(sources);
   const firebaseTargets = discoverFirebase(sources as FirebaseSource[]);
-  if (found.refs.length === 0 && !hasFirebase(firebaseTargets)) return { status: "not_applicable" };
+  const incomplete = () => (unread.size ? { incompleteChecks: [...unread] } : {});
+  if (found.refs.length === 0 && !hasFirebase(firebaseTargets)) return { status: "not_applicable", ...incomplete() };
 
   const projects: BackendProject[] = [];
   for (const ref of found.refs.slice(0, 3)) {
     const service = found.serviceKeys.get(ref);
-    const probe = await probeProject(ref, found.anonKeys.get(ref), found.tables, found.buckets);
+    const probe = await probeProject(ref, found.anonKeys.get(ref), found.tables, found.buckets, unread);
     projects.push({
       ref,
       url: `https://${ref}.supabase.co`,
@@ -266,5 +281,6 @@ export async function checkBackendExposure(targetUrl: string): Promise<BackendEx
       ...probe,
     });
   }
-  return { status: "checked", projects, ...(hasFirebase(firebaseTargets) ? { firebase: await probeFirebase(firebaseTargets) } : {}) };
+  const firebase = hasFirebase(firebaseTargets) ? { firebase: await probeFirebase(firebaseTargets, unread) } : {};
+  return { status: "checked", projects, ...firebase, ...incomplete() };
 }

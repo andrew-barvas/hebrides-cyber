@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { isWorkStatus, type WorkStatus } from "./findingStatus";
+import { readAllRows } from "./pagedRead";
 
 export const WORK_STATUS_COLUMNS = "owner, target_host, check_id, status, set_by, set_at";
 
@@ -26,12 +27,12 @@ const findingKey = (host: string, checkId: string) => `${host.toLowerCase()} ${c
 /** Every work-status row on the account. */
 export async function loadWorkStatuses(supabaseAdmin: SupabaseClient, ownerId: string): Promise<Loaded<WorkStatusRow>> {
   try {
-    const { data, error } = await supabaseAdmin.from("finding_work_status").select(WORK_STATUS_COLUMNS).eq("owner", ownerId);
-    if (error) {
-      if (isMissingSchemaError(error)) return { rows: [], available: false, error: null };
-      return { rows: [], available: true, error: error.message };
+    const read = await readAllRows<WorkStatusRow & { id: string }>(() => supabaseAdmin.from("finding_work_status").select(`id, ${WORK_STATUS_COLUMNS}`).eq("owner", ownerId));
+    if (!read.ok) {
+      if (isMissingSchemaError(read.error)) return { rows: [], available: false, error: null };
+      return { rows: [], available: true, error: read.error.message };
     }
-    return { rows: ((data ?? []) as WorkStatusRow[]).filter((r) => isWorkStatus(r.status)), available: true, error: null };
+    return { rows: read.rows.filter((r) => isWorkStatus(r.status)), available: true, error: null };
   } catch (err) {
     return { rows: [], available: true, error: (err as Error).message };
   }
@@ -102,9 +103,9 @@ export function toFindingComment(row: CommentRow, callerId: string, emails: Read
 export async function loadCommentCounts(supabaseAdmin: SupabaseClient, ownerId: string): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   try {
-    const { data, error } = await supabaseAdmin.from("finding_comments").select("target_host, check_id").eq("owner", ownerId).limit(20000);
-    if (error) return counts;
-    for (const r of (data ?? []) as Array<{ target_host: string; check_id: string }>) {
+    const read = await readAllRows<{ id: string; target_host: string; check_id: string }>(() => supabaseAdmin.from("finding_comments").select("id, target_host, check_id").eq("owner", ownerId));
+    if (!read.ok) return counts;
+    for (const r of read.rows) {
       const key = findingKey(r.target_host, r.check_id);
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }

@@ -42,8 +42,6 @@ const CE_CONTROL_CHECKERS: Array<{
     relevantCheckIds: [
       "ports.open-port",
       "nmap.dangerous-port",
-      "whatwaf.no-waf",
-      "whatwaf.waf-detected",
       "exposure.sensitive-path",
     ],
     assessEvidence(findings) {
@@ -52,8 +50,8 @@ const CE_CONTROL_CHECKERS: Array<{
 
       const dangerousPorts = findings.filter((f) => f.checkId?.startsWith("nmap.dangerous-port"));
       const openPorts = findings.filter((f) => f.checkId?.startsWith("ports.open-port"));
-      const noWaf = findings.find((f) => f.checkId === "whatwaf.no-waf");
-      const hasWaf = findings.find((f) => f.checkId === "whatwaf.waf-detected");
+      // A WAF is deliberately not counted either way: this control is about
+      // boundary firewalls, and Cyber Essentials doesn't ask for a WAF.
 
       if (dangerousPorts.length > 0) {
         gaps.push(`${dangerousPorts.length} dangerous port(s) exposed to the internet (database, Docker, etc.)`);
@@ -65,12 +63,6 @@ const CE_CONTROL_CHECKERS: Array<{
         gaps.push(`${openPorts.length} open ports detected — review whether all are necessary`);
       } else {
         evidence.push(`Only ${openPorts.length || "standard"} port(s) open — minimal attack surface`);
-      }
-
-      if (hasWaf) {
-        evidence.push("Web Application Firewall detected and active");
-      } else if (noWaf) {
-        gaps.push("No Web Application Firewall detected — consider adding WAF protection");
       }
 
       return { evidence, gaps };

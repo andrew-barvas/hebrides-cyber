@@ -15,10 +15,14 @@
 // hours means no worker is draining the queue, and the 503 is what pages the
 // owner (UptimeRobot, and uptime.yml's incident issue). The query failing to
 // run flips it too.
+//
+// Redis (Upstash) is judged by this endpoint's own rate limit, which writes to
+// it on every call, so it costs no extra request. Unset fails in production
+// only: /check refuses to run without it there.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { getStripe } from "@/lib/stripeClient";
-import { checkRateLimit, getClientIp } from "@/lib/rateLimit";
+import { checkRateLimit, getClientIp, hasSharedRateLimitStore } from "@/lib/rateLimit";
 import { decideQueueWait, queueWaitAlertEnabled, queueWaitSeconds } from "@/lib/scanQueueWait";
 
 const HEALTH_RATE_LIMIT = { max: 120, windowSeconds: 60 * 60 };
@@ -81,14 +85,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const [supabase, stripe, queue] = await Promise.all([checkSupabase(), checkStripe(), checkQueue()]);
 
+  const redis: CheckResult = {
+    ok: !limit.storeFailed && (hasSharedRateLimitStore() || process.env.NODE_ENV !== "production"),
+  };
+
   // Queue depth is informational only — see module header. Supabase/Stripe
-  // reachability, the queue check itself succeeding, and (when the alert is
+  // and Redis reachability, the queue check itself succeeding, and (when the alert is
   // on) the oldest pending job's wait determine overall health.
-  const healthy = supabase.ok && stripe.ok && queue.ok && !queue.waitExceeded;
+  const healthy = supabase.ok && stripe.ok && redis.ok && queue.ok && !queue.waitExceeded;
 
   return res.status(healthy ? 200 : 503).json({
     status: healthy ? "ok" : "degraded",
     timestamp: new Date().toISOString(),
-    checks: { supabase, stripe, queue },
+    checks: { supabase, stripe, redis, queue },
   });
 }

@@ -8,7 +8,7 @@ name: DB size guard
 # Requires:
 #   DATABASE_URL     - direct Postgres connection string (same secret deploy.yml uses)
 #   RESEND_API_KEY   - for the warning email
-#   ALERT_EMAIL      - optional repository variable; defaults to hello@hebridescyber.co.uk
+#   ALERT_EMAIL      - optional repository variable; defaults to admin@hebridescyber.co.uk
 #
 # Also checks Threat Watch's exposure engine has run in the last 12 hours
 # (threat_watch_runs) and emails ALERT_EMAIL when it hasn't; only when the

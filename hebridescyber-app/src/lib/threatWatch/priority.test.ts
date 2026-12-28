@@ -87,5 +87,6 @@ describe("what only an exposure has", () => {
     }
     expect(threatPriority(input({ status: "risk_accepted" }))).toMatchObject({ score: 0, reason: expect.stringContaining("Risk accepted for now") });
     expect(threatPriority(input({ status: "risk_requested" })).score).toBeGreaterThan(0);
+    expect(threatPriority(input({ status: "not_affected" }))).toMatchObject({ score: 0, reason: expect.stringContaining("not affected") });
   });
 });

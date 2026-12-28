@@ -15,6 +15,9 @@ const TOOL_PREFIX = /^\s*\[[^\]]{1,40}\]\s*/;
 /** Findings that are scanner background noise, not something a reader should fix. */
 const NOISE = [/\buser[- ]agent fuzzer\b/i];
 
+/** A scanner's internal code used as a title ("cert_trust_wildcard"): it tells a reader nothing. */
+const RAW_CODE = /^\w+_\w+$/;
+
 /** Findings that are about one customer's site by their nature, whatever their wording. */
 const PER_SITE = [/^subdomain\b/i];
 
@@ -53,6 +56,7 @@ function namesASite(title: string): boolean {
 export function publicFindingTitle(title: string): string | null {
   const t = title.replace(TOOL_PREFIX, "").trim();
   if (!t) return null;
+  if (RAW_CODE.test(t)) return null;
   if (NOISE.some((r) => r.test(t)) || PER_SITE.some((r) => r.test(t))) return null;
   if (namesASite(t)) return null;
   return t;

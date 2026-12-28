@@ -1,11 +1,14 @@
 // Passive reconnaissance: Shodan InternetDB (free, no key) + crt.sh subdomain
 // enumeration via Certificate Transparency logs. No credentials required.
+import { readCertificates, SCAN } from "../crtSh";
 import { ownerDomain } from "./registrableDomain";
 
 export type ReconResult =
   | {
       status: "checked";
       ip: string | null;
+      /** Every IPv4 address the name answered with, sorted. Absent when it had none, the lookup failed, or the scan is older. */
+      ips?: string[];
       shodan: ShodanData | null;
       subdomains: SubdomainEntry[];
       /** crt.sh couldn't be read, so `subdomains` being empty means "unknown",
@@ -40,7 +43,8 @@ export type SubdomainEntry = {
 
 // ── IP resolution ─────────────────────────────────────────────────────────────
 
-async function resolveIp(hostname: string): Promise<string | null> {
+/** null = the lookup itself failed, so nothing is known about the address. */
+async function resolveIps(hostname: string): Promise<string[] | null> {
   try {
     // Use Cloudflare's DNS-over-HTTPS (JSON API) — available from Node.js
     const res = await fetch(
@@ -51,9 +55,10 @@ async function resolveIp(hostname: string): Promise<string | null> {
       }
     );
     if (!res.ok) return null;
-    const body = (await res.json()) as { Answer?: { type: number; data: string }[] };
-    const a = body.Answer?.find((r) => r.type === 1);
-    return a?.data ?? null;
+    const body = (await res.json()) as { Status?: number; Answer?: { type: number; data: string }[] };
+    if (body.Status === 2) return null; // SERVFAIL
+    // Sorted, so a round-robin answer looks the same address up every scan.
+    return (body.Answer ?? []).filter((r) => r.type === 1).map((r) => r.data).sort();
   } catch {
     return null;
   }
@@ -91,34 +96,14 @@ async function queryShodan(ip: string): Promise<ShodanData | null | "failed"> {
 
 // ── crt.sh subdomain enumeration ─────────────────────────────────────────────
 
-/** crt.sh often answers 502/503 for a moment; one quick retry fixes most. */
-const CRTSH_RETRY_DELAY_MS = 1_500;
-
-/** Exported so the standalone EASM sweep (easmDiscovery.ts) shares this retry rather than copying it. */
-export async function fetchCrtSh(url: string): Promise<Response> {
-  const attempt = () => fetch(url, { signal: AbortSignal.timeout(12_000), headers: { Accept: "application/json" } });
-  const res = await attempt();
-  if (res.status < 500) return res;
-  await new Promise((r) => setTimeout(r, CRTSH_RETRY_DELAY_MS));
-  return attempt();
-}
-
 async function queryCrtSh(domain: string): Promise<SubdomainEntry[] | null> {
   try {
-    // "%" is crt.sh's wildcard and must be percent-encoded itself.
-    const url = `https://crt.sh/?q=${encodeURIComponent(`%.${domain}`)}&output=json`;
-    const res = await fetchCrtSh(url);
-    if (!res.ok) return null;
-
-    const body = (await res.json()) as Array<{
-      name_value: string;
-      issuer_name?: string;
-      not_before?: string;
-    }>;
+    const read = await readCertificates(domain, SCAN);
+    if (!read.ok) return null;
 
     const byName = new Map<string, SubdomainEntry>();
 
-    for (const cert of body) {
+    for (const cert of read.certificates) {
       const notBefore = cert.not_before ?? "";
       // name_value may contain multiple newline-separated names (SANs)
       const names = cert.name_value.split(/\n/).map((n) => n.trim().toLowerCase());
@@ -164,12 +149,14 @@ export async function checkRecon(targetUrl: string): Promise<ReconResult> {
     // every github.io site.
     const domain = ownerDomain(hostname) ?? hostname.replace(/^www\./, "");
 
-    const [ip, subdomains] = await Promise.all([
-      resolveIp(hostname),
+    const [resolved, subdomains] = await Promise.all([
+      resolveIps(hostname),
       queryCrtSh(domain),
     ]);
 
-    const lookup = ip ? await queryShodan(ip) : null;
+    const ips = resolved ?? [];
+    const ip = ips[0] ?? null;
+    const lookup = ip ? await queryShodan(ip) : resolved ? null : "failed";
     const shodan = lookup === "failed" ? null : lookup;
 
     const incompleteChecks = [
@@ -179,6 +166,7 @@ export async function checkRecon(targetUrl: string): Promise<ReconResult> {
     return {
       status: "checked",
       ip,
+      ...(ips.length > 0 ? { ips } : {}),
       shodan,
       subdomains: subdomains ?? [],
       ...(subdomains ? {} : { ctLookupFailed: true }),

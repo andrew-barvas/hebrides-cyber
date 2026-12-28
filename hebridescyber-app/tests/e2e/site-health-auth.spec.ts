@@ -1,0 +1,73 @@
+import { test, expect, type Page } from "@playwright/test";
+import type { SiteHealth } from "../../src/lib/siteHealth";
+import { LATEST_SCAN, SCAN_ID, SUBSCRIPTION } from "./helpers/fixtures";
+import { mockApi, mockSupabase } from "./helpers/mocks";
+import { phoneProblems } from "./helpers/phone";
+import { signIn } from "./helpers/session";
+import { triageApi } from "./helpers/triage";
+
+// The Site health part of a scan report. Every number is made up; the measuring
+// is tested in src/lib/scanners/siteHealth.test.ts, in a real browser.
+
+const issue = (id: string, impact: "critical" | "serious" | "moderate" | "minor", help: string, count: number, example: string) => ({ id, impact, help, helpUrl: `https://dequeuniversity.com/rules/axe/4.13/${id}`, count, examples: [example] });
+const health: SiteHealth = {
+  speed: { firstResponseMs: 210, firstPaintMs: 1100, largestPaintMs: 3400, loadMs: 5200, requests: 96, bytes: 3_900_000 },
+  accessibility: {
+    rules: 38,
+    issues: [
+      issue("color-contrast", "serious", "Elements must meet minimum color contrast ratio thresholds", 23, ".product-card:nth-child(4) > .product-card__description-and-price > .price--was"),
+      issue("image-alt", "critical", "Images must have alternative text", 6, "img.hero"),
+      issue("link-name", "serious", "Links must have discernible text", 4, "a.social"),
+      issue("html-has-lang", "serious", "<html> element must have a lang attribute", 1, "html"),
+      issue("list", "moderate", "<ul> and <ol> must only directly contain <li>, <script> or <template> elements", 2, "ul.menu"),
+      issue("label", "critical", "Form elements must have labels", 2, "#newsletter-email"),
+    ],
+  },
+  outside: {
+    total: 4,
+    sources: [
+      { host: "a-very-long-tag-manager-hostname.eu-west-2.measurement.example-analytics-provider.com", requests: 14, scripts: 11, bytes: 900_000, slowestMs: 2100 },
+      { host: "fonts.example.net", requests: 4, scripts: 0, bytes: 160_000, slowestMs: 320 },
+      { host: "chat.example.org", requests: 1, scripts: 1, bytes: 88_000, slowestMs: 640 },
+      { host: "pixel.example.org", requests: 1, scripts: 0, bytes: 1_000, slowestMs: null },
+    ],
+  },
+};
+
+const day = (n: number) => `2026-09-${String(n).padStart(2, "0")}T09:00:00.000Z`;
+const result = { ...LATEST_SCAN.scan_results[0], results: { ...LATEST_SCAN.scan_results[0].results, playwright: { finalUrl: "https://example.com/", siteHealth: health } } };
+const earlier = [1900, 1800, 2000, 1700, 2100, 1900, 3300].map((ms, i) => ({ ...LATEST_SCAN, id: `earlier-${i}`, created_at: day(i + 10), scan_results: [{ ...LATEST_SCAN.scan_results[0], id: `r-${i}`, ms, created_at: day(i + 10) }] }));
+
+async function open(page: Page, theme: "light" | "dark", results: Record<string, unknown> = result) {
+  await page.addInitScript((t) => localStorage.setItem("hc-theme", t), theme);
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION], scan_results: [results], scans: [LATEST_SCAN, ...earlier.toReversed()], ticket_integrations: [], repo_connections: [] });
+  await mockApi(page, { ...triageApi(), [`GET /api/scans/${SCAN_ID}/shares`]: { json: { shares: [] } } });
+  await page.goto(`/dashboard/scans/${SCAN_ID}`);
+  await expect(page.getByRole("heading", { name: "https://example.com", level: 1 })).toBeVisible();
+}
+
+test.beforeEach(async ({ context }) => signIn(context));
+
+for (const [width, theme] of [[1280, "dark"], [1280, "light"], [360, "light"], [360, "dark"]] as const) {
+  test(`site health fits ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, theme);
+    await expect(page.getByRole("heading", { name: /site health/ })).toBeVisible();
+    await expect(page.getByText("3.4 s", { exact: true })).toBeVisible();
+    await expect(page.getByText("The page loads files from 4 outside addresses, 29% of its size. Each one can slow it down.")).toBeVisible();
+    const chart = page.getByRole("slider", { name: /^Seconds until the main content is shown/ });
+    await expect(chart).toHaveAttribute("aria-valuemax", "8");
+    await chart.focus();
+    await expect(chart).toHaveAttribute("aria-valuetext", /3\.4 seconds/);
+    await page.getByRole("button", { name: "Show all 6" }).click();
+    await expect(page.getByText("<ul> and <ol> must only directly contain").first()).toBeVisible();
+    if (width === 360) expect(await phoneProblems(page, "main")).toEqual([]);
+    if (process.env.SHOTS) await page.getByRole("heading", { name: /site health/ }).locator("xpath=ancestor::div[contains(@class,'rounded-xl')][1]").screenshot({ path: `${process.env.SHOTS}/site-health-${width}-${theme}.png` });
+  });
+}
+
+test("a scan from before this was measured has no such section", async ({ page }) => {
+  await open(page, "dark", LATEST_SCAN.scan_results[0]);
+  await expect(page.getByRole("heading", { name: /third-party scripts|findings/ }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: /site health/ })).toHaveCount(0);
+});

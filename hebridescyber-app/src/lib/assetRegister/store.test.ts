@@ -12,6 +12,7 @@ import {
   syncMonitoredHosts,
 } from "./store";
 import { createFakeDb, type FakeDb } from "./testFakeDb";
+import { pagedAnswer } from "../threatWatch/testDb";
 
 const O = "owner-1";
 const now = new Date("2026-12-14T12:00:00Z");
@@ -49,9 +50,13 @@ const sourcesOf = (db: FakeDb, key: string) => db.tables.asset_sources.filter((s
 
 let errorSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  // Some of this code reads the real clock. Pin it to this file's `now`, or evidence "seen today" goes stale as the weeks pass.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
+  vi.useRealTimers();
   errorSpy.mockRestore();
 });
 
@@ -115,11 +120,8 @@ describe("reconcileOwner: the phase 1 back-fill", () => {
     (db.client as unknown as { from: (t: string) => unknown }).from = (t: string) => {
       if (t === "monitored_targets") {
         targetReads++;
-        const result =
-          targetReads === 1
-            ? { data: null, error: { code: "42703", message: "column does not exist" } }
-            : { data: [{ id: "mt1", target_url: "https://shop.example" }], error: null };
-        return { select: () => ({ eq: () => Promise.resolve(result) }) };
+        const answer = targetReads === 1 ? pagedAnswer(null, { code: "42703", message: "column does not exist" }) : pagedAnswer([{ id: "mt1", target_url: "https://shop.example" }]);
+        return { select: () => ({ eq: () => answer }) };
       }
       return realFrom(t);
     };
@@ -251,11 +253,25 @@ describe("hooks", () => {
   });
 });
 
+describe("reconcileOwner and found hosts", () => {
+  it("never adds a host the customer rejected, and keeps when a host was first seen", async () => {
+    const db = createFakeDb({
+      asset_inventory: [
+        { id: "i1", owner: O, hostname: "mine.example", first_seen_at: "2026-01-05T00:00:00.000Z", last_seen_at: daysAgo(1), review_state: "accepted" },
+        { id: "i2", owner: O, hostname: "not-mine.example", first_seen_at: daysAgo(3), last_seen_at: daysAgo(1), review_state: "rejected" },
+      ],
+    });
+    expect((await reconcileOwner(db.client, O, new Date(daysAgo(0)))).ok).toBe(true);
+    expect(db.tables.assets.map((a) => a.asset_key)).toEqual(["mine.example"]);
+    expect(db.tables.assets[0].first_seen_at).toBe("2026-01-05T00:00:00.000Z");
+  });
+});
+
 describe("loadExistingAssets", () => {
   it("pages through every asset and its links", async () => {
     const db = seeded();
     for (let i = 0; i < 1005; i++) db.tables.assets.push({ id: `a-${String(i).padStart(5, "0")}`, owner: O, kind: "web_host", asset_key: `h${i}.example`, label: `h${i}.example`, status: "active", criticality: "normal" });
-    db.tables.asset_sources.push({ asset_id: "a-01000", owner: O, source: "scan_inventory", source_id: "x", first_linked_at: daysAgo(1) });
+    db.tables.asset_sources.push({ id: "src-1", asset_id: "a-01000", owner: O, source: "scan_inventory", source_id: "x", first_linked_at: daysAgo(1) });
     const all = await loadExistingAssets(db.client, O);
     expect(all).toHaveLength(1005);
     expect(all.find((a) => a.id === "a-01000")?.sources).toHaveLength(1);

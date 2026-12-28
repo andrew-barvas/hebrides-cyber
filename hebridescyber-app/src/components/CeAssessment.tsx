@@ -10,6 +10,7 @@
 //       alongside the questionnaire the customer edits (autosaved on change).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
+import { getSession } from "@/lib/auth";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -59,16 +60,21 @@ export default function CeAssessment({ token }: { token: string | null }) {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // (a) Latest completed scan's findings → scan-derived readiness. RLS scopes
-  // the query to this owner; no scan yet just leaves the scan half empty.
+  // (a) Latest completed scan's findings → scan-derived readiness. Only this
+  // account's own: a team member also sees the team owner's scans, which say
+  // nothing about this company. No scan yet just leaves the scan half empty.
   const loadScan = useCallback(async () => {
-    const { data } = await supabase
+    const session = await getSession();
+    if (!session) throw new Error("Your session has expired. Sign in again.");
+    const { data, error } = await supabase
       .from("scans")
       .select("id, created_at, scan_results(results)")
       .eq("status", "completed")
+      .eq("owner", session.user.id)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (error) throw new Error("We couldn't load your latest scan. Reload the page to try again.");
     const results = (data as { scan_results?: { results?: { findings?: Finding[] } }[] } | null)?.scan_results?.[0]?.results;
     if (results?.findings) setScanFindings(results.findings);
   }, []);

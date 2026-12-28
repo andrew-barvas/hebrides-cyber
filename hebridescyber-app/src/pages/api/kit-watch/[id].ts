@@ -59,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return respondInternalError(res, ROUTE, error);
     }
     if (!data) return res.status(404).json({ error: "Item not found" });
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "kit_item.deleted", resourceType: "kit_item", resourceId: id.data });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "kit_item.deleted", resourceType: "kit_item", resourceId: id.data });
     // The register keeps the asset, unknown with Retire offered (best-effort).
     await syncKitItemDeleted(supabaseAdmin, caller.ownerId, id.data);
     return res.status(200).json({ ok: true });
@@ -92,6 +92,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAuditEvent(supabaseAdmin, {
     actorId: caller.ownerId,
+    ownerId: caller.ownerId,
     action: "kit_item.updated",
     resourceType: "kit_item",
     resourceId: id.data,

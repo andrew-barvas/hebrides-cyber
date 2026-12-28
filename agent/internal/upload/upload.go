@@ -30,8 +30,13 @@ const InventoryPath = "/api/agent/inventory"
 // TokenPattern is the device token format the dashboard issues.
 var TokenPattern = regexp.MustCompile(`^hcd_[A-Za-z0-9_-]{43}$`)
 
-// ErrTokenRejected means the server refused the token (revoked or unknown).
-var ErrTokenRejected = errors.New("the server rejected this device token (revoked or unknown): issue a new one from the dashboard and run `hebrides-agent enrol` again")
+// RenewalHeader tells the server this agent can keep the new token an answer
+// carries.
+const RenewalHeader = "Agent-Token-Renewal"
+
+// ErrTokenRejected means the server refused the token (revoked, expired after
+// 30 days without a report, replaced or unknown).
+var ErrTokenRejected = errors.New("the server rejected this device token (revoked, expired, replaced or unknown): issue a new one from the dashboard and run `hebrides-agent enrol` again")
 
 // ValidateServer accepts only https:// origins with no path, query or
 // credentials. Plain http is allowed for localhost only, and only when
@@ -92,6 +97,9 @@ type Response struct {
 	DeviceID    string `json:"device_id"`
 	PatchStatus string `json:"patch_status"`
 	Summary     string `json:"summary"`
+	// NewToken replaces the token this report was sent with. Empty when the
+	// server kept it, or sent something that isn't a token.
+	NewToken string `json:"new_token"`
 }
 
 // EncodeWithinLimit serialises inv, dropping software from the end until the
@@ -173,6 +181,7 @@ func (c *Client) post(ctx context.Context, endpoint string, body []byte) (*Respo
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(RenewalHeader, "1")
 	req.Header.Set("User-Agent", c.UserAgent)
 	httpClient := c.HTTP
 	if httpClient == nil {
@@ -193,6 +202,9 @@ func (c *Client) post(ctx context.Context, endpoint string, body []byte) (*Respo
 		var out Response
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return nil, 0, permanentError{fmt.Errorf("server answered %d with unreadable JSON", res.StatusCode)}
+		}
+		if !TokenPattern.MatchString(out.NewToken) {
+			out.NewToken = ""
 		}
 		return &out, 0, nil
 	case res.StatusCode == http.StatusUnauthorized:

@@ -29,6 +29,7 @@ function builder(table: string) {
     eq: () => b,
     order: () => b,
     limit: () => b,
+    gt: () => b,
     update: (row: Record<string, unknown>) => {
       updates.push(row);
       return b;
@@ -62,7 +63,7 @@ const finding = (checkId: string, severity: string) => ({ checkId, severity, tit
 
 /** One monitored site with a completed scan and the given findings. */
 function queueOneSite(findings: unknown[], triage: TriageDbRow[] = []) {
-  queues.monitored_targets = [{ data: [{ target_url: SITE }] }];
+  queues.monitored_targets = [{ data: [{ id: "m1", target_url: SITE }] }];
   queues.finding_triage = [{ data: triage }];
   queues.scans = [{ data: { id: "scan-1", score: 64, created_at: "2026-10-29T03:00:00Z" } }];
   queues.scan_results = [{ data: { results: { findings } } }];
@@ -102,7 +103,7 @@ describe("gatherReportData", () => {
   });
 
   it("matches triage by hostname, however the monitored URL is written", async () => {
-    queues.monitored_targets = [{ data: [{ target_url: "https://SHOP.example.co.uk/path" }] }];
+    queues.monitored_targets = [{ data: [{ id: "m1", target_url: "https://SHOP.example.co.uk/path" }] }];
     queues.finding_triage = [{ data: [triageRow("a", "false_positive")] }];
     queues.scans = [{ data: { id: "scan-1", score: 90, created_at: "2026-10-29T03:00:00Z" } }];
     queues.scan_results = [{ data: { results: { findings: [finding("a", "critical"), finding("b", "high")] } } }];
@@ -246,7 +247,8 @@ describe("runDueReport", () => {
     expect(outcome).toEqual({ kind: "sent", delivered: ["a@example.com", "b@example.com"], failed: [], sentFormat: "csv", pdfError: undefined });
     expect(planCheck).toHaveBeenCalledWith(OWNER);
     expect(send).toHaveBeenCalledTimes(2);
-    expect(updates).toEqual([{ last_sent: NOW.toISOString(), next_due: "2026-11-06T00:15:00.000Z", updated_at: NOW.toISOString() }]);
+    // A week after it was due, not after this run got to it: each late run used to move it later.
+    expect(updates).toEqual([{ last_sent: NOW.toISOString(), next_due: "2026-11-06T00:00:00.000Z", updated_at: NOW.toISOString() }]);
   });
 
   it("attaches the PDF for a pdf report", async () => {

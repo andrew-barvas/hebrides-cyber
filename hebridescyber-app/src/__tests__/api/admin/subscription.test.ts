@@ -73,6 +73,32 @@ describe("/api/admin/subscription", () => {
     expect(res._getStatusCode()).toBe(500);
   });
 
+  describe("a last day", () => {
+    const OWNER = "11111111-1111-4111-8111-111111111111";
+    const patch = async (body: Record<string, unknown>) => {
+      requireAdminMock.mockResolvedValue("admin-1");
+      mock.setQueues({ users: [{ data: { id: OWNER }, error: null }], subscriptions: [{ error: null }] });
+      const { req, res } = mockReqRes({ body: { ownerId: OWNER, plan: "pro", status: "active", reason: "beta", ...body } });
+      await handler(req, res);
+      return res._getStatusCode();
+    };
+
+    it("is saved and audited", async () => {
+      expect(await patch({ endsOn: "2099-02-20" })).toBe(200);
+      expect(mock.upserted[0].payload).toMatchObject({ plan_ends_on: "2099-02-20" });
+      expect(logAuditEventMock).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ metadata: expect.objectContaining({ ends_on: "2099-02-20" }) }));
+    });
+
+    it("is cleared when left out, so an old one can't end a new grant", async () => {
+      expect(await patch({})).toBe(200);
+      expect(mock.upserted[0].payload).toMatchObject({ plan_ends_on: null });
+    });
+
+    it.each([{ endsOn: "2020-01-01" }, { endsOn: "2099-02-30" }, { endsOn: "2099-02-20", status: "cancelled" }])("is refused when it makes no sense: %o", async (body) => {
+      expect(await patch(body)).toBe(400);
+    });
+  });
+
   it("returns 500 when the upsert errors", async () => {
     requireAdminMock.mockResolvedValue("admin-1");
     mock.setQueues({

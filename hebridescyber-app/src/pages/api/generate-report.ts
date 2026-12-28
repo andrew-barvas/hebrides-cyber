@@ -14,7 +14,9 @@
 // be an admin), matching every other scan-scoped route in this codebase.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
+import { hasTwoFactorSession } from "@/lib/adminAuth";
 import { respondInternalError } from "@/lib/apiError";
+import { clientNameFor } from "@/lib/clients";
 import { subscriptionGrants } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { renderExecutiveReportHtml } from "@/lib/executiveReport";
@@ -55,7 +57,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const owner = (scanResult.scans as { owner?: string } | null)?.owner;
   if (owner !== caller.ownerId) {
     const { data: user } = await supabaseAdmin.from("users").select("is_admin").eq("id", caller.ownerId).maybeSingle();
-    if (!user?.is_admin) return res.status(403).json({ error: "You do not own this scan" });
+    // Reading another tenant's report is an admin power, so it needs the
+    // same two-factor session as the admin panel (requireAdmin), never an
+    // API key or a one-factor session.
+    if (!user?.is_admin || !hasTwoFactorSession(req, caller.via)) {
+      return res.status(403).json({ error: "You do not own this scan" });
+    }
   }
 
   // Branded on the SCAN OWNER's plan, not the caller's — an admin viewing
@@ -81,6 +88,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { index: triage } = await loadTriageIndexForTarget(supabaseAdmin, owner as string, targetUrl);
   const results = (scanResult.results ?? null) as Record<string, unknown> | null;
 
+  // A name that can't be read leaves the line out: the report itself is unaffected.
+  const clientName = subscriptionGrants(ownerSub, "agency")
+    ? ((await clientNameFor(supabaseAdmin, owner as string, targetUrl).catch((err: Error) => {
+        console.error("[generate-report] client name:", err.message);
+        return null;
+      })) ?? undefined)
+    : undefined;
+
   const showExploitability = await hasProAccess(supabaseAdmin, owner as string).catch(() => false);
   // Threat Watch per-host answers follow their own tier (threatWatch/config.ts).
   const showThreatWatch = await hasPlanAccess(supabaseAdmin, owner as string, THREAT_EXPOSURES_TIER).catch(() => false);
@@ -95,6 +110,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     showExploitability,
     showThreatWatch,
     branding,
+    clientName,
   });
 
   // A configured brand_logo_url is fetched during render — an https URL we

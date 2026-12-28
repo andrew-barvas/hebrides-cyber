@@ -18,6 +18,7 @@ describe("deriveOnboardingFlags", () => {
       verifiedDomain: false,
       hasScanned: false,
       hasReport: false,
+      onlyFailedScans: false,
       hasAlertChannel: false,
       alertChannelIsSlackTeams: false,
     });
@@ -36,7 +37,7 @@ describe("deriveOnboardingFlags", () => {
       { activePlan: "basic" as const },
       { webhookCount: 1 },
       { slackWebhookUrl: "https://hooks.slack.com/services/x" },
-      { teamsWebhookUrl: "https://example.webhook.office.com/x" },
+      { teamsWebhookUrl: "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x" },
       { onCallCount: 1 },
     ]) {
       expect(deriveOnboardingFlags({ ...nothing, ...extra }).hasAlertChannel).toBe(true);
@@ -49,5 +50,12 @@ describe("deriveOnboardingFlags", () => {
     expect(deriveOnboardingFlags({ ...nothing, activePlan: "agency" }).alertChannelIsSlackTeams).toBe(true);
     expect(deriveOnboardingFlags({ ...nothing, activePlan: "tier_a" }).alertChannelIsSlackTeams).toBe(true);
     expect(deriveOnboardingFlags({ ...nothing, activePlan: "basic" }).alertChannelIsSlackTeams).toBe(false);
+  });
+
+  it("says when every scan so far failed, so nobody waits for a result that isn't coming", () => {
+    expect(deriveOnboardingFlags({ ...nothing, startedScanCount: 1, unfailedScanCount: 0 }).onlyFailedScans).toBe(true);
+    expect(deriveOnboardingFlags({ ...nothing, startedScanCount: 1, unfailedScanCount: 1 }).onlyFailedScans).toBe(false);
+    expect(deriveOnboardingFlags({ ...nothing, startedScanCount: 1 }).onlyFailedScans).toBe(false);
+    expect(deriveOnboardingFlags(nothing).onlyFailedScans).toBe(false);
   });
 });

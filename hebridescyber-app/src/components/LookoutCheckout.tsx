@@ -2,17 +2,18 @@
 
 // Plan cards and Stripe checkout for Lookout, the managed exposure review
 // (docs/DEFENSIVE-ASSESSMENT-PLAN.md, "Pricing & Tiers"; copy from
-// marketing/17-lookout-managed-exposure-review.md). Built to be mounted on
-// the Lookout product page (/lookout, which a separate change adds) in place
-// of its "Book a call" buttons.
-// Same flow as /pricing: POST /api/stripe/create-checkout-session with the
-// plan and billing period, then hand the browser to Stripe. Until the owner
-// has created the six Lookout prices (OT-34) that route answers 503
-// `checkout_unavailable`, shown here with a contact link.
+// marketing/17-lookout-managed-exposure-review.md). Shown on /pricing#lookout.
+// Same flow as the plans above it: POST /api/stripe/create-checkout-session with
+// the plan and billing period, then hand the browser to Stripe.
+// A plan is offered for sale only for the periods the owner has set a price for
+// (OT-34), which /api/stripe/open-plans says. Anything else, or no answer,
+// offers a call instead.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { LOOKOUT_PRICES_GBP, sitesLabel } from "@/lib/entitlements";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
@@ -25,6 +26,11 @@ const PERIODS: readonly { value: Period; label: string }[] = [
   { value: "annual", label: "Annual" },
 ];
 
+function priceLabels(plan: LookoutPlan): Record<Period, string> {
+  const gbp = (period: Period) => `£${LOOKOUT_PRICES_GBP[plan][period].toLocaleString("en-GB")}`;
+  return { monthly: `${gbp("monthly")} / month`, quarterly: `${gbp("quarterly")} / quarter`, annual: `${gbp("annual")} / year` };
+}
+
 export const LOOKOUT_PLANS: readonly {
   id: LookoutPlan;
   name: string;
@@ -34,8 +40,9 @@ export const LOOKOUT_PLANS: readonly {
   {
     id: "lookout_essentials",
     name: "Essentials",
-    prices: { monthly: "£149 / month", quarterly: "£399 / quarter", annual: "£1,490 / year" },
+    prices: priceLabels("lookout_essentials"),
     features: [
+      sitesLabel("lookout_essentials"),
       "Daily automated checks of your verified domains",
       "Engineer-written report every quarter",
       "One 30-minute review call each quarter",
@@ -45,8 +52,9 @@ export const LOOKOUT_PLANS: readonly {
   {
     id: "lookout_assured",
     name: "Assured",
-    prices: { monthly: "£299 / month", quarterly: "£799 / quarter", annual: "£2,990 / year" },
+    prices: priceLabels("lookout_assured"),
     features: [
+      sitesLabel("lookout_assured"),
       "Daily automated checks of your verified domains",
       "Engineer-written report every month",
       "Two review calls each quarter",
@@ -66,6 +74,24 @@ export default function LookoutCheckout() {
   const [period, setPeriod] = useState<Period>("monthly");
   const [loadingPlan, setLoadingPlan] = useState<LookoutPlan | null>(null);
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
+  const [open, setOpen] = useState<Partial<Record<LookoutPlan, Period[]>>>({});
+  const router = useRouter();
+
+  useEffect(() => {
+    let gone = false;
+    void (async () => {
+      try {
+        const res = await fetch("/api/stripe/open-plans");
+        const { plans } = await res.json();
+        if (!gone && res.ok && plans) setOpen(plans);
+      } catch {
+        // The call links stay.
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, []);
 
   async function subscribe(plan: LookoutPlan) {
     setError(null);
@@ -73,7 +99,7 @@ export default function LookoutCheckout() {
     try {
       const session = await getSession();
       if (!session) {
-        setError({ message: "Sign in first, then come back to start Lookout." });
+        router.push(`/signup?redirect=${encodeURIComponent("/pricing#lookout")}`);
         return;
       }
       const res = await fetch("/api/stripe/create-checkout-session", {
@@ -110,6 +136,14 @@ export default function LookoutCheckout() {
               </Link>
             </>
           )}
+          {error.code === "already_subscribed" && (
+            <>
+              {" "}
+              <Link href="/account" className="font-semibold text-neon hover:underline">
+                Your account
+              </Link>
+            </>
+          )}
         </p>
       )}
 
@@ -126,9 +160,19 @@ export default function LookoutCheckout() {
                 </li>
               ))}
             </ul>
-            <Button className="mt-5 w-full" onClick={() => subscribe(p.id)} disabled={loadingPlan !== null}>
-              {loadingPlan === p.id ? "Starting checkout…" : `Start Lookout ${p.name}`}
-            </Button>
+            {open[p.id]?.includes(period) ? (
+              <Button className="mt-5 w-full" onClick={() => subscribe(p.id)} disabled={loadingPlan !== null}>
+                {loadingPlan === p.id ? "Starting checkout…" : `Start Lookout ${p.name}`}
+              </Button>
+            ) : (
+              <Link
+                href="/contact"
+                aria-label={`Book a call about Lookout ${p.name}`}
+                className="mt-5 block w-full rounded-md border border-neon px-4 py-2 text-center text-sm font-semibold text-neon transition-colors hover:bg-neon hover:text-cyberbg"
+              >
+                Book a call
+              </Link>
+            )}
           </div>
         ))}
       </div>

@@ -50,12 +50,16 @@ export function episodeStart(events: readonly TimelineEvent[]): string | null {
 
 /**
  * Where a fix stands, for reports. `patched` is the customer's word until a
- * check confirms it; `accepted` and `gone` are never fixed.
+ * check confirms it; `accepted`, `gone` and `not_affected` are never fixed.
  */
-export type FixState = "fixed" | "patched" | "open" | "accepted" | "gone";
+export type FixState = "fixed" | "patched" | "open" | "accepted" | "gone" | "not_affected";
 
-/** Fixed within 14 days of us finding it: only a confirmed fix is ever "yes". */
-export type WithinWindow = "yes" | "no" | "pending" | "unconfirmed";
+/**
+ * Fixed within 14 days of us finding it: only a confirmed fix is ever "yes".
+ * `not_applicable` is an approved "not affected" statement: there was nothing
+ * to fix, so it is in neither the on-time nor the late count.
+ */
+export type WithinWindow = "yes" | "no" | "pending" | "unconfirmed" | "not_applicable";
 
 export type ExposureTimeline = {
   openedAt: string;
@@ -89,6 +93,8 @@ export function fixState(status: ExposureStatus | null): FixState {
       return "patched";
     case "risk_accepted":
       return "accepted";
+    case "not_affected":
+      return "not_affected";
     default:
       return "open";
   }
@@ -128,6 +134,7 @@ function withinWindow(state: FixState, opened: number, patched: number | null, v
     return fixedAt === null ? "unconfirmed" : fixedAt <= limit ? "yes" : "no";
   }
   if (state === "gone") return "unconfirmed";
+  if (state === "not_affected") return "not_applicable";
   if (state === "patched") return patched !== null && patched > limit ? "no" : "unconfirmed";
   // Open, or the risk accepted: an accepted risk isn't a fix, so the clock runs on.
   return now > limit ? "no" : "pending";
@@ -155,6 +162,8 @@ export type ThreatMetrics = {
   open: number;
   accepted: number;
   gone: number;
+  /** Approved "not affected" statements: neither fixed nor open. */
+  notAffected: number;
   within14: number;
   late: number;
 };
@@ -192,6 +201,7 @@ function fixCounts(timelines: readonly ExposureTimeline[]): Omit<ThreatMetrics, 
     open: count((t) => t.state === "open"),
     accepted: count((t) => t.state === "accepted"),
     gone: count((t) => t.state === "gone"),
+    notAffected: count((t) => t.state === "not_affected"),
     within14: count((t) => t.within14 === "yes"),
     late: count((t) => t.within14 === "no"),
   };
@@ -211,6 +221,7 @@ export const WITHIN_LABELS: Record<WithinWindow, string> = {
   no: "No",
   pending: "Still inside 14 days",
   unconfirmed: "Not confirmed",
+  not_applicable: "Not applicable (marked not affected)",
 };
 
 export const FIX_STATE_LABELS: Record<FixState, string> = {
@@ -219,20 +230,23 @@ export const FIX_STATE_LABELS: Record<FixState, string> = {
   open: "Not fixed",
   accepted: "Risk accepted, not fixed",
   gone: "No longer seen, not confirmed fixed",
+  not_affected: "Not affected (approved statement), not a fix",
 };
 
 // ---- Deadlines ------------------------------------------------------------------------
 
-export type DeadlinePolicy = { critical: number; high: number; medium: number };
+/** `atMost`: the account's shorter limit for its most important assets, where the asset is one. */
+export type DeadlinePolicy = { critical: number; high: number; medium: number; atMost?: number };
 
 /**
  * When a fix is due: 14 days for a threat on CISA's KEV list or rated
  * critical (the Cyber Essentials rule), otherwise the account's own deadline
- * for that severity. Counted from when the exposure opened.
+ * for that severity. `atMost` can only bring that forward. Counted from when
+ * the exposure opened.
  */
 export function dueAt(threat: { severity: "critical" | "high" | "medium"; kevDateAdded: string | null }, openedAt: string, policy: DeadlinePolicy): string {
   const days = threat.kevDateAdded || threat.severity === "critical" ? CE_WINDOW_DAYS : policy[threat.severity];
-  return new Date(Date.parse(openedAt) + days * DAY_MS).toISOString();
+  return new Date(Date.parse(openedAt) + Math.min(days, policy.atMost ?? days) * DAY_MS).toISOString();
 }
 
 /**

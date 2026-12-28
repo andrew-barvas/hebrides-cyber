@@ -16,7 +16,7 @@ const exposure = (n: number, over: Partial<ListedExposure> = {}): ListedExposure
   ({
     id: `e${n}`, assetId: `a${n}`, asset: { kind: "web_host", kindLabel: "Website", label: `s${n}.example` },
     threat: { slug: "nemesiis", name: "NemesIIS", severity: "critical", kev: true, epss: 0.9 },
-    verdict: "exposed", verdictLabel: "Exposed", confidence: "high", confidenceLabel: "High", confidenceText: "We saw it.", reason: "version_in_range", reasonText: "The version is affected.", caveat: null, evidence: [],
+    verdict: "exposed", verdictLabel: "Exposed", confidence: "high", confidenceLabel: "High", confidenceText: "We saw it.", reason: "version_in_range", reasonText: "The version is affected.", caveat: null, evidence: { source: "web_scan", observed: {}, ruleId: null, catalogueVersion: 1, observedAt: null },
     status: "open", statusLabel: "Open", workStatus: "open", workStatusLabel: "Open", awaitingApproval: false, mitigated: false,
     priority: { score: 90 - n, reason: "Critical severity, KEV listed" }, context: { criticality: "high", environment: null, tags: [{ id: FINANCE, name: "Finance" }] },
     assignee: null, dueAt: "2026-12-15T00:00:00Z", overdue: true, checkError: null, firstSeenAt: "2026-12-01T00:00:00Z", lastCheckedAt: "2026-12-16T00:00:00Z", lastChangedAt: "2026-12-01T00:00:00Z", ...over,

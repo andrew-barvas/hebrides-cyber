@@ -7,13 +7,14 @@
 // → zero rows updated, no error), so they reported "Saved" while persisting
 // nothing.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getSession } from "@/lib/auth";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
+import { isRetiredTeamsWebhookUrl, RETIRED_TEAMS_URL_MESSAGE } from "@/lib/webhookUrlValidation";
 
 type Provider = "slack" | "teams";
 
@@ -33,21 +34,26 @@ const CONFIG: Record<
   teams: {
     title: "microsoft teams alerts",
     field: "msTeamsWebhookUrl",
-    placeholder: "https://outlook.office.com/webhook/…",
-    helpHref: "https://learn.microsoft.com/en-us/microsoftteams/platform/webhooks-and-connectors/how-to/add-incoming-webhook",
-    helpLabel: "incoming webhook",
-    before: "Post scan results to a Teams channel. Add an",
-    after: "to the channel and paste its URL below. Independent of Slack — set either, both, or neither.",
+    placeholder: "https://….environment.api.powerplatform.com/…",
+    helpHref: "https://support.microsoft.com/en-us/workflows/send-messages-in-teams-using-incoming-webhooks",
+    helpLabel: "Workflows app",
+    before: "Post scan results to a Teams channel. In Teams, open the",
+    after:
+      "and choose the template “Send webhook alerts to a channel” (not the ones limited to specific people or your organisation). Pick the channel, copy the webhook URL and paste it below. Independent of Slack: set either, both or neither.",
   },
 };
 
 export default function ChannelWebhookIntegration({ provider }: { provider: Provider }) {
   const cfg = CONFIG[provider];
   const { slackWebhookUrl, teamsWebhookUrl, refreshSubscription } = useAppSession();
-  const [url, setUrl] = useState(provider === "slack" ? slackWebhookUrl : teamsWebhookUrl);
+  const savedUrl = provider === "slack" ? slackWebhookUrl : teamsWebhookUrl;
+  const [url, setUrl] = useState(savedUrl);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [failedAt, setFailedAt] = useState<string | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const inputId = `${provider}-webhook-url`;
+  const retired = provider === "teams" && isRetiredTeamsWebhookUrl(savedUrl);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -69,11 +75,51 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
         ok: true,
         text: trimmed ? "Saved — alerts will post to this channel when scans complete." : "Removed — this channel won't receive alerts.",
       });
+      setFailedAt(null);
       await refreshSubscription();
     } catch (err) {
       setResult({ ok: false, text: (err as Error).message });
     } finally {
       setSaving(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!savedUrl) return;
+    let cancelled = false;
+    (async () => {
+      const session = await getSession();
+      if (!session) return;
+      const res = await fetch("/api/account/notification-webhooks", { headers: { Authorization: `Bearer ${session.access_token}` } });
+      if (!res.ok) throw new Error(`status ${res.status}`);
+      const { failures } = (await res.json()) as { failures?: Array<{ channel: Provider; last_failed_at: string }> };
+      if (!cancelled) setFailedAt(failures?.find((f) => f.channel === provider)?.last_failed_at ?? null);
+    })().catch((err: Error) => console.error("[integrations] could not check for failed alerts:", err.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [provider, savedUrl]);
+
+  async function sendTest() {
+    setTesting(true);
+    setResult(null);
+    try {
+      const session = await getSession();
+      if (!session) throw new Error("Your session has expired — sign in again.");
+      const res = await fetch("/api/account/notification-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ provider }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? `Test failed (${res.status})`);
+      setFailedAt(null);
+      // Teams accepts a message before posting it, so only the channel shows that it arrived.
+      setResult({ ok: true, text: "Test sent. Check that it appears in the channel." });
+    } catch (err) {
+      setResult({ ok: false, text: (err as Error).message });
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -87,6 +133,16 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
         </a>{" "}
         {cfg.after}
       </CardDescription>
+      {retired && (
+        <Alert variant="warning" className="mb-3">
+          Teams alerts aren&apos;t reaching you. {RETIRED_TEAMS_URL_MESSAGE}
+        </Alert>
+      )}
+      {failedAt && !retired && (
+        <Alert variant="warning" className="mb-3">
+          An alert on {new Date(failedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })} wasn&apos;t accepted. Send a test. If it fails, create a new link and save it here.
+        </Alert>
+      )}
       <form onSubmit={save} className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <div className="flex-1 space-y-1.5">
           <Label htmlFor={inputId} className="sr-only">
@@ -104,6 +160,11 @@ export default function ChannelWebhookIntegration({ provider }: { provider: Prov
         <Button type="submit" variant="secondary" disabled={saving}>
           {saving ? "Saving…" : "Save"}
         </Button>
+        {savedUrl && !retired && url.trim() === savedUrl && (
+          <Button type="button" variant="ghost" onClick={sendTest} disabled={testing || saving}>
+            {testing ? "Sending…" : "Send test"}
+          </Button>
+        )}
       </form>
       {result && (
         <Alert variant={result.ok ? "success" : "danger"} className="mt-3">

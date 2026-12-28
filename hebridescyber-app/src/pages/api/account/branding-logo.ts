@@ -102,8 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
       update.brand_logo_url = blobClient.url;
     } catch (err) {
-      console.error("[branding-logo]", err);
-      return res.status(500).json({ error: (err as Error).message });
+      return respondInternalError(res, "account/branding-logo", err as Error, { publicMessage: "Couldn't save the logo. Please try again." });
     }
   }
 

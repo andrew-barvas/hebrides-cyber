@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "SBOM Generation — Software Bill of Materials — Hebrides Cyber",
   description:
     "CycloneDX 1.5 Software Bills of Materials built from your lockfiles, transitive dependencies included, with known vulnerabilities from OSV.dev.",
+  alternates: { canonical: "/sbom" },
 };
 
 type Feature = {
@@ -78,7 +79,7 @@ export default function SbomPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Generate your SBOM
@@ -146,7 +147,7 @@ export default function SbomPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Get started free

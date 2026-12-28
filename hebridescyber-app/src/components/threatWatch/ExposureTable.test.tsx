@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
-import { AmIAffected, checksPhrase, statusSentence, timeAgo } from "./ExposureTable";
+import { AmIAffected, checksPhrase, statusSentence } from "./ExposureTable";
+import { timeAgo } from "./timeAgo";
 
 const status = (over: Partial<YourStatus> = {}): YourStatus => ({ exposed: 0, possibly: 0, notSeen: 0, error: 0, fixed: 0, checkFailed: 0, updatedAt: "2026-12-14T00:00:00Z", ...over });
 
@@ -16,6 +17,7 @@ const view = (id: string, over: Partial<ExposureView> = {}): ExposureView => ({
   confidenceText: "Only the product name was visible in the website's response.",
   reason: "version_unknown",
   reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.",
+  nextStep: null,
   caveat: null,
   evidence: { source: "web_scan", observed: { product: "IIS", version: null }, ruleId: "web-iis", catalogueVersion: 1, observedAt: "2026-12-13T00:00:00Z" },
   status: "open",
@@ -44,6 +46,16 @@ describe("statusSentence", () => {
     expect(statusSentence(null)).toContain("haven't checked your systems");
     expect(statusSentence(status())).toBe("Nothing we can check is in scope for this threat yet.");
     expect(statusSentence(status({ exposed: 1 }), [])).toContain("can't check for this threat automatically");
+  });
+
+  it("never leaves 'not checked yet' without saying when the check last finished", () => {
+    const now = Date.parse("2026-12-26T12:00:00Z");
+    const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
+    const say = (run: Parameters<typeof statusSentence>[2]) => statusSentence(null, undefined, run, now);
+    expect(say({ lastFinishedAt: at(3), late: false, failed: false })).toBe("We haven't checked your systems against this threat yet. The last complete check was 3 hours ago, and yours should be included within a day.");
+    expect(say({ lastFinishedAt: at(72), late: true, failed: false })).toBe("We haven't checked your systems against this threat yet. The last complete check was 3 days ago, later than it should be.");
+    expect(say({ lastFinishedAt: null, late: true, failed: false })).toBe("We haven't checked your systems against this threat yet. No check has finished yet.");
+    expect(say(null)).toBe("We haven't checked your systems against this threat yet, and we can't tell when the check last ran.");
   });
 
   it("checksPhrase and timeAgo", () => {
@@ -143,6 +155,16 @@ describe("AmIAffected", () => {
     respond(200, { exposures: [], nextCursor: null });
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/We have nothing to check yet/)).toBeInTheDocument();
+  });
+
+  it("suggests the device agent only when it can be installed", async () => {
+    respond(200, { exposures: [], nextCursor: null });
+    const { unmount } = render(<AmIAffected token="tok" slug="nemesiis" status={null} checks={["web_host"]} agentAvailable={false} />);
+    expect(await screen.findByText("We have nothing to check yet. Add a site or list your office kit.")).toBeInTheDocument();
+    unmount();
+    respond(200, { exposures: [], nextCursor: null });
+    render(<AmIAffected token="tok" slug="nemesiis" status={null} checks={["web_host"]} agentAvailable />);
+    expect(await screen.findByText("We have nothing to check yet. Add a site, list your office kit, or install the device agent.")).toBeInTheDocument();
   });
 
   it("says so when the threat has no automatic checks", async () => {

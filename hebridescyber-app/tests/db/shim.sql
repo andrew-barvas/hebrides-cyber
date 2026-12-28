@@ -25,6 +25,26 @@ create table if not exists auth.users (
   created_at timestamptz not null default now()
 );
 
+-- Second factors, as Supabase Auth keeps them (the columns the rules read).
+create table if not exists auth.mfa_factors (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  factor_type text not null default 'totp',
+  status text not null check (status in ('unverified', 'verified'))
+);
+
+-- Sign-ins, as Supabase Auth keeps them (the columns migration 146 reads).
+-- refreshed_at really is without a time zone, in UTC.
+create table if not exists auth.sessions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz default now(),
+  refreshed_at timestamp,
+  not_after timestamptz,
+  user_agent text,
+  aal text
+);
+
 -- Same definitions Supabase ships: claims come from the request GUCs that
 -- PostgREST sets per request.
 create or replace function auth.uid() returns uuid

@@ -39,6 +39,7 @@ import { execTool } from "../execTool";
 import { Resolver } from "node:dns/promises";
 import type { Finding } from "./index";
 import { SUBDOMAINS_FOUND } from "./remediationText";
+import { noSuchRecord } from "./dnsAnswer";
 
 const execFileAsync = execTool;
 
@@ -117,7 +118,7 @@ const TAKEOVER_SERVICE_SUFFIXES: { suffix: string; service: string }[] = [
 
 export type SubdomainRecord = {
   host: string;
-  /** null when we did not spend a lookup on this host (past MAX_RESOLVE). */
+  /** null when we did not spend a lookup on this host (past MAX_RESOLVE), or it got no answer. */
   resolves: boolean | null;
   /** First A/AAAA address, kept purely as evidence in the finding detail. */
   address: string | null;
@@ -135,6 +136,8 @@ export type SubdomainsResult =
       total: number;
       subdomains: SubdomainRecord[];
       findings: Finding[];
+      /** Findings about hosts whose lookups weren't made or got no answer (findingLifecycle.ts). */
+      incompleteChecks?: string[];
     }
   | { status: "not_configured"; subdomains: []; findings: [] }
   | { status: "error"; subdomains: []; findings: []; note: string };
@@ -224,16 +227,18 @@ async function gatherEvidence(host: string, domain: string, resolver: Resolver):
     sensitiveLabel: sensitiveLabelFor(host, domain),
   };
 
-  const [v4, cname] = await Promise.all([
-    resolver.resolve4(host).catch(() => [] as string[]),
-    resolver.resolveCname(host).catch(() => [] as string[]),
-  ]);
+  // A lookup that got no answer rejects, and the caller records the host as not checked.
+  const none = (err: unknown): string[] => {
+    if (!noSuchRecord(err)) throw err;
+    return [];
+  };
+  const [v4, cname] = await Promise.all([resolver.resolve4(host).catch(none), resolver.resolveCname(host).catch(none)]);
 
   if (v4.length > 0) {
     record.resolves = true;
     record.address = v4[0];
   } else {
-    const v6 = await resolver.resolve6(host).catch(() => [] as string[]);
+    const v6 = await resolver.resolve6(host).catch(none);
     if (v6.length > 0) {
       record.resolves = true;
       record.address = v6[0];
@@ -247,7 +252,7 @@ async function gatherEvidence(host: string, domain: string, resolver: Resolver):
       // A CNAME whose own target is gone is the dangling record. If the host
       // still resolves through it, the resource is live and there is nothing
       // to report.
-      const targetV4 = await resolver.resolve4(record.cname).catch(() => [] as string[]);
+      const targetV4 = await resolver.resolve4(record.cname).catch(none);
       if (targetV4.length === 0 && !record.resolves) {
         record.takeoverService = service;
       }
@@ -345,7 +350,7 @@ function buildFindings(domain: string, records: SubdomainRecord[]): Finding[] {
         ? `resolves to ${r.address}`
         : r.resolves === false
           ? "does not currently resolve"
-          : "not resolved (lookup budget reached)";
+          : "not checked this time (the lookup got no answer, or the lookup budget was reached)";
     findings.push({
       checkId: `subdomains.discovered:${r.host}`,
       severity: "info",
@@ -380,7 +385,7 @@ function buildFindings(domain: string, records: SubdomainRecord[]): Finding[] {
  * customer never submitted (and may not own), which is out of scope for an
  * authorised scan of a single target.
  */
-export async function runSubdomainDiscovery(targetUrl: string): Promise<SubdomainsResult> {
+export async function runSubdomainDiscovery(targetUrl: string, isRejected: (host: string) => boolean = () => false): Promise<SubdomainsResult> {
   let domain: string;
   try {
     domain = new URL(targetUrl).hostname.toLowerCase().replace(/^www\./, "");
@@ -403,6 +408,8 @@ export async function runSubdomainDiscovery(targetUrl: string): Promise<Subdomai
   if (hosts === "not_configured") {
     return { status: "not_configured", subdomains: [], findings: [] };
   }
+  // Hosts the customer said aren't theirs (hostReview.ts).
+  hosts = hosts.filter((h) => !isRejected(h));
 
   // Evidence pass over a bounded prefix of the (sorted, so deterministic)
   // host list. Hosts past the budget still appear in the inventory, just with
@@ -438,11 +445,13 @@ export async function runSubdomainDiscovery(targetUrl: string): Promise<Subdomai
 
   const subdomains = [...resolved, ...unresolved].sort((a, b) => a.host.localeCompare(b.host));
 
+  const unchecked = subdomains.filter((r) => r.resolves === null);
   return {
     status: "completed",
     domain,
     total: subdomains.length,
     subdomains,
     findings: buildFindings(domain, subdomains),
+    ...(unchecked.length ? { incompleteChecks: unchecked.flatMap((r) => [`subdomains.takeover-candidate:${r.host}`, `subdomains.sensitive-host:${r.host}`]) } : {}),
   };
 }

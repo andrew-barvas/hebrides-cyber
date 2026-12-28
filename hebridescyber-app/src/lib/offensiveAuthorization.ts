@@ -49,6 +49,37 @@ export function isAuthorizationCurrent(row: Pick<OffensiveAuthorizationRow, "rev
 }
 
 /**
+ * The owner's current authorization for offensive scanning of this target, with
+ * the engagement it was signed for (null for a legacy Tier A row), or null when
+ * there is none. Never throws: a failed read is "none", so the worker refuses.
+ */
+export async function loadCurrentOffensiveAuthorization(
+  supabaseAdmin: SupabaseClient,
+  owner: string,
+  targetUrl: string,
+  now: Date = new Date(),
+): Promise<{ engagementId: string | null } | null> {
+  const host = authHostFromUrl(targetUrl);
+  if (!host) return null;
+  try {
+    const { data, error } = await supabaseAdmin
+      .from("offensive_scan_authorizations")
+      .select("revoked_at, expires_at, engagement_id")
+      .eq("owner", owner)
+      .eq("target_host", host)
+      .is("revoked_at", null)
+      .order("authorized_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data) return null;
+    const row = data as Pick<OffensiveAuthorizationRow, "revoked_at" | "expires_at"> & { engagement_id?: string | null };
+    return isAuthorizationCurrent(row, now) ? { engagementId: row.engagement_id ?? null } : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Does the owner have a current authorization for offensive scanning of this
  * target? Never throws — any read failure (including the table not existing
  * before migration 051) is treated as "not authorized", so the worker refuses
@@ -104,7 +135,7 @@ export function authorizationExpiryProblem(expiresAt: string | null | undefined,
 
 export async function recordOffensiveAuthorization(
   supabaseAdmin: SupabaseClient,
-  params: { owner: string; authorizedBy: string; targetUrl: string; scope: string; expiresAt?: string | null },
+  params: { owner: string; authorizedBy: string; targetUrl: string; scope: string; expiresAt?: string | null; engagementId?: string },
   now: Date = new Date(),
 ): Promise<{ ok: true; host: string; expiresAt: string } | { ok: false; reason: "invalid_url" | "invalid_expiry" | "unavailable" | "error" }> {
   const host = authHostFromUrl(params.targetUrl);
@@ -129,6 +160,7 @@ export async function recordOffensiveAuthorization(
       authorized_by: params.authorizedBy,
       scope: params.scope,
       expires_at: expiresAt,
+      ...(params.engagementId ? { engagement_id: params.engagementId } : {}),
     });
     if (insert.error) {
       if (isMissingSchemaError(insert.error)) return { ok: false, reason: "unavailable" };
@@ -136,10 +168,11 @@ export async function recordOffensiveAuthorization(
     }
     await logAuditEvent(supabaseAdmin, {
       actorId: params.authorizedBy,
+      ownerId: params.owner,
       action: "offensive_scan.authorized",
       resourceType: "monitored_target",
       resourceId: host,
-      metadata: { owner: params.owner, scope: params.scope, expires_at: expiresAt },
+      metadata: { owner: params.owner, scope: params.scope, expires_at: expiresAt, ...(params.engagementId ? { engagement_id: params.engagementId } : {}) },
     });
     return { ok: true, host, expiresAt };
   } catch {
@@ -167,6 +200,7 @@ export async function revokeOffensiveAuthorization(
     }
     await logAuditEvent(supabaseAdmin, {
       actorId: params.actorId,
+      ownerId: params.owner,
       action: "offensive_scan.revoked",
       resourceType: "monitored_target",
       resourceId: host,

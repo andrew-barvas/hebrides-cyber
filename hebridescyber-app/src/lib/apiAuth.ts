@@ -13,10 +13,12 @@
 // is recorded on the key (last_blocked_ip/at) for its owner to see instead.
 // Session JWTs are never IP-restricted: the allowlist is a property of a key.
 import type { NextApiRequest, NextApiResponse } from "next";
+import { recordUsage } from "./accountUsage";
 import { keyAllows, LEGACY_SCOPES, type ApiScope, type RequiredScope } from "./apiScopes";
 import { looksLikeApiKey, recordBlockedApiKeyUse, resolveApiKey } from "./apiKeys";
 import { isIpAllowed } from "./ipAllowlist";
 import { getClientIp } from "./rateLimit";
+import { sessionMayAct } from "./sessionAssurance";
 import { getSupabaseAdmin, supabaseAdmin } from "./supabaseAdmin";
 
 export { supabaseAdmin };
@@ -56,11 +58,19 @@ export function respondAuthFailure(res: NextApiResponse, auth: Exclude<ScopedAut
   res.status(403).json({ error: `This API key doesn't have the ${needed} scope. Add it to the key under Integrations, API keys.`, code: "insufficient_scope" });
 }
 
+/** For /api/v1 routes: the caller, or null once the 401 or 403 has been sent. */
+export async function requireApiScope(req: NextApiRequest, res: NextApiResponse, scope: RequiredScope): Promise<ApiCaller | null> {
+  const auth = await authenticateApiScope(req, scope);
+  if (auth.ok) return auth.caller;
+  respondAuthFailure(res, auth);
+  return null;
+}
+
 /**
  * The caller, or null when unauthenticated. `scope` defaults to "legacy":
  * routes that predate scopes need a key with every legacy scope, so a key
  * narrowed to (say) threats:read gets the same 401 here as an unknown key.
- * Routes that must answer 403 for a missing scope use authenticateApiScope.
+ * Routes that must answer 403 for a missing scope use requireApiScope.
  */
 export async function authenticateApiRequest(req: NextApiRequest, scope: RequiredScope = "legacy"): Promise<ApiCaller | null> {
   const auth = await authenticateApiScope(req, scope);
@@ -87,11 +97,14 @@ async function resolveCaller(req: NextApiRequest): Promise<ApiCaller | null> {
           return null;
         }
       }
+      // Started, not awaited: counting must not slow or fail the call.
+      void recordUsage(getSupabaseAdmin(), resolved.ownerId, "api_call");
       return { ownerId: resolved.ownerId, via: "key", scopes: resolved.scopes };
     }
 
     const { data, error } = await getSupabaseAdmin().auth.getUser(token);
     if (error || !data.user) return null;
+    if (!sessionMayAct(data.user, token)) return null;
     return { ownerId: data.user.id, via: "session" };
   } catch {
     return null;

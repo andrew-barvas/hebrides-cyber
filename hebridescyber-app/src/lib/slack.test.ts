@@ -26,6 +26,11 @@ describe("sendSlackAlert SSRF guard", () => {
     expect(fetchMock.mock.calls[0][0]).toBe("https://hooks.slack.com/services/T00/B00/xyz");
   });
 
+  it("throws when Slack refuses the message", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("no_service", { status: 404 })));
+    await expect(sendSlackAlert("https://hooks.slack.com/services/T00/B00/xyz", payload)).rejects.toThrow("Slack responded 404");
+  });
+
   it("rejects a non-Slack host without ever calling fetch", async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);

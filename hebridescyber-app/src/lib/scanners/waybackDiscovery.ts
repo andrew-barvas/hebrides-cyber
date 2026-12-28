@@ -27,7 +27,8 @@
 // unreadable body) is `{ status: "partial" }`, never "checked": a dead
 // third-party API is no evidence about the target, so findingLifecycle.ts
 // (BASE_NOT_RUN) must keep last scan's wayback findings open rather than
-// mark them fixed (CLAUDE.md rule 7, audit 2026-11 M3).
+// mark them fixed (CLAUDE.md rule 7, audit 2026-11 M3). A candidate whose live
+// check got no answer is listed in `incompleteChecks` for the same reason.
 import { createHash } from "node:crypto";
 import {
   type Baseline,
@@ -35,6 +36,7 @@ import {
   fetchBaseline,
   matchesBaselineHeaders,
   isCatchAllBody,
+  isNoAnswer,
 } from "./httpProbe";
 
 export type WaybackDiscoveryResult =
@@ -45,6 +47,8 @@ export type WaybackDiscoveryResult =
       // the caps below are behaving sanely on a real domain.
       candidatesConsidered: number;
       candidatesProbed: number;
+      /** checkIds whose request got no answer (findingLifecycle.ts). */
+      incompleteChecks?: string[];
     }
   /** The archive couldn't be read, so nothing was checked; open findings stay open. */
   | { status: "partial"; note: string; discovered: []; candidatesConsidered: 0; candidatesProbed: 0 }
@@ -278,13 +282,14 @@ function buildFinding(path: string): WaybackLiveFinding {
  * live, and demonstrably not the same document the site serves for a
  * URL we know does not exist.
  */
-async function probeCandidate(origin: string, path: string, baseline: Baseline): Promise<WaybackLiveFinding | null> {
+async function probeCandidate(origin: string, path: string, baseline: Baseline): Promise<WaybackLiveFinding | null | "no-answer"> {
   const url = origin + path;
   try {
     const res = await fetch(url, {
       redirect: "manual", // a redirect to the homepage is not "still live"
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     });
+    if (isNoAnswer(res.status)) return "no-answer";
     if (res.status !== 200) return null;
     if (matchesBaselineHeaders(baseline, res)) return null;
 
@@ -295,7 +300,7 @@ async function probeCandidate(origin: string, path: string, baseline: Baseline):
       // (e.g. a large JSON export) still only needs its first couple thousand
       // characters to prove it isn't the catch-all shell.
       const buf = await res.arrayBuffer().catch(() => null);
-      if (!buf) return null;
+      if (!buf) return "no-answer";
       text = Buffer.from(buf.slice(0, MAX_BODY_BYTES)).toString("utf-8");
     } else {
       text = await res.text().catch(() => "");
@@ -303,10 +308,13 @@ async function probeCandidate(origin: string, path: string, baseline: Baseline):
 
     const masked = normaliseBody(text, path);
     if (isCatchAllBody(baseline, masked)) return null;
+    // We couldn't learn whether this server answers 200 to everything, and
+    // that comparison is the only evidence there is: no proof either way.
+    if (baseline.unread) return "no-answer";
 
     return buildFinding(path);
   } catch {
-    return null; // Network errors are not findings.
+    return "no-answer"; // Not a finding, and not proof the path is gone either.
   }
 }
 
@@ -341,16 +349,16 @@ export async function checkWaybackDiscovery(targetUrl: string): Promise<WaybackD
   }
 
   const baseline = await fetchBaseline(origin);
-  const results = await Promise.allSettled(prioritised.map((path) => probeCandidate(origin, path, baseline)));
+  const results = await Promise.all(prioritised.map((path) => probeCandidate(origin, path, baseline)));
 
-  const discovered = results
-    .filter((r): r is PromiseFulfilledResult<WaybackLiveFinding> => r.status === "fulfilled" && r.value !== null)
-    .map((r) => r.value);
+  const discovered = results.filter((r): r is WaybackLiveFinding => r !== null && r !== "no-answer");
+  const incompleteChecks = prioritised.filter((_, i) => results[i] === "no-answer").map(waybackCheckId);
 
   return {
     status: "checked",
     discovered,
     candidatesConsidered: candidates.length,
     candidatesProbed: prioritised.length,
+    ...(incompleteChecks.length ? { incompleteChecks } : {}),
   };
 }

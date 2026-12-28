@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signIn } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
+import { phoneProblems } from "./helpers/phone";
 import { SUBSCRIPTION } from "./helpers/fixtures";
 import { PORTFOLIO, PORTFOLIO_METRICS } from "./helpers/threatPortfolio";
 import type { ThreatCard } from "@/lib/threatWatch/board";
@@ -28,7 +29,7 @@ const card: ThreatCard = {
 const row = (n: number, label: string, verdict: ExposureView["verdict"], verdictLabel: string): ExposureView => ({
   id: ID.slice(0, -1) + n, asset: { kind: "web_host", kindLabel: "Website", label }, verdict, verdictLabel, confidence: "low", confidenceLabel: "Low",
   confidenceText: "Only the product name was visible in the website's response.", reason: "version_unknown",
-  reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.", caveat: null,
+  reasonText: "We can see IIS, but not which version or update it has. Install the device agent on this machine, or check the version yourself.", nextStep: null, caveat: null,
   evidence: { source: "web_scan", observed: { product: "Microsoft-IIS", version: "10.0.20348.4405-rollup-2026-11-preview-build" }, ruleId: "web-iis-dotnet-framework-cumulative-2026-12", catalogueVersion: 1, observedAt: opened },
   status: "open", statusLabel: "Open", firstSeenAt: opened, lastCheckedAt: "2026-12-14T06:00:00Z", lastChangedAt: opened, checkError: null,
 });
@@ -38,17 +39,18 @@ const tracker: { tracker: TrackerView } = {
   tracker: {
     id: ID, ownerId: "o1", status: "open", statusLabel: "Open", nextStatuses: ["in_progress", "patched_unverified"], assignee: "u2", patchedAt: null, dueAt: "2026-12-27T00:00:00Z", overdue: false, timeline,
     history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }, { at: opened, kind: "assigned", from: null, to: "u2", actor: "u2", detail: {} }],
-    risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
+    risk: { available: true, pending: null, accepted: null, statement: null, canRequest: true, canRequestNotAffected: false, canDecide: false, selfApproval: false },
     checklist: [{ position: 0, text: "Rotate the ASP.NET machine keys on every affected server.", linkUrl: "https://learn.microsoft.com/", done: null }],
     mitigations: { available: true, canEdit: true, active: [{ id: "m1", description: `Blocked from the internet at the firewall for ${HOST}`, by: "u2", at: opened }] },
     recheck: { kind: "scan", available: true, description: "Reads the version your web server reports.", nextReportAt: null, latest: null },
+    ticket: { available: false, link: null, canCreate: false },
     people: [{ id: "u2", email: LONG_EMAIL, role: "admin" }], canAct: true,
   },
 };
 const report: ThreatReportItem = {
   threatId: "t", slug: "nemesiis", name: "NemesIIS", severity: "critical", cves: ["CVE-2026-142748"], dates: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", publishedAt: "2026-12-10" },
-  metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, firstAlertedAt: opened, late: 0, medianTimeToFixMs: 172_800_000 },
-  assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kindLabel: "Website", verdict: "exposed", status: "open", statusLabel: "Open", timeline, dueAt: null, acceptedUntil: null, checkFailingSince: null })),
+  metrics: { total: 3, fixed: 1, within14: 1, patchedUnconfirmed: 1, accepted: 0, notAffected: 0, gone: 0, open: 1, timeToAlertMs: 7_200_000, firstAlertedAt: opened, late: 0, medianTimeToFixMs: 172_800_000 },
+  assets: [HOST, "www.example.test", "RECEPTION-PC"].map((label, i) => ({ exposureId: `x${i}`, label, kindLabel: "Website", verdict: "exposed", status: "open", statusLabel: "Open", timeline, dueAt: null, acceptedUntil: null, checkFailingSince: null, lastCheckedAt: "2026-12-20T06:00:00Z" })),
 };
 // The exposures page (§3.8): the same rows with what only it shows.
 const listed = (n: number, label: string) => ({
@@ -75,6 +77,7 @@ async function setUp(page: Page) {
     "GET /api/threats/nemesiis": { json: { threat: card } },
     "GET /api/threats/nemesiis/exposures": { json: { exposures: [row(1, HOST, "exposed", "Exposed"), row(2, "www.example.test", "possibly_exposed", "Possibly exposed")], nextCursor: "n" } },
     "GET /api/threats/coverage": { json: coverage },
+    "GET /api/threats/listed": { json: { list: { matches: [{ cveId: "CVE-2026-1001", product: "Mozilla Firefox", name: "Mozilla Firefox flaw", date: "2026-12-20", exploited: true, ransomware: false, state: "behind", assets: [{ kind: "device", label: "accounts-department-laptop-01.example.test", software: "Mozilla Firefox (x64 en-GB)", version: "161.0.1", state: "behind", fixedIn: "162" }], assetTotal: 3 }], total: 1, withFix: 2, lastCheckedAt: null, lastCheckFailed: false, allAssets: true } } },
     "GET /api/threats/views": { json: { views: [] } },
     "GET /api/threats/exposures/options": { json: options },
     "GET /api/threats/exposures": { json: { exposures: [listed(1, HOST), listed(2, "www.example.test")], nextCursor: "n", total: 2, groups: null } },
@@ -85,29 +88,6 @@ async function setUp(page: Page) {
   });
 }
 
-/** What a thumb or an iPhone would trip over inside `scope`. Links in running text are exempt (WCAG 2.5.8). */
-async function phoneProblems(page: Page, scope: string) {
-  // The set width, not window.innerWidth: a phone browser widens that to fit whatever overflows.
-  return page.evaluate(({ selector, width }) => {
-    const root = document.querySelector(selector);
-    if (!root) return [`${selector} not found`];
-    const problems: string[] = [];
-    const doc = document.documentElement;
-    if (doc.scrollWidth > width + 1) problems.push(`page scrolls sideways: ${doc.scrollWidth}`);
-    const name = (e: Element) => `${e.tagName.toLowerCase()} "${(e.getAttribute("aria-label") ?? e.textContent ?? "").trim().slice(0, 50)}"`;
-    for (const e of root.querySelectorAll("*")) {
-      const r = e.getBoundingClientRect();
-      if (r.width <= 1 || r.height <= 1 || e.closest("nav")) continue; // the menu row scrolls by design
-      if (r.right > width + 1) problems.push(`${name(e)} runs off the right edge`);
-      const field = e.matches("input:not([type=checkbox]), select, textarea");
-      if (field && parseFloat(getComputedStyle(e).fontSize) < 16) problems.push(`${name(e)} makes an iPhone zoom in`);
-      const target = e.matches("input[type=checkbox]") ? (e.closest("label") ?? document.querySelector(`label[for="${e.id}"]`) ?? e) : e;
-      const inText = e.matches("a") && e.closest("li, p") !== null && !e.className.includes("min-h-");
-      if ((field || e.matches("a, button, summary, input")) && !inText && target.getBoundingClientRect().height < 43.5) problems.push(`${name(e)} is ${Math.round(target.getBoundingClientRect().height)}px tall`);
-    }
-    return problems;
-  }, { selector: scope, width: page.viewportSize()!.width });
-}
 const shot = (page: Page, name: string) => (process.env.SHOTS ? page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true }) : null);
 
 test.beforeEach(async ({ context, page }) => {
@@ -119,6 +99,7 @@ test("the threat board fits a phone, and shows which page you're on", async ({ p
   await page.goto("/dashboard/threats");
   const article = page.getByRole("article", { name: "NemesIIS" });
   await expect(article).toBeVisible();
+  await expect(page.getByRole("link", { name: "Mozilla Firefox: CVE-2026-1001" })).toBeVisible();
   await expect(article.getByText("The other 2 CVEs are on the details page.")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: "Threats" })).toBeInViewport({ ratio: 1 });
   await shot(page, "board-360");

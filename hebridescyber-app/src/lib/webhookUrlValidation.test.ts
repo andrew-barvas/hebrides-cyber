@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isValidSlackWebhookUrl, isValidTeamsWebhookUrl } from "./webhookUrlValidation";
+import { isRetiredTeamsWebhookUrl, isValidSlackWebhookUrl, isValidTeamsWebhookUrl } from "./webhookUrlValidation";
 
 describe("isValidSlackWebhookUrl", () => {
   it("accepts a real Slack incoming webhook URL", () => {
@@ -29,28 +29,46 @@ describe("isValidSlackWebhookUrl", () => {
 });
 
 describe("isValidTeamsWebhookUrl", () => {
-  it("accepts the legacy outlook.office.com and outlook.office365.com hosts", () => {
-    expect(isValidTeamsWebhookUrl("https://outlook.office.com/webhook/abc")).toBe(true);
-    expect(isValidTeamsWebhookUrl("https://outlook.office365.com/webhook/abc")).toBe(true);
+  const HOST = "https://default1234.56.environment.api.powerplatform.com";
+  const PATH = "/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke";
+
+  it("accepts a webhook made with the Workflows app", () => {
+    expect(isValidTeamsWebhookUrl(`${HOST}:443${PATH}?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sig=x`)).toBe(true);
   });
 
-  it("accepts a tenant subdomain of webhook.office.com", () => {
-    expect(isValidTeamsWebhookUrl("https://mytenant.webhook.office.com/webhookb2/abc")).toBe(true);
+  it("rejects a Power Platform address that isn't a webhook", () => {
+    expect(isValidTeamsWebhookUrl(`${HOST}/powerautomate/flows/abc`)).toBe(false);
+  });
+
+  it.each([
+    "https://outlook.office.com/webhook/abc",
+    "https://outlook.office365.com/webhook/abc",
+    "https://mytenant.webhook.office.com/webhookb2/abc",
+    `https://prod-01.uksouth.logic.azure.com:443/workflows/abc/triggers/manual/paths/invoke`,
+  ])("knows Microsoft has retired %s", (url) => {
+    expect(isValidTeamsWebhookUrl(url)).toBe(false);
+    expect(isRetiredTeamsWebhookUrl(url)).toBe(true);
+  });
+
+  it("doesn't call a working or unrelated address retired", () => {
+    expect(isRetiredTeamsWebhookUrl(HOST + PATH)).toBe(false);
+    expect(isRetiredTeamsWebhookUrl("https://webhook.office.com.evil.com/x")).toBe(false);
+    expect(isRetiredTeamsWebhookUrl("")).toBe(false);
   });
 
   it("rejects http (non-TLS)", () => {
-    expect(isValidTeamsWebhookUrl("http://outlook.office.com/webhook/abc")).toBe(false);
+    expect(isValidTeamsWebhookUrl(HOST.replace("https", "http") + PATH)).toBe(false);
   });
 
   it("rejects a host where the real domain is only a suffix-adjacent lookalike", () => {
-    expect(isValidTeamsWebhookUrl("https://webhook.office.com.evil.com/x")).toBe(false);
-    expect(isValidTeamsWebhookUrl("https://evil.com/outlook.office.com")).toBe(false);
+    expect(isValidTeamsWebhookUrl(`https://environment.api.powerplatform.com.evil.com${PATH}`)).toBe(false);
+    expect(isValidTeamsWebhookUrl(`https://evil.com/environment.api.powerplatform.com${PATH}`)).toBe(false);
   });
 
   it("rejects private/internal/metadata targets", () => {
-    expect(isValidTeamsWebhookUrl("https://169.254.169.254/latest/meta-data")).toBe(false);
-    expect(isValidTeamsWebhookUrl("https://localhost/webhook/abc")).toBe(false);
-    expect(isValidTeamsWebhookUrl("https://192.168.1.1/webhook/abc")).toBe(false);
+    expect(isValidTeamsWebhookUrl(`https://169.254.169.254${PATH}`)).toBe(false);
+    expect(isValidTeamsWebhookUrl(`https://localhost${PATH}`)).toBe(false);
+    expect(isValidTeamsWebhookUrl(`https://192.168.1.1${PATH}`)).toBe(false);
   });
 
   it("rejects malformed URLs", () => {

@@ -33,6 +33,7 @@ function serve(devices: unknown[], extra: (url: string, init?: RequestInit) => u
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const r = extra(url, init);
     if (r) return r;
+    if (url.startsWith("/api/agent/history")) return res({ days: [] });
     return res({ devices, enabled: true });
   });
 }
@@ -54,6 +55,19 @@ describe("DeviceAgentDevices", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/agent/devices", { headers: { Authorization: "Bearer tok" } });
   });
 
+  it("says what to do about a token that expired, was reused or isn't renewing", async () => {
+    serve([
+      { ...failing, id: "d3", name: "Van laptop", status: "token_expired", token_notice: "expired" },
+      { ...failing, id: "d4", name: "Till", token_notice: "reused" },
+      { ...failing, id: "d5", name: "Server", token_notice: "not_renewing" },
+    ]);
+    render(<DeviceAgentDevices token="tok" />);
+    expect(await screen.findByText("Token expired")).toBeInTheDocument();
+    expect(screen.getByText(/sent no report for 30 days/)).toBeInTheDocument();
+    expect(screen.getByText(/already replaced, and we refused it/)).toBeInTheDocument();
+    expect(screen.getByText(/isn't renewing its token/)).toBeInTheDocument();
+  });
+
   it("lists devices with their 14-day status, and details on demand", async () => {
     serve([failing, revoked]);
     render(<DeviceAgentDevices token="tok" />);
@@ -62,8 +76,10 @@ describe("DeviceAgentDevices", () => {
     expect(screen.getByText(STATUS_LABELS.fails.label)).toBeInTheDocument();
     expect(screen.queryByText("Old laptop")).not.toBeInTheDocument();
 
+    // Named once in the overview, and again in the device's own details.
+    expect(screen.getAllByText("2026-10 Cumulative Update (KB1)")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(screen.getByText("2026-10 Cumulative Update (KB1)")).toBeInTheDocument();
+    expect(screen.getAllByText("2026-10 Cumulative Update (KB1)")).toHaveLength(2);
     expect(screen.getByText(/released 2026-10-14, due by 2026-10-28/)).toBeInTheDocument();
     expect(screen.getByText(/CVE published 2026-11-15/)).toBeInTheDocument();
     expect(screen.getByText("Fixed in 124")).toBeInTheDocument();
@@ -104,6 +120,7 @@ describe("DeviceAgentDevices", () => {
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") return res({ error: "Device patch reporting needs a Pro plan or above." }, false);
       if (init?.method === "DELETE") return res({ error: "Device not found" }, false);
+      if (url.startsWith("/api/agent/history")) return res({ days: [] });
       return res({ devices: [failing], enabled: true });
     });
     render(<DeviceAgentDevices token="tok" />);

@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { TERMS_UPDATED } from "@/lib/terms";
 
 export const metadata: Metadata = {
   title: "Terms of Service — Hebrides Cyber",
   description: "The terms that apply when you use Hebrides Cyber's scanning, audit, and penetration-testing services.",
+  alternates: { canonical: "/terms" },
 };
 
-const LAST_UPDATED = "1 November 2026";
-const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
+const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
 
@@ -27,7 +28,7 @@ export default function TermsPage() {
         <div className="mb-10">
           <p className="font-mono text-xs text-neon mb-2" aria-hidden="true">// terms-of-service.md</p>
           <h1 className="text-3xl font-bold text-slatedark dark:text-cybertext">Terms of Service</h1>
-          <p className="mt-2 text-sm text-slatedark/50 dark:text-cybermuted">Last updated: {LAST_UPDATED}</p>
+          <p className="mt-2 text-sm text-slatedark/50 dark:text-cybermuted">Last updated: {TERMS_UPDATED}</p>
         </div>
 
         <div className="prose prose-slate max-w-none dark:prose-invert dark:prose-headings:text-neon dark:prose-a:text-neon dark:prose-strong:text-cybertext dark:prose-code:text-neon dark:prose-code:bg-cyberpanel">
@@ -67,6 +68,10 @@ export default function TermsPage() {
               <strong>Manual penetration-test engagements and other add-ons</strong>, priced per engagement.
             </li>
           </ul>
+          <p>
+            Subscriptions may also include extra non-intrusive checks of your verified domains, which you
+            request or which we start when a serious new vulnerability may affect you.
+          </p>
           <p>
             The service identifies <strong>indicators</strong> of security weakness. It is not a guarantee
             that a target system is secure, free of vulnerabilities, or compliant with any particular
@@ -144,6 +149,10 @@ export default function TermsPage() {
           <p>
             Cyber Essentials / compliance-framework references in reports are automated indicators only,
             never a certification.
+          </p>
+          <p>
+            If you record a risk as accepted, that is your decision and your responsibility. It isn&apos;t a
+            fix, or advice from us that the risk is acceptable.
           </p>
 
           <h2>8. Limitation of liability</h2>

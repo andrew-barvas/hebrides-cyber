@@ -173,7 +173,7 @@ export function renderSnapshot({ prospect, result }: Pick<SnapshotInput, "prospe
   for (const f of result.findings) lines.push(`- **${f.severity.toUpperCase()}: ${f.title}.** ${f.detail}`);
   if (result.findings.length > 0) lines.push("");
   lines.push(
-    "This is a light outside view, not a security assessment. A full scan, after you confirm you own the site, also looks for exposed files, outdated software and open services, with step-by-step fixes."
+    "This is a light outside view, not a security assessment. Once you confirm you own the site, a free scan also looks for exposed files, outdated software and open services, with step-by-step fixes."
   );
   return lines.join("\n");
 }

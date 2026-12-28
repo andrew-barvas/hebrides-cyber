@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { REPLY_TIME, SUPPORT_HOURS } from "@/lib/support";
 import { TEAM_SIZE_OPTIONS, BUDGET_RANGE_OPTIONS } from "@/lib/contactOptions";
 
 export default function ContactPage() {
-  const [submitted, setSubmitted] = useState(false);
+  const [reference, setReference] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,7 +24,7 @@ export default function ContactPage() {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Something went wrong — please try again.");
-      setSubmitted(true);
+      setReference(body.reference);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -31,13 +32,13 @@ export default function ContactPage() {
     }
   }
 
-  if (submitted) {
+  if (reference) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-cyberbg px-6 text-center">
         <p className="mb-4 font-mono text-sm text-neon" aria-hidden="true">// message received</p>
         <h1 className="text-2xl font-bold text-cybertext">Thanks!</h1>
         <p className="mt-4 max-w-sm text-cybertext/70">
-          We&apos;ll be in touch within 24 hours to arrange your free Security Score scan.
+          Your reference is <strong className="font-mono text-cybertext">{reference}</strong>. We aim to reply {REPLY_TIME}.
         </p>
       </div>
     );
@@ -100,9 +101,9 @@ export default function ContactPage() {
         {/* Trust signals */}
         <div className="mt-8 grid grid-cols-3 gap-4 text-center">
           {[
-            { label: "Response time", value: "< 24 hrs" },
+            { label: "We aim to reply", value: "1 working day" },
             { label: "First scan", value: "Free" },
-            { label: "No commitment", value: "Required" },
+            { label: "Commitment", value: "None" },
           ].map(({ label, value }) => (
             <div key={label} className="rounded-lg border border-cyberborder bg-cyberpanel p-4">
               <p className="font-mono text-sm font-bold text-neon">{value}</p>
@@ -110,6 +111,7 @@ export default function ContactPage() {
             </div>
           ))}
         </div>
+        <p className="mt-4 text-center text-xs text-cybermuted">Support hours: {SUPPORT_HOURS}.</p>
       </div>
     </div>
   );

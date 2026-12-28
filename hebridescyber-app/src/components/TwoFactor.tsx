@@ -2,12 +2,28 @@
 
 import { useEffect, useState } from "react";
 import {
+  getSession,
   listMfaFactors,
   enrollMfaTotp,
   challengeMfaFactor,
   verifyMfaFactor,
   unenrollMfaFactor,
 } from "@/lib/auth";
+
+/** Puts the change in the activity log. The change has already been made, so a failure here isn't shown. */
+async function record(change: "enabled" | "removed", factorId: string): Promise<void> {
+  try {
+    const session = await getSession();
+    if (!session) return;
+    await fetch("/api/account/two-factor", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ change, factorId }),
+    });
+  } catch {
+    // Two-factor sign-in works either way.
+  }
+}
 
 type Factor = { id: string; friendly_name?: string; status: string };
 
@@ -67,6 +83,7 @@ export default function TwoFactor() {
       return;
     }
 
+    await record("enabled", pendingFactorId);
     setMessage("Two-factor authentication enabled.");
     setQrCode(null);
     setSecret(null);
@@ -77,7 +94,14 @@ export default function TwoFactor() {
   }
 
   async function remove(factorId: string) {
-    await unenrollMfaFactor(factorId);
+    setError(null);
+    setMessage(null);
+    const { error: removeError } = await unenrollMfaFactor(factorId);
+    if (removeError) {
+      setError(removeError.message);
+      return;
+    }
+    await record("removed", factorId);
     await refresh();
   }
 

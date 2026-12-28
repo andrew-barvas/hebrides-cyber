@@ -30,6 +30,12 @@ describe("trackerPatch", () => {
     expect(patch).toEqual({ due_at: "2026-12-29T06:00:00.000Z", sla_breached_at: null, verified_at: null, patched_at: null, accepted_until: null });
   });
 
+  it("a statement new evidence disproved goes, with a new deadline", () => {
+    const marked = prior({ status: "not_affected", vex_justification: "component_not_present", vex_detail: "Not installed here at all." });
+    const { patch } = trackerPatch(marked, { status: "open" }, { threat: KEV, policy: POLICY, now: NOW });
+    expect(patch).toEqual({ due_at: "2026-12-29T06:00:00.000Z", sla_breached_at: null, verified_at: null, patched_at: null, accepted_until: null, vex_justification: null, vex_detail: null });
+  });
+
   it("one that was only out of sight keeps the deadline it had", () => {
     const back = (closedAt: string) => prior({ status: "no_longer_seen", last_changed_at: closedAt, patched_at: "2026-12-11T00:00:00.000Z", sla_breached_at: "2026-12-12T00:00:00.000Z" });
     // No due_at or sla_breached_at in the patch: both stand. The patch date was wrong.

@@ -13,13 +13,14 @@ import { supabase } from "@/lib/supabaseClient";
 import ScoreTrend, { type ScorePoint } from "@/components/ScoreTrend";
 import CategorySparklines from "@/components/CategorySparklines";
 import { findFullScoreHistoryClient, findCategoryHistoryClient, type CategoryCountPoint } from "@/lib/clientScanHistory";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 
-type Target = { id: string; target_url: string };
+type Target = { id: string; owner: string; target_url: string };
 
 function csvEscape(value: string): string {
   if (/[",\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
@@ -49,13 +50,16 @@ export default function ScoreHistoryPage() {
   const [scorePoints, setScorePoints] = useState<ScorePoint[]>([]);
   const [categoryHistory, setCategoryHistory] = useState<CategoryCountPoint[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [targetsFailed, setTargetsFailed] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
 
   useEffect(() => {
     supabase
       .from("monitored_targets")
-      .select("id, target_url")
+      .select("id, owner, target_url")
       .order("created_at", { ascending: true })
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        setTargetsFailed(Boolean(error));
         const list = (data ?? []) as Target[];
         setTargets(list);
         if (list.length > 0) setSelectedId(list[0].id);
@@ -66,13 +70,22 @@ export default function ScoreHistoryPage() {
   useEffect(() => {
     const target = targets.find((t) => t.id === selectedId);
     if (!target) return;
+    // Ignores a slow answer for a site that is no longer the one chosen.
+    let current = true;
     setLoadingHistory(true);
-    Promise.all([findFullScoreHistoryClient(target.target_url), findCategoryHistoryClient(target.target_url)])
+    setScorePoints([]);
+    Promise.all([findFullScoreHistoryClient(target.target_url, target.owner), findCategoryHistoryClient(target.target_url, target.owner)])
       .then(([scores, categories]) => {
+        if (!current) return;
         setScorePoints(scores);
         setCategoryHistory(categories);
+        setHistoryFailed(false);
       })
-      .finally(() => setLoadingHistory(false));
+      .catch(() => current && setHistoryFailed(true))
+      .finally(() => current && setLoadingHistory(false));
+    return () => {
+      current = false;
+    };
   }, [selectedId, targets]);
 
   const selectedTarget = targets.find((t) => t.id === selectedId);
@@ -87,6 +100,10 @@ export default function ScoreHistoryPage() {
 
       {loadingTargets ? (
         <Skeleton className="h-64 rounded-xl" />
+      ) : targetsFailed ? (
+        <Alert variant="danger" title="We couldn't load your sites">
+          Reload the page to try again.
+        </Alert>
       ) : targets.length === 0 ? (
         <EmptyState
           icon={<TrendingUp />}
@@ -131,6 +148,10 @@ export default function ScoreHistoryPage() {
 
           {loadingHistory ? (
             <Skeleton className="h-64 rounded-xl" />
+          ) : historyFailed ? (
+            <Alert variant="danger" title="We couldn't load this site's history">
+              Reload the page to try again.
+            </Alert>
           ) : (
             <>
               <Card>

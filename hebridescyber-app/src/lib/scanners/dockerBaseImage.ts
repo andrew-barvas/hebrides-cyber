@@ -92,7 +92,7 @@ function ghHeaders(token: string): Record<string, string> {
 }
 
 export type DockerBaseImageResult =
-  | { status: "completed"; repo: string; imagesFound: number; findings: Finding[]; note?: string }
+  | { status: "completed"; repo: string; imagesFound: number; findings: Finding[]; note?: string; /** checkIds this run couldn't settle (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "not_applicable"; repo: string; findings: []; note: string }
   | { status: "not_configured"; repo: string; findings: []; note: string };
 
@@ -315,7 +315,7 @@ const FAMILY_TO_PRODUCT: Record<string, string> = {
 async function checkOneImage(
   image: ResolvedBaseImage,
   now: Date
-): Promise<{ unpinned: Finding | null; outdated: Finding | null }> {
+): Promise<{ unpinned: Finding | null; outdated: Finding | null; unread?: string }> {
   const { repoPath, tag, digestPinned } = parseImageRef(image.imageRef);
 
   const unpinned: Finding | null =
@@ -332,11 +332,13 @@ async function checkOneImage(
       : null;
 
   let outdated: Finding | null = null;
+  let unread: string | undefined;
   const family = officialFamilyName(repoPath);
   if (family && tag && FAMILY_TO_PRODUCT[family]) {
     const product = FAMILY_TO_PRODUCT[family];
     const entries = await fetchEolProduct(product);
-    if (entries) {
+    if (!entries) unread = `docker-base-image.outdated-base:${repoPath}`;
+    else {
       const entry = matchEolEntry(entries, tag);
       if (entry && isPastEol(entry, now)) {
         const eolDate = typeof entry.eol === "string" ? entry.eol : "an unspecified date (marked end-of-life)";
@@ -375,7 +377,7 @@ async function checkOneImage(
     }
   }
 
-  return { unpinned, outdated };
+  return { unpinned, outdated, ...(unread ? { unread } : {}) };
 }
 
 /**
@@ -387,7 +389,7 @@ async function checkOneImage(
 export async function buildDockerBaseImageFindings(
   content: string,
   now: Date = new Date()
-): Promise<{ findings: Finding[]; imagesFound: number; note?: string }> {
+): Promise<{ findings: Finding[]; imagesFound: number; note?: string; incompleteChecks?: string[] }> {
   const stages = parseDockerfileStages(content);
   if (stages.length === 0) {
     return { findings: [], imagesFound: 0, note: "No FROM instruction found in the Dockerfile." };
@@ -407,7 +409,14 @@ export async function buildDockerBaseImageFindings(
   const skipped = allImages.length - checked.length;
   const note = skipped > 0 ? `Only the first ${MAX_IMAGES_CHECKED} of ${allImages.length} distinct base images referenced were checked.` : undefined;
 
-  return { findings, imagesFound: allImages.length, ...(note ? { note } : {}) };
+  const incompleteChecks = [
+    ...results.flatMap((r) => (r.unread ? [r.unread] : [])),
+    ...allImages.slice(MAX_IMAGES_CHECKED).flatMap((image) => {
+      const { repoPath } = parseImageRef(image.imageRef);
+      return [`docker-base-image.outdated-base:${repoPath}`, `docker-base-image.unpinned-tag:${repoPath}`];
+    }),
+  ];
+  return { findings, imagesFound: allImages.length, ...(note ? { note } : {}), ...(incompleteChecks.length ? { incompleteChecks } : {}) };
 }
 
 // ---- Entry point ---------------------------------------------------------
@@ -436,8 +445,8 @@ export async function scanDockerBaseImage(options: DockerBaseImageOptions): Prom
       return { status: "not_applicable", repo: githubRepo, findings: [], note: "No Dockerfile found at the repository root — nothing to scan." };
     }
 
-    const { findings, imagesFound, note } = await buildDockerBaseImageFindings(dockerfile);
-    return { status: "completed", repo: githubRepo, imagesFound, findings, ...(note ? { note } : {}) };
+    const { findings, imagesFound, note, incompleteChecks } = await buildDockerBaseImageFindings(dockerfile);
+    return { status: "completed", repo: githubRepo, imagesFound, findings, ...(note ? { note } : {}), ...(incompleteChecks ? { incompleteChecks } : {}) };
   } catch {
     // Backstop: this function's contract is that it never throws.
     return { status: "not_applicable", repo: githubRepo, findings: [], note: "Dockerfile base image scan could not complete — treating as not applicable rather than surfacing an error finding." };

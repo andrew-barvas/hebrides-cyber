@@ -13,8 +13,10 @@
 // file is being edited by its owner concurrently, so this only supplies the
 // function to import and the exact call-site snippet to wire in.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readForSure } from "./saveForSure";
 import { sendEmail, escapeHtml } from "./email";
 import type { ScanReport } from "./scanReport";
+import { forPublicLog } from "./publicLog";
 
 const ALERTABLE_SEVERITIES = new Set(["critical", "high"]);
 
@@ -46,21 +48,13 @@ export async function sendCriticalAlertEmail(
 
     // Any active plan qualifies — Basic included. This is intentionally NOT
     // gated to plan in ("pro", "agency") the way the Slack alert is.
-    const { data: sub } = await supabaseAdmin
-      .from("subscriptions")
-      .select("status")
-      .eq("owner", ownerId)
-      .maybeSingle();
+    const sub = await readForSure("the subscription", () => supabaseAdmin.from("subscriptions").select("status").eq("owner", ownerId).maybeSingle());
     if (!sub || sub.status !== "active") return;
 
     // public.users duplicates auth.users.email for exactly this kind of
     // lookup (see sql/migrations/001_init.sql) — cheaper than
     // supabaseAdmin.auth.admin.getUserById for a single column.
-    const { data: userRow } = await supabaseAdmin
-      .from("users")
-      .select("email")
-      .eq("id", ownerId)
-      .maybeSingle();
+    const userRow = await readForSure("the owner's email", () => supabaseAdmin.from("users").select("email").eq("id", ownerId).maybeSingle());
 
     const toEmail = userRow?.email;
     if (!toEmail) {
@@ -93,7 +87,7 @@ export async function sendCriticalAlertEmail(
 
     const result = await sendEmail({ to: toEmail, subject, html });
     if (!result.ok) {
-      console.error(`[scanAlerts] critical alert email failed for scan ${report.scan_id}:`, result.error);
+      console.error(`[scanAlerts] critical alert email failed for scan ${report.scan_id}:`, forPublicLog(result.error));
     }
   } catch (err) {
     console.error(`[scanAlerts] critical alert email threw for scan ${report.scan_id}:`, (err as Error).message);

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import ThreatsTab from "./ThreatsTab";
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
@@ -76,11 +76,20 @@ describe("ThreatsTab", () => {
     expect(names()).toEqual(["IIS flaw"]);
   });
 
+  it("shows how long each draft has waited, and how many are late", async () => {
+    render(<ThreatsTab token="t" />);
+    const iis = (await screen.findByText("IIS flaw")).closest("button")!;
+    expect(within(iis).getByText(/days late$/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Drafts \(2\), 2 late/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Sort"), { target: { value: "due" } });
+    expect(screen.queryAllByText(/ flaw$/).map((n) => n.textContent)).toEqual(["IIS flaw", "WebLogic flaw"]);
+  });
+
   it("shows what the advisory says in the editor, without filling the draft from it", async () => {
     render(<ThreatsTab token="t" />);
     fireEvent.click(await screen.findByText("IIS flaw"));
     const panel = await screen.findByRole("region", { name: "What the advisories say" });
-    for (const text of ["The vendor says it is being exploited", "10.0.14393.9784", "Restart needed", "CWE-41", "And 30 more in the advisory."]) expect(within(panel).getByText(text)).toBeInTheDocument();
+    for (const text of ["Reported as being exploited", "10.0.14393.9784", "Restart needed", "CWE-41", "And 30 more in the advisory."]) expect(within(panel).getByText(text)).toBeInTheDocument();
     expect(within(panel).getByText(/^KB5143581$/)).toBeInTheDocument();
     expect(within(panel).getByText(/over the network · no sign-in needed · no user action needed/)).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: /Microsoft Security Update Guide/ })).toHaveAttribute("href", fact.advisory_url);
@@ -94,5 +103,48 @@ describe("ThreatsTab", () => {
     fireEvent.click(screen.getByText("IIS flaw"));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn't be read");
     expect(screen.queryByText(/No details stored/)).toBeNull();
+  });
+
+  describe("public advisory pages", () => {
+    const open = async () => {
+      render(<ThreatsTab token="t" />);
+      fireEvent.click(await screen.findByText("IIS flaw"));
+      return screen.findByText(/Publishing makes this public/);
+    };
+
+    it("warns in the editor that publishing makes the text public", async () => {
+      expect(await open()).toHaveTextContent("Publishing makes this public at www.hebridescyber.co.uk/threats/adv-iis. Write it for anyone to read.");
+    });
+
+    it("asks to confirm, naming the public URL, and sends nothing when cancelled", async () => {
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+      await open();
+      fireEvent.click(screen.getByRole("button", { name: "Publish saved draft" }));
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("https://www.hebridescyber.co.uk/threats/adv-iis"));
+      expect(apiFetch.mock.calls.some(([url]) => String(url).endsWith("/publish"))).toBe(false);
+      confirm.mockReturnValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Publish saved draft" }));
+      await vi.waitFor(() => expect(apiFetch.mock.calls.some(([url]) => String(url).endsWith("/publish"))).toBe(true));
+      confirm.mockRestore();
+    });
+
+    it("links a published threat's public page, and never a draft's", async () => {
+      await open();
+      expect(screen.queryByRole("link", { name: "View public page" })).toBeNull();
+      expect(screen.getByLabelText("Slug")).not.toHaveAttribute("readonly");
+      cleanup();
+      apiFetch.mockImplementation(async (url: string) =>
+        url === "/api/admin/threats"
+          ? { enabled: true, switches: [], switchesReadable: true, threats: [{ ...threats[0], status: "published" }], factsNote: null, engine: null }
+          : String(url).endsWith("/publish")
+            ? { version: 2 }
+            : { ...detail, threat: { ...detail.threat, status: "published", slug: "adv-iis", current_version: 1 } }
+      );
+      await open();
+      const link = screen.getByRole("link", { name: "View public page" });
+      expect(link).toHaveAttribute("href", "/threats/adv-iis");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(screen.getByLabelText("Slug")).toHaveAttribute("readonly");
+    });
   });
 });

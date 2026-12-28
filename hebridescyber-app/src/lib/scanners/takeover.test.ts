@@ -67,6 +67,16 @@ describe("matchProvider", () => {
     expect(matchProvider("acme.github.io")?.name).toBe("GitHub Pages");
     expect(matchProvider("cdn.example.net")).toBeNull();
   });
+
+  it.each(["a.s3.amazonaws.com", "a.s3-website-eu-west-1.amazonaws.com", "a.s3-website.eu-west-2.amazonaws.com", "a.s3.dualstack.us-east-1.amazonaws.com"])("recognises the S3 address %s", (host) => {
+    expect(matchProvider(host)?.name).toBe("Amazon S3");
+  });
+
+  it("answers at once for a long hyphenated name", () => {
+    const started = performance.now();
+    expect(matchProvider(`b.s3${"-a".repeat(100)}.example.net`)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
 });
 
 describe("candidateHosts", () => {

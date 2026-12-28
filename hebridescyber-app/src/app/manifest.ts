@@ -12,7 +12,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Hebrides Cyber — Security Scanning",
     short_name: "Hebrides Cyber",
-    description: "Automated security scanning, penetration testing, and CI/CD hardening.",
+    description: "Automated website security checks, explained in plain English.",
     start_url: "/dashboard",
     display: "standalone",
     background_color: "#070B14",
@@ -21,6 +21,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/favicon.svg", sizes: "any", type: "image/svg+xml" },
       { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      // For Android, which cuts icons to its own shape: the mark inside the middle, colour to the edges.
+      { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
   };
 }

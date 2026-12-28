@@ -294,3 +294,6 @@ and [#243](https://github.com/andrew-barvas/hebrides-cyber/pull/243).
   failed, nothing said the list was incomplete. It now does. Browser tests also
   cover Threat Watch's main journeys, and check that the server turns away
   anyone who shouldn't see it.
+- **The live sign-in page no longer shows the demo-accounts hint.** It was
+  meant for developers, and every visitor saw it. It now shows only on a local
+  dev server and, once it exists, the staging site (`NEXT_PUBLIC_SITE_ENV=staging`).

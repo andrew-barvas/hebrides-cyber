@@ -6,6 +6,9 @@
 // it's forwarding.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readForSure } from "./saveForSure";
+import { validateNoSsrf } from "./ownership";
+import { forPublicLog } from "./publicLog";
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -79,8 +82,12 @@ async function sendWebhook(config: SiemConfig, payload: SiemPayload): Promise<{ 
   if (config.auth_header) headers["Authorization"] = config.auth_header;
 
   try {
+    // On every delivery, not only when saved: the name can be pointed at a
+    // private address later. A redirect isn't followed, since its target isn't checked.
+    await validateNoSsrf(config.endpoint);
     const res = await fetch(config.endpoint, {
       method: "POST",
+      redirect: "manual",
       headers,
       body,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -102,11 +109,9 @@ export async function forwardToSiem(
   payload: SiemPayload,
 ): Promise<void> {
   try {
-    const { data: integrations } = await supabaseAdmin
-      .from("siem_integrations")
-      .select("id, type, endpoint, auth_header, format, event_types")
-      .eq("owner", ownerId)
-      .eq("enabled", true);
+    const integrations = await readForSure("the SIEM connections", () =>
+      supabaseAdmin.from("siem_integrations").select("id, type, endpoint, auth_header, format, event_types").eq("owner", ownerId).eq("enabled", true)
+    );
 
     if (!integrations || integrations.length === 0) return;
 
@@ -116,7 +121,7 @@ export async function forwardToSiem(
       if (config.type === "webhook") {
         const result = await sendWebhook(config, payload);
         if (!result.ok) {
-          console.error(`[siem] webhook ${config.id} failed: ${result.error}`);
+          console.error(`[siem] webhook ${config.id} failed: ${forPublicLog(result.error)}`);
           await supabaseAdmin
             .from("siem_integrations")
             .update({ last_error: result.error, updated_at: new Date().toISOString() })

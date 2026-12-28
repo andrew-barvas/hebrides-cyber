@@ -14,6 +14,9 @@ vi.mock("next/navigation", () => ({ useSearchParams: () => searchParams.value, u
 
 import PricingPage from "./page";
 
+/** Requests that start a checkout; the Lookout cards also ask which plans are open. */
+const checkouts = (mock: { mock: { calls: unknown[][] } }) => mock.mock.calls.filter(([url]) => url === "/api/stripe/create-checkout-session") as [string, RequestInit][];
+
 const subscribeButtons = () => screen.getAllByRole("button", { name: /subscribe|get started|choose/i });
 
 describe("pricing page checkout", () => {
@@ -56,8 +59,8 @@ describe("pricing page checkout", () => {
     vi.stubGlobal("fetch", fetchMock);
     searchParams.value = new URLSearchParams("checkout=pro");
     render(<PricingPage />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toEqual({ plan: "pro" });
+    await waitFor(() => expect(checkouts(fetchMock)).toHaveLength(1));
+    expect(JSON.parse(String(checkouts(fetchMock)[0][1].body))).toEqual({ plan: "pro" });
   });
 
   it("ignores an unknown plan in ?checkout=", async () => {
@@ -66,7 +69,20 @@ describe("pricing page checkout", () => {
     searchParams.value = new URLSearchParams("checkout=tier_a");
     render(<PricingPage />);
     await new Promise((r) => setTimeout(r, 20));
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(checkouts(fetchMock)).toEqual([]);
+  });
+
+  it("offers the free trial only when it is switched on", async () => {
+    const { unmount } = render(<PricingPage />);
+    expect(screen.queryByText(/Try Pro free/)).toBeNull();
+    unmount();
+    vi.stubEnv("TRIALS_ENABLED", "true");
+    render(<PricingPage />);
+    vi.unstubAllEnvs();
+    expect(screen.getByRole("heading", { name: "Try Pro free for 14 days" })).toBeInTheDocument();
+    getSessionMock.mockResolvedValue(null);
+    fireEvent.click(screen.getByRole("button", { name: "Start a free trial" }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/signup?redirect=%2Fdashboard"));
   });
 
   it("sells only the self-serve plans, and nothing from the unavailable offensive tier", () => {

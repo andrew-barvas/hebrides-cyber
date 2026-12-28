@@ -15,6 +15,7 @@ import { createScriptSupabase } from "../lib/scriptSupabase";
 import { planGate } from "../lib/planAccess";
 import { sendUptimeAlert } from "../lib/uptimeAlerts";
 import { syncAllOwners } from "../lib/uptimeService";
+import { forPublicLog } from "../lib/publicLog";
 
 async function main() {
   const db = createScriptSupabase();
@@ -22,14 +23,16 @@ async function main() {
   const result = await syncAllOwners(db, {
     gate: (client, owner) => planGate(client, owner, "pro"),
     sendAlert: sendUptimeAlert,
-    log: (message) => console.warn(`[uptime] ${message}`),
+    log: (message) => console.warn(`[uptime] ${forPublicLog(message)}`),
   });
   if (!result.ok) {
     console.error("Failed to list uptime integrations:", result.error);
     process.exit(1);
   }
-  const { synced, failed, lapsed, alerts } = result.summary;
-  console.log(`[uptime] synced ${synced}, failed ${failed}, skipped ${lapsed} (plan lapsed), alerts sent ${alerts}.`);
+  const { synced, failed, lapsed, alerts, faults, unsent } = result.summary;
+  console.log(`[uptime] synced ${synced}, failed ${failed}, skipped ${lapsed} (plan lapsed), alerts sent ${alerts}, not sent ${unsent}.`);
+  if (unsent > 0) console.error(`::warning::${unsent} uptime message(s) reached no channel.`);
+  if (faults > 0) process.exit(1);
 }
 
 main().catch((err) => {

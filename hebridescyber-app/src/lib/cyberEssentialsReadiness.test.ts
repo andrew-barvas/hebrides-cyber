@@ -92,13 +92,12 @@ describe("assessCeReadiness", () => {
     expect(report.recommendation).toContain("attention");
   });
 
-  it("includes WAF evidence when detected", () => {
-    const findings: Finding[] = [
-      finding({ checkId: "whatwaf.waf-detected", severity: "info" }),
-    ];
-    const report = assessCeReadiness(findings);
-    const fw = report.controls.find((c) => c.control === "Firewalls and internet gateways")!;
-    expect(fw.evidence.some((e) => e.includes("WAF") || e.includes("Firewall"))).toBe(true);
+  it("counts a WAF neither for nor against the firewalls control, which doesn't ask for one", () => {
+    const firewalls = (findings: Finding[]) => assessCeReadiness(findings).controls.find((c) => c.control === "Firewalls and internet gateways")!;
+    const without = firewalls([]);
+    for (const checkId of ["whatwaf.waf-detected", "whatwaf.no-waf"]) {
+      expect(firewalls([finding({ checkId, severity: "info" })])).toEqual(without);
+    }
   });
 
   it("flags directory listing under Secure configuration", () => {

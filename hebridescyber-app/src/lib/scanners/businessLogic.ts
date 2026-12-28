@@ -8,6 +8,7 @@
 // Follows docs/SCANNER-CONVENTIONS.md: every outbound request gets
 // AbortSignal.timeout(), findings are only reported when evidenced, and
 // remediation text lives in remediationText.ts.
+import { isNoAnswer } from "./httpProbe";
 
 // ---------------------------------------------------------------------------
 // Result types
@@ -23,6 +24,8 @@ export type BusinessLogicResult =
       predictableIds: PredictableIdData[];
       openRedirects: OpenRedirectData[];
       rateLimiting: RateLimitData;
+      /** checkIds whose request got no answer (findingLifecycle.ts). */
+      incompleteChecks?: string[];
     }
   | { status: "error"; note: string };
 
@@ -72,6 +75,8 @@ export type RateLimitData = {
   /** Login page shows a CAPTCHA (reCAPTCHA / hCaptcha / Turnstile) — a
    *  credential-stuffing defence that mitigates the absence of rate limiting. */
   captcha: boolean;
+  /** Set when a login path that could have lacked rate limiting didn't answer. */
+  incomplete?: true;
 };
 
 /**
@@ -360,7 +365,8 @@ function checkPredictableIds(html: string, pageOrigin: string): PredictableIdDat
   return results.length >= 2 ? results : [];
 }
 
-async function checkOpenRedirects(targetUrl: string): Promise<OpenRedirectData[]> {
+async function checkOpenRedirects(targetUrl: string): Promise<{ found: OpenRedirectData[]; unread: string[] }> {
+  const unread: string[] = [];
   const results: OpenRedirectData[] = [];
   const origin = new URL(targetUrl).origin;
   const evilDomain = "https://evil.example.com";
@@ -374,6 +380,7 @@ async function checkOpenRedirects(targetUrl: string): Promise<OpenRedirectData[]
       });
 
       const location = res.headers.get("location");
+      if (isNoAnswer(res.status)) unread.push(param);
       if (location) {
         try {
           const redirectTarget = new URL(location);
@@ -393,11 +400,11 @@ async function checkOpenRedirects(targetUrl: string): Promise<OpenRedirectData[]
         }
       }
     } catch {
-      // Timeout or network error — skip this parameter.
+      unread.push(param); // Timeout or network error: no proof either way.
     }
   }
 
-  return results;
+  return { found: results, unread };
 }
 
 /**
@@ -445,6 +452,8 @@ export async function checkRateLimiting(targetUrl: string): Promise<RateLimitDat
   // mitigates missing rate limiting. Read from the GET we already make, no
   // extra request.
   let captchaSeen = false;
+  let incomplete = false;
+  const done = (data: Omit<RateLimitData, "captcha" | "incomplete">): RateLimitData => ({ ...data, captcha: captchaSeen, ...(incomplete ? { incomplete } : {}) });
 
   // Try each common login endpoint until we find one that responds.
   for (const path of LOGIN_ENDPOINTS) {
@@ -460,6 +469,7 @@ export async function checkRateLimiting(targetUrl: string): Promise<RateLimitDat
 
       // Skip endpoints that return 404 — not a login page.
       if (probe.status === 404) continue;
+      let unanswered = isNoAnswer(probe.status);
 
       if (!captchaSeen) {
         try {
@@ -486,6 +496,9 @@ export async function checkRateLimiting(targetUrl: string): Promise<RateLimitDat
           sent++;
           const sameAsCatchAll = catchAll !== null && res.status === catchAll.status && res.headers.get("location") === catchAll.location;
           if (postShowsCredentialHandling(res.status) && !sameAsCatchAll) handlesCredentials = true;
+          // A 429 is this endpoint throttling logins only if other paths aren't
+          // throttled too; otherwise it is a firewall holding us off.
+          if (isNoAnswer(res.status) && (res.status !== 429 || sameAsCatchAll || catchAll === null)) unanswered = true;
 
           if (
             res.status === 429 ||
@@ -499,22 +512,26 @@ export async function checkRateLimiting(targetUrl: string): Promise<RateLimitDat
             }
           }
         } catch {
-          // Request-level failure — continue.
+          unanswered = true; // Request-level failure — continue.
         }
       }
 
       // No evidence this URL processes credentials — not a basis for a
       // finding either way. Try the next candidate.
-      if (!handlesCredentials) continue;
+      if (!handlesCredentials) {
+        if (unanswered) incomplete = true;
+        continue;
+      }
 
-      return { checked: true, endpoint: path, rateLimited, requestsSent: sent, captcha: captchaSeen };
+      if (rateLimited && unanswered) incomplete = true;
+      return done({ checked: true, endpoint: path, rateLimited, requestsSent: sent });
     } catch {
-      // Endpoint not reachable — try next.
+      incomplete = true; // Endpoint not reachable — try next.
     }
   }
 
   // No credential-handling login endpoint found — cannot check rate limiting.
-  return { checked: false, endpoint: null, rateLimited: false, requestsSent: 0, captcha: captchaSeen };
+  return done({ checked: false, endpoint: null, rateLimited: false, requestsSent: 0 });
 }
 
 // ---------------------------------------------------------------------------
@@ -539,10 +556,14 @@ export async function checkBusinessLogic(targetUrl: string): Promise<BusinessLog
     const sequentialUrls = checkSequentialUrls(html);
     const predictableIds = checkPredictableIds(html, pageOrigin);
 
-    const [openRedirects, rateLimiting] = await Promise.all([
+    const [redirects, rateLimiting] = await Promise.all([
       checkOpenRedirects(targetUrl),
       checkRateLimiting(targetUrl),
     ]);
+    const incompleteChecks = [
+      ...redirects.unread.map((param) => `business-logic.open-redirect:${param}`),
+      ...(rateLimiting.incomplete ? ["business-logic.no-rate-limit"] : []),
+    ];
 
     return {
       status: "checked",
@@ -551,8 +572,9 @@ export async function checkBusinessLogic(targetUrl: string): Promise<BusinessLog
       autocompleteIssues,
       sequentialUrls,
       predictableIds,
-      openRedirects,
+      openRedirects: redirects.found,
       rateLimiting,
+      ...(incompleteChecks.length ? { incompleteChecks } : {}),
     };
   } catch (err) {
     return { status: "error", note: `Business logic check failed: ${(err as Error).message}` };

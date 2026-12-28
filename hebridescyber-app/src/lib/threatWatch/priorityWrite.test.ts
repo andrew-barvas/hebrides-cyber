@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readAllById } from "./pages";
+import { readAllById } from "../pagedRead";
 import { refreshPriorities, refreshPrioritiesQuietly, registerRef } from "./priorityWrite";
 import { buildSnapshot, threatDraftSchema } from "./catalogue";
 import { STARTER_THREATS } from "./starters";

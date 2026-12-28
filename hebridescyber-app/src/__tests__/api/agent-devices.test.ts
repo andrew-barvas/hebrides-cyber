@@ -65,6 +65,9 @@ const row = {
   created_at: "2026-11-01T00:00:00Z",
   revoked_at: null,
   last_seen_at: "2026-11-19T09:00:00Z",
+  token_expires_at: "2026-12-19T09:00:00Z",
+  token_issued_at: "2026-11-19T09:00:00Z",
+  token_reused_at: null,
   hostname: "RECEPTION-PC",
   os_family: "windows",
   os_name: "Microsoft Windows 11 Pro",
@@ -131,6 +134,7 @@ describe("/api/agent/devices", () => {
     it("shows revoked, stale and never-reported devices honestly", () => {
       expect(toClientDevice({ ...row, revoked_at: "2026-11-10" }, now).status).toBe("revoked");
       expect(toClientDevice({ ...row, last_seen_at: "2026-11-01T00:00:00Z" }, now).status).toBe("stale");
+      expect(toClientDevice({ ...row, token_expires_at: "2026-11-19T00:00:00Z" }, now)).toMatchObject({ status: "token_expired", token_notice: "expired" });
       expect(toClientDevice({ ...row, last_seen_at: null, patch_status: "never_reported", evaluation: null, last_match: null }, now)).toMatchObject({ status: "never_reported", evaluation: null, match: null });
     });
     it("tolerates a match with missing fields", () => {

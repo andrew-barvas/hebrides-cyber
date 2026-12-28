@@ -71,3 +71,14 @@ test("the executive summary counts open findings", async ({ page }) => {
   await expect(summary.getByText("Open findings", { exact: true }).locator("xpath=..")).toContainText("4");
   await expect(summary.getByText("Critical + High", { exact: true }).locator("xpath=..")).toContainText("2");
 });
+
+test("downloads the findings as SARIF, and says when a download fails", async ({ page }) => {
+  await openReport(page);
+  await page.route(/\/export\?format=sarif$/, (route) => route.fulfill({ status: 200, contentType: "application/sarif+json", body: "{}" }));
+  await page.route(/\/export\?format=json$/, (route) => route.fulfill({ status: 500, body: "{}" }));
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export SARIF" }).click();
+  expect((await download).suggestedFilename()).toMatch(/-findings\.sarif$/);
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  await expect(page.getByText("The download failed. Please try again.")).toBeVisible();
+});

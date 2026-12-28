@@ -36,7 +36,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!body) return;
     const { error: updateError } = await supabaseAdmin.from("trust_documents").update(body).eq("id", id).eq("owner", caller.ownerId);
     if (updateError) return respondInternalError(res, "trust-documents/id", updateError);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "trust_document.updated", resourceType: "trust_document", resourceId: id, metadata: body });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "trust_document.updated", resourceType: "trust_document", resourceId: id, metadata: body });
     return res.status(200).json({ ok: true });
   }
 
@@ -47,6 +47,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // the row is already marked deleted, so nothing can serve it either way).
   await supabaseAdmin.from("trust_document_requests").update({ expires_at: now }).eq("document_id", id).eq("status", "approved");
   await supabaseAdmin.storage.from(TRUST_BUCKET).remove([(doc as { object_key: string }).object_key]).then(() => undefined, () => undefined);
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "trust_document.deleted", resourceType: "trust_document", resourceId: id, metadata: {} });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "trust_document.deleted", resourceType: "trust_document", resourceId: id, metadata: {} });
   return res.status(200).json({ removed: true });
 }

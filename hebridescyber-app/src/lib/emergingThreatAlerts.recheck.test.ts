@@ -42,7 +42,7 @@ function client(version: string, extra: (c: FakeCall) => FakeResult | null = () 
   return fakeSupabase((c) => {
     const e = extra(c);
     if (e) return e;
-    if (c.table === "subscriptions") return { data: has(c, "in", "owner") ? [] : [{ owner: OWNER, plan: "pro", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null }] };
+    if (c.table === "subscriptions") return { data: has(c, "in", "owner") ? [] : [{ id: "sub-1", owner: OWNER, plan: "pro", status: "active", slack_webhook_url: null, ms_teams_webhook_url: null }] };
     if (c.table === "users") return c.columns === "id" ? { data: [] } : { data: { email: "owner@shop.test" } };
     if (c.table === "scans") return c.op === "select" && c.columns === "target_url" ? { data: { target_url: "https://shop.test/" } } : { data: [{ id: "scan-1", target_url: "https://shop.test/", created_at: "2026-12-12T03:00:00Z" }] };
     if (c.table === "scan_results") return { data: [scanResults(version)] };

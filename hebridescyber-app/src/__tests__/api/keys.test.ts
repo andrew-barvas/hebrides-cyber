@@ -19,6 +19,7 @@ function makeBuilder() {
     eq: (col: string, val: unknown) => (filters.push(`eq:${col}=${val}`), builder),
     is: (col: string, val: unknown) => (filters.push(`is:${col}=${val}`), builder),
     order: () => Promise.resolve(listResult),
+    limit: () => Promise.resolve({ data: [], error: null }),
     update: (values: Record<string, unknown>) => {
       lastUpdate = { values, filters };
       return builder;

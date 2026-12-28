@@ -13,7 +13,7 @@ const asset = (n: number, timeline: Partial<ReportAsset["timeline"]> = {}, over:
   statusLabel: "Open",
   dueAt: null,
   acceptedUntil: null,
-  checkFailingSince: null,
+  checkFailingSince: null, lastCheckedAt: "2026-12-20T06:00:00Z",
   timeline: {
     openedAt: "2026-12-10T09:00:00Z",
     alertedAt: "2026-12-10T10:00:00Z",
@@ -35,7 +35,7 @@ const threat = (assets: ReportAsset[], over: Partial<ThreatReportItem> = {}): Th
   severity: "critical",
   cves: ["CVE-2026-142748"],
   dates: { disclosedAt: "2026-12-08", kevDateAdded: "2026-12-09", publishedAt: "2026-12-10T09:00:00Z" },
-  metrics: { total: assets.length, fixed: 1, within14: 1, late: 0, patchedUnconfirmed: 0, accepted: 1, gone: 0, open: 0, timeToAlertMs: 0, firstAlertedAt: null, medianTimeToFixMs: null },
+  metrics: { total: assets.length, fixed: 1, within14: 1, late: 0, patchedUnconfirmed: 0, accepted: 1, notAffected: 0, gone: 0, open: 0, timeToAlertMs: 0, firstAlertedAt: null, medianTimeToFixMs: null },
   assets,
   ...over,
 });

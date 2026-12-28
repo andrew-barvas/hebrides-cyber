@@ -10,40 +10,20 @@
 // false-positive / snooze decision, or null — so CI can ignore what the
 // owner has already triaged (action/index.js does).
 import type { NextApiRequest, NextApiResponse } from "next";
-import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
-import { loadTriageIndexForTarget } from "@/lib/findingTriage";
-import { buildScanReport, findPreviousFindings, pendingScanReport } from "@/lib/scanReport";
+import { requireApiScope, supabaseAdmin } from "@/lib/apiAuth";
+import { respondInternalError } from "@/lib/apiError";
+import { loadScanReport } from "@/lib/scanReportLoader";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
 
-  const caller = await authenticateApiRequest(req, "scans:read");
-  if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
+  const caller = await requireApiScope(req, res, "scans:read");
+  if (!caller) return;
 
   const scanId = req.query.id as string;
 
-  const { data: scan } = await supabaseAdmin
-    .from("scans")
-    .select("id, owner, target_url, status, created_at")
-    .eq("id", scanId)
-    .maybeSingle();
-
-  if (!scan) return res.status(404).json({ error: "Scan not found" });
-  if (scan.owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
-
-  const { data: result } = await supabaseAdmin
-    .from("scan_results")
-    .select("results, summary, score, created_at")
-    .eq("scan_id", scanId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (!result) return res.status(200).json(pendingScanReport(scan));
-
-  const [previous, triage] = await Promise.all([
-    findPreviousFindings(supabaseAdmin, scan.owner, scan.id, scan.target_url, scan.created_at),
-    loadTriageIndexForTarget(supabaseAdmin, scan.owner, scan.target_url),
-  ]);
-  return res.status(200).json(buildScanReport(scan, result, previous, triage.index));
+  const loaded = await loadScanReport(supabaseAdmin, caller.ownerId, scanId);
+  if (loaded.ok) return res.status(200).json(loaded.report);
+  if (loaded.status === 500) return respondInternalError(res, "v1/scans/[id]", loaded.cause, { publicMessage: loaded.error });
+  return res.status(loaded.status).json({ error: loaded.error });
 }

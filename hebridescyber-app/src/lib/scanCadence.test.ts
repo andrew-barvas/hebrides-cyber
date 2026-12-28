@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { isScanDue, SCAN_INTERVAL_DAYS } from "./scanCadence";
+import { isScanDue, scanIntervalDays, SCAN_INTERVAL_DAYS, NIGHTLY_SLACK_MS } from "./scanCadence";
 
 describe("isScanDue", () => {
   it("is always due when there is no previous completed scan", () => {
@@ -44,6 +44,20 @@ describe("isScanDue", () => {
       const now = new Date("2026-01-02T12:00:00Z");
       expect(isScanDue(plan, lastScan, now)).toBe(true);
     });
+  });
+
+  it("lets a site be scanned less often than its plan, never more", () => {
+    expect(scanIntervalDays("pro", 7)).toBe(7);
+    expect(scanIntervalDays("pro", null)).toBe(1);
+    expect(scanIntervalDays("basic", 3)).toBe(7);
+    expect(isScanDue("pro", "2026-01-01T00:00:00Z", new Date("2026-01-03T00:00:00Z"), 0, 3)).toBe(false);
+    expect(isScanDue("pro", "2026-01-01T00:00:00Z", new Date("2026-01-04T00:00:00Z"), 0, 3)).toBe(true);
+  });
+
+  it("scans a daily site every night though GitHub starts the run earlier than the night before", () => {
+    // Real start times from December 2026.
+    expect(isScanDue("pro", "2026-12-25T10:20:00Z", new Date("2026-12-26T09:41:00Z"), NIGHTLY_SLACK_MS)).toBe(true);
+    expect(isScanDue("pro", "2026-12-26T09:50:00Z", new Date("2026-12-26T14:00:00Z"), NIGHTLY_SLACK_MS)).toBe(false);
   });
 
   it("SCAN_INTERVAL_DAYS encodes the documented pricing policy (basic weekly, pro/agency/tier_a/Lookout daily)", () => {

@@ -68,6 +68,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const unique = [...new Map(items.map((i) => [`${i.host} ${i.checkId}`, i])).values()];
 
+  // Names each finding, so its history can show this (findingHistory.ts).
+  const about = unique.map((i) => ({ owner: ownerId, host: i.host, check_id: i.checkId }));
+
   if (parsed.assigneeId === null) {
     for (const i of unique) {
       const { error } = await supabaseAdmin.from("finding_assignments").delete().eq("owner", ownerId).eq("target_host", i.host).eq("check_id", i.checkId);
@@ -76,7 +79,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return respondInternalError(res, "findings/assign", error);
       }
     }
-    await logAuditEvent(supabaseAdmin, { actorId: ownerId, action: "finding.unassigned", resourceType: "finding", metadata: { via: caller.via, count: unique.length } });
+    await logAuditEvent(supabaseAdmin, { actorId: ownerId, ownerId, action: "finding.unassigned", resourceType: "finding", metadata: { via: caller.via, count: unique.length, items: about } });
     return res.status(200).json({ count: unique.length, assignee: null });
   }
 
@@ -96,10 +99,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   await logAuditEvent(supabaseAdmin, {
     actorId: ownerId,
+    ownerId,
     action: "finding.assigned",
     resourceType: "finding",
     resourceId: unique.length === 1 ? `${unique[0].host}/${unique[0].checkId}` : null,
-    metadata: { via: caller.via, count: unique.length, assignee: assignee.id },
+    metadata: { via: caller.via, count: unique.length, assignee: assignee.id, assignee_email: assignee.email, items: about },
   });
 
   if (assignee.id !== ownerId && assignee.email) {

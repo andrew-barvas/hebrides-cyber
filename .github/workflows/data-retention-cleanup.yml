@@ -29,6 +29,9 @@ on:
     - cron: "0 4 * * *"
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
@@ -42,12 +45,22 @@ jobs:
       - name: Install dependencies
         working-directory: hebridescyber-app
         run: npm ci
+      # The activity log's last seal (migration 151), kept here so that seals
+      # rewritten in the database don't match. Holds a date and a fingerprint.
+      # Saved only when the job succeeds, so a mismatch keeps the older copy.
+      - name: Fetch the last activity log seal
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: hebridescyber-app/.audit-seal.json
+          key: audit-seal-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: audit-seal-
       - name: Run retention cleanup
         working-directory: hebridescyber-app
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+          AUDIT_SEAL_FILE: .audit-seal.json
         run: npm run retention:cleanup
       # The asset register's daily reconcile (docs/ASSET-REGISTER.md §7.2):
       # links new source rows, marks removed ones, applies the staleness
@@ -61,3 +74,15 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
         run: npm run assets:reconcile
+      # The register against the older lists it will replace (docs/ASSET-REGISTER.md
+      # 6.6). After the reconcile, so it compares today's register. Writes only
+      # its own record, and prints counts, never which assets.
+      - name: Compare the asset lists
+        if: always()
+        working-directory: hebridescyber-app
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+        run: npm run assets:compare

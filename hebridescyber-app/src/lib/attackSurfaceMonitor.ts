@@ -39,15 +39,23 @@
 //   - Before migration 049 every read fails with a missing-schema error and
 //     this quietly does nothing. It never throws: a scan is already complete
 //     by the time this runs.
+import { createHash } from "node:crypto";
+import type { CaaRecord } from "node:dns";
+import { sendTracked } from "./chatAlertHealth";
 import { Resolver } from "node:dns/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readAlertsOff, type AlertKind } from "./alertKinds";
+import { forPublicLog } from "./publicLog";
 import { isMissingSchemaError } from "./dbErrors";
 import { escapeHtml, sendEmail } from "./email";
 import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
 import { sendTeamsNotice } from "./msTeams";
 import { planIncludes } from "./planAccess";
 import type { ReconResult } from "./scanners/recon";
+import { COMMON_DKIM_SELECTORS, checkDnssec, looksLikeDkimRecord } from "./scanners/dns";
 import { isWithinDomain, ownerDomain } from "./scanners/registrableDomain";
+import { recordSiteAlert } from "./siteAlertHistory";
+import type { SiteAlertChannel } from "./siteAlertHistoryText";
 import { sendSlackNotice } from "./slack";
 
 /** Hostnames listed in one alert; the rest are counted. */
@@ -72,13 +80,27 @@ export type DnsResolver = {
   resolveNs(name: string): Promise<string[]>;
   resolveMx(name: string): Promise<Array<{ priority: number; exchange: string }>>;
   resolveTxt(name: string): Promise<string[][]>;
+  resolveCaa(name: string): Promise<CaaRecord[]>;
+  /** Whether the domain is DNSSEC-signed. Rejects when that couldn't be told. */
+  isSigned(name: string): Promise<boolean>;
 };
 
-export type DnsField = "ns" | "mx" | "spf" | "dmarc";
-export const DNS_FIELDS: readonly DnsField[] = ["ns", "mx", "spf", "dmarc"];
+/** What dns_snapshots held before migration 133. */
+const FIRST_FIELDS: readonly DnsField[] = ["ns", "mx", "spf", "dmarc"];
+export const DNS_FIELDS = ["ns", "mx", "spf", "dmarc", "dkim", "dnssec", "caa"] as const;
+export type DnsField = (typeof DNS_FIELDS)[number];
 
 /** What a domain publishes. null = no such record. */
-export type DnsValues = { ns: string[] | null; mx: string[] | null; spf: string | null; dmarc: string | null };
+export type DnsValues = {
+  ns: string[] | null;
+  mx: string[] | null;
+  spf: string | null;
+  dmarc: string | null;
+  /** Only the usual selectors can be looked up, so null is "none found", not "none". */
+  dkim: string[] | null;
+  dnssec: "signed" | null;
+  caa: string[] | null;
+};
 /** One lookup round. undefined = the lookup failed, so the value is unknown. */
 export type DnsObservation = { [K in DnsField]: DnsValues[K] | undefined };
 /** A stored snapshot: values are only meaningful for the fields in `known`. */
@@ -105,25 +127,51 @@ function txtValue(records: string[][], prefix: RegExp): string | null {
   return matching.length > 0 ? [...new Set(matching)].sort().join(" | ") : null;
 }
 
+/** Each selector with a key, and a short fingerprint so a swapped key shows. */
+async function dkimKeys(domain: string, resolver: DnsResolver): Promise<string[] | null | undefined> {
+  const found = await Promise.all(
+    COMMON_DKIM_SELECTORS.map(async (selector) => {
+      const records = await lookup(() => resolver.resolveTxt(`${selector}._domainkey.${domain}`), []);
+      if (records === undefined) return undefined;
+      const published = records.map((chunks) => chunks.join("")).filter(looksLikeDkimRecord);
+      if (published.length === 0) return null;
+      const key = published.map((r) => (/(?:^|;)\s*p\s*=([^;]*)/.exec(r)?.[1] ?? "").replace(/\s+/g, "")).filter(Boolean).sort().join(" ");
+      return key ? `${selector} (key ${createHash("sha256").update(key).digest("hex").slice(0, 8)})` : `${selector} (revoked)`;
+    })
+  );
+  if (found.includes(undefined)) return undefined;
+  return sortedOrNull(found.filter((f): f is string => typeof f === "string"));
+}
+
+function caaText({ critical, ...rest }: CaaRecord): string {
+  return `${critical} ${Object.entries(rest).filter(([tag]) => tag !== "type").map(([tag, value]) => `${tag} ${value}`).join(" ")}`;
+}
+
 export async function observeDns(domain: string, resolver: DnsResolver): Promise<DnsObservation> {
-  const [ns, mx, txt, dmarcTxt] = await Promise.all([
+  const [ns, mx, txt, dmarcTxt, dkim, signed, caa] = await Promise.all([
     lookup(() => resolver.resolveNs(domain), []),
     lookup(() => resolver.resolveMx(domain), []),
     lookup(() => resolver.resolveTxt(domain), []),
     lookup(() => resolver.resolveTxt(`_dmarc.${domain}`), []),
+    dkimKeys(domain, resolver),
+    lookup(() => resolver.isSigned(domain), false),
+    lookup(() => resolver.resolveCaa(domain), []),
   ]);
   return {
     ns: ns === undefined ? undefined : sortedOrNull(ns.map(hostName)),
     mx: mx === undefined ? undefined : sortedOrNull(mx.map((r) => `${r.priority} ${hostName(r.exchange)}`)),
     spf: txt === undefined ? undefined : txtValue(txt, /^v=spf1(\s|$)/i),
     dmarc: dmarcTxt === undefined ? undefined : txtValue(dmarcTxt, /^v=DMARC1(\s|;|$)/i),
+    dkim,
+    dnssec: signed === undefined ? undefined : signed ? "signed" : null,
+    caa: caa === undefined ? undefined : sortedOrNull(caa.map(caaText)),
   };
 }
 
 export type DnsChange = { field: DnsField; before: string[] | string | null; after: string[] | string | null };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const EMPTY_VALUES: DnsValues = { ns: null, mx: null, spf: null, dmarc: null };
+const EMPTY_VALUES: DnsValues = { ns: null, mx: null, spf: null, dmarc: null, dkim: null, dnssec: null, caa: null };
 
 /**
  * Compares this lookup with the stored snapshot. A field that answered
@@ -159,17 +207,24 @@ const FIELD_LABELS: Record<DnsField, string> = {
   mx: "Mail servers (MX)",
   spf: "SPF record",
   dmarc: "DMARC record",
+  dkim: "DKIM signing keys",
+  dnssec: "DNSSEC",
+  caa: "CAA records (who may issue certificates)",
 };
+
 
 const show = (v: string[] | string | null) => (v === null ? "none" : Array.isArray(v) ? v.join(", ") : v);
 
 /** One plain sentence per change. */
 export function describeDnsChange(change: DnsChange): string {
   const label = FIELD_LABELS[change.field];
+  if (change.field === "dnssec") return change.after ? `${label} turned on` : `${label} turned off: answers for your domain can no longer be checked as genuine`;
   if (change.before === null) return `${label} added: ${show(change.after)}`;
   if (change.after === null) {
     return change.field === "ns"
       ? `${label} no longer found (was ${show(change.before)}): the domain may have expired or been deleted`
+      : change.field === "dkim"
+      ? `${label} no longer found under the usual names (was ${show(change.before)})`
       : `${label} removed (was ${show(change.before)})`;
   }
   return `${label} changed from ${show(change.before)} to ${show(change.after)}`;
@@ -247,7 +302,7 @@ const hostLine = (h: NewHostname) => `${h.name} (first certificate ${formatDate(
 const HOSTNAME_WHY =
   "Public certificate logs show a certificate issued for each of these names for the first time. A name you don't recognise can be a forgotten service, or someone else using your domain. Check each one is yours and still needed.";
 const DNS_WHY =
-  "If you didn't make these changes, check your domain registrar and DNS provider accounts now: changed name or mail servers can mean the domain was taken over or email is being redirected, and an SPF or DMARC change can stop your email being delivered or make it easier to fake.";
+  "If you didn't make these changes, check your domain registrar and DNS provider accounts now: changed name or mail servers can mean the domain was taken over or email is being redirected, and an SPF, DKIM or DMARC change can stop your email being delivered or make it easier to fake. If you or your provider did, there is nothing to do.";
 
 /** Plain lines for Slack/Teams (they escape them). */
 export function noticeLines(c: ChangeSet): string[] {
@@ -279,6 +334,7 @@ export function buildAttackSurfaceEmail(c: ChangeSet, siteUrl: string): { subjec
     body += list(listed.map(hostLine));
     if (more > 0) body += p(`…and ${more} more, listed on the Assets page.`);
     body += p(escapeHtml(HOSTNAME_WHY));
+    body += p("On the Assets page, accept the ones that are yours. We only check a hostname as a website once you have.");
   }
   if (c.dnsChanges.length > 0) {
     body += `<h3 style="margin:16px 0 8px;font-size:16px;">DNS changes</h3>`;
@@ -326,11 +382,22 @@ let defaultResolver: DnsResolver | null = null;
 function systemResolver(): DnsResolver {
   // Short timeouts: this runs after the scan, in line with the other
   // post-completion notifications.
-  defaultResolver ??= new Resolver({ timeout: 5_000, tries: 2 });
-  return defaultResolver;
+  if (defaultResolver) return defaultResolver;
+  const dns = new Resolver({ timeout: 5_000, tries: 2 });
+  return (defaultResolver = {
+    resolveNs: (name) => dns.resolveNs(name),
+    resolveMx: (name) => dns.resolveMx(name),
+    resolveTxt: (name) => dns.resolveTxt(name),
+    resolveCaa: (name) => dns.resolveCaa(name),
+    isSigned: async (name) => {
+      const answer = await checkDnssec(name);
+      if (answer.inconclusive) throw new Error(answer.note);
+      return answer.likelySigned;
+    },
+  });
 }
 
-type SnapshotRow = { ns: string[] | null; mx: string[] | null; spf: string | null; dmarc: string | null; known_fields: string[] | null; captured_at: string };
+type SnapshotRow = DnsValues & { known_fields: string[] | null; captured_at: string };
 
 /** When the owner's previous completed scan of exactly this host started, or null. */
 async function previousScanAt(supabase: SupabaseClient, ownerId: string, scanId: string, host: string): Promise<Date | null> {
@@ -356,14 +423,17 @@ async function previousScanAt(supabase: SupabaseClient, ownerId: string, scanId:
   return null;
 }
 
-async function loadOwner(supabase: SupabaseClient, ownerId: string): Promise<{ owner: OwnerContext; email: string | null; alerting: boolean }> {
+export async function loadOwner(supabase: SupabaseClient, ownerId: string): Promise<{ owner: OwnerContext; email: string | null; alerting: boolean; wants: (kind: AlertKind) => boolean }> {
+  const COLUMNS = "plan, status, slack_webhook_url, ms_teams_webhook_url";
+  const subscription = (columns: string) => supabase.from("subscriptions").select(columns).eq("owner", ownerId).maybeSingle();
   const [sub, user] = await Promise.all([
-    supabase.from("subscriptions").select("plan, status, slack_webhook_url, ms_teams_webhook_url").eq("owner", ownerId).maybeSingle(),
+    // Before migration 130 there are no switches, so every alert is on.
+    subscription(`${COLUMNS}, alerts_off`).then((r) => (isMissingSchemaError(r.error) ? subscription(COLUMNS) : r)),
     supabase.from("users").select("email, is_admin").eq("id", ownerId).maybeSingle(),
   ]);
   if (sub.error) throw new Error(`could not load the subscription: ${sub.error.message}`);
   if (user.error) throw new Error(`could not load the user: ${user.error.message}`);
-  const s = sub.data as { plan: string | null; status: string | null; slack_webhook_url: string | null; ms_teams_webhook_url: string | null } | null;
+  const s = sub.data as { plan: string | null; status: string | null; slack_webhook_url: string | null; ms_teams_webhook_url: string | null; alerts_off?: string[] | null } | null;
   const u = user.data as { email: string | null; is_admin: boolean | null } | null;
   const owner: OwnerContext = {
     ownerId,
@@ -374,47 +444,61 @@ async function loadOwner(supabase: SupabaseClient, ownerId: string): Promise<{ o
     teamsWebhookUrl: s?.ms_teams_webhook_url ?? null,
   };
   const alerting = owner.isAdmin || (owner.status === "active" && planIncludes(owner.plan, "basic"));
-  return { owner, email: u?.email ?? null, alerting };
+  const off = readAlertsOff(s?.alerts_off);
+  return { owner, email: u?.email ?? null, alerting, wants: (kind) => alerting && !off.includes(kind) };
 }
 
-async function deliver(owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string): Promise<{ delivered: boolean; errors: string[] }> {
+/** `retried: false` for an alert that isn't sent again when no channel takes it. */
+export type OwnerNotice = { kind: AlertKind; retried?: false; subject: string; html: string; title: string; lines: string[]; dashboardUrl: string };
+
+function deliver(supabase: SupabaseClient, owner: OwnerContext, email: string | null, changes: ChangeSet, siteUrl: string) {
+  return deliverNotice(supabase, owner, email, { kind: changes.newHostnames.length > 0 ? "new_hostnames" : "dns_changes", ...buildAttackSurfaceEmail(changes, siteUrl), title: noticeTitle(changes), lines: noticeLines(changes), dashboardUrl: `${siteUrl}/dashboard/assets` });
+}
+
+/** Sends one notice by email, and to Slack and Teams where the owner's plan and settings allow, and records it for the owner's alert history. */
+export async function deliverNotice(supabase: SupabaseClient, owner: OwnerContext, email: string | null, notice: OwnerNotice): Promise<{ delivered: boolean; errors: string[] }> {
+  const { kind, subject, html, title, lines, dashboardUrl } = notice;
   const errors: string[] = [];
-  let delivered = false;
+  const sentTo: SiteAlertChannel[] = [];
+  const failed: SiteAlertChannel[] = [];
 
   if (email) {
-    const { subject, html } = buildAttackSurfaceEmail(changes, siteUrl);
     const sent = await sendEmail({ to: email, subject, html });
-    if (sent.ok) delivered = true;
-    else errors.push(`email failed: ${sent.error}`);
+    if (sent.ok) sentTo.push("email");
+    else {
+      failed.push("email");
+      errors.push(`email failed: ${sent.error}`);
+    }
   } else {
+    failed.push("email");
     errors.push("no email address on file");
   }
 
-  const title = noticeTitle(changes);
-  const lines = noticeLines(changes);
-  const dashboardUrl = `${siteUrl}/dashboard/assets`;
   const channels = channelsFor(owner);
   if (channels.slack) {
     try {
-      await sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl);
-      delivered = true;
+      await sendTracked(supabase, owner.ownerId, "slack", () => sendSlackNotice(owner.slackWebhookUrl!, title, lines, dashboardUrl));
+      sentTo.push("slack");
     } catch (err) {
+      failed.push("slack");
       errors.push(`Slack failed: ${(err as Error).message}`);
     }
   }
   if (channels.teams) {
     try {
-      await sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl);
-      delivered = true;
+      await sendTracked(supabase, owner.ownerId, "teams", () => sendTeamsNotice(owner.teamsWebhookUrl!, title, lines, dashboardUrl));
+      sentTo.push("teams");
     } catch (err) {
+      failed.push("teams");
       errors.push(`Teams failed: ${(err as Error).message}`);
     }
   }
-  return { delivered, errors };
+  await recordSiteAlert(supabase, owner.ownerId, { kind, title, channels: sentTo, failed, ...(notice.retried === false && { retried: false as const }) });
+  return { delivered: sentTo.length > 0, errors };
 }
 
 const chunks = <T,>(items: T[]) => Array.from({ length: Math.ceil(items.length / STAMP_CHUNK) }, (_, i) => items.slice(i * STAMP_CHUNK, (i + 1) * STAMP_CHUNK));
-const snapshotColumns = (s: DnsSnapshot) => ({ ...s.values, known_fields: s.known });
+const snapshotColumns = (s: DnsSnapshot, fields: readonly DnsField[]) => ({ ...Object.fromEntries(fields.map((f) => [f, s.values[f]])), known_fields: s.known });
 
 // ---- Shared by the scan alert and the standalone sweep alert ------------------------
 // A hostname's row is the unit of "has the owner been told": notified_at null
@@ -467,6 +551,27 @@ async function releaseHostnames(supabase: SupabaseClient, ownerId: string, claim
   return errors;
 }
 
+/**
+ * Puts a claimed DNS change back so the next scan reports it again. When another
+ * scan has stored something since, only the changed records go back, over
+ * whatever that scan left. Returns an error message, or null.
+ */
+async function releaseDns(supabase: SupabaseClient, ownerId: string, domain: string, claimedAt: string, before: Record<string, unknown>, changes: DnsChange[]): Promise<string | null> {
+  let stamp = claimedAt;
+  let values = before;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const put = await supabase.from("dns_snapshots").update(values).eq("owner", ownerId).eq("target_host", domain).eq("captured_at", stamp).select("target_host");
+    if (put.error) return put.error.message;
+    if ((put.data ?? []).length > 0) return null;
+    const row = await supabase.from("dns_snapshots").select("captured_at").eq("owner", ownerId).eq("target_host", domain).maybeSingle();
+    if (row.error) return row.error.message;
+    if (!row.data) return null; // the account's data was removed meanwhile
+    stamp = (row.data as { captured_at: string }).captured_at;
+    values = { ...Object.fromEntries(changes.map((c) => [c.field, c.before])), captured_at: new Date().toISOString() };
+  }
+  return "other scans kept changing it";
+}
+
 export async function sendAttackSurfaceAlerts(
   supabase: SupabaseClient,
   ownerId: string,
@@ -478,7 +583,7 @@ export async function sendAttackSurfaceAlerts(
   const result: AttackSurfaceResult = { reported: null, silentlyRecorded: [], hostnamesDeferred: false, unanswered: [], delivered: false, migrationPending: false, errors: [] };
   const fail = (message: string) => {
     result.errors.push(message);
-    console.error(`[attackSurfaceMonitor] ${targetUrl}: ${message}`);
+    console.error(`[attackSurfaceMonitor] scan ${scanId}: ${forPublicLog(message)}`);
   };
 
   try {
@@ -510,18 +615,19 @@ export async function sendAttackSurfaceAlerts(
       pending.push(...rows.map((r) => ({ name: r.hostname, firstSeenAt: r.first_seen_at })));
       if (rows.length < PENDING_PAGE) break;
     }
-    if (pending.length >= MAX_PENDING_HOSTNAMES) console.warn(`[attackSurfaceMonitor] ${targetUrl}: over ${MAX_PENDING_HOSTNAMES} unreported hostnames; the rest wait for the next scan`);
+    if (pending.length >= MAX_PENDING_HOSTNAMES) console.warn(`[attackSurfaceMonitor] scan ${scanId}: over ${MAX_PENDING_HOSTNAMES} unreported hostnames; the rest wait for the next scan`);
 
     // The stored DNS snapshot, and this scan's lookup.
     let previous: { snapshot: DnsSnapshot; capturedAt: string } | null = null;
     let dns: ReturnType<typeof diffDns> | null = null;
+    let fields: readonly DnsField[] = DNS_FIELDS;
     if (domain) {
-      const snap = await supabase
-        .from("dns_snapshots")
-        .select("ns, mx, spf, dmarc, known_fields, captured_at")
-        .eq("owner", ownerId)
-        .eq("target_host", domain)
-        .maybeSingle();
+      const read = () => supabase.from("dns_snapshots").select(`${fields.join(", ")}, known_fields, captured_at`).eq("owner", ownerId).eq("target_host", domain).maybeSingle();
+      let snap = await read();
+      if (isMissingSchemaError(snap.error)) {
+        fields = FIRST_FIELDS;
+        snap = await read();
+      }
       if (snap.error) {
         if (isMissingSchemaError(snap.error)) {
           result.migrationPending = true;
@@ -529,25 +635,28 @@ export async function sendAttackSurfaceAlerts(
         }
         throw new Error(`could not load the DNS snapshot: ${snap.error.message}`);
       }
-      const row = snap.data as SnapshotRow | null;
+      const row = snap.data as unknown as SnapshotRow | null;
       if (row) {
         const known = (row.known_fields ?? []).filter((f): f is DnsField => (DNS_FIELDS as readonly string[]).includes(f));
-        previous = { snapshot: { values: { ns: row.ns, mx: row.mx, spf: row.spf, dmarc: row.dmarc }, known }, capturedAt: row.captured_at };
+        previous = { snapshot: { values: Object.fromEntries(DNS_FIELDS.map((f) => [f, row[f] ?? null])) as DnsValues, known }, capturedAt: row.captured_at };
       }
-      dns = diffDns(previous?.snapshot ?? null, await observeDns(domain, opts.resolver ?? systemResolver()));
+      const observed = await observeDns(domain, opts.resolver ?? systemResolver());
+      for (const f of DNS_FIELDS) if (!fields.includes(f)) observed[f] = undefined; // nowhere to store it yet
+      dns = diffDns(previous?.snapshot ?? null, observed);
       result.unanswered = dns.unanswered;
-      if (dns.unanswered.length > 0) console.warn(`[attackSurfaceMonitor] ${domain}: no answer for ${dns.unanswered.join(", ")}; kept as before`);
+      if (dns.unanswered.length > 0) console.warn(`[attackSurfaceMonitor] scan ${scanId}: no answer for ${dns.unanswered.join(", ")}; kept as before`);
     }
 
-    const { owner, email, alerting } = await loadOwner(supabase, ownerId);
+    const { owner, email, wants } = await loadOwner(supabase, ownerId);
+    const tellHosts = wants("new_hostnames");
 
     let hosts: { report: NewHostname[]; known: string[] } = { report: [], known: pending.map((p) => p.name) };
     const ctRead = recon?.status === "checked" && !recon.ctLookupFailed;
-    if (alerting && pending.length > 0 && !ctRead) {
+    if (tellHosts && pending.length > 0 && !ctRead) {
       // No certificate evidence either way: leave them for a scan that has it.
       hosts = { report: [], known: [] };
       result.hostnamesDeferred = true;
-    } else if (alerting && pending.length > 0) {
+    } else if (tellHosts && pending.length > 0) {
       const prior = await previousScanAt(supabase, ownerId, scanId, host);
       const windowStart = new Date(nowDate.getTime() - NEW_HOSTNAME_WINDOW_DAYS * DAY_MS);
       const since = prior && prior < windowStart ? prior : windowStart;
@@ -559,12 +668,14 @@ export async function sendAttackSurfaceAlerts(
     if (stampError) fail(`could not mark hostnames as known: ${stampError}`);
     else result.silentlyRecorded = hosts.known;
 
-    const dnsChanges = alerting ? (dns?.changes ?? []) : [];
+    const dnsChanges = wants("dns_changes") ? (dns?.changes ?? []) : [];
     const writeSnapshot = async () => {
       if (!domain || !dns?.next || (previous && same(previous.snapshot, dns.next))) return;
-      const { error } = await supabase
-        .from("dns_snapshots")
-        .upsert({ owner: ownerId, target_host: domain, ...snapshotColumns(dns.next), captured_at: now }, { onConflict: "owner,target_host" });
+      const columns = { ...snapshotColumns(dns.next, fields), captured_at: now };
+      // Never over what another scan stored since this one read it: that would undo a change it has already reported.
+      const { error } = previous
+        ? await supabase.from("dns_snapshots").update(columns).eq("owner", ownerId).eq("target_host", domain).eq("captured_at", previous.capturedAt)
+        : await supabase.from("dns_snapshots").upsert({ owner: ownerId, target_host: domain, ...columns }, { onConflict: "owner,target_host", ignoreDuplicates: true });
       if (error) fail(`could not save the DNS snapshot: ${error.message}`);
     };
     // No change to claim: store a baseline, a newly answered field, or a non-alerting owner's change.
@@ -579,7 +690,7 @@ export async function sendAttackSurfaceAlerts(
     if (dnsChanges.length > 0 && previous && dns?.next) {
       const { data, error } = await supabase
         .from("dns_snapshots")
-        .update({ ...snapshotColumns(dns.next), captured_at: now })
+        .update({ ...snapshotColumns(dns.next, fields), captured_at: now })
         .eq("owner", ownerId)
         .eq("target_host", domain)
         .eq("captured_at", previous.capturedAt)
@@ -590,7 +701,7 @@ export async function sendAttackSurfaceAlerts(
     if (claimedHosts.length === 0 && claimedDns.length === 0) return result; // another scan got there first
 
     const changes: ChangeSet = { site: domain ?? host, newHostnames: claimedHosts, dnsChanges: claimedDns };
-    const sent = await deliver(owner, email, changes, siteUrl);
+    const sent = await deliver(supabase, owner, email, changes, siteUrl);
     sent.errors.forEach(fail);
     if (sent.delivered) {
       result.delivered = true;
@@ -601,13 +712,8 @@ export async function sendAttackSurfaceAlerts(
     // Nothing delivered: release the claims so the next scan retries.
     for (const message of await releaseHostnames(supabase, ownerId, claimedHosts, now)) fail(`could not release new hostnames for a retry: ${message}`);
     if (claimedDns.length > 0 && previous) {
-      const { error } = await supabase
-        .from("dns_snapshots")
-        .update({ ...snapshotColumns(previous.snapshot), captured_at: previous.capturedAt })
-        .eq("owner", ownerId)
-        .eq("target_host", domain)
-        .eq("captured_at", now);
-      if (error) fail(`could not release the DNS change for a retry: ${error.message}`);
+      const problem = await releaseDns(supabase, ownerId, domain!, now, { ...snapshotColumns(previous.snapshot, fields), captured_at: previous.capturedAt }, claimedDns);
+      if (problem) fail(`could not release the DNS change for a retry: ${problem}`);
     }
     return result;
   } catch (err) {
@@ -666,7 +772,7 @@ export async function sendSweepHostnameAlerts(
   const result: SweepAlertResult = { reported: null, silentlyRecorded: [], hostnamesDeferred: false, delivered: false, migrationPending: false, errors: [] };
   const fail = (message: string) => {
     result.errors.push(message);
-    console.error(`[attackSurfaceMonitor] sweep ${targetUrl}: ${message}`);
+    console.error(`[attackSurfaceMonitor] sweep for account ${ownerId}: ${forPublicLog(message)}`);
   };
 
   try {
@@ -701,10 +807,10 @@ export async function sendSweepHostnameAlerts(
     }
     if (pending.length === 0) return result;
 
-    const { owner, email, alerting } = await loadOwner(supabase, ownerId);
+    const { owner, email, wants } = await loadOwner(supabase, ownerId);
 
-    // No alerting plan: record them as known so an upgrade doesn't replay old hostnames.
-    if (!alerting) {
+    // No alerting plan, or this alert is off: record them as known so an upgrade or switching it on doesn't replay old hostnames.
+    if (!wants("new_hostnames")) {
       const names = pending.map((p) => p.name);
       const stampError = await stampKnown(supabase, ownerId, names, now);
       if (stampError) fail(`could not mark hostnames as known: ${stampError}`);
@@ -733,7 +839,7 @@ export async function sendSweepHostnameAlerts(
     if (claim.claimed.length === 0) return result; // a scan got there first
 
     const changes: ChangeSet = { site: domain, newHostnames: claim.claimed, dnsChanges: [], source: "sweep" };
-    const sent = await deliver(owner, email, changes, siteUrl);
+    const sent = await deliver(supabase, owner, email, changes, siteUrl);
     sent.errors.forEach(fail);
     if (sent.delivered) {
       result.delivered = true;

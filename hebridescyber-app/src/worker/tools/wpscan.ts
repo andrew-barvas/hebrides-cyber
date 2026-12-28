@@ -36,7 +36,7 @@ export type WpScanFinding = {
 };
 
 export type WpScanCliResult =
-  | { status: "completed"; findings: WpScanFinding[] }
+  | { status: "completed"; findings: WpScanFinding[]; /** checkIds this run couldn't settle (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "not_configured"; findings: [] }
   | { status: "error"; findings: []; note: string };
 
@@ -45,6 +45,8 @@ type WpScanJson = {
   scan_aborted?: string;
   /** Written by the "finished" section, so present only when the scan ran to the end. */
   stop_time?: number;
+  /** How the vulnerability lookup went (4.x: app/views/json/vuln_api/status.erb). */
+  vuln_api?: { error?: string; http_error?: string; parse_error?: string; requests_remaining?: number | string };
   interesting_findings?: Array<{
     type?: string;
     url?: string;
@@ -176,6 +178,10 @@ export async function runWpScanCli(targetUrl: string): Promise<WpScanCliResult> 
 /** wpscan's exit codes (lib/wpscan/exit_code.rb): 0 finished clean, 5 finished with vulnerabilities. */
 const FINISHED_EXIT_CODES = new Set([0, 5]);
 
+/** No token, no answer, an unreadable one, or the day's lookups used up (perhaps part-way through this scan). */
+const lookupFailed = (api: WpScanJson["vuln_api"]): boolean =>
+  Boolean(api?.error || api?.http_error || api?.parse_error) || (api?.requests_remaining !== undefined && Number(api.requests_remaining) <= 0);
+
 export function interpretWpScanOutput(stdout: string, exitCode: number): WpScanCliResult {
   let parsed: WpScanJson;
   try {
@@ -195,5 +201,6 @@ export function interpretWpScanOutput(stdout: string, exitCode: number): WpScanC
   if (typeof parsed.stop_time !== "number") {
     return { status: "error", findings: [], note: "wpscan output has no stop_time, so the scan did not finish" };
   }
-  return { status: "completed", findings: parseFindings(parsed) };
+  // A failed lookup means themes went unchecked, not that they are clean.
+  return { status: "completed", findings: parseFindings(parsed), ...(lookupFailed(parsed.vuln_api) ? { incompleteChecks: ["wpscan.theme-vulnerability"] } : {}) };
 }

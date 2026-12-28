@@ -80,7 +80,7 @@ const SHALLOW_FALLBACK_DEPTH = 500;
 const MIN_TRUSTED_ENTROPY = 3.0;
 
 export type SecretScanResult =
-  | { status: "completed"; repo: string; findings: Finding[]; historyDepth: "full" | "shallow"; note?: string }
+  | { status: "completed"; repo: string; findings: Finding[]; historyDepth: "full" | "shallow"; note?: string; incompleteChecks?: string[] }
   | { status: "not_configured"; repo: string; findings: []; note: string }
   | { status: "error"; repo: string; findings: []; note: string };
 
@@ -284,33 +284,37 @@ export function secretCheckId(ruleId: string, commit: string, file: string, star
  * Exported for the local verification script and future unit tests: it is the
  * half of this module that must be provable without a gitleaks binary present.
  */
-export function buildSecretFindings(githubRepo: string, entries: GitleaksReportEntry[]): { findings: Finding[]; truncated: boolean } {
+export function buildSecretFindings(githubRepo: string, entries: GitleaksReportEntry[], historyDepth: "full" | "shallow" = "full"): { findings: Finding[]; truncated: boolean } {
   const findings: Finding[] = [];
+  const dates: string[] = [];
   // One secret committed on a long-lived branch shows up once per commit that
   // touched it. Collapse those to the earliest occurrence so the report says
   // "this key is exposed" once rather than forty times. The secret hash used
   // as the map key is computed here and thrown away with the function scope —
   // it is never returned, logged, or persisted.
   const seen = new Set<string>();
-  let truncated = false;
 
-  for (const entry of entries) {
+  // Each secret is known by its oldest commit: gitleaks lists commits newest
+  // first, so keeping its first hit changed the finding's identity whenever a
+  // later commit touched the line. A shallow clone is the other way round: its
+  // oldest commit holds the whole tree, and is a different one at every push.
+  const byDate = (a: GitleaksReportEntry, b: GitleaksReportEntry) => (a.Date ?? "").localeCompare(b.Date ?? "");
+  const inOrder = historyDepth === "full" ? [...entries].sort(byDate) : entries;
+  for (const entry of inOrder) {
     const ruleId = entry.RuleID ?? "unknown-rule";
     const file = entry.File ?? "(unknown file)";
     const startLine = typeof entry.StartLine === "number" ? entry.StartLine : 0;
     const commit = entry.Commit ?? "";
     const entropy = typeof entry.Entropy === "number" ? entry.Entropy : 0;
 
-    const dedupeKey = entry.Secret
-      ? `${ruleId}|${file}|${createHash("sha256").update(entry.Secret).digest("hex")}`
+    // Under --redact every value is the word REDACTED, so it can't tell two
+    // secrets in one file apart: only their lines can.
+    const redacted = !entry.Secret || /^(REDACTED|\*+)$/i.test(entry.Secret.trim());
+    const dedupeKey = !redacted
+      ? `${ruleId}|${file}|${createHash("sha256").update(entry.Secret!).digest("hex")}`
       : `${ruleId}|${file}|${startLine}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
-
-    if (findings.length >= MAX_FINDINGS) {
-      truncated = true;
-      break;
-    }
 
     const severity = severityForSecret(ruleId, entropy, file);
     const sample = looksLikeSamplePath(file);
@@ -355,12 +359,22 @@ export function buildSecretFindings(githubRepo: string, entries: GitleaksReportE
       // export, reads this instead of parsing the detail text. Never the value.
       metadata: { ruleId, file, line: startLine },
     });
+    dates.push(entry.Date ?? "");
   }
 
-  return { findings, truncated };
+  // Past the limit, keep the worst, and of those the newest: a key committed
+  // today mustn't be the one left out.
+  if (findings.length <= MAX_FINDINGS) return { findings, truncated: false };
+  const RANK = ["critical", "high", "medium", "low", "info"];
+  const kept = findings
+    .map((finding, i) => ({ finding, date: dates[i], rank: RANK.indexOf(finding.severity) }))
+    .sort((a, b) => a.rank - b.rank || b.date.localeCompare(a.date))
+    .slice(0, MAX_FINDINGS);
+  return { findings: kept.map((k) => k.finding), truncated: true };
 }
 
-function parseGitleaksReport(raw: string): GitleaksReportEntry[] {
+/** null when the report can't be read, which is not "no secrets". */
+export function parseGitleaksReport(raw: string): GitleaksReportEntry[] | null {
   const text = raw.trim();
   if (!text) return [];
   try {
@@ -368,9 +382,9 @@ function parseGitleaksReport(raw: string): GitleaksReportEntry[] {
     if (Array.isArray(parsed)) return parsed as GitleaksReportEntry[];
     // Some builds emit a single object when there is exactly one hit.
     if (parsed && typeof parsed === "object") return [parsed as GitleaksReportEntry];
-    return [];
+    return parsed === null ? [] : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -583,10 +597,13 @@ export async function scanRepositoryForSecrets(options: SecretScanOptions): Prom
     }
 
     const entries = parseGitleaksReport(raw);
-    const { findings, truncated } = buildSecretFindings(githubRepo, entries);
+    if (entries === null || (leaksDetected && entries.length === 0)) {
+      return { status: "error", repo: githubRepo, findings: [], note: "gitleaks' report couldn't be read, so this is not a clean result." };
+    }
+    const { findings, truncated } = buildSecretFindings(githubRepo, entries, historyDepth);
 
     const notes: string[] = [];
-    if (truncated) notes.push(`Only the first ${MAX_FINDINGS} of ${entries.length} gitleaks hits are reported.`);
+    if (truncated) notes.push(`Only the ${MAX_FINDINGS} most serious of ${entries.length} gitleaks hits are reported.`);
     if (historyDepth === "shallow") {
       notes.push(
         `Repository is larger than ${Math.round(LARGE_REPO_KB / 1000)} MB, so only the last ${SHALLOW_FALLBACK_DEPTH} commits were scanned — older history was not checked.`
@@ -599,6 +616,8 @@ export async function scanRepositoryForSecrets(options: SecretScanOptions): Prom
       findings,
       historyDepth,
       ...(notes.length ? { note: notes.join(" ") } : {}),
+      // One left out for want of room hasn't been fixed.
+      ...(truncated ? { incompleteChecks: ["secretScan.exposed-secret"] } : {}),
     };
   } catch (err) {
     // Backstop: this function's contract is that it never throws.

@@ -11,6 +11,7 @@
 //     answers it, such as an uploaded document;
 //   - the customer's own self-assessment answers are cited as theirs, at
 //     medium confidence, never as something we checked.
+import { AGENT_AVAILABLE } from "../deviceAgent/agentRelease";
 import { CE_QUESTIONS, type CeAnswerValue } from "../ceSelfAssessment";
 import { KIND_LABELS, type DocumentKind } from "../trustDocumentKinds";
 import type { DeclaredAnswer, EvidenceFacts, EvidenceFinding, SiteEvidence } from "./evidence";
@@ -36,6 +37,11 @@ const newest = (sites: SiteEvidence[]) => sites.reduce<string | null>((d, s) => 
 
 function needsAnswer(note: string, evidence: EvidenceCitation[] = []): Resolved {
   return { answer: NEEDS_YOUR_ANSWER, evidence, confidence: "none", status: "needs_answer", note };
+}
+
+/** Where to get evidence we lack. The device agent is suggested only once it can be installed. */
+export function evidenceSuggestion(what: string, agentAvailable = AGENT_AVAILABLE): string {
+  return `${agentAvailable ? "Install the device agent or answer" : "Answer"} the Cyber Essentials self-assessment to have ${what} evidenced.`;
 }
 
 function draft(answer: string, confidence: Confidence, evidence: EvidenceCitation[], note: string | null = null): Resolved {
@@ -222,7 +228,7 @@ function patching({ facts }: Ctx): Resolved {
       "The evidence doesn't cover every device. Confirm the rest before accepting, or enrol them in the device agent.",
     );
   }
-  return needsAnswer("Install the device agent or answer the Cyber Essentials self-assessment to have patching evidenced.");
+  return needsAnswer(evidenceSuggestion("patching"));
 }
 
 function supportedSoftware({ facts }: Ctx): Resolved {
@@ -244,7 +250,7 @@ function supportedSoftware({ facts }: Ctx): Resolved {
   const declared = fromDeclared(facts, ["updates.supported"], cites);
   if (declared) return declared;
   if (cites.length) return draft("Yes, as far as our checks can see: no unsupported software was found.", "low", cites, "Our checks see internet-facing systems and enrolled devices only. Confirm the rest before accepting.");
-  return needsAnswer("Install the device agent or answer the Cyber Essentials self-assessment to have this evidenced.");
+  return needsAnswer(evidenceSuggestion("this"));
 }
 
 const REMOTE_GAP = /^ports\.risky-port|^network-exposure\.open-port:(21|22|23|445|1433|3306|3389|5432|5900|5985|5986)\b/;

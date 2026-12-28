@@ -191,6 +191,7 @@ const ATTACK_MAP: Record<string, Entry> = {
   "dependency-manifest.cargo": DEPENDENCY_CVE,
   "dependency-manifest.nuget": DEPENDENCY_CVE,
   "dependency-manifest.typosquat-risk": { attack: ["T1195.001"] },
+  "dependency-manifest.unclaimed-package": { attack: ["T1195.001"] },
   "crawl.missing-sri": NO_SRI,
   "webapp.missing-sri": NO_SRI,
 

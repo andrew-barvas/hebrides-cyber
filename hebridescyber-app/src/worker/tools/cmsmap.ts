@@ -95,7 +95,11 @@ export async function runCmsMap(
   try {
     const { stdout } = await execFileAsync(
       "cmsmap",
-      ["-t", targetUrl, "-f", flag, "-o", outFile],
+      // --noedb: skip CMSmap's Exploit-DB lookups. exploitdb isn't installed
+      // in the worker image, so they can't find anything, and they shell out
+      // once per plugin and theme. Keep the flag until CMSmap is retired
+      // (docs/ABANDONED-TOOLS-REVIEW.md).
+      ["-t", targetUrl, "-f", flag, "--noedb", "-o", outFile],
       { timeout: CMSMAP_TIMEOUT_MS }
     );
 

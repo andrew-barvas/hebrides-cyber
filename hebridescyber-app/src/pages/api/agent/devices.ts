@@ -15,6 +15,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { mintDeviceToken } from "@/lib/deviceAgent/tokens";
 import { deviceAgentGate, MAX_ACTIVE_DEVICES } from "@/lib/deviceAgent/access";
 import { displayStatus } from "@/lib/deviceAgent/patchRule";
+import { tokenNotice } from "@/lib/deviceAgent/tokenNotice";
 
 const ROUTE = "agent/devices";
 const NOT_ENABLED = "Device reporting isn't enabled on this server yet (database migration 086 pending).";
@@ -31,6 +32,9 @@ type DeviceRow = {
   created_at: string;
   revoked_at: string | null;
   last_seen_at: string | null;
+  token_expires_at: string;
+  token_issued_at: string;
+  token_reused_at: string | null;
   hostname: string | null;
   os_family: string | null;
   os_name: string | null;
@@ -43,7 +47,7 @@ type DeviceRow = {
 };
 
 const LIST_COLUMNS =
-  "id, name, token_prefix, created_at, revoked_at, last_seen_at, hostname, os_family, os_name, os_version, agent_version, patch_status, evaluation, last_match, matched_at";
+  "id, name, token_prefix, created_at, revoked_at, last_seen_at, token_expires_at, token_issued_at, token_reused_at, hostname, os_family, os_name, os_version, agent_version, patch_status, evaluation, last_match, matched_at";
 
 /** The client shape: never token_hash, and the match cut to what the page shows. */
 export function toClientDevice(row: DeviceRow, now: Date) {
@@ -58,7 +62,8 @@ export function toClientDevice(row: DeviceRow, now: Date) {
     hostname: row.hostname,
     os: { family: row.os_family, name: row.os_name, version: row.os_version },
     agent_version: row.agent_version,
-    status: row.revoked_at ? "revoked" : displayStatus(row.patch_status, row.last_seen_at, now),
+    status: row.revoked_at ? "revoked" : Date.parse(row.token_expires_at) <= now.getTime() ? "token_expired" : displayStatus(row.patch_status, row.last_seen_at, now),
+    token_notice: tokenNotice(row, now),
     evaluation: row.evaluation ?? null,
     match: match
       ? {
@@ -128,6 +133,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "agent_device.created",
       resourceType: "agent_device",
       resourceId: data.id,
@@ -160,6 +166,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "agent_device.revoked",
       resourceType: "agent_device",
       resourceId: parsed.id,

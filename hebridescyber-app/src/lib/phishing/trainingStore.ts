@@ -113,7 +113,8 @@ export async function createAssignments(
 export async function assignmentForToken(sb: SupabaseClient, token: string, config: PhishingConfig): Promise<AssignmentRow | null> {
   const v = verifyToken(config.tokenSecret, token);
   if (!v || v.kind !== "a") return null;
-  const { data } = await sb.from("training_assignments").select(`${ASSIGNMENT_COLUMNS}, token_hash`).eq("id", v.id).maybeSingle();
+  const { data, error } = await sb.from("training_assignments").select(`${ASSIGNMENT_COLUMNS}, token_hash`).eq("id", v.id).maybeSingle();
+  if (error) throw new Error(`could not read the assignment: ${error.message}`);
   const row = data as (AssignmentRow & { token_hash: string | null }) | null;
   if (!row || row.token_hash !== tokenHash(token)) return null;
   const { token_hash: _hash, ...rest } = row;

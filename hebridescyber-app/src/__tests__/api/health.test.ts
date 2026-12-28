@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { balanceRetrieveMock } = vi.hoisted(() => ({ balanceRetrieveMock: vi.fn() }));
+const { balanceRetrieveMock, checkRateLimitMock, hasStoreMock } = vi.hoisted(() => ({ balanceRetrieveMock: vi.fn(), checkRateLimitMock: vi.fn(), hasStoreMock: vi.fn() }));
 
 type QueueMap = Record<string, unknown>;
 let responses: QueueMap = {};
@@ -27,6 +27,12 @@ vi.mock("@/lib/stripeClient", () => ({
   getStripe: () => ({ balance: { retrieve: balanceRetrieveMock } }),
 }));
 
+vi.mock("@/lib/rateLimit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/rateLimit")>()),
+  checkRateLimit: checkRateLimitMock,
+  hasSharedRateLimitStore: hasStoreMock,
+}));
+
 import handler from "@/pages/api/health";
 
 function mockReqRes(method: RequestMethod = "GET") {
@@ -38,6 +44,7 @@ type HealthBody = {
   checks: {
     supabase: { ok: boolean };
     stripe: { ok: boolean };
+    redis: { ok: boolean };
     queue: { ok: boolean; depth: number | null; oldestWaitSeconds: number | null; waitExceeded: boolean };
   };
 };
@@ -46,7 +53,29 @@ describe("GET /api/health", () => {
   beforeEach(() => {
     responses = {};
     balanceRetrieveMock.mockReset().mockResolvedValue({ available: [] });
+    checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
+    hasStoreMock.mockReset().mockReturnValue(true);
     vi.unstubAllEnvs();
+  });
+
+  it("returns 503 'degraded' when Redis can't count requests", async () => {
+    checkRateLimitMock.mockResolvedValue({ allowed: true, retryAfterSeconds: 0, storeFailed: true });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(503);
+    expect((res._getJSONData() as HealthBody).checks).toMatchObject({ supabase: { ok: true }, stripe: { ok: true }, redis: { ok: false } });
+  });
+
+  it.each([
+    ["production", 503],
+    ["development", 200],
+  ])("with Redis not set up in %s, returns %i", async (env, status) => {
+    hasStoreMock.mockReturnValue(false);
+    vi.stubEnv("NODE_ENV", env);
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(status);
+    expect((res._getJSONData() as HealthBody).checks.redis.ok).toBe(status === 200);
   });
 
   it("answers HEAD with the same status as GET, so HEAD-only monitors work", async () => {
@@ -79,6 +108,7 @@ describe("GET /api/health", () => {
     expect(body.status).toBe("ok");
     expect(body.checks.supabase.ok).toBe(true);
     expect(body.checks.stripe.ok).toBe(true);
+    expect(body.checks.redis.ok).toBe(true);
     expect(body.checks.queue).toEqual({ ok: true, depth: 3, oldestWaitSeconds: 0, waitExceeded: false });
   });
 

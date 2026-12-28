@@ -5,6 +5,7 @@
 import { CspEvaluator } from "csp_evaluator/dist/evaluator.js";
 import { Severity, Type } from "csp_evaluator/dist/finding.js";
 import { CspParser } from "csp_evaluator/dist/parser.js";
+import { isNoAnswer } from "./httpProbe";
 import { buildHttpEvidence, SECURITY_HEADERS, type FindingEvidence } from "../findingEvidence";
 
 export type HeadersResult =
@@ -19,6 +20,8 @@ export type HeadersResult =
       cors: CorsAnalysis;
       infoDisclosure: InfoDisclosureAnalysis;
       smugglingSurface: SmugglingSurfaceAnalysis;
+      /** checkIds a refusal page can't settle (findingLifecycle.ts). */
+      incompleteChecks?: string[];
     }
   | { status: "error"; note: string };
 
@@ -352,10 +355,9 @@ export function buildHeaderAnalysis(res: Response): HeaderAnalysisBundle {
   const missingCount = owaspHeaders.filter((h) => !h.present).length;
   const score = Math.round(((OWASP_HEADERS.length - missingCount) / OWASP_HEADERS.length) * 100);
 
-  // Collect all Set-Cookie headers — fetch() merges them, so split on comma
-  // sequences that look like separate cookies (heuristic: new name= after ;).
-  const rawSetCookie = res.headers.get("set-cookie") ?? "";
-  const setCookieHeaders = rawSetCookie ? rawSetCookie.split(/,(?=[^;]+=)/) : [];
+  // One entry per cookie. Splitting the merged header on commas instead cut
+  // "Expires=Wed, 21 Oct ..." in two and reported the date as a cookie.
+  const setCookieHeaders = res.headers.getSetCookie();
 
   return {
     httpStatus: res.status,
@@ -368,12 +370,20 @@ export function buildHeaderAnalysis(res: Response): HeaderAnalysisBundle {
   };
 }
 
+/** Findings a firewall's refusal or a crash page would hide: it sets none of the site's own cookies or headers. */
+const HIDDEN_BY_ERROR_PAGE = ["headers.csp-weak", "headers.cors-wildcard", "headers.cookie-flags", "headers.info-disclosure", "headers.smuggling-surface"];
+
 export async function checkHeaders(targetUrl: string): Promise<HeadersResult> {
   try {
     const res = await fetch(targetUrl, { redirect: "follow", signal: AbortSignal.timeout(10_000) });
+    if (isNoAnswer(res.status)) {
+      await res.body?.cancel().catch(() => undefined);
+      return { status: "error", note: `The site didn't answer (HTTP ${res.status}), so its headers weren't checked.` };
+    }
+    const refused = res.status === 403 || res.status >= 500;
     // res.url is the page after redirects, which is the one whose headers were judged.
     const evidence = buildHttpEvidence({ url: res.url || targetUrl, status: res.status, headers: res.headers, extraHeaders: SECURITY_HEADERS });
-    return { status: "checked", evidence, ...buildHeaderAnalysis(res) };
+    return { status: "checked", evidence, ...buildHeaderAnalysis(res), ...(refused ? { incompleteChecks: HIDDEN_BY_ERROR_PAGE } : {}) };
   } catch (err) {
     return { status: "error", note: `Header check failed: ${(err as Error).message}` };
   }

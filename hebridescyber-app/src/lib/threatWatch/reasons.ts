@@ -1,8 +1,10 @@
 // Threat Watch verdicts, reasons and confidence, and the plain words each is
-// shown in (docs/THREAT-WATCH.md §3.2, §5.3, §13). Pure and dependency-free,
+// shown in (docs/THREAT-WATCH.md §3.2, §5.3, §13). Pure, and free of server code,
 // so the dashboard imports it as well as the engine.
 //
 // Never "safe": a Not seen verdict always says it isn't proof.
+
+import { AGENT_AVAILABLE } from "../deviceAgent/agentRelease";
 
 export const VERDICTS = ["exposed", "possibly_exposed", "not_seen", "error"] as const;
 export type Verdict = (typeof VERDICTS)[number];
@@ -75,8 +77,11 @@ export type ReasonContext = {
 
 const the = (product: string | null | undefined) => product || "the affected software";
 
-/** The reason in plain words: what we saw and why that gives this verdict. */
-export function reasonText(reason: Reason, ctx: ReasonContext = {}): string {
+/**
+ * The reason in plain words: what we saw and why that gives this verdict.
+ * It suggests the device agent only once there is one to install.
+ */
+export function reasonText(reason: Reason, ctx: ReasonContext = {}, agentAvailable = AGENT_AVAILABLE): string {
   const p = the(ctx.product);
   const v = ctx.version;
   switch (reason) {
@@ -87,13 +92,13 @@ export function reasonText(reason: Reason, ctx: ReasonContext = {}): string {
     case "feature_present":
       return `Exposed: the processor has ${ctx.feature ?? "the feature this flaw needs"}.`;
     case "version_unknown":
-      return `We can see ${p}, but not which version or update it has. Install the device agent on this machine, or check the version yourself.`;
+      return `We can see ${p}, but not which version or update it has. ${agentAvailable ? "Install the device agent on this machine, or check the version yourself." : "Check the version on this machine."}`;
     case "partial_version":
       return `We saw ${p} ${v ?? ""}`.trimEnd() + ", but only part of the version number, so we can't tell whether it has the fix.";
     case "distro_packaged":
       return `We saw ${p} ${v ?? ""}`.trimEnd() + ` packaged by ${ctx.packagedBy ?? "the operating system"}. Distributions often fix flaws without changing the version number, so check your system's updates.`;
     case "patch_level_unknown":
-      return `We can see ${p}, but not whether the update that fixes this is installed. That can't be seen from outside. Install the device agent on this server to find out.`;
+      return `We can see ${p}, but not whether the update that fixes this is installed. That can't be seen from outside. ${agentAvailable ? "Install the device agent on this server to find out." : "Check the installed updates on this server."}`;
     case "conditional_range":
       return `We saw ${p} ${v ?? ""}`.trimEnd() + ", which is affected only in some setups we can't see from here.";
     case "condition_unknown":
@@ -116,6 +121,35 @@ export function reasonText(reason: Reason, ctx: ReasonContext = {}): string {
       return `Couldn't check: ${ctx.note ?? "the information we have is too old to rely on"}.`;
     case "inventory_incomplete":
       return `Couldn't check: ${ctx.note ?? "the device didn't report what this check needs"}.`;
+  }
+}
+
+/**
+ * What would settle it, or put it right: one step. Null when the reason already
+ * says what to do, or when there is nothing to do.
+ */
+export function nextStepText(reason: Reason, kind?: AssetKind): string | null {
+  switch (reason) {
+    case "version_in_range":
+    case "kb_missing":
+      // Kit is known only from the version the customer listed.
+      if (kind === "kit_item") return "Install the fix, then update the version you've listed for this kit.";
+      return "Install the fix, then check again to confirm it.";
+    case "feature_present":
+      return "Follow the fix on the threat's page, then check again.";
+    case "partial_version":
+      return "Look up the full version number on the system itself, and compare it with the affected versions on the threat's page.";
+    case "conditional_range":
+    case "in_range_unconfirmed":
+      return "The threat's page says what the flaw needs. Compare that with how this system is set up, or install the fix if you can't tell.";
+    case "source_failed":
+      return "We'll try again at the next check. If it keeps failing, contact us.";
+    case "source_stale":
+      return "A new scan, or a new report from the device, would settle it.";
+    case "inventory_incomplete":
+      return "The device's next full report would settle it. If this doesn't change, check that the agent is up to date.";
+    default:
+      return null;
   }
 }
 

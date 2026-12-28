@@ -19,9 +19,12 @@
 // is a warning: its assets show Couldn't check, never Not seen.
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { runThreatAlerts } from "../lib/threatWatch/alerts";
+import { runChangeAlerts } from "../lib/threatWatch/changeAlerts";
 import { runWebhookDeliveries } from "../lib/threatWatch/deliveries";
 import { runThreatWatch } from "../lib/threatWatch/runner";
 import { runFixTrackerSweep } from "../lib/threatWatch/sweep";
+import { pollResolvedThreatTickets } from "../lib/threatWatch/threatTickets";
+import { forPublicLog } from "../lib/publicLog";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -47,8 +50,8 @@ async function main() {
       for (const [threatId, c] of affected) console.log(`  ${o.ownerId} ${threatId}: ${c.exposed} exposed, ${c.possibly} possibly, ${c.error} couldn't check`);
     }
   }
-  for (const w of summary.warnings) console.log(`::warning::${w}`);
-  for (const e of summary.errors) console.error(`  - ${e}`);
+  for (const w of summary.warnings) console.log(`::warning::${forPublicLog(w)}`);
+  for (const e of summary.errors) console.error(`  - ${forPublicLog(e)}`);
 
   // The fix tracker (phase 5): settle rechecks, reopen expired accepted risks
   // and stamp missed deadlines, before the alerts read the events.
@@ -56,20 +59,31 @@ async function main() {
   if (!dryRun) {
     const sweep = await runFixTrackerSweep(supabase);
     console.log(`Fix tracker: ${sweep.rechecksSettled} recheck(s) settled, ${sweep.risksExpired} accepted risk(s) expired, ${sweep.breachesStamped} deadline(s) missed.`);
-    for (const e of sweep.errors) console.error(`  - fix tracker: ${e}`);
+    for (const e of sweep.errors) console.error(`  - fix tracker: ${forPublicLog(e)}`);
     sweepErrors = sweep.errors.length;
+    // Tickets (phase 7b): a Threat Watch ticket resolved in the customer's
+    // tracker asks for "check it's fixed". Only that check can confirm a fix.
+    const tickets = await pollResolvedThreatTickets(supabase);
+    if (tickets.asked + tickets.closed > 0) console.log(`Tickets: ${tickets.asked} asked about, ${tickets.resolved} newly resolved, ${tickets.rechecks} recheck(s) queued, ${tickets.deferred} left for the next run, ${tickets.closed} closed after a confirmed fix.`);
+    for (const e of tickets.errors) console.error(`  - tickets: ${forPublicLog(e)}`);
+    sweepErrors += tickets.errors.length;
   }
 
   // Alerts (phase 3) run even when the engine had an error for some account:
   // they read the events the engine did write, and their own watermark.
   const alerts = await runThreatAlerts(supabase, { dryRun, log: (line) => console.log(line) });
   if (alerts.skipped) console.log(`Threat Watch alerts: skipped (${alerts.skipped}).`);
-  for (const e of alerts.errors) console.error(`  - alerts: ${e}`);
+  for (const e of alerts.errors) console.error(`  - alerts: ${forPublicLog(e)}`);
   let deliveryErrors = 0;
   if (!dryRun) {
+    // A likelihood that jumped, or fix advice that changed, for threats already on someone's board.
+    const changed = await runChangeAlerts(supabase);
+    console.log(changed.skipped ? `Threat change alerts: skipped (${changed.skipped}).` : `Threat change alerts: ${changed.changes} recent change(s), ${changed.messagesSent} message(s) sent, ${changed.gaveUp} given up.`);
+    for (const e of changed.errors) console.error(`  - change alerts: ${forPublicLog(e)}`);
+    sweepErrors += changed.errors.length;
     const deliveries = await runWebhookDeliveries(supabase, { worker: `threat-watch-${process.env.GITHUB_RUN_ID ?? "local"}` });
     if (!deliveries.skipped) console.log(`Webhook deliveries: ${deliveries.claimed} claimed, ${deliveries.succeeded} delivered, ${deliveries.retrying} to retry, ${deliveries.dead} given up.`);
-    for (const e of deliveries.errors) console.error(`  - webhooks: ${e}`);
+    for (const e of deliveries.errors) console.error(`  - webhooks: ${forPublicLog(e)}`);
     deliveryErrors = deliveries.errors.length;
   }
   if (summary.errors.length > 0 || sweepErrors > 0 || alerts.errors.length > 0 || deliveryErrors > 0) process.exit(1);

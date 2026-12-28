@@ -13,9 +13,14 @@ import { useAppSession } from "@/components/app-shell/AppShell";
 import { PLAN_LABELS, planIncludes } from "@/lib/planAccess";
 import RequestAudit from "@/components/RequestAudit";
 import TeamSection from "@/components/TeamSection";
+import UsageCard from "@/components/UsageCard";
 import TwoFactor from "@/components/TwoFactor";
+import SignedInDevices from "@/components/SignedInDevices";
 import BrandingSection from "@/components/BrandingSection";
 import AccountDeletion from "@/components/AccountDeletion";
+import AccountExport from "@/components/AccountExport";
+import { graceDate } from "@/components/PaymentNotice";
+import PlanEndNote from "@/components/PlanEndNote";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -24,7 +29,7 @@ import { PageHeader } from "@/components/ui/page-header";
 const PLAN_NAMES: Record<string, string> = { none: "No plan", ...PLAN_LABELS };
 
 export default function AccountPage() {
-  const { email, userId, accessToken, plan, billingPlan, planStatus } = useAppSession();
+  const { email, userId, accessToken, plan, billingPlan, planStatus, graceUntil, planEndsOn, onTrial } = useAppSession();
   const billing = useBillingPortal();
   const [branding, setBranding] = useState<{ logoUrl: string | null; name: string | null } | null>(null);
 
@@ -48,11 +53,13 @@ export default function AccountPage() {
       <PageHeader eyebrow="$ ./account" title="Account" description="Profile, billing, team and sign-in security." />
 
       <Alert variant="info" title="Looking for API keys, webhooks or integrations?">
-        They now live together under{" "}
-        <Link href="/dashboard/integrations" className="font-medium text-neon hover:underline">
-          Integrations
-        </Link>
-        .
+        <p>
+          They now live together under{" "}
+          <Link href="/dashboard/integrations" className="font-medium text-neon hover:underline">
+            Integrations
+          </Link>
+          .
+        </p>
       </Alert>
 
       <Card>
@@ -72,10 +79,13 @@ export default function AccountPage() {
         <CardTitle className="mb-4">plan &amp; billing</CardTitle>
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-lg font-bold text-neon">{PLAN_NAMES[billingPlan] ?? billingPlan}</p>
-            {planStatus === "past_due" && (
-              <p className="mt-1 text-xs text-warning">Payment past due — update your card to avoid losing access.</p>
-            )}
+            <p className="text-lg font-bold text-neon">
+              {PLAN_NAMES[billingPlan] ?? billingPlan}
+              {onTrial && " (free trial)"}
+            </p>
+            <PlanEndNote endsOn={planEndsOn} />
+            {graceUntil && <p className="mt-1 text-xs text-warning">Your last payment failed. Update your card before {graceDate(graceUntil)} to keep your plan running.</p>}
+            {planStatus === "past_due" && <p className="mt-1 text-xs text-warning">Your last payment failed, so your plan is paused. Update your card to start it again.</p>}
             {billingPlan === "none" && (
               <p className="mt-1 text-xs text-cybermuted">
                 You&apos;re on the free tier.{" "}
@@ -85,7 +95,12 @@ export default function AccountPage() {
               </p>
             )}
           </div>
-          {billingPlan !== "none" && (
+          {/* Someone on a trial has nothing in Stripe to manage. */}
+          {onTrial ? (
+            <Button asChild variant="secondary">
+              <Link href="/pricing">Choose a plan</Link>
+            </Button>
+          ) : billingPlan !== "none" && (
             <Button variant="secondary" onClick={billing.open} disabled={billing.loading}>
               {billing.loading ? "Opening…" : "Manage billing"}
             </Button>
@@ -98,6 +113,8 @@ export default function AccountPage() {
         )}
       </Card>
 
+      <UsageCard token={accessToken} />
+
       {planIncludes(plan, "agency") && branding && (
         <BrandingSection token={accessToken} initialLogoUrl={branding.logoUrl} initialBrandName={branding.name} />
       )}
@@ -106,7 +123,19 @@ export default function AccountPage() {
 
       <TwoFactor />
 
+      <SignedInDevices token={accessToken} />
+
       <RequestAudit token={accessToken} />
+
+      <Card>
+        <CardTitle className="mb-4">activity log</CardTitle>
+        <CardDescription>Who changed what on your account: the team, keys, sites, findings and reports. Entries are kept for 12 months.</CardDescription>
+        <Link href="/account/activity" className="mt-4 inline-flex min-h-6 items-center text-sm font-medium text-neon hover:underline max-md:min-h-11">
+          Open the activity log
+        </Link>
+      </Card>
+
+      <AccountExport token={accessToken} />
 
       <AccountDeletion token={accessToken} />
     </div>

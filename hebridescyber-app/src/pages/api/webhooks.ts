@@ -1,9 +1,10 @@
 // Webhook management — GET (list), POST (create), PATCH (change the events a
 // webhook receives), DELETE (remove).
 //
-// Events (migration 094): scan.completed, and Threat Watch's
-// threat.exposure.opened / .changed / .resolved (Pro and up, docs/THREAT-WATCH.md
-// §7.3, §14). A webhook created without `events` gets scan.completed only.
+// Events: scan.completed, scan.failed and findings.new (scanEvents.ts), and
+// Threat Watch's threat.exposure.opened / .changed / .resolved (Pro and up,
+// docs/THREAT-WATCH.md §7.3, §14), and an account with an engagement also has
+// the engagement ones (engagementEvents.ts). A webhook created without `events` gets scan.completed only.
 //
 // Deliberately session-only, mirroring src/pages/api/keys.ts: a webhook can't
 // read account data the way an API key can, but a forged completion event
@@ -14,13 +15,14 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { generateWebhookSecret } from "@/lib/webhooks";
 import { logAuditEvent } from "@/lib/audit";
+import { choicesOffered, engagementOptions, notOneOf } from "@/lib/engagementOptions";
 import { validateNoSsrf } from "@/lib/ownership";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { planGate } from "@/lib/planAccess";
-import { THREAT_EVENT_TYPES, WEBHOOK_EVENT_TYPES } from "@/lib/threatWatch/alertRouting";
+import { THREAT_EVENT_TYPES, WEBHOOK_EVENT_TYPES, offeredEvents } from "@/lib/threatWatch/alertRouting";
 
-const eventsSchema = z.array(z.enum(WEBHOOK_EVENT_TYPES)).min(1, "choose at least one event").max(10);
+const eventsSchema = z.array(z.enum(WEBHOOK_EVENT_TYPES, { error: () => notOneOf(offeredEvents(false)) })).min(1, "choose at least one event").max(10);
 
 const createSchema = z.object({
   url: z.string().url("url must be a valid URL"),
@@ -33,7 +35,7 @@ const updateEventsSchema = z.object({
   events: eventsSchema,
 });
 
-/** Threat Watch events are Pro and up (§14); scan.completed stays on every plan with webhooks. */
+/** Threat Watch events are Pro and up (§14); the scan events are on every plan with webhooks. */
 async function threatEventsAllowed(res: NextApiResponse, ownerId: string, events: readonly string[]): Promise<boolean> {
   if (!events.some((e) => (THREAT_EVENT_TYPES as readonly string[]).includes(e))) return true;
   const gate = await planGate(supabaseAdmin, ownerId, "pro");
@@ -70,13 +72,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       .order("created_at", { ascending: false });
 
     if (error) return respondInternalError(res, "webhooks", error);
-    return res.status(200).json({ webhooks: data ?? [] });
+    return res.status(200).json({ webhooks: data ?? [], ...(await engagementOptions(supabaseAdmin, caller.ownerId, "webhooks")) });
   }
 
   if (req.method === "POST") {
     const body = parseBody(createSchema, req.body, res);
     if (!body) return;
     const { url, name } = body;
+    if (!(await choicesOffered(res, "webhooks", supabaseAdmin, caller.ownerId, "events", body.events ?? [], offeredEvents(false)))) return;
     const events = [...new Set(body.events ?? ["scan.completed"])];
     if (!(await threatEventsAllowed(res, caller.ownerId, events))) return;
 
@@ -143,6 +146,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "PATCH") {
     const body = parseBody(updateEventsSchema, req.body, res);
     if (!body) return;
+    if (!(await choicesOffered(res, "webhooks", supabaseAdmin, caller.ownerId, "events", body.events, offeredEvents(false)))) return;
     const events = [...new Set(body.events)];
     if (!(await threatEventsAllowed(res, caller.ownerId, events))) return;
     const { data, error } = await supabaseAdmin

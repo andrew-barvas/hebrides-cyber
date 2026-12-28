@@ -1,6 +1,6 @@
 # Next steps — session handoff
 
-**Last updated: 2026-11-20.** Read this first in any new session (local or
+**Last updated: 2026-12-23.** Read this first in any new session (local or
 cloud), after `CLAUDE.md` and `docs/SCANNER-CONVENTIONS.md`. It says where
 things stand, the rules that kept biting, the plan in order, and what only
 the owner can do.
@@ -9,10 +9,34 @@ To resume in a cloud session: open the repo `andrew-barvas/hebrides-cyber`,
 branch from `master`, and prompt *"Read hebridescyber-app/docs/NEXT-STEPS.md
 and implement plan item N."* Do one item per session.
 
-## Status and plan — 2026-11-20
+## Status — 2026-12-23
 
-This section replaces the older handovers below as the current plan. They
-stay as history, including the 2026-11-14 plan straight after this section.
+Checked against `master` at `4f5bf369` (#403), with `gh` for run history and
+repository variables. Nothing here was checked in the Azure, Supabase or Stripe
+dashboards. The plan, priorities and launch blockers are in the private docs
+repo ([`PRIVATE-DOCS.md`](PRIVATE-DOCS.md)), folder `docs/audit-2026-12/`.
+
+| Area | State | Evidence |
+|---|---|---|
+| Deploys | Green | `Deploy` passed on 2026-12-23 |
+| Scheduled scans | Running | Green daily since 2026-12-12; `on-demand-scan.yml` last ran 2026-11-30 |
+| Failed scans | Retried twice, then one email | #393 (migration 108), #397 (migration 109) |
+| Threat Watch | **On** in the scheduled jobs | Repository variable `THREAT_WATCH_ENABLED=true` since 2026-12-14. The site has its own setting |
+| Asset register | Phase 1 and tags built | `ASSET_REGISTER_ENABLED` is a setting on the site, which `gh` can't read |
+| Domain ownership | Expires and is re-checked | #383 (migration 107); `reverify-domains.yml` hasn't run yet |
+| Admin panel | Needs two-step sign-in, checked on the server | #380 |
+| Exploit | Built and live for staff, not launched, not to be marketed | What is built: [`PRODUCTS.md`](PRODUCTS.md#exploit). Active testing is switched off (#470), so its scans are passive. `tests/db/engagementRehearsal.db.test.ts` runs whole engagements from request to deleted evidence. Left: the owner's contract, cover, wording and go decision |
+| Phishing awareness | Built, off | `phishing-jobs.yml` is skipped until `PHISHING_ENABLED=true` |
+| Device agent | Built, no release | `src/lib/deviceAgent/agentRelease.json` has `"version": null` |
+| Scanner tool updates | **Failing** since 2026-11-01 | `scanner-tool-updates.yml`; owner item OT-49 |
+
+Migrations up to 117 were on `master` on 2026-12-24 (#412). Check open PRs
+before taking the next number: several PRs wanted the same one that day.
+
+## Status and plan — 2026-11-20 (superseded by the section above)
+
+This section replaced the older handovers below. They stay as history,
+including the 2026-11-14 plan straight after this section.
 Product summaries: [`PRODUCTS.md`](PRODUCTS.md). Every change since
 2026-11-18, in plain English: [`CHANGELOG-2026-11.md`](CHANGELOG-2026-11.md).
 Every workflow and what its failure means: [`WORKFLOWS.md`](WORKFLOWS.md).
@@ -46,7 +70,7 @@ Every workflow and what its failure means: [`WORKFLOWS.md`](WORKFLOWS.md).
 
 | What | Evidence | Fix |
 |---|---|---|
-| Scheduled scans | Failed 2026-11-17 to 19; prowler needs Python below 3.14 | #277 merged; confirm the next scheduled run is green |
+| ~~Scheduled scans~~ Fixed | Failed 2026-11-17 to 19; prowler needs Python below 3.14 | #277 merged; every scheduled run from 2026-12-12 to 2026-12-17 was green (checked 2026-12-18) |
 | Scanner tool-update PRs | `GH_PAT` push fails; since #259 a failed push opens one "needs attention" issue | Owner, OT-49 |
 | Emerging-threat alerts go red on NVD timeouts | 2026-11-13 | Owner, OT-17 (`NVD_API_KEY`) |
 | Sign-up and sign-in links rate-limited | Supabase's built-in SMTP | Owner, OT-57 |

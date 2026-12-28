@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import InstantCheck from "./InstantCheck";
+import { checkedSite } from "@/lib/checkedSite";
 
 const result = { target: "https://example.com", score: 90, counts: { critical: 0, high: 0, medium: 1, low: 0, info: 0 }, total: 1, findings: [{ severity: "medium", title: "No DMARC record", detail: "d" }], hidden: 0, checkedAt: "2026-11-14T00:00:00Z" };
 
@@ -34,6 +35,18 @@ describe("InstantCheck", () => {
     render(<InstantCheck initialUrl="example.com" />);
     await waitFor(() => expect(screen.getByText("No DMARC record")).toBeInTheDocument());
     expect(screen.queryByText(/Better than/)).toBeNull();
+  });
+
+  it("keeps the site for after sign-up only when they go to create an account", async () => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(result), { status: 200 })));
+    render(<InstantCheck initialUrl="example.com" />);
+    const link = await screen.findByRole("link", { name: "Create a free account" });
+    expect(checkedSite()).toBeNull();
+    fireEvent.click(link);
+    expect(checkedSite()).toBe("https://example.com");
+    // The address stays out of the link, so out of the address bar and our logs.
+    expect(link).toHaveAttribute("href", "/signup");
   });
 
   it("runs a typed-in address, and shows the server's error or a network failure", async () => {

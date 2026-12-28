@@ -107,9 +107,9 @@ export function compareRetireVersions(a: string, b: string): number | null {
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
     const x = pa[i];
     const y = pb[i];
-    if (x === undefined) return typeof y === "string" ? 1 : y === 0 ? 0 : -1;
-    if (y === undefined) return typeof x === "string" ? -1 : x === 0 ? 0 : 1;
-    if (x === y) continue;
+    if (x === y || (x ?? 0) === (y ?? 0)) continue; // a missing part is a zero: 3 = 3.0, and 3 < 3.0.1
+    if (x === undefined) return typeof y === "string" ? 1 : -1;
+    if (y === undefined) return typeof x === "string" ? -1 : 1;
     if (typeof x === "number" && typeof y === "number") return x - y;
     if (typeof x === "number") return 1; // release > pre-release
     if (typeof y === "number") return -1;

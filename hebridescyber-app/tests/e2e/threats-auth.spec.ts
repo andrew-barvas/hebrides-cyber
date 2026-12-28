@@ -105,6 +105,16 @@ test("a Basic customer reaches a threat's fix steps by keyboard alone", async ({
   await expect(page).toHaveURL(/\/dashboard\/threats$/);
 });
 
+test("a late check is said on the board, and beside a threat not checked yet", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "basic" }] });
+  await mockApi(page, {
+    "GET /api/threats": { json: { threats: [{ ...card, yourStatus: null }], check: { lastFinishedAt: new Date(Date.now() - 72 * 3_600_000).toISOString(), late: true, failed: false } } },
+  });
+  await page.goto("/dashboard/threats");
+  await expect(page.getByText("Threat checks are running late")).toBeVisible();
+  await expect(page.getByRole("article", { name: "NemesIIS" }).getByText(/haven't checked your systems against this threat yet\. The last complete check was 3 days ago/)).toBeVisible();
+});
+
 test("a Pro customer sees which of their assets a threat affects, and why", async ({ page }) => {
   await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "pro" }] });
   const api = await mockApi(page, {
@@ -148,7 +158,8 @@ test("a Pro customer works a fix and asks for a recheck, by keyboard", async ({ 
       overdue: false,
       timeline: timeline(),
       history: [{ at: opened, kind: "opened", from: null, to: "open", actor: null, detail: {} }],
-      risk: { available: true, pending: null, accepted: null, canRequest: true, canDecide: false, selfApproval: false },
+      risk: { available: true, pending: null, accepted: null, statement: null, canRequest: true, canRequestNotAffected: false, canDecide: false, selfApproval: false },
+      ticket: { available: false, link: null, canCreate: false },
       checklist: [],
       mitigations: { available: true, active: [], canEdit: true },
       recheck: {
@@ -288,6 +299,11 @@ test("an admin dry-runs and publishes a KEV draft as version 1", async ({ page }
   await expect(editor.getByText(/would make 3 assets Exposed and 1 Possibly exposed across 2 accounts/)).toBeVisible();
 
   await editor.getByLabel("Change note (optional, shown in the version history)").fill("First version");
+  // Publishing asks first, naming the public page.
+  page.once("dialog", (dialog) => {
+    expect(dialog.message()).toContain("/threats/");
+    void dialog.accept();
+  });
   await editor.getByRole("button", { name: "Publish saved draft" }).click();
   await expect(page.getByText("Published as version 1.")).toBeVisible();
   await expect(editor.getByText(/v1 · 2026-12-14 10:00/)).toBeVisible();

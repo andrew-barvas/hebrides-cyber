@@ -4,10 +4,11 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Privacy Policy — Hebrides Cyber",
   description: "How Hebrides Cyber collects, uses, and protects your personal data.",
+  alternates: { canonical: "/privacy" },
 };
 
 const LAST_UPDATED = "December 2026";
-const CONTACT_EMAIL = "hello@hebridescyber.co.uk";
+const CONTACT_EMAIL = "admin@hebridescyber.co.uk";
 const COMPANY = "Hebrides Cyber";
 const COMPANY_LOCATION = "Scotland, UK";
 
@@ -49,12 +50,15 @@ export default function PrivacyPage() {
             <li>Email address (used for authentication and service communications)</li>
             <li>Full name and company name (optional, entered in your profile)</li>
             <li>Authentication metadata (sign-in timestamps, MFA enrolment) managed by Supabase Auth</li>
+            <li>The names of your clients, if you use the client list, and which of your sites are theirs. Deleting a client deletes its name from the list, and any report scheduled for them</li>
+            <li>The email addresses you ask us to send scheduled reports to</li>
           </ul>
 
           <h3>2b. Scan data</h3>
           <p>
             When you run a security scan we record the target URL, scan results (TLS grade, header findings,
-            DNS records, exposed paths, vulnerability findings), a computed score, and an AI-generated summary.
+            DNS records, exposed paths, vulnerability findings, how quickly the page loaded, what it loaded from
+            other sites, accessibility problems), a computed score, and an AI-generated summary.
             <strong> Scan targets must be domains you own or are authorised to test</strong> — by submitting
             a scan you confirm this.
           </p>
@@ -103,9 +107,39 @@ export default function PrivacyPage() {
             of the action, such as the email address of someone you invite.
           </p>
           <p>
-            If you set up webhooks for Threat Watch, we keep a log of each event we send: its content (which
-            can include the name of the affected website or device), the delivery status, your server&apos;s
+            If you set up webhooks for Threat Watch, failed scans or new findings, we keep a log of each event
+            we send for 30 days: its content (which can include the address of the affected website, the name of
+            a device and the titles of findings), the delivery status, your server&apos;s
             response code, any error and the timing.
+          </p>
+
+          <h3>2i. Microsoft 365 connection</h3>
+          <p>
+            Connecting Microsoft 365 is optional. An administrator in your organisation gives our application
+            read-only access on Microsoft&apos;s own consent page, then signs in so we can confirm they are an
+            administrator. We store your organisation&apos;s Microsoft tenant ID and when it was connected.
+            We never see their password, and we do not store the access tokens Microsoft gives us.
+          </p>
+          <p>
+            During a scan we read security settings from Microsoft: sign-in, password and guest access
+            policies, who holds the Global Administrator role, your domains, and whether sign-in logs are
+            available. For each active user account we also read the user name and the inbox rules, to find
+            rules that forward email outside your organisation. We do not read emails, files, calendars or
+            chats.
+          </p>
+          <p>
+            The results are saved with the scan. They can include the user names of Global Administrators and
+            of people whose mailboxes forward email outside your organisation, and the addresses it is
+            forwarded to. You can disconnect at any time on the Integrations page, and we then stop reading
+            your settings. To withdraw the permission itself, an administrator deletes the Hebrides Cyber
+            application in the Microsoft Entra admin center.
+          </p>
+
+          <h3>2j. Threat emails without an account</h3>
+          <p>
+            If you ask on our threats page to follow a vendor, product or search, we store your email address, what
+            you follow and which entries we have already sent you. We email you one link to confirm, and nothing more
+            unless you use it. Every email has a link to stop, and stopping deletes your address from this list.
           </p>
 
           <h2>3. Why we process your data (legal basis)</h2>
@@ -117,12 +151,15 @@ export default function PrivacyPage() {
             <tbody>
               <tr><td>Account &amp; authentication</td><td>Providing the service</td><td>Contract</td></tr>
               <tr><td>Scan data</td><td>Delivering scan results and reports</td><td>Contract</td></tr>
+              <tr><td>Microsoft 365 settings and user names</td><td>Checking your organisation&apos;s accounts for security weaknesses</td><td>Contract; legitimate interests for your staff&apos;s accounts</td></tr>
               <tr><td>Contact enquiries</td><td>Responding to your enquiry</td><td>Legitimate interests</td></tr>
+              <tr><td>Threat emails without an account</td><td>Sending the emails you asked for</td><td>Consent</td></tr>
               <tr><td>Billing</td><td>Processing subscription payments</td><td>Contract</td></tr>
               <tr><td>Analytics</td><td>Improving the site</td><td>Consent</td></tr>
               <tr><td>Server logs</td><td>Security and operations</td><td>Legitimate interests</td></tr>
               <tr><td>Error reports</td><td>Finding and fixing faults</td><td>Legitimate interests</td></tr>
               <tr><td>Audit log</td><td>Security and accountability</td><td>Legitimate interests</td></tr>
+              <tr><td>Websites that have had a free trial</td><td>Giving each website one free trial</td><td>Legitimate interests</td></tr>
               <tr><td>Webhook delivery logs</td><td>Delivering events and fixing failed deliveries</td><td>Contract</td></tr>
             </tbody>
           </table>
@@ -136,9 +173,49 @@ export default function PrivacyPage() {
             <li><strong>Microsoft Azure</strong> — hosting, compute, and blob storage</li>
             <li><strong>Google Analytics</strong> — usage analytics (only with your consent)</li>
             <li><strong>Sentry</strong> — error monitoring (technical error reports from the site and our scan jobs)</li>
-            <li><strong>Resend</strong> — transactional email (contact form notifications)</li>
+            <li><strong>Resend</strong> — transactional email (contact form notifications, messages about your account and the threat emails you ask for)</li>
           </ul>
           <p>All processors are bound by data processing agreements and process data only on our instructions.</p>
+
+          <h3>Website lookups</h3>
+          <p>
+            When we scan a website, some checks look it up with outside services that hold public security
+            and internet records. Depending on the scan, we send:
+          </p>
+          <ul>
+            <li>the web address to <strong>Google Safe Browsing</strong>, to see if it is listed for malware or phishing</li>
+            <li>the site&apos;s IP address to <strong>Shodan</strong>, to see which services and known weaknesses are publicly recorded for it</li>
+            <li>
+              the domain name to <strong>Cloudflare</strong> (to find its IP address), <strong>crt.sh</strong> and
+              similar public certificate and DNS databases (to find its subdomains), the{" "}
+              <strong>Internet Archive</strong> (to find old pages) and the domain&apos;s own <strong>registry</strong>{" "}
+              (to check its registration)
+            </li>
+          </ul>
+          <p>
+            Some deeper scans also test whether your site can be made to contact an outside server. By default
+            that server is run by <strong>ProjectDiscovery</strong>, which can then see that your site contacted it.
+          </p>
+          <p>
+            We do not send them your name, your account details or your scan results. Like the services below, they
+            answer our lookups and are not processors working on our instructions.
+          </p>
+
+          <h3>Software package lookups</h3>
+          <p>
+            If you connect a code repository, or we find JavaScript libraries on your website, we check the
+            software packages you use against public databases to find known vulnerabilities, licence details
+            and suspicious packages. To do this we send the names and version numbers of those packages,
+            including any private packages listed in your repository, to{" "}
+            <a href="https://osv.dev" target="_blank" rel="noreferrer">OSV.dev</a> and{" "}
+            <a href="https://deps.dev" target="_blank" rel="noreferrer">deps.dev</a> (both run by Google), and
+            some of the names to the public package registries{" "}
+            <a href="https://www.npmjs.com" target="_blank" rel="noreferrer">npm</a> and{" "}
+            <a href="https://pypi.org" target="_blank" rel="noreferrer">PyPI</a>. We do not send them your source
+            code, your account details or the name of your repository. These are public services that answer
+            our lookups, not processors working on our instructions. If you don&apos;t want this check to run
+            on your code, don&apos;t connect a repository.
+          </p>
 
           <h2>5. International transfers</h2>
           <p>
@@ -151,10 +228,13 @@ export default function PrivacyPage() {
           <ul>
             <li><strong>Account data:</strong> for as long as your account is active, then deleted within 30 days of account closure.</li>
             <li><strong>Scan results:</strong> retained for 12 months then purged automatically.</li>
+            <li><strong>Microsoft 365 connection:</strong> the tenant ID, until you disconnect or your account is erased. Results are kept as part of the scan.</li>
             <li><strong>Contact enquiries:</strong> retained for 12 months, then deleted.</li>
+            <li><strong>Threat emails without an account:</strong> until you stop them. A request you don&apos;t confirm is deleted after 7 days.</li>
             <li><strong>PDF reports</strong> stored in Azure Blob Storage: deleted after 90 days.</li>
             <li><strong>Server logs:</strong> up to 30 days.</li>
             <li><strong>Audit log:</strong> retained for 12 months, then deleted. If we erase your account sooner, we remove your user ID and email address from it.</li>
+            <li><strong>Free trials:</strong> a scrambled code made from your website&apos;s address, and the date its trial started, kept for 12 months from that date even if your account is deleted. It isn&apos;t linked to your account, and we use it only to give each website one free trial.</li>
             <li><strong>Webhook delivery logs:</strong> deleted after 30 days.</li>
           </ul>
 
@@ -170,14 +250,14 @@ export default function PrivacyPage() {
             <li><strong>Withdraw consent</strong> for analytics at any time without affecting prior processing</li>
           </ul>
           <p>
-            To exercise any of these rights, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+            You can download a copy of your data from your Account page. To exercise any of these rights, email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
             We will respond within 30 days. You also have the right to lodge a complaint with the
             UK&apos;s supervisory authority, the{" "}
             <a href="https://ico.org.uk" target="_blank" rel="noreferrer">Information Commissioner&apos;s Office (ICO)</a>.
           </p>
 
           <h2>8. Cookies</h2>
-          <p>We use the following cookies:</p>
+          <p>We use the following cookies, and similar storage in your browser:</p>
           <div className="overflow-x-auto">
           <table>
             <thead>
@@ -186,6 +266,10 @@ export default function PrivacyPage() {
             <tbody>
               <tr><td><code>hc-theme</code></td><td>Saves your light/dark theme preference</td><td>1 year</td><td>No (functional)</td></tr>
               <tr><td><code>hc-cookie-consent</code></td><td>Records your cookie consent choice</td><td>1 year</td><td>No (functional)</td></tr>
+              <tr><td><code>hc-checked-site</code></td><td>If you choose to create an account after a free website check, keeps the address you checked so you needn&apos;t type it again</td><td>1 day</td><td>No (functional)</td></tr>
+              <tr><td><code>hc-last-used</code></td><td>Once you&apos;ve signed in, the time you last used the dashboard, so it can hide itself when nobody is there</td><td>Until you clear it</td><td>No (functional)</td></tr>
+              <tr><td><code>hc-install-hint</code></td><td>Remembers that you dismissed the &ldquo;add to your home screen&rdquo; tip</td><td>Until you clear it</td><td>No (functional)</td></tr>
+              <tr><td>Offline page (<code>hc-offline-v1</code>)</td><td>Once you&apos;ve signed in, shows a message when you have no connection. Holds that one page, none of your data</td><td>Until you clear it</td><td>No (functional)</td></tr>
               <tr><td>Supabase auth cookies</td><td>Maintains your signed-in session</td><td>Session / 7 days</td><td>No (essential)</td></tr>
               <tr><td>Google Analytics (<code>_ga</code>, <code>_gid</code>)</td><td>Usage analytics</td><td>Up to 2 years</td><td>Yes</td></tr>
             </tbody>

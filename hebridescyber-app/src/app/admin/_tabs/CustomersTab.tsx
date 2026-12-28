@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Customer, CustomerDetail, statusBadge, reltime, apiFetch, UsageRow, AdminInput, AdminSelect } from "../_shared";
+import UsageTable from "@/components/UsageTable";
+import { planEndDate } from "@/lib/planEndDate";
 import { SUBSCRIPTION_PLANS } from "@/lib/planAccess";
 
 export default function CustomersTab({ token }: { token: string }) {
@@ -87,6 +89,7 @@ export default function CustomersTab({ token }: { token: string }) {
                     {c.plan_source === "admin" && (
                       <span className="ml-1 rounded-sm bg-amber-400/10 px-1 text-[10px] normal-case text-amber-400">manual</span>
                     )}
+                    {c.plan_source === "trial" && <span className="ml-1 rounded-sm bg-neon/10 px-1 text-[10px] normal-case text-neon">trial</span>}
                   </td>
                   <td className="px-4 py-2.5">{c.subscription_status ? statusBadge(c.subscription_status) : "—"}</td>
                   <td className="px-4 py-2.5 text-cybertext/70">{c.scan_count}</td>
@@ -130,6 +133,7 @@ function CustomerDetailPanel({
   const [plan, setPlan] = useState<string>("basic");
   const [status, setStatus] = useState<string>("active");
   const [reason, setReason] = useState("");
+  const [endsOn, setEndsOn] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -139,6 +143,7 @@ function CustomerDetailPanel({
       setDetail(data);
       setPlan(data.subscription?.plan ?? "basic");
       setStatus(data.subscription?.status ?? "active");
+      setEndsOn(data.subscription?.status === "active" ? (data.subscription.plan_ends_on ?? "") : "");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -153,7 +158,7 @@ function CustomerDetailPanel({
     try {
       await apiFetch("/api/admin/subscription", token, {
         method: "PATCH",
-        body: JSON.stringify({ ownerId, plan, status, reason: reason.trim() }),
+        body: JSON.stringify({ ownerId, plan, status, reason: reason.trim(), endsOn: status === "active" && endsOn ? endsOn : null }),
       });
       setReason("");
       await load();
@@ -168,7 +173,7 @@ function CustomerDetailPanel({
   if (error) return <p className="text-sm text-red-400">{error}</p>;
   if (!detail) return <p className="font-mono text-sm text-cybermuted">// loading…</p>;
 
-  const { user, subscription, scans, scanCount, usage } = detail;
+  const { user, subscription, scans, scanCount, usage, monthly } = detail;
 
   return (
     <div className="space-y-6">
@@ -194,9 +199,13 @@ function CustomerDetailPanel({
           {subscription?.source === "admin" && (
             <span className="rounded-sm bg-amber-400/10 px-1 text-[10px] text-amber-400">manually granted</span>
           )}
+          {subscription?.source === "trial" && <span className="rounded-sm bg-neon/10 px-1 text-[10px] text-neon">free trial</span>}
         </div>
         {subscription?.grant_reason && (
           <p className="mt-1 text-xs text-cybermuted">Reason on file: {subscription.grant_reason}</p>
+        )}
+        {subscription?.plan_ends_on && (
+          <p className="mt-1 text-xs text-cybermuted">Last day: {planEndDate(subscription.plan_ends_on)}</p>
         )}
         {subscription?.stripe_customer_id && (
           <p className="mt-1 font-mono text-xs text-cybermuted">Stripe: {subscription.stripe_customer_id}</p>
@@ -205,7 +214,8 @@ function CustomerDetailPanel({
         <div className="mt-4 space-y-3 border-t border-cyberborder/50 pt-4">
           <p className="text-xs text-cybertext/50">
             Override this customer&apos;s plan without Stripe (comps, pilots, support goodwill). A real Stripe
-            checkout later always takes precedence over a manual grant.
+            checkout later always takes precedence over a manual grant. With a last day set, the plan ends by
+            itself after it and the customer gets one email. Nobody is charged.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <AdminSelect value={plan} onChange={(e) => setPlan(e.target.value)}>
@@ -214,6 +224,12 @@ function CustomerDetailPanel({
             <AdminSelect value={status} onChange={(e) => setStatus(e.target.value)}>
               {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
             </AdminSelect>
+            {status === "active" && (
+              <label className="flex items-center gap-2 text-xs text-cybermuted">
+                Last day (optional)
+                <AdminInput type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} />
+              </label>
+            )}
             <AdminInput
               placeholder="Reason (required, kept in the audit log)"
               className="min-w-64 flex-1"
@@ -241,6 +257,11 @@ function CustomerDetailPanel({
             <UsageRow label="Free-tier scans (no active plan)" count={usage.freeScans.count} cap={usage.freeScans.allowed} />
           )}
         </div>
+      </div>
+
+      <div className="rounded-xl border border-cyberborder bg-cyberpanel p-5">
+        <h3 className="mb-3 font-mono text-xs uppercase tracking-wide text-cybermuted">// usage by month</h3>
+        {monthly ? <UsageTable usage={monthly} /> : <p className="text-sm text-warning">Couldn&apos;t load this customer&apos;s usage.</p>}
       </div>
 
       <div className="rounded-xl border border-cyberborder bg-cyberpanel p-5">

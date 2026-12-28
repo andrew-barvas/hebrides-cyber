@@ -13,6 +13,10 @@ import (
 type Config struct {
 	Server string `json:"server"`
 	Token  string `json:"token"`
+	// PreviousToken is the token the last report was sent with. The server
+	// keeps it working until Token is first used, so it is the way back if
+	// Token never took effect.
+	PreviousToken string `json:"previous_token,omitempty"`
 }
 
 // DefaultPath is the machine-wide config file for goos. getenv is os.Getenv
@@ -49,8 +53,7 @@ func Load(path string) (Config, error) {
 }
 
 // Save writes the config readable by its owner only (0600; on Windows the
-// ProgramData ACL applies, and the packaging step tightens it to
-// Administrators and SYSTEM).
+// folder's ACL applies, which install.ps1 sets to Administrators and SYSTEM).
 func Save(path string, c Config) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -60,8 +63,26 @@ func Save(path string, c Config) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	if err := writeSynced(tmp, data); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// writeSynced puts the file on disk before returning, so losing power during
+// a token renewal leaves the old file or the new one, never an empty one.
+func writeSynced(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }

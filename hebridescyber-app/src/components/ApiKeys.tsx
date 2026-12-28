@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/input";
-import { API_SCOPES, DEFAULT_KEY_SCOPES, SCOPE_LABELS, type ApiScope } from "@/lib/apiScopes";
+import { API_SCOPES, DEFAULT_KEY_SCOPES, SCOPE_LABELS, UNLAUNCHED_SCOPES, offeredScopes, type ApiScope } from "@/lib/apiScopes";
 
 type ApiKey = {
   id: string;
@@ -21,10 +21,25 @@ type ApiKey = {
   scopes?: ApiScope[];
 };
 
-function ScopeChecks({ value, onChange }: { value: ApiScope[]; onChange: (next: ApiScope[]) => void }) {
+function AssistantNote({ scopes }: { scopes: ApiScope[] }) {
+  // No assistant tool reads penetration tests, so that scope alone gives it nothing.
+  const readsSomething = scopes.some((s) => s.endsWith(":read") && s !== "assistant:read" && s !== "engagements:read");
+  return (
+    <p role="note" className="w-full text-xs leading-relaxed text-cybertext/70">
+      An AI assistant you give this key to can read what its Read scopes cover: for example your sites, open findings and how to fix them. It can&apos;t start a scan or change anything through this connection. What it reads goes to the company that runs it, so check you&apos;re happy with that first. Make a separate key for it, with only Read scopes ticked.
+      {!readsSomething && <strong className="font-semibold"> Also tick at least one Read scope, or it will have nothing to read.</strong>}{" "}
+      <Link href="/docs/api#assistant" className="text-neon hover:underline">How to set it up</Link>
+    </p>
+  );
+}
+
+function ScopeChecks({ value, onChange, engagements }: { value: ApiScope[]; onChange: (next: ApiScope[]) => void; engagements: boolean }) {
+  const offered = offeredScopes(engagements);
+  // One the key already has is always shown, so it can be taken away.
+  const shown = API_SCOPES.filter((s) => offered.includes(s) || value.includes(s));
   return (
     <fieldset className="flex w-full flex-wrap gap-3" aria-label="What this key can do">
-      {API_SCOPES.map((scope) => (
+      {shown.map((scope) => (
         <label key={scope} className="flex items-center gap-1 text-xs text-cybertext/70" title={SCOPE_LABELS[scope].help}>
           <input
             type="checkbox"
@@ -34,11 +49,19 @@ function ScopeChecks({ value, onChange }: { value: ApiScope[]; onChange: (next: 
           {SCOPE_LABELS[scope].label}
         </label>
       ))}
+      {shown
+        .filter((s) => UNLAUNCHED_SCOPES.includes(s))
+        .map((s) => (
+          <p key={s} className="w-full text-xs text-cybermuted">
+            {SCOPE_LABELS[s].label}: {SCOPE_LABELS[s].help}
+          </p>
+        ))}
+      {value.includes("assistant:read") && <AssistantNote scopes={value} />}
     </fieldset>
   );
 }
 
-function ScopeEditor({ apiKey, token, onSaved }: { apiKey: ApiKey; token: string; onSaved: () => Promise<void> }) {
+function ScopeEditor({ apiKey, token, engagements, onSaved }: { apiKey: ApiKey; token: string; engagements: boolean; onSaved: () => Promise<void> }) {
   const [draft, setDraft] = useState<ApiScope[]>(apiKey.scopes ?? [...DEFAULT_KEY_SCOPES]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +87,7 @@ function ScopeEditor({ apiKey, token, onSaved }: { apiKey: ApiKey; token: string
 
   return (
     <div className="mt-3 w-full space-y-2 rounded-md border border-cyberborder bg-cyberbg p-3">
-      <ScopeChecks value={draft} onChange={setDraft} />
+      <ScopeChecks value={draft} onChange={setDraft} engagements={engagements} />
       {error && <p className="text-xs text-danger" role="alert">{error}</p>}
       <Button size="sm" onClick={save} disabled={saving || draft.length === 0}>
         {saving ? "Saving…" : "Save scopes"}
@@ -181,6 +204,8 @@ export default function ApiKeys({ token }: { token: string }) {
   const [copied, setCopied] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [scopesId, setScopesId] = useState<string | null>(null);
+  /** The account has an engagement, so its scope is offered. */
+  const [engagements, setEngagements] = useState(false);
   const [newScopes, setNewScopes] = useState<ApiScope[]>([...DEFAULT_KEY_SCOPES]);
 
   const load = useCallback(async () => {
@@ -189,6 +214,7 @@ export default function ApiKeys({ token }: { token: string }) {
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not load API keys");
       setKeys(body.keys ?? []);
+      setEngagements(body.engagement_options === true);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -259,6 +285,10 @@ export default function ApiKeys({ token }: { token: string }) {
         <Link href="/docs/ci" className="text-neon hover:underline">
           CI setup guide
         </Link>
+        . Every route is in the{" "}
+        <Link href="/docs/api" className="text-neon hover:underline">
+          API reference
+        </Link>
         .
       </p>
 
@@ -306,7 +336,7 @@ export default function ApiKeys({ token }: { token: string }) {
         >
           {creating ? "Creating…" : "Create key"}
         </button>
-        <ScopeChecks value={newScopes} onChange={setNewScopes} />
+        <ScopeChecks value={newScopes} onChange={setNewScopes} engagements={engagements} />
       </form>
 
       {loading ? (
@@ -363,6 +393,7 @@ export default function ApiKeys({ token }: { token: string }) {
                 <ScopeEditor
                   apiKey={k}
                   token={token}
+                  engagements={engagements}
                   onSaved={async () => {
                     setScopesId(null);
                     await load();

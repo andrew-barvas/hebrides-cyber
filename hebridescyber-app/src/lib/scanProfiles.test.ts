@@ -1,4 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+
+// These cover what runs with active testing on; activeTesting.test.ts covers it off.
+vi.mock("@/lib/activeTesting", async (original) => ({ ...(await original<typeof import("@/lib/activeTesting")>()), activeTestingEnabled: () => true }));
 import { resolveToolConfig, enablesOffensiveTools, isNonIntrusiveProfile, EXTENDED_TOOL_NAMES, OFFENSIVE_ONLY_TOOLS, EXCLUDED_FROM_FULL, EXPOSURE_TOOLS } from "./scanProfiles";
 import { runZap } from "../worker/tools/zap";
 

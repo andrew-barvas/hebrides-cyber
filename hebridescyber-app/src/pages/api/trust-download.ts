@@ -65,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select("id");
   if (countError) return respondInternalError(res, "trust-download", countError);
   if (!counted || (counted as unknown[]).length === 0) return refuse(res, "This download link is busy. Try again in a moment.");
-  await logAuditEvent(supabaseAdmin, { actorId: d.owner, action: "trust_document.downloaded", resourceType: "trust_document", resourceId: d.id, metadata: { requestId: request.id } });
+  await logAuditEvent(supabaseAdmin, { actorId: null, ownerId: d.owner, action: "trust_document.downloaded", resourceType: "trust_document", resourceId: d.id, metadata: { requestId: request.id } });
 
   for (const [k, v] of Object.entries(pdfHeaders(d.title, bytes.length))) res.setHeader(k, v);
   return res.status(200).send(bytes);

@@ -90,6 +90,8 @@ const KEY_TABLES: TableSpec[] = [
   { table: "threat_exposure_mitigations", ownerCol: "owner", insert: `insert into threat_exposure_mitigations (owner, exposure_id, description) values ($1, '${EXP_A}', 'Blocked at the firewall')` },
   { table: "exposure_rechecks", ownerCol: "owner", insert: "insert into exposure_rechecks (owner, target_url, target_host, reason) values ($1, 'https://new.test', 'new.test', 'kev')" },
   { table: "kev_alerts", ownerCol: "owner", insert: "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-77')" },
+  { table: "engagement_contacts", ownerCol: "owner", insert: `insert into engagement_contacts (engagement_id, owner, kind, name, email, added_by) values ('${ENG_A}', $1, 'emergency', 'n', 'n@x.test', $1)` },
+  { table: "engagement_testing_windows", ownerCol: "owner", insert: `insert into engagement_testing_windows (engagement_id, owner, starts_at, ends_at, added_by) values ('${ENG_A}', $1, now(), now() + interval '1 hour', $1)` },
 ];
 
 // Tables a logged-in user may only READ (the server writes with the service
@@ -107,10 +109,11 @@ const SERVICE_WRITE_ONLY = [
   "assets", "asset_sources", "asset_events",
   "account_tags", "asset_tags", "saved_views", "threat_exposure_mitigations",
   "exposure_rechecks", "kev_alerts",
+  "engagement_contacts", "engagement_testing_windows",
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "version_reads"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -118,6 +121,17 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   contact_enquiries: { sql: "insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', $1::text)", param: "m" },
   uptime_integrations: { sql: "insert into uptime_integrations (owner, provider, api_key) values ($1, 'uptimerobot', 'k')", param: A },
   asset_sync_runs: { sql: "insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", param: A },
+  asset_list_checks: { sql: "insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", param: A },
+  job_clock: { sql: "insert into job_clock (workflow, slot) values ('uptime.yml' || $1, now())", param: A },
+  agent_retired_tokens: { sql: "insert into agent_retired_tokens (token_hash, device_id) values (repeat('c', 64), $1)", param: A },
+  audit_log_seals: { sql: "insert into audit_log_seals (day, entries, digest, seal) values (current_date, 0, repeat('a', 64), repeat($1::text, 64))", param: "b" },
+  audit_log_explained: { sql: "insert into audit_log_explained (kind, day, note) values ('day', current_date, $1)", param: "a note long enough" },
+  audit_log_check: { sql: "insert into audit_log_check (checked_at, ok) values (now(), $1::boolean)", param: "true" },
+  trial_sites: { sql: "insert into trial_sites (site_hash) values (repeat($1::text, 64))", param: "d" },
+  clients: { sql: "insert into clients (owner, name) values ($1, 'New client')", param: A },
+  client_sites: { sql: "insert into client_sites (owner, host, client_id) values ($1, 'new.test', gen_random_uuid())", param: A },
+  usage_monthly: { sql: "insert into usage_monthly (owner, month, kind) values ($1, '2026-01-01', 'api_call')", param: A },
+  trials: { sql: "insert into trials (owner, site, ends_on) values ($1, 'x.test', current_date)", param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
 };
 
@@ -175,6 +189,8 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into engagement_scope_hosts (engagement_id, owner, host, included, added_by) values ($1, $2, $3, true, $2)", [eng, o, h]);
       await q("insert into exploit_chains (owner, engagement_id, chain_set, chain_count, model_version, catalogue_version) values ($1, $2, '{}', 0, 'exp-v1', 'pc-test')", [o, eng]);
       await q("insert into exploit_simulations (owner, engagement_id, requested_by, plan, model_version) values ($1, $2, $1, '{}', 'exp-v1')", [o, eng]);
+      await q("insert into engagement_contacts (engagement_id, owner, kind, name, email, added_by) values ($1, $2, 'emergency', 'n', 'n@x.test', $2)", [eng, o]);
+      await q("insert into engagement_testing_windows (engagement_id, owner, starts_at, ends_at, added_by) values ($1, $2, now(), now() + interval '1 hour', $2)", [eng, o]);
       const qn = o === A ? QN_A : QN_B;
       await q("insert into questionnaires (id, owner, name, source_format, question_column) values ($1, $2, 'supplier.xlsx', 'xlsx', 1)", [qn, o]);
       await q("insert into questionnaire_answers (questionnaire_id, owner, row_index, question, status) values ($1, $2, 0, 'Do you enforce MFA?', 'accepted')", [qn, o]);
@@ -193,6 +209,10 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await q("insert into asset_tags (asset_id, tag_id, owner) values ($1, $2, $3)", [asset.rows[0].id, tag.rows[0].id, o]);
       }
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'monitored_target', now())", [o]);
+      await q("insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'threat_watch', true)", [o]);
+      await q("insert into job_clock (workflow, slot) values ($1, now())", [`job-${o}.yml`]);
+      const agent = await q("insert into agent_devices (owner, name, token_hash, token_prefix) values ($1, 'PC', encode(sha256($2::bytea), 'hex'), 'hcd_x') returning id", [o, `now-${o}`]);
+      await q("insert into agent_retired_tokens (token_hash, device_id) values (encode(sha256($1::bytea), 'hex'), $2)", [`old-${o}`, agent.rows[0].id]);
       const job = await q("insert into scan_jobs (owner, target_url, scan_profile) values ($1, $2, 'exposure') returning id", [o, `https://${h}`]);
       const recheck = await q("insert into exposure_rechecks (owner, target_url, target_host, reason, scan_job_id) values ($1, $2, $3, 'kev', $4) returning id", [o, `https://${h}`, h, job.rows[0].id]);
       await q("insert into emerging_threat_alerts (owner, target_host, cve_id, confidence, product, recheck_id, recheck_status, match_tech, match_ranges) values ($1, $2, 'CVE-2099-9', 'affected', 'OpenSSH', $3, 'queued', 'svc:22/tcp', '[{\"source\":\"nvd\",\"endExcluding\":\"9.8\"}]')", [o, h, recheck.rows[0].id]);
@@ -210,6 +230,14 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into threat_rechecks (owner, exposure_id, asset_id, checks, scan_job_id, status, outcome, settled_at) values ($1, $2, $3, '{http.banner}', gen_random_uuid(), 'settled', 'fixed', now())", [o, exposure, asset]);
     }
     await q("insert into audit_logs (actor, action) values ($1, 'scan.started')", [A]);
+    // B's, so that A's refused insert below is refused by the rules and not as a second trial.
+    await q("insert into trials (owner, site, ends_on) values ($1, 'b.test', current_date)", [B]);
+    await q("insert into usage_monthly (owner, month, kind, uses) values ($1, '2026-01-01', 'api_call', 1)", [B]);
+    await q("insert into trial_sites (site_hash) values (repeat('c', 64))");
+    await q("with c as (insert into clients (owner, name) values ($1, 'Bakery') returning id) insert into client_sites (owner, host, client_id) select $1, 'b.test', id from c", [B]);
+    await q("insert into audit_log_seals (day, entries, digest, seal) values ('2026-01-01', 0, repeat('a', 64), repeat('b', 64))");
+    await q("insert into audit_log_check (checked_at, ok) values (now(), true)");
+    await q("insert into audit_log_explained (kind, day, note) values ('day', '2026-01-01', 'Seeded for this test')");
     await q("insert into contact_enquiries (name, email, message) values ('n', 'e@x.test', 'm')");
     await q("insert into tool_kill_switches (tool_name, disabled) values ('nuclei', true)");
     await q("insert into email_events (recipient_domain, subject, status) values ('acme.test', 's', 'sent')");
@@ -324,15 +352,278 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
 
   describe("lookout_reports and lookout_report_items", () => {
     it("are service-role-only: admins write and customers read through the API", async () => {
-      await asActor(db, service, async (c) => {
-        await c.query("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date)", [A]);
-      });
-      for (const table of ["lookout_reports", "lookout_report_items"]) {
-        expect(await count(asA, `select 1 from ${table}`)).toBe(0);
-        expect(await count(anon, `select 1 from ${table}`)).toBe(0);
+      // Written for good (asActor rolls back), so there is something not to see.
+      const report = await db.pool.query("insert into lookout_reports (customer, period_start, period_end) values ($1, current_date - 30, current_date) returning id", [A]);
+      try {
+        await db.pool.query("insert into lookout_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
+        await db.pool.query("insert into lookout_report_versions (report_id, customer, version, content, sha256, published_at) values ($1, $2, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, A]);
+        await db.pool.query("insert into certificate_reminders (owner, host, valid_to, stage) values ($1, 'a.example', now(), 7)", [A]);
+        await db.pool.query("insert into threat_searches (owner, query) values ($1, '?q=exchange')", [A]);
+        await db.pool.query("insert into threat_follows (email, query) values ('visitor@example.test', '?q=exchange')");
+        await db.pool.query("insert into pulse_days (owner, day, findings_open) values ($1, current_date, 3)", [A]);
+        await expectServiceRoleOnly(["pulse_days", "lookout_reports", "lookout_report_items", "lookout_report_versions", "certificate_reminders", "threat_searches", "threat_follows"]);
+      } finally {
+        await db.pool.query("delete from lookout_reports where id = $1", [report.rows[0].id]);
+        await db.pool.query("delete from certificate_reminders where owner = $1", [A]);
+        await db.pool.query("delete from threat_searches where owner = $1", [A]);
+        await db.pool.query("delete from threat_follows where email = 'visitor@example.test'");
+        await db.pool.query("delete from pulse_days where owner = $1", [A]);
       }
       const ins = "insert into lookout_reports (customer, period_start, period_end) values (gen_random_uuid(), current_date, current_date)";
       expect((await asActor(db, asA, (c) => attempt(c, ins))).ok).toBe(false);
+    });
+  });
+
+  // Seeded as the superuser: asActor rolls back when it finishes, so rows added
+  // through it would be gone before anyone tried to read them.
+  async function seededEngagement(reference: string, fill: (id: string) => Promise<void>, check: (id: string) => Promise<void>) {
+    const { rows } = await db.pool.query("insert into engagements (owner, reference, created_by) values ($1, $2, $1) returning id", [A, reference]);
+    try {
+      await fill(rows[0].id);
+      await check(rows[0].id);
+    } finally {
+      await db.pool.query("delete from engagements where id = $1", [rows[0].id]);
+    }
+  }
+  /** The row is there, and only the service role can see it. */
+  async function expectServiceRoleOnly(tables: string[]) {
+    for (const table of tables) {
+      expect(await count(service, `select 1 from ${table}`), table).toBeGreaterThan(0);
+      expect(await count(asA, `select 1 from ${table}`), table).toBe(0);
+      expect(await count(anon, `select 1 from ${table}`), table).toBe(0);
+    }
+  }
+
+  describe("engagement_reports and engagement_report_items", () => {
+    it("are service-role-only: admins write and owners read through the API", async () => {
+      await seededEngagement(
+        "ref-report",
+        async (eng) => {
+          const report = await db.pool.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng, A]);
+          await db.pool.query("insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'headers.hsts', 'medium', 'Missing HSTS', 1)", [report.rows[0].id]);
+          await db.pool.query("insert into engagement_report_versions (report_id, engagement_id, owner, version, content, sha256, published_at) values ($1, $2, $3, 1, '{}', repeat('a', 64), now())", [report.rows[0].id, eng, A]);
+        },
+        () => expectServiceRoleOnly(["engagement_reports", "engagement_report_items", "engagement_report_versions"]),
+      );
+      const ins = "insert into engagement_reports (engagement_id, owner) values (gen_random_uuid(), gen_random_uuid())";
+      expect(await asActor(db, asA, (c) => attempt(c, ins))).toMatchObject({ ok: false, code: "42501" });
+    });
+  });
+
+  describe("engagement_coverage, engagement_checklist, engagement_findings and engagement_activity", () => {
+    it("are service-role-only, so a draft finding or an unshared log entry can't be read around the API", async () => {
+      await seededEngagement(
+        "ref-progress",
+        async (eng) => {
+          await db.pool.query("insert into engagement_coverage (engagement_id, area, status) values ($1, 'ATHN', 'done')", [eng]);
+          await db.pool.query("insert into engagement_checklist (engagement_id, test_id, status) values ($1, 'WSTG-ATHN-01', 'passed')", [eng]);
+          await db.pool.query("insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:1', 'high', 'Draft')", [eng, A]);
+          await db.pool.query("insert into engagement_activity (engagement_id, owner, host, kind, description, started_at) values ($1, $2, 'a.example', 'manual', 'D', now())", [eng, A]);
+        },
+        () => expectServiceRoleOnly(["engagement_coverage", "engagement_checklist", "engagement_findings", "engagement_activity"]),
+      );
+      const ins = "insert into engagement_coverage (engagement_id, area) values (gen_random_uuid(), 'ATHN')";
+      expect(await asActor(db, asA, (c) => attempt(c, ins))).toMatchObject({ ok: false, code: "42501" });
+    });
+  });
+
+  describe("engagement_retests, engagement_retest_items and engagement_letters", () => {
+    const RETEST = "insert into engagement_retests (engagement_id, owner, authorised_by_name, authorised_by_role, authorised_text, authorised_until) values ($1, $2, 'N', 'R', 'T', now() + interval '30 days') returning id";
+
+    it("are service-role-only, allow one open retest at a time, and hold their findings in place", async () => {
+      await seededEngagement(
+        "ref-retest",
+        async (eng) => {
+          const report = (await db.pool.query("insert into engagement_reports (engagement_id, owner) values ($1, $2) returning id", [eng, A])).rows[0].id;
+          const item = (await db.pool.query("insert into engagement_report_items (report_id, host, check_id, severity, title, priority) values ($1, 'a.example', 'x', 'low', 'T', 1) returning id", [report])).rows[0].id;
+          const retest = (await db.pool.query(RETEST, [eng, A])).rows[0].id;
+          await db.pool.query("insert into engagement_retest_items (retest_id, item_id) values ($1, $2)", [retest, item]);
+          await db.pool.query("insert into engagement_letters (engagement_id, owner, code, details) values ($1, $2, 'ABCDE-FGHJK-MNPQR-STVWX', '{}')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_retests", "engagement_retest_items", "engagement_letters"]);
+          expect(await asActor(db, service, (c) => attempt(c, RETEST, [eng, A]))).toMatchObject({ ok: false, code: "23505" });
+          const replaceItems = "delete from engagement_report_items where report_id = (select id from engagement_reports where engagement_id = $1)";
+          expect(await asActor(db, service, (c) => attempt(c, replaceItems, [eng]))).toMatchObject({ ok: false, code: "23503" });
+        },
+      );
+      // seededEngagement deleted the engagement, retests and all: erasure still works.
+      expect(await count(service, "select 1 from engagement_retests")).toBe(0);
+    });
+  });
+
+  describe("finding_library and imported findings (159)", () => {
+    const LIB = "insert into finding_library (title, severity) values ($1, 'low')";
+    it("the library is service-role-only and holds a title once, whatever its capitals", async () => {
+      await db.pool.query(LIB, ["Weak lock-out"]);
+      try {
+        await expectServiceRoleOnly(["finding_library"]);
+        expect(await asActor(db, service, (c) => attempt(c, LIB, ["WEAK lock-out"]))).toMatchObject({ ok: false, code: "23505" });
+        expect(await asActor(db, { role: "authenticated", uid: A }, (c) => attempt(c, LIB, ["Mine"]))).toMatchObject({ ok: false });
+      } finally {
+        await db.pool.query("delete from finding_library");
+      }
+    });
+
+    it("an imported finding is taken once for each system, and an unknown source isn't", async () => {
+      const ADD = "insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, $3, 'a.example', 'import:nessus:1', 'low', 'T')";
+      await seededEngagement(
+        "ref-import",
+        async (eng) => {
+          await db.pool.query(ADD, [eng, A, "import"]);
+        },
+        async (eng) => {
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, A, "import"]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, ADD.replace("nessus:1", "nessus:2"), [eng, A, "guess"]))).toMatchObject({ ok: false, code: "23514" });
+        },
+      );
+    });
+  });
+
+  describe("engagement_finding_work", () => {
+    it("is service-role-only, holds one row a finding, and can't say a fix is confirmed", async () => {
+      const WORK = "insert into engagement_finding_work (engagement_id, owner, host, check_id, assignee, status) values ($1, $2, 'a.example', $3, $2, $4)";
+      const RETURNED = "insert into engagement_finding_returns (engagement_id, owner, host, check_id, seen_at) values ($1, $2, 'a.example', 'tls.expired', '2027-01-05')";
+      await seededEngagement(
+        "ref-work",
+        async (eng) => {
+          await db.pool.query(WORK, [eng, A, "manual:1", "fixed"]);
+          await db.pool.query(RETURNED, [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_finding_work", "engagement_finding_returns"]);
+          // Told once each time it comes back.
+          expect(await asActor(db, service, (c) => attempt(c, RETURNED, [eng, A]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:1", "open"]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, WORK, [eng, A, "manual:2", "confirmed_fixed"]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, asA, (c) => attempt(c, WORK, [eng, A, "manual:3", "open"]))).toMatchObject({ ok: false, code: "42501" });
+        },
+      );
+      // seededEngagement deleted the engagement: this went with it.
+      expect(await count(service, "select 1 from engagement_finding_work")).toBe(0);
+    });
+  });
+
+  describe("cve_likelihood", () => {
+    it("is service-role-only and holds at most 60 points a flaw", async () => {
+      await db.pool.query("insert into cve_likelihood (cve_id, points) values ('CVE-2099-30000', '[[\"2026-12-25\", 0.1]]')");
+      await expectServiceRoleOnly(["cve_likelihood"]);
+      await db.pool.query("delete from cve_likelihood where cve_id = 'CVE-2099-30000'");
+      const ADD = "insert into cve_likelihood (cve_id, points) values ($1, (select jsonb_agg(jsonb_build_array('2026-12-25', 0.1)) from generate_series(1, $2::int)))";
+      expect(await asActor(db, service, (c) => attempt(c, ADD, ["CVE-2099-30001", 61]))).toMatchObject({ ok: false, code: "23514" });
+      expect(await asActor(db, service, (c) => attempt(c, ADD, ["not-a-cve", 1]))).toMatchObject({ ok: false, code: "23514" });
+      expect(await asActor(db, asA, (c) => attempt(c, ADD, ["CVE-2099-30002", 1]))).toMatchObject({ ok: false, code: "42501" });
+    });
+  });
+
+  describe("engagement_fix_dates", () => {
+    it("is service-role-only, and goes with its engagement", async () => {
+      const DATE = "insert into engagement_fix_dates (engagement_id, owner, host, check_id, due_on, from_team) values ($1, $2, 'a.example', 'manual:1', '2027-01-31', false)";
+      await seededEngagement(
+        "ref-fix-date",
+        async (eng) => {
+          await db.pool.query(DATE, [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_fix_dates"]);
+          expect(await asActor(db, asA, (c) => attempt(c, DATE, [eng, A]))).toMatchObject({ ok: false, code: "42501" });
+        },
+      );
+      expect(await count(service, "select 1 from engagement_fix_dates")).toBe(0);
+    });
+  });
+
+  describe("delivery (171)", () => {
+    it("is service-role-only, holds one open decision for a finding, and goes with its engagement", async () => {
+      const RISK = "insert into engagement_risk_decisions (engagement_id, owner, host, check_id, reason, accepted_by_name, accepted_by_role, review_on) values ($1, $2, 'a.example', 'manual:1', 'Going soon', 'Ann', 'Owner', current_date + $3::int)";
+      const READY = "insert into engagement_readiness (engagement_id, item, owner, status) values ($1, 'backups', $2, $3)";
+      const tester = (await db.pool.query("insert into testers (name, role) values ('T', 'Tester') returning id")).rows[0].id;
+      const ON = "insert into engagement_testers (engagement_id, owner, tester_id) values ($1, $2, $3)";
+      try {
+        await db.pool.query("insert into tester_qualifications (tester_id, title, awarded_by) values ($1, 'Q', 'Board')", [tester]);
+        await seededEngagement(
+          "ref-delivery",
+          async (eng) => {
+            await db.pool.query(RISK, [eng, A, 30]);
+            await db.pool.query(READY, [eng, A, "ready"]);
+            await db.pool.query(ON, [eng, A, tester]);
+          },
+          async (eng) => {
+            await expectServiceRoleOnly(["engagement_risk_decisions", "engagement_readiness", "testers", "tester_qualifications", "engagement_testers"]);
+            expect(await asActor(db, asA, (c) => attempt(c, RISK, [eng, A, 30]))).toMatchObject({ ok: false, code: "42501" });
+            expect(await asActor(db, service, (c) => attempt(c, RISK, [eng, A, 30]))).toMatchObject({ ok: false, code: "23505" });
+            expect(await asActor(db, service, (c) => attempt(c, RISK, [eng, A, 500]))).toMatchObject({ ok: false, code: "23514" });
+            expect(await asActor(db, service, (c) => attempt(c, READY, [eng, A, "maybe"]))).toMatchObject({ ok: false });
+            expect(await asActor(db, service, (c) => attempt(c, ON, [eng, A, tester]))).toMatchObject({ ok: false, code: "23505" });
+            expect(await asActor(db, service, (c) => attempt(c, "update engagement_risk_decisions set reason = ''"))).toMatchObject({ ok: true });
+          },
+        );
+        for (const t of ["engagement_risk_decisions", "engagement_readiness", "engagement_testers"]) expect(await count(service, `select 1 from ${t}`)).toBe(0);
+      } finally {
+        await db.pool.query("delete from testers where id = $1", [tester]);
+      }
+    });
+  });
+
+  describe("engagement_screenshots (164)", () => {
+    it("are service-role-only, and the database refuses an unsealed key or a half-done deletion", async () => {
+      const FINDING = "insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:shot', 'low', 'T') returning id";
+      const ADD = "insert into engagement_screenshots (engagement_id, finding_id, owner, caption, object_key, key_sealed, sha256, size_bytes, width, height) values ($1, $2, $3, 'C', $4, $5, repeat('a', 64), 10, 800, 600)";
+      let finding = "";
+      await seededEngagement(
+        "ref-shot",
+        async (eng) => {
+          finding = (await db.pool.query(FINDING, [eng, A])).rows[0].id;
+          await db.pool.query(ADD, [eng, finding, A, "k1", "enc:v1:a:b:c"]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_screenshots"]);
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, finding, A, "k2", "plain-key"]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, finding, A, "k1", "enc:v1:a:b:c"]))).toMatchObject({ ok: false, code: "23505" });
+          for (const half of ["deleted_at = now()", "deleted_at = now(), key_sealed = null", "key_sealed = null"]) expect(await asActor(db, service, (c) => attempt(c, `update engagement_screenshots set ${half}`))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_screenshots set deleted_at = now(), key_sealed = null, caption = ''"))).toMatchObject({ ok: true });
+        },
+      );
+    });
+  });
+
+  describe("engagement_secrets", () => {
+    it("are service-role-only, and the database refuses one that isn't sealed or only half erased", async () => {
+      await seededEngagement(
+        "ref-secret",
+        async (eng) => {
+          await db.pool.query("insert into engagement_secrets (engagement_id, owner, kind, host, label, secret_sealed) values ($1, $2, 'found', 'a.example', 'L', 'enc:v1:a:b:c')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_secrets"]);
+          const plain = "insert into engagement_secrets (engagement_id, owner, kind, host, label, secret_sealed) values ($1, $2, 'found', 'a.example', 'L', 'Winter2026!')";
+          expect(await asActor(db, service, (c) => attempt(c, plain, [eng, A]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_secrets set erased_at = now()"))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_secrets set erased_at = now(), secret_sealed = null, username_sealed = null"))).toMatchObject({ ok: true });
+        },
+      );
+    });
+  });
+
+  describe("engagement_requests, engagement_messages and engagement_alerts", () => {
+    it("are service-role-only, with one open request an account and each alert once", async () => {
+      await seededEngagement(
+        "ref-talk",
+        async (eng) => {
+          await db.pool.query("insert into engagement_requests (owner, organisation, systems, goal) values ($1, 'Acme', '{a.example}', 'G')", [A]);
+          await db.pool.query("insert into engagement_messages (engagement_id, owner, from_team, body) values ($1, $2, false, 'Hello')", [eng, A]);
+          await db.pool.query("insert into engagement_alerts (engagement_id, owner, event) values ($1, $2, 'stopped')", [eng, A]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_requests", "engagement_messages", "engagement_alerts"]);
+          const again = (sql: string, params: unknown[]) => asActor(db, service, (c) => attempt(c, sql, params));
+          expect(await again("insert into engagement_requests (owner, organisation, systems, goal) values ($1, 'Acme', '{b.example}', 'G')", [A])).toMatchObject({ ok: false, code: "23505" });
+          expect(await again("insert into engagement_requests (owner, organisation, systems, goal, status) values ($1, 'Acme', '{}', 'G', 'cancelled')", [A])).toMatchObject({ ok: false, code: "23514" });
+          expect(await again("insert into engagement_alerts (engagement_id, owner, event) values ($1, $2, 'stopped')", [eng, A])).toMatchObject({ ok: false, code: "23505" });
+          expect(await again("insert into engagement_alerts (engagement_id, owner, event, subject) values ($1, $2, 'stopped', 'again')", [eng, A])).toMatchObject({ ok: true });
+        },
+      );
+      await db.pool.query("delete from engagement_requests where owner = $1", [A]);
     });
   });
 
@@ -387,7 +678,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         const dev = await c.query("insert into agent_devices (owner, name, token_hash, token_prefix) values ($1, 'Reception PC', repeat('e', 64), 'hcd_abcdefgh') returning id", [A]);
         await c.query("insert into agent_inventories (device_id, owner, inventory) values ($1, $2, '{}'::jsonb)", [dev.rows[0].id, A]);
       });
-      for (const table of ["agent_devices", "agent_inventories"]) {
+      for (const table of ["agent_devices", "agent_inventories", "agent_device_days"]) {
         expect(await count(asA, `select 1 from ${table}`)).toBe(0);
         expect(await count(anon, `select 1 from ${table}`)).toBe(0);
       }
@@ -510,11 +801,24 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
   });
 
   describe("scans (client-writable)", () => {
-    it("lets an owner insert and delete their own scan", async () => {
+    it("lets an owner delete their own scan", async () => {
       await asActor(db, asA, async (c) => {
-        expect((await attempt(c, "insert into scans (owner, target_url) values ($1, 'https://n.test')", [A])).ok).toBe(true);
         const del = await attempt(c, "delete from scans where id = $1", [SCAN_A]);
         expect(del.rowCount).toBe(1);
+      });
+    });
+
+    // freeTier.ts counts these: deleting a scan must not give another free one.
+    it("keeps the job of a scan its owner deletes, without a scan_id", async () => {
+      await asActor(db, asA, async (c) => {
+        const mine = "select count(*)::int as n from scan_jobs where owner = $1 and scan_id is null";
+        await c.query("reset role");
+        await c.query("insert into scan_jobs (owner, target_url, scan_id, status) values ($1, 'https://a.test', $2, 'completed')", [A, SCAN_A]);
+        const before = (await c.query(mine, [A])).rows[0].n;
+        await c.query("set local role authenticated");
+        expect((await attempt(c, "delete from scans where id = $1", [SCAN_A])).rowCount).toBe(1);
+        expect((await c.query(mine, [A])).rows[0].n).toBe(before + 1);
+        expect((await attempt(c, "delete from scan_jobs where owner = $1", [A])).rowCount ?? 0).toBe(0);
       });
     });
 
@@ -532,17 +836,13 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       });
     });
 
-    // KNOWN GAP (reported, not fixed): the INSERT policy only checks owner, so
-    // a client can insert a scan with any status/owner_verified/proof_token.
-    // owner_verified is display-only server-side (see retest-finding.ts), so
-    // the impact is low (fabricated rows in the owner's own history, and the
-    // free-tier counter in freeTier.ts counts rows the client can add). If a
-    // migration tightens this policy, flip this test.
-    it("KNOWN GAP: a client can forge owner_verified/status on its own scan", async () => {
+    // Only the server starts a scan, through the service role. A row made in the
+    // browser could claim to be finished and verified.
+    it("does not let a client add a scan", async () => {
       const r = await asActor(db, asA, (c) =>
         attempt(c, "insert into scans (owner, target_url, status, owner_verified) values ($1, 'https://forged.test', 'completed', true) returning id", [A]),
       );
-      expect(r.ok).toBe(true);
+      expect(r.ok).toBe(false);
     });
   });
 
@@ -571,6 +871,19 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       } finally {
         await db.pool.query("update subscriptions set status = 'active' where owner = $1", [B]);
         await db.pool.query("insert into monitored_targets (owner, target_url) values ($1, 'https://b.test')", [B]);
+      }
+    });
+
+    it("doesn't let a customer pause or resume a site (145)", async () => {
+      await db.pool.query("update monitored_targets set paused_at = '2027-01-01' where owner = $1", [A]);
+      try {
+        await asActor(db, asA, async (c) => {
+          await attempt(c, "update monitored_targets set paused_at = null, pause_told_at = now(), criticality = 'low' where owner = $1", [A]);
+          const { rows } = await c.query("select paused_at, pause_told_at, criticality from monitored_targets where owner = $1", [A]);
+          expect(rows.every((r) => r.paused_at !== null && r.pause_told_at === null && r.criticality === "low")).toBe(true);
+        });
+      } finally {
+        await db.pool.query("update monitored_targets set paused_at = null where owner = $1", [A]);
       }
     });
 
@@ -629,6 +942,13 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect(esc.code).toBe("42501");
         expect((await attempt(c, "update users set full_name = 'x' where id = $1", [A])).rowCount).toBe(0);
         expect((await attempt(c, "insert into users (id, email) values (gen_random_uuid(), 'new@x.test')")).ok).toBe(false);
+        // Invitations and training access find people by email, so it isn't theirs to change.
+        for (const column of ["email", "stripe_customer_id", "terms_version", "terms_accepted_at"]) {
+          const value = column === "terms_accepted_at" ? "2026-01-01" : "someone.else@x.test";
+          const r = await attempt(c, `update users set ${column} = '${value}' where id = $1`, [B]);
+          expect(r.ok, column).toBe(false);
+          expect(r.code, column).toBe("42501");
+        }
       });
     });
 
@@ -742,8 +1062,9 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into asset_sources (asset_id, owner, source, source_id) values ($1, $2, 'easm', 'gone.test')", [asset.rows[0].id, owner]);
       await q("insert into asset_events (asset_id, owner, kind) values ($1, $2, 'first_seen')", [asset.rows[0].id, owner]);
       await q("insert into asset_sync_runs (owner, source, last_ok_at) values ($1, 'easm', now())", [owner]);
+      await q("insert into asset_list_checks (owner, day, list, ok) values ($1, current_date, 'estate_map', true)", [owner]);
       await q("delete from auth.users where id = $1", [owner]);
-      for (const table of [...TABLES, "asset_sync_runs"]) {
+      for (const table of [...TABLES, "asset_sync_runs", "asset_list_checks"]) {
         const { rows } = await q(`select count(*)::int n from ${table} where owner = $1`, [owner]);
         expect(rows[0].n, table).toBe(0);
       }
@@ -876,6 +1197,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         await c.query("insert into threat_safe_checks (threat_id, check_key) values ($1, 'http.banner')", [t]);
       }
       await c.query("insert into threat_advisory_facts (cve_id, feed, advisory_url, advisory_title, signal, score) values ('CVE-2099-1', 'msrc', 'https://vendor.test/advisory', 'Advisory', 'critical', 9.8)");
+      await c.query("insert into exploited_vulnerabilities (cve_id, product, date_added) values ('CVE-2099-10001', 'Mitel MiCollab', '2026-12-18')");
       await c.query("insert into threat_versions (threat_id, version, snapshot) values ($1, 1, '{}'::jsonb), ($2, 1, '{}'::jsonb)", [PUB, RETIRED]);
     });
 
@@ -909,6 +1231,29 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       for (const actor of [asA, anon]) expect((await asActor(db, actor, (c) => attempt(c, ins))).ok).toBe(false);
       const upd = await asActor(db, asA, (c) => attempt(c, "update threat_advisory_facts set score = 1"));
       expect(upd.ok ? upd.rowCount : 0).toBe(0);
+    });
+
+    it("keeps changes and who was told about them (123) service-role-only", async () => {
+      const { rows } = await db.pool.query("insert into threat_changes (threat_id, cve_id, kind, change_key) values ($1, 'CVE-2099-1', 'likelihood', '0.4') returning id", [PUB]);
+      await db.pool.query("insert into threat_change_alerts (change_id, owner) values ($1, $2)", [rows[0].id, A]);
+      for (const table of ["threat_changes", "threat_change_alerts"]) {
+        expect(await count(service, `select 1 from ${table}`)).toBe(1);
+        for (const actor of [asA, asB, asM, anon]) expect(await count(actor, `select 1 from ${table}`)).toBe(0);
+      }
+      const again = "insert into threat_changes (threat_id, cve_id, kind, change_key) values ($1, 'CVE-2099-1', 'likelihood', '0.4')";
+      await expect(db.pool.query(again, [PUB])).rejects.toThrow();
+    });
+
+    it("keeps the exploited list (110) service-role-only, one row per CVE", async () => {
+      const ins = (cve: string) => `insert into exploited_vulnerabilities (cve_id, product, date_added) values ('${cve}', 'Mitel MiCollab', '2026-12-18')`;
+      expect(await count(service, "select 1 from exploited_vulnerabilities")).toBe(1);
+      expect((await asActor(db, service, (c) => attempt(c, ins("CVE-2099-10002")))).ok).toBe(true);
+      // Not a CVE, a CVE number that is too short, and one already listed.
+      for (const bad of ["not-a-cve", "CVE-2099-1", "CVE-2099-10001"]) expect((await asActor(db, service, (c) => attempt(c, ins(bad)))).ok).toBe(false);
+      for (const actor of [asA, asB, asM, anon]) {
+        expect(await count(actor, "select 1 from exploited_vulnerabilities")).toBe(0);
+        expect((await asActor(db, actor, (c) => attempt(c, ins("CVE-2099-10003")))).ok).toBe(false);
+      }
     });
 
     it("refuses every client write", async () => {
@@ -996,6 +1341,20 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         expect(upd.ok ? upd.rowCount : 0).toBe(0);
         expect((await attempt(c, "insert into kev_alerts (owner, cve_id) values ($1, 'CVE-2099-52')", [A])).ok).toBe(false);
       });
+    });
+  });
+
+  describe("chat_alert_failures (129)", () => {
+    it("is service-role-only, with one row per account and channel", async () => {
+      const add = "insert into chat_alert_failures (owner, channel) values ($1, $2)";
+      await db.pool.query(add, [A, "slack"]);
+      try {
+        await expectServiceRoleOnly(["chat_alert_failures"]);
+        await expect(db.pool.query(add, [A, "slack"])).rejects.toThrow();
+        await expect(db.pool.query(add, [A, "email"])).rejects.toThrow();
+      } finally {
+        await db.pool.query("delete from chat_alert_failures where owner = $1", [A]);
+      }
     });
   });
 

@@ -1,8 +1,12 @@
-// Pending team invitations (migration 074). A one-time link for someone who
-// has no account yet; only its SHA-256 hash is stored.
+// Pending team invitations (migration 074). Everyone joins a team by
+// accepting a one-time link, whether or not they already have an account; only
+// the link's SHA-256 hash is stored.
 import { createHash, randomBytes } from "node:crypto";
 
 export const INVITE_TTL_DAYS = 14;
+
+/** Checked when inviting and again when accepting. */
+export const MAX_TEAM_MEMBERS = 25;
 
 export function newInviteToken(): { token: string; hash: string } {
   const token = randomBytes(32).toString("base64url");
@@ -22,7 +26,7 @@ export function inviteUrl(token: string, siteUrl = process.env.NEXT_PUBLIC_SITE_
   return `${siteUrl.replace(/\/$/, "")}/join/${token}`;
 }
 
-export type InviteRow = { id: string; team_id: string; email: string; role: string; expires_at: string; accepted_at: string | null };
+export type InviteRow = { id: string; team_id: string; email: string; role: string; expires_at: string; accepted_at: string | null; invited_by?: string | null };
 
 /** Pure: why an invite can't be accepted by this signed-in address, or null when it can. */
 export function acceptProblem(invite: InviteRow | null, callerEmail: string | null | undefined, now: Date): string | null {

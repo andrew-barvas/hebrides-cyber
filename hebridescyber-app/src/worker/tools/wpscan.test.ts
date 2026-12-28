@@ -106,6 +106,22 @@ describe("runWpScanCli", () => {
     expect(result).toEqual({ status: "completed", findings: [] });
   });
 
+  it.each([
+    ["no token", { error: "No WPScan API Token given" }],
+    ["no answer", { http_error: "HTTP Error: 500" }],
+    ["an answer it can't read", { parse_error: "WPScan DB API returned an invalid response." }],
+    ["the day's lookups used up", { plan: "free", requests_done_during_scan: 3, requests_remaining: 0 }],
+  ])("says the theme check is unsettled when the vulnerability lookup failed: %s", async (_why, vuln_api) => {
+    execFileMock.mockResolvedValueOnce({ stdout: finished({ vuln_api }) });
+    const result = await runWpScanCli("https://example.com");
+    expect(result).toEqual({ status: "completed", findings: [], incompleteChecks: ["wpscan.theme-vulnerability"] });
+  });
+
+  it("settles the theme check when the lookup worked", async () => {
+    execFileMock.mockResolvedValueOnce({ stdout: finished({ vuln_api: { plan: "enterprise", requests_done_during_scan: 3, requests_remaining: "Unlimited" } }) });
+    expect(await runWpScanCli("https://example.com")).toEqual({ status: "completed", findings: [] });
+  });
+
   describe("never reports an unfinished scan as a clean one (rule 7)", () => {
     it("errors on a scan_aborted reason (exit 4), quoting it", async () => {
       execFileMock.mockRejectedValueOnce(

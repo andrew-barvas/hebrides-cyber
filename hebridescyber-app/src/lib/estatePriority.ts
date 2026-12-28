@@ -29,6 +29,7 @@ import { isMissingSchemaError } from "./dbErrors";
 import { bandText } from "./exploitability/labels";
 import { hostOf } from "./findingLifecycle";
 import { compareFindings, loadFindingsView, type FindingRow, type HostDetail } from "./findingsView";
+import { readAllRows } from "./pagedRead";
 import { findingPenalty } from "./scanners/riskScore";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "./targetCriticality";
 import { normaliseToolKey } from "./findingLifecycle";
@@ -361,24 +362,27 @@ export function mergeRegisterContexts(
  *  asset register's migration, monitored targets alone are used, as before. */
 export async function loadTargetContexts(supabaseAdmin: SupabaseClient, ownerId: string): Promise<TargetContextResult> {
   const [targets, register] = await Promise.all([
-    supabaseAdmin.from("monitored_targets").select("target_url, criticality, environment, scan_profile").eq("owner", ownerId),
-    supabaseAdmin
-      .from("assets")
-      .select("asset_key, criticality, environment, context_updated_at")
-      .eq("owner", ownerId)
-      .eq("kind", "web_host")
-      .not("context_updated_at", "is", null),
+    readAllRows<{ id: string; target_url: string }>(() =>
+      supabaseAdmin.from("monitored_targets").select("id, target_url, criticality, environment, scan_profile").eq("owner", ownerId)
+    ),
+    readAllRows<RegisterContextRow & { id: string }>(() =>
+      supabaseAdmin
+        .from("assets")
+        .select("id, asset_key, criticality, environment, context_updated_at")
+        .eq("owner", ownerId)
+        .eq("kind", "web_host")
+        .not("context_updated_at", "is", null)
+    ),
   ]);
-  const { data, error } = targets;
-  if (error) {
-    if (isMissingSchemaError(error)) return { available: false, complete: true, contexts: new Map() };
+  if (!targets.ok) {
+    if (isMissingSchemaError(targets.error)) return { available: false, complete: true, contexts: new Map() };
     return { available: true, complete: false, contexts: new Map() };
   }
-  const fromTargets = buildTargetContexts((data ?? []) as Array<{ target_url: string }>);
-  if (register.error) {
+  const fromTargets = buildTargetContexts(targets.rows);
+  if (!register.ok) {
     return { available: true, complete: isMissingSchemaError(register.error), contexts: fromTargets };
   }
-  return { available: true, complete: true, contexts: mergeRegisterContexts(fromTargets, (register.data ?? []) as RegisterContextRow[]) };
+  return { available: true, complete: true, contexts: mergeRegisterContexts(fromTargets, register.rows) };
 }
 
 export type FixFirstList = {

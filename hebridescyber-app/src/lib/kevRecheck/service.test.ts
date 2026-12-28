@@ -61,6 +61,19 @@ describe("queueKevRechecks", () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
+  it("queues nothing for a site the customer has put off limits, and doesn't call that an error", async () => {
+    const { client, calls: log } = fakeSupabase((c) => {
+      if (c.table === "assets") return ok({ ownership_mark: "excluded" });
+      if (c.table === "emerging_threat_alerts" && c.op === "upsert")
+        return ok((c.values as Array<{ cve_id: string }>).map((v, i) => ({ id: `row-${i}`, target_host: "shop.test", cve_id: v.cve_id, notified_at: null, recheck_status: null, rechecked_at: null })));
+      if (c.table === "scans") return ok({ target_url: "https://shop.test/" });
+      return ok(null);
+    });
+    const out = await queueKevRechecks(client, OWNER, [siteMatch()], NOW);
+    expect(out).toMatchObject({ queued: 0, errors: [] });
+    expect(calls(log, "scan_jobs", "insert")).toEqual([]);
+  });
+
   it("queues one recheck per host however many CVEs matched it", async () => {
     const second = { ...KEV, cveId: "CVE-2099-1002" };
     const { client, calls: log } = fakeSupabase((c) => {
@@ -191,6 +204,19 @@ describe("settleRecheckForJob", () => {
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalledWith(expect.stringContaining("could not read its result: timeout"));
     errors.mockRestore();
+  });
+
+  it("leaves the recheck open when its job can't be read: that isn't a job that failed", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    const { client, calls: log } = fakeSupabase((c) => {
+      if (c.table === "exposure_rechecks") return ok({ id: "rc-1", owner: OWNER, target_host: "shop.test", status: "queued", reason: "kev", scan_job_id: "job-1" });
+      if (c.table === "scan_jobs") return { data: null, error: { message: "timeout" } };
+      if (c.table === "emerging_threat_alerts") return ok([confirmedRow]);
+      return ok(null);
+    });
+    expect(await settleRecheckForJob(client, "job-1", { now: NOW, siteUrl: SITE })).toBeNull();
+    expect(calls(log, "exposure_rechecks", "update")).toEqual([]);
+    expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it("confirms a host still running the affected version and sends the one alert", async () => {

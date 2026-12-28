@@ -101,6 +101,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAuditEvent(supabaseAdmin, {
     actorId: caller.ownerId,
+    ownerId: caller.ownerId,
     action: "kit_item.created",
     resourceType: "kit_item",
     resourceId: (data as KitItemRow).id,

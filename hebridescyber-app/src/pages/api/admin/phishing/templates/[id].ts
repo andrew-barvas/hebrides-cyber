@@ -31,7 +31,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!template) return res.status(404).json({ error: "Template not found" });
   const config = readPhishingConfig();
   const audit = (action: string, metadata: Record<string, unknown> = {}) =>
-    logAuditEvent(supabaseAdmin, { actorId: adminId, action, resourceType: "phishing_template", resourceId: id, metadata: { owner: template.owner, ...metadata } });
+    logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: template.owner, action, resourceType: "phishing_template", resourceId: id, metadata: { owner: template.owner, ...metadata } });
 
   if (req.method === "GET") {
     const companyName = await companyNameOf(supabaseAdmin, template.owner);
@@ -45,6 +45,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!saved.ok) return res.status(saved.status).json({ error: saved.error });
     await logAuditEvent(supabaseAdmin, {
       actorId: adminId,
+      ownerId: template.owner,
       action: "phishing_template.updated",
       resourceType: "phishing_template",
       resourceId: saved.value.template.id,

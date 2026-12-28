@@ -31,11 +31,13 @@
 // this runs inside executeScan's post-completion phase where a failure must
 // not affect a scan that has already succeeded and been recorded.
 import crypto from "crypto";
+import { readForSure } from "./saveForSure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createOpsgenieAlert, createPagerDutyIncident, resolveOpsgenieAlert, resolvePagerDutyIncident } from "./oncallIntegrations";
 import { ticketHostOf } from "./ticketLinks";
 import { revealSecrets } from "./credentialEncryption";
 import type { ScanReport } from "./scanReport";
+import { forPublicLog } from "./publicLog";
 
 type OncallIntegrationRow = {
   provider: "pagerduty" | "opsgenie";
@@ -57,11 +59,13 @@ export function computeOncallDedupKey(ownerId: string, targetHost: string, check
 }
 
 async function fetchOncallIntegrations(supabaseAdmin: SupabaseClient, ownerId: string): Promise<OncallIntegrationRow[]> {
-  const { data } = await supabaseAdmin
-    .from("ticket_integrations")
-    .select("provider, pagerduty_routing_key, opsgenie_api_key, region")
-    .eq("owner", ownerId)
-    .in("provider", ["pagerduty", "opsgenie"]);
+  const data = await readForSure("the on-call connections", () =>
+    supabaseAdmin
+      .from("ticket_integrations")
+      .select("provider, pagerduty_routing_key, opsgenie_api_key, region")
+      .eq("owner", ownerId)
+      .in("provider", ["pagerduty", "opsgenie"])
+  );
   // Keys are stored encrypted (legacy plaintext passes through). One that can't
   // be decrypted — key missing or rotated — is skipped, never sent as-is.
   const rows = (data as OncallIntegrationRow[] | null) ?? [];
@@ -110,7 +114,7 @@ export async function triggerOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
             detailsUrl,
           });
           if (!result.ok) {
-            console.error(`[oncallAlerts] PagerDuty trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id}: ${result.error}`);
+            console.error(`[oncallAlerts] PagerDuty trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}: ${forPublicLog(result.error)}`);
           }
         } else {
           if (!integration.opsgenie_api_key) continue;
@@ -122,7 +126,7 @@ export async function triggerOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
             sourceUrl: report.target_url,
           });
           if (!result.ok) {
-            console.error(`[oncallAlerts] Opsgenie trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id}: ${result.error}`);
+            console.error(`[oncallAlerts] Opsgenie trigger failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}: ${forPublicLog(result.error)}`);
           }
         }
       }
@@ -155,13 +159,13 @@ export async function resolveOncallAlerts(supabaseAdmin: SupabaseClient, ownerId
           if (!integration.pagerduty_routing_key) continue;
           const ok = await resolvePagerDutyIncident(integration.pagerduty_routing_key, dedupKey);
           if (!ok) {
-            console.error(`[oncallAlerts] PagerDuty resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id}`);
+            console.error(`[oncallAlerts] PagerDuty resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}`);
           }
         } else {
           if (!integration.opsgenie_api_key) continue;
           const ok = await resolveOpsgenieAlert(integration.opsgenie_api_key, integration.region ?? "us", dedupKey);
           if (!ok) {
-            console.error(`[oncallAlerts] Opsgenie resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id}`);
+            console.error(`[oncallAlerts] Opsgenie resolve failed for owner ${ownerId}, scan ${report.scan_id}, check ${finding.check_id.split(":")[0]}`);
           }
         }
       }

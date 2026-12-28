@@ -23,6 +23,7 @@
 // (`databaseURL`, `storageBucket`, `projectId`), never from any firebaseio.com
 // URL on the page: a site that reads a deliberately public database (the
 // Hacker News API is one) must not be told its own database is open.
+import { isNoAnswer } from "./httpProbe";
 
 export type FirebaseSource = { label: string; text: string };
 
@@ -124,23 +125,29 @@ export function firestoreHasDocuments(reply: Reply): boolean {
 }
 
 /** Every probe for the targets, in a fixed order, run in parallel (each is one GET to Google). */
-export async function probeFirebase(targets: FirebaseTargets): Promise<FirebaseExposure> {
+export async function probeFirebase(targets: FirebaseTargets, unread: Set<string> = new Set()): Promise<FirebaseExposure> {
+  /** Reads one address, noting the finding it leaves undecided when nothing answers. */
+  const read = async (url: string, checkId: string): Promise<Reply> => {
+    const reply = await getJson(url);
+    if (!reply || isNoAnswer(reply.status)) unread.add(checkId);
+    return reply;
+  };
   const probes: Promise<FirebaseFinding | null>[] = [];
   for (const url of targets.databases) {
-    probes.push(getJson(`${url}/.json?shallow=true`).then((r) => {
+    probes.push(read(`${url}/.json?shallow=true`, `backend-exposure.firebase-rtdb:${new URL(url).hostname}`).then((r) => {
       const keyCount = rtdbKeyCount(r);
       return keyCount === null ? null : { kind: "rtdb", url, keyCount };
     }));
   }
   for (const bucket of targets.buckets) {
-    probes.push(getJson(`https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o?maxResults=1`).then((r) => (storageListHasEntries(r) ? { kind: "storage", bucket } : null)));
+    probes.push(read(`https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(bucket)}/o?maxResults=1`, `backend-exposure.firebase-storage:${bucket}`).then((r) => (storageListHasEntries(r) ? { kind: "storage", bucket } : null)));
   }
   // One config per site is the norm; only the first project's Firestore is asked about.
   const project = targets.projects[0];
   if (project) {
     for (const collection of targets.collections) {
       const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(project)}/databases/(default)/documents/${encodeURIComponent(collection)}?pageSize=1&mask.fieldPaths=__name__`;
-      probes.push(getJson(url).then((r) => (firestoreHasDocuments(r) ? { kind: "firestore", project, collection } : null)));
+      probes.push(read(url, `backend-exposure.firestore:${project}:${collection}`).then((r) => (firestoreHasDocuments(r) ? { kind: "firestore", project, collection } : null)));
     }
   }
   const settled = await Promise.all(probes);

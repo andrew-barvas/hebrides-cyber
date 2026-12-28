@@ -44,16 +44,19 @@ describe("sendSlackThreatAlert", () => {
 });
 
 describe("sendTeamsThreatAlert", () => {
-  const TEAMS = "https://example.webhook.office.com/webhookb2/abc";
+  const TEAMS = "https://env1.aa.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=x";
 
-  it("posts a MessageCard with one fact per alert", async () => {
+  it("posts a card with each alert as plain text", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     await sendTeamsThreatAlert(TEAMS, [item(1)], "https://www.hebridescyber.co.uk");
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
-    expect(body.sections[0].facts).toEqual([{ name: "CVE-2026-1001 on shop.example", value: "Path <Traversal> & more. Apache HTTP Server 2.4.49 is in the affected range." }]);
-    expect(body.sections[0].markdown).toBe(false);
-    expect(body.potentialAction[1].targets[0].uri).toBe("https://www.hebridescyber.co.uk/dashboard/scans/s1");
+    const { body: blocks, actions } = body.attachments[0].content;
+    expect(blocks.slice(-2)).toEqual([
+      { type: "RichTextBlock", inlines: [{ type: "TextRun", text: "CVE-2026-1001 on shop.example", weight: "Bolder" }] },
+      { type: "RichTextBlock", inlines: [{ type: "TextRun", text: "Path <Traversal> & more. Apache HTTP Server 2.4.49 is in the affected range." }] },
+    ]);
+    expect(actions[1].url).toBe("https://www.hebridescyber.co.uk/dashboard/scans/s1");
   });
 
   it("throws on a failed send", async () => {

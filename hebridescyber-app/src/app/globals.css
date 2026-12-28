@@ -18,6 +18,7 @@
   --color-cybermuted: rgb(var(--c-muted));
   --color-danger: rgb(var(--c-danger));
   --color-warning: rgb(var(--c-warning));
+  --color-chart-warning: rgb(var(--c-chart-warning));
   --color-background: rgb(var(--c-bg));
   --color-foreground: rgb(var(--c-text));
 
@@ -102,6 +103,7 @@
    "light", so the cyber look is what a first-time visitor sees.
    --------------------------------------------------------------------------- */
 :root {
+  color-scheme: light; /* tick boxes, date pickers and scrollbars, which the browser draws */
   --c-bg: 246 247 249; /* slatelight */
   --c-panel: 255 255 255;
   --c-border: 214 220 228;
@@ -116,9 +118,11 @@
   --c-muted: 97 105 113;
   --c-danger: 185 28 28; /* red-700 — same light-mode swap as .text-red-400 below */
   --c-warning: 180 83 9; /* amber-700 */
+  --c-chart-warning: 217 119 6; /* fills only: further from the red than the text amber */
 }
 
 .dark {
+  color-scheme: dark;
   --c-bg: 7 11 20; /* near-black navy */
   --c-panel: 13 21 36;
   --c-border: 28 41 64;
@@ -131,6 +135,7 @@
   --c-muted: 151 153 156; /* 6.9:1 on --c-bg, 6.4:1 on --c-panel */
   --c-danger: 248 113 113; /* red-400 */
   --c-warning: 251 191 36; /* amber-400 */
+  --c-chart-warning: 251 191 36;
 }
 
 /* Print palette — what "Download PDF" (window.print() on the scan report)
@@ -160,6 +165,7 @@
     --c-muted: 51 65 85; /* slate-700 */
     --c-danger: 185 28 28;
     --c-warning: 180 83 9;
+    --c-chart-warning: 217 119 6;
   }
 }
 
@@ -388,7 +394,16 @@
 /* Ensure all interactive elements meet 44px minimum touch target */
 @layer base {
   @media (max-width: 767px) {
-    a, button {
+    a, button, summary, select, textarea,
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"], .sr-only) {
+      min-height: 44px;
+    }
+    /* Its words are the first thing in a tall box otherwise. */
+    summary {
+      padding-block: 0.75rem;
+    }
+    /* A tick box stays small: the label around it is what a thumb presses. */
+    label:has(> input[type="checkbox"], > input[type="radio"]) {
       min-height: 44px;
     }
   }

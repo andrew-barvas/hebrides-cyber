@@ -10,7 +10,7 @@ import { z } from "zod";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
 import { refreshPrioritiesQuietly } from "./priorityWrite";
-import { CLOSED_STATUSES, type ExposureStatus } from "./transitions";
+import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
 
 export const MAX_ACTIVE_MITIGATIONS = 10;
 export const mitigationSchema = z.object({ description: z.string().trim().min(3, "say what is in place").max(500, "must be 500 characters or fewer") }).strict();
@@ -46,7 +46,7 @@ export async function addMitigation(supabase: SupabaseClient, args: Args & { des
   if (readError) return failure(readError);
   if (!exposure) return { ok: false, status: 404, error: "Exposure not found" };
   const status = (exposure as { status: ExposureStatus | null }).status;
-  if (status === null || CLOSED_STATUSES.has(status)) return { ok: false, status: 409, error: "There's nothing open here to mitigate." };
+  if (status === null || SETTLED_STATUSES.has(status)) return { ok: false, status: 409, error: "There's nothing open here to mitigate." };
   const active = await supabase.from("threat_exposure_mitigations").select("id").eq("exposure_id", args.exposureId).is("removed_at", null).limit(MAX_ACTIVE_MITIGATIONS);
   if (active.error) return failure(active.error);
   if (((active.data ?? []) as unknown[]).length >= MAX_ACTIVE_MITIGATIONS) return { ok: false, status: 409, error: `An exposure can have ${MAX_ACTIVE_MITIGATIONS} mitigations at once. Remove one first.` };

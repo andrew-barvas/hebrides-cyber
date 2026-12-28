@@ -12,6 +12,7 @@
 // audit-log-plus-email behaviour carries on.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
+import { readAllRows } from "./pagedRead";
 
 export const REMIND_WITHIN_DAYS = 7;
 /** The daily job runs every 24 h; a little less tolerates cron start jitter. */
@@ -156,22 +157,24 @@ async function clearAuditIdentity(db: SupabaseClient, account: Account, apply: b
 export async function planErasure(db: SupabaseClient, account: Account): Promise<ErasurePlan> {
   const [sub, scans, request] = await Promise.all([
     db.from("subscriptions").select("plan, status, stripe_subscription_id").eq("owner", account.id).maybeSingle(),
-    db.from("scans").select("id").eq("owner", account.id),
+    readAllRows<{ id: string }>(() => db.from("scans").select("id").eq("owner", account.id)),
     db.from("deletion_requests").select("requested_at, due_at").eq("owner", account.id).eq("status", "pending").maybeSingle(),
   ]);
   if (sub.error) throw new Error(sub.error.message);
-  if (scans.error) throw new Error(scans.error.message);
+  if (!scans.ok) throw new Error(scans.error.message);
   if (request.error && !isMissingSchemaError(request.error)) throw new Error(request.error.message);
 
   const subscription = sub.data
     ? { plan: (sub.data.plan as string | null) ?? null, status: (sub.data.status as string | null) ?? null, stripeSubscriptionId: (sub.data.stripe_subscription_id as string | null) ?? null }
     : null;
-  const billing = subscription?.stripeSubscriptionId && subscription.status !== "cancelled" ? subscription.stripeSubscriptionId : null;
   return {
     account,
-    scanIds: ((scans.data ?? []) as { id: string }[]).map((s) => s.id),
+    scanIds: scans.rows.map((s) => s.id),
     subscription,
-    stripeToCancel: billing,
+    // Whatever our own status says: an admin can set "cancelled" without
+    // touching Stripe, and the ID goes with the account, so nobody could stop
+    // the charges afterwards. cancelSubscriptionOnce skips one that has ended.
+    stripeToCancel: subscription?.stripeSubscriptionId ?? null,
     pendingRequest: request.data ? { requestedAt: request.data.requested_at, dueAt: request.data.due_at } : null,
     auditEntries: await clearAuditIdentity(db, account, false),
   };
@@ -191,10 +194,29 @@ type StripeSubscriptions = {
  */
 export async function cancelSubscriptionOnce(stripe: StripeSubscriptions, subscriptionId: string): Promise<void> {
   const { status } = await stripe.subscriptions.retrieve(subscriptionId);
-  if (status !== "canceled") await stripe.subscriptions.cancel(subscriptionId);
+  if (status !== "canceled" && status !== "incomplete_expired") await stripe.subscriptions.cancel(subscriptionId);
+}
+
+/** The part of an Azure blob container that deleteOwnerBlobs() needs. */
+export type BlobFolder = {
+  exists: () => Promise<boolean>;
+  listBlobsFlat: (options: { prefix: string }) => AsyncIterable<{ name: string }>;
+  deleteBlob: (name: string) => Promise<unknown>;
+};
+
+/** Deletes every file under a prefix that names the owner. Throws to stop the erasure, which can then be run again. */
+export async function deleteOwnerBlobs(container: BlobFolder, prefix: string, ownerId: string): Promise<number> {
+  if (!/^[0-9a-f-]{36}$/i.test(ownerId)) throw new Error("deleteOwnerBlobs needs a user id");
+  if (!(await container.exists())) return 0;
+  const names: string[] = [];
+  for await (const blob of container.listBlobsFlat({ prefix: `${prefix}${ownerId}/` })) names.push(blob.name);
+  for (const name of names) await container.deleteBlob(name);
+  return names.length;
 }
 
 export type ErasureDeps = {
+  /** Deletes the owner's logos and host screenshots. Throws to stop the erasure. */
+  deleteStoredImages?: (ownerId: string) => Promise<number>;
   /** Cancels the Stripe subscription now. Omit to leave billing alone (the operator chose --keep-stripe-subscription). */
   cancelStripeSubscription?: (subscriptionId: string) => Promise<void>;
   deleteReportBlobs: (scanIds: string[]) => Promise<{ deleted: number; skipped: boolean }>;
@@ -209,6 +231,8 @@ export type ErasureResult = {
   reportsSkipped: boolean;
   /** Profile document files deleted, when deleteTrustDocuments was given. */
   trustDocumentsDeleted?: number;
+  /** Logo and screenshot files deleted, when deleteStoredImages was given. */
+  imagesDeleted?: number;
   auditEntriesCleared: number;
   /** Set when the account is gone but entries written during the erasure may still name the person. */
   auditWarning: string | null;
@@ -220,7 +244,8 @@ export type ErasureResult = {
  * Irreversible. In order, so a failure part-way leaves something retryable:
  *   1. cancel the Stripe subscription (an erased customer must not go on
  *      being billed); if that fails, nothing else has happened yet;
- *   2. delete report PDFs (the scan rows naming them go with the user);
+ *   2. delete report PDFs (the scan rows naming them go with the user),
+ *      profile documents, logos and host screenshots;
  *   3. clear the person from the audit log, which outlives the account;
  *   4. delete the auth user — the schema's ON DELETE CASCADE removes the rest;
  *   5. clear the audit log again: Stripe's webhook for step 1 can land in
@@ -238,6 +263,8 @@ export async function eraseAccount(db: SupabaseClient, plan: ErasurePlan, deps: 
 
   const blobs = await deps.deleteReportBlobs(plan.scanIds);
   const trustDocumentsDeleted = deps.deleteTrustDocuments ? await deps.deleteTrustDocuments(plan.account.id) : undefined;
+
+  const imagesDeleted = deps.deleteStoredImages ? await deps.deleteStoredImages(plan.account.id) : undefined;
 
   let auditEntriesCleared = await clearAuditIdentity(db, plan.account, true);
 
@@ -260,7 +287,7 @@ export async function eraseAccount(db: SupabaseClient, plan: ErasurePlan, deps: 
     .eq("status", "pending");
   const ledgerWarning = ledgerError && !isMissingSchemaError(ledgerError) ? `The account was erased, but its deletion request could not be marked completed: ${ledgerError.message}` : null;
 
-  return { stripeCancelled, reportsDeleted: blobs.deleted, reportsSkipped: blobs.skipped, ...(trustDocumentsDeleted !== undefined ? { trustDocumentsDeleted } : {}), auditEntriesCleared, auditWarning, ledgerWarning };
+  return { stripeCancelled, reportsDeleted: blobs.deleted, reportsSkipped: blobs.skipped, ...(trustDocumentsDeleted !== undefined ? { trustDocumentsDeleted } : {}), ...(imagesDeleted !== undefined ? { imagesDeleted } : {}), auditEntriesCleared, auditWarning, ledgerWarning };
 }
 
 export type ReminderOutcome =

@@ -12,6 +12,7 @@
 // than guessing.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
+import { respondInternalError } from "@/lib/apiError";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { parseBody } from "@/lib/validate";
@@ -23,6 +24,8 @@ import {
   ticketHostOf,
   touchTicketLink,
   findTicketIntegration,
+  type TicketIntegrationRow,
+  type TicketLink,
 } from "@/lib/ticketLinks";
 import { callerCanActFor } from "@/lib/teamAccess";
 import type { Finding, ScanResults } from "@/lib/scanners";
@@ -71,7 +74,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // An owner can have several ticket_integrations rows — more than one
   // tracker, plus PagerDuty/Opsgenie on-call rows (028). findTicketIntegration
   // filters to trackers and takes the newest deterministically.
-  const integration = await findTicketIntegration(supabaseAdmin, actingOwnerId);
+  let integration: TicketIntegrationRow | null;
+  try {
+    integration = await findTicketIntegration(supabaseAdmin, actingOwnerId);
+  } catch (err) {
+    return respondInternalError(res, "scans/create-ticket", err as Error, { publicMessage: "Could not read your ticket tracker connection. Try again." });
+  }
 
   if (!integration) {
     return res.status(501).json({ error: "No ticket integration configured — connect a tracker under Dashboard → Integrations first." });
@@ -83,7 +91,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const targetHost = ticketHostOf(scan.target_url);
-  const link = await findTicketLink(supabaseAdmin, actingOwnerId, client.provider, targetHost, checkId);
+  let link: TicketLink | null;
+  try {
+    link = await findTicketLink(supabaseAdmin, actingOwnerId, client.provider, targetHost, checkId);
+  } catch (err) {
+    return respondInternalError(res, "scans/create-ticket", err as Error, { publicMessage: "Could not check for an existing ticket, so none was created. Try again." });
+  }
   // Only worth asking the tracker about a link we might reuse; a row already
   // marked closed is a regression and takes the create path regardless.
   const issueState = link && !link.closed_at ? await client.getIssue(link.issue_key) : null;
@@ -121,7 +134,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   if (!outcome.ok) return res.status(502).json({ error: outcome.error });
 
-  await recordTicketLink(supabaseAdmin, {
+  const recorded = await recordTicketLink(supabaseAdmin, {
     owner: actingOwnerId,
     provider: client.provider,
     targetHost,
@@ -129,6 +142,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     issueKey: outcome.issueKey,
     issueUrl: outcome.url,
   });
+  if (!recorded) return res.status(500).json({ error: `The ticket was created, but we couldn't link it here: ${outcome.url}` });
 
   return res.status(200).json({ ok: true, provider: client.provider, url: outcome.url, deduplicated: false, reason: decision.reason });
 }

@@ -5,6 +5,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 const m = vi.hoisted(() => ({
   auth: vi.fn(),
   ssrf: vi.fn(),
+  get: vi.fn(),
   existing: { data: null as unknown },
   list: { data: [] as unknown[], error: null as unknown },
   write: { error: null as unknown },
@@ -14,6 +15,7 @@ const m = vi.hoisted(() => ({
   eqCalls: [] as string[],
 }));
 
+vi.mock("@/lib/publicOnly", () => ({ getPublic: m.get }));
 vi.mock("@/lib/ownership", () => ({ validateNoSsrf: m.ssrf }));
 vi.mock("@/lib/apiAuth", () => ({
   authenticateApiRequest: m.auth,
@@ -59,7 +61,8 @@ function call(method: string, body?: unknown) {
   return handler(req, res).then(() => res as Omit<typeof res, "_getJSONData"> & { _getJSONData(): any }); // eslint-disable-line @typescript-eslint/no-explicit-any
 }
 
-const fetchMock = vi.fn();
+const fetchMock = m.get;
+const reply = (text: string, status = 200, tooLarge = false) => ({ status, text, tooLarge });
 
 beforeEach(() => {
   m.auth.mockReset().mockResolvedValue({ ownerId: "owner-1", via: "session" });
@@ -71,8 +74,7 @@ beforeEach(() => {
   m.updates.length = 0;
   m.deletes = 0;
   m.eqCalls.length = 0;
-  fetchMock.mockReset().mockResolvedValue(new Response(JSON.stringify(SPEC)));
-  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockReset().mockResolvedValue(reply(JSON.stringify(SPEC)));
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -178,19 +180,19 @@ describe("/api/account/api-spec", () => {
     });
 
     it("does not follow redirects — a public URL can't bounce the server inward", async () => {
-      fetchMock.mockResolvedValue(new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } }));
+      fetchMock.mockResolvedValue(reply("", 302));
       const res = await call("POST", body);
       expect(res.statusCode).toBe(400);
-      expect(fetchMock).toHaveBeenCalledWith(body.spec_url, expect.objectContaining({ redirect: "manual" }));
+      expect(fetchMock).toHaveBeenCalledWith(body.spec_url, expect.objectContaining({ maxBytes: 5 * 1024 * 1024 }));
       expect(m.inserts).toEqual([]);
     });
 
     it("400s on an HTTP error, a non-JSON body, an oversized body, and a network failure", async () => {
-      fetchMock.mockResolvedValue(new Response("nope", { status: 404 }));
+      fetchMock.mockResolvedValue(reply("nope", 404));
       expect((await call("POST", body)).statusCode).toBe(400);
-      fetchMock.mockResolvedValue(new Response("openapi: 3.0.0"));
+      fetchMock.mockResolvedValue(reply("openapi: 3.0.0"));
       expect((await call("POST", body)).statusCode).toBe(400);
-      fetchMock.mockResolvedValue(new Response("x".repeat(5 * 1024 * 1024 + 1)));
+      fetchMock.mockResolvedValue(reply("x", 200, true));
       expect((await call("POST", body)).statusCode).toBe(400);
       fetchMock.mockRejectedValue(new Error("timeout"));
       expect((await call("POST", body)).statusCode).toBe(400);

@@ -173,6 +173,23 @@ describe.skipIf(!enabled)("asset register against real PostgREST + Postgres", ()
       expect(new Set(keys)).toEqual(new Set(rows.map((r) => r.asset_key)));
     });
 
+    it("splits websites by whose they are, each in exactly one group", async () => {
+      const web = (await q("select asset_key from assets where owner = $1 and kind = 'web_host' and status in ('active', 'unknown') order by asset_key limit 6", [SMALL])).rows.map((r) => r.asset_key as string);
+      const [proved, lapsed, ours, theirs, alone, provedButAlone] = web;
+      const mark = (key: string, value: string) => q("update assets set ownership_mark = $3 where owner = $1 and asset_key = $2", [SMALL, key, value]);
+      await q("insert into verifications (owner, domain, token, verified_at, expires_at) values ($1, $2, 't1', now(), now() + interval '1 day'), ($1, $3, 't2', now() - interval '9 days', now() - interval '1 day'), ($1, $4, 't3', now(), now() + interval '1 day')", [SMALL, proved, lapsed, provedButAlone]);
+      await Promise.all([mark(ours, "ours"), mark(theirs, "third_party"), mark(alone, "excluded"), mark(provedButAlone, "excluded")]);
+      const listed = async (ownership: string) => (await pageAll(SMALL, { ownership })).sort();
+      expect(await listed("confirmed")).toEqual([proved]);
+      expect(await listed("ours")).toEqual([lapsed, ours].sort());
+      expect(await listed("third_party")).toEqual([theirs]);
+      expect(await listed("excluded")).toEqual([alone, provedButAlone].sort());
+      const rest = await listed("undecided");
+      const all = (await q("select count(*)::int n from assets where owner = $1 and kind = 'web_host' and status in ('active', 'unknown')", [SMALL])).rows[0].n;
+      expect(rest).toHaveLength(all - 6);
+      expect(rest.filter((k) => web.includes(k))).toEqual([]);
+    });
+
     it("applies the filters as the database would", async () => {
       const truth = async (where: string) => (await q(`select asset_key from assets a where owner = $1 and status in ('active', 'unknown') and ${where}`, [SMALL])).rows.map((r) => r.asset_key).sort();
       const listed = async (raw: Record<string, string>) => (await pageAll(SMALL, raw)).sort();

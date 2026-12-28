@@ -1,3 +1,4 @@
+import { customerFailureText } from "@/lib/scanFailure";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
@@ -25,12 +26,16 @@ const {
 // fetch-then-update sequence within a single request.
 type QueueMap = Record<string, unknown[]>;
 let queues: QueueMap = {};
+let jobInserts: unknown[] = [];
 
 function makeBuilder(table: string) {
   const next = () => Promise.resolve(queues[table]?.shift() ?? { data: null, error: null });
   const builder: Record<string, unknown> = {
     select: () => builder,
-    insert: () => builder,
+    insert: (row: unknown) => {
+      if (table === "scan_jobs") jobInserts.push(row);
+      return builder;
+    },
     update: () => builder,
     eq: () => builder,
     in: () => builder,
@@ -72,6 +77,7 @@ function mockReqRes(body: Record<string, unknown> = {}) {
 
 describe("POST /api/run-scan", () => {
   beforeEach(() => {
+    jobInserts = [];
     queues = {};
     authenticateApiRequestMock.mockReset();
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true });
@@ -127,6 +133,22 @@ describe("POST /api/run-scan", () => {
       await handler(req, res);
       expect(res._getStatusCode()).toBe(402);
       expect(res._getJSONData()).toEqual({ error: FREE_TIER_EXHAUSTED_MESSAGE, code: "free_tier_exhausted" });
+    });
+
+    it("starts nothing when it can't tell whether a scan is already running", async () => {
+      queues.scans = [{ data: null, error: { message: "down" } }];
+      const { req, res } = mockReqRes({ targetUrl: "https://example.com" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+      expect(checkRateLimitMock).not.toHaveBeenCalled();
+    });
+
+    it("returns 500, not 'subscribe', when the plan can't be read", async () => {
+      isFreeTierExhaustedMock.mockRejectedValue(new Error("connection reset"));
+      const { req, res } = mockReqRes({ targetUrl: "https://example.com" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+      expect(res._getData()).not.toContain("connection reset");
     });
 
     it("returns 400 when the target fails SSRF validation", async () => {
@@ -191,6 +213,14 @@ describe("POST /api/run-scan", () => {
       authenticateApiRequestMock.mockResolvedValue({ ownerId: "owner-1", via: "session" });
     });
 
+    it("answers 500, not 'not found', when the scan can't be read", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      queues.scans = [{ data: null, error: { message: "down" } }];
+      const { req, res } = mockReqRes({ scanId: "s1" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(500);
+    });
+
     it("returns 404 when the scan does not exist", async () => {
       queues.scans = [{ data: null, error: null }];
       const { req, res } = mockReqRes({ scanId: "missing" });
@@ -247,24 +277,21 @@ describe("POST /api/run-scan", () => {
       expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
     });
 
-    it("falls back to a generic message when no scan_jobs row has a last_error", async () => {
+    it("falls back to a generic message when no scan_jobs row has a failure code", async () => {
       queues.scans = [{ data: { id: "scan-1", owner: "owner-1", target_url: "https://example.com", status: "failed" }, error: null }];
       queues.scan_jobs = [{ data: null, error: null }];
       const { req, res } = mockReqRes({ scanId: "scan-1" });
 
       await handler(req, res);
 
-      expect(res._getJSONData()).toMatchObject({ ok: false, status: "failed", error: "Scan failed — try running it again." });
+      expect(res._getJSONData()).toMatchObject({ ok: false, status: "failed", error: customerFailureText(null) });
     });
 
-    // Regression test: scan_jobs.last_error was captured by
-    // run-queued-scan-jobs.ts's failJob() but never read back here, so a
-    // customer whose scan failed for a specific, actionable reason (target
-    // unreachable, SSRF rejection, runner timeout) only ever saw a generic
-    // "try again" with no indication of what actually went wrong.
-    it("surfaces scan_jobs.last_error as the failure reason when present", async () => {
+    // The customer gets the reason in plain words, from scan_jobs.failure_code.
+    // last_error is raw internal text and never leaves the server.
+    it("says why the scan failed in plain words, without the raw error", async () => {
       queues.scans = [{ data: { id: "scan-1", owner: "owner-1", target_url: "https://example.com", status: "failed" }, error: null }];
-      queues.scan_jobs = [{ data: { last_error: "target unreachable: ECONNREFUSED" }, error: null }];
+      queues.scan_jobs = [{ data: { failure_code: "temporary", last_error: "target unreachable: ECONNREFUSED" }, error: null }];
       const { req, res } = mockReqRes({ scanId: "scan-1" });
 
       await handler(req, res);
@@ -273,7 +300,7 @@ describe("POST /api/run-scan", () => {
       expect(res._getJSONData()).toMatchObject({
         ok: false,
         status: "failed",
-        error: "Scan failed: target unreachable: ECONNREFUSED",
+        error: customerFailureText("temporary"),
       });
     });
 
@@ -321,6 +348,18 @@ describe("POST /api/run-scan", () => {
 
       expect(res._getStatusCode()).toBe(500);
       expect(triggerOnDemandWorkflowMock).not.toHaveBeenCalled();
+    });
+
+    it("queues a passive scan that stays passive if the customer deletes it first", async () => {
+      queues.scans = [
+        { data: { id: "scan-1", owner: "owner-1", target_url: "https://example.com", status: "pending" }, error: null },
+        { data: [{ id: "scan-1" }], error: null },
+      ];
+      queues.scan_jobs = [{ error: null }];
+      const { req, res } = mockReqRes({ scanId: "scan-1" });
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(202);
+      expect(jobInserts).toEqual([{ owner: "owner-1", target_url: "https://example.com", scan_id: "scan-1", scan_profile: "safe", status: "pending" }]);
     });
 
     // Regression: scans.status rejected 'queued' (until migration 050), the
@@ -390,6 +429,8 @@ describe("POST /api/run-scan", () => {
     await handler(req, res);
 
     expect(res._getStatusCode()).toBe(500);
-    expect((res._getJSONData() as { error: string }).error).toBe("boom");
+    // The detail is for our logs: it can name tables and columns (CLAUDE.md rule 31).
+    expect((res._getJSONData() as { error: string }).error).toBeTruthy();
+    expect(res._getData()).not.toContain("boom");
   });
 });

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
+import { logAuditEvent } from "@/lib/audit";
+import { scanWindowProblem } from "@/lib/scanWindows";
 
 const bodySchema = z.object({
   targetUrl: z.string().url(),
@@ -20,7 +22,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const body = parseBody(bodySchema, req.body, res);
   if (!body) return;
 
-  const { error } = await supabaseAdmin
+  // A window the scheduler can't read counts as none, and one that never opens
+  // stops the site being scanned: refuse both rather than save them.
+  const problem = scanWindowProblem({ startTime: body.scanWindowStart, endTime: body.scanWindowEnd, timezone: body.scanWindowTz });
+  if (problem) return res.status(400).json({ error: problem });
+
+  const { data, error } = await supabaseAdmin
     .from("monitored_targets")
     .update({
       scan_window_start: body.scanWindowStart,
@@ -28,9 +35,20 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       scan_window_tz: body.scanWindowTz,
     })
     .eq("owner", caller.ownerId)
-    .eq("target_url", body.targetUrl);
+    .eq("target_url", body.targetUrl)
+    .select("id");
 
   if (error) return respondInternalError(res, "account/scan-windows", error);
 
+  if (!data?.length) return res.status(404).json({ error: "That site isn't one of your monitored sites." });
+
+  await logAuditEvent(supabaseAdmin, {
+    actorId: caller.ownerId,
+    ownerId: caller.ownerId,
+    action: "scan_window.updated",
+    resourceType: "monitored_target",
+    resourceId: (data[0] as { id: string }).id,
+    metadata: { start: body.scanWindowStart, end: body.scanWindowEnd, tz: body.scanWindowTz },
+  });
   return res.status(200).json({ ok: true });
 }

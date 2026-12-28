@@ -163,6 +163,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   await logAuditEvent(supabaseAdmin, {
     actorId: caller.ownerId,
+    ownerId: owner,
     action: "finding.status_changed",
     resourceType: "finding",
     resourceId: `${host}/${checkId}`,

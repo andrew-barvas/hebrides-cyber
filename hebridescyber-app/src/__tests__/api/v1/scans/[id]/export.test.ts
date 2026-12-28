@@ -15,6 +15,8 @@ function makeQueryBuilder(result: unknown) {
     eq: () => builder,
     order: () => builder,
     limit: () => builder,
+    // The page after the last row: always empty here (pagedRead.ts asks for it).
+    gt: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }),
     maybeSingle: () => Promise.resolve(result),
     // finding_triage is read as a list (awaited directly), not .maybeSingle().
     then: (resolve: (v: unknown) => unknown) => Promise.resolve(result ?? { data: [], error: null }).then(resolve),
@@ -25,7 +27,11 @@ function makeQueryBuilder(result: unknown) {
 let supabaseTables: Record<string, unknown> = {};
 
 vi.mock("@/lib/apiAuth", () => ({
-  authenticateApiRequest: authenticateApiRequestMock,
+  requireApiScope: async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
+    const caller = await authenticateApiRequestMock(req, scope);
+    if (!caller) res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return caller;
+  },
   supabaseAdmin: {
     from: (table: string) => makeQueryBuilder(supabaseTables[table]),
   },

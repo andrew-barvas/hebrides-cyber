@@ -60,12 +60,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
 
   const roles: Array<{ id: string; label: string; externalId: string; roleArn: string | null }> = [];
+  const unopened = new Set<string>();
   for (const row of rows ?? []) {
     try {
       const c = decryptCredentials(row.credentials_encrypted);
       if (c.authMode === "role") roles.push({ id: row.id, label: row.label, externalId: c.externalId, roleArn: c.roleArn || null });
     } catch {
-      // Undecryptable (key rotated): not listed rather than failing the page.
+      // Undecryptable (key missing or wrong): not listed rather than failing the page.
+      unopened.add(row.label);
     }
   }
 
@@ -75,6 +77,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const parsed = parseBody(postBodySchema, req.body, res);
   if (!parsed) return;
+
+  // A new external ID over one we can't read would break the customer's trust policy.
+  if (unopened.has(parsed.label)) return res.status(409).json({ error: "The details saved under this name can't be opened right now, so nothing was changed. Try again shortly, or use another name." });
 
   const existing = roles.find((r) => r.label === parsed.label);
   const externalId = existing?.externalId ?? `hc-${randomBytes(16).toString("hex")}`;

@@ -52,6 +52,22 @@ export type JiraConfig = {
   projectKey: string;
 };
 
+/** Whether this is a Jira Cloud site's own address. Anything else would have us send requests wherever the customer typed. */
+export function isJiraCloudUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && /^[a-z0-9-]+\.atlassian\.net$/i.test(url.hostname) && !url.port && !url.username && !url.password && url.search === "" && url.hash === "";
+  } catch {
+    return false;
+  }
+}
+
+/** Every Jira request goes through here, so rows saved before the address was checked are covered too. */
+async function jiraFetch(url: string, init: RequestInit): Promise<Response> {
+  if (!isJiraCloudUrl(new URL("/", url).href)) throw new Error("the Jira address must look like https://yourteam.atlassian.net");
+  return fetch(url, { ...init, redirect: "manual" });
+}
+
 function jiraAuthHeader(email: string, apiToken: string): string {
   return `Basic ${Buffer.from(`${email}:${apiToken}`).toString("base64")}`;
 }
@@ -59,7 +75,7 @@ function jiraAuthHeader(email: string, apiToken: string): string {
 /** One real, read-only call (GET /myself) — confirms the base URL and credentials actually work before anything is saved. */
 export async function validateJiraCredentials(config: Pick<JiraConfig, "baseUrl" | "email" | "apiToken">): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/rest/api/3/myself`, {
+    const res = await jiraFetch(`${config.baseUrl.replace(/\/$/, "")}/rest/api/3/myself`, {
       headers: { Authorization: jiraAuthHeader(config.email, config.apiToken), Accept: "application/json" },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -100,7 +116,7 @@ export async function createJiraIssue(
   ticket: { title: string; body: string; reportUrl: string }
 ): Promise<CreateIssueResult> {
   try {
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/rest/api/3/issue`, {
+    const res = await jiraFetch(`${config.baseUrl.replace(/\/$/, "")}/rest/api/3/issue`, {
       method: "POST",
       headers: {
         Authorization: jiraAuthHeader(config.email, config.apiToken),
@@ -141,7 +157,7 @@ export async function createJiraIssue(
  */
 export async function getJiraIssue(config: Pick<JiraConfig, "baseUrl" | "email" | "apiToken">, issueKey: string): Promise<IssueState> {
   try {
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/rest/api/3/issue/${encodeURIComponent(issueKey)}?fields=status`, {
+    const res = await jiraFetch(`${config.baseUrl.replace(/\/$/, "")}/rest/api/3/issue/${encodeURIComponent(issueKey)}?fields=status`, {
       headers: { Authorization: jiraAuthHeader(config.email, config.apiToken), Accept: "application/json" },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -160,7 +176,7 @@ export async function addJiraComment(
   text: string
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}/rest/api/3/issue/${encodeURIComponent(issueKey)}/comment`, {
+    const res = await jiraFetch(`${config.baseUrl.replace(/\/$/, "")}/rest/api/3/issue/${encodeURIComponent(issueKey)}/comment`, {
       method: "POST",
       headers: {
         Authorization: jiraAuthHeader(config.email, config.apiToken),
@@ -199,7 +215,7 @@ export async function transitionJiraIssueToDone(
   const base = config.baseUrl.replace(/\/$/, "");
   const auth = { Authorization: jiraAuthHeader(config.email, config.apiToken), Accept: "application/json" };
   try {
-    const listRes = await fetch(`${base}/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`, {
+    const listRes = await jiraFetch(`${base}/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`, {
       headers: auth,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -213,7 +229,7 @@ export async function transitionJiraIssueToDone(
       return { ok: false, error: `No transition to a done status is available on ${issueKey} from its current status` };
     }
 
-    const doRes = await fetch(`${base}/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`, {
+    const doRes = await jiraFetch(`${base}/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`, {
       method: "POST",
       headers: { ...auth, "Content-Type": "application/json" },
       body: JSON.stringify({ transition: { id: done.id } }),

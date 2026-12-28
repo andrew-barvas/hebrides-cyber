@@ -212,7 +212,7 @@ export async function checkNvdCpeVulnerabilities(
 // one couldn't look, so findingLifecycle.ts must not resolve anything from
 // this check this scan (it treats partial/error/not_configured as not run).
 export type SoftwareCveDbResult =
-  | { status: "checked"; findings: Finding[] }
+  | { status: "checked"; findings: Finding[]; incompleteChecks?: string[] }
   | { status: "partial"; findings: Finding[]; note: string }
   | { status: "not_applicable"; note: string }
   | { status: "not_configured"; note: string }

@@ -7,7 +7,9 @@ import PlanUpsell from "@/components/PlanUpsell";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { AccountPicker } from "@/components/threatWatch/AccountPicker";
 import { CoveragePanel } from "@/components/threatWatch/CoveragePanel";
+import { ListedPanel } from "@/components/threatWatch/ListedPanel";
 import { BOARD_PATH, ThreatBoard } from "@/components/threatWatch/ThreatBoard";
+import { TrendsPanel } from "@/components/threatWatch/TrendsPanel";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { planIncludes } from "@/lib/planAccess";
@@ -24,15 +26,22 @@ function Board() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <AccountPicker token={accessToken} account={account} path={BOARD_PATH} />
         {allowed && (
-          <Link href={`${BOARD_PATH}/exposures${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
-            See every exposure
-          </Link>
+          <div className="flex flex-wrap gap-4">
+            <Link href={`${BOARD_PATH}/exposures${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
+              See every exposure
+            </Link>
+            <Link href={`${BOARD_PATH}/report${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
+              Reports
+            </Link>
+          </div>
         )}
       </div>
       {allowed ? (
         <>
           <ThreatBoard key={account} token={accessToken} account={account || undefined} />
+          <ListedPanel key={`listed-${account}`} token={accessToken} account={account || undefined} />
           <CoveragePanel key={`gaps-${account}`} token={accessToken} account={account || undefined} />
+          <TrendsPanel key={`trends-${account}`} token={accessToken} account={account || undefined} />
         </>
       ) : (
         <PlanUpsell plan={plan} />

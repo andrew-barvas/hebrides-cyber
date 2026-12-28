@@ -19,8 +19,11 @@
 // Every read and write uses the service role. Before migration 098 queueing
 // reports migrationPending (the caller then alerts the old way) and the sweep
 // and worker hook do nothing.
+import { isOffLimits } from "../assetRegister/ownershipState";
+import { siteMark } from "../assetRegister/ownershipStore";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
+import { chunk, readAllRows } from "../pagedRead";
 import { loadScanEvidence } from "../scanEvidence";
 import { deliver, ledgerRow, type AlertItem, type OwnerContext } from "../emergingThreatAlerts";
 import type { EvidenceTier, KevAddition, MatchReason, VersionRange } from "../emergingThreats";
@@ -81,7 +84,7 @@ export async function queueKevRechecks(supabase: SupabaseClient, ownerId: string
   for (const [host, h] of hosts) {
     const queued = await queueHost(supabase, ownerId, host, h.scanId);
     if (!queued.ok) {
-      out.errors.push(`owner ${ownerId}: could not queue a recheck of ${host}: ${queued.error}`);
+      if (!queued.offLimits) out.errors.push(`owner ${ownerId}: could not queue a recheck of ${host}: ${queued.error}`);
       // Couldn't recheck: alerted on the last scan by the sweep later this run.
       await supabase.from("emerging_threat_alerts").update({ recheck_status: "unverified", rechecked_at: now.toISOString() }).in("id", h.rowIds);
       continue;
@@ -93,7 +96,8 @@ export async function queueKevRechecks(supabase: SupabaseClient, ownerId: string
   return out;
 }
 
-type Queued = { ok: true; recheckId: string; created: boolean } | { ok: false; error: string };
+/** offLimits: the customer said not to test the site, so not queuing it is right and not an error. */
+type Queued = { ok: true; recheckId: string; created: boolean } | { ok: false; error: string; offLimits?: true };
 
 async function openRecheck(supabase: SupabaseClient, ownerId: string, host: string): Promise<{ id: string } | null> {
   const { data } = await supabase
@@ -114,6 +118,9 @@ async function queueHost(supabase: SupabaseClient, ownerId: string, host: string
   const { data: scan } = scanId ? await supabase.from("scans").select("target_url").eq("id", scanId).maybeSingle() : { data: null };
   const targetUrl = (scan as { target_url?: string } | null)?.target_url;
   if (!targetUrl) return { ok: false, error: "its scan has no target URL" };
+  const mark = await siteMark(supabase, ownerId, targetUrl);
+  if (mark === "error") return { ok: false, error: "could not read whether the site may be tested" };
+  if (isOffLimits(mark)) return { ok: false, error: "marked as not to be tested", offLimits: true };
 
   // The worker re-checks SSRF and domain ownership before it runs this, so a
   // recheck never leaves the customer's verified scope.
@@ -184,7 +191,12 @@ export async function settleRecheckForJob(supabase: SupabaseClient, jobId: strin
   const recheck = rcData as RecheckRow | null;
   if (error || !recheck || recheck.status !== "queued") return null;
 
-  const { data: jobData } = await supabase.from("scan_jobs").select("status, scan_id, last_error").eq("id", jobId).maybeSingle();
+  const { data: jobData, error: jobError } = await supabase.from("scan_jobs").select("status, scan_id, last_error").eq("id", jobId).maybeSingle();
+  if (jobError) {
+    // Left open for the 6-hourly sweep: settling it now would throw away a result that may say the site is fine.
+    console.error(`[kev-recheck] recheck ${recheck.id}: could not read its job: ${jobError.message}`);
+    return null;
+  }
   const job = jobData as { status: string; scan_id: string | null; last_error: string | null } | null;
   if (job && job.status !== "completed" && job.status !== "failed") return null;
   if (!job || job.status === "failed" || !job.scan_id) {
@@ -299,14 +311,11 @@ async function loadOwnerContext(supabase: SupabaseClient, ownerId: string): Prom
 
 export async function sendKevAlertIfReady(supabase: SupabaseClient, ownerId: string, cveId: string, opts: SendOptions): Promise<SendOutcome> {
   const errors: string[] = [];
-  const { data, error } = await supabase
-    .from("emerging_threat_alerts")
-    .select(ALERT_ROW_COLUMNS)
-    .eq("owner", ownerId)
-    .eq("cve_id", cveId)
-    .is("kit_item_id", null);
-  if (error) return { outcome: "failed", errors: [`owner ${ownerId}: could not read ${cveId} matches: ${error.message}`] };
-  const rows = (data ?? []) as AlertRow[];
+  const read = await readAllRows<AlertRow>(() =>
+    supabase.from("emerging_threat_alerts").select(ALERT_ROW_COLUMNS).eq("owner", ownerId).eq("cve_id", cveId).is("kit_item_id", null)
+  );
+  if (!read.ok) return { outcome: "failed", errors: [`owner ${ownerId}: could not read ${cveId} matches: ${read.error.message}`] };
+  const rows = read.rows;
   const decision = alertDecision(rows);
   if (!decision.send) return { outcome: decision.reason === "waiting" ? "waiting" : "not_needed", errors };
 
@@ -354,7 +363,7 @@ export async function sendKevAlertIfReady(supabase: SupabaseClient, ownerId: str
   const at = opts.now.toISOString();
   const { error: stampError } = await supabase.from("kev_alerts").update({ notified_at: at }).eq("id", claim.id);
   if (stampError) errors.push(`owner ${ownerId}: ${cveId} alert delivered but could not be marked as sent: ${stampError.message}`);
-  await supabase.from("emerging_threat_alerts").update({ notified_at: at }).in("id", alertRows.map((r) => r.id));
+  for (const ids of chunk(alertRows.map((r) => r.id))) await supabase.from("emerging_threat_alerts").update({ notified_at: at }).in("id", ids);
   return { outcome: "sent", errors };
 }
 

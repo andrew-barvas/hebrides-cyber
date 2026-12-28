@@ -300,12 +300,12 @@ describe("checkHeaders", () => {
 
 describe("cookie analysis — platform cookies and SameSite", () => {
   it("leaves out Azure's ARR affinity cookies but still analyses the app's own", () => {
-    const result = buildHeaderAnalysis(
-      makeResponse({
-        "set-cookie":
-          "ARRAffinity=abc; path=/; secure; httponly, ARRAffinitySameSite=abc; path=/; secure; samesite=none; httponly, session=xyz; path=/",
-      })
-    );
+    const res = makeResponse();
+    // One Set-Cookie line each, as a server sends them. The date has a comma in it.
+    res.headers.append("set-cookie", "ARRAffinity=abc; path=/; secure; httponly");
+    res.headers.append("set-cookie", "ARRAffinitySameSite=abc; path=/; secure; samesite=none; httponly");
+    res.headers.append("set-cookie", "session=xyz; path=/; expires=Wed, 21 Oct 2027 07:28:00 GMT");
+    const result = buildHeaderAnalysis(res);
     // Regression: the filter set once held "arraaffinity" (typo), so nothing matched.
     expect(result.cookies.map((c) => c.name)).toEqual(["session"]);
     expect(result.cookies[0].issues.length).toBeGreaterThan(0);

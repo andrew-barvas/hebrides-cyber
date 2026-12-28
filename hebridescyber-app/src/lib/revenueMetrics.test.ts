@@ -30,6 +30,14 @@ describe("computeMrr", () => {
     expect(r.payingCount).toBe(1);
   });
 
+  it("counts free trials apart from paying and given plans, at £0", () => {
+    const r = computeMrr([
+      { plan: "pro", status: "active", source: "trial" },
+      { plan: "pro", status: "active", source: "stripe" },
+    ]);
+    expect(r).toMatchObject({ payingMrrGbp: 35, payingCount: 1, compedCount: 0, trialCount: 1, byPlan: [{ plan: "pro", count: 2, mrrGbp: 35 }] });
+  });
+
   it("counts admin-granted comps separately and adds £0 to MRR", () => {
     const r = computeMrr([
       { plan: "agency", status: "active", source: "admin" },
@@ -51,6 +59,34 @@ describe("computeMrr", () => {
     expect(r.payingCount).toBe(1);
   });
 
+  it.each([
+    ["lookout_essentials", "monthly", 149],
+    ["lookout_essentials", "quarterly", 133],
+    ["lookout_essentials", "annual", 125],
+    ["lookout_assured", "monthly", 299],
+    ["lookout_assured", "quarterly", 267],
+    ["lookout_assured", "annual", 250],
+  ])("counts %s paid %s as £%d a month", (plan, billing_period, monthly) => {
+    const r = computeMrr([{ plan, status: "active", source: "stripe", billing_period }]);
+    expect(r).toMatchObject({ payingMrrGbp: monthly, payingCount: 1, bespokeCount: 0, unknownPeriodCount: 0, byPlan: [{ plan, count: 1, mrrGbp: monthly }] });
+  });
+
+  it("rounds up to whole pounds once, on the total, so it doesn't drift from Stripe", () => {
+    const sub = { plan: "lookout_essentials", status: "active", source: "stripe", billing_period: "annual" };
+    expect(computeMrr([sub, sub, sub]).payingMrrGbp).toBe(373); // £372.50, not 3 x £125
+    // Whole pounds stay as they are, whatever the adding up leaves behind.
+    for (const years of [12, 24, 60, 120]) expect(computeMrr(Array(years).fill(sub)).payingMrrGbp).toBe((years * 1490) / 12);
+  });
+
+  it("says when it doesn't know how a Lookout customer pays, and never guesses", () => {
+    const r = computeMrr([
+      { plan: "lookout_assured", status: "active", source: "stripe", billing_period: null },
+      { plan: "lookout_assured", status: "active", source: "admin", billing_period: null },
+      { plan: "basic", status: "active", source: "stripe", billing_period: null },
+    ]);
+    expect(r).toMatchObject({ payingMrrGbp: 20, payingCount: 1, compedCount: 1, bespokeCount: 0, unknownPeriodCount: 1 });
+  });
+
   it("reports per-plan counts and revenue contributions", () => {
     const r = computeMrr([
       { plan: "basic", status: "active", source: "stripe" },
@@ -67,8 +103,9 @@ describe("computeMrr", () => {
     expect(computeMrr([])).toEqual({
       payingMrrGbp: 0,
       payingCount: 0,
-      compedCount: 0,
+      compedCount: 0, trialCount: 0,
       bespokeCount: 0,
+      unknownPeriodCount: 0,
       byPlan: [],
     });
   });

@@ -23,6 +23,11 @@ on:
 permissions:
   contents: read
 
+# One run at a time, as every job the clock starts (src/lib/jobClock.ts).
+concurrency:
+  group: publish-scheduled-posts
+  cancel-in-progress: false
+
 jobs:
   publish:
     runs-on: ubuntu-latest

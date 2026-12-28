@@ -41,6 +41,12 @@ describe("POST /api/dmarc/ingest", () => {
     expect((await call({ method: "GET" })).statusCode).toBe(405);
   });
 
+  it("asks the sender to try again when the token couldn't be read: a 401 would lose the report", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    resolveToken.mockRejectedValue(new Error("timeout"));
+    expect((await call({ query: { token: "t" } })).statusCode).toBe(500);
+  });
+
   it("rate-limits before looking at the token", async () => {
     rateLimit.mockResolvedValue({ allowed: false });
     const res = await call({ query: { token: "t" } });
@@ -53,6 +59,13 @@ describe("POST /api/dmarc/ingest", () => {
     const res = await call({});
     expect(res.statusCode).toBe(401);
     expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it("refuses a small body that unpacks to a huge one", async () => {
+    const bomb = gzipSync(Buffer.alloc(30 * 1024 * 1024));
+    expect(bomb.length).toBeLessThan(100_000);
+    expect((await call({ query: { token: "t" }, body: bomb })).statusCode).toBe(400);
+    expect(parseReport).not.toHaveBeenCalled();
   });
 
   it("accepts the token from the query string or a Bearer header", async () => {

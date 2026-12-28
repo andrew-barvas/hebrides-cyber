@@ -3,6 +3,7 @@ import {
   backfillFirstSeen,
   canDetectFromResults,
   dedupeFindings,
+  extendedToolOf,
   findingSource,
   isCovered,
   planLifecycleSync,
@@ -12,6 +13,7 @@ import {
   type HistoricalScan,
   type LifecycleDbRow,
 } from "./findingLifecycle";
+import { memoryDb } from "./threatWatch/testDb";
 
 const SCAN_AT = "2026-09-27T09:00:00.000Z";
 const daysBefore = (n: number) => new Date(Date.parse(SCAN_AT) - n * 86_400_000).toISOString();
@@ -172,6 +174,12 @@ describe("planLifecycleSync", () => {
     expect(row).toMatchObject({ resolved_at: null, first_seen_at: daysBefore(20), sla_warned_at: daysBefore(5) });
   });
 
+  it("counts the seventh day itself as recent", () => {
+    const back = (resolvedAt: string) => plan([existing({ resolved_at: resolvedAt })], [f("headers.csp-absent")])[0].first_seen_at;
+    expect(back(daysBefore(7))).toBe(daysBefore(20));
+    expect(back(new Date(Date.parse(daysBefore(7)) - 1).toISOString())).toBe(SCAN_AT);
+  });
+
   it("starts a fresh occurrence when it comes back long after being fixed", () => {
     const [row] = plan(
       [existing({ resolved_at: daysBefore(30), sla_warned_at: daysBefore(35), sla_breach_notified_at: daysBefore(32) })],
@@ -224,20 +232,25 @@ describe("backfillFirstSeen", () => {
 describe("syncFindingLifecycle", () => {
   function client(opts: { existing?: unknown[]; loadError?: { code: string; message: string }; history?: unknown[] }) {
     const upsert = vi.fn().mockResolvedValue({ error: null });
+    const insert = vi.fn().mockResolvedValue({ error: null });
     const from = vi.fn((table: string) => {
+      if (table === "audit_logs") return { insert };
       const builder: Record<string, unknown> = {};
       for (const m of ["select", "eq", "neq", "lt", "order"]) builder[m] = () => builder;
       if (table === "finding_lifecycle") {
         builder.eq = () => builder;
+        builder.limit = () => builder;
+        // The page after the last row: always empty here (pagedRead.ts asks for it).
+        builder.gt = () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) });
         builder.then = (resolve: (v: unknown) => unknown) =>
-          Promise.resolve(opts.loadError ? { data: null, error: opts.loadError } : { data: opts.existing ?? [], error: null }).then(resolve);
+          Promise.resolve(opts.loadError ? { data: null, error: opts.loadError } : { data: (opts.existing ?? []).map((r, i) => ({ id: `row-${i}`, ...(r as object) })), error: null }).then(resolve);
         builder.upsert = upsert;
       } else {
         builder.limit = () => Promise.resolve({ data: opts.history ?? [] });
       }
       return builder;
     });
-    return { client: { from } as never, upsert, from };
+    return { client: { from } as never, upsert, from, insert };
   }
 
   const input = {
@@ -275,10 +288,56 @@ describe("syncFindingLifecycle", () => {
     expect(rows[0]).toMatchObject({ target_host: "shop.example", check_id: "headers.csp-absent", first_seen_at: daysBefore(3) });
   });
 
+  it("names what this scan opened: never seen before, or back after being fixed", async () => {
+    const { client: c } = client({ existing: [existing({ check_id: "headers.csp-absent", first_seen_at: daysBefore(9), resolved_at: daysBefore(3) }), existing({ check_id: "still.open" })] });
+    const opened = new Set<string>();
+    const found = (checkId: string) => ({ checkId, severity: "high", title: checkId, detail: "", remediation: "" }) as never;
+    await syncFindingLifecycle(c, { ...input, findings: [found("headers.csp-absent"), found("still.open"), found("brand.new")], opened });
+    expect([...opened].sort()).toEqual(["brand.new", "headers.csp-absent"]);
+  });
+
+  it("records when a fixed finding comes back, with when it was fixed", async () => {
+    const { client: c, insert } = client({ existing: [existing({ check_id: "headers.csp-absent", first_seen_at: daysBefore(9), resolved_at: daysBefore(3) }), existing({ check_id: "still.gone", resolved_at: daysBefore(3) })] });
+    await syncFindingLifecycle(c, input);
+    expect(insert).toHaveBeenCalledTimes(1);
+    expect(insert.mock.calls[0][0]).toMatchObject({
+      owner: "o1",
+      actor: null,
+      action: "finding.reopened",
+      metadata: { items: [{ owner: "o1", host: "shop.example", check_id: "headers.csp-absent", first_seen_at: daysBefore(9), resolved_at: daysBefore(3), found_at: SCAN_AT }] },
+    });
+  });
+
+  it("records nothing about a finding that was open already", async () => {
+    const { client: c, insert } = client({ existing: [existing({ check_id: "headers.csp-absent" })] });
+    await syncFindingLifecycle(c, input);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
   it("skips the history walk once the site has rows", async () => {
     const { client: c, from } = client({ existing: [existing({ check_id: "headers.csp-absent" })] });
     await syncFindingLifecycle(c, input);
     expect(from).not.toHaveBeenCalledWith("scans");
+  });
+});
+
+describe("over real rows", () => {
+  const host = "shop.example";
+  const past = (id: string, owner: string, at: string) => ({ id, owner, status: "completed", target_url: `https://${host}`, created_at: at, scan_results: [{ results: { findings: [f("headers.csp-absent")] } }] });
+  const run = (db: ReturnType<typeof memoryDb>) => syncFindingLifecycle(db.client, { ownerId: "o1", scanId: "now", targetUrl: `https://${host}`, scanAt: SCAN_AT, findings: [{ severity: "high", title: "CSP missing", detail: "d", checkId: "headers.csp-absent" }], extendedCheckIds: new Set(), extended: undefined });
+
+  it("dates a finding from this owner's earlier scans only, never a later one", async () => {
+    const db = memoryDb({ finding_lifecycle: [], audit_logs: [], scans: [past("a", "o1", daysBefore(4)), past("b", "o2", daysBefore(9)), past("later", "o1", daysBefore(-1))] });
+    await run(db);
+    expect(db.rows("finding_lifecycle")).toMatchObject([{ owner: "o1", first_seen_at: daysBefore(4) }]);
+  });
+
+  it("leaves another account's findings on the same site alone", async () => {
+    const theirs = { id: "x", ...existing({ owner: "o2", target_host: host, check_id: "headers.other" }) };
+    const db = memoryDb({ finding_lifecycle: [{ ...theirs }], audit_logs: [], scans: [] });
+    await run(db);
+    expect(db.rows("finding_lifecycle").filter((r) => r.owner === "o2")).toEqual([expect.objectContaining(theirs)]);
+    expect(db.rows("finding_lifecycle").filter((r) => r.check_id === "headers.other")).toHaveLength(1);
   });
 });
 
@@ -294,6 +353,28 @@ describe("signed-in crawl coverage", () => {
     expect(covered({ status: "checked" })).toBe(true);
     expect(covered({ status: "error" })).toBe(false);
     expect(covered({ status: "partial" })).toBe(false);
+  });
+});
+
+describe("a tool held to its passive mode", () => {
+  it("can't show that an active finding is fixed", () => {
+    const ran = (off: boolean) => scanCoverage({ nuclei: { status: "completed", ...(off ? { activeTestingOff: true } : {}) } });
+    expect(isCovered("nuclei", ran(false), "nuclei.x")).toBe(true);
+    expect(isCovered("nuclei", ran(true), "nuclei.x")).toBe(false);
+  });
+
+  it("isn't a base check that saw only part", () => {
+    expect(isCovered("base", scanCoverage(null, { sourceMaps: { status: "partial" } }), "sourceMaps.exposed")).toBe(false);
+    expect(isCovered("base", scanCoverage(null, { sourceMaps: { status: "checked" } }), "sourceMaps.exposed")).toBe(true);
+  });
+});
+
+describe("a check that moved from the base suite to an active tool", () => {
+  it("isn't vouched for by the base check, only by the tool that does it now", () => {
+    const id = "api-spec.schema-violation:POST:/orders";
+    const base = { apiSpec: { status: "completed", findings: [] } };
+    expect(isCovered("base", scanCoverage(null, base), id)).toBe(false);
+    expect(isCovered("base", scanCoverage({ apiSpecInjection: { status: "completed", findings: [] } }, base), id)).toBe(true);
   });
 });
 
@@ -344,5 +425,47 @@ describe("incompleteChecks (a completed tool's unevaluated sub-checks)", () => {
     const coverage = scanCoverage({ networkExposure: { status: "completed", incompleteChecks: "network-exposure.service-cve" }, nmap: { status: "completed", incompleteChecks: [1, ""] } });
     expect(coverage.incompleteChecks?.size).toBe(0);
     expect(isCovered("networkexposure", { ...coverage, incompleteChecks: undefined }, "network-exposure.service-cve:22:CVE-1")).toBe(true);
+  });
+});
+
+describe("a customer's own checks (custom-nuclei:<template>)", () => {
+  const ID = "custom-nuclei:internal-admin";
+  const ran = (templatesRun: unknown) => ({ nuclei: { status: "completed" }, customNuclei: { status: "completed", templatesRun, templatesSkipped: [] } });
+  const cases: Array<[string, Record<string, unknown> | undefined, boolean]> = [
+    ["a scan that ran no deep checks", undefined, false],
+    ["a scan stored before this was recorded", { nuclei: { status: "completed" } }, false],
+    ["custom checks that stopped part-way", { nuclei: { status: "completed" }, customNuclei: { status: "error", templatesRun: ["internal-admin"] } }, false],
+    ["custom checks that errored", { nuclei: { status: "completed" }, customNuclei: { status: "error", note: "x" } }, false],
+    ["custom checks that were paused", { nuclei: { status: "completed" }, customNuclei: { status: "paused" } }, false],
+    ["custom checks that were off", { nuclei: { status: "completed" }, customNuclei: { status: "not_configured" } }, false],
+    ["a run without this template (deleted, disabled or refused)", ran(["another"]), false],
+    ["a record that can't be read", ran("internal-admin"), false],
+    ["a run that included this template", ran(["internal-admin"]), true],
+    ["a run that included it while nuclei's own templates errored", { ...ran(["internal-admin"]), nuclei: { status: "error" } }, true],
+  ];
+
+  it.each(cases)("%s", (_name, extended, fixed) => {
+    expect(canDetectFromResults({ headers: { status: "checked" }, ...(extended ? { extended } : {}) })({ checkId: ID })).toBe(fixed);
+    // Rows from before say "extended" or "base"; new ones say "nuclei".
+    for (const source of ["nuclei", "extended", "base"]) {
+      const [row] = plan([existing({ check_id: ID, source })], [], scanCoverage(extended));
+      expect(row?.resolved_at ?? null).toBe(fixed ? SCAN_AT : null);
+    }
+  });
+
+  it("stays open while it is still reported", () => {
+    const [row] = plan([existing({ check_id: ID, source: "nuclei" })], [f(ID, { source: "nuclei" })], scanCoverage(ran(["internal-admin"])));
+    expect(row).toMatchObject({ check_id: ID, resolved_at: null, last_seen_at: SCAN_AT });
+  });
+
+  it("belongs to the nuclei tool, whatever the template is called", () => {
+    expect(extendedToolOf(ID)).toBe("nuclei");
+    expect(findingSource("custom-nuclei:v1.2-admin", true, ["nuclei"])).toBe("nuclei");
+  });
+
+  it("says nothing about any other finding", () => {
+    const coverage = scanCoverage({ nuclei: { status: "error" }, customNuclei: { status: "completed", templatesRun: ["internal-admin"] } });
+    expect(coverage.extendedRan).toBe(false);
+    expect(isCovered("nuclei", coverage, "nuclei.finding:internal-admin")).toBe(false);
   });
 });

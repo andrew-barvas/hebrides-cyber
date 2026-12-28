@@ -21,7 +21,11 @@ function makeQueryBuilder(result: unknown) {
 let supabaseTables: Record<string, unknown> = {};
 
 vi.mock("@/lib/apiAuth", () => ({
-  authenticateApiRequest: authenticateApiRequestMock,
+  requireApiScope: async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
+    const caller = await authenticateApiRequestMock(req, scope);
+    if (!caller) res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
+    return caller;
+  },
   supabaseAdmin: { from: (table: string) => makeQueryBuilder(supabaseTables[table]) },
 }));
 vi.mock("@/lib/findingTriage", async (orig) => ({
@@ -32,6 +36,8 @@ vi.mock("@/lib/findingTriage", async (orig) => ({
 }));
 
 import handler from "@/pages/api/v1/scans/[id]/plan";
+import { planSchema } from "@/lib/apiContract/schemas";
+import { expectContract } from "@/lib/apiContract/testContract";
 
 const req = (query: Record<string, string>, method: "GET" | "POST" = "GET") =>
   createMocks<NextApiRequest, NextApiResponse>({ method, query, headers: { authorization: "Bearer t" } });
@@ -99,6 +105,7 @@ describe("GET /api/v1/scans/[id]/plan", () => {
     const r = req({ id: "scan-1" });
     await handler(r.req, r.res);
     const body = r.res._getJSONData() as { plan: { fixes: Array<{ checkId: string }>; reachable: boolean }; target: unknown; ifFixed: unknown };
+    expectContract(planSchema, body);
     expect(body).toMatchObject({ score: 48, rating: "At risk", estimate: true, target: { rating: "Needs attention", minScore: 50 }, candidates: 3 });
     expect(body.plan.fixes.map((f: { checkId: string }) => f.checkId)).toEqual(["crit"]);
     expect(body.plan).toMatchObject({ reachable: true, projected: 78, projectedRating: "Good" });
@@ -110,6 +117,7 @@ describe("GET /api/v1/scans/[id]/plan", () => {
     const r = req({ id: "scan-1", target: "strong", fixed: "med,unknown" });
     await handler(r.req, r.res);
     const body = r.res._getJSONData() as { plan: { fixes: Array<{ checkId: string }>; reachable: boolean }; target: unknown; ifFixed: unknown };
+    expectContract(planSchema, body);
     expect(body.target).toEqual({ rating: "Strong", minScore: 90 });
     expect(body.plan.fixes.map((f: { checkId: string }) => f.checkId)).toEqual(["high", "med"]);
     expect(body.plan.reachable).toBe(false);

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   encryptCredentials,
   decryptCredentials,
@@ -9,10 +9,74 @@ import {
   isEncryptedSecret,
   sealSecrets,
   revealSecrets,
+  secondKeyState,
+  sealedWith,
 } from "./credentialEncryption";
 
 // 32-byte base64 key for the suite.
 const TEST_KEY = Buffer.alloc(32, 7).toString("base64");
+
+describe("changing the key", () => {
+  const [A, B, C] = [7, 8, 9].map((n) => Buffer.alloc(32, n).toString("base64"));
+  const keys = (main: string, second = "") => {
+    vi.stubEnv("CREDENTIALS_ENC_KEY", main);
+    vi.stubEnv("CREDENTIALS_ENC_KEY_SECOND", second);
+  };
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("opens values from either key at every step, and always seals with the main one", () => {
+    keys(A);
+    const old = encryptSecret("old");
+    const oldBlob = encryptCredentials({ k: "old" });
+    // Step 1: the new key can be read, nothing is written with it yet.
+    keys(A, B);
+    expect(decryptSecret(old)).toBe("old");
+    const during = encryptSecret("during");
+    // Step 2: swapped in one place before the other.
+    keys(B, A);
+    expect([old, during].map(decryptSecret)).toEqual(["old", "during"]);
+    expect(decryptCredentials(oldBlob)).toEqual({ k: "old" });
+    const fresh = encryptSecret("fresh");
+    keys(A, B);
+    expect(decryptSecret(fresh)).toBe("fresh");
+    // The old key gone.
+    keys(B);
+    expect(decryptSecret(fresh)).toBe("fresh");
+    expect(() => decryptSecret(during)).toThrow();
+  });
+
+  it("says which key a value is sealed with", () => {
+    keys(A);
+    const s = encryptSecret("x");
+    const blob = encryptCredentials({ x: "1" });
+    keys(B, A);
+    expect([sealedWith(s), sealedWith(blob), sealedWith(encryptSecret("y"))]).toEqual(["second", "second", "main"]);
+    keys(B, C);
+    expect(sealedWith(s)).toBeNull();
+    expect(sealedWith("enc:v1:broken")).toBeNull();
+  });
+
+  it("knows whether the second key is usable, and never saves with it alone", () => {
+    keys(A);
+    expect(secondKeyState()).toBe("unset");
+    keys(A, "short");
+    expect(secondKeyState()).toBe("invalid");
+    keys(A, Buffer.alloc(32, 7).toString("hex"));
+    expect(secondKeyState()).toBe("same");
+    keys(A, B);
+    expect(secondKeyState()).toBe("ready");
+    keys("", B);
+    expect(isCredentialEncryptionConfigured()).toBe(false);
+    expect(() => encryptSecret("x")).toThrow(/CREDENTIALS_ENC_KEY/);
+  });
+
+  it("an unusable second key doesn't stop the main one working", () => {
+    keys(A, "short");
+    expect(decryptSecret(encryptSecret("x"))).toBe("x");
+  });
+});
 
 describe("credentialEncryption", () => {
   const original = process.env.CREDENTIALS_ENC_KEY;

@@ -14,12 +14,13 @@
 //   `{"data": ...}`-looking JSON of its own is therefore not a GraphQL endpoint.
 // - Introspection counts as open only when `data.__schema.types` is a real
 //   list. IDEs are matched on their own page text, not on a 200.
-// - If every probe failed at the network level the result is "error", not
-//   "no GraphQL here".
+// - If no probe got an answer the result is "error", not "no GraphQL here".
+//   When only some did, the paths that didn't are in `incompleteChecks`.
 // Removed from the first version of this module, as unevidenced: "accessible
 // without authentication" (`__typename` is answered for anyone, by design) and
 // "no query depth limit" (accepting 20 aliases proves nothing about limits).
 import type { Finding } from "./index";
+import { isNoAnswer } from "./httpProbe";
 import * as FIX from "./remediationText";
 
 export const GRAPHQL_PATHS = ["/graphql", "/api/graphql", "/gql", "/v1/graphql", "/query"] as const;
@@ -42,8 +43,8 @@ export type GraphqlEndpoint = {
 };
 
 export type GraphqlResult =
-  | { status: "checked"; endpoints: GraphqlEndpoint[]; ides: string[] }
-  | { status: "not_applicable" }
+  | { status: "checked"; endpoints: GraphqlEndpoint[]; ides: string[]; /** checkIds whose request got no answer (findingLifecycle.ts). */ incompleteChecks?: string[] }
+  | { status: "not_applicable"; incompleteChecks?: string[] }
   | { status: "error"; note: string };
 
 type Json = Record<string, unknown>;
@@ -86,6 +87,10 @@ type Reply = { ok: true; json: Json | null } | { ok: false };
 async function post(url: string, body: string): Promise<Reply> {
   try {
     const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    if (isNoAnswer(res.status)) {
+      await res.body?.cancel();
+      return { ok: false };
+    }
     const text = (await res.text()).slice(0, MAX_BODY_CHARS);
     return { ok: true, json: parseJson(text) };
   } catch {
@@ -93,16 +98,16 @@ async function post(url: string, body: string): Promise<Reply> {
   }
 }
 
-async function getHtml(url: string): Promise<string | null> {
+async function getHtml(url: string): Promise<string | null | "no-answer"> {
   try {
     const res = await fetch(url, { headers: { accept: "text/html" }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (res.status !== 200) {
       await res.body?.cancel();
-      return null;
+      return isNoAnswer(res.status) ? "no-answer" : null;
     }
     return (await res.text()).slice(0, MAX_BODY_CHARS);
   } catch {
-    return null;
+    return "no-answer";
   }
 }
 
@@ -115,11 +120,14 @@ export async function checkGraphql(targetUrl: string): Promise<GraphqlResult> {
   }
 
   const endpoints: GraphqlEndpoint[] = [];
+  const unread = new Set<string>();
   let unreachable = 0;
   for (const path of GRAPHQL_PATHS) {
     const probe = await post(`${origin}${path}`, TYPENAME_QUERY);
     if (!probe.ok) {
       unreachable++;
+      // It may still be an endpoint, and IDE pages are only looked for beside one.
+      for (const id of [`graphql.introspection:${path}`, `graphql.suggestions:${path}`, "graphql.ide"]) unread.add(id);
       continue;
     }
     if (!isGraphqlResponse(probe.json)) continue;
@@ -127,8 +135,12 @@ export async function checkGraphql(targetUrl: string): Promise<GraphqlResult> {
     const schema = await post(`${origin}${path}`, SCHEMA_QUERY);
     const typeCount = schema.ok ? introspectionTypeCount(schema.json) : null;
     let suggestionsLeak = false;
-    if (typeCount === null) {
+    if (!schema.ok) {
+      // Suggestions only matter where introspection is known to be off.
+      unread.add(`graphql.introspection:${path}`).add(`graphql.suggestions:${path}`);
+    } else if (typeCount === null) {
       const typo = await post(`${origin}${path}`, TYPO_QUERY);
+      if (!typo.ok) unread.add(`graphql.suggestions:${path}`);
       suggestionsLeak = typo.ok && hasSuggestionLeak(typo.json);
     }
     endpoints.push({ path, introspection: { open: typeCount !== null, typeCount: typeCount ?? 0 }, suggestionsLeak });
@@ -140,12 +152,14 @@ export async function checkGraphql(targetUrl: string): Promise<GraphqlResult> {
   if (endpoints.length > 0) {
     for (const path of [...IDE_PATHS, ...endpoints.map((e) => e.path)]) {
       const html = await getHtml(`${origin}${path}`);
-      if (html && IDE_RE.test(html) && !ides.includes(path)) ides.push(path);
+      if (html === "no-answer") unread.add(`graphql.ide:${path}`);
+      else if (html && IDE_RE.test(html) && !ides.includes(path)) ides.push(path);
     }
   }
 
-  if (endpoints.length === 0) return { status: "not_applicable" };
-  return { status: "checked", endpoints, ides };
+  const incomplete = unread.size ? { incompleteChecks: [...unread] } : {};
+  if (endpoints.length === 0) return { status: "not_applicable", ...incomplete };
+  return { status: "checked", endpoints, ides, ...incomplete };
 }
 
 export function buildGraphqlFindings(result: GraphqlResult | undefined): Finding[] {

@@ -14,6 +14,21 @@ describe("API key scopes (§7.1)", () => {
     expect(keyAllows(["scans:read", "findings:read", "threats:read"], "legacy")).toBe(false);
   });
 
+  it("never gives a key the summary unless someone chose it", () => {
+    expect(DEFAULT_KEY_SCOPES).not.toContain("summary:read");
+    expect(keyAllows(readScopes(undefined), "summary:read")).toBe(false);
+    expect(keyAllows(["summary:read"], "legacy")).toBe(false);
+  });
+
+  it("never gives a key the sites or devices scopes unless someone chose them", () => {
+    for (const scope of ["sites:read", "sites:write", "devices:read"] as const) {
+      expect(DEFAULT_KEY_SCOPES).not.toContain(scope);
+      expect(keyAllows(readScopes(undefined), scope)).toBe(false);
+    }
+    // Reading sites isn't adding them.
+    expect(keyAllows(["sites:read"], "sites:write")).toBe(false);
+  });
+
   it("normalises order and duplicates", () => {
     expect(normaliseScopes(["threats:write", "scans:read", "scans:read", "nope"])).toEqual(["scans:read", "threats:write"]);
   });

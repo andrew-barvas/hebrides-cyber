@@ -13,70 +13,22 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
 import type { ExposureView, YourStatus } from "@/lib/threatWatch/exposures";
+import type { CheckRun } from "@/lib/threatWatch/watermark";
 import { ASSET_KIND_LABELS, type AssetKind, type Verdict } from "@/lib/threatWatch/reasons";
 import { cn } from "@/lib/utils";
 import { FixTracker } from "./FixTracker";
+import { timeAgo } from "./timeAgo";
 import { VerdictBadge } from "./badges";
+import { WhyWeSayThis } from "./WhyWeSayThis";
 
 export { VerdictBadge };
 
 const VERDICT_ORDER: Record<Verdict, number> = { exposed: 0, possibly_exposed: 1, error: 2, not_seen: 3 };
 
-/** "3 hours ago", "2 days ago", "just now". */
-export function timeAgo(iso: string, now: number = Date.now()): string {
-  const ms = now - Date.parse(iso);
-  if (Number.isNaN(ms)) return "";
-  const mins = Math.floor(ms / 60000);
-  if (mins < 2) return "just now";
-  if (mins < 60) return `${mins} minutes ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 48) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-  return `${Math.floor(hours / 24)} days ago`;
-}
-
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const shortDate = (iso: string | null) => (iso && !Number.isNaN(Date.parse(iso)) ? dateFormat.format(new Date(iso)) : "unknown");
-
-const OBSERVED_LABELS: Record<string, string> = {
-  product: "Product",
-  version: "Version",
-  packagedBy: "Packaged by",
-  port: "Port",
-  protocol: "Protocol",
-  kb: "Update",
-  feature: "CPU feature",
-  condition: "Condition",
-  vendor: "Vendor",
-  note: "Note",
-};
-const SOURCE_LABELS: Record<string, string> = { web_scan: "Website scan", service_scan: "Service scan", kit_watch: "Kit Watch", device_agent: "Device agent" };
-
-function Evidence({ row }: { row: ExposureView }) {
-  const observed = Object.entries(row.evidence.observed ?? {}).filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && v.length === 0));
-  return (
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-xs">
-      <dt className="text-cybermuted">Source</dt>
-      <dd className="text-cybertext">{SOURCE_LABELS[row.evidence.source] ?? row.evidence.source}</dd>
-      {observed.map(([k, v]) => (
-        <div key={k} className="contents">
-          <dt className="text-cybermuted">{OBSERVED_LABELS[k] ?? k}</dt>
-          <dd className="break-words font-mono text-cybertext">{Array.isArray(v) ? v.join(", ") : String(v)}</dd>
-        </div>
-      ))}
-      {row.evidence.ruleId && (
-        <>
-          <dt className="text-cybermuted">Matched rule</dt>
-          <dd className="font-mono text-cybertext">{row.evidence.ruleId}</dd>
-        </>
-      )}
-      <dt className="text-cybermuted">Threat version</dt>
-      <dd className="text-cybertext">{row.evidence.catalogueVersion}</dd>
-      <dt className="text-cybermuted">Evidence from</dt>
-      <dd className="text-cybertext">{shortDate(row.evidence.observedAt)}</dd>
-    </dl>
-  );
-}
 
 function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number; token: string; slug: string }) {
   const [open, setOpen] = useState(false);
@@ -99,6 +51,7 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
         </td>
         <td className={cn(cell, "max-w-md")} data-label="Why">
           <p className="text-sm text-cybertext">{row.reasonText}</p>
+          {row.nextStep && <p className="mt-1 text-sm text-cybertext"><span className="font-medium">Next step:</span> {row.nextStep}</p>}
           {row.caveat && row.reason !== "not_seen" && row.reason !== "not_applicable" && <p className="mt-1 text-xs text-cybermuted">{row.caveat}</p>}
           {row.checkError && (
             <p className="mt-1 text-xs text-warning">
@@ -143,7 +96,7 @@ function ExposureRow({ row, now, token, slug }: { row: ExposureView; now: number
       {open && (
         <tr id={panelId} className="block border-b border-cyberborder bg-cyberbg/50 sm:table-row">
           <td colSpan={5} className="block p-3 sm:table-cell">
-            <Evidence row={row} />
+            <WhyWeSayThis row={row} />
           </td>
         </tr>
       )}
@@ -164,10 +117,19 @@ type PageState =
   | { state: "plan_required"; message: string }
   | { state: "error"; message: string };
 
+/** Never just "not yet": when the check last finished, or that it's late (TW-12). */
+function notCheckedYet(run: CheckRun | null | undefined, now?: number): string {
+  const start = "We haven't checked your systems against this threat yet";
+  if (!run) return `${start}, and we can't tell when the check last ran.`;
+  if (!run.lastFinishedAt) return `${start}. No check has finished yet.`;
+  // Every account is checked at least daily (FULL_SWEEP_HOURS).
+  return `${start}. The last complete check was ${timeAgo(run.lastFinishedAt, now)}, ${run.late ? "later than it should be" : "and yours should be included within a day"}.`;
+}
+
 /** The status line under the heading, from the board's counts. */
-export function statusSentence(s: YourStatus | null | undefined, checks?: AssetKind[]): string {
+export function statusSentence(s: YourStatus | null | undefined, checks?: AssetKind[], run?: CheckRun | null, now?: number): string {
   if (checks && checks.length === 0) return "We can't check for this threat automatically yet. Follow the fix steps below.";
-  if (!s) return "We haven't checked your systems against this threat yet. The check runs every few hours.";
+  if (!s) return notCheckedYet(run, now);
   const parts = [
     s.exposed > 0 && `${s.exposed} exposed`,
     s.possibly > 0 && `${s.possibly} possibly exposed`,
@@ -184,7 +146,7 @@ export const checksPhrase = (checks: AssetKind[]) => {
   return words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
 };
 
-export function AmIAffected({ token, slug, status, checks, account }: { token: string; slug: string; status: YourStatus | null | undefined; checks: AssetKind[]; account?: string }) {
+export function AmIAffected({ token, slug, status, checks, check, account, agentAvailable = AGENT_AVAILABLE }: { token: string; slug: string; status: YourStatus | null | undefined; checks: AssetKind[]; check?: CheckRun | null; account?: string; agentAvailable?: boolean }) {
   const [page, setPage] = useState<PageState>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [now] = useState(() => Date.now());
@@ -228,7 +190,7 @@ export function AmIAffected({ token, slug, status, checks, account }: { token: s
     <Card className="space-y-4" aria-labelledby="am-i-affected">
       <CardTitle id="am-i-affected">Am I affected?</CardTitle>
       <p className="text-sm text-cybertext" aria-live="polite">
-        {statusSentence(status, checks)}
+        {statusSentence(status, checks, check)}
       </p>
       {checks.length > 0 && <p className="text-xs text-cybermuted">For this threat we check your {checksPhrase(checks)}.</p>}
       {page.state === "loading" && (
@@ -253,7 +215,7 @@ export function AmIAffected({ token, slug, status, checks, account }: { token: s
         </Alert>
       )}
       {page.state === "ready" && page.rows.length === 0 && checks.length > 0 && (
-        <p className="text-sm text-cybermuted">We have nothing to check yet. Add a site, list your office kit, or install the device agent.</p>
+        <p className="text-sm text-cybermuted">We have nothing to check yet. {agentAvailable ? "Add a site, list your office kit, or install the device agent." : "Add a site or list your office kit."}</p>
       )}
       {page.state === "ready" && page.rows.length > 0 && (
         <>

@@ -25,8 +25,13 @@ function makeBuilder(table: string) {
     },
     delete: () => builder,
     eq: () => builder,
+    in: (column: string, values: string[]) => {
+      filters.push({ column, values });
+      return builder;
+    },
     order: () => next(),
     single: next,
+    maybeSingle: next,
     then: (resolve: (v: unknown) => void) => next().then(resolve),
   };
   return builder;
@@ -47,10 +52,13 @@ function mockReqRes(method: RequestMethod, body: Record<string, unknown> = {}) {
   return createMocks<NextApiRequest, NextApiResponse>({ method, body });
 }
 
+let filters: { column: string; values: string[] }[] = [];
+
 describe("GET/POST/PATCH/DELETE /api/account/scheduled-reports", () => {
   beforeEach(() => {
     queues = {};
     writes = [];
+    filters = [];
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
     planGateMock.mockReset().mockResolvedValue("ok");
   });
@@ -190,6 +198,36 @@ describe("GET/POST/PATCH/DELETE /api/account/scheduled-reports", () => {
       expect(res._getStatusCode()).toBe(403);
       expect(JSON.parse(res._getData())).toEqual({ error: "Scheduled reports are part of the paid plans.", code: "plan_required" });
       expect(writes).toEqual([]);
+    });
+
+    it("POST adds a board summary as monthly and a PDF, and leaves a scan report's kind to the default", async () => {
+      queues.scheduled_reports = [{ data: { id: "1" }, error: null }, { data: { id: "2" }, error: null }];
+      for (const body of [{ kind: "board", recipients: ["a@example.com"] }, { frequency: "weekly", recipients: ["a@example.com"] }]) {
+        const { req, res } = mockReqRes("POST", body);
+        await handler(req, res);
+        expect(res._getStatusCode()).toBe(201);
+      }
+      expect(writes[0].row).toMatchObject({ kind: "board", frequency: "monthly", format: "pdf", target_url: null });
+      expect(writes[1].row).not.toHaveProperty("kind");
+    });
+
+    it("POST refuses a board summary in another format, on another schedule or for one site, and a kind that isn't ours", async () => {
+      for (const over of [{ format: "csv" }, { frequency: "daily" }, { targetUrl: "https://a.example.test" }, { kind: "threat_portfolio", frequency: "weekly" }]) {
+        const { req, res } = mockReqRes("POST", { kind: "board", recipients: ["a@example.com"], ...over });
+        await handler(req, res);
+        expect(res._getStatusCode(), JSON.stringify(over)).toBe(400);
+      }
+      expect(writes).toEqual([]);
+    });
+
+    it("never touches Threat Watch reports, and a board summary's schedule and format stay as they are", async () => {
+      queues.scheduled_reports = [{ data: [], error: null }, { error: null }, { error: null }, { error: null }];
+      for (const [method, body] of [["GET", {}], ["PATCH", { id: REPORT_ID, enabled: true }], ["PATCH", { id: REPORT_ID, format: "csv" }], ["DELETE", { id: REPORT_ID }]] as const) {
+        const { req, res } = mockReqRes(method, body);
+        await handler(req, res);
+        expect(res._getStatusCode()).toBe(200);
+      }
+      expect(filters.map((f) => f.values)).toEqual([["scan", "board"], ["scan", "board"], ["scan"], ["scan", "board"]]);
     });
 
     it("POST answers 500, not 403, when the plan can't be read, and writes nothing", async () => {

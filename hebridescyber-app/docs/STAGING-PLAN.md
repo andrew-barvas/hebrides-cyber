@@ -1,6 +1,9 @@
 # Staging site and approval before production: plan
 
-Status: plan only, nothing built. Written 17 December 2026.
+Status: written 17 December 2026. The approval step alone was built on 26
+December 2026, ahead of staging: the `approve` job in `deploy.yml` uses the
+`prod` environment, so adding a required reviewer there makes every release wait.
+The staging site isn't built. When it is, it goes before that job.
 
 ## Why
 
@@ -92,7 +95,9 @@ In the app:
 
 4. When `NEXT_PUBLIC_SITE_ENV=staging`, `src/proxy.ts` sends
    `X-Robots-Tag: noindex, nofollow` on every page, and a thin banner says "Staging:
-   test data only".
+   test data only". Use `isStagingSite()` (`src/lib/siteEnv.ts`) for both. It
+   already shows the demo-accounts hint on `/login` on staging (and locally) but
+   never on the live site.
 
 Docs: `WORKFLOWS.md` (Deploy), `RUNBOOK.md` (how to approve, how to roll back,
 what to do when staging is paused), `CLAUDE.md` (sessions merge, check staging,

@@ -1,4 +1,6 @@
 name: Scheduled Scans
+# The watchdog reads this title: a run that only works the queue isn't the day's scans.
+run-name: ${{ inputs.skip_enqueue && 'Queue only' || 'Scheduled Scans' }}
 
 # Runs on a cron schedule and works through a Postgres-backed job queue —
 # see sql/migrations/008_scan_jobs.sql — rather than calling run-scan
@@ -33,6 +35,8 @@ name: Scheduled Scans
 #   SUPABASE_SERVICE_ROLE_KEY    - server-side only, never exposed to logs
 #   RESEND_API_KEY               - post-scan emails (alerts, scan complete)
 #   CREDENTIALS_ENC_KEY          - decrypts stored customer credentials (same value as the app's)
+#   CREDENTIALS_ENC_KEY_SECOND   - only while changing that key (docs/RUNBOOK.md 7.4)
+#   M365_CLIENT_ID, _SECRET      - optional, Microsoft 365 checks (same values as the app's)
 
 on:
   schedule:
@@ -81,6 +85,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }} # tells a customer when a failed payment pauses their plan
         run: npm run queue:enqueue-scheduled-scans
 
   work:
@@ -199,6 +204,7 @@ jobs:
           AI_TRIAGE: ${{ vars.AI_TRIAGE }}
           # Threat Watch section of each scan report (threatWatch/scanSnapshotLoad.ts): off unless the repo variable is "true".
           THREAT_WATCH_ENABLED: ${{ vars.THREAT_WATCH_ENABLED }}
+          ONE_ASSET_LIST: ${{ vars.ONE_ASSET_LIST }}
           # Out-of-band (interactsh) for nuclei's ssrf/oast templates: blank keeps the public
           # pool, a host uses a self-hosted server, DISABLE_OAST=1 turns it off (nuclei.ts).
           INTERACTSH_SERVER: ${{ vars.INTERACTSH_SERVER }}
@@ -216,6 +222,11 @@ jobs:
           # one of them is skipped as undecryptable. Must be the same value as
           # the app's CREDENTIALS_ENC_KEY.
           CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
+          CREDENTIALS_ENC_KEY_SECOND: ${{ secrets.CREDENTIALS_ENC_KEY_SECOND }}
+          # Our Microsoft app registration, which reads the settings of the tenants
+          # customers connect (m365Graph.ts). Without both, every scan skips them.
+          M365_CLIENT_ID: ${{ secrets.M365_CLIENT_ID }}
+          M365_CLIENT_SECRET: ${{ secrets.M365_CLIENT_SECRET }}
           # Our own AWS identity, used only to sts:AssumeRole into customers'
           # read-only audit roles for the Prowler IAM check (prowlerIam.ts).
           # Needs sts:AssumeRole and nothing else; blank means the check

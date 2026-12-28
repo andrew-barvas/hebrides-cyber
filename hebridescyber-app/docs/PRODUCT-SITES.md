@@ -97,6 +97,7 @@ it says nothing about their product pages, pricing pages or contracts.
 - The engagement/scope record and the gate-side scope check are built: the page
   says the platform refuses anything outside the signed scope.
 - Remove the banner, drop `robots` noindex in `src/app/exploit/page.tsx` and set
-  `indexable: true` in `productSites.ts`; add it to the sitemap, footer and
-  services page; update `src/app/exploit/page.test.tsx`, which currently fails
+  `indexable: true` in `productSites.ts`. That one setting also adds Exploit to
+  the header, footer, homepage and "Works with" sections, which all read
+  `src/lib/products.ts`. Add it to the sitemap and services page; update `src/app/exploit/page.test.tsx`, which currently fails
   if any of that happens.

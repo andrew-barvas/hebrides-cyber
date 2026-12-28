@@ -7,7 +7,7 @@ import { LESSON_INTRO, REPORTED_INTRO } from "./lesson";
 import { signAssignmentToken, signRecipientToken, signTestToken, tokenHash } from "./links";
 import { STARTERS } from "./starters";
 import { checkTemplate } from "./templateChecks";
-import { fakeSupabase, type FakeCall, type FakeResult } from "./testFixtures";
+import { fakeSupabase, has, type FakeCall, type FakeResult } from "./testFixtures";
 import { assignmentEmail, assignmentForToken, createAssignments, escalationEmail } from "./trainingStore";
 
 type Send = (mail: SendEmailInput) => Promise<SendEmailResult>;
@@ -134,6 +134,24 @@ describe("reports", () => {
   });
 });
 
+describe("when a read fails", () => {
+  const down = () => fakeSupabase((c) => (c.op === "select" ? { error: { message: "timeout" } } : {})).client;
+
+  it("a staff report isn't thrown away: the mail provider is told to send it again", async () => {
+    await expect(handleInboundReport(down(), `https://www.example.co.uk/lesson/${TOKEN1}`, OFF, { now: NOW })).rejects.toThrow(/timeout/);
+    expect((await recordReport(down(), R1, "engineer", OFF, { now: NOW })).status).toBe("error");
+  });
+
+  it("nor is one that couldn't be saved", async () => {
+    const f = lessonWorld({ eventError: { message: "timeout" } });
+    await expect(handleInboundReport(f.client, `https://www.example.co.uk/lesson/${TOKEN1}`, OFF, { now: NOW })).rejects.toThrow(/could not be saved/);
+  });
+
+  it("a course link isn't called expired", async () => {
+    await expect(assignmentForToken(down(), signAssignmentToken(SECRET, R1), OFF)).rejects.toThrow(/timeout/);
+  });
+});
+
 describe("training store", () => {
   const base = { course_id: "spotting-phishing", required: true, due_at: "2026-12-15T00:00:00Z", recipient_name: "Ann Lee" };
 
@@ -225,8 +243,13 @@ const SENDING = { id: "camp-1", owner: "owner-1", authorization_id: "auth-1", te
 const ENDED = { ...SENDING, id: "camp-0", window_start: "2026-11-20T09:00:00Z", window_end: "2026-11-25T17:00:00Z" };
 const DAY = 86_400_000;
 
-function jobWorld(over: { auth?: unknown; rules?: unknown[]; open?: unknown[] } = {}) {
-  return fakeSupabase((c: FakeCall): FakeResult => {
+const jobWorld = (over: World = {}) => fakeSupabase(jobAnswers(over));
+type World = { auth?: unknown; rules?: unknown[]; open?: unknown[]; fail?: (c: FakeCall) => boolean };
+function jobAnswers(over: World) {
+  return (c: FakeCall): FakeResult => {
+    if (over.fail?.(c)) return { error: { message: "connection reset" } };
+    // Paged reads (pagedRead.ts) ask for the rows after the last id.
+    if (c.filters.some((x) => x[0] === "gt" && x[1] === "id")) return { data: [] };
     const f = (k: string) => c.filters.find((x) => x[1] === k)?.[2];
     switch (c.table) {
       case "phishing_campaigns":
@@ -253,8 +276,8 @@ function jobWorld(over: { auth?: unknown; rules?: unknown[]; open?: unknown[] } 
         if (c.filters.some((x) => x[0] === "in" && x[1] === "campaign_id")) return { data: [{ id: "old-ann", campaign_id: "camp-old", email: "ann@acme.example" }] };
         return { data: [{ id: "e1", email: "ann@acme.example", first_name: "Ann", last_name: "Lee", department: "Sales", delivery_status: "sent" }, { id: "e2", email: "bob@acme.example", first_name: null, last_name: null, department: null, delivery_status: "sent" }] };
       case "phishing_events":
-        if (c.filters.some((x) => x[1] === "recipient_id")) return { data: [{ recipient_id: "old-ann", type: "clicked" }] };
-        return { data: [{ recipient_id: "e1", type: "clicked" }, { recipient_id: "e2", type: "reported" }] };
+        if (c.filters.some((x) => x[1] === "recipient_id")) return { data: [{ id: "ev0", recipient_id: "old-ann", type: "clicked" }] };
+        return { data: [{ id: "ev1", recipient_id: "e1", type: "clicked" }, { id: "ev2", recipient_id: "e2", type: "reported" }] };
       case "training_rules":
         if (c.filters.some((x) => x[1] === "id"))
           return { data: { id: "rule-1", trigger: "clicked", course_id: "practice-email-refresher", required: true, due_days: 7, reminder_days: [3], skip_if_reported: true, escalate_to_name: "Sam", escalate_to_email: "sam@acme.example", enabled: true } };
@@ -279,7 +302,7 @@ function jobWorld(over: { auth?: unknown; rules?: unknown[]; open?: unknown[] } 
         return { data: { company_name: "Acme Ltd" } };
     }
     return {};
-  });
+  };
 }
 
 describe("runPhishingJobs", () => {
@@ -330,11 +353,89 @@ describe("runPhishingJobs", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("stops when it can't record a sent email, or the next run would send everyone's again", async () => {
+    const saveFails = (table: string) => (c: FakeCall) => c.table === table && c.op === "update";
+    const reminders = jobWorld({ rules: [], fail: saveFails("training_assignments") });
+    const send = ok();
+    const r = await runPhishingJobs(reminders.client, LIVE, { now: NOW, send });
+    expect(r.errors.join(" ")).toMatch(/could not save a sent reminder/);
+    expect(r.reminded + r.escalated).toBe(1);
+
+    const campaign = await runPhishingJobs(jobWorld({ rules: [], open: [], fail: saveFails("phishing_recipients") }).client, LIVE, { now: NOW, send: ok() });
+    expect(campaign.errors.join(" ")).toMatch(/camp-1: could not save a sent email/);
+  }, 20_000);
+
   it("marks a failed send and carries on", async () => {
     const f = jobWorld({ rules: [], open: [] });
     const send = vi.fn<Send>(async () => ({ ok: false, error: "rejected" }));
     const r = await runPhishingJobs(f.client, LIVE, { now: NOW, send });
     expect(r.failed).toBe(1);
     expect(f.calls.find((c) => c.table === "phishing_recipients" && c.op === "update" && c.filters.some((x) => x[2] === "dddddddd-dddd-4ddd-8ddd-0000000000a1"))?.values).toMatchObject({ delivery_status: "failed", delivery_error: "rejected" });
+  });
+
+  // A read that fails returns no rows. Taken at face value, that closed a
+  // campaign as "nobody clicked", skipped its training for good, or paused it.
+  describe("when a read fails", () => {
+    const updatesTo = (f: ReturnType<typeof jobWorld>, column: string) =>
+      f.calls.filter((c) => c.table === "phishing_campaigns" && c.op === "update" && column in (c.values as object));
+
+    it.each(["phishing_recipients", "phishing_events"])("leaves a campaign open for the next run rather than store an empty summary (%s)", async (table) => {
+      const f = jobWorld({ rules: [], open: [], fail: (c) => c.table === table && c.op === "select" && has(c, "eq", "campaign_id", "camp-0") });
+      const r = await runPhishingJobs(f.client, LIVE, { now: NOW, send: ok() });
+      expect(updatesTo(f, "completed_at")).toEqual([]);
+      expect(r.finished).toBe(0);
+      expect(r.errors.join()).toMatch(/finish camp-0/);
+    });
+
+    it.each<[string, (c: FakeCall) => boolean]>([
+      ["who clicked", (c) => c.table === "phishing_events" && has(c, "eq", "campaign_id")],
+      ["who was sent it", (c) => c.table === "phishing_recipients" && has(c, "eq", "delivery_status", "sent")],
+      ["earlier campaigns", (c) => c.table === "phishing_campaigns" && has(c, "lt", "window_start")],
+      ["who clicked last time", (c) => c.table === "phishing_events" && has(c, "in", "recipient_id")],
+      ["who was sent the last one", (c) => c.table === "phishing_recipients" && has(c, "in", "campaign_id")],
+      ["courses already given", (c) => c.table === "training_assignments" && has(c, "in", "recipient_email")],
+    ])("tries the training rules again next run when it can't read %s", async (_what, fail) => {
+      const f = jobWorld({ open: [], fail: (c) => c.op === "select" && fail(c) });
+      const r = await runPhishingJobs(f.client, LIVE, { now: NOW, send: ok() });
+      expect(updatesTo(f, "training_evaluated_at")).toEqual([]);
+      expect(f.calls.filter((c) => c.table === "training_assignments" && c.op === "insert")).toEqual([]);
+      expect(r.errors.join()).toMatch(/training for camp-0/);
+    });
+
+    it.each(["phishing_authorizations", "phishing_templates"])("neither sends nor pauses a campaign when %s can't be read", async (table) => {
+      const send = ok();
+      const f = jobWorld({ rules: [], open: [], fail: (c) => c.table === table });
+      const r = await runPhishingJobs(f.client, LIVE, { now: NOW, send });
+      expect(send).not.toHaveBeenCalled();
+      expect(updatesTo(f, "status").filter((c) => (c.values as { status: string }).status === "paused")).toEqual([]);
+      expect(r.errors.join()).toMatch(/camp-1: connection reset/);
+    });
+
+    it("says so when it can't list the campaigns or assignments to work on", async () => {
+      const f = jobWorld({ fail: (c) => c.op === "select" && (has(c, "lt", "window_end") || has(c, "is", "training_evaluated_at") || has(c, "is", "completed_at")) });
+      const r = await runPhishingJobs(f.client, LIVE, { now: NOW, send: ok() });
+      expect(r.errors).toHaveLength(3);
+    });
+
+    it("sends no reminder under a rule it couldn't read", async () => {
+      const send = ok();
+      const f = jobWorld({ rules: [], fail: (c) => c.table === "training_rules" && has(c, "eq", "id") });
+      const r = await runPhishingJobs(f.client, LIVE, { now: NOW, send });
+      expect([r.reminded, r.escalated]).toEqual([0, 0]);
+      expect(r.errors.join()).toMatch(/rule-1/);
+    });
+  });
+
+  it("looks up a large campaign's people in parts, so no address is too long for the server", async () => {
+    const people = Array.from({ length: 250 }, (_, i) => ({ id: `p${i}`, email: `p${i}@acme.example`, first_name: null, last_name: null, department: null, delivery_status: "sent" }));
+    const answers = jobAnswers({ open: [] });
+    const f = fakeSupabase((c) => {
+      if (c.table === "phishing_recipients" && c.op === "select" && has(c, "eq", "delivery_status", "sent") && has(c, "eq", "campaign_id")) return { data: c.filters.some((x) => x[0] === "gt") ? [] : people };
+      return answers(c);
+    });
+    await runPhishingJobs(f.client, LIVE, { now: NOW, send: ok() });
+    const sizes = f.calls.flatMap((c) => c.filters.filter((x) => x[0] === "in" && (x[1] === "email" || x[1] === "recipient_email")).map((x) => (x[2] as unknown[]).length));
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(100);
+    expect(sizes.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(500);
   });
 });

@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { signedInCrawlStatus } from "./signedInCrawlStatus";
-import { incompleteChecks } from "./executiveReport";
 
 const withAuth = (authCheck: unknown) => ({ tls: { status: "checked" }, extended: { authCheck } });
 const page = { url: "https://example.com/account" };
@@ -35,17 +34,5 @@ describe("signedInCrawlStatus", () => {
 
   it("reports a completed crawl", () => {
     expect(signedInCrawlStatus(withAuth({ status: "checked", crawl: { status: "checked", pages: [page], truncated: false } }))).toEqual({ state: "crawled", pages: 1 });
-  });
-});
-
-describe("incompleteChecks and the signed-in crawl", () => {
-  it("lists a rejected or partial signed-in crawl as not finished", () => {
-    expect(incompleteChecks(withAuth({ status: "checked", crawl: { status: "error", note: "x" } }))).toEqual([{ name: "signed-in crawl", status: "error" }]);
-    expect(incompleteChecks(withAuth({ status: "checked", crawl: { status: "partial", pages: [], note: "x" } }))).toEqual([{ name: "signed-in crawl", status: "partial" }]);
-  });
-
-  it("adds nothing when the crawl completed or was never attempted", () => {
-    expect(incompleteChecks(withAuth({ status: "checked", crawl: { status: "checked", pages: [] } }))).toEqual([]);
-    expect(incompleteChecks(withAuth({ status: "not_applicable", note: "x" }))).toEqual([]);
   });
 });

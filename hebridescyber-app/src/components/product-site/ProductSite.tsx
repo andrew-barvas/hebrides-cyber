@@ -4,6 +4,7 @@
 // absolute main-site URLs (mainSiteUrl) because the same markup is served on
 // the product's own subdomain too.
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 export function SectionHeading({ id, overline, title, intro }: { id: string; overline: string; title: string; intro?: ReactNode }) {
@@ -22,16 +23,17 @@ export function SectionHeading({ id, overline, title, intro }: { id: string; ove
 }
 
 export function CtaLink({ href, children, variant = "primary" }: { href: string; children: ReactNode; variant?: "primary" | "secondary" }) {
-  return (
-    <a
-      href={href}
-      className={cn(
-        "inline-flex items-center justify-center rounded-md px-6 py-2.5 text-sm font-semibold transition-colors",
-        variant === "primary"
-          ? "bg-neon text-cyberbg shadow-glow hover:opacity-90"
-          : "border border-cybertext/20 text-cybertext hover:border-neon hover:text-neon"
-      )}
-    >
+  const className = cn(
+    "inline-flex items-center justify-center rounded-md px-6 py-2.5 text-sm font-semibold transition-colors",
+    variant === "primary" ? "bg-neon text-cyberbg hover:opacity-90" : "border border-cybertext/20 text-cybertext hover:border-neon hover:text-neon"
+  );
+  // A path on this site navigates in the app; an absolute or #section link is a plain anchor.
+  return href.startsWith("/") ? (
+    <Link href={href} className={className}>
+      {children}
+    </Link>
+  ) : (
+    <a href={href} className={className}>
       {children}
     </a>
   );
@@ -60,6 +62,23 @@ export function FeatureCard({ title, children }: { title: string; children: Reac
       <h3 className="mb-2 font-semibold">{title}</h3>
       <div className="text-sm text-cybertext/70 leading-relaxed">{children}</div>
     </div>
+  );
+}
+
+/** Numbered steps, in order. */
+export function StepList({ steps }: { steps: { title: string; body: string }[] }) {
+  return (
+    <ol className={cn("grid gap-4 sm:grid-cols-2", steps.length % 4 === 0 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+      {steps.map((s, i) => (
+        <li key={s.title} className="rounded-lg border border-cyberborder bg-cyberpanel p-5">
+          <span className="font-mono text-sm text-neon" aria-hidden="true">
+            {i + 1}
+          </span>
+          <h3 className="mt-1 font-semibold">{s.title}</h3>
+          <p className="mt-2 text-sm leading-relaxed text-cybertext/70">{s.body}</p>
+        </li>
+      ))}
+    </ol>
   );
 }
 

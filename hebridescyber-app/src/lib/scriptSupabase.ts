@@ -13,6 +13,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { WebSocketLikeConstructor } from "@supabase/realtime-js";
 import ws from "ws";
+import { filterConsole } from "./publicLog";
 
 /**
  * Reads the service-role env vars and returns a client, or fails fast:
@@ -25,6 +26,8 @@ export function createScriptSupabase(env: Record<string, string | undefined> = p
     console.error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required.");
     process.exit(1);
   }
+  // Anyone can read an Actions log, and a job's crash prints its raw error.
+  if (env.GITHUB_ACTIONS === "true") filterConsole();
   return createClient(url, key, {
     realtime: { transport: ws as unknown as WebSocketLikeConstructor },
   });

@@ -17,6 +17,7 @@
 // approach, the exposure profile narrowed to version reads, and the
 // scheduled-scans `skip_enqueue` input that runs a queued job on a worker with
 // the port tools.
+import { refusalText } from "../assetRegister/ownershipStore";
 import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
@@ -32,7 +33,7 @@ import type { StoredScanResults } from "./assets";
 import type { AssetKind, Verdict } from "./reasons";
 import { evaluateOwner, loadPublishedSnapshots } from "./runner";
 import { checksForAsset, needsPortTools, RECHECKABLE_KINDS, SAFE_CHECKS } from "./safeChecks";
-import { CLOSED_STATUSES, type ExposureStatus } from "./transitions";
+import { SETTLED_STATUSES, type ExposureStatus } from "./transitions";
 
 const HOUR_MS = 60 * 60 * 1000;
 /** One recheck per asset per hour, ten per account per hour (§5.5). */
@@ -105,7 +106,16 @@ const NOT_READY = "Rechecks aren't available on this server yet.";
 
 export async function requestRecheck(
   supabase: SupabaseClient,
-  args: { ownerId: string; actorId: string; exposureId: string; now?: Date; deps?: Partial<RecheckDeps> }
+  args: {
+    ownerId: string;
+    /** Null when nobody asked: the ticket poll, after a tracker said a ticket was resolved (threatTickets.ts). */
+    actorId: string | null;
+    exposureId: string;
+    now?: Date;
+    deps?: Partial<RecheckDeps>;
+    /** What asked, for the history and the audit log when there is no person. */
+    source?: string;
+  }
 ): Promise<RecheckRequest> {
   const now = args.now ?? new Date();
   const nowIso = now.toISOString();
@@ -115,7 +125,7 @@ export async function requestRecheck(
   if (error) return isMissingSchemaError(error) ? failed(503, NOT_READY) : failed(500, error.message);
   const exposure = data as { id: string; threat_id: string; asset_id: string; status: ExposureStatus | null } | null;
   if (!exposure) return failed(404, "Exposure not found");
-  if (exposure.status === null || CLOSED_STATUSES.has(exposure.status)) return failed(409, "There's nothing open to check on this asset.", "nothing_open");
+  if (exposure.status === null || SETTLED_STATUSES.has(exposure.status)) return failed(409, "There's nothing open to check on this asset.", "nothing_open");
 
   const { data: assetData, error: assetError } = await supabase.from("threat_assets").select("id, kind, asset_key, label").eq("id", exposure.asset_id).eq("owner", args.ownerId).maybeSingle();
   if (assetError) return failed(500, assetError.message);
@@ -138,7 +148,7 @@ export async function requestRecheck(
   const host = hostOfAssetKey(asset.asset_key);
   const target = await targetUrlFor(supabase, args.ownerId, host);
   if (!target.ok) return failed(500, target.error);
-  if (!(await deps.isDomainVerified(supabase, args.ownerId, target.url))) return failed(409, `We can only check sites you've verified. Verify ${host} under Assets first.`, "domain_not_verified");
+  if (!(await deps.isDomainVerified(supabase, args.ownerId, target.url))) return failed(409, await refusalText(supabase, args.ownerId, target.url, `We can only check sites you've verified. Verify ${host} under Assets first.`), "domain_not_verified");
   try {
     await deps.validateNoSsrf(target.url);
   } catch {
@@ -178,7 +188,7 @@ export async function requestRecheck(
 
   const { error: eventError } = await supabase
     .from("threat_exposure_events")
-    .insert({ exposure_id: exposure.id, owner: args.ownerId, actor: args.actorId, at: nowIso, kind: "recheck_requested", from_value: null, to_value: null, detail: { recheck_id: recheck.id } });
+    .insert({ exposure_id: exposure.id, owner: args.ownerId, actor: args.actorId, at: nowIso, kind: "recheck_requested", from_value: null, to_value: null, detail: { recheck_id: recheck.id, ...(args.source ? { source: args.source } : {}) } });
   if (eventError) console.error(`[threatWatch] recheck ${recheck.id} queued but its history could not be written: ${eventError.message}`);
   await logAuditEvent(supabase, {
     actorId: args.actorId,
@@ -186,7 +196,7 @@ export async function requestRecheck(
     action: "threat_exposure.recheck_requested",
     resourceType: "threat_exposure",
     resourceId: exposure.id,
-    metadata: { threat_id: exposure.threat_id, recheck_id: recheck.id, checks },
+    metadata: { threat_id: exposure.threat_id, recheck_id: recheck.id, checks, ...(args.source ? { source: args.source } : {}) },
   });
 
   const dispatched = needsPortTools(checks) ? await deps.dispatchPortTools() : await deps.dispatchWeb();

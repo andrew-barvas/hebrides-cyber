@@ -228,13 +228,18 @@ describe("readCertificate", () => {
       fingerprint: "AB:CD",
       trustProblem: "expired",
     });
-    expect(cert?.daysUntilExpiry).toBe(60);
+    expect(cert).toMatchObject({ daysUntilExpiry: 60 });
   });
 
-  it("is null when no handshake completes — no evidence either way", async () => {
-    mockConnectEmits("error", new Error("ECONNREFUSED"));
+  it.each(["ENOTFOUND", "ECONNREFUSED", "ERR_SSL_TLSV1_UNRECOGNIZED_NAME"])("is null when the host provably serves none (%s)", async (code) => {
+    mockConnectEmits("error", Object.assign(new Error(code), { code }));
     expect(await readCertificate("old.example.com")).toBeNull();
+  });
+
+  it("says so when it got no answer: that is no evidence either way", async () => {
     mockConnectEmits("timeout");
-    expect(await readCertificate("slow.example.com")).toBeNull();
+    expect(await readCertificate("slow.example.com")).toBe("no-answer");
+    mockConnectEmits("error", Object.assign(new Error("reset"), { code: "ECONNRESET" }));
+    expect(await readCertificate("cut.example.com")).toBe("no-answer");
   });
 });

@@ -29,8 +29,7 @@ describe("/cyber-essentials", () => {
 describe("footer resources", () => {
   it("links the landing pages that nothing else links to", () => {
     render(<Footer />);
-    const nav = screen.getByRole("navigation", { name: "Resources" });
-    const hrefs = [...nav.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    const hrefs = [...screen.getByRole("contentinfo").querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toEqual(expect.arrayContaining(["/web-check-alternative", "/cyber-essentials", "/ai-threats", "/docs/ci"]));
   });
 });

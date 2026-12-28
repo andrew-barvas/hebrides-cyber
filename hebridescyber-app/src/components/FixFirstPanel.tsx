@@ -1,57 +1,25 @@
 "use client";
 
-// Dashboard overview: the top of the estate "fix this first" list (P1-2) —
-// open findings across every site, ranked by estatePriority.ts, each with the
-// plain-English reason for its place. Data from GET /api/findings?sort=priority.
-// Assets Exposed to a Threat Watch threat rank among them, on the same scale
-// (docs/THREAT-WATCH.md §3.8), where the account has Threat Watch.
+// Dashboard overview: the top of the work list (docs/WORK-LIST.md) — scan
+// findings, assets Exposed to a threat and penetration-test findings, on one
+// scale (estatePriority.ts), each with the plain-English reason for its place.
+// It shows the same list as /dashboard/work, so the two can't disagree.
 //
-// Renders nothing until the data is back, and nothing before migration 043
-// (no finding lifecycle). A failed load says so rather than showing an empty
-// list, which would read as "nothing to fix".
+// Renders nothing until the data is back. A failed load says so rather than
+// showing an empty list, which would read as "nothing to fix".
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { Priority } from "@/lib/estatePriority";
-import type { FindingRow } from "@/lib/findingsView";
-import type { ListedExposure } from "@/lib/threatWatch/exposureList";
 import { filtersToParams, UNRESOLVED_WORK_STATUSES } from "@/lib/threatWatch/filters";
+import type { WorkItem, WorkPart } from "@/lib/workList";
 
 export const FIX_FIRST_PREVIEW = 5;
 
-type Finding = FindingRow & { priority: Priority };
-/** One line of the list, whichever of the two it came from. */
-type Item = { key: string; score: number; severity: FindingRow["severity"]; title: string; host: string; reason: string; href: string | null };
-type State = { kind: "loading" } | { kind: "hidden" } | { kind: "error" } | { kind: "ready"; items: Item[]; total: number; exposures: number; complete: boolean };
-
-const fromFinding = (f: Finding): Item => ({ key: f.key, score: f.priority.score, severity: f.severity, title: f.title, host: f.host, reason: f.priority.reason, href: f.scanId ? `/dashboard/scans/${f.scanId}` : null });
-const fromExposure = (e: ListedExposure): Item => ({
-  key: `threat-${e.id}`,
-  score: e.priority.score,
-  severity: e.threat.severity,
-  title: e.threat.name,
-  host: e.asset.label,
-  reason: e.priority.reason,
-  href: `/dashboard/threats/${e.threat.slug}`,
-});
+type State = { kind: "loading" } | { kind: "error" } | { kind: "ready"; items: WorkItem[]; total: number; exposures: number; complete: boolean };
 
 const EXPOSED = filtersToParams({ verdict: ["exposed"], status: UNRESOLVED_WORK_STATUSES }).toString();
 
-/** The most urgent Exposed assets. None without Threat Watch (off, or not on this plan); null when they couldn't be read. */
-async function loadExposed(token: string): Promise<{ items: Item[]; total: number } | null> {
-  try {
-    const res = await fetch(`/api/threats/exposures?${EXPOSED}&limit=${FIX_FIRST_PREVIEW}`, { headers: { Authorization: `Bearer ${token}` } });
-    if (res.status === 404 || res.status === 403) return { items: [], total: 0 };
-    if (!res.ok) return null;
-    const body = (await res.json()) as { exposures?: ListedExposure[]; total?: number | null };
-    const items = (body.exposures ?? []).map(fromExposure);
-    return { items, total: body.total ?? items.length };
-  } catch {
-    return null;
-  }
-}
-
-const SEVERITY_CLASS: Record<FindingRow["severity"], string> = {
+const SEVERITY_CLASS: Record<WorkItem["severity"], string> = {
   critical: "text-danger",
   high: "text-danger",
   medium: "text-warning",
@@ -65,14 +33,13 @@ export default function FixFirstPanel({ token }: { token: string | null }) {
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    Promise.all([fetch(`/api/findings?sort=priority&view=rows&pageSize=${FIX_FIRST_PREVIEW}`, { headers: { Authorization: `Bearer ${token}` } }), loadExposed(token)])
-      .then(async ([res, exposed]): Promise<State> => {
+    fetch("/api/work?view=todo", { headers: { Authorization: `Bearer ${token}` } })
+      .then(async (res): Promise<State> => {
         if (!res.ok) return { kind: "error" };
-        const body = (await res.json()) as { available?: boolean; items?: Finding[]; totalFindings?: number; priorityComplete?: boolean; truncated?: boolean };
-        if (!body.available) return { kind: "hidden" };
-        // Both lists are already in order, so the top of the two together is in these.
-        const items = [...(body.items ?? []).map(fromFinding), ...(exposed?.items ?? [])].sort((a, b) => b.score - a.score).slice(0, FIX_FIRST_PREVIEW);
-        return { kind: "ready", items, total: body.totalFindings ?? 0, exposures: exposed?.total ?? 0, complete: body.priorityComplete !== false && !body.truncated && exposed !== null };
+        const body = (await res.json()) as { items: WorkItem[]; counts: { todo: number; threat: number }; complete: boolean; couldNotCheck: WorkPart[] };
+        // Without the scan findings this isn't a list of what to fix first.
+        if (body.couldNotCheck.includes("scan")) return { kind: "error" };
+        return { kind: "ready", items: body.items.slice(0, FIX_FIRST_PREVIEW), total: body.counts.todo, exposures: body.counts.threat, complete: body.complete };
       })
       .catch((): State => ({ kind: "error" }))
       .then((next) => {
@@ -83,7 +50,7 @@ export default function FixFirstPanel({ token }: { token: string | null }) {
     };
   }, [token]);
 
-  if (state.kind === "loading" || state.kind === "hidden") return null;
+  if (state.kind === "loading") return null;
 
   return (
     <Card>
@@ -91,13 +58,13 @@ export default function FixFirstPanel({ token }: { token: string | null }) {
         <div className="min-w-0">
           <CardTitle as="h2">fix this first</CardTitle>
           <CardDescription className="mt-1">
-            Open findings across all your sites, most urgent first. Set how critical each site is under Assets.
+            Everything open across your sites, most urgent first. Set how critical each site is under Assets.
           </CardDescription>
         </div>
         {state.kind === "ready" && (state.total > 0 || state.exposures > 0) && (
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {state.total > 0 && (
-              <Link href="/dashboard/findings?sort=priority" className="text-sm text-neon hover:underline">
+              <Link href="/dashboard/work" className="text-sm text-neon hover:underline">
                 See all {state.total}
               </Link>
             )}
@@ -113,7 +80,7 @@ export default function FixFirstPanel({ token }: { token: string | null }) {
         <p role="alert" className="text-sm text-danger">
           Couldn&apos;t load your priority list. Refresh to try again.
         </p>
-      ) : state.items.length === 0 ? (
+      ) : state.items.length === 0 && state.complete ? (
         <p className="text-sm text-cybermuted">Nothing open to fix across your sites.</p>
       ) : (
         <>

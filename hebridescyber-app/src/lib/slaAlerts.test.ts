@@ -17,7 +17,9 @@ function makeClient() {
   return {
     from: (table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is"]) b[m] = () => b;
+      for (const m of ["select", "eq", "is", "order", "limit"]) b[m] = () => b;
+      // The page after the last row: always empty here (pagedRead.ts asks for it).
+      b.gt = () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) });
       const result = () => Promise.resolve({ data: tables[table]?.data ?? null, error: tables[table]?.error ?? null });
       b.maybeSingle = result;
       b.then = (resolve: (v: unknown) => unknown) => result().then(resolve);
@@ -99,8 +101,10 @@ describe("sendSlaAlerts", () => {
   // Marking undelivered alerts would swallow them for good.
   it("doesn't mark anything when the email fails", async () => {
     sendEmailMock.mockResolvedValue({ ok: false, error: "RESEND_API_KEY not configured" });
-    await sendSlaAlerts(makeClient(), "o1", "shop.example", NOW);
+    expect(await sendSlaAlerts(makeClient(), "o1", "shop.example", NOW)).toEqual(["email failed: RESEND_API_KEY not configured"]);
     expect(updates).toEqual([]);
+    tables.users.data = { is_admin: false, email: null };
+    expect(await sendSlaAlerts(makeClient(), "o1", "shop.example", NOW)).toEqual(["no email address on file"]);
   });
 
   it("skips findings the owner has triaged, and works before migration 046", async () => {
@@ -123,13 +127,13 @@ describe("sendSlaAlerts", () => {
 
   it("holds off when triage can't be read, rather than alert on accepted findings", async () => {
     tables.finding_triage = { data: null, error: { code: "57014", message: "statement timeout" } };
-    await sendSlaAlerts(makeClient(), "o1", "shop.example", NOW);
+    expect(await sendSlaAlerts(makeClient(), "o1", "shop.example", NOW)).toHaveLength(1);
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 
   it("does nothing before migration 043", async () => {
     tables.finding_lifecycle = { data: null, error: { code: "42P01", message: "relation does not exist" } };
-    await expect(sendSlaAlerts(makeClient(), "o1", "shop.example", NOW)).resolves.toBeUndefined();
+    await expect(sendSlaAlerts(makeClient(), "o1", "shop.example", NOW)).resolves.toEqual([]);
     expect(sendEmailMock).not.toHaveBeenCalled();
   });
 });

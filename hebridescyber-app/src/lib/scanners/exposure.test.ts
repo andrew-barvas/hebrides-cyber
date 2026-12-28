@@ -131,9 +131,23 @@ describe("checkExposure — security.txt", () => {
 });
 
 describe("checkExposure — failure handling", () => {
-  it("treats network errors as no findings, not a failed scan", async () => {
+  it("is an error, never a clean result, when the site answers nothing", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNRESET")));
-    expect(await checkExposure("https://example.com")).toEqual({ status: "checked", exposed: [], securityTxt: false });
+    expect((await checkExposure("https://example.com")).status).toBe("error");
+  });
+
+  it("doesn't call a backup archive exposed when it couldn't learn how the server answers a made-up path", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.includes("/hc-probe-")) throw new Error("ECONNRESET");
+        return new Response("PK", { headers: { "content-type": "application/zip" } });
+      })
+    );
+    const result = await checkExposure("https://example.com");
+    if (result.status !== "checked") throw new Error("expected checked");
+    expect(result.exposed.filter((f) => f.path.endsWith(".zip"))).toEqual([]);
+    expect(result.incompleteChecks!.some((id) => id.endsWith(".zip"))).toBe(true);
   });
 
   it("returns an error result for an unparseable target", async () => {

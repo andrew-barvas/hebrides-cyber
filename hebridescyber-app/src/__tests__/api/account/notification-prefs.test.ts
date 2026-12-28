@@ -40,6 +40,28 @@ describe("GET/PATCH /api/account/notification-prefs — E-50/E-51", () => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: OWNER_ID, via: "session" });
   });
 
+  it("reads and saves which alerts are switched off, and refuses one it doesn't know", async () => {
+    queues.subscriptions = [{ data: { notify_email: true, alerts_off: ["dns_changes", "retired"] }, error: null }];
+    const got = mockReqRes("GET");
+    await handler(got.req, got.res);
+    expect(JSON.parse(got.res._getData()).alerts_off).toEqual(["dns_changes"]);
+    const saved = mockReqRes("PATCH", { alerts_off: ["certificates"] });
+    await handler(saved.req, saved.res);
+    expect(JSON.parse(saved.res._getData())).toEqual({ ok: true, alerts_off: ["certificates"] });
+    const bad = mockReqRes("PATCH", { alerts_off: ["everything"] });
+    await handler(bad.req, bad.res);
+    expect(bad.res._getStatusCode()).toBe(400);
+  });
+
+  it("GET keeps the other preferences, and offers no switches, before migration 130", async () => {
+    queues.subscriptions = [{ data: null, error: { code: "42703", message: 'column "alerts_off" does not exist' } }, { data: { notify_email: false }, error: null }];
+    const { req, res } = mockReqRes("GET");
+    await handler(req, res);
+    const body = JSON.parse(res._getData());
+    expect(body.notify_email).toBe(false);
+    expect(body).not.toHaveProperty("alerts_off");
+  });
+
   it("GET returns the stored preferences", async () => {
     queues.subscriptions = [
       { data: { notify_email: false, notify_score_threshold: 70, notify_severity_min: "high" }, error: null },
@@ -55,6 +77,7 @@ describe("GET/PATCH /api/account/notification-prefs — E-50/E-51", () => {
       notify_severity_min: "high",
       // Migration 079; absent from the row, so the default.
       notify_weekly_fix: true,
+      alerts_off: [],
     });
   });
 
@@ -109,6 +132,13 @@ describe("GET/PATCH /api/account/notification-prefs — E-50/E-51", () => {
     await handler(req, res);
 
     expect(res._getStatusCode()).toBe(500);
+  });
+
+  it("PATCH doesn't say saved when the account has no plan to save against", async () => {
+    queues.subscriptions = [{ data: [], error: null }];
+    const { req, res } = mockReqRes("PATCH", { notify_email: false });
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(409);
   });
 
   it("PATCH rejects an empty body with 400", async () => {

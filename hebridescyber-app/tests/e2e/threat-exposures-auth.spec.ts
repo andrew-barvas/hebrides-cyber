@@ -11,7 +11,7 @@ import { SUBSCRIPTION } from "./helpers/fixtures";
 const exposure = (n: number) => ({
   id: `eeeeeeee-0000-4000-8000-00000000000${n}`, assetId: `a${n}`, asset: { kind: "web_host", kindLabel: "Website", label: `s${n}.example.test` },
   threat: { slug: "nemesiis", name: "NemesIIS", severity: "critical", kev: true, epss: 0.99 },
-  verdict: "exposed", verdictLabel: "Exposed", confidence: "high", confidenceLabel: "High", confidenceText: "We read the version.", reason: "version_in_range", reasonText: "The version is affected.", caveat: null, evidence: null,
+  verdict: "exposed", verdictLabel: "Exposed", confidence: "high", confidenceLabel: "High", confidenceText: "We read the version.", reason: "version_in_range", reasonText: "The version is affected.", caveat: null, evidence: { source: "web_scan", observed: { product: "IIS", version: "10.0" }, ruleId: "web-iis", catalogueVersion: 1, observedAt: "2026-12-13T00:00:00Z" },
   status: "open", statusLabel: "Open", workStatus: "open", workStatusLabel: "Open", awaitingApproval: false, mitigated: false, priority: { score: 90 - n, reason: "Critical severity, KEV listed" },
   context: { criticality: "high", environment: "production", tags: [] }, assignee: null, dueAt: "2026-12-27T00:00:00Z", overdue: false, checkError: null,
   firstSeenAt: "2026-12-13T00:00:00Z", lastCheckedAt: "2026-12-14T06:00:00Z", lastChangedAt: "2026-12-13T00:00:00Z",

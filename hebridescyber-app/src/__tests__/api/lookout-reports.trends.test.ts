@@ -15,7 +15,7 @@ function builder(table: string) {
     lte: () => b,
     limit: () => b,
     order: () => (table === "lookout_report_items" ? Promise.resolve({ data: [{ id: "i1", title: "Weak TLS" }], error: null }) : b),
-    maybeSingle: async () => (table === "scans" ? { data: { id: "scan-9" }, error: null } : { data: state.report, error: null }),
+    maybeSingle: async () => (table === "lookout_report_versions" ? { data: null, error: null } : table === "scans" ? { data: { id: "scan-9" }, error: null } : { data: state.report, error: null }),
     update: (row: unknown) => {
       state.updates.push(row);
       const u: Record<string, unknown> = { eq: () => u, then: (r: (v: unknown) => void) => r({ error: null }) };

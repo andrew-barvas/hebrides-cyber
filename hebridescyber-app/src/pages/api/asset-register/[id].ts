@@ -3,7 +3,7 @@
 // PATCH /api/asset-register/[id] — a single-asset edit (docs/ASSET-REGISTER.md
 //                                  §4, §10.2): criticality and environment
 //                                  (mirrored onto the host's monitored
-//                                  targets), internet-facing, status,
+//                                  targets), internet-facing, whose it is, status,
 //                                  responsible person, display name, notes.
 //   ?account=<owner id>  a team member working on that owner's register
 // Hidden (404) while ASSET_REGISTER_ENABLED is off.
@@ -59,7 +59,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const result = await editAsset(supabaseAdmin, { ownerId: ctx.ownerId, actorId: caller.ownerId, id: id.data, role: ctx.role, edit: body.data, now });
   if (!result.ok) {
-    if (result.status === 400 || result.status === 403 || result.status === 404) return res.status(result.status).json({ error: result.error });
+    if ([400, 403, 404, 409].includes(result.status)) return res.status(result.status).json({ error: result.error });
     if (result.error === "mirror") {
       return respondInternalError(res, ROUTE, result.cause ?? null, { publicMessage: "Saved on the register, but your monitored sites list didn't update. Please save again." });
     }

@@ -26,16 +26,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const userIds = (users ?? []).map((u) => u.id);
 
-  const [{ data: subs }, { data: scanCounts }] = await Promise.all([
+  // Counted by the database: listing the scans to count them stops at 1,000 rows.
+  const [{ data: subs, error: subsError }, scanCounts] = await Promise.all([
     supabaseAdmin.from("subscriptions").select("owner, plan, status, source, grant_reason").in("owner", userIds),
-    supabaseAdmin.from("scans").select("owner").in("owner", userIds),
+    Promise.all(userIds.map((id) => supabaseAdmin.from("scans").select("id", { count: "exact", head: true }).eq("owner", id))),
   ]);
+  const failed = subsError ?? scanCounts.find((c) => c.error)?.error;
+  if (failed) return res.status(500).json({ error: failed.message });
 
   const subMap = new Map((subs ?? []).map((s) => [s.owner, s]));
-  const scanMap = new Map<string, number>();
-  for (const s of scanCounts ?? []) {
-    scanMap.set(s.owner, (scanMap.get(s.owner) ?? 0) + 1);
-  }
+  const scanMap = new Map(userIds.map((id, i) => [id, scanCounts[i].count ?? 0]));
 
   const customers = (users ?? []).map((u) => {
     const sub = subMap.get(u.id);

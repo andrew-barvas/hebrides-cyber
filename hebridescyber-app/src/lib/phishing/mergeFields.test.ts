@@ -50,3 +50,9 @@ describe("renderMergeFields", () => {
     expect(formatMergeDate(new Date("2026-06-30T23:30:00Z"))).toBe("1 July 2026");
   });
 });
+
+it("answers at once for an unclosed field followed by many spaces", () => {
+  const started = performance.now();
+  expect(scanMergeFields(`{{${" ".repeat(100_000)}`).strayBraces).toBe(true);
+  expect(performance.now() - started).toBeLessThan(1000);
+});

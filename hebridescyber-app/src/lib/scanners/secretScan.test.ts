@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildSecretFindings, looksLikeSamplePath, maskSecretValue, secretCheckId, severityForSecret, type GitleaksReportEntry } from "./secretScan";
+import { buildSecretFindings, parseGitleaksReport, looksLikeSamplePath, maskSecretValue, secretCheckId, severityForSecret, type GitleaksReportEntry } from "./secretScan";
 
 describe("looksLikeSamplePath", () => {
   it.each([
@@ -74,6 +74,16 @@ describe("maskSecretValue", () => {
   });
 });
 
+describe("parseGitleaksReport", () => {
+  it("tells a report with nothing in it from one it can't read", () => {
+    expect(parseGitleaksReport("[]")).toEqual([]);
+    expect(parseGitleaksReport("null")).toEqual([]);
+    expect(parseGitleaksReport('{"RuleID":"x"}')).toEqual([{ RuleID: "x" }]);
+    expect(parseGitleaksReport('[{"RuleID":"x"')).toBeNull();
+    expect(parseGitleaksReport('"nope"')).toBeNull();
+  });
+});
+
 describe("secretCheckId", () => {
   it("is stable for the same location and never derived from the secret", () => {
     const a = secretCheckId("aws-access-token", "abc123", "src/a.ts", 10);
@@ -120,6 +130,34 @@ describe("buildSecretFindings", () => {
   it("collapses one secret seen across many commits into one finding", () => {
     const { findings } = buildSecretFindings("acme/app", [entry({ Commit: "c1" }), entry({ Commit: "c2" }), entry({ Commit: "c3" })]);
     expect(findings).toHaveLength(1);
+  });
+
+  it("keeps two redacted secrets in one file apart", () => {
+    const { findings } = buildSecretFindings("acme/app", [entry({ Secret: "REDACTED", StartLine: 3 }), entry({ Secret: "REDACTED", StartLine: 9 })]);
+    expect(findings).toHaveLength(2);
+  });
+
+  it("gives a secret the same id once a later commit moves it", () => {
+    const first = entry({ Commit: "old", Date: "2026-01-01T00:00:00Z", StartLine: 12 });
+    const moved = entry({ Commit: "new", Date: "2026-05-01T00:00:00Z", StartLine: 40 });
+    const before = buildSecretFindings("acme/app", [first]).findings;
+    expect(buildSecretFindings("acme/app", [moved, first]).findings.map((f) => f.checkId)).toEqual(before.map((f) => f.checkId));
+  });
+
+  it("past its limit, drops old sample files before a key committed today", () => {
+    const old = Array.from({ length: 120 }, (_, i) => entry({ File: `tests/fixtures/k${i}.json`, Secret: `AKIAOLDFIXTURE${i}`, Date: "2024-01-01T00:00:00Z" }));
+    const today = entry({ File: "src/live.ts", Secret: "AKIATODAYTODAYTODAY1", Date: "2026-12-26T00:00:00Z" });
+    const { findings, truncated } = buildSecretFindings("acme/app", [today, ...old]);
+    expect(truncated).toBe(true);
+    expect(findings).toHaveLength(100);
+    expect(findings.map((f) => f.metadata?.file)).toContain("src/live.ts");
+  });
+
+  it("in a shallow clone, isn't known by the oldest commit, which changes at every push", () => {
+    const own = entry({ Commit: "own", Date: "2026-05-01T00:00:00Z" });
+    const edge = (commit: string) => entry({ Commit: commit, Date: "2026-01-01T00:00:00Z" });
+    const id = (edgeCommit: string) => buildSecretFindings("acme/app", [own, edge(edgeCommit)], "shallow").findings.map((f) => f.checkId);
+    expect(id("edge-tuesday")).toEqual(id("edge-monday"));
   });
 
   it("explains a downgrade in sample paths", () => {

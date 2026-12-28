@@ -25,6 +25,15 @@ describe("similarity", () => {
 });
 
 describe("findReusable", () => {
+  it.each([
+    ["Do you encrypt data in transit?", "Do you encrypt data at rest?"],
+    ["Do you run internal vulnerability scans?", "Do you run external vulnerability scans?"],
+  ])("never answers one question with the answer to its opposite (%s)", (asked, answered) => {
+    expect(findReusable(asked, "encryption", [prior({ topic: "encryption", question: answered })])).toBeNull();
+    expect(findReusable(answered, "encryption", [prior({ topic: "encryption", question: asked })])).toBeNull();
+    expect(findReusable(asked, "encryption", [prior({ topic: "encryption", question: asked })])).not.toBeNull();
+  });
+
   it("finds close wording, and fairly close wording on the same topic", () => {
     expect(findReusable("Do you enforce multi-factor authentication for all staff members?", null, [prior()])?.prior.id).toBe("p1");
     expect(findReusable("Is multi-factor authentication enforced for staff?", "mfa", [prior()])?.prior.id).toBe("p1");

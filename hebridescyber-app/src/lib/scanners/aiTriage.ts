@@ -20,6 +20,7 @@
 //
 // Off unless AI_TRIAGE=1 and Azure OpenAI is configured; DISABLE_AI_TRIAGE=1
 // turns it off everywhere. See docs/AI-TRIAGE-DESIGN.md.
+import { aiMessages, callAi, type AiMessage, type AiReply } from "../ai/call";
 import type { Finding } from "./index";
 import { fetchBaseline, type Baseline } from "./httpProbe";
 import { createReplayBudget, replayProbe, type ReplayBudget, type ReplayCapture, type ReplaySpec } from "./replayProbe";
@@ -40,30 +41,9 @@ export type AiTriageRecord = {
 };
 
 /** Chat seam: tests inject a fake; production uses Azure OpenAI. */
-export type ChatFn = (messages: Array<{ role: "system" | "user"; content: string }>) => Promise<
-  { status: "ok"; content: string } | { status: "not_configured" } | { status: "error"; message: string }
->;
+export type ChatFn = (messages: AiMessage[]) => Promise<AiReply>;
 
-export const azureChat: ChatFn = async (messages) => {
-  const endpoint = process.env.AZURE_OPENAI_ENDPOINT;
-  const apiKey = process.env.AZURE_OPENAI_KEY;
-  const deployment = process.env.AZURE_OPENAI_DEPLOYMENT;
-  if (!endpoint || !apiKey || !deployment) return { status: "not_configured" };
-  try {
-    const res = await fetch(`${endpoint}/openai/deployments/${deployment}/chat/completions?api-version=2024-02-15-preview`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "api-key": apiKey },
-      signal: AbortSignal.timeout(LLM_TIMEOUT_MS),
-      body: JSON.stringify({ messages, max_tokens: 500, temperature: 0, response_format: { type: "json_object" } }),
-    });
-    if (!res.ok) return { status: "error", message: `Azure OpenAI returned ${res.status}` };
-    const body = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const content = body.choices?.[0]?.message?.content?.trim();
-    return content ? { status: "ok", content } : { status: "error", message: "Azure OpenAI returned an empty response" };
-  } catch (err) {
-    return { status: "error", message: (err as Error).message };
-  }
-};
+export const azureChat: ChatFn = (messages) => callAi(messages, { maxTokens: 500, temperature: 0, timeoutMs: LLM_TIMEOUT_MS, json: true });
 
 export function aiTriageEnabled(): boolean {
   return process.env.AI_TRIAGE === "1" && process.env.DISABLE_AI_TRIAGE !== "1";
@@ -182,11 +162,6 @@ function describeFinding(f: Finding): string {
   return [`Finding: ${f.title}`, `Check: ${f.checkId}`, `Severity: ${f.severity}`, `Detail: ${f.detail.slice(0, DETAIL_CHARS)}`, ...hints].join("\n");
 }
 
-/** Keep hostile markup from closing our delimiter early. */
-function fence(text: string): string {
-  return text.replace(/<\/?untrusted_response>/gi, "[tag removed]");
-}
-
 export type TriageOutcome =
   | { status: "ok"; record: AiTriageRecord }
   | { status: "skipped"; reason: string }
@@ -200,10 +175,7 @@ export async function triageFinding(
   deps: { chat: ChatFn; budget: ReplayBudget; baseline?: Baseline; now?: Date },
 ): Promise<TriageOutcome> {
   try {
-    const proposed = await deps.chat([
-      { role: "system", content: PROPOSE_SYSTEM },
-      { role: "user", content: describeFinding(finding) },
-    ]);
+    const proposed = await deps.chat(aiMessages({ system: PROPOSE_SYSTEM, outside: describeFinding(finding) }));
     if (proposed.status !== "ok") return proposed;
 
     const proposal = parseProbeProposal(proposed.content);
@@ -214,16 +186,15 @@ export async function triageFinding(
     if (replay.status === "refused") return { status: "skipped", reason: `Probe refused: ${replay.reason}` };
     if (replay.status === "error") return { status: "error", message: replay.message };
 
-    const judged = await deps.chat([
-      { role: "system", content: JUDGE_SYSTEM },
-      {
-        role: "user",
-        content:
+    const judged = await deps.chat(
+      aiMessages({
+        system: JUDGE_SYSTEM,
+        outside:
           `${describeFinding(finding)}\n\nRequest sent:\n${replay.request}\n\nResponse status: ${replay.response.status}\n` +
           `Response headers:\n${Object.entries(replay.response.headers).map(([k, v]) => `${k}: ${v}`).join("\n")}\n` +
-          `<untrusted_response>\n${fence(replay.response.body)}\n</untrusted_response>`,
-      },
-    ]);
+          `Response body:\n${replay.response.body}`,
+      }),
+    );
     if (judged.status !== "ok") return judged;
     return { status: "ok", record: buildRecord(judged.content, replay, deps.now) };
   } catch (err) {
@@ -241,10 +212,15 @@ export type TriageSummary = { attempted: number; confirmed: number; skipped: num
 export async function triageFindings(
   targetUrl: string,
   findings: Finding[],
-  options: { chat?: ChatFn; maxFindings?: number; budget?: ReplayBudget } = {},
+  options: { chat?: ChatFn; maxFindings?: number; budget?: ReplayBudget; /** Told of each call that reached the model. */ onCall?: () => void } = {},
 ): Promise<{ findings: Finding[]; summary: TriageSummary }> {
   const summary: TriageSummary = { attempted: 0, confirmed: 0, skipped: 0, errors: 0 };
-  const chat = options.chat ?? azureChat;
+  const send = options.chat ?? azureChat;
+  const chat: ChatFn = async (messages) => {
+    const answer = await send(messages);
+    if (answer.status !== "not_configured") options.onCall?.();
+    return answer;
+  };
   const max = options.maxFindings ?? MAX_TRIAGED_PER_SCAN;
   const budget = options.budget ?? createReplayBudget(max * 2);
 

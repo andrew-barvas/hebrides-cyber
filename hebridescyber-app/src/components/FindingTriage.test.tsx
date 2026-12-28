@@ -77,6 +77,27 @@ describe("FindingCard Mark as…", () => {
     expect(onTriaged).toHaveBeenCalledWith("headers.csp-absent", expect.objectContaining({ state: "snoozed", triagedByEmail: "sam@shop.example" }));
   });
 
+  it("can give an accepted risk an end date", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ item: { state: "accepted_risk", reason: "Agreed", expiresAt: "2026-12-30T00:00:00Z", triagedAt: "2026-10-01T00:00:00Z", triagedByEmail: null } }) });
+    render(<FindingCard finding={finding()} scanId={SCAN} token="tok" onTriaged={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Mark as…" }));
+    fireEvent.change(screen.getByLabelText("Look at this again"), { target: { value: "90" } });
+    fireEvent.change(screen.getByLabelText("Reason (required)"), { target: { value: "Agreed with Sam" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const days = (Date.parse(JSON.parse(fetchMock.mock.calls[0][1].body).expiresAt) - Date.now()) / 86_400_000;
+    expect(Math.round(days)).toBe(90);
+  });
+
+  it("offers no end date for a snooze or a false positive", () => {
+    render(<FindingCard finding={finding()} scanId={SCAN} token="tok" onTriaged={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "Mark as…" }));
+    for (const name of ["Snooze 7 days", "False positive"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(screen.queryByLabelText("Look at this again")).not.toBeInTheDocument();
+    }
+  });
+
   it("shows the API's error and keeps the form open", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 503, json: async () => ({ error: "migration 046 pending" }) });
     render(<FindingCard finding={finding()} scanId={SCAN} token="tok" onTriaged={() => {}} />);

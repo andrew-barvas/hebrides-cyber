@@ -44,6 +44,36 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: go test -race ./...
 
+  # Installs it as a customer would, on real Windows: connects it, lets the daily
+  # task report as SYSTEM, upgrades it and removes it.
+  windows-install:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          check-latest: true
+          cache-dependency-path: agent/go.mod
+      - name: Build two versions
+        shell: pwsh
+        working-directory: agent
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($v in '0.9.0', '1.0.0') {
+            New-Item -ItemType Directory "$env:RUNNER_TEMP/$v" | Out-Null
+            go build -trimpath -ldflags "-X main.version=$v" -o "$env:RUNNER_TEMP/$v/hebrides-agent.exe" ./cmd/hebrides-agent
+            if ($LASTEXITCODE -ne 0) { throw "build failed" }
+            Copy-Item packaging/windows/install.ps1, packaging/windows/uninstall.ps1 "$env:RUNNER_TEMP/$v"
+          }
+      - name: Install, report, upgrade and remove
+        shell: powershell
+        run: .\agent\packaging\windows\test-install.ps1 -Old "$env:RUNNER_TEMP\0.9.0" -New "$env:RUNNER_TEMP\1.0.0" -Version 1.0.0
+
   build:
     needs: test
     runs-on: ubuntu-latest

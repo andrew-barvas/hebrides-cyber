@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const m = vi.hoisted(() => ({ view: vi.fn(), targets: vi.fn() }));
@@ -7,16 +7,19 @@ vi.mock("./estatePriority", async (o) => ({ ...(await o<typeof import("./estateP
 
 import { loadEstateMap } from "./estateMap";
 import { loadEvidencePack } from "./evidencePack";
+import { memoryDb } from "./threatWatch/testDb";
 
 type R = { data: unknown; error: unknown };
 function client(tables: Record<string, R>) {
   return {
     from: (t: string) => {
       const r = tables[t] ?? { data: [], error: null };
+      let past = false; // the page after the last row is empty
       const q: Record<string, unknown> = {
-        select: () => q, eq: () => q, order: () => q, limit: () => q,
+        select: () => q, eq: () => q, neq: () => q, order: () => q, limit: () => q,
+        gt: () => ((past = true), q),
         maybeSingle: async () => r,
-        then: (res: (v: unknown) => void) => res(r),
+        then: (res: (v: unknown) => void) => res(past ? { data: [], error: null } : r),
       };
       return q;
     },
@@ -30,11 +33,52 @@ beforeEach(() => {
   m.targets.mockReset().mockResolvedValue({ contexts: new Map() });
 });
 
+describe("loadEstateMap on the asset register", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const seen = { first_seen_at: "2026-10-01T00:00:00Z", last_seen_at: "2026-12-20T00:00:00Z" };
+  const reg = (asset_key: string, over: object = {}) => ({ id: `r-${asset_key}`, owner: "o", kind: "web_host", asset_key, status: "active", status_reason: "seen", ...seen, ...over });
+  const inv = (hostname: string, over: object = {}) => ({ id: `i-${hostname}`, owner: "o", hostname, kind: "subdomain", review_state: "accepted", ...seen, ...over });
+  const seed = () =>
+    memoryDb({
+      assets: [reg("www.example.com"), reg("mail.example.com"), reg("old.example.com", { status: "retired" }), reg("gone.example.com", { status: "unknown", status_reason: "source_removed" }), reg("missed.example.com"), reg("device:1", { kind: "device" }), reg("other.test", { owner: "o2" })],
+      asset_inventory: [inv("www.example.com", { kind: "domain" }), inv("mail.example.com"), inv("missed.example.com", { review_state: "rejected" })],
+      scans: [{ id: "s1", owner: "o", status: "completed", target_url: "https://www.example.com", created_at: "2026-12-20T00:00:00Z" }],
+    });
+  // The fake can't answer the scans' embedded results; the reads and the list are what's under test.
+  const load = async (flag: string, db = seed()) => {
+    vi.stubEnv("ONE_ASSET_LIST", flag);
+    db.tables.scans = db.tables.scans.map((s) => ({ ...s, "scan_results(httpx:results->extended->httpx->results": null }));
+    return loadEstateMap(db.client, "o");
+  };
+
+  it("shows the same map from either list", async () => {
+    const before = await load("");
+    expect(before.ok && before.map.totals.hosts).toBe(2);
+    expect(await load("estate_map")).toEqual(before);
+  });
+
+  it("leaves out a host the customer rejected even when the register missed it, and fails if that can't be read", async () => {
+    const out = await load("estate_map");
+    expect(JSON.stringify(out)).not.toContain("missed.example.com");
+    const down = seed();
+    down.fail({ table: "asset_inventory", op: "select", message: "down" });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await load("estate_map", down)).toEqual({ ok: false, error: "Could not read which hosts are yours" });
+    error.mockRestore();
+  });
+
+  it("fails when the register can't be read", async () => {
+    const db = seed();
+    db.fail({ table: "assets", op: "select", message: "register down" });
+    expect(await load("estate_map", db)).toEqual({ ok: false, error: "register down" });
+  });
+});
+
 describe("loadEstateMap", () => {
   it("builds the map from inventory, the latest scans and open findings", async () => {
     const out = await loadEstateMap(
       client({
-        asset_inventory: { data: [{ hostname: "www.example.com", kind: "domain", first_seen_at: "2026-10-01T00:00:00Z", last_seen_at: "2026-11-19T00:00:00Z" }], error: null },
+        asset_inventory: { data: [{ id: "i1", hostname: "www.example.com", kind: "domain", first_seen_at: "2026-10-01T00:00:00Z", last_seen_at: "2026-11-19T00:00:00Z" }], error: null },
         scans: { data: [{ id: "s1", target_url: "https://www.example.com", created_at: "2026-11-19T00:00:00Z", scan_results: [{ httpx: [{ url: "https://www.example.com", host: "www.example.com", status_code: 200, title: "Shop" }], tls: { status: "checked", certificateExpiresAt: "2026-12-01T00:00:00Z", daysUntilExpiry: 11, issuer: "LE" } }] }], error: null },
       }),
       "o"

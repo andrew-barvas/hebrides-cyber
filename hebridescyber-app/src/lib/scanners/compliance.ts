@@ -369,6 +369,9 @@ const CURATED_MAP: Record<string, ComplianceRef[]> = {
   // mode from an outdated-but-legitimate package — same refs as zizmor's
   // "supply-chain-integrity" category above.
   "dependency-manifest.typosquat-risk": [OWASP_A08, OWASP_A06, CE_PATCHING, CIS_7, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
+  // An unclaimed private package name (unclaimedPackage.ts) is about where code
+  // comes from, not about patching: integrity and supply-chain controls only.
+  "dependency-manifest.unclaimed-package": [OWASP_A08, CIS_16, NIS2_ART21, DORA_ART9],
   // Licence compliance (dependencyLicense.ts, deps.dev data) is a software-asset
   // governance concern, not a vulnerability: knowing what you depend on and under
   // what terms. Maps to asset management and supply-chain risk management.
@@ -393,7 +396,8 @@ const CURATED_MAP: Record<string, ComplianceRef[]> = {
   "auth-check.cors-wildcard": [CE_ACCESS, OWASP_A01, OWASP_A05, CIS_4, PCI_REQ8, ISO_A9],
 
   // --- WAF detection ---
-  "whatwaf.no-waf": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, NIS2_ART21],
+  // No Cyber Essentials entry: the scheme doesn't ask for a WAF.
+  "whatwaf.no-waf": [OWASP_A05, CIS_4, NIS2_ART21],
   "whatwaf.waf-bypass": [CE_SECURE_CONFIG, OWASP_A05, CIS_4],
 
   // --- WPScan CLI ---

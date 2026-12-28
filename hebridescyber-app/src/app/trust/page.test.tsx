@@ -30,7 +30,7 @@ describe("/trust", () => {
     for (const name of ["Supabase", "Microsoft Azure", "Stripe", "Resend", "Sentry", "Google Analytics"]) {
       expect(screen.getByText(name)).toBeTruthy();
     }
-    expect(screen.getByRole("link", { name: /hello@hebridescyber\.co\.uk/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /admin@hebridescyber\.co\.uk/ })).toBeTruthy();
   });
 
   it("says where scans come from", () => {
@@ -47,7 +47,7 @@ describe("/trust", () => {
 describe("/trust discovery", () => {
   it("is linked from the footer", () => {
     render(<Footer />);
-    const nav = screen.getByRole("navigation", { name: "Legal" });
+    const nav = screen.getByRole("navigation", { name: "Company" });
     const hrefs = [...nav.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toContain("/trust");
   });

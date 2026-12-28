@@ -73,10 +73,21 @@ describe("POST /api/instant-check", () => {
     expect(res._getData()).not.toMatch(/secret internal/);
   });
 
-  it("records nothing and compares nothing while the benchmark is off", async () => {
+  it("adds one to the day's total for a finished check only, whatever happens to the count", async () => {
+    await call({ url: "example.com" });
+    expect(rpc.mock.calls).toEqual([["count_free_check"]]);
+    run.mockRejectedValueOnce(new InstantCheckError("no answer"));
+    await call({ url: "example.com" });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rpc.mockRejectedValueOnce(new Error("down"));
+    expect((await call({ url: "example.com" })).statusCode).toBe(200);
+  });
+
+  it("records no score and compares nothing while the benchmark is off", async () => {
     const res = await call({ url: "example.com" });
     expect(res._getJSONData()).not.toHaveProperty("benchmark");
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("instant_check_score_counts", expect.anything());
     expect(insert).not.toHaveBeenCalled();
   });
 

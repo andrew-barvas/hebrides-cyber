@@ -63,7 +63,7 @@ export default function AssetsPage() {
             Domains and subdomains found across your scans, with detected CMS and cloud/CDN hints.
           </CardDescription>
         </div>
-        <AssetInventory />
+        <AssetInventory token={accessToken} />
       </section>
 
       {/* Lookalike domains (migration 053) with what to do about each; the

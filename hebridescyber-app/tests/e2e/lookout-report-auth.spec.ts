@@ -69,7 +69,7 @@ test("a customer reads their report, marks it read, and downloads the PDF", asyn
   await expect(page.getByText(/You marked this report as read on/)).toBeVisible();
   const [ack] = api.to("POST", `/api/lookout/reports/${REPORT_ID}`);
   expect(ack.authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
-  expect(ack.body).toEqual({ action: "acknowledge" });
+  expect(ack.body).toEqual({ action: "acknowledge", version: null });
 });
 
 test("a report that can't be found says so", async ({ page }) => {

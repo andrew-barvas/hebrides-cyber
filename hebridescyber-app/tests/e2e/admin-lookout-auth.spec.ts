@@ -42,6 +42,14 @@ async function openTab(page: Page, opts: { status?: Status; list?: boolean; extr
     // First call is the page's admin gate; the Overview tab's own read then
     // fails, which it shows as an error rather than rendering empty metrics.
     "GET /api/admin/metrics": () => (metricsCalls++ === 0 ? { json: {} } : { status: 503, json: { error: "metrics not mocked" } }),
+    "GET /api/admin/lookout/reports-due": {
+      json: {
+        due: [
+          { customer: "u1", email: CUSTOMER, plan: "lookout_assured", dueOn: "2026-12-20", daysLeft: -4, draftStarted: true, firstReport: false },
+          { customer: "u2", email: "new@example.test", plan: "lookout_essentials", dueOn: "2027-03-01", daysLeft: 67, draftStarted: false, firstReport: true },
+        ],
+      },
+    },
     "GET /api/admin/lookout/reports": () => ({ json: { reports: opts.list === false ? [] : [listRow(status)] } }),
     "POST /api/admin/lookout/reports": () => ({ json: { report: listRow("draft") } }),
     [`GET /api/admin/lookout/reports/${REPORT_ID}`]: () => ({ json: detail(status) }),
@@ -160,4 +168,14 @@ test("a signed-in non-admin is refused the admin panel", async ({ page }) => {
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "Admin access required" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Lookout reports" })).toHaveCount(0);
+});
+
+test("the reports owed are listed, late ones first, and one click fills in the customer", async ({ page }) => {
+  await openTab(page, { list: false });
+  await expect(page.getByText("4 days late")).toBeVisible();
+  await expect(page.getByText("Assured, every month. Draft started.")).toBeVisible();
+  await expect(page.getByText("Essentials, every quarter. First report. No draft yet.")).toBeVisible();
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/lookout-due.png` });
+  await page.getByRole("button", { name: CUSTOMER }).click();
+  await expect(page.getByLabel("Customer email or user id")).toHaveValue(CUSTOMER);
 });

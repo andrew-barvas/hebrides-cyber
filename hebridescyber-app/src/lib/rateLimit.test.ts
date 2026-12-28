@@ -49,6 +49,54 @@ describe("checkRateLimit (in-memory)", () => {
   });
 });
 
+describe("checkRateLimit (Upstash)", () => {
+  const policy = { max: 2, windowSeconds: 60 };
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+  async function withStore(answer: (command: string) => Response | Promise<Response>) {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://store.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-token");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = vi.fn(async (url: string) => answer(url.replace("https://store.test/", "")));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.resetModules();
+    return { check: (await import("./rateLimit")).checkRateLimit, fetchMock };
+  }
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.resetModules();
+  });
+
+  it("starts the window on the first request", async () => {
+    const { check, fetchMock } = await withStore(() => json({ result: 1 }));
+    expect(await check("a b", "ns", policy)).toEqual({ allowed: true, retryAfterSeconds: 0 });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "https://store.test/incr/ratelimit%3Ans%3Aa%20b",
+      "https://store.test/expire/ratelimit%3Ans%3Aa%20b/60",
+    ]);
+  });
+
+  it("refuses past the limit with the time left", async () => {
+    const { check } = await withStore((command) => json({ result: command.startsWith("ttl") ? 42 : 3 }));
+    expect(await check("k", "ns", policy)).toEqual({ allowed: false, retryAfterSeconds: 42 });
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["a wrong token", () => json({ error: "WRONGPASS" }, 401)],
+    ["an error with HTTP 200", () => json({ error: "ERR max requests limit exceeded" })],
+    ["a number with an error status", () => json({ result: 1 }, 500)],
+    ["a page that isn't JSON", () => new Response("<html>", { status: 200 })],
+    ["no connection", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("treats %s as a store failure", async (_name, answer) => {
+    const { check } = await withStore(answer);
+    expect(await check("k", "ns", policy, { failClosed: true })).toEqual({ allowed: false, retryAfterSeconds: 60, storeFailed: true });
+    expect(await check("k", "ns", policy)).toEqual({ allowed: true, retryAfterSeconds: 0, storeFailed: true });
+  });
+});
+
 describe("getClientIp", () => {
   const req = (headers: Record<string, string | string[]>, remoteAddress?: string) =>
     ({ headers, socket: { remoteAddress } }) as unknown as NextApiRequest;

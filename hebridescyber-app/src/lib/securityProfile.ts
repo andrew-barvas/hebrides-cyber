@@ -16,10 +16,11 @@ export const STALE_AFTER_DAYS = 30;
 
 export type PracticeKey = "https" | "modern-tls" | "email-auth" | "headers";
 
+const EMAIL_CHECKS = ["dns.spf-missing", "dns.dmarc-missing", "dns.dmarc-none"];
 const PRACTICES: Array<{ key: PracticeKey; label: string; failsOn: string[] }> = [
   { key: "https", label: "Served securely over HTTPS with a valid certificate", failsOn: ["tls.no-https", "tls.cert-expired", "tls.cert-untrusted", "tls.self-signed", "tls.cert-name-mismatch"] },
   { key: "modern-tls", label: "Modern encryption only (no outdated TLS versions)", failsOn: ["tls.weak-protocol"] },
-  { key: "email-auth", label: "Email protected against spoofing (SPF and DMARC)", failsOn: ["dns.spf-missing", "dns.dmarc-missing", "dns.dmarc-none"] },
+  { key: "email-auth", label: "Email protected against spoofing (SPF and DMARC)", failsOn: EMAIL_CHECKS },
   { key: "headers", label: "Browser security headers in place", failsOn: ["headers.missing-critical", "headers.csp-absent", "tls.hsts-missing"] },
 ];
 
@@ -86,24 +87,28 @@ export async function loadProfileBySlug(supabaseAdmin: SupabaseClient, slug: str
   return data as ProfileRow;
 }
 
-/** The latest completed scan of the profile's host by its owner, or null. */
+/** The latest completed scan of the profile's host by its owner, or null. Throws when it can't be read. */
 export async function loadLatestScanForProfile(supabaseAdmin: SupabaseClient, row: ProfileRow): Promise<Parameters<typeof buildPublicProfile>[0]["scan"]> {
-  const { data: scans } = await supabaseAdmin
+  const { data: scans, error: scansError } = await supabaseAdmin
     .from("scans")
     .select("id, target_url, created_at")
     .eq("owner", row.owner)
     .eq("status", "completed")
+    // The host first: an account with many sites fills any limit with the others.
+    .ilike("target_url", `%${row.target_host}%`)
     .order("created_at", { ascending: false })
     .limit(50);
+  if (scansError) throw new Error(`could not read the scans of a public profile: ${scansError.message}`);
   const scan = (scans ?? []).find((s: { target_url: string }) => hostOf(s.target_url) === row.target_host) as { id: string; created_at: string } | undefined;
   if (!scan) return null;
-  const { data: result } = await supabaseAdmin.from("scan_results").select("results, score, created_at").eq("scan_id", scan.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: result, error: resultError } = await supabaseAdmin.from("scan_results").select("results, score, created_at").eq("scan_id", scan.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (resultError) throw new Error(`could not read the results of a public profile: ${resultError.message}`);
   if (!result) return null;
-  const results = (result.results ?? {}) as { findings?: Finding[]; checked_at?: string; tls?: { status?: string }; dns?: { status?: string }; headers?: { status?: string } };
+  const results = (result.results ?? {}) as { findings?: Finding[]; checked_at?: string; tls?: { status?: string }; dns?: { status?: string; incompleteChecks?: string[] }; headers?: { status?: string } };
   return {
     score: typeof result.score === "number" ? result.score : null,
     checkedAt: results.checked_at ?? result.created_at,
     findings: results.findings ?? [],
-    evaluated: { tls: results.tls?.status === "checked", dns: results.dns?.status === "checked", headers: results.headers?.status === "checked" },
+    evaluated: { tls: results.tls?.status === "checked", dns: results.dns?.status === "checked" && !results.dns.incompleteChecks?.some((id) => EMAIL_CHECKS.includes(id)), headers: results.headers?.status === "checked" },
   };
 }

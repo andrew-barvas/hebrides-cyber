@@ -11,3 +11,11 @@ describe("/what-we-check", () => {
     expect(screen.getByRole("link", { name: "https://nmap.org/" })).toHaveAttribute("href", "https://nmap.org/");
   });
 });
+
+describe("what scheduled scans send", () => {
+  it("doesn't say they send attack input while active testing is off", () => {
+    const { container } = render(<WhatWeCheckPage />);
+    expect(container.textContent).toMatch(/They don't send attack input either/);
+    expect(container.textContent).not.toMatch(/sends test attack input|a real ZAP active scan/);
+  });
+});

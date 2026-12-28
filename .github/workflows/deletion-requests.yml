@@ -13,7 +13,7 @@ name: Account deletion reminders
 # Requires:
 #   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY - direct Supabase access
 #   RESEND_API_KEY                            - to send the reminder
-#   CONTACT_EMAIL                             - optional; defaults to hello@hebridescyber.co.uk
+#   CONTACT_EMAIL                             - optional; defaults to admin@hebridescyber.co.uk
 
 on:
   schedule:

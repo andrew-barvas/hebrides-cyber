@@ -14,6 +14,8 @@ vi.mock("@/lib/findingsView", async (importOriginal) => ({ ...(await importOrigi
 vi.mock("@/lib/estatePriority", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/estatePriority")>()), loadTargetContexts: targetsMock }));
 
 import handler from "@/pages/api/findings/index";
+import { findingsSchema } from "@/lib/apiContract/schemas";
+import { expectContract } from "@/lib/apiContract/testContract";
 
 function call(method: RequestMethod = "GET", query: Record<string, string> = {}) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, query });
@@ -63,6 +65,7 @@ describe("GET /api/findings", () => {
   it("returns groups by default, most severe first", async () => {
     const res = await call();
     const body = res._getJSONData() as Body;
+    expectContract(findingsSchema, body);
     expect(res._getStatusCode()).toBe(200);
     expect(body).toMatchObject({ available: true, view: "grouped", totalFindings: 3, total: 2, page: 1, pageCount: 1, items: [] });
     expect(body.groups.map((g: { key: string }) => g.key)).toEqual(["dns.spf", "headers.hsts"]);
@@ -73,6 +76,7 @@ describe("GET /api/findings", () => {
   it("returns paginated rows and applies filters", async () => {
     const res = await call("GET", { view: "rows", site: "b.example", pageSize: "1", page: "2" });
     const body = res._getJSONData() as Body;
+    expectContract(findingsSchema, body);
     expect(body).toMatchObject({ view: "rows", totalFindings: 2, total: 2, page: 2, pageSize: 1, pageCount: 2, groups: [] });
     expect(body.items).toHaveLength(1);
     expect(body.items[0].host).toBe("b.example");
@@ -91,6 +95,7 @@ describe("GET /api/findings", () => {
   it("passes through an unavailable table", async () => {
     loadMock.mockResolvedValue({ ok: true, data: { available: false, triageAvailable: false, slaEnabled: false, detailComplete: true, truncated: false, rows: [], detailByHost: new Map() } });
     const body = (await call())._getJSONData();
+    expectContract(findingsSchema, body);
     expect(body).toMatchObject({ available: false, totalFindings: 0, groups: [] });
   });
 
@@ -123,11 +128,13 @@ describe("GET /api/findings", () => {
       },
     });
     const body = (await call("GET", { sort: "priority", triage: "all" }))._getJSONData() as Body;
+    expectContract(findingsSchema, body);
     expect(body.items.map((i) => i.host)).toEqual(["a.example"]);
   });
 
   it("sort=priority orders groups by their best-ranked finding", async () => {
     const body = (await call("GET", { sort: "priority", view: "grouped" }))._getJSONData() as Body;
+    expectContract(findingsSchema, body);
     expect(body.groups.map((g) => g.key)).toEqual(["dns.spf", "headers.hsts"]);
     // b.example low (its high SPF finding: 15 × 0.6 = 9), a.example high (its
     // medium HSTS: 7 × 1.5 = 10.5) — the HSTS group now holds rank 1.
@@ -146,6 +153,7 @@ describe("GET /api/findings", () => {
   it("sort=priority marks the list partial when criticality couldn't be read", async () => {
     targetsMock.mockResolvedValue({ available: true, complete: false, contexts: new Map() });
     const body = (await call("GET", { sort: "priority" }))._getJSONData();
+    expectContract(findingsSchema, body);
     expect(body).toMatchObject({ priorityComplete: false });
   });
 

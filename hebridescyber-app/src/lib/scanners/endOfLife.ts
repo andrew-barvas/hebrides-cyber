@@ -230,7 +230,7 @@ export type EolItem = {
 
 export type EndOfLifeResult =
   /** `evaluated`: technologies a verdict was reached for, supported or not. */
-  | { status: "checked"; items: EolItem[]; evaluated: string[] }
+  | { status: "checked"; items: EolItem[]; evaluated: string[]; incompleteChecks?: string[] }
   | { status: "not_applicable"; note: string }
   | { status: "error"; note: string };
 
@@ -244,6 +244,18 @@ export function collectEolCandidates(fingerprint: FingerprintResult, webapp: Web
   return collectTechInventory(fingerprint, webapp)
     .filter((o): o is TechObservation & { version: string } => Boolean(o.version) && Boolean(TECH_EOL_PRODUCTS[o.tech]) && !o.reportedVulnerable)
     .map((o) => (o.source === "fingerprint" ? { tech: o.tech, version: o.version, packagedBy: o.packagedBy } : { tech: o.tech, version: o.version }));
+}
+
+/**
+ * The findings a scan leaves undecided when it couldn't read the site's own
+ * software: every product except those webapp.ts still read a version of, from
+ * the page's scripts or the CMS's own files.
+ */
+export function undecidedEol(webapp: WebAppResult): string[] {
+  const read = new Set(collectTechInventory(null, webapp).filter((o) => o.version).map((o) => o.tech));
+  return Object.entries(TECH_EOL_PRODUCTS)
+    .filter(([tech]) => !read.has(tech))
+    .flatMap(([, { product }]) => [`eol.unsupported:${product}`, `eol.approaching:${product}`]);
 }
 
 export async function checkEndOfLife(

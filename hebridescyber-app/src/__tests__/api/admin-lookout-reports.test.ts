@@ -38,6 +38,8 @@ function builder(table: string) {
     ilike: (col: string, val: unknown) => (call.filters.push(["ilike", col, val]), b),
     in: (col: string, val: unknown) => (call.filters.push(["in", col, val]), b),
     insert: (row: unknown) => ((call.insert = row), b),
+    update: () => b,
+    maybeSingle: async () => ({ data: { id: "r1" }, error: null }),
     single: async () => result(),
     then: (r: (v: unknown) => void) => r(result()),
   };
@@ -70,6 +72,11 @@ describe("/api/admin/lookout/reports: customer by email or id", () => {
     expect(status).toBe(201);
     expect(draftMock).toHaveBeenCalledWith(expect.anything(), CUSTOMER, 30);
     expect(calls.find((c) => c.table === "lookout_reports" && c.insert)?.insert).toMatchObject({ customer: CUSTOMER });
+  });
+
+  it("tells the analyst how many threats were offered, or that they couldn't be read", async () => {
+    draftMock.mockResolvedValue({ items: [], summary: "s", threats: { ok: false } });
+    expect((await call("POST", { body: { customer: CUSTOMER } })).body.threats).toEqual({ ok: false });
   });
 
   it("still accepts a user id", async () => {

@@ -34,7 +34,7 @@ async function main() {
 
   const { data: jobs, error: jobsError } = await db
     .from("scan_jobs")
-    .select("id, status, scan_id, last_error")
+    .select("id, status, scan_id, last_error, failure_code")
     .like("claimed_by", `gha-${runId}-%`);
   if (jobsError) {
     console.error("Could not read this run's scan_jobs:", jobsError.message);

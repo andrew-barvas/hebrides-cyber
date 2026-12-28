@@ -28,7 +28,7 @@ describe("evaluateThreat: acceptance", () => {
     expect(["medium", "low"]).toContain(a.confidence);
     expect(a.confidence).toBe("low");
     expect(a.reason).toBe("version_unknown");
-    const words = reasonText(a.reason, { product: String(a.evidence.observed.product) });
+    const words = reasonText(a.reason, { product: String(a.evidence.observed.product) }, true);
     expect(words).toContain("We can see IIS");
     expect(words).toContain("Install the device agent");
   });
@@ -144,6 +144,24 @@ describe("evaluateRule: conditions and edge cases", () => {
     });
     const facts = windowsDevice({ software: [{ name: "Microsoft Exchange Server", version: "15.2.1500" }], hotfixes: ["KB5042222"] });
     expect(evaluateRule(r, device(facts))).toMatchObject({ verdict: "not_seen", reason: "fixed_evidence", fixEvidence: true });
+  });
+
+  it("one of several updates installed is still missing the other", () => {
+    const r = rule({ id: "r", source: "agent_software", product: "Exchange", vulnerable_if: { kb_missing_any: ["KB1111111", "KB2222222"] } });
+    const facts = windowsDevice({ software: [{ name: "Microsoft Exchange Server", version: "15.2.1500" }], hotfixes: ["KB1111111"] });
+    expect(evaluateRule(r, device(facts))).toMatchObject({ verdict: "exposed", observed: { kb: "KB2222222" } });
+  });
+
+  it("a version in a range that only sometimes applies is Possibly exposed", () => {
+    const at = (conditional: boolean) => rule({ id: "r", source: "service", product: "OpenSSH", vulnerable_if: { version_in: [{ endExcluding: "9.8", conditional }] } });
+    expect(evaluateRule(at(false), service("OpenSSH", "9.6", 22, "ssh")).verdict).toBe("exposed");
+    expect(evaluateRule(at(true), service("OpenSSH", "9.6", 22, "ssh"))).toMatchObject({ verdict: "possibly_exposed", reason: "conditional_range" });
+  });
+
+  it("outside the ranges it could compare isn't proof of a fix while one couldn't be", () => {
+    const after = (...extra: { endExcluding: string }[]) => evaluateRule(rule({ id: "r", source: "service", product: "OpenSSH", vulnerable_if: { version_in: [{ endExcluding: "9.8" }, ...extra] } }), service("OpenSSH", "9.9", 22, "ssh"));
+    expect(after()).toMatchObject({ verdict: "not_seen", fixEvidence: true });
+    expect(after({ endExcluding: "unknown" })).toMatchObject({ verdict: "not_seen", fixEvidence: false });
   });
 
   it("a .NET update reported by the agent counts as installed", () => {

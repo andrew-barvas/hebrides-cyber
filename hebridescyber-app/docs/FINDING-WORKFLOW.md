@@ -7,8 +7,8 @@ authority; this file explains the design and why.
 - Loaders and comment rules: `src/lib/findingWork.ts`.
 - Board columns: `src/lib/findingBoard.ts`.
 - Routes: `PUT /api/findings/status`, `GET/POST/DELETE /api/findings/comments`,
-  `GET /api/findings/board` (shapes in [`API.md`](API.md)).
-- UI: `FindingWorkflow.tsx` (status form, comments), the Findings Explorer's
+  `GET /api/findings/history`, `GET /api/findings/board` (shapes in [`API.md`](API.md)).
+- UI: `FindingWorkflow.tsx` (status form, comments, history), the Findings Explorer's
   "Status and comments" panel, and `FindingsBoard.tsx` at
   `/dashboard/findings/board`.
 
@@ -107,6 +107,17 @@ control characters removed) and always rendered as React text with
   team member" and can no longer be deleted by anyone but the service role.
 - Audited as `finding.comment_added` and `finding.comment_deleted`. Status
   changes are `finding.status_changed` with `from` and `to`.
+
+### History
+
+"Show history" under the comments (`findingHistory.ts`) puts one finding's
+story in one list. Nothing new is stored: "found" and "no longer found" come from
+`finding_lifecycle`, and the rest from the audit log, where each entry about a
+finding names its `owner`, `host` and `check_id` (migration 135 indexes that).
+A finding that comes back overwrites its `resolved_at`, so the sync writes a
+`finding.reopened` entry first keeping when it was found and when it went. The
+list says "No longer found by a scan", not "fixed", because that is all a scan
+knows. Audit entries are deleted after 12 months, and the history says so.
 
 ## 6. The board
 

@@ -2,6 +2,20 @@
 
 Trigger scans and read results from CI, scripts, and integrations.
 
+The same contract is published for tools as OpenAPI 3.1 at
+[`/openapi.json`](https://www.hebridescyber.co.uk/openapi.json): import it to
+generate a client or a request collection. It is built from the code
+(`src/lib/apiContract/`), and tests fail when a route, method, scope, status or
+response field and the file disagree, so a new `/api/v1` route or field needs
+an entry there as well as here. The same contract is laid out for people at
+[`/docs/api`](https://www.hebridescyber.co.uk/docs/api).
+
+**Changes.** Routes, optional parameters, fields and new values may be added to
+v1 at any time. Before one is removed or changes meaning we give at least 6
+months' notice (`NOTICE_MONTHS`), unless leaving it would put customers at risk:
+set `retiring` on the operation, which marks it `deprecated` in the file and
+shows the date on the page. A test holds the dates to the promise.
+
 ## Authentication
 
 Every request needs an API key:
@@ -50,17 +64,95 @@ Each key carries scopes, chosen when you create it and changeable later under
 | `findings:read` | `GET /api/v1/findings` |
 | `threats:read` | `GET /api/v1/threats` and its sub-resources (Agency and Lookout Assured) |
 | `threats:write` | `PATCH /api/v1/threats/{slug}/exposures/{id}` (opt-in, never a default) |
+| `summary:read` | `GET /api/v1/summary` (opt-in, never a default) |
+| `sites:read` | `GET /api/v1/sites` (opt-in, never a default) |
+| `sites:write` | `POST /api/v1/sites` (opt-in, never a default) |
+| `devices:read` | `GET /api/v1/devices` (Pro and up; opt-in, never a default) |
+| `assistant:read` | `POST /api/mcp`, with the read scopes above for each tool (opt-in, never a default) |
 
 A new key gets `scans:read`, `scans:write`, `findings:read` and `threats:read`
 unless you choose otherwise; keys made before scopes existed were given the
 same four. Routes outside `/api/v1` that accept a key need all three of
 `scans:read`, `scans:write` and `findings:read`.
 
-A key without the scope a Threat Watch route needs gets `403
-{ "code": "insufficient_scope" }`. On the older `/api/v1` scan, finding and
-dependency routes a missing scope answers `401`, the same as an invalid key,
-as those routes have always done. Changing a key's scopes is audited as
-`api_key.scopes_changed`.
+A real key without the scope an `/api/v1` route needs gets `403
+{ "code": "insufficient_scope" }`, and the error names the scope to add. A
+`401` always means the key itself: missing, wrong, revoked, or used from an
+address that isn't on its allowlist. Until December 2026 the scan, finding and
+dependency routes answered `401` for a missing scope too. Changing a key's
+scopes is audited as `api_key.scopes_changed`.
+
+## AI assistants
+
+`POST /api/mcp` lets a customer's own AI assistant read their account over the
+[Model Context Protocol](https://modelcontextprotocol.io). It is read-only: no
+tool starts a scan or a recheck, or changes anything. It is off until someone
+adds `assistant:read` to a key.
+
+It needs a real API key with that scope (never a signed-in session) in the
+`Authorization` header. Each tool also needs the scope and plan of the REST
+route with the same data, and `tools/list` shows only the tools the key can use:
+
+| Tool | Also needs | Answers |
+|---|---|---|
+| `account_summary` | `summary:read` | Counts for the whole account |
+| `what_to_fix_first` | `findings:read` | The top of `GET /api/v1/findings?sort=priority`, with the reason for each place |
+| `list_findings` | `findings:read` | Open findings by severity, filtered and paged |
+| `explain_finding` | `findings:read`, `scans:read` | One finding: what it is, why it matters, how to fix it |
+| `latest_scan` | `scans:read` | A site's latest finished scan, leaving out rechecks |
+| `list_sites` | `sites:read` | Monitored sites |
+| `threat_exposures` | `threats:read` | Exposures to tracked threats (the Threat Watch API's plans) |
+| `list_devices` | `devices:read` | Devices and patch status (the device agent's plans) |
+
+Setup, for a client that takes an address and a header (the names vary):
+
+```json
+{
+  "mcpServers": {
+    "hebrides-cyber": {
+      "type": "http",
+      "url": "https://www.hebridescyber.co.uk/api/mcp",
+      "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+    }
+  }
+}
+```
+
+A client that can only sign in with OAuth can't connect: we have no OAuth
+server.
+
+**Protocol.** Streamable HTTP with one JSON answer to each POST: no stream, no
+session, and `405` to `GET` and `DELETE`. Versions `2026-07-28` (no handshake;
+the version and method are in headers that must match the body), `2025-11-25`
+and `2025-06-18` (`initialize`). Batches are refused, a message may be 64 KB, an
+`Origin` other than our own gets `403`, and an account may make 300 calls an
+hour. Use shows as the key's last-used time and in the month's count of calls;
+no row is kept for each call.
+
+**What an answer promises.** A failed read is an error (`isError`), never an
+empty list. `important` says what was left out, how old the scans are, and that
+no findings is not proof of being secure. Raw evidence, notes, people's email
+addresses, tokens, webhooks and stored logins are never sent.
+
+**Text from scanned sites.** A finding's title and detail, an asset's name and a
+device's name can hold text written by whoever controls that site or device,
+who could try to give the assistant instructions (prompt injection). We send
+that text only in fields named `quoted_from_scan` and `quoted_from_device`, with
+hidden and direction-changing characters removed, its length limited and
+anything that looks like a secret or an email address hidden, and tell the
+assistant it is information and not instructions. **That lowers the risk and
+does not remove it.** We can't recognise every hostile sentence, and whether the
+assistant obeys one depends on the assistant. The harm is limited here, because
+nothing at this address can change anything, but an assistant that can also send
+messages, run commands or browse could be led to misuse those, or to pass on
+what it read. Advise customers to use a key with only the read scopes they need,
+and to keep a person approving what the assistant does elsewhere.
+
+**Adding a tool.** `src/lib/assistant/tools.ts`. Use the REST route's loader and
+scope, and put scanned text in a `quoted_` field through `quoted()`.
+`registrySafety.test.ts` fails if a tool isn't marked read-only, or if anything
+the endpoint imports can queue or start a scan; the database client it gets
+(`readOnlyDb.ts`) refuses writes as well.
 
 ## Scanning requires a verified domain
 
@@ -79,7 +171,7 @@ Unverified targets return `403` with the domain named in the error.
 
 Queues a scan and returns immediately — it does not wait for the scan to
 finish. Get the result via `GET /api/v1/scans/{id}` (poll it) or a webhook
-(push, no polling — see below). Usually completes within a minute.
+(push, no polling — see below). Usually completes within a few minutes.
 
 ```bash
 curl -X POST https://www.hebridescyber.co.uk/api/v1/scans \
@@ -95,7 +187,7 @@ curl -X POST https://www.hebridescyber.co.uk/api/v1/scans \
   "scan_id": "b3f1c2d4-...",
   "target_url": "https://example.com",
   "status": "queued",
-  "message": "Scan queued — usually completes within a minute. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed."
+  "message": "Scan queued — usually completes within a few minutes. Poll GET /api/v1/scans/{id} or register a webhook for scan.completed."
 }
 ```
 
@@ -110,11 +202,109 @@ Lists your scans, newest first.
 
 | Query param | Default | Notes |
 |-------------|---------|-------|
-| `limit` | 20 | Max 100 |
-| `target_url` | — | Exact match filter |
+| `limit` | 20 | 1 to 100 |
+| `cursor` | — | `next_cursor` from the page before |
+| `target_url` | — | Exact match filter. Send it with every page |
 
-A scan with `status` `rechecked` only read versions to answer one threat: its
+To read every scan, keep asking with `cursor` set to the last answer's
+`next_cursor` until that is `null`. A scan that starts while you're reading
+doesn't repeat or hide another. `count` is the number on this page. A cursor
+we didn't make is a `400`.
+
+A scan with `status` `rechecked` only looked at one threat or one finding: its
 `score` is `null` and it has no findings. Don't read it as a clean scan.
+
+### `GET /api/v1/summary`
+
+The dashboard's Overview as counts, for the key's own account. Every plan, 60
+requests an hour. Needs the `summary:read` scope, which no key has until you
+add it: the counts cover the whole account, including tracked threats.
+
+No site, device or finding is named. A section is `null` when you don't use
+it, or when it couldn't be read; `could_not_check` names the ones that
+couldn't, so `null` there means unknown, never clear. `deadlines` in that list
+is about `findings.overdue`, which is otherwise `null` when your plan has no fix
+deadlines.
+`findings.complete: false` means the counts are minimums. What each number
+counts: [`PULSE.md`](PULSE.md).
+
+```bash
+curl -H "Authorization: Bearer $HC_API_KEY" https://www.hebridescyber.co.uk/api/v1/summary
+```
+
+### `GET /api/v1/sites`
+
+Your monitored sites: `{ "sites": [ … ], "count": 2 }`. Needs `sites:read`.
+120 requests an hour, shared with the `POST`.
+
+```json
+{
+  "id": "0c1e…",
+  "target_url": "https://www.example.com",
+  "host": "www.example.com",
+  "verified": true,
+  "paused": false,
+  "criticality": "high",
+  "environment": "production",
+  "added_at": "2026-12-01T09:00:00.000Z"
+}
+```
+
+`verified: false` means there's no current proof that the site is yours, so it
+isn't scanned. `paused: true` means your plan covers fewer sites than you have.
+
+### `POST /api/v1/sites`
+
+Starts monitoring a site. Needs `sites:write`. The body is
+`{ "target_url": "https://www.example.com" }`: an `https` address with nothing
+after the name. Answers `201 { "added": true, "site": { … } }`, or `200` with
+`"added": false` when it's already monitored, so a script can safely repeat
+itself (a paused site answers `409`). `example.com` and `www.example.com` count as one site when you've proved
+both, so `site` can be the other one.
+
+**You must have proved the site is yours in the dashboard first.** A key can't
+do that, so a leaked one can't point the scanner at somewhere new.
+
+| Status | `code` | Why |
+|---|---|---|
+| `403` | `not_verified` | No current proof for this exact hostname |
+| `403` | `plan_required` | No active plan |
+| `409` | `site_limit` | Your plan's sites are all in use, or this one is on your list but paused for that reason |
+| `409` | `by_arrangement` | Lookout: your sites are agreed with you |
+
+Adding one is recorded in the activity log. There's no route to remove a site:
+do that in the dashboard.
+
+### `GET /api/v1/devices`
+
+Each device that reports to us with the device agent, and how it stands against
+the 14-day patch rule: `{ "devices": [ … ], "count": 1 }`. Needs `devices:read`,
+on Pro and up. 60 requests an hour. Read-only: a key can't add or revoke a
+device.
+
+```json
+{
+  "id": "7d2b…",
+  "name": "Build server",
+  "hostname": "build-01",
+  "os": { "family": "linux", "name": "Ubuntu", "version": "24.04" },
+  "agent_version": "1.0.0",
+  "added_at": "2026-12-01T09:00:00.000Z",
+  "last_seen_at": "2026-12-26T08:00:00.000Z",
+  "status": "fails",
+  "evaluated_at": "2026-12-26T08:00:01.000Z",
+  "overdue_count": 1,
+  "due_soon_count": 0,
+  "overdue": [{ "kind": "pending_update", "title": "openssl 3.0.13-0ubuntu3.5", "subject": "openssl", "severity": "important", "due_by": "2026-12-20" }],
+  "gaps": []
+}
+```
+
+**Only `passes` is good news.** `at_risk` has something due soon and `fails` has
+something overdue. `unknown` means the last report wasn't enough to say, and
+`stale`, `never_reported` and `token_expired` mean there's no current report.
+`overdue` lists at most 25 items; `overdue_count` has them all, and is `null`
+for a device that has never been checked. Revoked devices aren't listed.
 
 ### `GET /api/v1/scans/{id}`
 
@@ -265,7 +455,7 @@ report shape with New/Fixed diffing.
 
 | Query param | Default | Notes |
 |-------------|---------|-------|
-| `format` | `csv` | `csv`, `json` or `sarif` |
+| `format` | `csv` | `csv`, `json`, `sarif` or `defectdojo` |
 
 CSV columns: `severity, title, detail, check_id, cve_ids, cvss_score,
 cvss_vector, known_exploited, epss, compliance_refs`. `cve_ids` and
@@ -577,6 +767,31 @@ up on this database yet and every site counts as normal. With `format=csv`
 the first three columns are `priority_rank`, `priority_score` and
 `priority_reason`.
 
+### `GET /api/work`
+
+The [work list](WORK-LIST.md): open scan findings, assets Exposed to a threat and
+confirmed penetration-test findings, most urgent first, 50 a page. **Logged-in
+session only**, for the account's owner.
+
+| Query | Values |
+|---|---|
+| `view` | `todo` (default), or `waiting`: fixed, not checked yet |
+| `product` | `scan`, `threat`, `test` |
+| `assignee` | `me`, `unassigned`, or a person's id |
+| `page` | from 1 |
+
+Answers `{ items, counts, matching, page, pages, people, me, complete, couldNotCheck }`.
+`couldNotCheck` names any part that couldn't be read (`scan`, `threat`, `test`,
+`people`, `tickets`): that part is missing, not empty.
+
+- `PATCH /api/work/test-finding` `{ id, assignee?, dueOn?, status? }` changes a
+  penetration-test finding. `status` is `open`, `in_progress` or `fixed`; only a
+  retest can confirm a fix.
+- `POST /api/work/ticket` `{ id }` opens a ticket for one in your tracker, or
+  answers with the one it already has.
+
+Scan findings and threats are changed through their own routes, below.
+
 ### `GET /PUT /DELETE /api/findings/triage`
 
 Accept a risk (or authorise it), mark a false positive, or snooze a finding —
@@ -628,7 +843,7 @@ curl -X PUT https://www.hebridescyber.co.uk/api/findings/assign \r
 - **Team members:** from a logged-in session, `GET /api/findings?account=<owner id>`
   reads a team owner's findings, read-only (`readOnly: true`, no triage or
   assignment). `GET /api/findings/accounts` lists the accounts you can read
-  (your own first, then each team's owner; with an API key, only your own).
+  (your own first, then each team's owner; with an API key, only your own). On a team where you can raise tickets, `ticketing` says whether the owner has a tracker connected.
   `GET /api/findings/assign?account=<owner id>`
   returns the owner's assignee list so filters can show names; assigning stays
   with the owner. An API key always reads its own account. Not on the team:
@@ -688,6 +903,41 @@ curl -X POST https://www.hebridescyber.co.uk/api/findings/comments \
 - Audited as `finding.comment_added` / `finding.comment_deleted`. Before
   migration 091 `GET` returns `available: false` and writes answer `503`.
 
+### `GET /api/findings/history`
+
+What has happened to one finding, newest first: scans that found it, stopped
+finding it or found it again, and people's decisions, status changes,
+assignments and comments. Session or API key.
+
+- `?host=&checkId=` returns `{ items: [{ at, text, by, reason? }] }`. `by` is an
+  email address, or `null` for something a scan did.
+- `account` (session only) works as for comments.
+- Comments are mentioned, not quoted. What people did is kept for 12 months.
+
+### `/api/findings/views`
+
+Saved views of the findings list: the filters, and how the list is shown. Every
+plan; signed-in session only.
+
+- `GET` returns `{ views }`: your own and the ones shared with the team.
+- `POST { name, filters, list, shared?, is_default? }`: `201 { view }`. `list`
+  is `grouped`, `rows` or `priority`. At most 50 a person.
+- `PATCH /api/findings/views/{id}` changes any of those; `DELETE` removes it.
+- `?account=` as above. Anyone on the team can save views for themselves; the
+  owner, admins and developers can share one. Someone else's personal view is
+  `404`. A view whose filters no longer exist comes back with `broken` set, and
+  is never opened with a filter missing.
+
+### `POST /api/scans/{id}/cancel`
+
+Stops one of your scans. The owner, a team admin or a developer.
+
+- `200 { state: "cancelled" }` when it hadn't started, `202 { state:
+  "stopping" }` when it was running. No new tool starts after about half a
+  minute; built-in checks already under way finish first, which can take a few
+  minutes. Its results aren't stored, unless it was storing them as you asked.
+- `409` when it has finished, never started, or is a recheck of one finding.
+
 ### `GET /api/findings/board`
 
 The board's data: every open finding in columns by status, plus what scans
@@ -708,8 +958,9 @@ worst site first, open findings by severity (false positives and accepted or
 snoozed findings excluded), known-exploited counts, issues shared by more than
 one site, and the top priorities per site. White-labelled with the account's
 branding. Answers `application/pdf` by default, or `?format=html` for the same
-report as HTML. Session or API key. The PDF is generated on request and not
-stored.
+report as HTML. Add `?client=<id>` for one client's sites, with their name on it
+(the id is in the answer of `GET /api/clients`, which needs a sign-in). Session
+or API key. The PDF is generated on request and not stored.
 
 ```bash
 curl -o portfolio.pdf https://www.hebridescyber.co.uk/api/portfolio-report \
@@ -717,7 +968,8 @@ curl -o portfolio.pdf https://www.hebridescyber.co.uk/api/portfolio-report \
 ```
 
 `403 { "code": "plan_required" }` below an active Agency plan; `404 { "code":
-"no_sites" }` when nothing is monitored yet; `429` when rate-limited.
+"no_sites" }` when nothing is monitored yet, `no_client` or `no_client_sites`
+for a client that isn't yours or has no sites; `429` when rate-limited.
 
 ### `GET /POST /PATCH /DELETE /api/account/scheduled-reports`
 
@@ -825,8 +1077,8 @@ reports back with `GET /api/dmarc/reports` (session or API key).
 
 ## Webhooks
 
-Get a signed `POST` when a scan completes, or when a Threat Watch exposure
-opens, changes or resolves, instead of polling. Register one from **Dashboard → Integrations → Webhooks** — this is
+Get a signed `POST` when a scan completes, fails or finds something new, or when
+a Threat Watch exposure opens, changes or resolves, instead of polling. Register one from **Dashboard → Integrations → Webhooks** — this is
 the one part of the API that isn't itself an API-key-authenticated endpoint,
 since minting a webhook is a write to your account, gated to a logged-in
 session the same way creating an API key is.
@@ -854,9 +1106,59 @@ changeable per webhook (`PATCH /api/webhooks { id, events }`, audited as
 | Event | When | Plan |
 |---|---|---|
 | `scan.completed` | A scan finishes | Any plan with webhooks |
+| `scan.failed` | A scan has failed for good, after any retries | Any plan with webhooks |
+| `findings.new` | A finished scan found something the scan before it didn't | Any plan with webhooks |
 | `threat.exposure.opened` | Threat Watch finds an asset Exposed or Possibly exposed | Pro and up |
 | `threat.exposure.changed` | Its verdict or status changes (an upgrade from Possibly exposed to Exposed, assigned work, a recorded patch) | Pro and up |
 | `threat.exposure.resolved` | It is verified fixed or no longer seen | Pro and up |
+
+`scan.failed` is sent once per scan, even while your failure emails are off or
+held back. It isn't sent for a scan you cancelled, or for a check of one
+finding. `reason` is a fixed word and `message` says it in plain words.
+`scan_id` is `null` when the scan never got as far as having one:
+
+```json
+{
+  "id": "evt_8c2d…",
+  "event": "scan.failed",
+  "created_at": "2026-12-26T09:12:44.000Z",
+  "sent_at": "2026-12-26T09:20:02.000Z",
+  "data": {
+    "scan_id": "b3f1c2d4-…",
+    "target_url": "https://www.example.com",
+    "reason": "unreachable",
+    "message": "We couldn't find this site's address. Check the domain is spelled correctly and its DNS is working, then run the scan again.",
+    "links": { "scan": "https://www.hebridescyber.co.uk/dashboard/scans/b3f1c2d4-…" }
+  }
+}
+```
+
+`findings.new` is one event per scan, with the new findings worst first. It
+isn't sent for a site's first scan, which has nothing to compare with, and
+leaves out findings you've already accepted, snoozed or marked a false positive.
+It also leaves out anything we'd already found on the site that the scan before
+missed, because that was a lighter scan or a check didn't finish. So
+`new_finding_count` here can be lower than in the scan's own report.
+It lists at most 50, fewer when their text is long; `new_finding_count` has them all and `truncated` says when
+some were left out. Read the scan for the detail and the fix:
+
+```json
+{
+  "id": "evt_1a7f…",
+  "event": "findings.new",
+  "created_at": "2026-12-26T09:12:44.000Z",
+  "sent_at": "2026-12-26T09:20:02.000Z",
+  "data": {
+    "scan_id": "b3f1c2d4-…",
+    "target_url": "https://www.example.com",
+    "score": 71,
+    "new_finding_count": 1,
+    "findings": [{ "check_id": "webapp.vulnerable-js:jquery", "severity": "high", "title": "Old jQuery", "cve_ids": ["CVE-2020-11022"] }],
+    "truncated": false,
+    "links": { "scan": "https://www.hebridescyber.co.uk/dashboard/scans/b3f1c2d4-…" }
+  }
+}
+```
 
 A Threat Watch event looks like this. It carries no exploit or payload
 detail, only what the dashboard shows:
@@ -962,8 +1264,9 @@ anything older than a few minutes.
   and metadata ranges on every attempt.
 - `scan.completed` is sent as the scan finishes: on failure, one retry follows
   after ~2 seconds, then it's recorded as failed.
-- Threat Watch events are queued and sent by a scheduled worker, so they are
-  not real time: delivery can take several hours. A failed attempt becomes due
+- Every other event is queued and sent by a worker that runs about every 10
+  minutes, so it isn't real time: when that worker is late, delivery can take
+  several hours. A failed attempt becomes due
   again after 1, 5, 30, 120 and 720 minutes and goes out on the worker's next
   run after that. After the sixth failed attempt the delivery is marked dead (audited as
   `webhook_delivery.dead`). A queued event goes to each endpoint once:
@@ -998,7 +1301,9 @@ documented for customers at **https://www.hebridescyber.co.uk/docs/ci**
   at or above `HEBRIDES_FAIL_ON` (default `high`), and **not triaged**; the
   first scan of a target sets the baseline and passes. Exit codes: `0` pass,
   `1` blocked, `2` could not scan (never treated as a pass). The API key is
-  passed to curl on stdin, never on its command line.
+  passed to curl on stdin, never on its command line. While it waits, a lost
+  connection, a `5xx`, a `429` or an answer that isn't JSON is tried again; 12
+  in a row is `2`. The packaged Action does the same.
 - Templates: `github-actions.yml`, `gitlab-ci.yml`, `azure-pipelines.yml`,
   `bitbucket-pipelines.yml`, `jenkinsfile.groovy`. Each runs the script from
   the customer's own repository (they keep a reviewed copy rather than
@@ -1026,10 +1331,14 @@ pipeline on its first run and the check gets disabled the same day.
 Outputs `score`, `report-url`, `new-finding-count`, `compared-to-previous-scan`;
 `mode: dependencies` runs the pull-request dependency check (see
 `POST /api/v1/dependency-diff`). See [`action/README.md`](../../action/README.md).
-**Customers can't use it yet:** GitHub only lets other accounts `uses:` an
-action from a public repository, and this one is private. Until `action/` is
-published from a public repository, point customers at the GitHub Actions
+**Don't point customers at it yet:** it runs whatever is on `master`, has no
+version tag, and other accounts can only `uses:` it while this repository is
+public. Until `action/` has its own public repository, use the GitHub Actions
 template on `/docs/ci`.
+
+`src/lib/githubActionApi.test.ts` runs the Action against the real scan and
+dependency routes, so renaming a field it reads fails our build, not a
+customer's.
 
 ---
 
@@ -1040,7 +1349,7 @@ template on `/docs/ci`.
 | `400` | Missing/invalid `target_url`, or it failed the SSRF check |
 | `401` | Missing, malformed, revoked, or unknown API key, or a key used from an address outside its IP allowlist |
 | `402` | Free-tier scan limit used up — `{ "code": "free_tier_exhausted" }`. Subscribe to a plan to run more; admin accounts are exempt |
-| `403` | Domain not verified for this account, or scan belongs to someone else; `{ "code": "insufficient_scope" }` for a key without the scope a Threat Watch route needs; `{ "code": "plan_required" }` when the account's plan doesn't include the route |
+| `403` | Domain not verified for this account, or scan belongs to someone else; `{ "code": "insufficient_scope" }` for a key without the scope the route needs; `{ "code": "plan_required" }` when the account's plan doesn't include the route |
 | `404` | Scan not found |
 | `429` | Rate limit exceeded — see the `Retry-After` header |
 | `500` | Could not queue the scan (e.g. a transient database error) — nothing was created, retry the `POST` |
@@ -1049,19 +1358,27 @@ All errors return `{ "error": "..." }`.
 
 A scan that fails **after** being queued doesn't show up as an error from
 `POST` — it queued successfully. Check for it via `GET /api/v1/scans/{id}`
-returning `"status": "failed"`. The `scan.completed` webhook only fires on a
-successful completion today, not on a post-queue failure — poll if you need
-to detect that case.
+returning `"status": "failed"`, or subscribe a webhook to `scan.failed`.
 
 ## Rate limits
 
 Enforced per account. On `429`, back off for the seconds given in
 `Retry-After`/`retry_after_seconds` rather than retrying immediately.
 
+## `GET /api/pulse`
+
+The estate summary at the top of the Overview: the caller's own account, or with `?account=<owner id>` one whose team they're on (session only; `shared: true`, without uptime, tests or devices). Every plan, 300 an hour. Answers `sites`, `findings`, `certificates`, `uptime`, `threats` and `tests` counts, `change` (`found` and `fixed` in the last 7 days, with the newest 20 as `events`), `timeToFix` (median days over 90 days, overall and by severity, each with its number of `cases`), `assets` (`known`, and `byKind`), `attention` (what needs a person, most urgent first: `{ key, count, text, href }`), `couldNotCheck` and `generatedAt`. A section is `null` when the account doesn't use it, or when it couldn't be read, in which case `couldNotCheck` names it. `findings.complete: false` means the counts are minimums. What each number counts: [`PULSE.md`](PULSE.md). `trend` is the oldest whole count of open findings from the last 30 days (`since`, `open`, `critical`), or null until there is a week of them. `findings.accepted` counts those accepted rather than fixed, which aren't in `open`. `tags` lists the account's tags (empty without the asset register); `?tag=<tag id>` or `?tag=none` counts only what carries that tag or none, with `filtered: true`, no `tests` and no `trend`. A tag that isn't the account's is a `404`.
+
+`GET /api/pulse/summary-pdf` gives the same figures on one page as a PDF, with what changed over 30 days. 30 an hour.
+
 ## `GET /api/estate/changes`
 
 Session-authenticated (the dashboard's own route, like `/api/findings`). `days` is 7, 30 or 90 (default 30). Answers what changed across every site you monitor in that window: `opened`, `fixed` and `openNow` finding counts by severity (critical, high, medium, low, total), `newHosts` (hostnames first seen in the window), the `hosts` with the most change, and up to ten `notableOpened` critical and high findings. Active false positives are left out; accepted and snoozed findings still count. A finding that was fixed and came back keeps its original first-seen date, so it appears in `openNow`, not `opened`. Before finding history exists the response is `{ "available": false }`.
 
+
+## `GET /api/estate/history`
+
+What changed on your sites from one scan to the next. `days` is 7, 30 or 90 (default 30). `changes`, newest first: `site`, `at`, `kind` (`host`, `certificate`, `dns`, `software` or `port`) and `text`. `gaps` lists scans that couldn't check something they had checked before: that is not "no change". `truncated` is true when only the newest 300 scans were read, and `since` is then the oldest of them. Session or API key; your own data; no plan gate.
 
 ## `GET /api/estate/map`
 
@@ -1095,14 +1412,24 @@ pending updates (up to 1,000), Windows hotfixes, and the `software_checked` /
 (`inventorySchema.ts`: lengths, enums, `YYYY-MM-DD` dates, no control
 characters); unknown keys are dropped.
 
-- `200 { device_id, patch_status, summary }`: `patch_status` is `passes`,
+- `200 { device_id, patch_status, summary, new_token? }`: `patch_status` is `passes`,
   `at_risk`, `fails` or `unknown` for the Cyber Essentials 14-day rule.
-- `401` missing, malformed, unknown or revoked token (all the same answer).
+- `new_token` comes only when the request had `Agent-Token-Renewal: 1`. It
+  replaces the token that was sent, which keeps working until the new one is first
+  used, and for an hour after that. Without the header the token doesn't change.
+- `401` missing, malformed, unknown, revoked, replaced or expired token (all the
+  same answer). A token expires after 30 days without an accepted report.
 - `403` the account's plan doesn't include device reporting.
 - `400` a field failed validation (`"software.0.name: must be 200 characters or fewer"`);
   `413` body over 2 MB; `415` not `application/json`.
-- `429` with `Retry-After`: 600 requests an hour per IP, 12 an hour per token.
+- `429` with `Retry-After`: 600 requests an hour per IP, 12 an hour per token
+  and 24 per device.
 - `503` before migration 086, or when the plan couldn't be read.
+
+### `GET /api/agent/history`
+
+The account's devices counted by status for each day, oldest first. `days` is 30 (the default) or 90. Session only,
+Pro and above. Days before we began keeping a record aren't listed.
 
 ### `GET /POST /DELETE /api/agent/devices`
 
@@ -1111,7 +1438,8 @@ Session only (`403` with an API key).
 - `GET` returns `{ devices: [...], enabled }`. Each device has its name, token
   prefix, hostname, OS, last report, `status` (`passes`, `at_risk`, `fails`,
   `unknown`, `stale` after 7 days without a report, `never_reported`,
-  `revoked`), the stored `evaluation` (overdue and due-soon items with the date
+  `token_expired`, `revoked`), a `token_notice` (`expired`, `reused`,
+  `not_renewing` or `null`), the stored `evaluation` (overdue and due-soon items with the date
   each 14-day window runs from, and what evidence is missing) and the latest
   CVE and end-of-life `match` (first 25 CVEs, the count, coverage). Never the
   token hash. Before migration 086: `{ devices: [], enabled: false }`.
@@ -1159,11 +1487,13 @@ Answers `404` while `THREAT_WATCH_ENABLED` isn't `true`, and
 `503 { code: "paused" }` while the board's kill switch is off. Responses are
 `Cache-Control: private, no-store`.
 
-- `GET /api/threats` returns `{ threats }`: every published threat, newest
+- `GET /api/threats` returns `{ threats, check }`: every published threat, newest
   first, from its published snapshot, with live CVE intel (`kevDateAdded`,
   `kevRansomware`, `epss`, `epssPercentile`, `publicExploit`: `yes`,
-  `no` or `unknown`).
-- `GET /api/threats/{slug}` returns `{ threat }`; `404` for a draft,
+  `no` or `unknown`). `check` is `{ lastFinishedAt, late, failed }`: when the
+  check of customers' systems last finished, whether that is over 12 hours
+  ago, and whether the latest attempt had a problem; `null` if unknown.
+- `GET /api/threats/{slug}` returns `{ threat, check }`; `404` for a draft,
   retired or unknown slug.
 - Admin (work whether or not the flag is on): `GET /POST /api/admin/threats`
   (list with kill switches; create a draft), `GET /PUT /api/admin/threats/{id}`,
@@ -1193,6 +1523,32 @@ can change things (`403` otherwise).
   `{ status }`. Approving takes the owner or a team admin who didn't ask; an
   account with no team types the confirmation. 90 days at most. An accepted
   risk never counts as fixed.
+  `{ action: "request_not_affected", justification, detail }` asks to mark the
+  asset not affected (phase 7b): the owner or a team admin asks, with one of
+  `component_not_present`, `vulnerable_code_not_present`,
+  `vulnerable_code_not_in_execute_path`,
+  `vulnerable_code_cannot_be_controlled_by_adversary` or
+  `inline_mitigations_already_exist` and 10 to 1,000 characters on why.
+  `approve` and `reject` then decide it. Approving takes a second person
+  (`409 { code: "same_person" }`) unless nobody else on the account could
+  approve (no team admin), worked out from the team at the time: then whoever
+  asked may approve it, with no typed confirmation. A self-approved statement
+  says so in the audit entry (`self_approved: true`), on the tracker
+  (`risk.statement.selfApproved`) and in the VEX export's `detail`. An
+  approved statement has no end date; new Exposed evidence reopens it.
+  "Not affected" is never counted as fixed. Audited as
+  `threat_risk.not_affected_requested`, `..._approved`, `..._rejected` and
+  `..._reopened`.
+- `POST /api/threats/exposures/{id}/ticket` makes a ticket in the account's
+  Jira or Linear (phase 7b) and returns `201 { created: true, issueKey,
+  issueUrl }`, or `200 { created: false, ... }` for the one it already has.
+  `409` with `code` `no_integration`, `integration_incomplete` or
+  `nothing_open`; `502` with `tracker_unreachable` or `tracker_refused`. When
+  the fix is verified, the ticket is closed with a comment if the account has
+  auto-close on (Settings, ticket integration). When the ticket is resolved in the tracker,
+  the next Threat Watch run asks for a recheck (same limits as below); the
+  exposure stays open until the recheck shows it fixed. Audited as
+  `threat_ticket.created`, `threat_ticket.resolved` and `threat_ticket.closed`.
 - `PUT /api/threats/exposures/{id}/checklist { position, done }` returns
   `{ checklist }`. `409` when the asset was never Exposed.
 - `POST /api/threats/exposures/{id}/recheck` returns `202 { recheck, message }`:
@@ -1218,8 +1574,11 @@ plan of the account being looked at, with the same `?account=`:
   viewerId, rights }` for the filter bar. A list that couldn't be read is `null`.
 - `POST /api/threats/exposures/bulk`: `{ action: "assign", ids, assignee }`,
   `{ action: "tag_add" | "tag_remove", ids, tag }`,
-  `{ action: "request_risk", ids, reason, until }` or
-  `{ action: "recheck", ids }`. At most 100 ids, 25 for `recheck`. Returns `200
+  `{ action: "request_risk", ids, reason, until }`,
+  `{ action: "request_not_affected", ids, justification, detail }`,
+  `{ action: "create_ticket", ids }` or
+  `{ action: "recheck", ids }`. At most 100 ids, 50 for `create_ticket` and 25
+  for `recheck`. Returns `200
   { results: [{ id, ok, changed | error }], changed, failed }`, even when some
   rows were refused.
 - `POST /DELETE /api/threats/exposures/{id}/mitigations`: `{ description }`, or
@@ -1231,8 +1590,45 @@ plan of the account being looked at, with the same `?account=`:
   account owner and team admins.
 - `PATCH /api/threats/assets/{id} { criticality?, environment? }`: the account
   owner and team admins; a device's, the account owner only.
-- `GET /api/threats/coverage` returns `{ gaps, complete }`, what we can't see.
+- `GET /api/threats/coverage` returns `{ gaps, complete, sources }`, what we can't see. Each of `sources` has `key` (`exploited`, `vendors` or `answers`), `at` (its last run that worked, or null) and `state` (`fresh`, `late` after 12 hours, or `unknown` when we couldn't look).
   A gap's `total` is `null` when it couldn't be read, which isn't none.
+- `GET /api/threats/listed` returns `{ list }`: entries on the automatic list
+  that name something the account runs. `list` is null while that list is
+  switched off, otherwise `{ matches, total, withFix, lastCheckedAt,
+  lastCheckFailed, allAssets }`. Each match has the CVE, product, date and up to
+  10 `assets`, each with `state`: `behind` (older than the fix, or a version the
+  maker lists as affected) or `check`. No match isn't proof of anything.
+
+Reports and trends (phase 7b). Sessions only, Pro and up on the plan of the
+account being looked at, with the same `?account=`. One account per report;
+the internal report across clients is under "Every client together" below.
+
+- `GET /api/threats/report?view=&format=pdf|csv|json&sections=` returns the
+  report as a file, 20 an hour (`429` with `Retry-After`). `view` is a saved
+  view's id (leave it out for every exposure); a view the caller can't open is
+  `404 { code: "view_missing" }`, one whose filters no longer make sense `409
+  { code: "view_broken" }`. `sections` is a comma-separated list of
+  `board_summary`, `headline`, `by_threat`, `by_asset`, `overdue`,
+  `approvals`, `mitigations`, `coverage` and `trends`; all but
+  `board_summary` by default. `board_summary` alone is a one-page PDF. A report
+  reads at most 1,000 rows and says when there are more. A part that couldn't
+  be read says so (`null` in JSON), never zero. The PDF is drawn on the
+  server without a browser. Audited as `threat_report.run`.
+- `GET /POST /PATCH /DELETE /api/threats/report/schedules`: scheduled reports
+  `{ view_id, sections, format, frequency: "daily" | "weekly" | "monthly",
+  recipients }`, with `{ id, ... , enabled? }` to change one and `{ id }` to
+  delete one. A schedule needs a saved view, at most 10 per account and 10
+  recipients each. Recipients must be the account owner or on its team (`400
+  { code: "recipient_not_on_account" }`), and are checked again at every send:
+  anyone who has left is skipped. Reading takes anyone on the account;
+  changing takes the owner, a team admin or a developer. A report is sent by
+  the scheduled-reports job, which runs a few times a day, on its first run
+  after it falls due. If its view is deleted it waits until someone chooses
+  another. Audited as `threat_report.scheduled` and `threat_report.sent`.
+- `GET /api/threats/trends` returns `{ trends }`, the last six months: `month`,
+  `partial` (the current month), `fixed` (confirmed fixes only), `fixedInTime`,
+  `percentInTime` (`null` with no fixes), `medianTimeToFixMs` and
+  `openExposedAtEnd`. A history that can't be read is `500`, never zeros.
 
 ### Every client together (sessions)
 
@@ -1247,6 +1643,22 @@ account whose team they're on; each shows what its own plan includes.
   threat with no cell hasn't been checked yet; neither is a zero.
 - `GET /api/threats/portfolio?format=csv` is one row per client and threat, 20 an
   hour (`429` with `Retry-After`). Audited as `threat_portfolio.exported`.
+- `GET /api/threats/portfolio?format=pdf` (phase 7b) is the internal
+  all-clients report: every account, most in need first, then every threat
+  across them. For the agency's own use, so every page says "Internal: lists
+  all your clients, not for sending to a client", it carries no white-label
+  branding, and its file name starts `internal-`. Same limit and audit as the
+  CSV; refused (`500`) when the list of clients couldn't be read.
+- `GET /POST /PATCH /DELETE /api/threats/portfolio/schedules`: the internal
+  report by email, `{ format: "pdf" | "csv", frequency: "daily" | "weekly" |
+  "monthly", recipients }`, `{ id, ..., enabled? }` to change one and `{ id }`
+  to delete one; at most 5. Always the caller's own. Recipients must be the
+  caller or on their team (`400 { code: "recipient_not_on_account" }`). At
+  every send the plan (Agency), the Threat Watch switch, the clients the
+  account can see that day and the recipients are checked again; anyone who
+  has left the team is skipped. Sent by the scheduled-reports job on its first
+  run after it falls due. Audited as `threat_portfolio.scheduled` and
+  `threat_portfolio.sent`.
 - `GET /api/threats/portfolio/metrics` returns `{ metrics }`: alert and fix times
   per client and overall, for threats open in the last year.
 
@@ -1288,7 +1700,7 @@ while the board is paused, and 600 requests an hour per account (`429` with
   | `threat` | threat slugs |
   | `verdict` | `exposed`, `possibly_exposed`, `not_seen`, `error` |
   | `confidence` | `high`, `medium`, `low` |
-  | `status` | `open`, `in_progress`, `mitigated`, `awaiting_validation`, `accepted_risk`, `resolved` |
+  | `status` | `open`, `in_progress`, `mitigated`, `awaiting_validation`, `accepted_risk`, `not_applicable` (an approved "not affected" statement), `resolved` |
   | `asset_kind` | `web_host`, `service`, `device`, `kit_item` |
   | `asset`, `tag` | an asset id; tag ids, or `none` for untagged |
   | `criticality` | `low`, `normal`, `high` |
@@ -1312,6 +1724,20 @@ while the board is paused, and 600 requests an hour per account (`429` with
   refuse, or a concurrent change, is `409` with a `code`; another account's
   exposure is `404`. Accepting a risk stays in the dashboard. Audited as
   `threat_exposure.status_changed` and `threat_exposure.assigned`.
+- `GET /api/v1/threats/{slug}/vex` (phase 7b) returns a CycloneDX 1.5 VEX
+  document (`application/vnd.cyclonedx+json; version=1.5`) for one published
+  threat: one `vulnerabilities` entry per CVE per asset it ever affected or
+  couldn't check, each with `analysis.state`. `not_affected` only for an
+  approved statement, with its justification mapped to CycloneDX's
+  (`component_not_present` and `vulnerable_code_not_present` to `code_not_present`,
+  `vulnerable_code_not_in_execute_path` to `code_not_reachable`,
+  `vulnerable_code_cannot_be_controlled_by_adversary` to `requires_environment`,
+  `inline_mitigations_already_exist` to `protected_by_mitigating_control`,
+  with the statement's note as `detail`); `resolved` only for a verified fix; `exploitable`
+  for an Exposed asset not yet fixed, including an accepted risk (`response:
+  ["will_not_fix"]`); `in_triage` for everything else, including Couldn't
+  check. A threat with no CVE uses `HC-THREAT-<slug>`. `404` for an unknown or
+  unpublished slug; a read that fails is `500`, never an empty document.
 
 ### Alert routes and the audit export (sessions)
 
@@ -1325,16 +1751,52 @@ while the board is paused, and 600 requests an hour per account (`429` with
   doesn't include is kept but never sent: email on every paid plan, Slack,
   Teams, webhooks and escalation on Pro and up, SIEM on Agency and up.
   Audited as `threat_alert_route.updated`.
-- `GET /api/account/audit-export?prefix=threat|webhook|api_key&format=csv|json&from=&to=&account=`
-  exports the account's own audit events for that area: `threat*`
-  (`threat_alert.sent`, `threat_alert.failed`, `threat_alert.escalated`, `threat_exposure.*`,
-  `threat_alert_route.updated`), `webhook*` (`webhook.*`,
-  `webhook_delivery.*`) or `api_key*`. At most 90 days a request (default
-  the last 30) and 5,000 rows (`truncated` in JSON); 20 an hour. The account
-  owner, or an admin of its team with `?account=<owner id>` (anyone else gets
-  `404`). CSV cells that start with `=`, `+`, `-` or `@` are prefixed so a
-  spreadsheet won't run them. Audited as `audit_log.exported`. Events
-  recorded before this export existed carry no account and aren't included.
+- `GET /api/account/activity?area=&from=&to=&cursor=&account=` →
+  `{ events, next_cursor, check }`: the **activity log** on `/account/activity`, 50
+  events at a time, newest first. Each has `created_at`, `action`, `area`,
+  `what` (the action in words), `who`, `actor`, `actor_email`,
+  `resource_type`, `resource_id` and `metadata`. `area` is one of `account`,
+  `team`, `keys`, `sites`, `findings`, `assets`, `threats`, `testing`,
+  `reports`, `training`. For the account owner, and admins and auditors of its
+  team with `?account=<owner id>` (anyone else gets `404`). At most 366 days a
+  request (default the last 30); 300 requests an hour. Reading isn't recorded.
+  `check` comes with the first page: `{ checked_at, ok, explained }` from the last
+  nightly check of the whole log (`explained`: days with a problem already looked
+  into), `null` before the first, `"unknown"` if it couldn't be
+  read.
+  `src/lib/auditCatalogue.ts` lists every action, whether customers see it, and
+  which details go out. Web addresses are cut to their site, our staff appear as
+  "Hebrides Cyber", and phishing tests are left out, because a member of the
+  team could be one of the people tested.
+- `GET /api/engagements/{id}/report-pdf?version=board` → the published report as
+  a board summary: the summary, counts, what is still open and why it matters,
+  without the systems, evidence or fixes. Left out or `full` gives the full
+  report; anything else is `400`. Admins preview either with
+  `GET /api/admin/engagement-report-pdf?id=&version=`.
+- `POST /api/account/two-factor` `{ change: "enabled" | "removed", factorId }`
+  records a change to the caller's own two-factor sign-in, if Supabase's list
+  of their authenticators agrees (`409` if not). The page sends it after the
+  change; a change made without our page isn't recorded.
+- `GET /api/account/sessions` lists where the caller is signed in: `{ id, device,
+  signed_in, last_active, two_step, current }`. `device` is null until the
+  browser first renews the sign-in, within the hour. `DELETE` with `{ session }`
+  ends one, and with `{ others: true }` every one but this. The API and the
+  database both refuse an ended sign-in from its next request. Signed-in
+  sessions only.
+- `PATCH /api/team` `{ two_step_days: 0 | 7 | 14 | 30 | null }` is for a team's
+  owner, who must have two-factor sign-in themself (`409` if not). That many days
+  later, members without a verified authenticator lose access to the team's data
+  until they set one up. `null` turns it off. Members who still need it are
+  emailed once, when it's turned on. It covers the pages, the API (their API keys
+  too), the database's own rules and Threat Watch emails.
+- `GET /api/account/audit-export?area=|prefix=threat|webhook|api_key&format=csv|json&from=&to=&cursor=&account=`
+  is the same log as a file: all of it, one `area`, or one of the older
+  prefixes. The same people, dates and details as above. 5,000 events a request;
+  when there are more, `X-Next-Cursor` (`next_cursor` and `truncated` in JSON)
+  is the `cursor` for the next part. 20 requests an hour. CSV cells that start
+  with `=`, `+`, `-` or `@` are prefixed so a spreadsheet won't run them.
+  Audited once per download as `audit_log.exported`. Events recorded without an
+  account, which includes many from before this log existed, aren't in either.
 
 ## Asset register (`/api/asset-register/*`)
 
@@ -1348,6 +1810,7 @@ Reads are limited to 600 an hour, edits to 120.
 - `GET /api/asset-register` returns `{ assets, nextCursor, summary, kinds, role, readOnly, kindsComplete }`.
   Filters: `kind`, `status` (default active and unknown), `criticality`,
   `environment` (or `none`), `internet_facing` (`yes`/`no`/`unknown`),
+  `ownership` (`confirmed`, `ours`, `third_party`, `excluded` or `undecided`),
   `responsible` (`me`, `unassigned` or a user id), `seen_by` (a source kind),
   `last_seen_before` (a date), `q` (name prefix), `sort` (`name`,
   `criticality`, `last_seen`) and `cursor`. 50 rows a page. Each asset has
@@ -1357,16 +1820,23 @@ Reads are limited to 600 an hour, edits to 120.
   the unknown, unassigned and no-criticality-set assets (null if a count
   failed). `kindsComplete: false` means the plan check for devices and kit
   failed and those rows were left out.
-- `GET /api/asset-register/{id}` returns `{ asset, internet_facing, responsible_label, sources, events, editable, people, known, role }`:
+  With `format=csv` the same filters return every match as `asset-register.csv`
+  (30 an hour). It is the whole list or an error, never part of it: over 20,000
+  matches is a `400`, and a failed plan check a `503`. Audited as `asset.exported`
+  with the filters used and the count.
+- `GET /api/asset-register/{id}` returns `{ asset, internet_facing, ownership, responsible_label, sources, events, editable, people, known, role }`:
   the asset, where it was seen, its newest 100 events, the fields the caller
   may change, the team people it can be assigned to, and what its source
   knows now (the estate map host, the device or the kit item).
-- `PATCH /api/asset-register/{id} { criticality?, environment?, internet_facing_manual?, internet_facing_note?, status?: "retired" | "active", responsible_user?, responsible_name?, display_name?, notes? }`
+- `PATCH /api/asset-register/{id} { criticality?, environment?, internet_facing_manual?, internet_facing_note?, ownership_mark?: "ours" | "third_party" | "excluded", status?: "retired" | "active", responsible_user?, responsible_name?, display_name?, notes? }`
   changes only the fields sent (`null` or `""` clears one). The owner and
   team admins may change everything; developers only the responsible person,
   display name and notes (`403` otherwise). Criticality and environment are
-  mirrored onto the host's monitored sites. Audited as
-  `asset.context_changed`, `asset.responsible_changed`, `asset.retired` and
+  mirrored onto the host's monitored sites. `ownership_mark` is for websites
+  only (`400` otherwise), and `409` when a monitored site would be put off
+  limits. Each asset's `ownership` is worked out from the mark and the current
+  proof, so `confirmed` can't be sent. Audited as
+  `asset.context_changed`, `asset.ownership_changed`, `asset.responsible_changed`, `asset.retired` and
   `asset.reactivated`.
 - `PUT /api/asset-register/site { monitoredTargetId, criticality, environment }`
   is the monitored-sites card's save: the same write as the register, so the
@@ -1389,6 +1859,10 @@ email is a test preview to the signed-in engineer's own address.
   (`PHISHING_REPORT_INBOUND_SECRET`, `503` while unset) is for the inbound-mail
   webhook: every genuine lesson link in a forwarded email counts as that person
   reporting it. Answers `{ recorded }`.
+- `POST /api/clock/tick` isn't for customers: the database's scheduler calls it to
+  start due jobs (`docs/WORKFLOWS.md`, "The job clock"). It needs
+  `X-Clock-Signature` (`JOB_CLOCK_SECRET`, `503` while unset, `401` if wrong or
+  over five minutes old).
 - Admin only: `GET /api/admin/phishing?customer=` (overview),
   `POST /api/admin/phishing/templates`, `GET /PATCH /POST /api/admin/phishing/templates/{id}`
   (`action`: `approve`, `retire`, `test`), `POST /api/admin/phishing/authorizations`
@@ -1457,6 +1931,38 @@ Tier A only. Records or revokes the per-site authorization that the opt-in `offe
 - `DELETE { "targetUrl" }` revokes it on any plan.
 - Being authorised is not enough on its own: the scan worker still requires Tier A, an unexpired and unrevoked authorization, and a verified domain, and otherwise runs the scan under `safe` and records the refusal.
 
+### `GET /api/account/site-alert-history`
+
+The alerts sent about the account's own sites in the last 90 days, newest first, and any that didn't get through. Logged-in session only, on any plan.
+
+`200` → `{ "days": 90, "entries": [{ "at", "kind", "title", "sent", "channels", "failed" }] }`, where `channels` and `failed` hold `email`, `slack` or `teams`.
+
 ### `GET /PATCH /api/account/notification-prefs`
 
 Reads or updates email preferences on your subscription: `notify_email`, `notify_score_threshold` (0–100 or `null`), `notify_severity_min` (`info`…`critical` or `null`) and `notify_weekly_fix` (the weekly "one thing to fix" email, default `true`). `PATCH` takes any subset.
+
+### `POST /api/threat-follows`, `/confirm`, `/stop`
+
+Public, no sign-in. `{ email, query }` asks for emails about part of the public
+threat list, where `query` is the search part of a `/threats` address. Always
+`202` for a valid request, whether or not the address is known; `400` when the
+query narrows nothing; `429` over the limits. `/confirm { token }` starts them
+and answers `{ following, href }`, or `404`. `/stop { token, all? }` stops one
+or everything for that address; mail apps may post to `/stop?token=...&all=1`.
+
+### `GET /threats/list.json`, `/threats/list.csv`, `/threats/csaf/hc-<slug>.json`
+
+Public, no sign-in, readable from any site. The list takes the same filters as
+the `/threats` address, such as `?vendor=Cisco&status=exploited`. Each entry has
+`id`, `cves`, `title`, `vendor`, `product`, `date`, `exploited`, `ransomware`,
+`cvss`, `epss`, `cwes`, `sources`, `url` and `csaf` (our own advisories, in CSAF
+2.0). `404` while the pages are off; `503`, never an empty list, when it can't
+be read.
+
+### `GET /POST /api/threat-searches`, `DELETE /api/threat-searches/{id}`
+
+Searches of the public threat list (`/threats`) that you want emails about. Logged-in session only, any plan. `POST { "query": "?q=exchange&status=exploited" }` saves the search part of a `/threats` address, without its date range and order. A search that narrows nothing is refused, and so is an eleventh. At most one email a day covers all of them.
+
+### `GET /api/engagements/{id}/comparison`
+
+What changed since the penetration test this one repeats: `{ "comparison": { "previous": { "id", "reference" }, "still": [], "new": [], "gone": [] } }`, or `null` when it repeats none or either report isn't published. Each entry has `host`, `title`, `severity` and `note`. A finding in `gone` is only `fixed` if a retest showed that; otherwise the note says it wasn't found, wasn't tested or wasn't in scope. The engagement's owner and admins, logged-in session only.

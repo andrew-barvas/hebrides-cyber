@@ -10,9 +10,10 @@ ConditionPathExists=/etc/hebrides-agent/agent.json
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/hebrides-agent report
-# Read-only inventory: no writes outside its own config, no new privileges.
+# Read-only inventory: no writes outside its own config folder, where each
+# report saves the renewed device token, and no new privileges.
 NoNewPrivileges=true
 ProtectSystem=full
 ProtectHome=read-only
 PrivateTmp=true
-ReadOnlyPaths=/etc/hebrides-agent
+ReadWritePaths=/etc/hebrides-agent

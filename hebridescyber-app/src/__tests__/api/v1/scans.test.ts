@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   jobInserts: [] as unknown[],
   scanUpdates: [] as unknown[],
   list: { data: [] as unknown[], error: null as unknown },
-  inflight: { data: null as unknown },
+  inflight: { data: null as unknown } as { data: unknown; error?: { message: string } },
   insertScan: { data: { id: "scan-new" } as unknown, error: null as unknown },
   insertJob: { error: null as unknown },
   eqCalls: [] as string[],
@@ -29,7 +29,11 @@ vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: m.rateLimit }));
 vi.mock("@/lib/freeTier", () => ({ isFreeTierExhausted: m.freeTier, FREE_TIER_EXHAUSTED_MESSAGE: "free tier used" }));
 vi.mock("@/lib/onDemandScanTrigger", () => ({ triggerOnDemandWorkflow: m.trigger }));
 vi.mock("@/lib/apiAuth", () => ({
-  authenticateApiRequest: m.auth,
+  requireApiScope: async (_req: unknown, res: NextApiResponse) => {
+    const caller = await m.auth();
+    if (!caller) res.status(401).json({ error: "no key" });
+    return caller;
+  },
   supabaseAdmin: {
     from: (table: string) => {
       const b: Record<string, unknown> = {};
@@ -61,6 +65,8 @@ vi.mock("@/lib/apiAuth", () => ({
 }));
 
 import handler from "@/pages/api/v1/scans";
+import { scanListSchema, scanQueuedSchema } from "@/lib/apiContract/schemas";
+import { expectContract } from "@/lib/apiContract/testContract";
 
 const TARGET = "https://shop.example.com";
 
@@ -109,18 +115,20 @@ describe("/api/v1/scans", () => {
       const res = await call("GET");
       expect(res._getJSONData()).toEqual({
         count: 2,
+        next_cursor: null,
         scans: [
           { scan_id: "s1", target_url: TARGET, status: "completed", created_at: "t", score: 93, summary: "ok" },
           { scan_id: "s2", target_url: TARGET, status: "queued", created_at: "t", score: null, summary: null },
         ],
       });
+      expectContract(scanListSchema, res._getJSONData());
       expect(m.eqCalls).toContain("owner=owner-1");
     });
 
-    it("defaults the page size to 20 and caps it at 100", async () => {
+    it("defaults the page size to 20 and caps it at 100, reading one more to see if there's another page", async () => {
       await call("GET");
       await call("GET", { query: { limit: "5000" } });
-      expect(m.limitCalls).toEqual([20, 100]);
+      expect(m.limitCalls).toEqual([21, 101]);
     });
 
     it("filters by target_url when given, and 500s on a database error", async () => {
@@ -174,14 +182,21 @@ describe("/api/v1/scans", () => {
       const res = await post();
       expect(res.statusCode).toBe(202);
       expect(res._getJSONData()).toMatchObject({ scan_id: "scan-old", status: "running", deduped: true });
+      expectContract(scanQueuedSchema, res._getJSONData());
       expect(m.scansInserts).toEqual([]);
       expect(m.trigger).not.toHaveBeenCalled();
+    });
+
+    it("500s, rather than start a second scan, when it can't tell if one is running", async () => {
+      m.inflight = { data: null, error: { message: "timeout" } };
+      expect((await post()).statusCode).toBe(500);
     });
 
     it("creates the scan, enqueues a job pointing at it, kicks the workflow and answers 202", async () => {
       const res = await post();
       expect(res.statusCode).toBe(202);
       expect(res._getJSONData()).toMatchObject({ scan_id: "scan-new", status: "queued" });
+      expectContract(scanQueuedSchema, res._getJSONData());
       expect(m.scansInserts[0]).toMatchObject({ owner: "owner-1", target_url: TARGET, status: "queued", owner_verified: true });
       expect(m.jobInserts[0]).toMatchObject({ owner: "owner-1", scan_id: "scan-new", status: "pending" });
       expect(m.trigger).toHaveBeenCalledTimes(1);

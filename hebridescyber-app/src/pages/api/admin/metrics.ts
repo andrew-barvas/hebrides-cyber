@@ -1,6 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
-import { computeMrr, churnRatePct } from "@/lib/revenueMetrics";
+import { countCancelReasons } from "@/lib/cancelReasons";
+import { readAllRows } from "@/lib/pagedRead";
+import { loadWeeklyFunnel } from "@/lib/weeklyFunnel";
+import { computeMrr, churnRatePct, type RevenueSubRow } from "@/lib/revenueMetrics";
 
 // scans.status's check constraint (sql/migrations/001_init.sql) — used to
 // get an exact per-status count via 4 small head queries instead of the
@@ -20,15 +23,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // none of them are capped regardless of how many scans exist.
   const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
-  const [{ count: totalCustomers }, { data: subscriptions }, { data: recentSignups }] = await Promise.all([
+  const [{ count: totalCustomers }, subscriptions, { data: recentSignups }] = await Promise.all([
     supabaseAdmin.from("users").select("*", { count: "exact", head: true }),
-    supabaseAdmin.from("subscriptions").select("plan, status, source"),
+    readAllRows<RevenueSubRow & { id: string; grace_until: string | null }>(() => supabaseAdmin.from("subscriptions").select("id, plan, status, source, grace_until, billing_period")),
     supabaseAdmin
       .from("users")
       .select("id, email, company_name, created_at")
       .order("created_at", { ascending: false })
       .limit(10),
   ]);
+
+  // No figures beats £0 of income shown as fact.
+  if (!subscriptions.ok) return res.status(500).json({ error: subscriptions.error.message });
 
   // Sequential rather than Promise.all'd — all five hit the same "scans"
   // table, and running them one after another keeps each one's result
@@ -45,9 +51,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .select("id", { count: "exact", head: true })
     .gte("created_at", thirtyDaysAgo);
 
-  const allSubs = subscriptions ?? [];
+  const allSubs = subscriptions.rows;
   const activeSubscriptions = allSubs.filter((s) => s.status === "active");
-  const pastDueCount = allSubs.filter((s) => s.status === "past_due").length;
+  // Includes a failed payment still in its grace period, whose row is active.
+  const pastDueCount = allSubs.filter((s) => s.status === "past_due" || (s.status === "active" && s.grace_until)).length;
   const planBreakdown: Record<string, number> = {};
   for (const s of activeSubscriptions) {
     planBreakdown[s.plan] = (planBreakdown[s.plan] ?? 0) + 1;
@@ -69,6 +76,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     .eq("action", "stripe.subscription.deleted")
     .gte("created_at", thirtyDaysAgo);
 
+  const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  const cancelled = await readAllRows<{ id: string; metadata: Record<string, unknown> | null }>(() =>
+    supabaseAdmin.from("audit_logs").select("id, metadata").eq("action", "stripe.subscription.deleted").gte("created_at", ninetyDaysAgo)
+  );
+  if (!cancelled.ok) console.error("[admin/metrics] cancellation reasons could not be read:", cancelled.error.message);
+
+  const funnel = await loadWeeklyFunnel(supabaseAdmin).catch((err: Error) => {
+    console.error("[admin/metrics] weekly totals could not be read:", err.message);
+    return null;
+  });
+
   // Only include statuses that actually occur, matching the previous
   // behaviour of building this object incrementally from real rows.
   const scansByStatus = Object.fromEntries(scanStatusCounts.filter(([, count]) => count > 0));
@@ -84,7 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   // the window's own gains and losses (no per-day history is kept).
   const newCount = newSubs30d ?? 0;
   const cancelCount = cancellations30d ?? 0;
-  const activeAtWindowStart = activeSubscriptions.length - newCount + cancelCount;
+  const activeAtWindowStart = activeSubscriptions.length - mrr.trialCount - newCount + cancelCount;
 
   return res.status(200).json({
     totalCustomers: totalCustomers ?? 0,
@@ -100,13 +118,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       payingMrrGbp: mrr.payingMrrGbp,
       payingCount: mrr.payingCount,
       compedCount: mrr.compedCount,
+      trialCount: mrr.trialCount,
       bespokeCount: mrr.bespokeCount,
+      unknownPeriodCount: mrr.unknownPeriodCount,
       byPlan: mrr.byPlan,
       pastDueCount,
       newSubs30d: newCount,
       cancellations30d: cancelCount,
+      // null when they couldn't be read, never an empty list.
+      cancelReasons90d: cancelled.ok ? countCancelReasons(cancelled.rows.map((r) => r.metadata)) : null,
       churnRatePct: churnRatePct(cancelCount, activeAtWindowStart),
     },
+    // Last week, then the week before. Null when they couldn't be read, never noughts.
+    funnel,
     recentSignups: recentSignups ?? [],
   });
 }

@@ -28,4 +28,29 @@ describe("createScriptSupabase", () => {
     expect(typeof client.from).toBe("function");
     expect(exit).not.toHaveBeenCalled();
   });
+
+  describe("what the script prints from then on", () => {
+    const ENV = { SUPABASE_URL: "https://example-project.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "k" };
+    const printed = (env: Record<string, string>) => {
+      const original = console.error;
+      const lines: string[] = [];
+      console.error = (...args: unknown[]) => void lines.push(args.join(" "));
+      try {
+        createScriptSupabase({ ...ENV, ...env });
+        console.error("job failed:", new Error("refused for owner@shop.example"));
+      } finally {
+        console.error = original;
+      }
+      return lines.join("\n");
+    };
+
+    it("names no customer in GitHub Actions, even in a crash", () => {
+      expect(printed({ GITHUB_ACTIONS: "true" })).toContain("refused for [email]");
+      expect(printed({ GITHUB_ACTIONS: "true" })).not.toContain("shop.example");
+    });
+
+    it("is left as it is on a developer's machine", () => {
+      expect(printed({})).toContain("owner@shop.example");
+    });
+  });
 });

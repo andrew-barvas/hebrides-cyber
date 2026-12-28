@@ -14,6 +14,12 @@ describe("decideScanConfig", () => {
     expect(config).toEqual({ profile: "cms" });
   });
 
+  it("an on-demand job whose scan was deleted before it ran stays 'safe'", () => {
+    // Deleting the scan clears scan_id. Without the profile it reads as a scheduled job.
+    expect(decideScanConfig({ scan_id: null, scan_profile: "safe" }, null, null).profile).toBe("safe");
+    expect(decideScanConfig({ scan_id: null, scan_profile: null }, null, null).profile).toBe("full");
+  });
+
   it("an on-demand job (scan_id preset) always resolves to 'safe', regardless of the target's profile", () => {
     const config = decideScanConfig(
       { scan_id: "scan-1", scan_profile: null },

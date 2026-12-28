@@ -2,26 +2,40 @@
 //   GET    ?team_id=…   → { invites: [{ id, email, role, expires_at }] }
 //   DELETE { team_id, id } → { cancelled: true }
 // Owner or admin only, session only, like inviting itself (members.ts).
-// Creating an invite happens in POST /api/team/members, when the invited
-// address has no account yet.
+// Creating an invite happens in POST /api/team/members; answering one in
+// POST /api/team/invites/accept.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { parseBody } from "@/lib/validate";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
+import { turnsAway, type TwoStepTeam } from "@/lib/teamTwoStep";
 
 const cancelSchema = z.object({ team_id: z.string().min(1), id: z.string().min(1) });
 
-async function canManage(teamId: string, callerId: string): Promise<"ok" | "not_found" | "forbidden"> {
-  const { data: team } = await supabaseAdmin.from("teams").select("id, owner_id").eq("id", teamId).maybeSingle();
+/** Throws when the team or membership can't be read. */
+async function canManage(teamId: string, callerId: string): Promise<{ ownerId: string } | "not_found" | "forbidden"> {
+  const { data: team, error } = await supabaseAdmin.from("teams").select("id, owner_id, two_step_required_from").eq("id", teamId).maybeSingle();
+  if (error) throw new Error(error.message);
   if (!team) return "not_found";
-  if ((team as { owner_id: string }).owner_id === callerId) return "ok";
-  const { data: m } = await supabaseAdmin.from("team_members").select("role").eq("team_id", teamId).eq("user_id", callerId).maybeSingle();
-  return (m as { role?: string } | null)?.role === "admin" ? "ok" : "forbidden";
+  const ownerId = (team as { owner_id: string }).owner_id;
+  if (ownerId === callerId) return { ownerId };
+  const { data: m, error: memberError } = await supabaseAdmin.from("team_members").select("role").eq("team_id", teamId).eq("user_id", callerId).maybeSingle();
+  if (memberError) throw new Error(memberError.message);
+  if ((m as { role?: string } | null)?.role !== "admin") return "forbidden";
+  return (await turnsAway(supabaseAdmin, team as TwoStepTeam, callerId)) ? "forbidden" : { ownerId };
 }
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  try {
+    return await handle(req, res);
+  } catch (err) {
+    return respondInternalError(res, "team/invites", err as Error);
+  }
+}
+
+async function handle(req: NextApiRequest, res: NextApiResponse) {
   const caller = await authenticateApiRequest(req);
   if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
   if (caller.via !== "session") return res.status(403).json({ error: "Team invitations can only be managed from a logged-in session." });
@@ -51,7 +65,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (access === "forbidden") return res.status(403).json({ error: "Only the team owner or an admin can cancel invitations" });
     const { error } = await supabaseAdmin.from("team_invites").delete().eq("team_id", body.team_id).eq("id", body.id).is("accepted_at", null);
     if (error) return respondInternalError(res, "team/invites", error);
-    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "team.invite_cancelled", resourceType: "team", resourceId: body.team_id, metadata: { invite_id: body.id } });
+    await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: access.ownerId, action: "team.invite_cancelled", resourceType: "team", resourceId: body.team_id, metadata: { invite_id: body.id } });
     return res.status(200).json({ cancelled: true });
   }
 

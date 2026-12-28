@@ -20,7 +20,7 @@ const day = (n: number) => new Date(Date.UTC(2026, 11, n)).toISOString();
 function asset(status: ExposureStatus, over: Partial<{ opened: string; patched: string | null; verified: string | null; verdict: ReportAsset["verdict"]; label: string; acceptedUntil: string | null; checkFailingSince: string | null }> = {}): ReportAsset {
   const opened = over.opened ?? day(1);
   const timeline = exposureTimeline({ status, first_seen_at: opened, first_alerted_at: opened, patched_at: over.patched ?? null, verified_at: over.verified ?? null }, [{ kind: "opened", at: opened }], NOW);
-  return { exposureId: `${status}-${opened}`, label: over.label ?? "www.example.test", kindLabel: "Website", verdict: over.verdict ?? "exposed", status, statusLabel: STATUS_LABELS[status], timeline, dueAt: null, acceptedUntil: over.acceptedUntil ?? null, checkFailingSince: over.checkFailingSince ?? null };
+  return { exposureId: `${status}-${opened}`, label: over.label ?? "www.example.test", kindLabel: "Website", verdict: over.verdict ?? "exposed", status, statusLabel: STATUS_LABELS[status], timeline, dueAt: null, acceptedUntil: over.acceptedUntil ?? null, checkFailingSince: over.checkFailingSince ?? null, lastCheckedAt: "2026-12-20T06:00:00Z" };
 }
 function threat(assets: ReportAsset[], over: Partial<ThreatReportItem> = {}): ThreatReportItem {
   const dates = over.dates ?? { disclosedAt: "2026-11-28", kevDateAdded: "2026-11-30", publishedAt: day(1) };
@@ -28,7 +28,7 @@ function threat(assets: ReportAsset[], over: Partial<ThreatReportItem> = {}): Th
 }
 
 describe("Cyber Essentials lines", () => {
-  const none: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 0, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 0, acceptedLate: 0, gone: 0 };
+  const none: ThreatFixEvidence = { fixedInWindow: 0, fixedLate: 0, openInWindow: 0, openLate: 0, possiblyLate: 0, patchedUnconfirmed: 0, accepted: 0, acceptedLate: 0, gone: 0, notAffected: 0 };
 
   it("counts each asset once, by what's confirmed", () => {
     const e = summariseThreatFixes([
@@ -42,9 +42,10 @@ describe("Cyber Essentials lines", () => {
         asset("risk_accepted"),
         asset("risk_accepted", { opened: day(28) }),
         asset("no_longer_seen"),
+        asset("not_affected", { opened: day(28) }),
       ]),
     ]);
-    expect(e).toEqual({ fixedInWindow: 1, fixedLate: 1, openLate: 1, possiblyLate: 1, openInWindow: 1, patchedUnconfirmed: 1, accepted: 2, acceptedLate: 1, gone: 1 });
+    expect(e).toEqual({ fixedInWindow: 1, fixedLate: 1, openLate: 1, possiblyLate: 1, openInWindow: 1, patchedUnconfirmed: 1, accepted: 2, acceptedLate: 1, gone: 1, notAffected: 1 });
   });
 
   it("covers critical and high threats, and any being exploited", () => {

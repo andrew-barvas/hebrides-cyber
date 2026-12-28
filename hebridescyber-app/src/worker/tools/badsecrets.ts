@@ -32,8 +32,10 @@
 // real program by badsecrets.integration.test.ts in tool-integration.yml.
 import { createHash } from "node:crypto";
 import { execTool } from "../../lib/execTool";
+import { haltableFetch } from "../../lib/toolHalt";
 import type { Finding } from "../../lib/scanners";
 import { CRAWLER_USER_AGENT } from "../../lib/scanners/crawler";
+import { isNoAnswer } from "../../lib/scanners/httpProbe";
 import { badsecretsRemediation } from "../../lib/scanners/remediationText";
 
 const PROBE_TIMEOUT_MS = 30_000;
@@ -163,8 +165,9 @@ export async function runBadsecrets(targetUrl: string): Promise<BadsecretsResult
 
   // badsecrets is silent when it can't connect, so prove the page answers first.
   try {
-    const res = await fetch(targetUrl, { headers: { "User-Agent": CRAWLER_USER_AGENT }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_S * 1000) });
+    const res = await haltableFetch(targetUrl, { headers: { "User-Agent": CRAWLER_USER_AGENT }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_S * 1000) });
     await res.body?.cancel();
+    if (isNoAnswer(res.status)) return { status: "error", findings: [], note: `The site didn't answer (HTTP ${res.status}), so badsecrets' silence would mean nothing.` };
   } catch (err) {
     return { status: "error", findings: [], note: `Target unreachable, so badsecrets' silence would mean nothing: ${(err as Error).message}` };
   }

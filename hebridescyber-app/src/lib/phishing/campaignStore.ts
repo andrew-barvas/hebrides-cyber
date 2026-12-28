@@ -6,6 +6,7 @@
 // sending to be available (config.ts), so while PHISHING_ENABLED is off a
 // campaign can be built and previewed but never sent.
 import { randomUUID } from "node:crypto";
+import { readAllRows } from "../pagedRead";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isOwnDomain, liveSendingAvailable, normaliseDomain, type PhishingConfig } from "./config";
 import { signRecipientToken, tokenHash } from "./links";
@@ -236,14 +237,16 @@ export type CampaignResults = {
 
 /** A campaign's aggregates, trend against the account's previous campaign, and (for the account owner or our engineer) per-person rows. */
 export async function loadCampaignResults(sb: SupabaseClient, campaign: CampaignRow, opts: { includePeople: boolean }): Promise<CampaignResults> {
-  const [{ data: rec, error: rErr }, { data: ev, error: eErr }] = await Promise.all([
-    sb.from("phishing_recipients").select("id, email, first_name, last_name, department, delivery_status, sent_at").eq("campaign_id", campaign.id),
-    sb.from("phishing_events").select("recipient_id, type").eq("campaign_id", campaign.id),
+  const [rec, ev] = await Promise.all([
+    readAllRows<RecipientRow & { email: string; first_name: string | null; last_name: string | null; sent_at: string | null }>(() =>
+      sb.from("phishing_recipients").select("id, email, first_name, last_name, department, delivery_status, sent_at").eq("campaign_id", campaign.id)
+    ),
+    readAllRows<EventRow & { id: string }>(() => sb.from("phishing_events").select("id, recipient_id, type").eq("campaign_id", campaign.id)),
   ]);
-  if (rErr) throw rErr;
-  if (eErr) throw eErr;
-  const recipients = (rec ?? []) as Array<RecipientRow & { email: string; first_name: string | null; last_name: string | null; sent_at: string | null }>;
-  const events = (ev ?? []) as EventRow[];
+  if (!rec.ok) throw rec.error;
+  if (!ev.ok) throw ev.error;
+  const recipients = rec.rows;
+  const events: EventRow[] = ev.rows;
   // After retention only the stored summary remains.
   const summary = recipients.length === 0 && campaign.summary ? campaign.summary : summariseCampaign(recipients, events);
 

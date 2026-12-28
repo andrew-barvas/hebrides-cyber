@@ -135,7 +135,7 @@ describe("Fix First ranks through the register (§6.1)", () => {
   it("moves only the edited host's findings once a person sets context, and both edit paths agree", () => {
     const api = backfill().find((i) => i.asset_key === "api.shop.example")!;
     const edit = planAssetEdit({
-      asset: { id: "a-api", kind: "web_host", criticality: api.criticality, environment: api.environment, internet_facing_manual: null, internet_facing_note: null, status: api.status, status_reason: api.status_reason, responsible_user: null, responsible_name: null, display_name: null, notes: null },
+      asset: { id: "a-api", kind: "web_host", criticality: api.criticality, environment: api.environment, internet_facing_manual: null, internet_facing_note: null, ownership_mark: null, status: api.status, status_reason: api.status_reason, responsible_user: null, responsible_name: null, display_name: null, notes: null },
       edit: { criticality: "high" },
       role: "admin",
       actorId: "u1",

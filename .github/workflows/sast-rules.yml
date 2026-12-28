@@ -5,16 +5,20 @@ name: SAST rule pack tests
 # must not) with the same pinned Opengrep release the scheduled scans use.
 # Also validates the rule files, so a broken rule can't reach production,
 # where it would turn every SAST run into status "error".
+# Then runs our own code scan (sast.ts) with that release, so an opengrep update
+# that changes a flag or the JSON we read fails on its own pull request.
 
 on:
   pull_request:
     paths:
       - "hebridescyber-app/sast-rules/**"
+      - "hebridescyber-app/src/worker/tools/sast*.ts"
       - ".github/workflows/sast-rules.yml"
   push:
     branches: [master]
     paths:
       - "hebridescyber-app/sast-rules/**"
+      - "hebridescyber-app/src/worker/tools/sast*.ts"
       - ".github/workflows/sast-rules.yml"
   workflow_dispatch: {}
 
@@ -32,11 +36,11 @@ jobs:
         # Same pin and checksum as scheduled-scans.yml. Unlike there, a failed
         # install fails this job — there is nothing to degrade to.
         env:
-          OPENGREP_VERSION: 1.31.0
-          OPENGREP_SHA256: dbbe3c2058dbe600c449a8ba22ea79a1643a6660658400090d0323a8d0d31147
+          OPENGREP_VERSION: 2.1.0
+          OPENGREP_SHA256: d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974
         run: |
           curl -fsSL \
-            "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_manylinux_x86" \
+            "https://github.com/opengrep/opengrep/releases/download/v${OPENGREP_VERSION}/opengrep_linux_x86" \
             -o /tmp/opengrep
           echo "${OPENGREP_SHA256}  /tmp/opengrep" | sha256sum -c -
           sudo install -m 0755 /tmp/opengrep /usr/local/bin/opengrep
@@ -49,3 +53,17 @@ jobs:
       - name: Run annotated rule tests
         working-directory: hebridescyber-app
         run: opengrep test sast-rules/
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+
+      - name: Run our code scan with this opengrep
+        working-directory: hebridescyber-app
+        env:
+          RUN_TOOL_INTEGRATION: "1"
+        run: |
+          npm ci --no-audit --no-fund
+          npx vitest run src/worker/tools/sast.integration.test.ts

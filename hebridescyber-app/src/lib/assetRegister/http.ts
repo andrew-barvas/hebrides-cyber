@@ -10,6 +10,7 @@ import type { AssetKind } from "./keys";
 
 export const REGISTER_EDIT_POLICY = { max: 120, windowSeconds: 60 * 60 };
 export const REGISTER_READ_POLICY = { max: 600, windowSeconds: 60 * 60 };
+export const REGISTER_EXPORT_POLICY = { max: 30, windowSeconds: 60 * 60 };
 
 export type RegisterContext = { ownerId: string; role: RegisterRole; kinds: AssetKind[]; kindsComplete: boolean };
 

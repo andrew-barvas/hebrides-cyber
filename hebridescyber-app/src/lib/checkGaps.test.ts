@@ -1,0 +1,44 @@
+import { expect, it } from "vitest";
+import { GAP_WORDS, checkGaps } from "./checkGaps";
+import { EXTENDED_TOOL_NAMES } from "./scanProfiles";
+
+const names = (r: Record<string, unknown> | null) => checkGaps(r).map((g) => [g.name, g.status]);
+
+it("lists base and deep checks that failed or only partly ran, in plain words", () => {
+  expect(names({ tls: { status: "checked" }, dns: { status: "error" }, ports: { status: "partial" }, extended: { deepTls: { status: "error" }, networkExposure: { status: "completed", incompleteChecks: ["x"] }, nmap: { status: "completed" } } })).toEqual([
+    ["DNS and email protection", "error"],
+    ["Open ports", "partial"],
+    ["Detailed encryption check", "error"],
+    ["Services open to the internet", "partial"],
+  ]);
+});
+
+it("doesn't list a deep check the scan left out, or one that needs something nobody connected", () => {
+  expect(names({ apiSpec: { status: "not_configured" }, hibp: { status: "not_configured" }, extended: { nuclei: { status: "not_configured" }, cmsmap: { status: "not_applicable" }, deepTls: { status: "skipped" } } })).toEqual([["Data breaches", "not_configured"]]);
+});
+
+it("says once when the saved sign-in was refused", () => {
+  expect(names({ extended: { authCheck: { status: "checked", crawl: { status: "error", note: "n" } } } })).toEqual([["Signed-in pages", "error"]]);
+  expect(names({ extended: { authCheck: { status: "error", note: "n" } } })).toEqual([["Signed-in pages", "error"]]);
+});
+
+it("names the customer's own checks and Threat Watch, and never shows a stored key", () => {
+  expect(names({ threat_watch: { status: "error" }, brandNew: { status: "error" }, extended: { customNuclei: { status: "error" }, newTool: { status: "partial" } } })).toEqual([
+    ["Threat Watch matching", "error"],
+    ["Another check", "error"],
+    ["Your own checks", "error"],
+    ["Another check", "partial"],
+  ]);
+});
+
+it("copes with nothing stored, and never shows a tool's name", () => {
+  expect(checkGaps(null)).toEqual([]);
+  expect(checkGaps({ extended: null, n: null, s: "x" })).toEqual([]);
+  for (const t of EXTENDED_TOOL_NAMES.filter((t) => t !== "authCheck")) expect(checkGaps({ extended: { [t]: { status: "error" } } })[0].name).not.toBe(t);
+});
+
+it("says the customer's own checks are paused, but nothing when they have none", () => {
+  expect(names({ extended: { customNuclei: { status: "paused" } } })).toEqual([["Your own checks", "paused"]]);
+  expect(GAP_WORDS.paused).toMatch(/paused.*active testing/);
+  expect(names({ extended: { customNuclei: { status: "not_configured" } } })).toEqual([]);
+});

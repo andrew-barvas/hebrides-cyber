@@ -16,6 +16,8 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:3000",
     trace: "on-first-retry",
+    // The offline page's worker would sit between a page and the mocks. Its own spec turns it on.
+    serviceWorkers: "block",
   },
   expect: {
     // Default Playwright expectTimeout is 5 s — too short for pages with async
@@ -67,6 +69,8 @@ export default defineConfig({
       // The asset register's pages, tab and list/detail routes exist only with this on
       // (tests/e2e/asset-register-auth.spec.ts).
       ASSET_REGISTER_ENABLED: "true",
+      // The free trial on /pricing and the Overview (tests/e2e/trial-auth.spec.ts).
+      TRIALS_ENABLED: "true",
       // The standalone server binds to HOSTNAME, which some shells set to the machine's name.
       HOSTNAME: "0.0.0.0",
       NODE_OPTIONS: `--require ${path.join(__dirname, "tests/e2e/helpers/supabase-auth-preload.cjs")}`,

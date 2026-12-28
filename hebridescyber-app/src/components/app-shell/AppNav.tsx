@@ -3,35 +3,62 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { CircleUser, ClipboardList, LayoutDashboard, ListChecks, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { Bell, Building2, CircleUser, ClipboardList, Crosshair, LayoutDashboard, LifeBuoy, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Telescope, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { Plan } from "@/components/PlanUpsell";
-import { PLAN_LABELS } from "@/lib/planAccess";
+import { PLAN_LABELS, isLookoutPlan, planIncludes } from "@/lib/planAccess";
 
-type NavItem = { href: string; label: string; icon: LucideIcon };
+/** `group` is the sidebar heading an item sits under: a product, or what the page is for. */
+type NavItem = { href: string; label: string; icon: LucideIcon; group?: string };
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/dashboard/scans", label: "Scans", icon: ScanSearch },
-  { href: "/dashboard/scans/history", label: "Trends", icon: TrendingUp },
-  { href: "/dashboard/findings", label: "Findings", icon: ListChecks },
-  { href: "/dashboard/assets", label: "Assets", icon: Server },
-  { href: "/dashboard/sla", label: "SLAs", icon: Timer },
-  { href: "/dashboard/cyber-essentials", label: "Cyber Essentials", icon: ShieldCheck },
-  { href: "/dashboard/questionnaires", label: "Questionnaires", icon: ClipboardList },
-  { href: "/dashboard/integrations", label: "Integrations", icon: Plug },
-  { href: "/account", label: "Account", icon: CircleUser },
+  { href: "/dashboard/work", label: "Work list", icon: ListTodo },
+  { href: "/dashboard/scans", label: "Scans", icon: ScanSearch, group: "Scanner" },
+  { href: "/dashboard/scans/history", label: "Trends", icon: TrendingUp, group: "Scanner" },
+  { href: "/dashboard/findings", label: "Findings", icon: ListChecks, group: "Scanner" },
+  { href: "/dashboard/assets", label: "Assets", icon: Server, group: "Scanner" },
+  { href: "/dashboard/sla", label: "SLAs", icon: Timer, group: "Scanner" },
+  { href: "/dashboard/cyber-essentials", label: "Cyber Essentials", icon: ShieldCheck, group: "Compliance" },
+  { href: "/dashboard/questionnaires", label: "Questionnaires", icon: ClipboardList, group: "Compliance" },
+  { href: "/dashboard/alerts", label: "Alerts", icon: Bell, group: "Settings" },
+  { href: "/dashboard/integrations", label: "Integrations", icon: Plug, group: "Settings" },
+  { href: "/account", label: "Account", icon: CircleUser, group: "Settings" },
+  { href: "/dashboard/help", label: "Help", icon: LifeBuoy, group: "Settings" },
 ];
 
 /** Threat Watch's board, shown only while THREAT_WATCH_ENABLED is on (the server layouts pass the flag in). */
-const THREATS_ITEM: NavItem = { href: "/dashboard/threats", label: "Threats", icon: Radar };
+const THREATS_ITEM: NavItem = { href: "/dashboard/threats", label: "Threats", icon: Radar, group: "Threat Watch" };
 
-export function navItems(threatWatch = false): readonly NavItem[] {
-  if (!threatWatch) return NAV_ITEMS;
-  const at = NAV_ITEMS.findIndex((i) => i.href === "/dashboard/findings") + 1;
-  return [...NAV_ITEMS.slice(0, at), THREATS_ITEM, ...NAV_ITEMS.slice(at)];
+/** Only for customers on a Lookout plan, so nobody else sees an empty reports page. A customer whose
+ *  Lookout was sold by hand reaches their reports from LookoutReportsBanner on the overview. */
+const LOOKOUT_ITEM: NavItem = { href: "/dashboard/lookout", label: "Reports", icon: Telescope, group: "Lookout" };
+
+/** The way to an engagement's stop button (EngagementBanner.tsx). High in the list, so a phone shows it without scrolling far. */
+const TESTING_ITEM: NavItem = { href: "/dashboard/engagements", label: "Testing engagements", icon: Crosshair };
+
+/** An agency's clients (clients.ts), on the plan that has them. */
+const CLIENTS_ITEM: NavItem = { href: "/dashboard/clients", label: "Clients", icon: Building2 };
+
+type NavOptions = { clients?: boolean; threatWatch?: boolean; lookout?: boolean; testing?: boolean };
+
+export function navItems({ threatWatch = false, lookout = false, testing = false, clients = false }: NavOptions = {}): readonly NavItem[] {
+  const top = NAV_ITEMS.findIndex((i) => i.group);
+  const at = NAV_ITEMS.findIndex((i) => i.group === "Compliance");
+  return [...NAV_ITEMS.slice(0, top), ...(clients ? [CLIENTS_ITEM] : []), ...(testing ? [TESTING_ITEM] : []), ...NAV_ITEMS.slice(top, at), ...(threatWatch ? [THREATS_ITEM] : []), ...(lookout ? [LOOKOUT_ITEM] : []), ...NAV_ITEMS.slice(at)];
+}
+
+/** Consecutive items with the same heading, in order. */
+function grouped(items: readonly NavItem[]): { group?: string; items: NavItem[] }[] {
+  const out: { group?: string; items: NavItem[] }[] = [];
+  for (const item of items) {
+    const last = out[out.length - 1];
+    if (last && last.group === item.group) last.items.push(item);
+    else out.push({ group: item.group, items: [item] });
+  }
+  return out;
 }
 
 /** The nav href that owns `pathname`: the longest item href that is the path
@@ -78,8 +105,13 @@ function PlanBadge({ summary }: { summary: PlanSummary }) {
   );
 }
 
-export function AppSidebar({ summary, className, threatWatch = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean }) {
-  const items = navItems(threatWatch);
+const groupId = (group: string) => `app-nav-${group.toLowerCase().replace(/\s+/g, "-")}`;
+
+const hasClients = (summary: PlanSummary) => Boolean(summary && (planIncludes(summary.plan, "agency") || planIncludes(summary.billingPlan, "agency")));
+const hasLookout = (summary: PlanSummary) => Boolean(summary && isLookoutPlan(summary.billingPlan));
+
+export function AppSidebar({ summary, className, threatWatch = false, testing = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean }) {
+  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: hasClients(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   return (
     <aside className={cn("w-52 shrink-0", className)}>
@@ -90,24 +122,29 @@ export function AppSidebar({ summary, className, threatWatch = false }: { summar
             New scan
           </Link>
         </Button>
-        <nav aria-label="Dashboard">
-          <ul className="space-y-1">
-            {items.map(({ href, label, icon: Icon }) => (
-              <li key={href}>
-                <Link
-                  href={href}
-                  aria-current={href === active ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                    href === active ? "bg-neon/10 text-neon" : "text-cybermuted hover:bg-cyberborder/50 hover:text-cybertext"
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" aria-hidden="true" />
-                  {label}
-                </Link>
-              </li>
-            ))}
-          </ul>
+        <nav aria-label="Dashboard" className="space-y-4">
+          {grouped(items).map(({ group, items: links }) => (
+            <div key={group ?? "top"}>
+              {group && <p id={groupId(group)} className="mb-1 px-3 text-xs font-semibold text-cybermuted">{group}</p>}
+              <ul className="space-y-0.5" aria-labelledby={group && groupId(group)}>
+                {links.map(({ href, label, icon: Icon }) => (
+                  <li key={href}>
+                    <Link
+                      href={href}
+                      aria-current={href === active ? "page" : undefined}
+                      className={cn(
+                        "flex items-center gap-3 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                        href === active ? "bg-neon/10 text-neon" : "text-cybertext/80 hover:bg-cyberborder/50 hover:text-cybertext"
+                      )}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                      {label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
         <PlanBadge summary={summary} />
       </div>
@@ -117,11 +154,12 @@ export function AppSidebar({ summary, className, threatWatch = false }: { summar
 
 /** Below lg: a horizontally scrolling row instead of a second hamburger — the
  *  global Header already owns one, and two stacked menus is a known trap. */
-export function AppMobileNav({ className, threatWatch = false }: { className?: string; threatWatch?: boolean }) {
-  const items = navItems(threatWatch);
+export function AppMobileNav({ summary = null, className, threatWatch = false, testing = false }: { summary?: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean }) {
+  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: hasClients(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   const row = useRef<HTMLElement>(null);
   // Bring the current page's pill into view: later items start off-screen.
+  // Again when a link is added late (engagements, Lookout), which moves it.
   // Only this row scrolls, never the page.
   useEffect(() => {
     const nav = row.current;
@@ -130,7 +168,7 @@ export function AppMobileNav({ className, threatWatch = false }: { className?: s
     const n = nav.getBoundingClientRect();
     const p = pill.getBoundingClientRect();
     nav.scrollLeft += p.left - n.left - (n.width - p.width) / 2;
-  }, [active]);
+  }, [active, items.length]);
   return (
     <nav ref={row} aria-label="Dashboard" className={cn("-mx-4 overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
       <ul className="flex gap-2 pb-1">

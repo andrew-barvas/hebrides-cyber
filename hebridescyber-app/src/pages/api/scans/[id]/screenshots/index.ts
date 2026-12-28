@@ -14,7 +14,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
 
   const scanId = String(req.query.id ?? "");
-  const { data: scan } = await supabaseAdmin.from("scans").select("id, owner").eq("id", scanId).maybeSingle();
+  const { data: scan, error: scanError } = await supabaseAdmin.from("scans").select("id, owner").eq("id", scanId).maybeSingle();
+  if (scanError) return respondInternalError(res, "scans/[id]/screenshots", scanError);
   if (!scan) return res.status(404).json({ error: "Scan not found" });
   if ((scan as { owner: string }).owner !== caller.ownerId) return res.status(403).json({ error: "Forbidden" });
 

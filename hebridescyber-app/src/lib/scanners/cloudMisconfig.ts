@@ -3,8 +3,9 @@
 // for public listing. Deliberately never enumerates candidate bucket names —
 // that would mean scanning third-party infrastructure the customer doesn't
 // own, which is out of scope for an authorised scan of a single target.
+import { isNoAnswer } from "./httpProbe";
 export type CloudMisconfigResult =
-  | { status: "checked"; publicBuckets: PublicBucket[] }
+  | { status: "checked"; publicBuckets: PublicBucket[]; /** checkIds whose request got no answer (findingLifecycle.ts). */ incompleteChecks?: string[] }
   | { status: "error"; note: string };
 
 export type PublicBucket = {
@@ -73,40 +74,43 @@ function countXmlEntries(body: string, tag: string): number | null {
   return matches ? matches.length : null;
 }
 
-async function checkS3Bucket(bucket: string): Promise<PublicBucket | null> {
+async function checkS3Bucket(bucket: string): Promise<PublicBucket | null | "no-answer"> {
   const url = `https://${bucket}.s3.amazonaws.com/`;
   try {
     const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(8_000) });
+    if (isNoAnswer(res.status)) return "no-answer";
     if (res.status !== 200) return null;
-    const body = await res.text().catch(() => "");
+    const body = await res.text();
     if (!/<ListBucketResult/i.test(body)) return null;
     return { provider: "s3", identifier: bucket, url, objectCount: countXmlEntries(body, "Key") };
   } catch {
-    return null;
+    return "no-answer";
   }
 }
 
-async function checkGcsBucket(bucket: string): Promise<PublicBucket | null> {
+async function checkGcsBucket(bucket: string): Promise<PublicBucket | null | "no-answer"> {
   const url = `https://storage.googleapis.com/${bucket}`;
   try {
     // GCS's XML API mirrors S3's — same response shape, same detection logic.
     const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(8_000) });
+    if (isNoAnswer(res.status)) return "no-answer";
     if (res.status !== 200) return null;
-    const body = await res.text().catch(() => "");
+    const body = await res.text();
     if (!/<ListBucketResult/i.test(body)) return null;
     return { provider: "gcs", identifier: bucket, url, objectCount: countXmlEntries(body, "Key") };
   } catch {
-    return null;
+    return "no-answer";
   }
 }
 
-async function checkAzureContainer(accountContainer: string): Promise<PublicBucket | null> {
+async function checkAzureContainer(accountContainer: string): Promise<PublicBucket | null | "no-answer"> {
   const [account, container] = accountContainer.split("/");
   const listUrl = `https://${account}.blob.core.windows.net/${container}?restype=container&comp=list`;
   try {
     const res = await fetch(listUrl, { redirect: "follow", signal: AbortSignal.timeout(8_000) });
+    if (isNoAnswer(res.status)) return "no-answer";
     if (res.status !== 200) return null;
-    const body = await res.text().catch(() => "");
+    const body = await res.text();
     if (!/<EnumerationResults/i.test(body)) return null;
     return {
       provider: "azure-blob",
@@ -115,11 +119,11 @@ async function checkAzureContainer(accountContainer: string): Promise<PublicBuck
       objectCount: countXmlEntries(body, "Blob"),
     };
   } catch {
-    return null;
+    return "no-answer";
   }
 }
 
-function checkCandidate(c: Candidate): Promise<PublicBucket | null> {
+function checkCandidate(c: Candidate): Promise<PublicBucket | null | "no-answer"> {
   if (c.provider === "s3") return checkS3Bucket(c.identifier);
   if (c.provider === "gcs") return checkGcsBucket(c.identifier);
   return checkAzureContainer(c.identifier);
@@ -128,16 +132,16 @@ function checkCandidate(c: Candidate): Promise<PublicBucket | null> {
 export async function checkCloudMisconfig(targetUrl: string): Promise<CloudMisconfigResult> {
   try {
     const res = await fetch(targetUrl, { redirect: "follow", signal: AbortSignal.timeout(10_000) });
-    const html = await res.text().catch(() => "");
+    // An error page doesn't name the site's storage, so its silence isn't "none".
+    if (!res.ok) return { status: "error", note: `The page returned HTTP ${res.status}, so its storage links weren't read.` };
+    const html = await res.text();
 
     const candidates = extractCandidates(html).slice(0, MAX_CANDIDATES);
-    const results = await Promise.allSettled(candidates.map(checkCandidate));
+    const results = await Promise.all(candidates.map(checkCandidate));
 
-    const publicBuckets = results
-      .filter((r): r is PromiseFulfilledResult<PublicBucket> => r.status === "fulfilled" && r.value !== null)
-      .map((r) => r.value);
-
-    return { status: "checked", publicBuckets };
+    const publicBuckets = results.filter((r): r is PublicBucket => r !== null && r !== "no-answer");
+    const incompleteChecks = candidates.filter((_, i) => results[i] === "no-answer").map((c) => `cloud-misconfig.public-bucket:${c.provider}:${c.identifier}`);
+    return { status: "checked", publicBuckets, ...(incompleteChecks.length ? { incompleteChecks } : {}) };
   } catch (err) {
     return { status: "error", note: `Cloud misconfiguration scan failed: ${(err as Error).message}` };
   }

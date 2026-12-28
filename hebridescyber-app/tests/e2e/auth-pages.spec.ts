@@ -15,6 +15,23 @@ test("login and signup have their own titles and no Google button until it's swi
   await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
 });
 
+test("an account can't be created until the terms are ticked", async ({ page }) => {
+  let sent = 0;
+  await page.route("https://example-project.supabase.co/auth/v1/otp**", async (route) => {
+    sent += 1;
+    await route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, json: {} });
+  });
+  await page.goto("/signup");
+  await page.getByLabel("Email address").fill("new@example.test");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Check new@example.test")).toHaveCount(0);
+  expect(sent).toBe(0);
+
+  await page.getByRole("checkbox", { name: /I accept the Terms of Service/ }).check();
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByText("Check new@example.test")).toBeVisible();
+});
+
 test("password reset pages have their own titles", async ({ page }) => {
   await page.goto("/forgot-password");
   await expect(page).toHaveTitle("Reset your password | Hebrides Cyber");

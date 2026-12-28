@@ -94,7 +94,7 @@ describe("KEV auto-drafts", () => {
   });
 
   it("enriches a vendor-advisory draft once KEV lists its CVE, instead of drafting it again (§20.5)", async () => {
-    const existing = { data: [{ threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
+    const existing = { data: [{ id: "tc1", threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
     const sb = db((c) => (c.table === "threat_cves" && c.op === "select" ? existing : c.table === "threat_sources" && c.op === "select" ? { data: [] } : undefined));
     const out = await run(sb, [{ kev: addition("CVE-2026-142748", { dateAdded: "2026-12-09" }), ranges: ranges("CVE-2026-142748") }]);
     expect(out.drafted).toEqual([]);
@@ -112,7 +112,7 @@ describe("KEV auto-drafts", () => {
   });
 
   it("reports a CISA source it couldn't add to an advisory draft", async () => {
-    const existing = { data: [{ threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
+    const existing = { data: [{ id: "tc1", threat_id: "adv", cve_id: "CVE-2026-142748", threats: { origin: "advisory_auto", status: "draft" } }] };
     const sb = db((c) =>
       c.table === "threat_cves" && c.op === "select" ? existing : c.table === "threat_sources" && c.op === "insert" ? { error: { message: "down" } } : c.table === "threat_sources" ? { data: [] } : undefined
     );
@@ -168,7 +168,7 @@ describe("starter threats", () => {
           },
         };
       }
-      if (c.table === "threat_cves" && c.op === "select") return { data: [{ cve_id: "CVE-2026-114938" }] };
+      if (c.table === "threat_cves" && c.op === "select") return { data: [{ id: "tc1", cve_id: "CVE-2026-114938" }] };
       if (c.table === "threat_sources" && c.op === "select") return { data: [{ kind: "nvd", url: "https://nvd.nist.gov/x", title: "NVD", retrieved_at: null }] };
       if (c.table === "threat_versions" && c.op === "insert") versions++;
       if (c.table === "threats" && c.op === "update") return { data: [{ id: "new-id" }] };
@@ -292,7 +292,8 @@ describe("intel", () => {
   const kev = new Map([["CVE-2026-142748", { ransomware: true, dateAdded: "2026-12-09" }]]);
 
   it("takes each source it could read and leaves the rest alone", () => {
-    expect(intelUpdate(row, { kev, epss: new Map([["CVE-2026-142748", { epss: 0.9, percentile: 0.99 }]]), exploitDb: null, poc: new Set(["CVE-2026-142748"]) }, NOW)).toEqual({
+    const looked = { ...row, intel_refreshed_at: "2026-12-13T00:00:00Z" };
+    expect(intelUpdate(looked, { kev, epss: new Map([["CVE-2026-142748", { epss: 0.9, percentile: 0.99 }]]), exploitDb: null, poc: new Set(["CVE-2026-142748"]) }, NOW)).toEqual({
       kev_date_added: "2026-12-09",
       kev_ransomware: true,
       epss: 0.9,
@@ -302,7 +303,7 @@ describe("intel", () => {
     });
     expect(intelUpdate(row, { kev: null, epss: null, exploitDb: null, poc: null }, NOW)).toEqual({});
     // Absent from a KEV feed we read: not on KEV. An exploit signal, once seen, is never cleared.
-    expect(intelUpdate({ ...row, public_exploit_seen_at: "2026-12-01T00:00:00Z" }, { kev: new Map(), epss: null, exploitDb: null, poc: new Set() }, NOW)).toEqual({
+    expect(intelUpdate({ ...looked, public_exploit_seen_at: "2026-12-01T00:00:00Z" }, { kev: new Map(), epss: null, exploitDb: null, poc: new Set() }, NOW)).toEqual({
       kev_date_added: null,
       kev_ransomware: null,
       intel_refreshed_at: NOW.toISOString(),

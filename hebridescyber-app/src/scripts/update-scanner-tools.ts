@@ -32,6 +32,8 @@ import {
 } from "../lib/scannerToolUpdates";
 
 const WORKFLOWS = resolve(__dirname, "../../../.github/workflows");
+/** What the scan workers install. Checked and moved with the workflows, or an update would test one version and run another. */
+const SCAN_TOOLS = resolve(__dirname, "../../docker/scan-tools.sh");
 
 type Report = {
   id: string;
@@ -98,18 +100,19 @@ async function sha256Of(url: string): Promise<string> {
   return createHash("sha256").update(Buffer.from(await r.arrayBuffer())).digest("hex");
 }
 
-function workflowFiles(): { path: string; text: string }[] {
-  return readdirSync(WORKFLOWS)
+function pinnedFiles(): { path: string; text: string }[] {
+  const workflows = readdirSync(WORKFLOWS)
     .filter((f) => /\.ya?ml$/.test(f))
-    .map((f) => ({ path: join(WORKFLOWS, f), text: readFileSync(join(WORKFLOWS, f), "utf8") }));
+    .map((f) => join(WORKFLOWS, f));
+  return [...workflows, SCAN_TOOLS].map((path) => ({ path, text: readFileSync(path, "utf8") }));
 }
 
 async function checkTool(tool: ScannerTool, files: { path: string; text: string }[], now: Date): Promise<{ report: Report; update?: PinUpdate }> {
   const pins = [...new Set(files.flatMap((f) => readPins(tool, f.text)))];
-  if (pins.length === 0) return { report: { id: tool.id, status: "error", reason: "no pin found in .github/workflows" } };
+  if (pins.length === 0) return { report: { id: tool.id, status: "error", reason: "no pin found in .github/workflows or docker/scan-tools.sh" } };
   // Disagreeing pins (one workflow bumped by hand) resolve to the lowest, and every copy is rewritten.
   const current = pins.sort(compareVersions)[0];
-  const base: Report = { id: tool.id, status: "current", from: current, ...(pins.length > 1 ? { reason: `workflows disagree: ${pins.join(", ")}` } : {}) };
+  const base: Report = { id: tool.id, status: "current", from: current, ...(pins.length > 1 ? { reason: `pins disagree: ${pins.join(", ")}` } : {}) };
 
   let releases: Release[];
   let ghReleases: GhRelease[] = [];
@@ -170,7 +173,7 @@ async function main() {
     process.exit(1);
   }
 
-  const files = workflowFiles();
+  const files = pinnedFiles();
   const now = new Date();
   const reports: Report[] = [];
   for (const tool of SCANNER_TOOLS.filter((t) => only.length === 0 || only.includes(t.id))) {

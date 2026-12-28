@@ -8,6 +8,7 @@ export default function ScansTab({ token }: { token: string }) {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
+  const [problem, setProblem] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const PAGE_SIZE = 50;
 
@@ -27,15 +28,21 @@ export default function ScansTab({ token }: { token: string }) {
   useEffect(() => { load(search, statusFilter, page); }, [search, statusFilter, page, load]);
 
   const action = async (scanId: string, act: "cancel" | "retry") => {
-    await apiFetch("/api/admin/scans", token, {
-      method: "PATCH",
-      body: JSON.stringify({ scanId, action: act }),
-    });
+    setProblem(null);
+    try {
+      await apiFetch("/api/admin/scans", token, {
+        method: "PATCH",
+        body: JSON.stringify({ scanId, action: act }),
+      });
+    } catch (err) {
+      setProblem(`Couldn't ${act} that scan: ${(err as Error).message}`);
+    }
     load(search, statusFilter, page);
   };
 
   return (
     <div className="space-y-4">
+      {problem && <p role="alert" className="text-sm text-danger">{problem}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <AdminInput
           type="search"

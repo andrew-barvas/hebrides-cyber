@@ -6,6 +6,7 @@ const { fromMock, state } = vi.hoisted(() => ({
   fromMock: vi.fn(),
   state: {
     targets: [] as Array<{ id: string; target_url: string }>,
+    error: null as { message: string } | null,
     scans: [] as Array<{
       id: string;
       target_url: string;
@@ -21,6 +22,7 @@ vi.mock("@/lib/supabaseClient", () => ({
 
 beforeEach(() => {
   state.targets = [];
+  state.error = null;
   state.scans = [];
   fromMock.mockImplementation((table: string) => {
     if (table === "monitored_targets") {
@@ -31,7 +33,7 @@ beforeEach(() => {
         select: () => ({
           eq: () => ({
             order: () => ({
-              limit: () => Promise.resolve({ data: state.scans, error: null }),
+              limit: () => Promise.resolve({ data: state.error ? null : state.scans, error: state.error }),
             }),
           }),
         }),
@@ -83,6 +85,18 @@ describe("FleetOverview", () => {
     expect(screen.getByText("40/100")).toBeInTheDocument();
     // example.com has 1 non-info finding (the "info" one is excluded); other.com has 1.
     expect(screen.getAllByText("1")).toHaveLength(2);
+  });
+
+  it("says it couldn't load, rather than showing every site as never scanned", async () => {
+    vi.spyOn(console, "error").mockImplementationOnce(() => {});
+    state.targets = [
+      { id: "t1", target_url: "https://example.com" },
+      { id: "t2", target_url: "https://other.com/" },
+    ];
+    state.error = { message: "timeout" };
+    render(<FleetOverview />);
+    expect(await screen.findByText(/couldn't load your sites' scores/)).toBeInTheDocument();
+    expect(screen.queryByText("https://example.com")).toBeNull();
   });
 
   it("sorts worst score first", async () => {

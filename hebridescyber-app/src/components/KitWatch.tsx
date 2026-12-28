@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
 import { StatCard } from "@/components/ui/stat-card";
+import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
 import { cn } from "@/lib/utils";
 
 type CatalogueEntry = {
@@ -63,7 +64,7 @@ export type KitItem = {
   alerts: KitAlert[];
 };
 
-type DeviceGroup = { os: string; count: number; kevCves: string[] | null; osEol: { cycle: string; state: string; eolDate: string | null } | null; failing: number; neverReported: number };
+type DeviceGroup = { os: string; count: number; kevCves: string[] | null; osEol: { cycle: string; state: string; eolDate: string | null } | null; failing: number; neverReported: number; unchecked: number };
 
 type View = {
   enabled: boolean;
@@ -391,7 +392,25 @@ function AddItemForm({ view, busy, onAdd }: { view: View; busy: boolean; onAdd: 
   );
 }
 
-export default function KitWatch({ token }: { token: string | null }) {
+/** What to say about a group of devices beside its actively exploited flaws.
+ *  Finding none counts only for devices whose check finished. */
+function deviceNotes(g: DeviceGroup): string[] {
+  const notes: string[] = [];
+  const checked = g.count - g.neverReported - g.unchecked;
+  if (g.kevCves === null) notes.push("known-exploited check unavailable");
+  else if (g.kevCves.length > 0) {
+    if (g.unchecked) notes.push(`${g.unchecked} not fully checked`);
+  } else if (checked > 0) {
+    notes.push(`no known actively exploited issues${g.unchecked ? ` on ${checked}` : ""}`);
+    if (g.unchecked) notes.push(`${g.unchecked} not fully checked`);
+  } else if (g.unchecked) notes.push("not fully checked for actively exploited issues");
+  if (g.osEol && g.osEol.state !== "supported") notes.push(g.osEol.state === "unsupported" ? "past end of life" : `end of life ${date(g.osEol.eolDate)}`);
+  if (g.failing) notes.push(`${g.failing} missing the 14-day rule`);
+  if (g.neverReported) notes.push(`${g.neverReported} not reported yet`);
+  return notes;
+}
+
+export default function KitWatch({ token, agentAvailable = AGENT_AVAILABLE }: { token: string | null; agentAvailable?: boolean }) {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -499,33 +518,34 @@ export default function KitWatch({ token }: { token: string | null }) {
         </ul>
       )}
 
-      <section aria-label="From the device agent" className="rounded-xl border border-cyberborder bg-cyberpanel p-4">
-        <h2 className="text-sm font-semibold text-cybertext">From the device agent</h2>
-        {view.devices.total === 0 ? (
-          <p className="mt-1 text-sm text-cybermuted">
-            No devices report through the agent yet. Computers with the agent installed are listed and counted here automatically.{" "}
-            <Link href="/dashboard/cyber-essentials/devices" className="text-neon hover:underline">
-              Set up the device agent
-            </Link>
-          </p>
-        ) : (
-          <ul className="mt-2 space-y-1 text-sm">
-            {view.devices.groups.map((g) => (
-              <li key={g.os} className="flex flex-wrap justify-between gap-2">
-                <span className="text-cybertext">
-                  {g.os} <span className="text-cybermuted">×{g.count}</span>
-                </span>
-                <span className="text-xs text-cybermuted">
-                  {g.kevCves === null ? "known-exploited check unavailable" : g.kevCves.length > 0 ? <span className="text-danger">{g.kevCves.length} actively exploited flaw{g.kevCves.length === 1 ? "" : "s"}</span> : "no known actively exploited issues"}
-                  {g.osEol && g.osEol.state !== "supported" ? ` · ${g.osEol.state === "unsupported" ? "past end of life" : `end of life ${date(g.osEol.eolDate)}`}` : ""}
-                  {g.failing ? ` · ${g.failing} missing the 14-day rule` : ""}
-                  {g.neverReported ? ` · ${g.neverReported} not reported yet` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {(agentAvailable || view.devices.total > 0) && (
+        <section aria-label="From the device agent" className="rounded-xl border border-cyberborder bg-cyberpanel p-4">
+          <h2 className="text-sm font-semibold text-cybertext">From the device agent</h2>
+          {view.devices.total === 0 ? (
+            <p className="mt-1 text-sm text-cybermuted">
+              No devices report through the agent yet. Computers with the agent installed are listed and counted here automatically.{" "}
+              <Link href="/dashboard/cyber-essentials/devices" className="text-neon hover:underline">
+                Set up the device agent
+              </Link>
+            </p>
+          ) : (
+            <ul className="mt-2 space-y-1 text-sm">
+              {view.devices.groups.map((g) => (
+                <li key={g.os} className="flex flex-wrap justify-between gap-2">
+                  <span className="text-cybertext">
+                    {g.os} <span className="text-cybermuted">×{g.count}</span>
+                  </span>
+                  <span className="text-xs text-cybermuted">
+                    {g.kevCves && g.kevCves.length > 0 && <span className="text-danger">{g.kevCves.length} actively exploited flaw{g.kevCves.length === 1 ? "" : "s"}</span>}
+                    {g.kevCves && g.kevCves.length > 0 && deviceNotes(g).length > 0 ? " · " : ""}
+                    {deviceNotes(g).join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </div>
   );
 }

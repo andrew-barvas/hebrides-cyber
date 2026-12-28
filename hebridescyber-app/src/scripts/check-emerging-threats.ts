@@ -43,6 +43,7 @@ import { threatWatchEnabled } from "../lib/threatWatch/config";
 import { runThreatCatalogue } from "../lib/threatWatch/job";
 import { kevLookbackDays, readRun, recordRun, RUN_JOBS, succeededRecently } from "../lib/threatWatch/watermark";
 import { sweepKevRechecks } from "../lib/kevRecheck/service";
+import { forPublicLog } from "../lib/publicLog";
 
 async function main() {
   const dryRun = process.argv.includes("--dry-run");
@@ -84,14 +85,14 @@ async function main() {
   );
   for (const m of summary.matches) {
     console.log(
-      `  ${m.match.tier.padEnd(17)} ${m.kev.cveId} ${m.host} ${m.match.product} ${m.match.detectedVersion ?? "(version unknown)"} [${m.match.reason}] owner=${m.ownerId}`
+      `  ${m.match.tier.padEnd(17)} ${m.kev.cveId} ${m.match.product} ${m.match.detectedVersion ?? "(version unknown)"} [${m.match.reason}] owner=${m.ownerId}`
     );
   }
   if (summary.migrationPending) console.log("Migration 045 is not applied — nothing was recorded or sent.");
   // emerging-threats.yml starts scheduled-scans.yml's queue worker when this is non-zero (E-79).
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `rechecks_queued=${summary.rechecksQueued}\n`);
   for (const note of summary.lookupsToRetry) console.log(`::warning::${note} (checked again next run)`);
-  for (const err of summary.errors) console.error(`  - ${err}`);
+  for (const err of summary.errors) console.error(`  - ${forPublicLog(err)}`);
 
   const now = new Date();
   const kit = await runKitWatchCheck(
@@ -105,7 +106,7 @@ async function main() {
       `${kit.kevMatches} KEV match(es), ${kit.notified} alert(s) sent, ${kit.eolNotified} end-of-life notice(s) sent, ${kit.errors.length} error(s).`
   );
   if (kit.migrationPending) console.log("Migration 088 is not applied — Kit Watch did nothing.");
-  for (const err of kit.errors) console.error(`  - ${err}`);
+  for (const err of kit.errors) console.error(`  - ${forPublicLog(err)}`);
 
   let catalogueErrors = 0;
   if (threatWatchEnabled()) {
@@ -126,7 +127,7 @@ async function main() {
     if (cat.skipped) console.log(`  skipped: ${cat.skipped}`);
     if (cat.migrationPending) console.log("Migration 090 is not applied — the Threat Watch catalogue did nothing.");
     for (const w of cat.intelWarnings) console.log(`::warning::${w}`);
-    for (const err of cat.errors) console.error(`  - ${err}`);
+    for (const err of cat.errors) console.error(`  - ${forPublicLog(err)}`);
     catalogueErrors = cat.errors.length;
   } else {
     console.log("Threat Watch catalogue: off (THREAT_WATCH_ENABLED is not true).");
@@ -142,7 +143,7 @@ async function main() {
       `KEV rechecks: ${sweep.settled} settled, ${sweep.overdue} overdue or failed (alerted on the last scan), ${sweep.alertsSent} alert(s) sent, ${sweep.errors.length} error(s).`
     );
     if (sweep.migrationPending) console.log("Migration 098 is not applied — the KEV recheck sweep did nothing.");
-    for (const err of sweep.errors) console.error(`  - ${err}`);
+    for (const err of sweep.errors) console.error(`  - ${forPublicLog(err)}`);
     sweepErrors = sweep.errors.length;
   }
 

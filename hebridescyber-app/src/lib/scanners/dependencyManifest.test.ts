@@ -21,6 +21,9 @@ function world(opts: {
   listing?: number;
   batchStatus?: number;
   detailFails?: string[];
+  /** Names the public registries don't have; every other name is registered. */
+  unregistered?: string[];
+  registryStatus?: number;
 }) {
   const vulnsById = new Map<string, Vuln>();
   for (const list of Object.values(opts.vulns ?? {})) for (const v of list) vulnsById.set(v.id, v);
@@ -55,6 +58,11 @@ function world(opts: {
       const id = decodeURIComponent(vuln[1]);
       if (opts.detailFails?.includes(id) || !vulnsById.has(id)) return new Response("{}", { status: 500 });
       return new Response(JSON.stringify(vulnsById.get(id)));
+    }
+    const registry = /^https:\/\/(?:registry\.npmjs\.org|pypi\.org\/simple)\/([^/]+)\/?$/.exec(url);
+    if (registry) {
+      if (opts.registryStatus) return new Response("{}", { status: opts.registryStatus });
+      return opts.unregistered?.includes(decodeURIComponent(registry[1])) ? new Response('{"error":"Not found"}', { status: 404 }) : new Response("{}");
     }
     return new Response("{}", { status: 404 });
   });
@@ -265,6 +273,46 @@ describe("collectDependencyPackages", () => {
       ["example.com/router", true, true],
       ["example.com/text", false, true],
     ]);
+  });
+});
+
+describe("scanDependencyManifest — unclaimed private package names", () => {
+  const files = (npmrc?: string) => ({
+    "package.json": "{}",
+    "package-lock.json": JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        "": {},
+        "node_modules/@acme/core": { version: "1.0.0", resolved: "https://npm.acme.example/@acme/core/-/core-1.0.0.tgz" },
+        "node_modules/left": { version: "1.0.0", resolved: "https://registry.npmjs.org/left/-/left-1.0.0.tgz" },
+      },
+    }),
+    ...(npmrc ? { ".npmrc": npmrc } : {}),
+  });
+  const registryCalls = (calls: string[]) => calls.filter((u) => u.startsWith("https://registry.npmjs.org/"));
+
+  it("reports the private name and sends only that name to the registry", async () => {
+    const { calls } = world({ files: files(), unregistered: ["@acme/core"] });
+    const r = completed(await scan());
+    expect(r.findings.map((f) => f.checkId)).toEqual(["dependency-manifest.unclaimed-package:npm:@acme/core"]);
+    expect(registryCalls(calls)).toEqual(["https://registry.npmjs.org/%40acme%2Fcore"]);
+    expect(r.incompleteChecks).toBeUndefined();
+  });
+
+  it("reads .npmrc: a pinned scope is neither reported nor sent, and its token is never stored", async () => {
+    const { calls } = world({ files: files("@acme:registry=https://npm.acme.example/\n//npm.acme.example/:_authToken=s3cret"), unregistered: ["@acme/core"] });
+    const r = completed(await scan());
+    expect(r.findings).toEqual([]);
+    expect(registryCalls(calls)).toEqual([]);
+    expect(JSON.stringify(r)).not.toContain("s3cret");
+  });
+
+  it("a failed registry lookup is reported as undecided, not clean", async () => {
+    world({ files: files(), registryStatus: 503 });
+    const r = completed(await scan());
+    expect(r.findings).toEqual([]);
+    expect(r.incompleteChecks).toEqual(["dependency-manifest.unclaimed-package:npm:@acme/core"]);
+    expect(r.note).toContain("did not complete");
   });
 });
 

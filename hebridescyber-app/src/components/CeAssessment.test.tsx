@@ -7,23 +7,26 @@ import type { Finding } from "@/lib/scanners";
 // The latest-completed-scan query result the mocked supabase client returns.
 const scanState: { findings: Finding[] | null } = { findings: null };
 
+let scanError: { message: string } | null = null;
+const scanFilters: Array<[string, unknown]> = [];
+
+vi.mock("@/lib/auth", () => ({ getSession: async () => ({ access_token: "tok", user: { id: "me" } }) }));
 vi.mock("@/lib/supabaseClient", () => ({
   supabase: {
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          order: () => ({
-            limit: () => ({
-              maybeSingle: () =>
-                Promise.resolve({
-                  data: scanState.findings ? { id: "s1", created_at: "t", scan_results: [{ results: { findings: scanState.findings } }] } : null,
-                  error: null,
-                }),
-            }),
+    from: () => {
+      const q = {
+        select: () => q,
+        eq: (column: string, value: unknown) => (scanFilters.push([column, value]), q),
+        order: () => q,
+        limit: () => q,
+        maybeSingle: () =>
+          Promise.resolve({
+            data: scanState.findings ? { id: "s1", created_at: "t", scan_results: [{ results: { findings: scanState.findings } }] } : null,
+            error: scanError,
           }),
-        }),
-      }),
-    }),
+      };
+      return q;
+    },
   },
 }));
 
@@ -32,6 +35,8 @@ const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body }
 
 beforeEach(() => {
   scanState.findings = null;
+  scanError = null;
+  scanFilters.length = 0;
   fetchMock.mockReset();
   fetchMock.mockResolvedValue(ok({ available: true, answers: [] }));
   vi.stubGlobal("fetch", fetchMock);
@@ -39,6 +44,19 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("CeAssessment", () => {
+  it("scores this account's own scan, not one from a team it belongs to", async () => {
+    render(<CeAssessment token="tok" />);
+    await screen.findByText("Combined readiness");
+    expect(scanFilters).toContainEqual(["owner", "me"]);
+  });
+
+  it("says so when the scan can't be read, rather than leaving its gaps out", async () => {
+    scanError = { message: "timeout" };
+    render(<CeAssessment token="tok" />);
+    expect(await screen.findByText(/couldn't load your latest scan/)).toBeInTheDocument();
+    expect(screen.queryByText("Combined readiness")).toBeNull();
+  });
+
   it("renders the questionnaire for every catalogued question", async () => {
     render(<CeAssessment token="tok" />);
     await waitFor(() => expect(screen.getByText("Combined readiness")).toBeInTheDocument());

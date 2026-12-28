@@ -28,7 +28,7 @@ jobs:
 
       - name: Comment score on PR
         if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             github.rest.issues.createComment({
@@ -63,7 +63,7 @@ jobs:
   dependencies:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # git must see the PR's base commit
       - uses: andrew-barvas/hebrides-cyber/action@master
@@ -111,6 +111,13 @@ snooze (or any triage with an expiry) runs out, the finding counts again.
 The action reads this from each finding's `triage` field in
 `GET /api/v1/scans/{id}`, and re-checks `expires_at` itself.
 
+## If the connection drops
+
+While it waits for the scan, a lost connection or a server error is tried
+again every five seconds. The step fails after 12 in a row (about a minute), or
+if the scan isn't finished after nine minutes: a scan it couldn't read is never
+a pass.
+
 ## First scan of a target
 
 There's nothing to compare against, so the action never fails on a first
@@ -121,7 +128,7 @@ a PR.
 ## No dependencies
 
 This action has no `node_modules` and nothing to `npm install` — it's a
-single script (`index.js`) using Node 20's built-in `fetch`. The only other file,
+single script (`index.js`) using Node 24's built-in `fetch`. The only other file,
 `package.json`, just pins the module type to CommonJS so the script runs the
 same wherever it is checked out, even under a directory whose parent
 `package.json` says `"type": "module"`.

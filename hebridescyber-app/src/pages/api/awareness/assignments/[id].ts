@@ -30,6 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!r.ok) return r.status >= 500 ? respondInternalError(res, ROUTE, { message: r.error }) : res.status(r.status).json({ error: r.error });
   await logAuditEvent(supabaseAdmin, {
     actorId: access.callerId,
+    ownerId: access.ownerId,
     action: "training_assignment.waived",
     resourceType: "training_assignment",
     resourceId: id,

@@ -141,3 +141,48 @@ export function createGraphClient(accessToken: string, fetchImpl: typeof fetch =
     },
   };
 }
+
+/** Built-in roles that can consent for a tenant: Global, Privileged Role, Cloud Application and Application Administrator. */
+export const M365_ADMIN_ROLE_TEMPLATES: readonly string[] = [
+  "62e90394-69f5-4237-9190-012177145e10",
+  "e8611ab8-c189-46e8-94e1-60213ab1f814",
+  "158c047a-c907-4556-b7ef-446551a6b5f7",
+  "9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3",
+];
+
+/**
+ * Who signed in, from a one-time code. The ID token comes straight from
+ * Microsoft over TLS, so its signature needs no check; its audience, tenant,
+ * nonce and expiry do.
+ */
+export async function redeemSignInCode(tenantId: string, code: string, redirectUri: string, nonce: string, config: M365AppConfig, fetchImpl: typeof fetch = fetch): Promise<{ ok: true; userId: string } | { ok: false }> {
+  try {
+    const res = await fetchImpl(`${LOGIN_BASE}/${tenantId}/oauth2/v2.0/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: config.clientId, client_secret: config.clientSecret, grant_type: "authorization_code", code, redirect_uri: redirectUri, scope: "openid profile" }).toString(),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (!res.ok) return { ok: false };
+    const { id_token: idToken } = (await res.json()) as { id_token?: string };
+    const claims = JSON.parse(Buffer.from((idToken ?? "").split(".")[1] ?? "", "base64url").toString("utf8")) as Record<string, unknown>;
+    const valid =
+      typeof claims.tid === "string" &&
+      claims.tid.toLowerCase() === tenantId.toLowerCase() &&
+      claims.aud === config.clientId &&
+      claims.nonce === nonce &&
+      typeof claims.exp === "number" &&
+      claims.exp * 1000 > Date.now() &&
+      isTenantId(claims.oid);
+    return valid ? { ok: true, userId: claims.oid as string } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/** Whether this person holds one of the roles above in the tenant. A failed lookup is an error, never a yes. */
+export async function isTenantAdministrator(client: GraphClient, userId: string): Promise<GraphResult<boolean>> {
+  const roles = await client.getAll<{ roleTemplateId?: string }>(`/users/${userId}/transitiveMemberOf/microsoft.graph.directoryRole?$select=id,roleTemplateId`, 200);
+  if (!roles.ok) return roles;
+  return { ok: true, body: roles.body.items.some((r) => M365_ADMIN_ROLE_TEMPLATES.includes(String(r.roleTemplateId).toLowerCase())) };
+}

@@ -49,6 +49,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (created.length > 0) {
     await logAuditEvent(supabaseAdmin, {
       actorId: caller.ownerId,
+      ownerId: caller.ownerId,
       action: "uptime.monitor_created",
       resourceType: "uptime_monitor",
       metadata: { provider: "uptimerobot", count: created.length, targets: created.map((r) => r.targetUrl) },

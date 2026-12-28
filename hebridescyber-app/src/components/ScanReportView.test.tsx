@@ -119,9 +119,35 @@ describe("FindingCard — RetestFindingButton (E-30)", () => {
     expect(screen.getByRole("button", { name: "Check it's fixed" })).toBeInTheDocument();
   });
 
-  it("explains when a deep-check finding is confirmed instead of offering a passive recheck", () => {
-    render(<FindingCard finding={finding({ checkId: "sqlmap.sqli:id" })} scanId="scan-1" token="tok" />);
-    expect(screen.getByText(/confirmed at the next scheduled scan/)).toBeInTheDocument();
+  it("says a deep-check finding needs a full scan, and that one is queued", async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: true, json: async () => ({ scanId: null, status: "queued", mode: "full" }) });
+    render(<FindingCard finding={finding({ checkId: "metadataLeak.author:u" })} scanId="scan-1" token="tok" />);
+    expect(screen.getByText(/runs a full scan of the site/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Check it's fixed"));
+    expect(await screen.findByRole("status")).toHaveTextContent("A full scan of this site is queued");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs just the one check for a finding one tool can answer", async () => {
+    (fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ scanId: "new-1", status: "queued", mode: "tool" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ outcome: "fixed" }) });
+    render(<FindingCard finding={finding({ checkId: "nuclei.finding:x" })} scanId="scan-1" token="tok" />);
+    expect(screen.getByText(/runs only that check/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Check it's fixed"));
+    expect(await screen.findByText(/confirmed just now/)).toBeInTheDocument();
+    // A single check keeps no report to link to.
+    expect(screen.queryByText(/View full scan/)).toBeNull();
+  });
+
+  it("never says 'Fixed' when the check that found it didn't run", async () => {
+    (fetch as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ scanId: "new-scan-1", status: "queued" }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ outcome: "not_checked" }) });
+    render(<FindingCard finding={retestable} scanId="scan-1" token="tok" />);
+    fireEvent.click(screen.getByText("Check it's fixed"));
+    expect(await screen.findByText(/That doesn't mean it's fixed/)).toBeInTheDocument();
+    expect(screen.queryByText(/confirmed just now/)).not.toBeInTheDocument();
   });
 
   it("does not render at all without scanId/token, even for a retestable finding", () => {
@@ -129,17 +155,10 @@ describe("FindingCard — RetestFindingButton (E-30)", () => {
     expect(screen.queryByText("Check it's fixed")).not.toBeInTheDocument();
   });
 
-  it("does not render for an extended-tool finding even when scanId/token are present", () => {
-    const extendedFinding = finding({ checkId: "sqlmap.sqli:id", remediation: "Parameterise the query." });
-    render(<FindingCard finding={extendedFinding} scanId="scan-1" token="tok" />);
-    document.querySelector("details")!.setAttribute("open", "");
-    expect(screen.queryByText("Check it's fixed")).not.toBeInTheDocument();
-  });
-
   it("reports 'Fixed' when the recheck scan completes and the checkId is gone", async () => {
     (fetch as ReturnType<typeof vi.fn>)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ scanId: "new-scan-1", status: "queued" }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: "completed", findings: [], fixed_findings: [{ check_id: "headers.missing" }] }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ outcome: "fixed" }) });
 
     render(<FindingCard finding={retestable} scanId="scan-1" token="tok" />);
     document.querySelector("details")!.setAttribute("open", "");
@@ -152,13 +171,13 @@ describe("FindingCard — RetestFindingButton (E-30)", () => {
       "/api/scans/scan-1/retest-finding",
       expect.objectContaining({ method: "POST", headers: expect.objectContaining({ Authorization: "Bearer tok" }) })
     );
-    expect(fetch).toHaveBeenNthCalledWith(2, "/api/v1/scans/new-scan-1", expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer tok" }) }));
+    expect(fetch).toHaveBeenNthCalledWith(2, "/api/scans/new-scan-1/retest-finding?checkId=headers.missing", expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer tok" }) }));
   });
 
   it("reports 'Still present' when the recheck scan completes and the checkId is still there", async () => {
     (fetch as ReturnType<typeof vi.fn>)
       .mockResolvedValueOnce({ ok: true, json: async () => ({ scanId: "new-scan-2", status: "queued" }) })
-      .mockResolvedValueOnce({ ok: true, json: async () => ({ status: "completed", findings: [{ check_id: "headers.missing" }], fixed_findings: [] }) });
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ outcome: "still_present" }) });
 
     render(<FindingCard finding={retestable} scanId="scan-1" token="tok" />);
     document.querySelector("details")!.setAttribute("open", "");

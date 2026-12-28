@@ -5,6 +5,9 @@ export const metadata: Metadata = {
   title: "Security for Tourism & Hospitality — Hebrides Cyber",
   description:
     "Automated security scanning for Highland and Islands guesthouses, hotels, and self-catering businesses — booking systems, guest email authentication, and seasonal-site checks explained in plain English.",
+  // For sending to someone directly: nothing on the site links here (src/lib/siteNav.ts).
+  robots: { index: false, follow: false },
+  alternates: { canonical: "/tourism" },
 };
 
 // Concerns are framed around the real Security Score scan (see
@@ -96,7 +99,7 @@ export default function TourismPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -135,7 +138,7 @@ export default function TourismPage() {
             full technical checklist
           </Link>
           . &ldquo;Manual / advisory&rdquo; items need a person, not a scanner — they&apos;re part of our{" "}
-          <Link href="/services" className="text-neon underline hover:text-cybertext">
+          <Link href="/contact" className="text-neon underline hover:text-cybertext">
             Local Business Package and Internal Network Assessment
           </Link>
           .
@@ -146,12 +149,12 @@ export default function TourismPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// ready?</p>
           <h2 className="mb-2 text-2xl font-bold">Get a Security Score before your next season starts</h2>
           <p className="mb-6 text-cybertext/70">
-            Free automated scan, one-page report in 24 hours, no commitment. Ongoing monitoring from £20/month
+            Free automated scan, usually ready within minutes of proving you own the site. No commitment. Ongoing monitoring from £20/month
             once you&apos;re ready.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan

@@ -20,6 +20,7 @@ import { cellAnswer, COULDNT_CHECK, countText, NOT_CHECKED_YET, ON_PRO, overdueT
 import { durationText, type PooledMetrics } from "@/lib/threatWatch/timeline";
 import { cn } from "@/lib/utils";
 import { SeverityBadge, VerdictBadge } from "./badges";
+import { PortfolioSchedules } from "./PortfolioSchedules";
 
 const PATH = "/dashboard/threats";
 const API = "/api/threats/portfolio";
@@ -266,19 +267,20 @@ function Metrics({ token }: { token: string }) {
   );
 }
 
-function ExportButton({ token }: { token: string }) {
+function ExportButton({ token, format = "csv" }: { token: string; format?: "csv" | "pdf" }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function download() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`${API}?format=csv`, { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`${API}?format=${format}`, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "We couldn't make the file. Try again.");
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = `threat-watch-clients-${new Date().toISOString().slice(0, 10)}.csv`;
+      const day = new Date().toISOString().slice(0, 10);
+      a.download = format === "pdf" ? `internal-threat-watch-all-clients-${day}.pdf` : `threat-watch-clients-${day}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -293,7 +295,7 @@ function ExportButton({ token }: { token: string }) {
     <div className="flex flex-wrap items-center gap-3">
       <Button variant="secondary" size="sm" onClick={download} disabled={busy}>
         <Download aria-hidden="true" />
-        {busy ? "Preparing…" : "Download CSV"}
+        {busy ? "Preparing…" : format === "pdf" ? "Download internal PDF" : "Download CSV"}
       </Button>
       {error && (
         <p role="alert" className="text-sm text-danger">
@@ -366,7 +368,12 @@ export function PortfolioView({ token }: { token: string }) {
       ) : (
         <>
           <Tiles clients={clients} />
-          {clientsRead && <ExportButton token={token} />}
+          {clientsRead && (
+            <div className="flex flex-wrap gap-3">
+              <ExportButton token={token} />
+              <ExportButton token={token} format="pdf" />
+            </div>
+          )}
           <ClientsTable clients={clients} />
           <Card className="space-y-1">
             <CardTitle>Threat by threat</CardTitle>
@@ -379,6 +386,7 @@ export function PortfolioView({ token }: { token: string }) {
         </>
       )}
       <Metrics token={token} />
+      <PortfolioSchedules token={token} />
     </div>
   );
 }

@@ -87,7 +87,7 @@ describe("POST /api/scans/[id]/create-ticket", () => {
     authenticateApiRequestMock.mockReset().mockResolvedValue({ ownerId: "owner-1", via: "session" });
     checkRateLimitMock.mockReset().mockResolvedValue({ allowed: true, retryAfterSeconds: 0 });
     findTicketLinkMock.mockReset().mockResolvedValue(null);
-    recordTicketLinkMock.mockReset().mockResolvedValue(undefined);
+    recordTicketLinkMock.mockReset().mockResolvedValue(true);
     touchTicketLinkMock.mockReset().mockResolvedValue(undefined);
     createIssueMock.mockReset().mockResolvedValue({ ok: true, url: "https://t.atlassian.net/browse/SEC-1", issueKey: "SEC-1" });
     getIssueMock.mockReset();
@@ -122,6 +122,29 @@ describe("POST /api/scans/[id]/create-ticket", () => {
     expect(res._getStatusCode()).toBe(429);
     expect(res._getHeaders()["retry-after"]).toBe("42");
     expect(buildProviderClientMock).not.toHaveBeenCalled();
+  });
+
+  it("opens no ticket when it can't tell whether one exists", async () => {
+    findTicketLinkMock.mockRejectedValue(new Error("connection reset"));
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+    expect(createIssueMock).not.toHaveBeenCalled();
+  });
+
+  it("doesn't say no tracker is connected when it couldn't be read", async () => {
+    queues.ticket_integrations = [{ data: null, error: { message: "connection reset" } }];
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+  });
+
+  it("gives the new ticket's address when it couldn't be recorded here", async () => {
+    recordTicketLinkMock.mockResolvedValue(false);
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+    expect(res._getData()).toContain("https://t.atlassian.net/browse/SEC-1");
   });
 
   it("returns 400 without a checkId", async () => {

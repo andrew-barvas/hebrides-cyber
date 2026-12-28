@@ -144,6 +144,7 @@ describe("FindingsBoard", () => {
     render(<FindingsBoard token="tok" />);
     expect(await screen.findByText(/aren't enabled on this server yet/)).toBeInTheDocument();
     expect(screen.getByText("Showing part of your findings")).toBeInTheDocument();
+    expect(screen.getByText(/the least severe are left out/)).toBeInTheDocument();
   });
 
   it("says when a column holds more than it shows", async () => {

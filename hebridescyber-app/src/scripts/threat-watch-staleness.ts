@@ -30,7 +30,7 @@ async function main() {
 
   const lastError = run.row?.last_error ? `<p>Last error: ${run.row.last_error.replace(/</g, "&lt;")}</p>` : "";
   const sent = await sendEmail({
-    to: process.env.ALERT_EMAIL ?? "hello@hebridescyber.co.uk",
+    to: process.env.ALERT_EMAIL || "admin@hebridescyber.co.uk",
     subject: "Threat Watch engine hasn't run for over 12 hours",
     html: `<p>${s.message}</p>${lastError}<p>Customers' "Am I affected?" answers are going stale. Check the "Emerging Threat Alerts" and "Device inventory match" workflow runs in GitHub Actions.</p>`,
   });

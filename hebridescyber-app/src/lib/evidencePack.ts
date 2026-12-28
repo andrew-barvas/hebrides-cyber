@@ -10,6 +10,7 @@
 //   - "not_evidenced"  nothing we check can see it; answer from your records
 // A check we couldn't run is never written up as "in place" (rule 7).
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isMissingSchemaError } from "./dbErrors";
 import { assessCeReadiness } from "./cyberEssentialsReadiness";
 import { combineReadiness, type CeAnswer, type CeAnswerValue, type CombinedCeReport } from "./ceSelfAssessment";
 import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "./estatePriority";
@@ -236,6 +237,10 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     loadFixReport(supabaseAdmin, ownerId, { now }),
   ]);
   if (!view.ok) throw new Error(view.error);
+  // A document that goes to an insurer: a missing answer would read as a gap or as nothing to declare.
+  for (const [what, read] of Object.entries({ "self-assessment": answersRes, account: user, scans, "Microsoft 365 connection": m365, "Google Workspace connection": workspace })) {
+    if (read.error && !isMissingSchemaError(read.error)) throw new Error(`Could not read the ${what}: ${read.error.message}`);
+  }
   const rows = view.data.rows.filter((r) => r.triage?.state !== "false_positive");
   const answers: CeAnswer[] = ((answersRes.data ?? []) as Array<{ question_key: string; answer: CeAnswerValue; note: string | null }>).map((a) => ({ questionKey: a.question_key, answer: a.answer, note: a.note }));
 

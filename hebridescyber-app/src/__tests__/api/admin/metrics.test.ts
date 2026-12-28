@@ -60,7 +60,7 @@ describe("GET /api/admin/metrics", () => {
     requireAdminMock.mockResolvedValue("admin-1");
     mock.setQueues({
       users: [{ count: 3 }, { data: [] }], // head-count query, then recentSignups
-      subscriptions: [{ data: [{ plan: "basic", status: "active" }, { plan: "pro", status: "active" }, { plan: "agency", status: "active" }] }],
+      subscriptions: [{ data: [{ id: "sub-01", plan: "basic", status: "active" }, { id: "sub-02", plan: "pro", status: "active" }, { id: "sub-03", plan: "agency", status: "active" }] }],
       scans: scansQueue({}, 0),
     });
     const { req, res } = mockReqRes();
@@ -71,11 +71,19 @@ describe("GET /api/admin/metrics", () => {
     expect((res._getJSONData() as { mrrUsd: number }).mrrUsd).toBe(20 + 35 + 75);
   });
 
+  it("answers 500, never £0, when the subscriptions can't be read", async () => {
+    requireAdminMock.mockResolvedValue("admin-1");
+    mock.setQueues({ users: [{ count: 3 }, { data: [] }], subscriptions: [{ data: null, error: { message: "down" } }], scans: scansQueue({}, 0) });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getStatusCode()).toBe(500);
+  });
+
   it("ignores non-active subscriptions in MRR and plan breakdown", async () => {
     requireAdminMock.mockResolvedValue("admin-1");
     mock.setQueues({
       users: [{ count: 1 }, { data: [] }],
-      subscriptions: [{ data: [{ plan: "agency", status: "cancelled" }, { plan: "pro", status: "active" }] }],
+      subscriptions: [{ data: [{ id: "sub-04", plan: "agency", status: "cancelled" }, { id: "sub-05", plan: "pro", status: "active" }] }],
       scans: scansQueue({}, 0),
     });
     const { req, res } = mockReqRes();
@@ -94,10 +102,10 @@ describe("GET /api/admin/metrics", () => {
       subscriptions: [
         {
           data: [
-            { plan: "pro", status: "active", source: "stripe" },
-            { plan: "agency", status: "active", source: "admin" }, // comp — £0 cash
-            { plan: "tier_a", status: "active", source: "stripe" }, // bespoke — no fixed price
-            { plan: "basic", status: "past_due", source: "stripe" }, // at-risk, not active
+            { id: "sub-06", plan: "pro", status: "active", source: "stripe" },
+            { id: "sub-07", plan: "agency", status: "active", source: "admin" }, // comp — £0 cash
+            { id: "sub-08", plan: "tier_a", status: "active", source: "stripe" }, // bespoke — no fixed price
+            { id: "sub-09", plan: "basic", status: "past_due", source: "stripe" }, // at-risk, not active
           ],
         },
       ],
@@ -120,6 +128,7 @@ describe("GET /api/admin/metrics", () => {
         newSubs30d: number;
         cancellations30d: number;
         churnRatePct: number | null;
+        cancelReasons90d: Array<{ reason: string; count: number }> | null;
       };
     };
     expect(body.mrrUsd).toBe(35); // only the paying pro sub
@@ -132,6 +141,27 @@ describe("GET /api/admin/metrics", () => {
     expect(body.revenue.cancellations30d).toBe(1);
     // active=3 (pro, agency-comp, tier_a), start = 3 - 2 + 1 = 2 → 1/2 = 50%
     expect(body.revenue.churnRatePct).toBe(50);
+    expect(body.revenue.cancelReasons90d).toEqual([]);
+  });
+
+  it("counts Lookout by how often it is paid, and says when that isn't recorded", async () => {
+    requireAdminMock.mockResolvedValue("admin-1");
+    mock.setQueues({
+      users: [{ count: 2 }, { data: [] }],
+      subscriptions: [
+        {
+          data: [
+            { id: "sub-10", plan: "lookout_essentials", status: "active", source: "stripe", billing_period: "quarterly" },
+            { id: "sub-11", plan: "lookout_assured", status: "active", source: "stripe", billing_period: null },
+          ],
+        },
+      ],
+      scans: scansQueue({}, 0),
+      audit_logs: [{ count: 0 }, { count: 0 }],
+    });
+    const { req, res } = mockReqRes();
+    await handler(req, res);
+    expect(res._getJSONData()).toMatchObject({ mrrUsd: 133, revenue: { payingMrrGbp: 133, payingCount: 1, bespokeCount: 0, unknownPeriodCount: 1 } });
   });
 
   it("counts scans in the last 30 days separately from the total, using exact counts not a sampled fetch", async () => {

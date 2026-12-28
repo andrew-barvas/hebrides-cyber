@@ -9,11 +9,13 @@
 //     register and single-asset edits on every paid plan; device rows follow
 //     the device agent's gate and kit rows Kit Watch's (Pro and above).
 //   - Roles (§10.2, OT-84 Q4 decided 2026-12-14): the account owner and team
-//     admins change criticality, environment, internet-facing and status;
+//     admins change criticality, environment, internet-facing, whose it is
+//     and status;
 //     developers also set the responsible person, display name and notes;
 //     members and auditors only view.
 //   - Devices are visible to the account owner only (§10.3, the default while
 //     OT-84 Q5 is open), matching /api/agent/devices.
+import { turnsAway, type TwoStepTeam } from "../teamTwoStep";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { planGate, type PlanTier } from "../planAccess";
 import { DEVICE_AGENT_TIER } from "../deviceAgent/access";
@@ -29,11 +31,11 @@ export function assetRegisterEnabled(env: Record<string, string | undefined> = p
 export const REGISTER_ROLES = ["owner", "admin", "developer", "member", "auditor"] as const;
 export type RegisterRole = (typeof REGISTER_ROLES)[number];
 
-export const EDIT_FIELDS = ["criticality", "environment", "internet_facing", "status", "responsible", "display_name", "notes"] as const;
+export const EDIT_FIELDS = ["criticality", "environment", "internet_facing", "ownership", "status", "responsible", "display_name", "notes"] as const;
 export type AssetEditField = (typeof EDIT_FIELDS)[number];
 
 /** Business decisions: account owner and team admins only. */
-const ADMIN_FIELDS: ReadonlySet<AssetEditField> = new Set(["criticality", "environment", "internet_facing", "status"]);
+const ADMIN_FIELDS: ReadonlySet<AssetEditField> = new Set(["criticality", "environment", "internet_facing", "ownership", "status"]);
 /** Day-to-day upkeep: developers as well. */
 const UPKEEP_FIELDS: ReadonlySet<AssetEditField> = new Set(["responsible", "display_name", "notes"]);
 
@@ -69,7 +71,7 @@ export function asRegisterRole(teamRole: string | null | undefined): RegisterRol
  */
 export async function resolveRegisterRole(supabaseAdmin: SupabaseClient, callerId: string, ownerId: string): Promise<RegisterRole | null | "error"> {
   if (callerId === ownerId) return "owner";
-  const { data: team, error: teamError } = await supabaseAdmin.from("teams").select("id").eq("owner_id", ownerId).maybeSingle();
+  const { data: team, error: teamError } = await supabaseAdmin.from("teams").select("id, two_step_required_from").eq("owner_id", ownerId).maybeSingle();
   if (teamError) return "error";
   if (!team) return null;
   const { data: membership, error } = await supabaseAdmin
@@ -80,6 +82,11 @@ export async function resolveRegisterRole(supabaseAdmin: SupabaseClient, callerI
     .maybeSingle();
   if (error) return "error";
   if (!membership) return null;
+  try {
+    if (await turnsAway(supabaseAdmin, team as TwoStepTeam, callerId)) return null;
+  } catch {
+    return "error";
+  }
   return asRegisterRole((membership as { role: string | null }).role);
 }
 

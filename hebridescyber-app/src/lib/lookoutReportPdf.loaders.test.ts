@@ -22,7 +22,7 @@ vi.mock("@azure/storage-blob", () => ({
   },
 }));
 
-import { loadEstateGallery, loadReportForPdf } from "./lookoutReportPdf";
+import { loadEstateGallery } from "./lookoutReportPdf";
 
 type Reply = { data?: unknown; error?: { message: string } | null };
 function db(replies: Record<string, Reply[]>) {
@@ -72,22 +72,5 @@ describe("loadEstateGallery", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     expect(await loadEstateGallery(db({ scans: [{ data: [{ id: "s1" }] }] }), "o1", "2026-11-19")).toEqual([]);
     spy.mockRestore();
-  });
-});
-
-describe("loadReportForPdf", () => {
-  const report = { customer: "o1", period_start: "2026-10-20", period_end: "2026-11-19", status: "published", summary: "s", published_at: null, acknowledged_at: null };
-
-  it("returns the report without the customer column, and its included items", async () => {
-    const out = await loadReportForPdf(db({ lookout_reports: [{ data: report }], lookout_report_items: [{ data: [{ host: "a", priority: 1 }] }] }), "r1");
-    expect(out?.customer).toBe("o1");
-    expect(out?.report).not.toHaveProperty("customer");
-    expect(out?.items).toEqual([{ host: "a", priority: 1 }]);
-  });
-
-  it("is null for no report, and throws on a read error", async () => {
-    expect(await loadReportForPdf(db({ lookout_reports: [{ data: null }] }), "r1")).toBeNull();
-    await expect(loadReportForPdf(db({ lookout_reports: [{ error: { message: "db down" } }] }), "r1")).rejects.toThrow("db down");
-    await expect(loadReportForPdf(db({ lookout_reports: [{ data: report }], lookout_report_items: [{ error: { message: "items down" } }] }), "r1")).rejects.toThrow("items down");
   });
 });

@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   deadlineWording,
   cancelSubscriptionOnce,
+  deleteOwnerBlobs,
   eraseAccount,
   findAccount,
   planErasure,
@@ -31,7 +32,7 @@ function fakeDb(queues: Record<string, Reply[]>, deleteUserError: { message: str
       return Promise.resolve({ data: r.data ?? null, error: r.error ?? null });
     };
     const builder: Record<string, unknown> = {};
-    for (const op of ["select", "eq", "lte", "in", "insert", "update"]) {
+    for (const op of ["select", "eq", "gt", "order", "limit", "lte", "in", "insert", "update"]) {
       builder[op] = (...args: unknown[]) => {
         calls.push({ table, op, args });
         if (op === "update" || op === "insert") order.push(`${op}:${table}`);
@@ -136,6 +137,19 @@ describe("findAccount", () => {
 const ACCOUNT = { id: "u1", email: "jo@example.com", fullName: null };
 
 describe("planErasure", () => {
+  // The plan names the report PDFs to delete, and the scans that name them go
+  // with the account, so a scan left out here is a report nobody can find again.
+  it("lists every scan of an account with more than one page of them", async () => {
+    const ids = Array.from({ length: 1000 }, (_, i) => ({ id: `s${String(i).padStart(4, "0")}` }));
+    const { db, calls } = fakeDb({ subscriptions: [{}], scans: [{ data: ids }, { data: [{ id: "s1000" }] }], deletion_requests: [{}] });
+
+    const plan = await planErasure(db, ACCOUNT);
+
+    expect(plan.scanIds).toHaveLength(1001);
+    expect(plan.scanIds.at(-1)).toBe("s1000");
+    expect(calls.filter((c) => c.table === "scans" && c.op === "gt").map((c) => c.args)).toEqual([["id", "s0999"], ["id", "s1000"]]);
+  });
+
   it("lists scans, the subscription to cancel and the pending request", async () => {
     const { db, calls } = fakeDb({
       subscriptions: [{ data: { plan: "pro", status: "past_due", stripe_subscription_id: "sub_1" } }],
@@ -160,9 +174,9 @@ describe("planErasure", () => {
     await expect(planErasure(fakeDb({ subscriptions: [{}], scans: [{}], deletion_requests: [{}], rpc: [{ error: { code: "57014", message: "audit down" } }] }).db, ACCOUNT)).rejects.toThrow("audit down");
   });
 
-  it("has nothing to cancel for a cancelled or Stripe-less subscription, and tolerates no ledger", async () => {
+  it("checks a subscription we have as cancelled with Stripe, has nothing to cancel without one, and tolerates no ledger", async () => {
     const cancelled = fakeDb({ subscriptions: [{ data: { plan: "pro", status: "cancelled", stripe_subscription_id: "sub_1" } }], scans: [{ data: [] }], deletion_requests: [{ error: { code: "PGRST205", message: "missing" } }] });
-    expect(await planErasure(cancelled.db, ACCOUNT)).toMatchObject({ stripeToCancel: null, pendingRequest: null });
+    expect(await planErasure(cancelled.db, ACCOUNT)).toMatchObject({ stripeToCancel: "sub_1", pendingRequest: null });
     const none = fakeDb({ subscriptions: [{}], scans: [{}], deletion_requests: [{}] });
     expect(await planErasure(none.db, ACCOUNT)).toMatchObject({ subscription: null, stripeToCancel: null, scanIds: [] });
   });
@@ -204,6 +218,43 @@ describe("eraseAccount", () => {
     expect(order).toEqual(["deleteDocs", "clearAudit", "deleteUser:u1", "clearAudit", "update:deletion_requests"]);
     expect(docs).toHaveBeenCalledWith("u1");
     expect(result.trustDocumentsDeleted).toBe(3);
+  });
+
+  describe("logos and host screenshots", () => {
+    const ME = "11111111-1111-4111-8111-111111111111";
+    const OTHER = "22222222-2222-4222-8222-222222222222";
+    const container = (names: string[], exists = true) => {
+      const left = new Set(names);
+      return {
+        left,
+        exists: async () => exists,
+        listBlobsFlat: async function* ({ prefix }: { prefix: string }) {
+          for (const name of [...left]) if (name.startsWith(prefix)) yield { name };
+        },
+        deleteBlob: async (name: string) => left.delete(name),
+      };
+    };
+
+    it("deletes this person's files and nobody else's", async () => {
+      const c = container([`branding/${ME}/a.png`, `branding/${ME}/old.png`, `branding/${OTHER}/b.png`, "blog/c.png"]);
+      expect(await deleteOwnerBlobs(c, "branding/", ME)).toBe(2);
+      expect([...c.left]).toEqual([`branding/${OTHER}/b.png`, "blog/c.png"]);
+      expect(await deleteOwnerBlobs(container([], false), "branding/", ME)).toBe(0);
+    });
+
+    it("refuses an empty id, which would match everyone's files", async () => {
+      const c = container([`branding/${OTHER}/b.png`]);
+      await expect(deleteOwnerBlobs(c, "branding/", "")).rejects.toThrow(/user id/);
+      expect(c.left.size).toBe(1);
+    });
+
+    it("go before the user does, and a failure keeps the account", async () => {
+      const { db, deleteUser } = fakeDb({ deletion_requests: [{}] });
+      const reports = async () => ({ deleted: 0, skipped: false });
+      await expect(eraseAccount(db, { ...plan, stripeToCancel: null }, { deleteReportBlobs: reports, deleteStoredImages: async () => Promise.reject(new Error("storage down")) })).rejects.toThrow("storage down");
+      expect(deleteUser).not.toHaveBeenCalled();
+      expect((await eraseAccount(db, { ...plan, stripeToCancel: null }, { deleteReportBlobs: reports, deleteStoredImages: async () => 4, now: NOW })).imagesDeleted).toBe(4);
+    });
   });
 
   it("keeps the account if deleting profile document files fails", async () => {
@@ -271,9 +322,12 @@ describe("cancelSubscriptionOnce", () => {
   });
 
   it("does nothing when an earlier run already cancelled it", async () => {
-    const s = stripe("canceled");
-    await cancelSubscriptionOnce(s, "sub_1");
-    expect(s.subscriptions.cancel).not.toHaveBeenCalled();
+    // Stripe refuses to cancel one that expired unpaid, too.
+    for (const over of ["canceled", "incomplete_expired"]) {
+      const s = stripe(over);
+      await cancelSubscriptionOnce(s, "sub_1");
+      expect(s.subscriptions.cancel).not.toHaveBeenCalled();
+    }
   });
 
   it("fails, rather than assume it is cancelled, when Stripe doesn't know the subscription", async () => {

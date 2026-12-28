@@ -5,6 +5,7 @@ import { supabase } from "@/lib/supabaseClient";
 
 type ScheduledReport = {
   id: string;
+  kind?: "scan" | "board";
   target_url: string | null;
   frequency: "daily" | "weekly" | "monthly";
   format: "pdf" | "csv" | "json";
@@ -21,6 +22,7 @@ export default function ScheduledReportsConfig() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  const [kind, setKind] = useState<"scan" | "board">("scan");
   const [frequency, setFrequency] = useState<"daily" | "weekly" | "monthly">("weekly");
   const [format, setFormat] = useState<ScheduledReport["format"]>("pdf");
   const [recipients, setRecipients] = useState("");
@@ -62,12 +64,9 @@ export default function ScheduledReportsConfig() {
         Authorization: `Bearer ${session.access_token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        targetUrl: null,
-        frequency,
-        format,
-        recipients: recipientList,
-      }),
+      body: JSON.stringify(
+        kind === "board" ? { kind, recipients: recipientList } : { targetUrl: null, frequency, format, recipients: recipientList },
+      ),
     });
 
     if (res.ok) {
@@ -128,7 +127,23 @@ export default function ScheduledReportsConfig() {
 
       {showForm && (
         <form onSubmit={createReport} className="mb-4 space-y-3 rounded-lg border border-cyberborder bg-cyberbg/40 p-4">
-          <div className="flex flex-wrap gap-3">
+          <label className="flex flex-col gap-1 text-xs text-cybertext/60">
+            Report
+            <select
+              value={kind}
+              onChange={(e) => setKind(e.target.value as typeof kind)}
+              className="rounded-md border border-cyberborder bg-cyberbg px-2 py-1.5 text-xs text-cybertext"
+            >
+              <option value="scan">Site by site</option>
+              <option value="board">One-page summary for a board</option>
+            </select>
+          </label>
+          {kind === "board" && (
+            <p className="text-xs text-cybermuted">
+              The one-page summary from your Overview, each month: what to do first, where things stand and what changed. The first one goes out within a few hours. It goes to anyone you list, even without an account.
+            </p>
+          )}
+          {kind === "scan" && <div className="flex flex-wrap gap-3">
             <label className="flex flex-col gap-1 text-xs text-cybertext/60">
               Frequency
               <select
@@ -153,7 +168,7 @@ export default function ScheduledReportsConfig() {
                 <option value="json">JSON</option>
               </select>
             </label>
-          </div>
+          </div>}
           <label className="flex flex-col gap-1 text-xs text-cybertext/60">
             Recipients (comma-separated emails)
             <input
@@ -187,6 +202,7 @@ export default function ScheduledReportsConfig() {
                   <span className={`inline-block h-2 w-2 rounded-full shrink-0 ${r.enabled ? "bg-neon" : "bg-cybertext/20"}`} />
                   <span className="text-sm text-cybertext font-medium capitalize">{r.frequency}</span>
                   <span className="text-xs text-cybermuted uppercase">{r.format}</span>
+                  {r.kind === "board" && <span className="text-xs text-cybermuted">One-page summary</span>}
                 </div>
                 <p className="text-xs text-cybertext/50 mt-0.5 truncate">
                   {r.recipients.join(", ")}

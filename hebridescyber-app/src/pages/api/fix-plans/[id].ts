@@ -29,6 +29,6 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!existing) return res.status(404).json({ error: "Plan not found" });
     return res.status(200).json({ revoked: true });
   }
-  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, action: "fix_plan.revoked", resourceType: "fix_plan", resourceId: id, metadata: {} });
+  await logAuditEvent(supabaseAdmin, { actorId: caller.ownerId, ownerId: caller.ownerId, action: "fix_plan.revoked", resourceType: "fix_plan", resourceId: id, metadata: {} });
   return res.status(200).json({ revoked: true });
 }

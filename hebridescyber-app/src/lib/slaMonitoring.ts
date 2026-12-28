@@ -22,6 +22,8 @@ export type SlaPolicy = {
   /** "Due soon" starts this many days before the deadline; alerts fire then. */
   warnDays: number;
   alertsEnabled: boolean;
+  /** Threat Watch only: days to fix a threat on an asset marked high importance. Null: the usual deadline. */
+  threatImportantDays: number | null;
 };
 
 // Critical/high follow CISA BOD 19-02 (15 and 30 days for internet-facing
@@ -30,6 +32,7 @@ export const DEFAULT_SLA_POLICY: SlaPolicy = {
   days: { critical: 15, high: 30, medium: 90, low: 180 },
   warnDays: 3,
   alertsEnabled: true,
+  threatImportantDays: null,
 };
 
 export type SlaPolicyRow = {
@@ -39,6 +42,8 @@ export type SlaPolicyRow = {
   low_days: number;
   warn_days: number;
   alerts_enabled: boolean;
+  /** Migration 167. Absent where a query doesn't need it. */
+  threat_important_days?: number | null;
 };
 
 export function policyFromRow(row: SlaPolicyRow | null | undefined): SlaPolicy {
@@ -47,6 +52,7 @@ export function policyFromRow(row: SlaPolicyRow | null | undefined): SlaPolicy {
     days: { critical: row.critical_days, high: row.high_days, medium: row.medium_days, low: row.low_days },
     warnDays: row.warn_days,
     alertsEnabled: row.alerts_enabled,
+    threatImportantDays: row.threat_important_days ?? null,
   };
 }
 
@@ -130,7 +136,7 @@ export type SlaSummary = {
   hosts: Array<{ host: string; open: number; dueSoon: number; breached: number }>;
 };
 
-function median(values: number[]): number | null {
+export function median(values: number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);

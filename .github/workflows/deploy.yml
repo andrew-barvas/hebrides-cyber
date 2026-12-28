@@ -158,6 +158,24 @@ jobs:
         working-directory: hebridescyber-app
         run: npm run size:check
 
+  # ── Wait for approval ──────────────────────────────────────────────
+  # Pauses the release when the GitHub environment "prod" has a required
+  # reviewer, and passes straight through when it has none. It is its own job
+  # so one approval covers both the database and the site, and it uses no
+  # secrets, because "prod" holds old ones that would replace the repository's.
+  # A newer merge cancels a release still waiting, and includes its changes.
+  # GitHub ignores required reviewers on a private repository on the Free plan.
+  approve:
+    runs-on: ubuntu-latest
+    name: Approve the release
+    needs: check
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    environment: prod
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - run: echo "Release approved, or no approval is set up."
+
   # ── Apply migrations + verify schema (E-49 / E-56) ────────────────
   # E-56 upgraded E-49 from "detect and fail" to "apply automatically":
   # runs supabase db push to apply any pending migrations, then verifies
@@ -168,6 +186,7 @@ jobs:
   migration-check:
     runs-on: ubuntu-latest
     name: Apply migrations + verify schema
+    needs: approve
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -266,7 +285,7 @@ jobs:
 
   # ── Deploy ─────────────────────────────────────────────────────────
   # Only runs on push to master (not on pull_request), and only after
-  # the check job passes.
+  # the check job passes and the release is approved.
   deploy:
     runs-on: ubuntu-latest
     name: Deploy to Azure Static Web Apps

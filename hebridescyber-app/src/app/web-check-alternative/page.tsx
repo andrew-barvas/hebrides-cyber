@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "NCSC Web Check & Mail Check retired — the alternative for UK organisations — Hebrides Cyber",
   description:
     "NCSC retired Web Check and Mail Check on 31 March 2026 and now recommends commercial External Attack Surface Management. See how Hebrides Cyber covers the retired website and email checks — from £20/month, with one free scan.",
+  alternates: { canonical: "/web-check-alternative" },
 };
 
 type Coverage = "full" | "partial";
@@ -159,7 +160,7 @@ export default function WebCheckAlternativePage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run your free scan
@@ -276,7 +277,7 @@ export default function WebCheckAlternativePage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run your free scan

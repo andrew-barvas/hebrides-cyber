@@ -39,8 +39,13 @@ vi.mock("@/lib/githubApp", () => ({
 }));
 
 import handler from "@/pages/api/account/connect-repo";
+import { REPO_PROOF_PATH, repoProofLine } from "@/lib/repoProof";
 
 const OWNER_ID = "22222222-2222-2222-2222-222222222222";
+
+/** GitHub: the repository exists, and its proof file holds `proof` (null: no such file). */
+const github = (proof: string | null) =>
+  vi.fn(async (url: string | URL | Request) => (String(url).includes(REPO_PROOF_PATH) ? new Response(proof ?? "", { status: proof === null ? 404 : 200 }) : new Response("{}", { status: 200 }))) as unknown as typeof fetch;
 
 function mockReqRes(method: RequestMethod, body: Record<string, unknown> = {}) {
   return createMocks<NextApiRequest, NextApiResponse>({ method, body });
@@ -92,7 +97,7 @@ describe("POST/DELETE /api/account/connect-repo — E-02 plan gate", () => {
   it.each(["pro", "agency"])("allows connecting a repo from a %s plan", async (plan) => {
     queues.subscriptions = [{ data: { plan, status: "active" }, error: null }];
     resolveGithubAuthMock.mockResolvedValue({ token: "gh-token", via: "app" });
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    global.fetch = github(repoProofLine(OWNER_ID));
     queues.repo_connections = [{ data: null, error: null }];
 
     const { req, res } = mockReqRes("POST", { githubRepo: "owner/repo", targetUrl: "https://www.example.com" });
@@ -104,7 +109,7 @@ describe("POST/DELETE /api/account/connect-repo — E-02 plan gate", () => {
   it("links the repository to the chosen site, matching www and bare hosts", async () => {
     queues.subscriptions = [{ data: { plan: "pro", status: "active" }, error: null }];
     resolveGithubAuthMock.mockResolvedValue({ token: "gh-token", via: "app" });
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    global.fetch = github(repoProofLine(OWNER_ID));
 
     const { req, res } = mockReqRes("POST", { githubRepo: "owner/repo", targetUrl: "example.com" });
     await handler(req, res);
@@ -120,6 +125,22 @@ describe("POST/DELETE /api/account/connect-repo — E-02 plan gate", () => {
     expect(res._getStatusCode()).toBe(400);
     expect(upserted).toBeNull();
     expect(resolveGithubAuthMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["has no proof file", null],
+    ["names another account", repoProofLine("33333333-3333-3333-3333-333333333333")],
+  ])("refuses a repository our token can reach but that %s", async (_label, proof) => {
+    queues.subscriptions = [{ data: { plan: "pro", status: "active" }, error: null }];
+    resolveGithubAuthMock.mockResolvedValue({ token: "gh-token", via: "app" });
+    global.fetch = github(proof);
+
+    const { req, res } = mockReqRes("POST", { githubRepo: "someone-else/private", targetUrl: "https://www.example.com" });
+    await handler(req, res);
+
+    expect(res._getStatusCode()).toBe(403);
+    expect(res._getJSONData()).toMatchObject({ code: "repo_proof_required", error: expect.stringContaining(repoProofLine(OWNER_ID)) });
+    expect(upserted).toBeNull();
   });
 
   it("allows DELETE regardless of plan, so a downgraded account can still disconnect", async () => {

@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "AI-Driven Cyber Threats — Hebrides Cyber",
   description:
     "Autonomous AI agents are now hacking SMEs for as little as $25 per target. Learn how AI-powered attacks work and how automated security scanning defends against them.",
+  alternates: { canonical: "/ai-threats" },
 };
 
 type ThreatFact = {
@@ -51,7 +52,7 @@ const defencePoints: DefencePoint[] = [
     icon: "🔍",
     title: "Same vulnerability classes, detected first",
     description:
-      "AI attack agents exploit OWASP Top 10 vulnerabilities: injection, XSS, SSRF, authentication bypass, exposed endpoints. Our scan suite covers all of these with 25+ automated checks, finding them before attackers do.",
+      "AI attack agents exploit OWASP Top 10 vulnerabilities: injection, XSS, SSRF, authentication bypass, exposed endpoints. Our automated checks look for exposed endpoints, known flaws and weak settings that these attacks rely on, so you can fix them first.",
   },
   {
     icon: "🛡️",
@@ -129,7 +130,7 @@ export default function AiThreatsPage() {
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan
@@ -205,8 +206,9 @@ export default function AiThreatsPage() {
           <p className="mb-1 font-mono text-xs text-neon/60">// how automated scanning defends you</p>
           <h2 className="mb-4 text-2xl font-bold">What our scans catch</h2>
           <p className="text-sm text-cybertext/70 leading-relaxed mb-6">
-            Every vulnerability class that AI attack agents exploit is covered by our automated
-            Security Score scan. We find the same weaknesses &mdash; before the attackers do.
+            Our automated Security Score scan looks for the exposed files, outdated software and weak
+            settings these agents go for first, so you can fix them. It doesn&apos;t attack your site, so
+            it can&apos;t find every flaw an attacker could.
           </p>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -226,7 +228,7 @@ export default function AiThreatsPage() {
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
-              href="/dashboard"
+              href="/signup"
               className="rounded-md bg-neon px-6 py-2.5 text-sm font-semibold text-cyberbg shadow-glow hover:opacity-90"
             >
               Run a free scan

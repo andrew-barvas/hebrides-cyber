@@ -100,7 +100,7 @@ describe("/api/account/m365-connect", () => {
     expect(url.hostname).toBe("login.microsoftonline.com");
     const cookie = String(res.getHeader("Set-Cookie"));
     const nonce = cookie.match(/^hc_m365_nonce=([^;]+)/)![1];
-    expect(verifyState(url.searchParams.get("state"), nonce, CONFIG)).toEqual({ ok: true, ownerId: OWNER_ID });
+    expect(verifyState(url.searchParams.get("state"), nonce, CONFIG)).toEqual({ ok: true, ownerId: OWNER_ID, nonce, tenantId: null });
     expect(auditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "m365_tenant.consent_started" }));
   });
 

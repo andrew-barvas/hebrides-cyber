@@ -110,9 +110,7 @@ export async function sendSlackAlert(
     signal: AbortSignal.timeout(10_000),
   });
 
-  if (!res.ok) {
-    console.error(`[slack] alert failed: ${res.status} ${await res.text()}`);
-  }
+  if (!res.ok) throw new Error(`Slack responded ${res.status}`);
 }
 
 // ---- Emerging-threat alert (src/lib/emergingThreatAlerts.ts) ---------------

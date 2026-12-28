@@ -109,6 +109,7 @@ describe("awareness evidence", () => {
     expect((await loadAwarenessEvidence(f.client, "owner-1", NOW))?.training.completed).toBe(1);
     expect(f.calls[0].filters).toContainEqual(["gte", "assigned_at", "2025-12-01T10:00:00.000Z"]);
     expect(await loadAwarenessEvidence(fakeSupabase(() => ({ error: { code: "42P01", message: "missing" } })).client, "owner-1", NOW)).toBeNull();
+    await expect(loadAwarenessEvidence(fakeSupabase(() => ({ error: { code: "57014", message: "timed out" } })).client, "owner-1", NOW)).rejects.toThrow("timed out");
   });
 });
 
