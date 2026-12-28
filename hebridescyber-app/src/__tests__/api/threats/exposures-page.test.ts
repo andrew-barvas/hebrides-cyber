@@ -18,6 +18,7 @@ vi.mock("@sentry/nextjs", () => ({ captureMessage: vi.fn(), captureException: vi
 import { memoryDb } from "@/lib/threatWatch/testDb";
 import assetHandler from "@/pages/api/threats/assets/[id]";
 import coverageHandler from "@/pages/api/threats/coverage";
+import listedHandler from "@/pages/api/threats/listed";
 import bulkHandler from "@/pages/api/threats/exposures/bulk";
 import listHandler from "@/pages/api/threats/exposures/index";
 import optionsHandler from "@/pages/api/threats/exposures/options";
@@ -73,6 +74,7 @@ describe("who can reach them", () => {
     ["list", listHandler, "GET", {}, {}, "view"],
     ["options", optionsHandler, "GET", {}, {}, "view"],
     ["coverage", coverageHandler, "GET", {}, {}, "view"],
+    ["listed", listedHandler, "GET", {}, {}, "view"],
     ["views", viewsHandler, "GET", {}, {}, "view"],
     ["bulk", bulkHandler, "POST", {}, { action: "assign", ids: [EXPOSURE], assignee: null }, "act"],
     ["tags", tagsHandler, "POST", {}, { name: "Sales" }, "act"],

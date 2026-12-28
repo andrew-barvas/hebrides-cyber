@@ -18,6 +18,8 @@
 // five minutes to keep reads down under a spike (Supabase Free).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cardsFor, type PublishedRow, type ThreatCard } from "./board";
+import { readSnapshot } from "./catalogue";
+import { changeLog, type ChangeLogEntry, type LoggedVersion } from "./changeLog";
 import { readThreatSwitches, threatWatchEnabled } from "./config";
 
 export const PUBLIC_PAGES_SWITCH = "threat_watch.public_pages";
@@ -25,6 +27,8 @@ export const PUBLIC_PAGES_SWITCH = "threat_watch.public_pages";
 export type PublicAdvisory = Omit<ThreatCard, "yourStatus" | "blogPath"> & {
   status: "published" | "retired";
   retiredAt: string | null;
+  /** What changed and when, on one advisory's own page. Null when it couldn't be read; absent in lists. */
+  changeLog?: ChangeLogEntry[] | null;
 };
 
 export type AdvisoriesResult<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -137,6 +141,21 @@ export function listPublicAdvisories(supabase: SupabaseClient): Promise<Advisori
   });
 }
 
+/** Every published version's effect, in fixed sentences. Null when any version can't be read: a log with a hole would mislead. */
+async function readChangeLog(supabase: SupabaseClient, row: PublishedRow, advisory: PublicAdvisory): Promise<ChangeLogEntry[] | null> {
+  const { data, error } = await supabase.from("threat_versions").select("version, published_at, snapshot").eq("threat_id", row.id).order("version", { ascending: true }).limit(LIST_LIMIT);
+  if (error || !data || data.length === 0 || data.length === LIST_LIMIT) return null;
+  const versions: LoggedVersion[] = [];
+  for (const v of data as Array<{ version: number; published_at: string; snapshot: unknown }>) {
+    // A publish that failed half way can leave a version nobody was shown.
+    if (v.version > row.current_version) continue;
+    const snapshot = readSnapshot(v.snapshot);
+    if (!snapshot) return null;
+    versions.push({ publishedAt: v.published_at, snapshot });
+  }
+  return changeLog(versions, advisory.cves, advisory.retiredAt);
+}
+
 /** One advisory by slug: null for a malformed slug (no query), a draft, or no such threat. */
 export async function loadPublicAdvisory(supabase: SupabaseClient, slug: string): Promise<AdvisoriesResult<PublicAdvisory | null>> {
   if (!SLUG.test(slug)) return { ok: true, value: null };
@@ -146,7 +165,9 @@ export async function loadPublicAdvisory(supabase: SupabaseClient, slug: string)
     if (!data) return { ok: true, value: null };
     const result = await advisoriesFor(supabase, [data as PublishedRow]);
     if (!result.ok) return result;
-    return { ok: true, value: result.value[0] ?? null };
+    const advisory = result.value[0];
+    if (!advisory) return { ok: true, value: null };
+    return { ok: true, value: { ...advisory, changeLog: await readChangeLog(supabase, data as PublishedRow, advisory) } };
   });
 }
 
