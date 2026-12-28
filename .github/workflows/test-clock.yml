@@ -1,0 +1,53 @@
+name: Tests with the clock ahead
+
+# Runs the unit tests as if it were 30 days from now. A test that compares a
+# fixed date with the real clock passes today and fails later, and then it stops
+# every deploy: on 2026-12-28 one did, 14 days after the date written in it.
+# Failing here first leaves weeks to fix it. It never blocks a release.
+#
+# To fix one, pin the clock in the test file:
+#   vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(<a fixed date>);
+
+on:
+  schedule:
+    # Tuesdays 05:37 UTC.
+    - cron: "37 5 * * 2"
+  pull_request:
+    paths:
+      - ".github/workflows/test-clock.yml"
+      - "hebridescyber-app/vitest.setup.ts"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: How many days ahead
+        default: "30"
+
+permissions:
+  contents: read
+
+jobs:
+  ahead:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    defaults:
+      run:
+        working-directory: hebridescyber-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: hebridescyber-app/package-lock.json
+      - run: npm ci
+      - name: Unit tests, clock ahead
+        env:
+          TEST_DAYS_AHEAD: ${{ inputs.days || '30' }}
+          PART: ${{ matrix.part }}
+        run: npx vitest run --shard="$PART/3"

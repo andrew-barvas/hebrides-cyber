@@ -66,8 +66,10 @@ export function exposureFixState(status: ExposureStatus, assigned: boolean): Fix
 export const TEST_WORK_STATUSES = ["open", "in_progress", "fixed"] as const;
 export type TestWorkStatus = (typeof TEST_WORK_STATUSES)[number];
 
-export function testFixState(f: { retest: RetestStatus; retestedAt: string | null; work: { status: TestWorkStatus; status_at: string } | null; assigned: boolean }): FixState {
+export function testFixState(f: { retest: RetestStatus; retestedAt: string | null; work: { status: TestWorkStatus; status_at: string } | null; assigned: boolean; accepted?: { at: string } | null }): FixState {
   if (f.retest === "fixed") return "confirmed_fixed";
+  // Saying it was fixed after deciding to live with it is the newer word.
+  if (f.accepted && !(f.work?.status === "fixed" && Date.parse(f.work.status_at) > Date.parse(f.accepted.at))) return "risk_accepted";
   if (f.work?.status === "fixed") {
     // A retest since then still found it, so the claim didn't hold.
     const disproved = f.retest === "still_present" && f.retestedAt !== null && Date.parse(f.retestedAt) >= Date.parse(f.work.status_at);

@@ -118,6 +118,15 @@ describe("loadWorkList", () => {
     expect(items.filter((i) => i.title === "Test i1")).toHaveLength(1);
   });
 
+  it("leaves a finding whose risk was accepted, the scanner's copy too, until the review date", async () => {
+    m.view.mockResolvedValue(view([finding({ host: "app.example", checkId: "x-i1" })]));
+    const db = seed();
+    db.tables.engagement_risk_decisions = [{ id: "d1", owner: ME, engagement_id: "g1", host: "app.example", check_id: "x-i1", review_on: "2026-12-24", created_at: "2026-12-20T00:00:00Z", ended_at: null }];
+    const titles = async (on: Date) => (await loadWorkList(db.client, ME, on)).items.filter((i) => i.host === "app.example").map((i) => i.title);
+    expect(await titles(NOW)).toEqual(["Confirmed early"]);
+    expect(await titles(new Date("2026-12-25T00:00:00Z"))).toEqual(["Test i1", "Confirmed early"]);
+  });
+
   it("leaves a finding once a retest confirms the fix, and brings back one that failed", async () => {
     const db = seed();
     const at = { owner: ME, engagementId: "g1", host: "app.example", checkId: "x-i1", by: ME, now: NOW };
