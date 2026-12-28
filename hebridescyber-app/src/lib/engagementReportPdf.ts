@@ -62,6 +62,8 @@ export type EngagementPdfInput = {
   items: EngagementPdfItem[];
   inScope: string[];
   outOfScope: string[];
+  /** In scope until this date, then taken out while testing was under way. */
+  takenOut?: Array<{ host: string; at: string }>;
   /** What was tested, by area. Left out of the report when empty. */
   coverage?: CoverageEntry[];
   /** The test log shared with the customer, with their answers. Left out until they've answered one. */
@@ -234,7 +236,7 @@ ${STYLE}</head>
   ${open.length > BOARD_FINDINGS ? `<p class="muted">And ${open.length - BOARD_FINDINGS} more, in the full report.</p>` : ""}
 
   <h2>What was tested</h2>
-  <p>${e(n(input.inScope.length, "system was", "systems were"))} in scope${input.outOfScope.length ? `, and ${e(n(input.outOfScope.length, "was", "were"))} agreed to be left out` : ""}. ${applies.length ? e(`Testing finished in ${done} of the ${n(applies.length, "area")} that applied. `) : ""}${defence.noticedPercent === null ? "" : e(`Your defences noticed ${defence.noticed} of the ${n(defence.scored, "test")} you could check (${defence.noticedPercent}%), by your own answers.`)}</p>
+  <p>${e(n(input.inScope.length, "system was", "systems were"))} in scope${input.outOfScope.length ? `, and ${e(n(input.outOfScope.length, "was", "were"))} agreed to be left out` : ""}${input.takenOut?.length ? `, and ${e(n(input.takenOut.length, "was", "were"))} taken out part-way` : ""}. ${applies.length ? e(`Testing finished in ${done} of the ${n(applies.length, "area")} that applied. `) : ""}${defence.noticedPercent === null ? "" : e(`Your defences noticed ${defence.noticed} of the ${n(defence.scored, "test")} you could check (${defence.noticedPercent}%), by your own answers.`)}</p>
 
   <div class="foot">Prepared by ${e(brandName)}. This is a shorter version of the full report, which has the systems tested, the evidence and how to fix each finding. It gives the results of authorised testing during the agreed window: a point-in-time view, not a certification or an audit.</div>
 </body></html>`;
@@ -308,6 +310,7 @@ ${STYLE}</head>
   <p><b>In scope</b></p>
   ${hostList(input.inScope, "No systems were in scope.")}
   ${input.outOfScope.length ? `<p><b>Out of scope</b> (not tested)</p>${hostList(input.outOfScope, "")}` : ""}
+  ${input.takenOut?.length ? `<p><b>Taken out part-way</b> (tested only until the date shown)</p>${hostList(input.takenOut.map((t) => `${t.host}, ${day(t.at)}`), "")}` : ""}
   <p>${engagement.roe_document_ref ? `Testing followed the signed rules of engagement (${e(engagement.roe_document_ref)}, signed ${e(day(engagement.roe_signed_at))}). ` : ""}Testing was limited to the systems in scope and the agreed testing window.</p>
 
   ${coverageSection(input.coverage ?? [])}
@@ -351,7 +354,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   const r = report as { engagement_id: string; owner: string; status: ReportStatus; summary: string; published_at: string | null; acknowledged_at: string | null };
   const [engagement, scope, items, coverage, activity, retests, shots] = await Promise.all([
     admin.from("engagements").select("reference, customer_name, window_start, window_end, roe_document_ref, roe_signed_at, evidence_deleted_at").eq("id", r.engagement_id).maybeSingle(),
-    admin.from("engagement_scope_hosts").select("host, included").eq("engagement_id", r.engagement_id).is("removed_at", null),
+    admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", r.engagement_id).is("removed_at", null),
     admin.from("engagement_report_items").select(ITEM_COLUMNS).eq("report_id", reportId).eq("included", true).order("priority", { ascending: true }),
     loadCoverageWithTests(admin, r.engagement_id),
     loadActivity(admin, r.engagement_id, "customer"),
@@ -368,7 +371,7 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
   if (!engagement.data) return null;
   const listed = await withControls(admin, r.engagement_id, (items.data ?? []) as Array<EngagementPdfItem & { id: string }>);
   if (!listed.ok) throw new Error(listed.error.message);
-  const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean }>;
+  const hosts = (scope.data ?? []) as Array<{ host: string; included: boolean; taken_out_at?: string | null }>;
   return {
     owner: r.owner,
     engagementId: r.engagement_id,
@@ -376,7 +379,8 @@ export async function loadEngagementReportForPdf(admin: SupabaseClient, reportId
     report: { status: r.status, summary: r.summary, published_at: r.published_at, acknowledged_at: r.acknowledged_at },
     items: listed.data.map(({ id, ...i }) => ({ ...i, retest_note: notes.get(id) ?? "", screenshots: shots.data(i.host, i.check_id), attack_refs: Array.isArray(i.attack_refs) ? i.attack_refs : [] })),
     inScope: hosts.filter((h) => h.included).map((h) => h.host).sort(),
-    outOfScope: hosts.filter((h) => !h.included).map((h) => h.host).sort(),
+    outOfScope: hosts.filter((h) => !h.included && !h.taken_out_at).map((h) => h.host).sort(),
+    takenOut: hosts.flatMap((h) => (h.taken_out_at ? [{ host: h.host, at: h.taken_out_at }] : [])).sort((a, b) => a.host.localeCompare(b.host)),
     coverage: coverage.data,
     activity: activity.data,
   };

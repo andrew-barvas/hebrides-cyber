@@ -201,7 +201,7 @@ describe("loadEngagementFindings", () => {
 
   it("reads completed scans of the owner inside the window, for included hosts still in scope", async () => {
     const { db, calls } = fakeDb({
-      engagement_scope_hosts: [{ host: "a.example" }],
+      engagement_scope_hosts: [{ host: "a.example", included: true }],
       scans: [{ id: "s1", target_url: "https://a.example/", created_at: "2026-12-02T00:00:00Z" }, { id: "s2", target_url: "https://gone.example/", created_at: "2026-12-02T00:00:00Z" }],
       scan_results: [
         { scan_id: "s1", findings: [{ checkId: "headers.hsts", severity: "medium", title: "HSTS" }] },
@@ -212,18 +212,31 @@ describe("loadEngagementFindings", () => {
     expect(out).toMatchObject({ ok: true, includedHosts: ["a.example"] });
     if (out.ok) expect(out.findings.map((f) => f.host)).toEqual(["a.example"]);
     const scope = calls.find((c) => c.table === "engagement_scope_hosts")!.filters;
-    expect(scope).toEqual(expect.arrayContaining([["eq", "engagement_id", "e1"], ["eq", "included", true], ["is", "removed_at", null]]));
+    expect(scope).toEqual(expect.arrayContaining([["eq", "engagement_id", "e1"], ["is", "removed_at", null]]));
     const scans = calls.find((c) => c.table === "scans")!.filters;
     expect(scans).toEqual(
       expect.arrayContaining([["eq", "owner", "o1"], ["eq", "status", "completed"], ["gte", "created_at", engagement.window_start], ["lte", "created_at", engagement.window_end]]),
     );
   });
 
+  it("keeps what was found on a system before it was taken out, and nothing from one that was left out", async () => {
+    const scan = (id: string, host: string, day: number) => ({ id, target_url: `https://${host}/`, created_at: `2026-12-0${day}T00:00:00Z` });
+    const found = (scan_id: string, checkId: string) => ({ scan_id, findings: [{ checkId, severity: "medium", title: checkId }] });
+    const { db } = fakeDb({
+      engagement_scope_hosts: [{ host: "a.example", included: false, taken_out_at: "2026-12-03T00:00:00Z" }, { host: "never.example", included: false, taken_out_at: null }],
+      scans: [scan("s1", "a.example", 2), scan("s2", "a.example", 4), scan("s3", "never.example", 2)],
+      scan_results: [found("s1", "before"), found("s2", "after"), found("s3", "never")],
+    });
+    const out = await loadEngagementFindings(db, engagement);
+    expect(out).toMatchObject({ ok: true, includedHosts: ["a.example"] });
+    expect(out.ok && out.findings.map((f) => f.checkId)).toEqual(["before"]);
+  });
+
   it("reads every scan in the window, not just the first thousand", async () => {
     const start = Date.parse(engagement.window_start);
     const scans = Array.from({ length: 1001 }, (_, n) => ({ id: `s${n}`, target_url: "https://a.example/", created_at: new Date(start + n * 60_000).toISOString() }));
     const { db } = fakeDb({
-      engagement_scope_hosts: [{ host: "a.example" }],
+      engagement_scope_hosts: [{ host: "a.example", included: true }],
       scans,
       scan_results: [{ scan_id: "s1000", findings: [{ checkId: "late.finding", severity: "high", title: "Found on the last day" }] }],
     });

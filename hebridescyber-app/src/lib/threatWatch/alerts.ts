@@ -36,6 +36,7 @@ import { loadEligibleOwners, type OwnerContext } from "../emergingThreatAlerts";
 import { escapeHtml, sendEmail, type SendEmailInput, type SendEmailResult } from "../email";
 import { sendTeamsNotice } from "../msTeams";
 import { triggerOncallNotice, type OncallNotice } from "../oncallAlerts";
+import { sendPushAlert } from "../pushAlerts";
 import { planIncludes } from "../planAccess";
 import { forwardToSiem, type SiemPayload } from "../siemIntegration";
 import { sendSlackNotice } from "../slack";
@@ -84,6 +85,7 @@ export type AlertDeps = {
   sendTeams: (url: string, title: string, lines: string[], link: string) => Promise<void>;
   forwardSiem: (supabase: SupabaseClient, ownerId: string, payload: SiemPayload) => Promise<void>;
   triggerOncall: (supabase: SupabaseClient, ownerId: string, notice: OncallNotice) => Promise<{ sent: number; errors: string[] }>;
+  push: (supabase: SupabaseClient, ownerId: string, url: `/${string}`) => Promise<void>;
   enqueueWebhook: (supabase: SupabaseClient, ownerId: string, event: QueuedEvent) => Promise<EnqueueOutcome>;
   audit: (supabase: SupabaseClient, event: AuditEvent) => Promise<void>;
 };
@@ -94,6 +96,7 @@ export const realDeps: AlertDeps = {
   sendTeams: sendTeamsNotice,
   forwardSiem: forwardToSiem,
   triggerOncall: triggerOncallNotice,
+  push: sendPushAlert,
   enqueueWebhook: enqueueWebhookEvent,
   audit: logAuditEvent,
 };
@@ -628,6 +631,8 @@ async function sendUnsent(
       out.errors.push(`${g.owner} ${threat.slug}: ${(err as Error).message}`);
       continue;
     }
+    // Once, on the first try: a retry is for a channel that failed.
+    if (g.route === "urgent" && threat.kev && g.rows.some((r) => r.attempts === 0)) await deps.push(supabase, g.owner, `/dashboard/threats/${encodeURIComponent(threat.slug)}`);
     const needed = peopleChannels(g.route, s.routing, access, {
       email: emails.length > 0,
       slack: Boolean(owner.slackWebhookUrl),

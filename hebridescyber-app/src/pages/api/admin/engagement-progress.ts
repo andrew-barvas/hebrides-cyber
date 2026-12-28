@@ -46,7 +46,6 @@ import {
   importScanActivity,
   importScanFindings,
   importToolFindings,
-  isIncludedHost,
   loadActivity,
   loadCoverage,
   loadCoverageLists,
@@ -55,6 +54,7 @@ import {
   saveCoverageLists,
   whyNotRecordable,
   whyReportFixed,
+  wasInScope,
 } from "@/lib/engagementProgress";
 import { loadScreenshots } from "@/lib/engagementScreenshots";
 import { loadEngagement } from "@/lib/engagements";
@@ -173,7 +173,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   /** The normalised host when it is in scope; otherwise null, once an answer has been sent. */
   const inScope = async (raw: string): Promise<string | null> => {
     const host = normaliseScopeHost(raw);
-    const included = host ? await isIncludedHost(db, engagement.id, host) : ({ ok: true, data: false } as const);
+    const included = host ? await wasInScope(db, engagement.id, host) : ({ ok: true, data: false } as const);
     if (!included.ok) {
       fail(included.error);
       return null;

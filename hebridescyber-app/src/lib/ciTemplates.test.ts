@@ -67,7 +67,7 @@ describe("CI files", () => {
   // Node 20 left GitHub's runners in September 2026: checkout runs on 24 from v5, upload-artifact from v6.
   it("uses versions of GitHub's own steps that run on a Node its runners still have", () => {
     const text = [readCiFile("github-actions.yml"), readFileSync(path.resolve(process.cwd(), "..", "action", "README.md"), "utf8")].join("\n");
-    const oldest: Record<string, number> = { checkout: 5, "upload-artifact": 6, "github-script": 8 };
+    const oldest: Record<string, number> = { checkout: 5, "upload-artifact": 6 };
     const used = [...text.matchAll(/uses: actions\/([a-z-]+)@v(\d+)/g)];
     expect(new Set(used.map((m) => m[1]))).toEqual(new Set(Object.keys(oldest)));
     for (const [, name, version] of used) expect(Number(version), name).toBeGreaterThanOrEqual(oldest[name]);

@@ -96,7 +96,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("two customers and two test
   it("each does their own work", async () => {
     for (const s of [a, b]) {
       expect((await call(s.tester, "GET", "testing/index", 200)).engagements.map((e: { id: string }) => e.id)).toEqual([s.id]);
-      expect((await call(s.tester, "GET", "testing/[id]", 200, { query: { id: s.id } })).scope).toEqual([{ host: s.host, included: true }]);
+      expect((await call(s.tester, "GET", "testing/[id]", 200, { query: { id: s.id } })).scope).toEqual([{ host: s.host, included: true, takenOutAt: null }]);
       s.finding = (await progress(s.tester, s.id, 201, { action: "add_finding", finding: { host: s.host, title: "Weak lock-out", severity: "medium", evidence: "Ten tries allowed" } })).id;
       await progress(s.tester, s.id, 201, { action: "add_activity", entry: { host: s.host, description: "Tried ten passwords", startedAt: at(-0.1) } });
       await call(s.tester, "POST", "admin/engagement-screenshots", 201, { body: { engagementId: s.id, action: "add", findingId: s.finding, caption: "Ten tries", covered: true, dataUrl: jpegDataUrl() } });

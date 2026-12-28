@@ -1,4 +1,4 @@
--- Migration 175: what the owner did about each lookalike domain
+-- Migration 177: what the owner did about each lookalike domain
 -- (src/lib/lookalikeCases.ts).
 --
 --   lookalike_domains.case_status      where it stands. Everything already found starts as new.

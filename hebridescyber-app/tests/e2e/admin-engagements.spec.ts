@@ -96,7 +96,7 @@ function newEngagement(reference: string, profile: string): Engagement {
 /** `testing`: books an engagement whose window is already open, with one system in scope. */
 async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?: boolean } = {}) {
   let engagement: Engagement | null = null;
-  let scope: { host: string; included: boolean }[] = opts.testing ? [{ host: "portal.example.com", included: true }] : [];
+  let scope: { host: string; included: boolean; takenOut?: { at: string; reason: string | null } }[] = opts.testing ? [{ host: "portal.example.com", included: true }] : [];
   const findings: Record<string, unknown>[] = [];
   let contacts: Record<string, unknown>[] = [];
   let windows: Record<string, unknown>[] = [];
@@ -104,7 +104,7 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
   const row = () => (engagement ? [{ ...engagement, owner_email: EMAIL }] : []);
   const view = () => ({
     engagement,
-    scope: scope.map((h) => ({ ...h, targetUrls: [], authorization: null })),
+    scope: scope.map((h) => ({ ...h, targetUrls: [], authorization: null, takenOut: h.takenOut ?? null })),
     contacts,
     testingWindows: windows,
   });
@@ -165,6 +165,11 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
       const refused = (body.add ?? []).filter((a) => a.host.startsWith("unverified.")).map((a) => ({ host: a.host, reason: "domain_not_verified" }));
       scope = [...scope, ...added];
       return { json: { added, removed, refused } };
+    },
+    [`POST /api/engagements/${ID}/take-out`]: (call) => {
+      const body = call.body as { host: string; reason?: string };
+      scope = scope.map((h) => (h.host === body.host ? { host: h.host, included: false, takenOut: { at: "2026-12-10T12:00:00Z", reason: body.reason ?? null } } : h));
+      return { json: { takenOut: body.host, authorisationsRevoked: 1, signInsErased: 0 } };
     },
     [`PUT /api/engagements/${ID}/contacts`]: (call) => {
       contacts = (call.body as { contacts: Record<string, unknown>[] }).contacts.map((c, i) => ({ id: `c${i}`, role: null, email: null, phone: null, ...c }));
@@ -322,6 +327,24 @@ test("another tool's results are previewed in the browser, and only the ticked o
   await page.getByRole("button", { name: "Save wording to the library" }).click();
   await expect(page.getByRole("button", { name: "Save to the library" })).toBeDisabled();
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/library-desk.png` });
+});
+
+test("one system can be taken out of a running test, on a phone too", async ({ page }) => {
+  const api = await open(page, { testing: true });
+  await bookFor(page);
+  await page.getByRole("button", { name: "Take portal.example.com out of the test" }).click();
+  const panel = page.getByRole("heading", { name: "Scope", exact: true }).locator("xpath=ancestor::section[1]");
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/takeout-desk.png` });
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/takeout-phone.png` });
+  await page.setViewportSize(desktop);
+  await page.getByLabel("Reason (optional)").fill("The customer rang");
+  await page.getByRole("button", { name: "Yes, take it out" }).click();
+  await expect(panel.getByText(/^Taken out .*: The customer rang$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Take portal.example.com out of the test" })).toHaveCount(0);
+  expect(api.to("POST", `/api/engagements/${ID}/take-out`).map((c) => c.body)).toEqual([{ host: "portal.example.com", reason: "The customer rang" }]);
 });
 
 test("a screenshot is redrawn in the browser, checked by a person, and opens again", async ({ page }) => {

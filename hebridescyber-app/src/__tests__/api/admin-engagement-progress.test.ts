@@ -245,6 +245,11 @@ describe("findings", () => {
     expect(db.tables.engagement_findings).toHaveLength(1);
   });
 
+  it("takes one on a system that was tested until it was taken out", async () => {
+    db.tables.engagement_scope_hosts.push({ engagement_id: db.tables.engagement_scope_hosts[0].engagement_id, host: "out.example", included: false, removed_at: null, taken_out_at: "2026-12-03T10:00:00Z" });
+    expect((await post("add_finding", { finding: { ...FINDING, host: "out.example" } })).status).toBe(201);
+  });
+
   it("refuses a password pasted into evidence, new or edited", async () => {
     expect((await post("add_finding", { finding: { ...FINDING, evidence: "The password is Winter2026!" } })).json.error).toMatch(/Passwords and keys/);
     expect((await post("edit_finding", { findingId: FID, changes: { evidence: "api_key=9f8e7d6c5b" } })).status).toBe(400);
@@ -300,6 +305,11 @@ describe("bringing in another tool's results", () => {
     const event = h.audit.mock.calls[0][1];
     expect(event).toMatchObject({ action: "engagement_finding.imported", metadata: { tool: "nessus", added: 1 } });
     expect(JSON.stringify(event)).not.toMatch(/Old TLS|a\.example/i);
+  });
+
+  it("brings in what was found on a system before it was taken out", async () => {
+    db.tables.engagement_scope_hosts.push({ engagement_id: db.tables.engagement_scope_hosts[0].engagement_id, host: "out.example", included: false, removed_at: null, taken_out_at: "2026-12-03T10:00:00Z" });
+    expect((await bring({ ...ITEM, host: "out.example" })).json).toMatchObject({ added: 1, notInScope: 0 });
   });
 
   it("doesn't trust the preview: a system out of scope is left out", async () => {
