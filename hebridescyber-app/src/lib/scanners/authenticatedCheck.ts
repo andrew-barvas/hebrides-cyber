@@ -25,7 +25,7 @@
 // result, never an error finding. Never throws, matching every other
 // scanner module's contract.
 import { buildHeaderAnalysis, type HeaderAnalysisBundle } from "./headers";
-import { buildAuthenticatedCrawlFindings, checkAuthenticatedCrawl } from "./authenticatedCrawl";
+import { buildAuthenticatedCrawlFindings, checkAuthenticatedCrawl, refusedUs } from "./authenticatedCrawl";
 import type { CrawlResult } from "./crawler";
 import type { Finding } from "./index";
 import * as FIX from "./remediationText";
@@ -86,6 +86,10 @@ export async function checkAuthenticated(targetUrl: string, credential: AuthCred
       redirect: "follow",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
+    // The headers of a login page say nothing about the page behind it.
+    if (refusedUs(targetUrl, res)) {
+      return { status: "error", note: "The saved credential was not accepted, so the signed-in pages were not checked. Reconnect it in Account settings." };
+    }
     const analysis = buildHeaderAnalysis(res);
     // The crawl never throws (checkCrawl contract); its own status carries a failure.
     const crawl = await checkAuthenticatedCrawl(targetUrl, credential);

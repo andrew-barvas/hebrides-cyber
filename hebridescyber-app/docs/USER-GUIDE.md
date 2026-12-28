@@ -579,6 +579,8 @@ Worth stating plainly, since it shapes several design decisions above:
   cookies, CSP, mixed content, SRI) across every page it can reach while
   logged in, not just the single start page — plus a narrow check for a
   handful of common API paths that answer without authorisation at all.
+  At the end it checks it is still signed in. If the site has signed it out, the
+  report says so instead of showing a clean result.
   It does not test whether one logged-in user can reach another user's
   specific data (classic IDOR), and it never attempts an OAuth/MFA flow
   itself — it only ever uses a credential you've already obtained and saved.

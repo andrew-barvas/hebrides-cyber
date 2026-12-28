@@ -587,6 +587,27 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_tester_access (172)", () => {
+    it("are service-role-only, one live row per tester, and never the customer", async () => {
+      const ADD = "insert into engagement_tester_access (engagement_id, owner, tester_id, ends_at) values ($1, $2, $3, now() + interval '1 day')";
+      await seededEngagement(
+        "ref-tester",
+        async (eng) => {
+          await db.pool.query(ADD, [eng, A, B]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_tester_access"]);
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, A, B]))).toMatchObject({ ok: false, code: "23505" });
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, A, A]))).toMatchObject({ ok: false, code: "23514" });
+          await asActor(db, service, async (c) => {
+            await c.query("update engagement_tester_access set removed_at = now()");
+            expect(await attempt(c, ADD, [eng, A, B])).toMatchObject({ ok: true });
+          });
+        },
+      );
+    });
+  });
+
   describe("engagement_secrets", () => {
     it("are service-role-only, and the database refuses one that isn't sealed or only half erased", async () => {
       await seededEngagement(

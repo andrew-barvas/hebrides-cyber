@@ -40,6 +40,20 @@ export async function requireAdmin(req: NextApiRequest): Promise<string | null> 
 }
 
 /**
+ * Who is signed in, on the terms requireAdmin asks of an admin (a session, never
+ * an API key, with two-step sign-in used and a recent sign-in), but without
+ * asking whether they are one. It opens nothing by itself: engagementStaff.ts
+ * goes on to check that the person is assigned to the engagement.
+ */
+export async function twoStepUser(req: NextApiRequest): Promise<string | null> {
+  const token = bearerToken(req);
+  if (!token) return null;
+  const { data, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !data.user) return null;
+  return tokenAssuranceLevel(token) !== "aal2" || signInTooOld(token) ? null : data.user.id;
+}
+
+/**
  * For a non-admin route that lets an admin reach past their own tenant (for
  * example reading another owner's report): true only for a session, not an
  * API key, whose token carries aal2. Call it after the route has already
