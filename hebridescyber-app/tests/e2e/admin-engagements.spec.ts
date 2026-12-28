@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { signIn, ACCESS_TOKEN } from "./helpers/session";
 import { mockApi, mockSupabase } from "./helpers/mocks";
+import { readJpeg } from "../../src/lib/engagementScreenshots";
 import { NESSUS } from "../../src/lib/toolImport/fixtures";
 
 // The admin Engagements tab (Exploit, P-07): an analyst books an engagement for
@@ -117,6 +118,11 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
       const { items } = call.body as { items: Record<string, unknown>[] };
       findings.push(...items.map((i, n) => ({ ...i, id: `f${n}`, check_id: i.checkId, source: "import", area: null, cvss_vector: null, business_impact: "", attack_refs: [], status: "draft", withdrawn_reason: null, updated_at: "1" })));
       return { json: { added: items.length, alreadyListed: 0, notInScope: 0, leftOut: 0 } };
+    },
+    "POST /api/admin/engagement-screenshots": (call) => {
+      const { caption } = call.body as { caption: string };
+      findings[0].screenshots = [{ id: "s1", caption, sha256: "a".repeat(64), width: 2000, height: 1000, created_at: "2026-12-10T12:00:00Z", deleted_at: null }];
+      return { status: 201, json: { id: "s1" } };
     },
     "GET /api/admin/finding-library": { json: { entries: [{ id: "l1", title: "Weak lock-out", severity: "medium", area: null, cvss_vector: null, business_impact: "", remediation: "Lock it." }] } },
     // The engagement's Report panel (EngagementReportPanel): no report yet.
@@ -312,6 +318,55 @@ test("another tool's results are previewed in the browser, and only the ticked o
   await page.getByRole("button", { name: "Save wording to the library" }).click();
   await expect(page.getByRole("button", { name: "Save to the library" })).toBeDisabled();
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/library-desk.png` });
+});
+
+test("a screenshot is redrawn in the browser, checked by a person, and opens again", async ({ page }) => {
+  const api = await open(page, { testing: true });
+  await bookFor(page);
+  await page.getByRole("button", { name: "Bring in another tool's results" }).click();
+  await page.getByLabel(/Results file/).setInputFiles({ name: "scan.nessus", mimeType: "text/xml", buffer: Buffer.from(NESSUS) });
+  await page.getByRole("button", { name: "Add 1 as a draft" }).click();
+  await page.getByText(/TLS Version 1.0/).click();
+
+  // A real PNG, wider than we keep, with something hidden in it.
+  const png = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 2400, height: 1200 });
+    const draw = canvas.getContext("2d")!;
+    draw.fillStyle = "#0b3d5b";
+    draw.fillRect(200, 200, 2000, 800);
+    // Fine detail, so the JPEG holds every kind of byte a real one does.
+    const noise = draw.createImageData(400, 400);
+    for (let i = 0; i < noise.data.length; i++) noise.data[i] = i % 4 === 3 ? 255 : (i * 7919) % 251;
+    draw.putImageData(noise, 300, 300);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.getByLabel("Add a screenshot").setInputFiles({ name: "order.png", mimeType: "image/png", buffer: Buffer.concat([Buffer.from(png, "base64"), Buffer.from("hidden-after-the-end")]) });
+  const preview = page.getByRole("img", { name: "The screenshot you chose" });
+  await expect(preview).toBeVisible();
+  const add = page.getByRole("button", { name: "Add screenshot" });
+  await page.getByLabel("What it shows").fill("The order page");
+  await expect(add).toBeDisabled();
+  await page.getByRole("checkbox", { name: /no password, key or person's details/ }).check();
+  const panel = page.getByRole("heading", { name: "Findings", exact: true }).locator("xpath=ancestor::section[1]");
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/shot-desk.png` });
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/shot-phone.png` });
+  await page.setViewportSize(desktop);
+  await add.click();
+  await expect(page.getByText("Screenshot added.")).toBeVisible();
+
+  // What was sent is what the server takes: a plain JPEG, no wider than 2,000.
+  const [sent] = api.to("POST", "/api/admin/engagement-screenshots").map((call) => call.body as { dataUrl: string });
+  const bytes = Buffer.from(sent.dataUrl.split(",")[1], "base64");
+  expect(readJpeg(bytes)).toMatchObject({ ok: true, picture: { width: 2000, height: 1000 } });
+  expect(bytes.includes("hidden-after-the-end")).toBe(false);
+
+  await page.route((url) => url.pathname === "/api/admin/engagement-screenshots" && url.searchParams.get("screenshot") === "s1", (route) => route.fulfill({ contentType: "image/jpeg", body: bytes }));
+  await page.getByRole("button", { name: "Show screenshot: The order page" }).click();
+  const shown = page.getByRole("img", { name: "The order page" });
+  await expect.poll(() => shown.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(2000);
 });
 
 test("an active-testing engagement says our scans are passive, before and after booking", async ({ page }) => {

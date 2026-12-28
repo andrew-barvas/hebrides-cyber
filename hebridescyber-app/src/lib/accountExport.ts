@@ -161,6 +161,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   engagement_retest_items: ON_REQUEST,
   engagement_retests: ON_REQUEST,
   engagement_scope_hosts: ON_REQUEST,
+  engagement_screenshots: ON_REQUEST,
   engagement_testing_windows: ON_REQUEST,
   exploit_chains: ON_REQUEST,
   exploit_simulations: ON_REQUEST,

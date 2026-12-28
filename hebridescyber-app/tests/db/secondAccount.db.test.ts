@@ -110,6 +110,8 @@ const CASES: Case[] = [
   c("engagements/[id]/index", "GET", "engagement"),
   c("engagements/[id]/activity", "GET", "engagement"),
   c("engagements/[id]/progress", "GET", "engagement"),
+  // The owner gets past the check, then stops: there is no file store here.
+  { route: "engagements/[id]/screenshots", method: "GET", query: (i) => ({ id: i.engagement, screenshot: i.screenshot }), owner: 500 },
   c("engagements/[id]/handling", "GET", "engagement"),
   c("engagements/[id]/letters", "GET", "engagement"),
   c("engagements/[id]/fix-dates", "GET", "engagement"),
@@ -415,6 +417,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("engagement_scope_hosts", { engagement_id, owner, host: HOST });
     ids.activity = await seed("engagement_activity", { engagement_id, owner, host: HOST, kind: "manual", description: "Tried a login", shared_at: at(-1) });
     const report_id = await seed("engagement_reports", { engagement_id, owner, status: "published", published_at: at(-1), summary: HOST });
+    const shotFinding = await seed("engagement_findings", { engagement_id, owner, source: "manual", host: HOST, check_id: "manual:shot", severity: "high", title: "Shown", status: "confirmed" });
+    ids.screenshot = await seed("engagement_screenshots", { engagement_id, finding_id: shotFinding, owner, caption: HOST, object_key: "ann/1", key_sealed: "enc:v1:a:b:c", sha256: "a".repeat(64), size_bytes: 10, width: 800, height: 600 });
     ids.reportItem = await seed("engagement_report_items", { report_id, ...finding, outcome: "confirmed" });
   });
   afterAll(async () => {

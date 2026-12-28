@@ -529,6 +529,28 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
+  describe("engagement_screenshots (164)", () => {
+    it("are service-role-only, and the database refuses an unsealed key or a half-done deletion", async () => {
+      const FINDING = "insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:shot', 'low', 'T') returning id";
+      const ADD = "insert into engagement_screenshots (engagement_id, finding_id, owner, caption, object_key, key_sealed, sha256, size_bytes, width, height) values ($1, $2, $3, 'C', $4, $5, repeat('a', 64), 10, 800, 600)";
+      let finding = "";
+      await seededEngagement(
+        "ref-shot",
+        async (eng) => {
+          finding = (await db.pool.query(FINDING, [eng, A])).rows[0].id;
+          await db.pool.query(ADD, [eng, finding, A, "k1", "enc:v1:a:b:c"]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_screenshots"]);
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, finding, A, "k2", "plain-key"]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, finding, A, "k1", "enc:v1:a:b:c"]))).toMatchObject({ ok: false, code: "23505" });
+          for (const half of ["deleted_at = now()", "deleted_at = now(), key_sealed = null", "key_sealed = null"]) expect(await asActor(db, service, (c) => attempt(c, `update engagement_screenshots set ${half}`))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_screenshots set deleted_at = now(), key_sealed = null, caption = ''"))).toMatchObject({ ok: true });
+        },
+      );
+    });
+  });
+
   describe("engagement_secrets", () => {
     it("are service-role-only, and the database refuses one that isn't sealed or only half erased", async () => {
       await seededEngagement(
