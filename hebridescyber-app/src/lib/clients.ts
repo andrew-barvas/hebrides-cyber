@@ -64,19 +64,19 @@ export async function chooseClientFor(db: SupabaseClient, ownerId: string, hosts
   const [monitored, existing] = await Promise.all([monitoredHosts(db, ownerId), readClients(db, ownerId)]);
   if (!monitored.ok) return monitored;
   if (!existing.ok) return failure(existing.error);
+  const client = clientId === null ? null : existing.rows.find((c) => c.id === clientId);
+  if (client === undefined) return NOT_FOUND;
+  if (client?.archived_at) return { ok: false, status: 409, error: "This client is archived. Bring them back first." };
   const unknown = wanted.find((h) => !monitored.hosts.has(h));
   if (unknown) return notMonitored(unknown);
-  if (clientId === null) {
+  if (client === null) {
     for (const some of chunk(wanted)) {
       const { error } = await db.from("client_sites").delete().eq("owner", ownerId).in("host", some);
       if (error) return failure(error);
     }
     return { ok: true, name: null };
   }
-  const client = existing.rows.find((c) => c.id === clientId);
-  if (!client) return NOT_FOUND;
-  if (client.archived_at) return { ok: false, status: 409, error: "This client is archived. Bring them back first." };
-  const { error } = await giveSites(db, ownerId, wanted, clientId);
+  const { error } = await giveSites(db, ownerId, wanted, client.id);
   return error ? failure(error) : { ok: true, name: client.name };
 }
 

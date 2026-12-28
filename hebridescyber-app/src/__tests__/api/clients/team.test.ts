@@ -153,6 +153,12 @@ describe("choosing whose a site is", () => {
     expect(body).toEqual({ clients: [{ id: BAKERY, name: "Bakery", archived: false }, { id: GARAGE, name: "Garage", archived: true }], clientOf: { "bakery.test": BAKERY } });
   });
 
+  it("says another account's client doesn't exist, before anything about the sites", async () => {
+    const { status, text } = await call(sites, "PUT", {}, { hosts: ["nobody.test"], clientId: "00000000-0000-4000-8000-0000000000ff" });
+    expect(status).toBe(404);
+    expect(text).not.toContain("nobody.test");
+  });
+
   it("gives sites to a client, moves them, and takes them away", async () => {
     expect((await call(sites, "PUT", {}, { hosts: ["Spare.test", "bakery.test"], clientId: GARAGE })).status).toBe(200);
     expect(linked()).toEqual({ "agency:bakery.test": GARAGE, "agency:spare.test": GARAGE, "other:other.test": THEIRS });
