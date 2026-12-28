@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   loadExistingAssets,
   mirrorTargetContext,
@@ -50,9 +50,13 @@ const sourcesOf = (db: FakeDb, key: string) => db.tables.asset_sources.filter((s
 
 let errorSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
+  // Some of this code reads the real clock. Pin it to this file's `now`, or evidence "seen today" goes stale as the weeks pass.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
+  vi.useRealTimers();
   errorSpy.mockRestore();
 });
 
@@ -173,12 +177,6 @@ describe("recordSyncRuns", () => {
 
 describe("hooks", () => {
   it("register a device on enrolment, then on report, then on revocation", async () => {
-    // syncDevice reads the real clock, so pin it to this file's `now`; otherwise "seen today" goes stale a week after 14 Dec.
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(now);
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
     const db = seeded();
     await syncDevice(db.client, O, { id: "d9", name: "New PC", last_seen_at: null, revoked_at: null });
     expect(asset(db, "device:d9")).toMatchObject({ status: "unknown", status_reason: "never_observed" });
