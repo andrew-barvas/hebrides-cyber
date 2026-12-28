@@ -360,6 +360,17 @@ flowchart LR
 - **Talking.** Private messages, and alerts when testing starts or stops, a
   critical finding is confirmed or the report is ready. A form to ask for a
   test is off (`EXPLOIT_REQUESTS_ENABLED`) until launch.
+- **Getting ready.** Eight things for the customer to sort out before a test.
+  It is advice, and never authorises or holds up a test.
+- **Living with a risk.** The customer can decide not to fix something for now,
+  with a reason, a named person and a review date. It comes back after that.
+- **Who tests.** Our testers are listed with the qualifications someone has
+  checked. The customer sees who is on their test, and we are warned when
+  someone is booked twice.
+- **How fixing is going.** Open, fixed and accepted across every test, the
+  typical time to fix, and a spreadsheet of the findings.
+- **Launch check.** Admins see what is set up. It never says "ready": the
+  owner's own steps are the owner's to confirm.
 - **Exploitability analysis engine.** Pure analysis of findings a scan already
   holds; it sends nothing (enforced by lint rules and tests). Its summary band
   already appears in Scanner for Pro and up. Inside an engagement it also

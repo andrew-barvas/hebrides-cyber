@@ -82,13 +82,23 @@ export type TestFinding = {
   work: TestWork | null;
   /** A retest showed it fixed, and a scan has seen it since. */
   returned: Returned | null;
+  /** The customer has decided not to fix it for now (migration 167), and that still stands. */
+  accepted: { at: string; reviewOn: string } | null;
 };
 
 /** A retest showed it fixed and no scan has seen it since: nothing left to do. */
 export const isConfirmedFixed = (f: Pick<TestFinding, "retest"> & { returned?: Returned | null }): boolean => f.retest === "fixed" && !f.returned;
 
 /** Whether something recorded at `at` is about the time before the finding came back. */
-const beforeReturn = (f: TestFinding, at: string | undefined): boolean => Boolean(f.returned && at && Date.parse(at) <= Date.parse(f.returned.at));
+const beforeReturn = (f: Pick<TestFinding, "returned">, at: string | undefined): boolean => Boolean(f.returned && at && Date.parse(at) <= Date.parse(f.returned.at));
+
+/** Where a finding stands now, and the date someone is working to. */
+export function currentTestState(f: TestFinding, assigned: boolean): { state: FixState; work: TestWork | null; dueOn: string | null } {
+  // Back again: what was said before that is about the last time, and each scan that still sees it answers a claimed fix, as a retest would.
+  const work = beforeReturn(f, f.work?.status_at) ? null : f.work;
+  const state = testFixState({ ...(f.returned ? { retest: "still_present" as const, retestedAt: f.returned.seenAt } : { retest: f.retest, retestedAt: f.retestedAt }), work, assigned, accepted: f.accepted });
+  return { state, work, dueOn: beforeReturn(f, f.work?.updated_at) ? null : (f.work?.due_on ?? null) };
+}
 
 type Detail = Pick<TestFinding, "id" | "host" | "check_id" | "severity" | "title" | "remediation" | "business_impact">;
 const DETAIL = "id, host, check_id, severity, title, remediation, business_impact";
@@ -110,18 +120,24 @@ export async function loadTestFindings(sb: SupabaseClient, ownerId: string): Pro
   }
   const reported = new Set(published.values());
 
-  const [live, work] = await Promise.all([
+  const [live, work, risks] = await Promise.all([
     readAllRows<Detail & { engagement_id: string }>(() => sb.from("engagement_findings").select(`${DETAIL}, engagement_id`).eq("owner", ownerId).eq("status", "confirmed")),
     readAllRows<TestWork & { id: string }>(() => sb.from("engagement_finding_work").select(`id, ${WORK_COLUMNS}`).eq("owner", ownerId)),
+    readAllRows<{ id: string; engagement_id: string; host: string; check_id: string; review_on: string; created_at: string }>(() =>
+      sb.from("engagement_risk_decisions").select("id, engagement_id, host, check_id, review_on, created_at").eq("owner", ownerId).is("ended_at", null)
+    ),
   ]);
   if (!live.ok) return fail(live.error);
   if (!work.ok && !isMissingSchemaError(work.error)) return fail(work.error);
   const workOf = new Map((work.ok ? work.rows : []).map((w) => [workKey(w.engagement_id, w.host, w.check_id), w]));
+  if (!risks.ok && !isMissingSchemaError(risks.error)) return fail(risks.error);
+  const today = new Date().toISOString().slice(0, 10);
+  const riskOf = new Map((risks.ok ? risks.rows : []).filter((r) => r.review_on >= today).map((r) => [workKey(r.engagement_id, r.host, r.check_id), { at: r.created_at, reviewOn: r.review_on }]));
 
   const found: TestFinding[] = [];
   const add = (f: Detail, engagementId: string, retest: RetestStatus, retestedAt: string | null) => {
     const { id, host, check_id, severity, title, remediation, business_impact } = f;
-    found.push({ id, host, check_id, severity, title, remediation, business_impact, engagementId, reference: reference.get(engagementId) ?? "", retest, retestedAt, work: workOf.get(workKey(engagementId, host, check_id)) ?? null, returned: null });
+    found.push({ id, host, check_id, severity, title, remediation, business_impact, engagementId, reference: reference.get(engagementId) ?? "", retest, retestedAt, work: workOf.get(workKey(engagementId, host, check_id)) ?? null, returned: null, accepted: riskOf.get(workKey(engagementId, host, check_id)) ?? null });
   };
   for (const f of live.rows) if (reference.has(f.engagement_id) && !reported.has(f.engagement_id)) add(f, f.engagement_id, "not_retested", null);
   for (const ids of chunk([...published.keys()])) {
@@ -135,7 +151,11 @@ export async function loadTestFindings(sb: SupabaseClient, ownerId: string): Pro
   const fixed = found.filter((f) => f.retest === "fixed" && f.severity !== "info");
   if (fixed.length > 0) {
     const returned = await findReturned(sb, ownerId, fixed);
-    for (const f of fixed) f.returned = returned.get(f.id) ?? null;
+    for (const f of fixed) {
+      f.returned = returned.get(f.id) ?? null;
+      // It came back after they decided, so that was about the last time.
+      if (beforeReturn(f, f.accepted?.at)) f.accepted = null;
+    }
   }
   return found;
 }
@@ -223,10 +243,7 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
   const today = now.toISOString().slice(0, 10);
   for (const f of tests ?? []) {
     const assignee = person.get(f.work?.assignee ?? "") ?? null;
-    // Back again: what was said before that is about the last time, and each scan that still sees it answers a claimed fix, as a retest would.
-    const work = beforeReturn(f, f.work?.status_at) ? null : f.work;
-    const state = testFixState({ ...(f.returned ? { retest: "still_present", retestedAt: f.returned.seenAt } : { retest: f.retest, retestedAt: f.retestedAt }), work, assigned: assignee !== null });
-    const dueOn = beforeReturn(f, f.work?.updated_at) ? null : (f.work?.due_on ?? null);
+    const { state, work, dueOn } = currentTestState(f, assignee !== null);
     if (!UNFINISHED.has(state)) continue;
     const base = findingPenalty({ severity: f.severity });
     if (base === 0) continue; // information only: nothing to fix

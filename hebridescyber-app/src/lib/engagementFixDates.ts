@@ -70,7 +70,7 @@ async function load(admin: SupabaseClient, e: Engagement, now: Date): Promise<Lo
       title: f.title,
       severity: f.severity,
       fixed,
-      agreed: agreed ? { dueOn: agreed.dueOn, agreedAt: agreed.agreedAt!, late: !fixed && agreed.dueOn < today } : null,
+      agreed: agreed ? { dueOn: agreed.dueOn, agreedAt: agreed.agreedAt!, late: !fixed && !f.accepted && agreed.dueOn < today } : null,
       open: !fixed && current[0] && current[0].agreedAt === null ? current[0] : null,
       workDue: agreed && workDue !== agreed.dueOn ? workDue : null,
       history,
