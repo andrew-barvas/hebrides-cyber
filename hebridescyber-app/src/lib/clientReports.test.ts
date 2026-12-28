@@ -52,7 +52,7 @@ describe("runDueClientReport", () => {
   it("sends each person that client's sites only, under the agency's brand, and is due again next month", async () => {
     const d = deps();
     expect(await run(d)).toMatchObject({ kind: "sent", delivered: ["ann@bakery.test", "bob@bakery.test"] });
-    const mails = d.send.mock.calls.map(([m]) => m);
+    const mails = vi.mocked(d.send).mock.calls.map(([m]) => m);
     expect(mails.map((m) => m.to)).toEqual(["ann@bakery.test", "bob@bakery.test"]);
     const mail = mails[0];
     expect(mail.subject).toBe("Security report: Bakery <Ltd>");
@@ -69,7 +69,7 @@ describe("runDueClientReport", () => {
     db.rows("subscriptions")[0].brand_name = null;
     const d = deps();
     await run(d);
-    expect(d.send.mock.calls[0][0].html).toContain("Someone with a Hebrides Cyber account set this up");
+    expect(vi.mocked(d.send).mock.calls[0][0].html).toContain("Someone with a Hebrides Cyber account set this up");
   });
 
   it.each([
