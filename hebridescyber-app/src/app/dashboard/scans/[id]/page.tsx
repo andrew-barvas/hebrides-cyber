@@ -212,6 +212,7 @@ type ScanResult = {
   id: string;
   scan_id: string;
   results: {
+    summary_by_ai?: true;
     target_url?: string;
     checked_at?: string;
     // The scanner's real result types (see src/lib/checkBreakdown.ts for the
@@ -794,6 +795,7 @@ export default function ScanDetailPage() {
               <p className="text-sm text-cybertext/70 leading-relaxed print:text-slate-600">
                 {result.summary ?? "Scan complete. Review findings below."}
               </p>
+              {result.summary && result.results?.summary_by_ai && <p className="mt-1 text-xs text-cybermuted">Written by AI from this scan&apos;s findings.</p>}
               {result.score !== null && (
                 <Link href="/how-scoring-works" className="mt-2 inline-block text-xs text-neon underline hover:no-underline print:hidden">
                   How this score is worked out

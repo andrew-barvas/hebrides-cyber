@@ -18,6 +18,13 @@ const row = (check_id: string, overrides: Partial<TriageDbRow> = {}): TriageDbRo
   ...overrides,
 });
 
+describe("buildScanReport summary", () => {
+  it("says when the AI wrote it, and nothing when it didn't", () => {
+    expect(buildScanReport(scan, { ...result, results: { findings, summary_by_ai: true } }, null).summary_by_ai).toBe(true);
+    expect(buildScanReport(scan, result, null)).not.toHaveProperty("summary_by_ai");
+  });
+});
+
 describe("buildScanReport triage", () => {
   it("gives every finding a triage field (or null) when built with triage — the public API and webhook shape", () => {
     const index = buildTriageIndex([row("headers.csp-absent"), row("dns.dmarc-missing", { expires_at: "2026-09-30T00:00:00Z" })], NOW);

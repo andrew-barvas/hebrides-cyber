@@ -26,6 +26,7 @@ type ApiReport = {
   completed_at?: string;
   score: number | null;
   summary?: string | null;
+  summary_by_ai?: true;
   counts?: Record<string, number>;
   findings: ApiFinding[];
   fixed_findings?: Array<{ check_id: string | null; severity: Severity; title: string }>;
@@ -117,6 +118,7 @@ export default function SharedReportPage() {
             <p className="text-sm text-cybertext/70 leading-relaxed">
               {report.summary ?? "Scan complete. Review findings below."}
             </p>
+            {report.summary && report.summary_by_ai && <p className="mt-1 text-xs text-cybermuted">Written by AI from this scan&apos;s findings.</p>}
           </div>
         </div>
 
