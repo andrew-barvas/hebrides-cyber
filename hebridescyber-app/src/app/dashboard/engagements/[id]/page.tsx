@@ -12,12 +12,16 @@ import { useParams } from "next/navigation";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { FixDates } from "@/components/engagements/FixDates";
 import { MessageThread } from "@/components/engagements/MessageThread";
+import { ReadinessList } from "@/components/engagements/ReadinessList";
+import { RiskDecisions } from "@/components/engagements/RiskDecisions";
+import { WhoTests } from "@/components/engagements/WhoTests";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
+import { readinessOpen } from "@/lib/engagementReadiness";
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
 import EngagementComparisonSection from "./EngagementComparisonSection";
@@ -170,6 +174,18 @@ export default function EngagementStatusPage() {
         </Card>
       </div>
 
+      {accessToken && readinessOpen(engagement.state) && (
+        <Card className="mt-6">
+          <CardHeader>
+            <div>
+              <CardTitle as="h2">Getting ready</CardTitle>
+              <CardDescription>What to sort out before testing starts. It&apos;s advice: it doesn&apos;t authorise a test, or hold one up.</CardDescription>
+            </div>
+          </CardHeader>
+          <ReadinessList engagementId={engagement.id} accessToken={accessToken} />
+        </Card>
+      )}
+
       {accessToken && <EngagementReportSection engagementId={engagement.id} accessToken={accessToken} onLoaded={setReportPublished} />}
       {accessToken && reportPublished && <EngagementComparisonSection engagementId={engagement.id} accessToken={accessToken} />}
       {accessToken && <EngagementProgressSection engagementId={engagement.id} accessToken={accessToken} hideFindings={reportPublished} />}
@@ -189,11 +205,30 @@ export default function EngagementStatusPage() {
         <Card className="mt-6">
           <CardHeader>
             <div>
+              <CardTitle as="h2">Accepted risks</CardTitle>
+              <CardDescription>If you can&apos;t fix something yet, record who decided to live with it, why, and when you&apos;ll look again. It leaves your work list until then. The problem is still there.</CardDescription>
+            </div>
+          </CardHeader>
+          <RiskDecisions key={String(reportPublished)} engagementId={engagement.id} accessToken={accessToken} />
+        </Card>
+      )}
+      {accessToken && (
+        <Card className="mt-6">
+          <CardHeader>
+            <div>
               <CardTitle as="h2">Messages and alerts</CardTitle>
               <CardDescription>Talk to the people testing your systems. We email you when testing starts or stops, when we confirm a critical finding, and when your report is ready. If something looks wrong now, use the stop button.</CardDescription>
             </div>
           </CardHeader>
-          <MessageThread key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />
+          <MessageThread key={`${engagement.state}-${reportPublished}`} engagementId={engagement.id} accessToken={accessToken} />
+        </Card>
+      )}
+      {accessToken && (
+        <Card className="mt-6">
+          <CardHeader>
+            <CardTitle as="h2">Who is testing</CardTitle>
+          </CardHeader>
+          <WhoTests engagementId={engagement.id} accessToken={accessToken} />
         </Card>
       )}
       {accessToken && <EngagementHandlingSection key={engagement.state} engagementId={engagement.id} accessToken={accessToken} />}

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { PageHeader } from "@/components/ui/page-header";
 import EngagementRequestSection from "./EngagementRequestSection";
+import FixProgressCard from "./FixProgressCard";
 import { STATE_LABEL, formatWhen } from "@/lib/engagementStatus";
 import type { EngagementSummary } from "@/lib/engagements";
 
@@ -27,6 +28,7 @@ export default function EngagementsPage() {
     <>
       <PageHeader title="Testing engagements" description="Authorised tests of the systems you own, with their scope, window and status." />
       {accessToken && <EngagementRequestSection accessToken={accessToken} />}
+      {accessToken && rows && rows.length > 0 && <FixProgressCard accessToken={accessToken} />}
       {error && (
         <p role="alert" className="text-sm text-danger">
           Couldn&apos;t load your engagements. Refresh to try again.
