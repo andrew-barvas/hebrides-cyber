@@ -767,6 +767,14 @@ register is the "what do we have and who looks after it" view.
 
 ### 8.3 Bulk edit (phase 2)
 
+**Built 2026-12-28** as `POST /api/asset-register/bulk`, with checkboxes on
+the register page: criticality, environment, responsible person (a team
+member or nobody) and status, on up to 500 selected assets, sent 25 at a time.
+Each asset goes through `editAsset`, so its roles, history and audit row are
+those of a single edit. A refusal is listed with its reason and doesn't stop
+the rest. It differs from the design below: no internet-facing, tags or
+"every host under this domain" yet, and no extra audit row for the batch.
+
 On a selection of at most 500 rows: set criticality, environment, responsible
 person, internet-facing (manual), status (retire or reactivate), add or
 remove tags. "Apply to every host under this domain" selects all `web_host`

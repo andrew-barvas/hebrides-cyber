@@ -235,6 +235,40 @@ describe("AssetRegister", { timeout: 15_000 }, () => {
     expect(screen.queryByRole("button", { name: "Import a list" })).not.toBeInTheDocument();
   });
 
+  it("changes the selected assets together, then loads the list again with nothing selected", async () => {
+    const other = row({ id: "22222222-2222-4222-8222-222222222222", label: "api.shop.example", asset_key: "api.shop.example" });
+    on("/api/findings/accounts", { accounts: [] });
+    on("/api/estate/map", { domains: [] });
+    on("/api/asset-register?", listBody([row(), other]));
+    on("/api/asset-register/bulk", { editable: ["criticality", "status"], people: [] });
+    render(<AssetRegister token="t" />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("checkbox", { name: "Select all 2 shown" }));
+    const bar = await screen.findByRole("region", { name: "Change selected assets" });
+    await waitFor(() => expect(within(bar).getByRole("combobox", { name: "Change" })).toBeEnabled());
+    expect(within(bar).queryByRole("option", { name: "Owner" })).not.toBeInTheDocument();
+    await user.selectOptions(within(bar).getByRole("combobox", { name: "Change" }), "status");
+    await user.selectOptions(within(bar).getByRole("combobox", { name: "To" }), "retired");
+    on("/api/asset-register/bulk", { results: [{ id: row().id, ok: true, changed: true }, { id: other.id, ok: false, error: "Asset not found." }] });
+    on("/api/asset-register?", listBody([other]));
+    await user.click(within(bar).getByRole("button", { name: "Change 2 assets" }));
+    expect(await screen.findByText("1 asset changed. 1 couldn't be changed.")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "What couldn't be changed" })).toHaveTextContent("api.shop.example: Asset not found.");
+    const sent = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(sent[1].body)).toEqual({ ids: [row().id, other.id], edit: { status: "retired" } });
+    expect(await screen.findByRole("checkbox", { name: "Select all 1 shown" })).not.toBeChecked();
+    expect(screen.queryByText("2 selected")).not.toBeInTheDocument();
+  });
+
+  it("gives a viewer nothing to select", async () => {
+    on("/api/findings/accounts", { accounts: [] });
+    on("/api/estate/map", { domains: [] });
+    on("/api/asset-register?", listBody([row()], { role: "member", readOnly: true }));
+    render(<AssetRegister token="t" />);
+    await screen.findByRole("table");
+    expect(screen.queryByRole("checkbox", { name: /Select/ })).not.toBeInTheDocument();
+  });
+
   it("does nothing without a session", () => {
     render(<AssetRegister token={null} />);
     expect(fetchMock).not.toHaveBeenCalled();
