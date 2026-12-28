@@ -10,7 +10,8 @@
 --   told_flaws   the exploited flaws the owner has seen on the page or been
 --                alerted to, so a daily check tells them only about new ones.
 --
--- The owner reads their own rows; only the server writes.
+-- The owner reads their own rows, once two-step sign-in is complete (116);
+-- only the server writes.
 --
 -- Idempotent: safe to re-run.
 create table if not exists public.software_lists (
@@ -36,5 +37,11 @@ drop policy if exists "Users can view their own software lists" on public.softwa
 create policy "Users can view their own software lists"
   on public.software_lists for select
   using (auth.uid() = owner);
+
+drop policy if exists "Two-step sign-in must be complete" on public.software_lists;
+create policy "Two-step sign-in must be complete"
+  on public.software_lists as restrictive for all to authenticated
+  using ((select public.session_meets_two_factor()))
+  with check ((select public.session_meets_two_factor()));
 
 create index if not exists software_lists_due_idx on public.software_lists (checked_at nulls first);

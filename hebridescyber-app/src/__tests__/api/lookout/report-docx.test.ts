@@ -56,7 +56,7 @@ describe("GET /api/lookout/report-docx", () => {
     expect(res.getHeader("Content-Type")).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="lookout-report-2026-11-19.docx"');
     expect(res.getHeader("Cache-Control")).toBe("private, no-store");
-    const text = entry(res._getData() as Buffer, "word/document.xml").replace(/<[^>]+>/g, "");
+    const text = [...entry(res._getData() as Buffer, "word/document.xml").matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join("");
     // The kept version's words, not the row's.
     for (const words of ["Two things to fix.", "Old software", "www.example.com", "copy you can edit"]) expect(text).toContain(words);
     expect(text).not.toContain("old words");

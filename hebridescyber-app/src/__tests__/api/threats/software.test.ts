@@ -33,6 +33,8 @@ function seed(plan = "pro", lists: Array<Record<string, unknown>> = []) {
   });
 }
 const mine = () => holder.db!.rows("software_lists").filter((l) => l.owner === ME);
+type Row = Record<string, unknown> & { id: string; result: { affected: unknown[] } };
+const json = (r: { _getJSONData: () => unknown }) => r._getJSONData() as { list: Row; lists: Row[] };
 async function call(handler: NextApiHandler, method: RequestMethod, opts: { body?: unknown; id?: string } = {}) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, body: opts.body as Record<string, unknown>, query: opts.id ? { id: opts.id } : {} });
   await handler(req, res);
@@ -55,9 +57,9 @@ describe("/api/threats/software", () => {
   it("saves a list, checks it, and shows only the caller's own", async () => {
     const res = await call(listHandler, "POST", { body });
     expect(res._getStatusCode()).toBe(201);
-    expect(res._getJSONData().list).toMatchObject({ name: "Till", result: { checked: 1, affected: [{ n: "a", flaws: ["GHSA-1"] }] }, check_failed_at: null });
+    expect(json(res).list).toMatchObject({ name: "Till", result: { checked: 1, affected: [{ n: "a", flaws: ["GHSA-1"] }] }, check_failed_at: null });
     expect(holder.db!.rows("audit_logs")).toEqual([expect.objectContaining({ action: "software_list.created", owner: ME })]);
-    const { lists } = (await call(listHandler, "GET"))._getJSONData();
+    const { lists } = json(await call(listHandler, "GET"));
     expect(lists).toHaveLength(1);
     expect(lists[0].id).not.toBe(THEIRS);
   });
@@ -99,7 +101,7 @@ describe("/api/threats/software/[id]", () => {
     const id = "66666666-6666-4666-8666-666666666666";
     mine()[0].id = id;
     batchMock.mockResolvedValue({ ok: true, vulnIds: [[]] });
-    expect((await call(oneHandler, "POST", { id }))._getJSONData().list.result.affected).toEqual([]);
+    expect(json(await call(oneHandler, "POST", { id })).list.result.affected).toEqual([]);
     expect((await call(oneHandler, "DELETE", { id }))._getStatusCode()).toBe(204);
     expect(mine()).toEqual([]);
   });
