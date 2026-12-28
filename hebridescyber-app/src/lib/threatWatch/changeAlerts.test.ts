@@ -150,6 +150,35 @@ describe("a threat that reaches a new stage", () => {
     expect(first.rows("threat_cves")[0]).toMatchObject({ kev_date_added: "2026-12-24" });
   });
 
+  it("isn't news when it was true before we last looked", async () => {
+    const both = { kev: new Map([[CVE, { dateAdded: "2023-05-01", ransomware: true }]]), loadExploitDb: async () => new Set([CVE]), loadPocIndex: async () => new Set([CVE]) };
+    // CISA's list couldn't be read the first time. An old listing isn't new because we saw it late.
+    const late = known({ public_exploit_seen_at: REFRESHED });
+    await stages(late, both);
+    // Retired for months, then published again: nobody was looking meanwhile.
+    const back = known({ intel_refreshed_at: "2026-09-01T00:00:00.000Z" });
+    await stages(back, { ...both, kev: listed(true) });
+    expect([kinds(late), kinds(back)]).toEqual([[], []]);
+    expect(late.rows("threat_cves")[0]).toMatchObject({ kev_date_added: "2023-05-01" });
+  });
+
+  it("doesn't count as a first look until CISA's list and both exploit indexes were read", async () => {
+    const db = known({ intel_refreshed_at: null });
+    const epss = { loadEpss: async () => new Map([[CVE, { epss: 0.1, percentile: 0.5 }]]) };
+    await stages(db, { ...epss, kev: new Map(), loadExploitDb: async () => new Set() });
+    expect(db.rows("threat_cves")[0]).toMatchObject({ epss: 0.1, intel_refreshed_at: null });
+    await stages(db, { ...epss, kev: new Map(), loadExploitDb: async () => new Set(), loadPocIndex: async () => new Set([CVE]) });
+    expect(kinds(db)).toEqual([]);
+    expect(db.rows("threat_cves")[0].intel_refreshed_at).toBe(NOW.toISOString());
+  });
+
+  it("still saves CISA's date, which sets the deadline, while the database can't hold the new kinds", async () => {
+    const db = known();
+    db.fail({ table: "threat_changes", op: "upsert", message: "violates check constraint", code: "23514", once: true });
+    expect(await stages(db, { kev: listed() })).toEqual([]);
+    expect(db.rows("threat_cves")[0].kev_date_added).toBe("2026-12-24");
+  });
+
   it("keeps the old facts when the change couldn't be recorded, so the next run sees it", async () => {
     const db = known();
     db.fail({ table: "threat_changes", op: "upsert", message: "down", once: true });

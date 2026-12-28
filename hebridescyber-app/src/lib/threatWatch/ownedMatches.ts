@@ -5,7 +5,8 @@
 // compares names and versions and says only what that can show: "behind" (older
 // than a version with the fix, or one the maker lists), or "check". One that
 // has the fix is counted and left out. Nothing here ever says "not affected".
-import { compareToBound, parseVersion, productLabel, versionInRange, type ParsedVersion } from "../emergingThreats";
+import { compareToBound, parseVersion, productLabel, type ParsedVersion, type VersionComparison } from "../emergingThreats";
+import { MAX_FIXES } from "./advisoryFeeds";
 import type { AssetFacts, DeviceFacts } from "./assets";
 import { phraseMatch } from "./engine";
 import { UNNAMED_PRODUCT, type PublicVuln } from "./publicVulns";
@@ -22,32 +23,39 @@ const MAX_ASSETS = 10;
 
 // ---- What the account runs ------------------------------------------------------------
 
-type Software = { asset: OwnedAsset; name: string; version: string | null; /** Its version can't be compared: a distribution's own numbering, or a long-support release. */ unsure: boolean };
+type Software = { asset: OwnedAsset; name: string; version: string | null; /** Its version can't be compared: a distribution's own numbering, or a long-support release. */ unsure: boolean; /** From a device's list, which names companion software after the main product. */ listed?: boolean };
 
 /** Names scanners use, as makers and CISA write them. */
 const OBSERVED_NAME: Record<string, string> = { "Apache httpd": "Apache HTTP Server", "Microsoft IIS httpd": "Microsoft IIS" };
-const LONG_SUPPORT = /\b(?:ESR|LTSC?|LTSB)\b/i;
+/** Long-support releases have their own fixed versions, and NetScaler's maker gives a build without its release line. */
+const OWN_NUMBERING = /\b(?:ESR|LTSC?|LTSB|NetScaler)\b/i;
 
 function softwareOn(asset: OwnedAsset): Software[] {
   const { web, service, kit, device } = asset.facts;
-  const one = (name: string, version: string | null, unsure = false): Software => ({ asset, name, version: version || null, unsure: unsure || LONG_SUPPORT.test(name) });
+  const one = (name: string, version: string | null, unsure = false): Software => ({ asset, name, version: version || null, unsure: unsure || OWN_NUMBERING.test(name) });
   return [
     ...(web ?? []).map((w) => one(productLabel(w.tech), w.version, w.packagedBy !== null)),
     ...(service?.product ? [one(OBSERVED_NAME[service.product] ?? service.product, service.version)] : []),
     ...(kit ? [one(kit.product, kit.version)] : []),
-    ...(device?.software ?? []).map((s) => one(s.name, s.version, device?.osFamily === "linux")),
+    ...(device?.software ?? []).map((s) => ({ ...one(s.name, s.version, device?.osFamily === "linux"), listed: true })),
     ...(device?.osFamily === "macos" ? [one("Apple macOS", device.osVersion)] : []),
   ];
 }
 
 // ---- What an entry names ----------------------------------------------------------------
 
-type Line = { name: string; before?: string; from?: string; to?: string; exact?: string };
+/** `open`: a range whose end isn't stated in a form we can use. */
+type Line = { name: string; before?: string; from?: string; to?: string; exact?: string; open?: boolean };
 
 /** "FortiWeb 8.0.2 to 8.0.5" → name and versions. Only the wordings advisoryFeeds.ts and nvdFeed.ts write. */
 function parseLine(line: string): Line {
-  const m = /^(.+?) before (\S+)$/.exec(line);
-  if (m) return { name: m[1], before: m[2] };
+  // A maker's own comparison: "Confluence < 8.5.4".
+  const compared = /^(.+?)\s*[<>]/.exec(line);
+  if (compared) return { name: compared[1], open: true };
+  const before = /^(.+?) before (\S+)$/.exec(line);
+  if (before) return { name: before[1], before: before[2] };
+  const from = /^(.+?) from (\d\S*)$/.exec(line);
+  if (from) return { name: from[1], open: true };
   const upTo = /^(.+?) up to (\S+)$/.exec(line);
   if (upTo) return { name: upTo[1], to: upTo[2] };
   const span = /^(.+?) (\d\S*) to (\d\S*)$/.exec(line);
@@ -76,7 +84,21 @@ function sameProduct(software: string, product: string, vendor: string | null): 
   if (phraseMatch(software, product)) return true;
   const short = vendor && product.toLowerCase().startsWith(`${vendor.toLowerCase()} `) ? product.slice(vendor.length + 1) : null;
   if (!short) return false;
-  return short.trim().toLowerCase() === software.trim().toLowerCase() || (phraseMatch(software, short) && phraseMatch(software, vendor!));
+  // "Apple iOS and iPadOS" is two products.
+  return short.split(/ and /i).some((one) => one.trim().toLowerCase() === software.trim().toLowerCase() || (phraseMatch(software, one) && phraseMatch(software, vendor!)));
+}
+
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean);
+/** What a name may add and still be the product itself: a version, a language, how it was built or installed. */
+const SAME_THING = /^(?:v?\d[\d.]*|[a-z]{1,2}|x64|x86|arm64|amd64|bit|user|system|version|edition|for|business|enterprise|standard|professional|pro|plus|home|stable)$/;
+const UPDATER = /^(?:updater?|maintenance|installer|setup)$/;
+
+/** "Microsoft Edge Update" and "SQL Server 2019 T-SQL Language Service" have versions of their own. */
+function companion(software: string, products: Iterable<string>, vendor: string | null): "no" | "maybe" | "updater" {
+  const known = new Set([...products, vendor ?? ""].flatMap(words));
+  const extra = words(software).filter((w) => !known.has(w));
+  if (extra.some((w) => UPDATER.test(w))) return "updater";
+  return extra.every((w) => SAME_THING.test(w)) ? "no" : "maybe";
 }
 
 // ---- Versions -----------------------------------------------------------------------------
@@ -84,9 +106,21 @@ function sameProduct(software: string, product: string, vendor: string | null): 
 type Verdict = { state: "behind" | "check"; fixedIn: string | null } | { state: "has_fix" };
 const CHECK: Verdict = { state: "check", fixedIn: null };
 
+/**
+ * compareToBound(), except that a suffix is never read as a pre-release: a
+ * maker's "11.2.4-h4" is a hotfix that comes after 11.2.4.
+ */
+function order(installed: ParsedVersion, raw: string): VersionComparison {
+  const bound = parseVersion(raw);
+  if (!bound) return "unknown";
+  const numbers = compareToBound({ ...installed, pre: null }, { ...bound, pre: null });
+  if ((numbers === "eq" || numbers === "ge") && installed.pre !== bound.pre) return "unknown";
+  return numbers;
+}
+
 /** Where a version sits against the versions with the fix, one for each release line. */
 function againstFixes(installed: ParsedVersion, fixes: string[]): Verdict {
-  const compared = fixes.map((raw) => ({ raw, v: parseVersion(raw) })).map((f) => ({ ...f, cmp: f.v ? compareToBound(installed, f.v) : ("unknown" as const) }));
+  const compared = fixes.map((raw) => ({ raw, v: parseVersion(raw), cmp: order(installed, raw) }));
   const settle = (list: typeof compared): Verdict | null => {
     if (list.length === 0 || list.some((f) => f.cmp === "unknown")) return null;
     if (list.every((f) => f.cmp !== "lt")) return { state: "has_fix" };
@@ -95,42 +129,54 @@ function againstFixes(installed: ParsedVersion, fixes: string[]): Verdict {
     return { state: "behind", fixedIn: nearest.raw };
   };
   const line = (parts: number) => compared.filter((f) => f.v && installed.nums.length >= parts && installed.nums.slice(0, parts).every((n, i) => f.v!.nums[i] === n));
-  return settle(line(2)) ?? settle(line(1)) ?? settle(compared) ?? CHECK;
+  const major = settle(line(1));
+  // 9.4 isn't fixed because 9.1.2 is, when the next fix is in 10.0.
+  return settle(line(2)) ?? (major?.state === "behind" ? major : null) ?? settle(compared) ?? CHECK;
+}
+
+/** Against one line's own versions: one of them, later than all of them, or neither. */
+function againstLine(installed: ParsedVersion, l: Line): "in" | "after" | "unclear" {
+  const end = order(installed, (l.exact ?? l.to)!);
+  if (end === "gt") {
+    // "8.0" can mean all of 8.0.
+    const whole = l.exact ? parseVersion(l.exact)!.nums : [];
+    return whole.length > 0 && whole.length < 3 && whole.every((n, i) => installed.nums[i] === n) ? "unclear" : "after";
+  }
+  if (l.exact !== undefined) return end === "eq" ? "in" : "unclear";
+  const start = l.from === undefined ? "gt" : order(installed, l.from);
+  return (end === "lt" || end === "eq") && (start === "eq" || start === "gt" || start === "ge") ? "in" : "unclear";
 }
 
 function versionVerdict(v: PublicVuln, s: Software, lines: Line[], isIt: (name: string) => boolean): Verdict {
   const installed = s.version && !s.unsure ? parseVersion(s.version) : null;
   if (!installed) return CHECK;
   const own = lines.filter((l) => isIt(plainName(l.name)));
-  let unclear = false;
-  let compared = 0;
-  for (const l of own) {
-    if (l.exact === undefined && l.to === undefined) continue;
-    const range = l.exact !== undefined ? { exact: l.exact } : { ...(l.from ? { startIncluding: l.from } : {}), endIncluding: l.to };
-    const verdict = versionInRange(s.version!, { source: "nvd", ...range });
-    if (verdict === "in") return { state: "behind", fixedIn: null };
-    // "8.0" can mean all of 8.0.
-    const whole = l.exact ? parseVersion(l.exact)?.nums : undefined;
-    if (verdict !== "out" || (whole && whole.length < 3 && whole.every((n, i) => installed.nums[i] === n))) unclear = true;
-    compared++;
-  }
+  const ranges = own.filter((l) => l.exact !== undefined || l.to !== undefined).map((l) => againstLine(installed, l));
+  if (ranges.includes("in")) return { state: "behind", fixedIn: null };
+
+  // Having the fix is only said of a version later than everything the maker lists, and only when we hold all of it.
+  const cutShort = v.vendorFacts.some((f) => f.affectedTotal > f.affected.length || f.fixes.length >= MAX_FIXES);
+  const later = !cutShort && !own.some((l) => l.open) && ranges.every((r) => r === "after");
   const fixes = [...new Set([...own.flatMap((l) => l.before ?? []), ...v.vendorFacts.flatMap((f) => f.fixes.filter((x) => x.build && x.products.some((p) => isIt(plainName(p)))).map((x) => x.build!))])];
   if (fixes.length > 0) {
     const verdict = againstFixes(installed, fixes);
-    return verdict.state === "has_fix" && unclear ? CHECK : verdict;
+    return verdict.state === "has_fix" && !later ? CHECK : verdict;
   }
-  const whole = v.vendorFacts.every((f) => f.affectedTotal <= f.affected.length);
-  return compared > 0 && !unclear && whole ? { state: "has_fix" } : CHECK;
+  return later && ranges.length > 0 && ranges.length === own.length ? { state: "has_fix" } : CHECK;
 }
 
-/** Windows: only the update for this very version of it counts. Null when the maker lists none for it. */
+/**
+ * Windows: only the update for this very version of it counts. Null when the
+ * maker lists none for it and it's newer than those it does. An older one may
+ * be out of support, with a flaw that will never be fixed.
+ */
 function windowsVerdict(v: PublicVuln, device: DeviceFacts): Verdict | null {
   const fixes = v.vendorFacts.flatMap((f) => f.fixes).filter((x) => x.build && x.products.some(isWindows));
   if (fixes.length === 0) return CHECK;
   const installed = parseVersion(device.osVersion);
   if (!installed || installed.nums.length < 3) return CHECK;
   const mine = fixes.map((x) => x.build!).filter((b) => parseVersion(b)?.nums.slice(0, 3).join() === installed.nums.slice(0, 3).join());
-  if (mine.length === 0) return null;
+  if (mine.length === 0) return fixes.some((x) => (parseVersion(x.build!)?.nums[2] ?? 0) > installed.nums[2]) ? CHECK : null;
   if (installed.nums.length < 4) return CHECK;
   return againstFixes(installed, mine);
 }
@@ -161,7 +207,11 @@ export function matchOwned(vulns: readonly PublicVuln[], assets: readonly OwnedA
     for (const [name, list] of byName) {
       const mine = new Set(others.filter((p) => sameProduct(name, p, v.vendor)));
       if (mine.size === 0) continue;
-      for (const s of list) add(s.asset, name, s.version, versionVerdict(v, s, lines, (n) => mine.has(n)));
+      const extra = companion(name, mine, v.vendor);
+      for (const s of list) {
+        if (s.listed && extra === "updater") continue;
+        add(s.asset, name, s.version, versionVerdict(v, s.listed && extra === "maybe" ? { ...s, unsure: true } : s, lines, (n) => mine.has(n)));
+      }
     }
     if (products.some(isWindows)) for (const a of windows) add(a, a.facts.device!.osName || "Windows", a.facts.device!.osVersion || null, windowsVerdict(v, a.facts.device!));
 

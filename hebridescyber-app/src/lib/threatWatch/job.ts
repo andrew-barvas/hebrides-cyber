@@ -318,7 +318,9 @@ export function intelUpdate(
   }
   const listed = Boolean(sources.exploitDb?.has(row.cve_id) || sources.poc?.has(row.cve_id));
   if (listed && !row.public_exploit_seen_at) update.public_exploit_seen_at = now.toISOString();
-  if (Object.keys(update).length > 0) update.intel_refreshed_at = now.toISOString();
+  // The first look isn't done until everything was read: what a source we missed
+  // says later would otherwise look new.
+  if (Object.keys(update).length > 0 && (row.intel_refreshed_at || (sources.kev && sources.exploitDb && sources.poc))) update.intel_refreshed_at = now.toISOString();
   return update;
 }
 
@@ -327,14 +329,19 @@ type StageChange = { kind: "exploit_public" | "exploited" | "ransomware"; change
 /**
  * Pure: the stages a flaw has newly reached, given the update about to be
  * written: exploit code went public, CISA listed it as exploited, or CISA says
- * ransomware groups use it. Only what we'd looked for before and not found.
+ * ransomware groups use it. Only what we'd looked for lately and not found:
+ * nothing on the first look, or after a gap (a threat that was retired and is
+ * back), and never an old CISA listing we happened to read late.
  */
+const STAGE_GAP_MS = 14 * 24 * 60 * 60 * 1000;
 export function stageChanges(row: CveIntelRow, update: Record<string, unknown>): StageChange[] {
-  if (!row.intel_refreshed_at) return [];
+  const last = Date.parse(row.intel_refreshed_at ?? "");
+  if (!(Date.parse(String(update.intel_refreshed_at)) - last <= STAGE_GAP_MS)) return [];
   const out: StageChange[] = [];
   if (update.public_exploit_seen_at) out.push({ kind: "exploit_public", change_key: "public" });
-  if (update.kev_date_added && !row.kev_date_added) out.push({ kind: "exploited", change_key: String(update.kev_date_added) });
-  if (update.kev_ransomware === true && row.kev_ransomware !== true) out.push({ kind: "ransomware", change_key: "known" });
+  const listed = update.kev_date_added && !row.kev_date_added && Date.parse(String(update.kev_date_added)) >= last - STAGE_GAP_MS;
+  if (listed) out.push({ kind: "exploited", change_key: String(update.kev_date_added) });
+  if (update.kev_ransomware === true && (listed || row.kev_ransomware === false)) out.push({ kind: "ransomware", change_key: "known" });
   return out;
 }
 
@@ -374,10 +381,19 @@ export async function refreshIntel(supabase: SupabaseClient, sources: IntelSourc
     if (!dryRun) {
       if (changes.length > 0) {
         // Recorded first: if this fails the row stays as it was and the next run tries again.
-        const { error: changeError } = await supabase.from("threat_changes").upsert(
-          changes.map((c) => ({ threat_id: row.threat_id, cve_id: row.cve_id, from_score: null, to_score: null, ...c, created_at: now.toISOString() })),
-          { onConflict: "threat_id,cve_id,kind,change_key", ignoreDuplicates: true }
-        );
+        const record = (list: typeof changes) =>
+          supabase.from("threat_changes").upsert(
+            list.map((c) => ({ threat_id: row.threat_id, cve_id: row.cve_id, from_score: null, to_score: null, ...c, created_at: now.toISOString() })),
+            { onConflict: "threat_id,cve_id,kind,change_key", ignoreDuplicates: true }
+          );
+        let { error: changeError } = await record(changes);
+        if (changeError?.code === "23514") {
+          // Before migration 165 the table can't hold a stage. CISA's date sets the
+          // 14-day deadline, so it's saved now rather than held back for the alert.
+          summary.intelWarnings.push(`${row.cve_id}: a new stage wasn't recorded, because migration 165 isn't applied`);
+          const likelihood = changes.filter((c) => c.kind === "likelihood");
+          changeError = likelihood.length > 0 ? (await record(likelihood)).error : null;
+        }
         if (changeError) {
           summary.errors.push(`changes to ${row.cve_id}: ${changeError.message}`);
           continue;

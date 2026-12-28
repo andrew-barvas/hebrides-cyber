@@ -99,7 +99,7 @@ const WEAKNESS: Array<[string, string[]]> = [
 ];
 const WEAKNESS_NAMES = new Map<string, string>(WEAKNESS.flatMap(([name, ids]) => ids.map((id): [string, string] => [`CWE-${id}`, name])));
 
-type Affected = { product: string; versions: Array<{ version: string; before: string | null; upTo: string | null }>; fixed: string[] };
+type Affected = { product: string; versions: Array<{ version: string; before: string | null; upTo: string | null; /** It has an end, in a form we can't use ("7.0.*"). */ open: boolean }>; fixed: string[] };
 const VERSION_RE = /^v?\d[\w.+()-]{0,39}$/;
 
 function affectedIn(cve: Record<string, unknown>, vendor: NvdVendor): Affected[] {
@@ -110,7 +110,7 @@ function affectedIn(cve: Record<string, unknown>, vendor: NvdVendor): Affected[]
     const bound = (v: unknown) => (typeof v === "string" && VERSION_RE.test(v.trim()) ? v.trim() : null);
     const listed = asArray(a.versions).filter(isObject);
     const hit = listed.filter((v) => v.status === "affected");
-    const versions = hit.map((v) => ({ version: plainText(v.version, 80), before: bound(v.lessThan), upTo: bound(v.lessThanOrEqual) }));
+    const versions = hit.map((v) => ({ version: plainText(v.version, 80), before: bound(v.lessThan), upTo: bound(v.lessThanOrEqual), open: Boolean(v.lessThan || v.lessThanOrEqual) }));
     // "Before X" means X has the fix. Some makers list the fixed versions instead: F5 as changes within a
     // range, Mozilla as the only ones not affected. "Up to X" doesn't say which version has it.
     const changed = hit.flatMap((v) => asArray(v.changes)).filter(isObject).filter((c) => c.status === "unaffected").map((c) => bound(c.at));
@@ -135,6 +135,7 @@ function productName(value: unknown, vendor: NvdVendor): string | null {
 function versionLine(product: string, v: Affected["versions"][number]): string {
   if (v.before) return `${product} before ${v.before}`;
   if (v.upTo) return VERSION_RE.test(v.version) && v.version !== "0" && v.version !== v.upTo ? `${product} ${v.version} to ${v.upTo}` : `${product} up to ${v.upTo}`;
+  if (v.open) return VERSION_RE.test(v.version) && v.version !== "0" ? `${product} from ${v.version}` : product;
   return /\d/.test(v.version) && v.version !== "0" ? `${product} ${v.version}` : product;
 }
 

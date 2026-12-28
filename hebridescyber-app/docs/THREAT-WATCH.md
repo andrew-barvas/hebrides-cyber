@@ -258,9 +258,11 @@ assets, rather than a list to read.
   `ownedList.ts`, `GET /api/threats/listed`). No person has checked these
   entries and they have no match rules, so it only says "Older than the fix"
   or "Check the version". An entry whose fix is installed is counted, not
-  listed. A Linux package, an ESR or LTSC release and a version it can't order
-  are always "Check the version", and Windows is compared only with the update
-  for that version of Windows. Flaws in a published threat are left out,
+  listed, and only when the version is later than everything the maker lists. A
+  Linux package, an ESR or LTSC release, NetScaler, companion software ("Edge
+  WebView2 Runtime") and a version it can't order are always "Check the
+  version". Windows is compared only with the update for that version of
+  Windows, and one older than any the maker still updates is a check. Flaws in a published threat are left out,
   because the board answers those. Worked out when asked for, stored nowhere,
   and never alerted on: a name match is too weak to email anyone about.
 - **Mitigations:** a record of a compensating control ("blocked at the
@@ -883,7 +885,9 @@ threat it has an unfixed exposure to, first seen before the change:
   revised. A first sighting, an older revision or an empty answer doesn't count.
 - **A new stage** (165): exploit code for a CVE becomes public, CISA lists it as
   used in attacks, or CISA ties it to ransomware. Each is told once. What was
-  already true when we first looked a CVE up isn't news. The message says that
+  already true when we first looked a CVE up isn't news, and that first look
+  isn't done until CISA's list and both exploit indexes were read. Nor is
+  anything after 14 days without a look, or an old CISA date we read late. The message says that
   exploit code exists, and never links to it.
 
 One message per account and threat, by email, Slack and Teams, through the same

@@ -81,6 +81,57 @@ describe("matchOwned: the version", () => {
   });
 });
 
+describe("matchOwned: never calls something fixed, or behind, that might not be", () => {
+  /** What happened to one installed version: "behind", "check", or "fixed" when it was counted as having the fix. */
+  const kit = (product: string, version: string) => asset("kit_item", "Office kit", { kit: { catalogueId: "x", product, version } });
+  const outcome = (vendor: string, product: string, affected: string[], fixes: ReturnType<typeof fix>[], owned: OwnedAsset) => {
+    const r = matchOwned([vuln({ vendor, product, vendorFacts: [facts({ vendor, affected, fixes })] })], [owned]);
+    return r.matches[0]?.state ?? (r.withFix ? "fixed" : "none");
+  };
+  const PANOS = "Palo Alto Networks PAN-OS";
+  const panos = (version: string) => outcome("Palo Alto Networks", PANOS, [`${PANOS} before 11.2.4-h4`], [fix("11.2.4-h4", PANOS)], kit("Palo Alto Networks firewall (PAN-OS)", version));
+  const FORTIOS = "Fortinet FortiOS";
+  const fortios = (version: string, ...affected: string[]) => outcome("Fortinet", FORTIOS, affected, [], kit("Fortinet FortiGate firewall (FortiOS)", version));
+
+  it("doesn't read a hotfix suffix as a pre-release", () => {
+    expect([panos("11.2.4"), panos("11.2.4-h1"), panos("11.2.3-h9"), panos("11.2.5")]).toEqual(["check", "check", "behind", "fixed"]);
+  });
+
+  it("doesn't compare a NetScaler release line with a build", () => {
+    const name = "Citrix NetScaler ADC";
+    expect(outcome("Citrix", name, [`${name} before 43.56`], [fix("43.56", name)], kit("Citrix NetScaler ADC or Gateway", "14.1-47.46"))).toBe("check");
+  });
+
+  it("asks for a check on a version older than the ones the maker lists", () => {
+    const listed = [`${FORTIOS} 7.4.0 to 7.4.8`, `${FORTIOS} 7.2.0 to 7.2.11`];
+    expect([fortios("7.0.5", ...listed), fortios("7.2.12", ...listed), fortios("7.4.9", ...listed)]).toEqual(["check", "check", "fixed"]);
+  });
+
+  it("asks for a check when the maker's range has no usable end, or is written as a comparison", () => {
+    expect(fortios("7.0.9", `${FORTIOS} from 7.0.1`)).toBe("check");
+    for (const line of ["Atlassian Confluence < 8.5.4", "Atlassian Confluence >= 8.0.0"]) for (const v of ["8.5.3", "8.5.4"]) expect(outcome("Atlassian", "Atlassian Confluence", [line], [], device([{ name: "Atlassian Confluence", version: v }]))).toBe("check");
+  });
+
+  it("reads both names in \"iOS and iPadOS\"", () => {
+    const both = "Apple iOS and iPadOS";
+    const phone = (v: string) => outcome("Apple", both, ["Apple iPadOS before 17.7.6", `${both} before 18.4`], [fix("17.7.6", "Apple iPadOS"), fix("18.4", both)], kit("Apple iPhone or iPad (iOS / iPadOS)", v));
+    expect([phone("18.3"), phone("18.4")]).toEqual(["behind", "fixed"]);
+  });
+
+  it("asks for a check between two release lines", () => {
+    const name = "VMware vCenter Server";
+    const at = (v: string) => outcome("VMware", name, [`${name} before 9.1.2`, `${name} before 10.0.3`], [fix("9.1.2", name), fix("10.0.3", name)], device([{ name, version: v }]));
+    expect([at("9.4.0"), at("9.1.2"), at("9.1.1"), at("10.0.3")]).toEqual(["check", "fixed", "behind", "fixed"]);
+  });
+
+  it("doesn't judge companion software by the main product's version, and leaves out updaters", () => {
+    const edge = (name: string) => outcome("Microsoft", "Microsoft Edge", ["Microsoft Edge (Chromium-based)"], [fix("143.0.3650.66", "Microsoft Edge (Chromium-based)")], device([{ name, version: "1.3.195.43" }]));
+    expect([edge("Microsoft Edge"), edge("Microsoft Edge WebView2 Runtime"), edge("Microsoft Edge Update")]).toEqual(["behind", "check", "none"]);
+    const sql = (name: string) => outcome("Microsoft", "Microsoft SQL Server", ["Microsoft SQL Server 2019 for x64-based Systems (GDR)"], [fix("15.0.2135.5", "Microsoft SQL Server 2019 for x64-based Systems (GDR)")], device([{ name, version: "15.0.2000.5" }]));
+    expect([sql("Microsoft SQL Server 2019 (64-bit)"), sql("Microsoft SQL Server 2019 T-SQL Language Service")]).toEqual(["behind", "check"]);
+  });
+});
+
 describe("matchOwned: Windows", () => {
   const WINDOWS = vuln({ vendor: "Microsoft", product: "Microsoft Windows", vendorFacts: [facts({ feed: "msrc", vendor: null, affected: ["Windows 11 Version 23H2 for x64-based Systems", "Windows Server 2016"], fixes: [fix("10.0.22631.4000", "Windows 11 Version 23H2 for x64-based Systems"), fix("10.0.14393.9784", "Windows Server 2016")] })] });
   const at = (osVersion: string) => states(WINDOWS, device([{ name: "Microsoft Windows Desktop Runtime - 8.0", version: "8.0.1" }], { osVersion }));
@@ -89,6 +140,8 @@ describe("matchOwned: Windows", () => {
     expect(at("10.0.22631.3447")).toEqual([["behind", "10.0.22631.4000"]]);
     expect(at("10.0.22631.4000")).toEqual([]);
     expect(at("10.0.26100.1")).toEqual([]);
+    // Older than what Microsoft still updates: it may have no fix at all.
+    expect(at("10.0.22621.3000")).toEqual([["check", null]]);
     expect(at("10.0.22631")).toEqual([["check", null]]);
   });
 
