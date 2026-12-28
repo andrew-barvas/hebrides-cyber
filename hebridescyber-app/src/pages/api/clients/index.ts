@@ -7,6 +7,7 @@ import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { logAuditEvent } from "@/lib/audit";
+import { clientReportsOf, type ClientsPage } from "@/lib/clientReports";
 import { createClient, keptClients, loadClients, summariseClients } from "@/lib/clients";
 import { clientName, requireAgency, respondClientFailure } from "@/lib/clientsHttp";
 import { loadPortfolioInput } from "@/lib/portfolioData";
@@ -37,9 +38,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return known.ok ? res.status(200).json(keptClients(known.clients, known.clientOf)) : respondClientFailure(res, known);
   }
   try {
-    const [input, known] = await Promise.all([loadPortfolioInput(supabaseAdmin, ownerId), loadClients(supabaseAdmin, ownerId)]);
+    const [input, known, scheduled] = await Promise.all([loadPortfolioInput(supabaseAdmin, ownerId), loadClients(supabaseAdmin, ownerId), clientReportsOf(supabaseAdmin, ownerId)]);
     if (!known.ok) return respondClientFailure(res, known);
-    return res.status(200).json(summariseClients(input, known.clients, known.clientOf));
+    if (!scheduled.ok) return respondClientFailure(res, scheduled);
+    const answer = summariseClients(input, known.clients, known.clientOf);
+    const page: ClientsPage = { ...answer, clients: answer.clients.map((c) => ({ ...c, report: scheduled.reports.get(c.id) ?? null })) };
+    return res.status(200).json(page);
   } catch (err) {
     return respondInternalError(res, "clients", err as Error, { publicMessage: "Could not load your clients. Try again." });
   }
