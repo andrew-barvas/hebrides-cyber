@@ -20,11 +20,12 @@ import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/alert";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
+import { CONTACT_LABEL, STATE_LABEL, authorisationEndsBeforeWindow, authorisationExpiryFor, canAuthorise, canStop, canTakeOut, formatWhen, testingAllowedNow } from "@/lib/engagementStatus";
 import { readinessOpen } from "@/lib/engagementReadiness";
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
 import EngagementComparisonSection from "./EngagementComparisonSection";
+import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementHandlingSection from "./EngagementHandlingSection";
 import EngagementReportSection from "./EngagementReportSection";
@@ -109,7 +110,8 @@ export default function EngagementStatusPage() {
   const now = testingAllowedNow(engagement, testingWindows, new Date());
   const included = scope.filter((s) => s.included);
   const tooEarlyToAuthorise = canAuthorise(engagement.state) && authorisationEndsBeforeWindow(engagement, new Date());
-  const excluded = scope.filter((s) => !s.included);
+  const excluded = scope.filter((s) => !s.included && !s.takenOut);
+  const takenOut = scope.filter((s) => s.takenOut);
 
   return (
     <>
@@ -297,9 +299,34 @@ export default function EngagementStatusPage() {
               ) : (
                 <span className="text-cybermuted">Not authorised</span>
               )}
+              {accessToken && canTakeOut(engagement.state) && (
+                <TakeSystemOut
+                  engagementId={engagement.id}
+                  host={s.host}
+                  accessToken={accessToken}
+                  onDone={async (message) => {
+                    setNotice(message);
+                    await load();
+                  }}
+                />
+              )}
             </li>
           ))}
         </ul>
+        {takenOut.length > 0 && (
+          <>
+            <h3 className="pt-2 font-semibold">Taken out part-way</h3>
+            <p className="text-sm text-cybermuted">Tested only until the time shown. Anything found before then stays in your report.</p>
+            <ul className="space-y-1 text-sm">
+              {takenOut.map((s) => (
+                <li key={s.host}>
+                  <span className="break-all font-mono">{s.host}</span>, {formatWhen(s.takenOut!.at)}
+                  {s.takenOut!.reason ? `: ${s.takenOut!.reason}` : ""}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         {excluded.length > 0 && (
           <>
             <h3 className="pt-2 font-semibold">Explicitly out of scope</h3>

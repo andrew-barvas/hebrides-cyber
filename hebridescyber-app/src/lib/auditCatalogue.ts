@@ -225,6 +225,7 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "engagement.aborted": show("testing", "Testing stopped", ["from", "authorisations_revoked"]),
   "engagement_scope.host_added": show("testing", "Address added to the test's scope", ["host", "included"]),
   "engagement_scope.host_removed": show("testing", "Address removed from the test's scope", ["host"]),
+  "engagement_scope.taken_out": show("testing", "System taken out of the test", ["host", "reason"]),
   "engagement_scope.refused": show("testing", "Address refused: outside what may be tested", ["host"]),
   "engagement_fix_date.proposed": show("testing", "Fix date offered", ["findings", "due_on", "from_team"]),
   "engagement_fix_date.agreed": show("testing", "Fix date agreed", ["findings", "from_team"]),
