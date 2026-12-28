@@ -135,3 +135,28 @@ describe("Webhooks", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load webhooks.");
   });
 });
+
+describe("the penetration test events", () => {
+  const list = (body: object) => fetchMock.mockImplementation(async () => reply(200, body));
+
+  it("aren't offered, or named, to an account without an engagement", async () => {
+    list({ webhooks: [hook("a")] });
+    const { container } = render(<Webhooks token="tok" />);
+    await screen.findByText(/hooks\.example\.test\/a/);
+    expect(container.textContent).not.toMatch(/penetration/i);
+  });
+
+  it("are offered unticked to one that has one", async () => {
+    list({ webhooks: [], engagement_options: true });
+    render(<Webhooks token="tok" />);
+    const boxes = await screen.findAllByRole("checkbox", { name: /^Penetration test: / });
+    expect(boxes).toHaveLength(3);
+    for (const box of boxes) expect(box).not.toBeChecked();
+  });
+
+  it("can be taken off a webhook that has one, whatever the account has now", async () => {
+    list({ webhooks: [hook("a", { events: ["scan.completed", "engagement.report_published"] })] });
+    render(<Webhooks token="tok" />);
+    expect(await screen.findByRole("checkbox", { name: /report published/ })).toBeChecked();
+  });
+});

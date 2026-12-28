@@ -14,6 +14,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { scoreCvss31 } from "@/lib/cvss";
 import { COVERAGE_LABEL, COVERAGE_LISTS, COVERAGE_STATUSES, areaName, byList, coverageProgress, type CoverageEntry, type CoverageListId, type CoverageStatus } from "@/lib/engagementCoverage";
+import { REPORT_ANCHORS } from "@/lib/engagementReportRules";
 import { RESPONSE_LABEL, type DefenceSummary } from "@/lib/engagementDefence";
 import type { ActivityEntry, LiveFinding } from "@/lib/engagementProgress";
 import type { LibraryEntry } from "@/lib/findingLibrary";
@@ -24,6 +25,7 @@ import type { EngagementState } from "@/lib/exploitability/types";
 import { toolOf } from "@/lib/toolImport/tools";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "../_shared";
+import EngagementChecklist from "./EngagementChecklist";
 import { LibraryList, LibraryPicker, SaveToLibrary, type LibraryAct } from "./FindingLibrary";
 import FindingScreenshots, { type ScreenshotAct } from "./FindingScreenshots";
 import ImportResults, { roomNote } from "./ImportResults";
@@ -91,15 +93,16 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
     <>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
       <CoverageForm key={JSON.stringify(data.coverage)} lists={data.lists} entries={data.coverage} disabled={busy} act={act} />
+      <EngagementChecklist engagementId={engagementId} token={token} coverage={data.coverage} />
       <FindingsPanel engagementId={engagementId} findings={data.findings} hosts={hosts} library={library} busy={busy} disabled={busy || !recordable} act={act} libraryAct={libraryAct} token={token} screenshotAct={screenshotAct} />
       <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} />
     </>
   );
 }
 
-function Panel({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+function Panel({ id, title, hint, children }: { id?: string; title: string; hint: string; children: ReactNode }) {
   return (
-    <section className="space-y-3 border-t border-cyberborder pt-4">
+    <section id={id} tabIndex={id ? -1 : undefined} className="space-y-3 border-t border-cyberborder pt-4">
       <CardTitle as="h3">{title}</CardTitle>
       <p className="text-sm text-cybermuted">{hint}</p>
       {children}
@@ -136,7 +139,7 @@ function CoverageForm({ lists, entries, disabled, act }: { lists: CoverageListId
     <>
     {/* Changing the lists loads the areas again, which would drop unsaved changes to them. */}
     <ListPicker lists={lists} disabled={disabled || changed.length > 0} unsaved={changed.length > 0} act={act} />
-    <Panel title="Test areas" hint={`${done} of ${applicable} done. The customer sees each area and its status. The report can't be published until every area is done or marked as not applying, with a reason.`}>
+    <Panel id={REPORT_ANCHORS.areas} title="Test areas" hint={`${done} of ${applicable} done. The customer sees each area and its status. The report can't be published until every area is done or marked as not applying, with a reason.`}>
       {groups.map((g) => (
       <div key={g.id} className="space-y-2">
       {groups.length > 1 && <h4 className="text-sm font-medium">{g.name}</h4>}
@@ -222,9 +225,9 @@ function FindingFields({ id, value, onChange, disabled }: { id: string; value: F
 
 function AreaSelect({ id, value, onChange, disabled }: { id: string; value: string; onChange: (v: string) => void; disabled: boolean }) {
   return (
-    <div className="space-y-1">
+    <div className="max-w-full space-y-1">
       <Label htmlFor={id}>Test area</Label>
-      <select id={id} className={cn(SELECT, "block")} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <select id={id} className={cn(SELECT, "block max-w-full")} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         <option value="">None</option>
         {COVERAGE_LISTS.map((l) => (
           <optgroup key={l.id} label={l.name}>
@@ -263,7 +266,7 @@ function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: F
   const [adding, setAdding] = useState<FindingDraft | null>(null);
   const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss31(d.cvssVector) !== null);
   return (
-    <Panel title="Findings" hint="Drafts are only for us. Confirming a finding shows it to the customer straight away, and it goes at the top of the report.">
+    <Panel id={REPORT_ANCHORS.findings} title="Findings" hint="Drafts are only for us. Confirming a finding shows it to the customer straight away, and it goes at the top of the report.">
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={disabled} onClick={() => void act("import_findings", {}, (r) => `${r.added} new finding${r.added === 1 ? "" : "s"} brought in as drafts.${roomNote(r.leftOut)}`)}>
           Bring in scan findings
@@ -365,6 +368,7 @@ function ActivityPanel({ activity, defence, hosts, disabled, act }: { activity: 
   const startedAt = adding ? fromLocalInput(adding.startedAt) : null;
   return (
     <Panel
+      id={REPORT_ANCHORS.log}
       title="Test log and defence check"
       hint="What was run and when. Once shared, the customer looks for each entry in their own logs and says whether anything noticed. Share it after testing if the point is to see whether they notice unprompted. Sharing can't be undone."
     >

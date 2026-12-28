@@ -193,6 +193,36 @@ describe("recording a retest", () => {
     expect(after.items.map((i: { id: string }) => i.id)).toEqual([LOW]);
   });
 
+  it.each(["published", "acknowledged"])("keeps a copy of a %s report with each result and each correction", async (status) => {
+    db.tables.engagement_reports[0].status = status;
+    const { json } = await ask();
+    await record(json.id);
+    const kept = () => (db.tables.engagement_report_versions ?? []).map((v) => JSON.parse(String(v.content)).findings.find((f: { title: string }) => f.title === itemRow(HIGH).title).retest);
+    expect(kept()).toMatchObject([{ status: "fixed", note: "Gone" }]);
+    expect(h.audit.mock.calls.at(-1)![1]).toMatchObject({ action: "engagement_retest.recorded", metadata: { version: 1, sha256: expect.any(String) } });
+    await record(json.id, { results: [{ itemId: HIGH, result: "still_present", note: "Came back" }, { itemId: LOW, result: "still_present", note: "Still there" }] });
+    expect(kept()).toMatchObject([{ status: "fixed" }, { status: "still_present", note: "Came back" }]);
+  });
+
+  it("keeps the result when no copy could be kept, says so, and keeps one when it is recorded again", async () => {
+    db.tables.webhooks = [{ id: "w1", owner: "o1", events: ["engagement.retest_recorded"], disabled_at: null }];
+    const { json } = await ask();
+    db.failing.engagement_report_versions = { message: "disk full" };
+    const { status, json: answer } = await record(json.id);
+    expect(status).toBe(500);
+    expect(answer.error).toMatch(/results are saved.*no copy.*disk full.*record them again with/);
+    expect(itemRow(HIGH).retest_status).toBe("fixed");
+    const emails = h.email.mock.calls.filter((c) => c[0].subject.includes("your retest is done"));
+    expect(emails).toHaveLength(1);
+    expect(h.audit.mock.calls.some((c) => c[1].action === "engagement_retest.recorded")).toBe(true);
+    db.failing = {};
+    expect((await record(json.id)).status).toBe(200);
+    expect(db.tables.engagement_report_versions).toHaveLength(1);
+    // Told once, the first time: recording them again is a correction.
+    expect(db.tables.webhook_deliveries).toHaveLength(1);
+    expect(h.email.mock.calls.filter((c) => c[0].subject.includes("your retest is done"))).toHaveLength(1);
+  });
+
   it("needs a result for every finding, tested while permission lasted", async () => {
     const { json } = await ask();
     const one = { itemId: HIGH, result: "fixed", note: "Gone" };
@@ -204,6 +234,16 @@ describe("recording a retest", () => {
     expect((await record(json.id, { testedAt: new Date(Date.now() + 40 * 24 * HOUR).toISOString() })).status).toBe(400);
     expect((await record(uuid(99))).status).toBe(404);
     expect(itemRow(HIGH).retest_status).toBe("not_retested");
+  });
+
+  it("queues one webhook event for the results, and none for a correction", async () => {
+    db.tables.webhooks = [{ id: "w1", owner: "o1", events: ["engagement.retest_recorded"], disabled_at: null }];
+    const { id } = (await ask()).json;
+    expect(db.tables.webhook_deliveries ?? []).toEqual([]);
+    expect((await record(id)).status).toBe(200);
+    expect((await record(id)).status).toBe(200);
+    expect(db.tables.webhook_deliveries).toHaveLength(1);
+    expect(JSON.stringify(db.tables.webhook_deliveries)).not.toMatch(/a\.example|Still there|Gone/);
   });
 
   it("lets only the latest be corrected, without a second email", async () => {
