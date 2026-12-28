@@ -16,7 +16,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { hasTwoFactorSession } from "@/lib/adminAuth";
 import { respondInternalError } from "@/lib/apiError";
-import { clientNameFor } from "@/lib/clients";
+import { clientFor } from "@/lib/clients";
 import { subscriptionGrants } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { renderExecutiveReportHtml } from "@/lib/executiveReport";
@@ -88,10 +88,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const { index: triage } = await loadTriageIndexForTarget(supabaseAdmin, owner as string, targetUrl);
   const results = (scanResult.results ?? null) as Record<string, unknown> | null;
 
-  // A name that can't be read leaves the line out: the report itself is unaffected.
-  const clientName = subscriptionGrants(ownerSub, "agency")
-    ? ((await clientNameFor(supabaseAdmin, owner as string, targetUrl).catch((err: Error) => {
-        console.error("[generate-report] client name:", err.message);
+  // A client that can't be read leaves the line out: the report itself is unaffected.
+  const client = subscriptionGrants(ownerSub, "agency")
+    ? ((await clientFor(supabaseAdmin, owner as string, targetUrl).catch((err: Error) => {
+        console.error("[generate-report] client:", err.message);
         return null;
       })) ?? undefined)
     : undefined;
@@ -110,7 +110,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     showExploitability,
     showThreatWatch,
     branding,
-    clientName,
+    clientName: client?.name,
+    clientLogoUrl: client?.logoUrl ?? undefined,
   });
 
   // A configured brand_logo_url is fetched during render — an https URL we

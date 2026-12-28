@@ -103,6 +103,8 @@ export const AUDIT_CATALOGUE: Record<string, CatalogueEntry> = {
   "client.created": show("sites", "Client added", ["name"]),
   "client.updated": show("sites", "Client changed", ["name", "archived", "sites"]),
   "client.sites_chosen": show("sites", "Client's sites chosen", ["client", "sites"]),
+  "client.logo_changed": show("sites", "Client's logo changed", ["name"]),
+  "client.logo_removed": show("sites", "Client's logo removed", ["name"]),
   "client.deleted": show("sites", "Client deleted", ["name"]),
   "client.report_scheduled": show("sites", "Client's report scheduled", ["frequency", "recipients"]),
   "client.report_stopped": show("sites", "Client's scheduled report stopped"),
