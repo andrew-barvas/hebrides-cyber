@@ -29,6 +29,8 @@ export type PortfolioInput = {
   sites: PortfolioSiteInput[];
   triage: TriageIndex;
   branding?: ReportBranding;
+  /** Set when the report covers one of the agency's clients (clients.ts), not every site. */
+  clientName?: string;
   now?: Date;
   /** Days the change column and chart cover (default TREND_DAYS). */
   trendDays?: number;
@@ -204,7 +206,7 @@ export function renderPortfolioReportHtml(input: PortfolioInput): string {
     : "";
 
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8" /><title>${e(brandName)} — security portfolio</title>
+<html lang="en"><head><meta charset="utf-8" /><title>${e(brandName)} — ${input.clientName ? "security report" : "security portfolio"}</title>
 <style>
   @page { size: A4; margin: 18mm 16mm; }
   body { font-family: Arial, Helvetica, sans-serif; color: ${REPORT_TEXT}; font-size: 12px; line-height: 1.45; }
@@ -226,7 +228,7 @@ export function renderPortfolioReportHtml(input: PortfolioInput): string {
   .foot { margin-top: 26px; border-top: 1px solid #d5dde5; padding-top: 8px; font-size: 10px; color: ${REPORT_MUTED}; }
 </style></head>
 <body>
-  <div class="head">${logo ? `<img src="${e(logo)}" alt="" />` : ""}<div><h1>Security portfolio</h1><div class="muted">${e(brandName)} · ${summary.sites.length} site${summary.sites.length === 1 ? "" : "s"} · generated ${e(generated)}</div></div></div>
+  <div class="head">${logo ? `<img src="${e(logo)}" alt="" />` : ""}<div><h1>${input.clientName ? "Security report" : "Security portfolio"}</h1><div class="muted">${e(brandName)}${input.clientName ? ` · Prepared for ${e(input.clientName)}` : ""} · ${summary.sites.length} site${summary.sites.length === 1 ? "" : "s"} · generated ${e(generated)}</div></div></div>
 
   <div class="overview">
     <div class="score"><b>${summary.averageScore ?? "—"}</b><span>average score across ${summary.scanned} scanned site${summary.scanned === 1 ? "" : "s"}</span></div>

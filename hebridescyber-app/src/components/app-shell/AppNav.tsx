@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { Bell, CircleUser, ClipboardList, Crosshair, LayoutDashboard, LifeBuoy, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Telescope, Timer, TrendingUp, type LucideIcon } from "lucide-react";
+import { Bell, Building2, CircleUser, ClipboardList, Crosshair, LayoutDashboard, LifeBuoy, ListChecks, ListTodo, Plug, Plus, Radar, ScanSearch, Server, ShieldCheck, Telescope, Timer, TrendingUp, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { Plan } from "@/components/PlanUpsell";
-import { PLAN_LABELS, isLookoutPlan } from "@/lib/planAccess";
+import { PLAN_LABELS, isLookoutPlan, planIncludes } from "@/lib/planAccess";
 
 /** `group` is the sidebar heading an item sits under: a product, or what the page is for. */
 type NavItem = { href: string; label: string; icon: LucideIcon; group?: string };
@@ -39,12 +39,15 @@ const LOOKOUT_ITEM: NavItem = { href: "/dashboard/lookout", label: "Reports", ic
 /** The way to an engagement's stop button (EngagementBanner.tsx). High in the list, so a phone shows it without scrolling far. */
 const TESTING_ITEM: NavItem = { href: "/dashboard/engagements", label: "Testing engagements", icon: Crosshair };
 
-type NavOptions = { threatWatch?: boolean; lookout?: boolean; testing?: boolean };
+/** An agency's clients (clients.ts), on the plan that has them. */
+const CLIENTS_ITEM: NavItem = { href: "/dashboard/clients", label: "Clients", icon: Building2 };
 
-export function navItems({ threatWatch = false, lookout = false, testing = false }: NavOptions = {}): readonly NavItem[] {
+type NavOptions = { clients?: boolean; threatWatch?: boolean; lookout?: boolean; testing?: boolean };
+
+export function navItems({ threatWatch = false, lookout = false, testing = false, clients = false }: NavOptions = {}): readonly NavItem[] {
   const top = NAV_ITEMS.findIndex((i) => i.group);
   const at = NAV_ITEMS.findIndex((i) => i.group === "Compliance");
-  return [...NAV_ITEMS.slice(0, top), ...(testing ? [TESTING_ITEM] : []), ...NAV_ITEMS.slice(top, at), ...(threatWatch ? [THREATS_ITEM] : []), ...(lookout ? [LOOKOUT_ITEM] : []), ...NAV_ITEMS.slice(at)];
+  return [...NAV_ITEMS.slice(0, top), ...(clients ? [CLIENTS_ITEM] : []), ...(testing ? [TESTING_ITEM] : []), ...NAV_ITEMS.slice(top, at), ...(threatWatch ? [THREATS_ITEM] : []), ...(lookout ? [LOOKOUT_ITEM] : []), ...NAV_ITEMS.slice(at)];
 }
 
 /** Consecutive items with the same heading, in order. */
@@ -104,10 +107,11 @@ function PlanBadge({ summary }: { summary: PlanSummary }) {
 
 const groupId = (group: string) => `app-nav-${group.toLowerCase().replace(/\s+/g, "-")}`;
 
+const hasClients = (summary: PlanSummary) => Boolean(summary && (planIncludes(summary.plan, "agency") || planIncludes(summary.billingPlan, "agency")));
 const hasLookout = (summary: PlanSummary) => Boolean(summary && isLookoutPlan(summary.billingPlan));
 
 export function AppSidebar({ summary, className, threatWatch = false, testing = false }: { summary: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean }) {
-  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary) });
+  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: hasClients(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   return (
     <aside className={cn("w-52 shrink-0", className)}>
@@ -151,7 +155,7 @@ export function AppSidebar({ summary, className, threatWatch = false, testing = 
 /** Below lg: a horizontally scrolling row instead of a second hamburger — the
  *  global Header already owns one, and two stacked menus is a known trap. */
 export function AppMobileNav({ summary = null, className, threatWatch = false, testing = false }: { summary?: PlanSummary; className?: string; threatWatch?: boolean; testing?: boolean }) {
-  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary) });
+  const items = navItems({ threatWatch, testing, lookout: hasLookout(summary), clients: hasClients(summary) });
   const active = activeNavHref(usePathname() ?? "", items);
   const row = useRef<HTMLElement>(null);
   // Bring the current page's pill into view: later items start off-screen.

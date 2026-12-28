@@ -1,7 +1,8 @@
 // GET /api/portfolio-report — every site the account monitors, in one
 // client-ready PDF (src/lib/portfolioReport.ts): worst site first, issues
 // shared across sites, top priorities per site, white-labelled with the
-// Agency's branding. `?format=html` returns the same report as HTML.
+// Agency's branding. `?client=<id>` covers one client's sites and names them
+// (src/lib/clients.ts). `?format=html` returns the same report as HTML.
 //
 // Agency plan (planAccess.ts), session or API key (agencies automate their
 // monthly client packs), rate-limited. The PDF is drawn by htmlPdf.ts
@@ -12,6 +13,7 @@ import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { planGate } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
+import { loadClients, sitesOfClient } from "@/lib/clients";
 import { loadPortfolioInput } from "@/lib/portfolioData";
 import { renderPortfolioReportHtml } from "@/lib/portfolioReport";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
@@ -37,6 +39,14 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     input = await loadPortfolioInput(supabaseAdmin, caller.ownerId);
   } catch (err) {
     return respondInternalError(res, "portfolio-report", err as Error, { publicMessage: "Could not load your sites — try again." });
+  }
+  if (req.query.client !== undefined) {
+    const known = await loadClients(supabaseAdmin, caller.ownerId);
+    if (!known.ok) return respondInternalError(res, "portfolio-report", { message: known.error }, { publicMessage: "Could not load your clients. Try again." });
+    const client = known.clients.find((c) => c.id === req.query.client);
+    if (!client) return res.status(404).json({ error: "Client not found", code: "no_client" });
+    input = { ...sitesOfClient(input, known.clientOf, client.id), clientName: client.name };
+    if (input.sites.length === 0) return res.status(404).json({ error: "This client has no monitored sites yet.", code: "no_client_sites" });
   }
   if (input.sites.length === 0) {
     return res.status(404).json({ error: "No monitored sites yet. Add sites under Assets first.", code: "no_sites" });
