@@ -91,7 +91,7 @@ describe("action scan comment", () => {
 
   it("puts the worst first, and shows a site's own words as plain text that mentions nobody", () => {
     const body = buildScanComment(scan([{ status: "new", severity: "low", title: "Low" }, { status: "new", severity: "critical", title: "@octocat <img>\n| x" }]), where);
-    expect(body.split("\n")[0].match(/-->/g)).toHaveLength(1);
+    expect(body.split("\n")[0].split("-->")).toHaveLength(2);
     expect(body).toContain("| critical ⛔ | @\u200boctocat \\<img\\> \\| x |");
     expect(body.indexOf("critical")).toBeLessThan(body.indexOf("| low"));
   });
