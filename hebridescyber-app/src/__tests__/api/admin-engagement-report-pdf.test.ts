@@ -10,6 +10,7 @@ const { requireAdminMock, loadMock, brandingMock, pdfMock } = vi.hoisted(() => (
 }));
 
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: requireAdminMock, supabaseAdmin: {} }));
+vi.mock("@/lib/engagementReportVersions", () => ({ versionOf: vi.fn(async () => ({ ok: true, data: { version: 4, sha256: "a", matches: true } })) }));
 vi.mock("@/lib/htmlPdf", () => ({ renderHtmlPdf: pdfMock }));
 vi.mock("@/lib/engagementReportPdf", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/engagementReportPdf")>()),
@@ -62,6 +63,12 @@ describe("GET /api/admin/engagement-report-pdf", () => {
     expect(res._getStatusCode()).toBe(200);
     expect(res.getHeader("Content-Type")).toContain("text/html");
     expect(res._getData()).toContain("Security testing report");
+  });
+
+  it("says which kept copy a published report is, and nothing for a draft", async () => {
+    expect((await call({ id: RID, format: "html" }))._getData()).not.toMatch(/version \d/);
+    loadMock.mockResolvedValue(loaded("published"));
+    expect((await call({ id: RID, format: "html" }))._getData()).toContain("The report as kept in version 4.");
   });
 
   it("returns a PDF, named as a draft while it is one", async () => {

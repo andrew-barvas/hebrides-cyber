@@ -158,7 +158,7 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §3.8, §4.5 and [`ASSET-REGISTER.m
 | `threat_exposure_mitigations` | Compensating controls on an exposure, with who and when. Removing one keeps the row | The account and its team read. No client writes |
 | `threat_exposures` (092, extended) | Gains `priority` (0 to 100) and `priority_reason` | Unchanged |
 | `threat_risk_acceptances` (097, extended) | Gains `kind` (`accept_risk`, or `not_affected` for phase 7b) | Unchanged |
-| `scheduled_reports` (extended) | Gains `kind` (`scan` by default), `threat_view_id` and `sections`, for phase 7b | Unchanged |
+| `scheduled_reports` (extended) | Gains `kind` (`scan` by default), `threat_view_id` and `sections`, for phase 7b. Migration 170 adds kind `client` and `client_id`: one a client, deleted with it, and the key on (client, owner) stops it naming another account's | Unchanged |
 
 `threat_exposure_matches()`, `threat_exposure_page()` and `threat_exposure_groups()` are the list's queries, for the service role only. `cleanup-retention.ts` deletes a personal view once its maker's login is gone.
 
@@ -172,7 +172,8 @@ Design: [`THREAT-WATCH.md`](THREAT-WATCH.md) §7, §8, §9. Written by the servi
 | `pulse_days` (143) | One row an account a day: Pulse's counts, with null for a part that couldn't be read. No hostnames or findings | Service role only; read through `/api/pulse` |
 | `threat_searches` (142) | A person's saved searches of the public threat list: the filters, what each has listed before, and when it was last in an email | Service role only; read and changed through `/api/threat-searches` |
 | `threat_follows` (162) | What people follow on the public threat list without an account: email address, filters, the link's token, when they confirmed, and what has been listed before. Deleted when they stop, or after 7 days unconfirmed | Service role only; changed through `/api/threat-follows` |
-| `threat_changes` (123) | One row per change to a published threat: a CVE's EPSS score jumped, or a source changed its fix advice. Unique per threat, CVE, kind and new value | Service role only |
+| `threat_changes` (123) | One row per change to a published threat: a CVE's EPSS score jumped, a source changed its fix advice, or (167) it reached a new stage: exploit code public, on CISA's list, used in ransomware. Unique per threat, CVE, kind and new value | Service role only |
+| `sla_policies.threat_important_days` (167) | Days to fix a threat on an asset marked high importance, 1 to 14. Null: the usual deadline | As `sla_policies` |
 | `threat_change_alerts` (123) | Who was told about a change, per channel, with attempts | Service role only |
 | `threat_alerts` | The dedupe ledger: unique per owner, threat, asset and verdict level (1 Possibly exposed, 2 Exposed), with the channels delivered, attempts, `notified_at`, `gave_up_at` and the escalation stamps | The owner reads. No client writes |
 | `webhook_deliveries` | Queued webhook events: unique per webhook and `event_id`, `status` (`pending`/`delivering`/`succeeded`/`dead`), attempt, next attempt, last response. Claimed by `claim_webhook_deliveries()` | The owner reads. No client writes |
@@ -196,6 +197,8 @@ Design: [`ASSET-REGISTER.md`](ASSET-REGISTER.md) §5.1. Code in `src/lib/assetRe
 | `asset_list_checks` | The nightly comparison of the register with Threat Watch's list and the estate map's (migration 124): one row per (owner, day, list) with `ok`, counts, and the unexplained differences in `detail`. Kept 120 days | Service role only (RLS on, no policies) |
 | `trials` (158) | Who has had a free trial, of which website, its last day and when we reminded them. One row an account and one a website. `start_trial()` writes it with the plan. Goes with the account | Service role only; read through `/api/account/trial` |
 | `trial_sites` (160) | A SHA-256 of each website that has had a free trial, and when. No link to an account, so it outlives one: a website gets one trial a year. `start_trial()` writes it; the nightly clean-up deletes it after 365 days | Service role only |
+| `clients` (166) | An agency's own list of clients: a name and whether it is archived. A label only: gives nobody access, holds no contact details | Service role only; read and changed through `/api/clients` |
+| `client_sites` (166) | Which client each of the account's sites belongs to, one a host. The key on (client, owner) stops a site pointing at another account's client | Service role only; read and changed through `/api/clients` |
 | `usage_monthly` (163) | API calls and AI calls an account made in a month (UTC): one row an account, month and kind. `count_usage()` adds one; `account_usage()` reads a month, working out scans and scan time from `scans` and `scan_jobs`. No keys, addresses, prompts or answers | Service role only; read through `/api/account/usage` |
 | `free_check_days` | How many free checks finished each day (migration 155): a date and a number, nothing about the site or who asked. `count_free_check()` adds one; `weekly_funnel()` reads it with the sign-up, first-proof and first-payment totals | Service role only (RLS on, no policies) |
 
@@ -230,6 +233,7 @@ erDiagram
     engagement_reports ||--o{ engagement_report_items : contains
     engagement_reports ||--o{ engagement_report_versions : "kept as published"
     engagements ||--o{ engagement_coverage : "test areas"
+    engagements ||--o{ engagement_checklist : "tests in each area"
     engagements ||--o{ engagement_findings : "confirmed as we go"
     engagements ||--o{ engagement_activity : "test log"
     engagements ||--o{ engagement_finding_work : "who is fixing it"
@@ -238,6 +242,7 @@ erDiagram
     engagement_report_items ||--o{ engagement_retest_items : "tested again"
     engagements ||--o{ engagement_letters : "proved by"
     engagements ||--o{ engagement_secrets : "sealed, erased at the end"
+    engagement_findings ||--o{ engagement_screenshots : "shown by"
     engagements ||--o{ engagement_messages : "talked about in"
     engagements ||--o{ engagement_alerts : "told about once"
     engagement_requests o|--o| engagements : "booked as"
@@ -370,7 +375,7 @@ flowchart TB
     T1[Tier 1 - owner read + owner write via RLS:<br/>scans, monitored_targets, verifications, repo_connections,<br/>api_keys, webhooks, subscriptions webhook URLs]:::t1
     T2[Tier 2 - owner read, SERVICE-ROLE write only:<br/>scan_results, scan_jobs, finding_lifecycle, finding_triage,<br/>asset_inventory, dns_snapshots, emerging_threat_alerts,<br/>lookalike_domains, ticket_links, deletion_requests,<br/>m365_tenants - tenant ID only, no secret,<br/>exploitability_assessments, engagements, engagement_scope_hosts,<br/>engagement_contacts, engagement_testing_windows,<br/>exploit_chains, exploit_simulations,<br/>finding_comments - team members read too]:::t2
     T3[Tier 3 - validate-before-save, service-role write:<br/>ticket_integrations, oncall, siem_integrations,<br/>cloud_credentials, target_auth_credentials,<br/>uptime_integrations - key encrypted, no client policy,<br/>workspace_connections - refresh token sealed, no client policy]:::t3
-    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items, lookout_report_versions, certificate_reminders, pulse_days, trials, trial_sites, usage_monthly,<br/>engagement_report_versions, threat_changes, threat_change_alerts, chat_alert_failures,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_finding_work, engagement_finding_returns,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts, finding_library<br/>read and written only through API routes]:::t4
+    T4[Tier 4 - no client policy at all:<br/>audit_logs, contact_enquiries,<br/>report_shares no public SELECT - token-match route only,<br/>finding_assignments, finding_work_status,<br/>lookout_reports, lookout_report_items, lookout_report_versions, certificate_reminders, pulse_days, trials, trial_sites, usage_monthly,<br/>clients, client_sites,<br/>engagement_report_versions, threat_changes, threat_change_alerts, chat_alert_failures,<br/>engagement_reports, engagement_report_items,<br/>engagement_coverage, engagement_checklist, engagement_findings, engagement_activity,<br/>engagement_retests, engagement_retest_items, engagement_letters,<br/>engagement_secrets - values sealed -,<br/>engagement_finding_work, engagement_finding_returns,<br/>engagement_requests, engagement_messages,<br/>engagement_alerts, engagement_screenshots, finding_library,<br/>engagement_readiness, engagement_risk_decisions,<br/>testers, tester_qualifications, engagement_testers<br/>read and written only through API routes]:::t4
     N1["Secrets at rest: Tier-3 tokens, keys, session cookies and cloud credentials<br/>are sealed with AES-256-GCM on write (credentialEncryption.ts); legacy plaintext rows<br/>are rewritten by encrypt-stored-secrets.yml. S-1/S-2 are fixed in code; OT-05 confirms the key in Azure"]:::t3
     N3["No CVE tables: 069's cve_cpe_matches, cve_records, cve_index_state dropped in 081.<br/>The index is objects in the Supabase Storage bucket cve-index"]:::t2
     N2["Dead schema: organizations, org_members, rbac, sso_providers<br/>migrations 034-036 - zero code importers. No multi-org/MSP tenancy exists."]:::t4

@@ -14,6 +14,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Label } from "@/components/ui/input";
 import { FixDates } from "@/components/engagements/FixDates";
 import { MessageThread } from "@/components/engagements/MessageThread";
+import { ReadinessList } from "@/components/engagements/ReadinessList";
+import { RiskDecisions } from "@/components/engagements/RiskDecisions";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminEngagementSummary, ContactKind, EngagementView, ScopeChanges, WindowProblem } from "@/lib/engagements";
 import { NEXT_STATE, SCOPE_REFUSAL_TEXT, SHA256, WINDOW_PROBLEM_TEXT, describeBlockers, describeRefusal, editedDates, fromLocalInput, parseHosts, passiveRunWarning, toLocalInput } from "@/lib/engagementAdmin";
@@ -30,6 +32,8 @@ import EngagementTotalsBar from "./EngagementTotalsBar";
 import RecheckPlanPanel from "./RecheckPlanPanel";
 import RepeatEngagementPanel from "./RepeatEngagementPanel";
 import ScopePicker from "./ScopePicker";
+import ExploitReadinessPanel from "./ExploitReadinessPanel";
+import TestersPanel, { EngagementTesters } from "./TestersPanel";
 
 type Row = AdminEngagementSummary & { owner_email: string | null };
 type Customer = { id: string; email: string | null };
@@ -127,6 +131,8 @@ export default function EngagementsTab({ token }: { token: string }) {
   return (
     <div className="space-y-6">
       {totals !== undefined && <EngagementTotalsBar totals={totals} />}
+      <ExploitReadinessPanel token={token} />
+      <TestersPanel token={token} />
       <EngagementRequestsPanel
         token={token}
         onBooked={(id) => {
@@ -423,6 +429,14 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
 
       <WindowsSection key={`w-${view.testingWindows.map((w) => w.id).join()}`} view={view} editable={editable} busy={busy} send={send} id={id} onDirty={markDirty} />
 
+      <Section title="Who is testing">
+        <EngagementTesters engagementId={id} ended={e.state === "closed" || e.state === "aborted"} token={token} />
+      </Section>
+
+      <Section title="Getting ready (the customer&apos;s answers)">
+        <ReadinessList engagementId={id} accessToken={token} asTeam />
+      </Section>
+
       <Section title="Messages and alerts">
         <MessageThread engagementId={id} accessToken={token} asTeam />
       </Section>
@@ -437,6 +451,10 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
 
       <Section title="Fix dates">
         <FixDates engagementId={id} accessToken={token} asTeam />
+      </Section>
+
+      <Section title="Accepted risks">
+        <RiskDecisions engagementId={id} accessToken={token} asTeam />
       </Section>
 
       <EngagementRetestPanel engagementId={id} token={token} />
@@ -699,16 +717,16 @@ function SignedSection({ view, editable, busy, patch, onDirty }: { view: Engagem
           )}
         </div>
       </fieldset>
-      <fieldset className="space-y-2" disabled={!editable}>
+      <fieldset className="min-w-0 space-y-2" disabled={!editable}>
         <legend className="text-sm font-medium">Rules of engagement</legend>
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label htmlFor="eng-roe-ref">Document reference and version</Label>
             <Input id="eng-roe-ref" value={roe.documentRef} onChange={(ev) => setRoe({ ...roe, documentRef: ev.target.value })} className="w-64" />
           </div>
-          <div className="space-y-1">
+          <div className="max-w-full space-y-1">
             <Label htmlFor="eng-roe-sha">SHA-256 of the signed file (optional)</Label>
-            <Input id="eng-roe-sha" value={roe.documentSha256} onChange={(ev) => setRoe({ ...roe, documentSha256: ev.target.value })} aria-invalid={!shaOk} className="w-96 font-mono text-xs" />
+            <Input id="eng-roe-sha" value={roe.documentSha256} onChange={(ev) => setRoe({ ...roe, documentSha256: ev.target.value })} aria-invalid={!shaOk} className="w-96 max-w-full font-mono text-xs" />
           </div>
           <DateField id="eng-roe-at" label="Rules signed" value={roe.signedAt} onChange={(v) => setRoe({ ...roe, signedAt: v })} disabled={!editable} />
           <div className="space-y-1">

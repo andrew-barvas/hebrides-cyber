@@ -1,6 +1,6 @@
 // What an account uses in a month (CO-01, migration 163): scans, scan time, API
-// calls and AI calls, with its sites and devices now. Information only: nothing
-// reads these figures to limit, charge or hold back anything.
+// calls and AI calls, with its sites and devices now. Nothing is
+// charged by them. ai/allowance.ts reads the AI calls for its monthly ceiling.
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type UsageKind = "api_call" | "ai_call";
@@ -45,7 +45,8 @@ type Row = { scans: number; scan_seconds: number; api_calls: number | null; ai_c
 export async function loadAccountUsage(sb: SupabaseClient, owner: string, now = new Date()): Promise<AccountUsage> {
   const months = usageMonths(now);
   const [sites, allowed, devices, ...used] = await Promise.all([
-    sb.from("monitored_targets").select("id", { count: "exact", head: true }).eq("owner", owner),
+    // A paused site isn't scanned and doesn't use the plan's allowance.
+    sb.from("monitored_targets").select("id", { count: "exact", head: true }).eq("owner", owner).is("paused_at", null),
     sb.rpc("monitored_targets_cap", { p_owner: owner }),
     sb.from("agent_devices").select("id", { count: "exact", head: true }).eq("owner", owner).is("revoked_at", null),
     ...months.map((m) => sb.rpc("account_usage", { p_owner: owner, p_month: m })),

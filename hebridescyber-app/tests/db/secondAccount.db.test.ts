@@ -13,10 +13,14 @@ import { randomUUID } from "node:crypto";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { NextApiHandler } from "next";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createMocks } from "node-mocks-http";
+import { mintApiKey } from "../../src/lib/apiKeys";
+import { API_SCOPES } from "../../src/lib/apiScopes";
+import { TOOLS } from "../../src/lib/assistant/tools";
 import { DB_TESTS_ENABLED, createTestDb, type TestDb } from "./harness";
 import { POSTGREST_BIN, startPostgrest, type Postgrest } from "./postgrest";
 
@@ -79,7 +83,7 @@ const NOT_OURS: Record<string, string> = {
   "work/index": "Filters the caller's own list by person.",
 };
 /** How a route outside the path list takes an id, or lets a caller name another account. */
-const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(/;
+const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account|client)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(/;
 
 type Ids = Record<string, string>;
 type Case = { route: string; method: string; query: (i: Ids) => Record<string, string>; body?: (i: Ids) => unknown; /** No single record to refuse: the answer only has to leave Ann's data out. */ listing?: true; /** Answers the same whether or not there was anything to change, so only the database can tell. */ silent?: true; /** Other answers that also refuse. */ refusals?: number[]; /** What the owner's call stops at, past the ownership check. */ owner?: number; /** For our own staff: refused to every customer, the owner included. */ staff?: true };
@@ -106,10 +110,15 @@ const CASES: Case[] = [
   c("engagements/[id]/index", "GET", "engagement"),
   c("engagements/[id]/activity", "GET", "engagement"),
   c("engagements/[id]/progress", "GET", "engagement"),
+  // The owner gets past the check, then stops: there is no file store here.
+  { route: "engagements/[id]/screenshots", method: "GET", query: (i) => ({ id: i.engagement, screenshot: i.screenshot }), owner: 500 },
   c("engagements/[id]/handling", "GET", "engagement"),
   c("engagements/[id]/letters", "GET", "engagement"),
   c("engagements/[id]/fix-dates", "GET", "engagement"),
   c("engagements/[id]/messages", "GET", "engagement"),
+  c("engagements/[id]/readiness", "GET", "engagement"),
+  c("engagements/[id]/risks", "GET", "engagement"),
+  c("engagements/[id]/testers", "GET", "engagement"),
   c("engagements/[id]/report", "GET", "engagement"),
   c("engagements/[id]/comparison", "GET", "engagement"),
   c("engagements/[id]/report-json", "GET", "engagement"),
@@ -125,8 +134,14 @@ const CASES: Case[] = [
   { ...c("engagements/[id]/scope", "POST", "booked", () => ({ add: [{ host: `new.${HOST}`, included: true }] })), staff: true },
   { ...c("engagements/[id]/contacts", "PUT", "booked", () => ({ contacts: [{ kind: "technical", name: "Ann", email: "ann@example.test" }] })), staff: true },
   { ...c("engagements/[id]/windows", "PUT", "booked", () => ({ windows: [{ startsAt: at(1), endsAt: at(1.2) }] })), staff: true },
+  c("engagements/[id]/readiness", "POST", "booked", () => ({ item: "backups", status: "ready" })),
+  // No such finding: the owner is told so, and the other account that there is no engagement.
+  { ...c("engagements/[id]/risks", "POST", "booked", (i) => ({ action: "end", decisionId: i.booked })), owner: 409 },
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
   c("exploitability/assessments/[id]", "GET", "assessment"),
+  c("v1/engagements/[id]", "GET", "engagement"),
+  c("v1/engagements/[id]/findings", "GET", "engagement"),
+  c("v1/engagements/[id]/report", "GET", "engagement"),
   c("kit-watch/[id]", "PATCH", "kit", () => ({ label: "Office" })),
   c("kit-watch/alerts/[id]", "PATCH", "kitAlert", () => ({ patchedOn: null, note: "Looked at" })),
   c("kit-watch/[id]", "DELETE", "kit"),
@@ -168,6 +183,10 @@ const CASES: Case[] = [
   c("trust-documents/requests/[id]", "POST", "docRequest", () => ({ decision: "decline" })),
   c("trust-documents/[id]", "PATCH", "document", () => ({ title: "Renamed" })),
   c("trust-documents/[id]", "DELETE", "document"),
+  c("clients/[id]", "PATCH", "client", () => ({ name: "Renamed" })),
+  c("clients/[id]/report", "PUT", "client", () => ({ frequency: "monthly", recipients: ["ann@example.test"] })),
+  c("clients/[id]/report", "DELETE", "client"),
+  c("clients/[id]", "DELETE", "client"),
   c("fix-plans/[id]", "DELETE", "plan"),
   c("v1/scans/[id]", "GET", "scan"),
   c("v1/scans/[id]/compliance", "GET", "scan"),
@@ -205,6 +224,7 @@ const ID_ELSEWHERE: Case[] = [
   account("threats/exposures/index"),
   account("threats/exposures/options"),
   account("threats/index"),
+  account("threats/listed"),
   account("threats/report/index"),
   account("threats/report/schedules"),
   account("threats/trends"),
@@ -215,6 +235,7 @@ const ID_ELSEWHERE: Case[] = [
   ask("exploitability/chains/index", (i) => ({ engagementId: i.engagement })),
   ask("findings/triage", (i) => ({ scanId: i.scan })),
   ask("generate-report", (i) => ({ scan_id: i.scan })),
+  ask("portfolio-report", (i) => ({ client: i.client, format: "html" })),
   ask("lookout/report-versions", (i) => ({ id: i.lookout })),
   ask("lookout/report-versions", (i) => ({ id: i.lookout, version: "1" })),
   ask("lookout/report-pdf", (i) => ({ id: i.lookout, format: "html" })),
@@ -363,6 +384,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("threat_guidance", { threat_id, kind: "fix", text: "Update it" });
     ids.exposure = await seed("threat_exposures", { owner, threat_id, asset_id: ids.threatAsset, verdict: "exposed", confidence: "high", reason: "version_in_range", status: "open" });
     ids.mitigation = await seed("threat_exposure_mitigations", { owner, exposure_id: ids.exposure, description: "Old rule" });
+    ids.client = await seed("clients", { owner, name: "Ann's client" });
+    await seed("client_sites", { owner, host: HOST, client_id: ids.client });
     ids.search = await seed("threat_searches", { owner, query: "?q=exchange" });
     ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
     ids.findingView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's findings", scope: "findings", sort: "severity" });
@@ -411,11 +434,61 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("engagement_scope_hosts", { engagement_id, owner, host: HOST });
     ids.activity = await seed("engagement_activity", { engagement_id, owner, host: HOST, kind: "manual", description: "Tried a login", shared_at: at(-1) });
     const report_id = await seed("engagement_reports", { engagement_id, owner, status: "published", published_at: at(-1), summary: HOST });
+    const shotFinding = await seed("engagement_findings", { engagement_id, owner, source: "manual", host: HOST, check_id: "manual:shot", severity: "high", title: "Shown", status: "confirmed" });
+    ids.screenshot = await seed("engagement_screenshots", { engagement_id, finding_id: shotFinding, owner, caption: HOST, object_key: "ann/1", key_sealed: "enc:v1:a:b:c", sha256: "a".repeat(64), size_bytes: 10, width: 800, height: 600 });
     ids.reportItem = await seed("engagement_report_items", { report_id, ...finding, outcome: "confirmed" });
   });
   afterAll(async () => {
     api?.stop();
     await db?.drop();
+  });
+
+  // The assistant endpoint takes API keys only, and its tools take a site or a
+  // finding_id. First, because the cases below end by deleting Ann's records.
+  describe("the assistant endpoint (/api/mcp)", () => {
+    const keys: Record<string, ReturnType<typeof mintApiKey>> = { [ANN]: mintApiKey(), [BOB]: mintApiKey() };
+
+    async function ask(user: string, name: string, args: Record<string, unknown> = {}) {
+      const body = Readable.from([Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }))]);
+      const { req, res } = createMocks({ method: "POST", headers: { authorization: `Bearer ${keys[user].plaintext}`, "content-type": "application/json", "mcp-protocol-version": "2025-11-25" } });
+      Object.assign(req, { [Symbol.asyncIterator]: body[Symbol.asyncIterator].bind(body) });
+      await (await routes["../../src/pages/api/mcp.ts"]()).default(req as never, res as never);
+      const { result } = res._getJSONData();
+      return { isError: result.isError as boolean, text: result.content[0].text as string };
+    }
+
+    beforeAll(async () => {
+      for (const owner of [ANN, BOB]) await seed("api_keys", { owner, name: "assistant", key_hash: keys[owner].key_hash, scopes: API_SCOPES.filter((s) => s.endsWith(":read")) });
+      await seed("finding_lifecycle", { owner: ANN, target_host: HOST, check_id: FINDING.checkId, severity: "high", title: `Expired certificate on ${HOST}`, first_seen_at: at(-3), last_seen_at: at(-1), resolved_at: null, last_scan_id: ids.scan, source: "base" });
+    });
+
+    it("answers each key from its own account only, and changes nothing", async () => {
+      const before = await snapshot();
+      const found = await ask(ANN, "what_to_fix_first");
+      expect(found.isError, found.text).toBe(false);
+      const finding_id = JSON.parse(found.text).findings[0].finding_id as string;
+      const asks: Array<[string, Record<string, unknown>]> = [
+        ["account_summary", {}],
+        ["what_to_fix_first", {}],
+        ["list_findings", { site: HOST }],
+        ["explain_finding", { finding_id }],
+        ["latest_scan", { site: HOST }],
+        ["list_sites", {}],
+        ["threat_exposures", {}],
+        ["list_devices", {}],
+      ];
+      expect(asks.map(([name]) => name).sort()).toEqual(TOOLS.map((t) => t.name).sort());
+      for (const [name, args] of asks) {
+        const ann = await ask(ANN, name, args);
+        expect(ann.isError, `${name}: ${ann.text}`).toBe(false);
+        if (name !== "account_summary") expect(ann.text, name).toContain(HOST);
+        // Asked about her site by name, we say only that Bob has no scan of it.
+        expect((await ask(BOB, name, args)).text.replace(`no finished scan of ${HOST}`, ""), name).not.toContain(HOST);
+      }
+      // A key's last use and the month's count of calls are the only record kept.
+      const after = await snapshot();
+      expect([...after].filter(([t, rows]) => rows !== before.get(t)).map(([t]) => t).filter((t) => t !== "api_keys" && t !== "usage_monthly")).toEqual([]);
+    });
   });
 
   const bobs = new Map<Case, string>();

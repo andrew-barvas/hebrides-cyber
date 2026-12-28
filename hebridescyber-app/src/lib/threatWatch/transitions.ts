@@ -58,6 +58,9 @@ export const CLOSED_STATUSES: ReadonlySet<ExposureStatus> = new Set(["verified_f
 /** Nothing left to do: closed, or an approved "not affected" statement. Not the same as fixed. */
 export const SETTLED_STATUSES: ReadonlySet<ExposureStatus> = new Set([...CLOSED_STATUSES, "not_affected"]);
 
+/** Statuses whose deadline is running. An accepted risk's is paused until it expires. */
+export const DEADLINE_STATUSES: readonly ExposureStatus[] = ["open", "in_progress", "patched_unverified", "risk_requested"];
+
 /** What an approval request is for (threat_risk_acceptances.kind). */
 export type ApprovalKind = "accept_risk" | "not_affected";
 

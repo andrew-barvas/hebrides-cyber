@@ -49,6 +49,10 @@ function sqlClient(db: TestDb): SupabaseClient {
         where.push(c + " = " + bind(v));
         return q;
       },
+      is(c: string, v: null) {
+        where.push(c + " is " + v);
+        return q;
+      },
       gt(c: string, v: unknown) {
         where.push(c + " > " + bind(v));
         return q;

@@ -6,6 +6,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { recordUsage } from "@/lib/accountUsage";
+import { aiCallsLeft } from "@/lib/ai/allowance";
 import { generateAiRemediation } from "@/lib/aiRemediation";
 import { checkRateLimit } from "@/lib/rateLimit";
 import type { Finding, ScanResults } from "@/lib/scanners";
@@ -55,6 +56,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!finding) return res.status(404).json({ error: `No finding with checkId "${checkId}" on this scan` });
 
   const technologies = stored.fingerprint?.status === "checked" ? stored.fingerprint.technologies : [];
+
+  if (!(await aiCallsLeft(supabaseAdmin, caller.ownerId))) {
+    return res.status(429).json({ error: "This account has used all its AI-tailored fixes for this month. More are available from the 1st. Until then, use the standard fix shown with the finding.", code: "monthly_limit" });
+  }
 
   const outcome = await generateAiRemediation(finding, technologies);
 

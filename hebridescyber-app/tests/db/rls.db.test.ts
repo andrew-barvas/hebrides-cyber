@@ -113,7 +113,7 @@ const SERVICE_WRITE_ONLY = [
 ];
 
 // Tables with no client policy at all: even the owner reads nothing.
-const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly"];
+const SERVICE_ONLY = ["audit_logs", "contact_enquiries", "uptime_integrations", "asset_sync_runs", "asset_list_checks", "version_reads", "agent_retired_tokens", "job_clock", "audit_log_seals", "audit_log_check", "audit_log_explained", "trials", "trial_sites", "usage_monthly", "clients", "client_sites"];
 
 // What a client insert attempt looks like for each service-only table, and the parameter it takes.
 const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
@@ -128,6 +128,8 @@ const SERVICE_ONLY_INSERTS: Record<string, { sql: string; param: string }> = {
   audit_log_explained: { sql: "insert into audit_log_explained (kind, day, note) values ('day', current_date, $1)", param: "a note long enough" },
   audit_log_check: { sql: "insert into audit_log_check (checked_at, ok) values (now(), $1::boolean)", param: "true" },
   trial_sites: { sql: "insert into trial_sites (site_hash) values (repeat($1::text, 64))", param: "d" },
+  clients: { sql: "insert into clients (owner, name) values ($1, 'New client')", param: A },
+  client_sites: { sql: "insert into client_sites (owner, host, client_id) values ($1, 'new.test', gen_random_uuid())", param: A },
   usage_monthly: { sql: "insert into usage_monthly (owner, month, kind) values ($1, '2026-01-01', 'api_call')", param: A },
   trials: { sql: "insert into trials (owner, site, ends_on) values ($1, 'x.test', current_date)", param: A },
   version_reads: { sql: "insert into version_reads (scan_id, owner, evidence) values (gen_random_uuid(), $1, '{}')", param: A },
@@ -232,6 +234,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     await q("insert into trials (owner, site, ends_on) values ($1, 'b.test', current_date)", [B]);
     await q("insert into usage_monthly (owner, month, kind, uses) values ($1, '2026-01-01', 'api_call', 1)", [B]);
     await q("insert into trial_sites (site_hash) values (repeat('c', 64))");
+    await q("with c as (insert into clients (owner, name) values ($1, 'Bakery') returning id) insert into client_sites (owner, host, client_id) select $1, 'b.test', id from c", [B]);
     await q("insert into audit_log_seals (day, entries, digest, seal) values ('2026-01-01', 0, repeat('a', 64), repeat('b', 64))");
     await q("insert into audit_log_check (checked_at, ok) values (now(), true)");
     await q("insert into audit_log_explained (kind, day, note) values ('day', '2026-01-01', 'Seeded for this test')");
@@ -407,16 +410,17 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
     });
   });
 
-  describe("engagement_coverage, engagement_findings and engagement_activity", () => {
+  describe("engagement_coverage, engagement_checklist, engagement_findings and engagement_activity", () => {
     it("are service-role-only, so a draft finding or an unshared log entry can't be read around the API", async () => {
       await seededEngagement(
         "ref-progress",
         async (eng) => {
           await db.pool.query("insert into engagement_coverage (engagement_id, area, status) values ($1, 'ATHN', 'done')", [eng]);
+          await db.pool.query("insert into engagement_checklist (engagement_id, test_id, status) values ($1, 'WSTG-ATHN-01', 'passed')", [eng]);
           await db.pool.query("insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:1', 'high', 'Draft')", [eng, A]);
           await db.pool.query("insert into engagement_activity (engagement_id, owner, host, kind, description, started_at) values ($1, $2, 'a.example', 'manual', 'D', now())", [eng, A]);
         },
-        () => expectServiceRoleOnly(["engagement_coverage", "engagement_findings", "engagement_activity"]),
+        () => expectServiceRoleOnly(["engagement_coverage", "engagement_checklist", "engagement_findings", "engagement_activity"]),
       );
       const ins = "insert into engagement_coverage (engagement_id, area) values (gen_random_uuid(), 'ATHN')";
       expect(await asActor(db, asA, (c) => attempt(c, ins))).toMatchObject({ ok: false, code: "42501" });
@@ -526,6 +530,60 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
         },
       );
       expect(await count(service, "select 1 from engagement_fix_dates")).toBe(0);
+    });
+  });
+
+  describe("delivery (171)", () => {
+    it("is service-role-only, holds one open decision for a finding, and goes with its engagement", async () => {
+      const RISK = "insert into engagement_risk_decisions (engagement_id, owner, host, check_id, reason, accepted_by_name, accepted_by_role, review_on) values ($1, $2, 'a.example', 'manual:1', 'Going soon', 'Ann', 'Owner', current_date + $3::int)";
+      const READY = "insert into engagement_readiness (engagement_id, item, owner, status) values ($1, 'backups', $2, $3)";
+      const tester = (await db.pool.query("insert into testers (name, role) values ('T', 'Tester') returning id")).rows[0].id;
+      const ON = "insert into engagement_testers (engagement_id, owner, tester_id) values ($1, $2, $3)";
+      try {
+        await db.pool.query("insert into tester_qualifications (tester_id, title, awarded_by) values ($1, 'Q', 'Board')", [tester]);
+        await seededEngagement(
+          "ref-delivery",
+          async (eng) => {
+            await db.pool.query(RISK, [eng, A, 30]);
+            await db.pool.query(READY, [eng, A, "ready"]);
+            await db.pool.query(ON, [eng, A, tester]);
+          },
+          async (eng) => {
+            await expectServiceRoleOnly(["engagement_risk_decisions", "engagement_readiness", "testers", "tester_qualifications", "engagement_testers"]);
+            expect(await asActor(db, asA, (c) => attempt(c, RISK, [eng, A, 30]))).toMatchObject({ ok: false, code: "42501" });
+            expect(await asActor(db, service, (c) => attempt(c, RISK, [eng, A, 30]))).toMatchObject({ ok: false, code: "23505" });
+            expect(await asActor(db, service, (c) => attempt(c, RISK, [eng, A, 500]))).toMatchObject({ ok: false, code: "23514" });
+            expect(await asActor(db, service, (c) => attempt(c, READY, [eng, A, "maybe"]))).toMatchObject({ ok: false });
+            expect(await asActor(db, service, (c) => attempt(c, ON, [eng, A, tester]))).toMatchObject({ ok: false, code: "23505" });
+            expect(await asActor(db, service, (c) => attempt(c, "update engagement_risk_decisions set reason = ''"))).toMatchObject({ ok: true });
+          },
+        );
+        for (const t of ["engagement_risk_decisions", "engagement_readiness", "engagement_testers"]) expect(await count(service, `select 1 from ${t}`)).toBe(0);
+      } finally {
+        await db.pool.query("delete from testers where id = $1", [tester]);
+      }
+    });
+  });
+
+  describe("engagement_screenshots (164)", () => {
+    it("are service-role-only, and the database refuses an unsealed key or a half-done deletion", async () => {
+      const FINDING = "insert into engagement_findings (engagement_id, owner, source, host, check_id, severity, title) values ($1, $2, 'manual', 'a.example', 'manual:shot', 'low', 'T') returning id";
+      const ADD = "insert into engagement_screenshots (engagement_id, finding_id, owner, caption, object_key, key_sealed, sha256, size_bytes, width, height) values ($1, $2, $3, 'C', $4, $5, repeat('a', 64), 10, 800, 600)";
+      let finding = "";
+      await seededEngagement(
+        "ref-shot",
+        async (eng) => {
+          finding = (await db.pool.query(FINDING, [eng, A])).rows[0].id;
+          await db.pool.query(ADD, [eng, finding, A, "k1", "enc:v1:a:b:c"]);
+        },
+        async (eng) => {
+          await expectServiceRoleOnly(["engagement_screenshots"]);
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, finding, A, "k2", "plain-key"]))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, ADD, [eng, finding, A, "k1", "enc:v1:a:b:c"]))).toMatchObject({ ok: false, code: "23505" });
+          for (const half of ["deleted_at = now()", "deleted_at = now(), key_sealed = null", "key_sealed = null"]) expect(await asActor(db, service, (c) => attempt(c, `update engagement_screenshots set ${half}`))).toMatchObject({ ok: false, code: "23514" });
+          expect(await asActor(db, service, (c) => attempt(c, "update engagement_screenshots set deleted_at = now(), key_sealed = null, caption = ''"))).toMatchObject({ ok: true });
+        },
+      );
     });
   });
 

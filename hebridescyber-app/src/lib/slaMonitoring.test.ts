@@ -36,7 +36,8 @@ describe("policyFromRow", () => {
   it("maps a stored row", () => {
     expect(
       policyFromRow({ critical_days: 7, high_days: 14, medium_days: 60, low_days: 120, warn_days: 5, alerts_enabled: false })
-    ).toEqual({ days: { critical: 7, high: 14, medium: 60, low: 120 }, warnDays: 5, alertsEnabled: false });
+    ).toEqual({ days: { critical: 7, high: 14, medium: 60, low: 120 }, warnDays: 5, alertsEnabled: false, threatImportantDays: null });
+    expect(policyFromRow({ critical_days: 7, high_days: 14, medium_days: 60, low_days: 120, warn_days: 5, alerts_enabled: false, threat_important_days: 3 }).threatImportantDays).toBe(3);
   });
 });
 

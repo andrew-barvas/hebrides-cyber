@@ -32,7 +32,7 @@ function db(rows: Row[], versions: Record<string, unknown>, over: Record<string,
       const matching = rows.filter((r) => statuses.includes(r.status) && (slug === undefined || r.slug === slug));
       return { data: slug === undefined ? matching : (matching[0] ?? null) };
     }
-    if (c.table === "threat_versions") return { data: rows.map((r) => ({ threat_id: r.id, version: r.current_version, snapshot: versions[r.id] })) };
+    if (c.table === "threat_versions") return { data: rows.map((r) => ({ threat_id: r.id, version: r.current_version, published_at: r.published_at, snapshot: versions[r.id] })) };
     if (c.table === "threat_cves") return { data: [] };
     if (c.table === "tool_kill_switches") return { data: [] };
     return { data: [] };
@@ -55,6 +55,27 @@ describe("toPublicAdvisory", () => {
     for (const key of ['"rules"', '"safeChecks"', '"changeNote"', '"yourStatus"', '"created_by"', '"published_by"', '"blogPath"']) expect(json).not.toContain(key);
     expect(json).not.toContain("internal note");
     expect(toPublicAdvisory(card, "published", null).checks).toEqual(["web_host", "service", "device"]);
+  });
+});
+
+describe("the change log", () => {
+  const versions = (result: FakeResult) => (c: FakeCall): FakeResult => {
+    if (c.table === "threats") return { data: row("a", "nemesiis", { current_version: 2 }) };
+    if (c.table === "threat_versions" && c.columns?.includes("published_at")) return result;
+    if (c.table === "threat_versions") return { data: [{ threat_id: "a", version: 2, snapshot: snapshot(2, "2026-12-14T00:00:00Z") }] };
+    return { data: [] };
+  };
+
+  it("comes with one advisory, never past its current version, and never with the curator's note", async () => {
+    const sb = fakeSupabase(versions({ data: [{ version: 1, published_at: "2026-12-10T00:00:00Z", snapshot: snapshot(1, "2026-12-10T00:00:00Z", { fixText: "Old." }) }, { version: 2, published_at: "2026-12-14T00:00:00Z", snapshot: snapshot(2) }, { version: 3, published_at: "2026-12-15T00:00:00Z", snapshot: snapshot(3, "2026-12-15T00:00:00Z", { fixText: "Never shown." }) }] }));
+    const result = await loadPublicAdvisory(sb.client, "nemesiis");
+    expect(result.ok && result.value?.changeLog?.map((e) => e.date)).toEqual(["2026-12-14", "2026-12-10"]);
+    expect(JSON.stringify(result)).not.toContain("internal note");
+  });
+
+  it("is left out when the versions can't be read, rather than shown short", async () => {
+    const result = await loadPublicAdvisory(fakeSupabase(versions({ error: { message: "down" } })).client, "nemesiis");
+    expect(result.ok && result.value).toMatchObject({ slug: "nemesiis", changeLog: null });
   });
 });
 

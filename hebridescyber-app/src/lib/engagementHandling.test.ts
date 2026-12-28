@@ -2,6 +2,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeDb } from "@/__tests__/helpers/fakeDb";
+import { fakeBucket, jpeg } from "@/__tests__/helpers/screenshots";
+import { addScreenshot, readJpeg } from "./engagementScreenshots";
 import { addSecret, applyEngagementRetention, deleteEvidence, endedAt, eraseSecretsAtEnd, evidenceDeleteDate, openSecret, secondApproverRequired } from "./engagementHandling";
 
 const now = new Date("2026-12-23T00:00:00Z");
@@ -80,6 +82,25 @@ describe("the daily job", () => {
     return db;
   };
 
+  it("deletes the screenshots too, and leaves everything else deleted when only their storage is down", async () => {
+    const db = await seeded({ expires_at: "2026-12-20T00:00:00Z" });
+    const picture = readJpeg(jpeg());
+    if (!picture.ok) throw new Error(picture.error);
+    const files = fakeBucket();
+    const admin = { from: db.from, storage: files.storage } as unknown as SupabaseClient;
+    await addScreenshot(admin, { engagementId: "e1", findingId: "f1", owner: "o1", callerId: "a1", caption: "The order page", picture: picture.picture });
+    Object.assign(db.tables.engagement_screenshots[0], { deleted_at: null });
+    files.failing = "storage down";
+    const due = new Date("2027-01-20T00:00:00Z");
+    expect((await applyEngagementRetention(admin, due)).errors).toEqual([expect.stringContaining("storage down")]);
+    expect(db.tables.engagement_findings[0].evidence).toBe("");
+    expect(files.objects.size).toBe(1);
+    files.failing = null;
+    expect(await applyEngagementRetention(admin, due)).toMatchObject({ evidenceDeleted: 1, errors: [] });
+    expect(files.objects.size).toBe(0);
+    expect(db.tables.engagement_screenshots[0]).toMatchObject({ key_sealed: null, caption: "", sha256: picture.picture.sha256 });
+  });
+
   it("leaves an engagement under way alone", async () => {
     const db = await seeded({});
     expect(await applyEngagementRetention(client(db), now)).toEqual({ secretsErased: 0, evidenceDeleted: 0, errors: [] });
@@ -104,6 +125,17 @@ describe("the daily job", () => {
     // Nothing left: a second run changes and records nothing.
     expect(await applyEngagementRetention(client(db), new Date("2027-01-21T00:00:00Z"))).toMatchObject({ evidenceDeleted: 0 });
     expect(db.tables.audit_logs).toHaveLength(2);
+  });
+
+  it("deletes the checklist's notes too, keeping each test's result and why it wasn't done", async () => {
+    const db = await seeded({ state: "closed", closed_at: "2026-10-01T00:00:00Z" });
+    db.tables.engagement_checklist = [{ engagement_id: "e1", test_id: "WSTG-ERRH-01", status: "not_tested", reason: "Offline", note: "private" }, { engagement_id: "e9", test_id: "WSTG-ERRH-01", note: "someone else's" }];
+    expect((await applyEngagementRetention(client(db), now)).evidenceDeleted).toBe(12);
+    expect(db.tables.engagement_checklist).toMatchObject([{ status: "not_tested", reason: "Offline", note: "" }, { note: "someone else's" }]);
+    db.failing.engagement_checklist = { message: "down" };
+    expect(await deleteEvidence(client(db), "e1")).toMatchObject({ ok: false });
+    db.failing.engagement_checklist = { code: "42P01", message: "missing" };
+    expect(await deleteEvidence(client(db), "e1")).toMatchObject({ ok: true });
   });
 
   it("waits for a retest under way, and keeps what a recent one said", async () => {

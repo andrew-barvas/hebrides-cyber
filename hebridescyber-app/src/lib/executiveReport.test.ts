@@ -24,6 +24,14 @@ const triageRow = (checkId: string, state: TriageDbRow["state"]): TriageDbRow =>
   id: "1", owner: "o", target_host: "www.example.com", check_id: checkId, state, reason: "internal note", expires_at: null, created_by: null, created_at: "", updated_at: "",
 });
 
+describe("the summary", () => {
+  it("is labelled only when the AI wrote it", () => {
+    expect(renderExecutiveReportHtml(input({ results: { summary_by_ai: true } }))).toContain("Written by AI");
+    expect(renderExecutiveReportHtml(input())).not.toContain("Written by AI");
+    expect(renderExecutiveReportHtml(input({ summary: null, results: { summary_by_ai: true } }))).not.toContain("Written by AI");
+  });
+});
+
 describe("helpers", () => {
   it("escapes quotes as well as angle brackets and ampersands", () => {
     expect(escapeHtml(`<a href="x" onclick='y'>&`)).toBe("&lt;a href=&quot;x&quot; onclick=&#39;y&#39;&gt;&amp;");
@@ -101,6 +109,11 @@ describe("renderExecutiveReportHtml", () => {
     const insecure = renderExecutiveReportHtml(input({ branding: { name: "Acme", logoUrl: "javascript:alert(1)" } }));
     expect(insecure).not.toContain("<img");
     expect(renderExecutiveReportHtml(input({ branding: { logoUrl: "https://cdn.test/l.png" } }))).toContain("<h1>Security Report</h1>");
+  });
+
+  it("names the client it was made for, escaped, and only when there is one", () => {
+    expect(renderExecutiveReportHtml(input({ clientName: "Smith <& Sons>" }))).toContain("Prepared for Smith &lt;&amp; Sons&gt;");
+    expect(renderExecutiveReportHtml(input({}))).not.toContain("Prepared for");
   });
 
   it("escapes finding text and branding so a hostile value cannot inject markup", () => {

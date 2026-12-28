@@ -67,6 +67,25 @@ describe("GET progress", () => {
     expect(json.activity.map((a: { id: string }) => a.id)).toEqual([SHARED]);
   });
 
+  it("counts an area's tests, without the analyst's note or which test raised a finding", async () => {
+    db.tables.engagement_coverage = [{ engagement_id: EID, area: "ERRH", status: "in_progress", note: "ours" }];
+    db.tables.engagement_checklist = [
+      { engagement_id: EID, test_id: "WSTG-ERRH-01", status: "finding", reason: "", note: "private words", updated_by: "admin-1" },
+      { engagement_id: EID, test_id: "WSTG-ERRH-02", status: "not_tested", reason: "The system was offline", note: "", updated_by: "admin-1" },
+    ];
+    const { json } = await call(progress, "GET");
+    expect(json.coverage.find((c: { area: string }) => c.area === "ERRH")).toEqual(expect.objectContaining({ note: "", tests: { total: 2, done: 1, notTested: 1, reasons: ["The system was offline"] } }));
+    expect(json.coverage.find((c: { area: string }) => c.area === "ATHN")).not.toHaveProperty("tests");
+    expect(JSON.stringify(json)).not.toMatch(/private words|admin-1|WSTG|"finding"/);
+  });
+
+  it("fails when the checklist can't be read, and does without it before migration 168", async () => {
+    db.failing.engagement_checklist = { message: "down" };
+    expect((await call(progress, "GET")).status).toBe(500);
+    db.failing.engagement_checklist = { code: "PGRST205", message: "missing" };
+    expect((await call(progress, "GET")).status).toBe(200);
+  });
+
   it("tells a missing table from a failure, and gives away no database text", async () => {
     db.failing.engagement_coverage = { code: "42P01", message: "relation missing" };
     expect((await call(progress, "GET")).status).toBe(503);

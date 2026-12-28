@@ -5,11 +5,12 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import writeExcelFile from "write-excel-file/node";
 import type { FakeQuery, FakeResult } from "@/lib/questionnaire/fakeSupabase";
 
-const { authMock, gateMock, auditMock, rateMock, state } = vi.hoisted(() => ({
+const { authMock, gateMock, auditMock, rateMock, leftMock, state } = vi.hoisted(() => ({
   authMock: vi.fn(),
   gateMock: vi.fn(),
   auditMock: vi.fn(),
   rateMock: vi.fn(),
+  leftMock: vi.fn(async () => true),
   state: { resolve: (() => ({ data: [] })) as (q: FakeQuery) => FakeResult, calls: [] as FakeQuery[] },
 }));
 
@@ -19,6 +20,7 @@ vi.mock("@/lib/apiAuth", async () => {
   state.calls = f.calls;
   return { authenticateApiRequest: authMock, supabaseAdmin: f.client };
 });
+vi.mock("@/lib/ai/allowance", () => ({ aiCallsLeft: leftMock }));
 vi.mock("@/lib/planAccess", () => ({ planGate: gateMock }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
 vi.mock("@/lib/rateLimit", () => ({ checkRateLimit: rateMock }));
@@ -327,6 +329,18 @@ describe("POST /api/questionnaires/[id]/word", () => {
       expect.objectContaining({ ai_checked: true }),
     ]);
     expect(updates[1]).not.toHaveProperty("answer");
+    vi.unstubAllGlobals();
+  });
+
+  it("sends nothing once the account has used its month's AI calls", async () => {
+    for (const name of ["AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_KEY", "AZURE_OPENAI_DEPLOYMENT"]) vi.stubEnv(name, "x");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    leftMock.mockResolvedValueOnce(false);
+    state.resolve = () => ({ data: pending, count: 2 });
+    expect(json(await call(wordHandler, "POST", { query: { id: QID } }))).toEqual({ status: "monthly_limit", worded: 0, remaining: 2 });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(state.calls.some((c) => c.op === "update")).toBe(false);
     vi.unstubAllGlobals();
   });
 

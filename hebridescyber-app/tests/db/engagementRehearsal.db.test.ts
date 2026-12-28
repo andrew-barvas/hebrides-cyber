@@ -38,9 +38,11 @@ vi.mock("@/lib/email", async (original) => ({
   },
 }));
 
+import { fakeBucket, jpeg, jpegDataUrl } from "@/__tests__/helpers/screenshots";
 import { COVERAGE_AREAS } from "@/lib/engagementCoverage";
 import { applyEngagementRetention } from "@/lib/engagementHandling";
 import { checkLetter } from "@/lib/engagementLetters";
+import { openScreenshot } from "@/lib/engagementScreenshots";
 import { execTool } from "@/lib/execTool";
 import { auditOffensiveGate, evaluateOffensiveGate } from "@/lib/offensiveGate";
 import { runOffensiveScan } from "@/lib/offensiveWatchdog";
@@ -84,6 +86,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
   let db: TestDb;
   let api: Postgrest;
   let client: SupabaseClient;
+  const files = fakeBucket();
 
   const row = async <T = Answer>(sql: string, params: unknown[] = []): Promise<T> => (await db.pool.query(sql, params)).rows[0] as T;
   const engagementState = async (id: string) => (await row<{ state: string }>("select state from engagements where id = $1", [id])).state;
@@ -97,6 +100,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       const { sub } = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString()) as { sub: string };
       return { data: { user: { id: sub, email: `${sub}@example.test`, factors: [] } }, error: null };
     }) as never;
+    // The file store isn't part of Postgres: an in-memory one stands in for it.
+    Object.defineProperty(client, "storage", { value: files.storage });
     state.client = client;
     await vi.waitFor(async () => {
       const { error } = await client.from("engagements").select("id").limit(1);
@@ -201,12 +206,22 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       await call(CUSTOMER, "GET", "admin/finding-library", { expect: 403 });
       await library({ action: "delete", id: saved }, 200);
 
-      const seen = () => call<{ findings: Array<{ title: string }> }>(CUSTOMER, "GET", "engagements/[id]/progress", { query: query() });
+      // A picture stays ours until its finding is confirmed.
+      const { id: shot } = await call<{ id: string }>(ANALYST, "POST", "admin/engagement-screenshots", { body: { engagementId: id, action: "add", findingId: criticalId, caption: "Order 1002, seen by the wrong customer", dataUrl: jpegDataUrl(), covered: true }, expect: 201 });
+      await call(CUSTOMER, "GET", "engagements/[id]/screenshots", { query: { ...query(), screenshot: shot }, expect: 404 });
+
+      const seen = () => call<{ findings: Array<{ title: string; screenshots: Array<{ id: string }> }> }>(CUSTOMER, "GET", "engagements/[id]/progress", { query: query() });
       expect((await seen()).findings).toEqual([]);
       const { findings } = await call<{ findings: Array<{ id: string }> }>(ANALYST, "GET", "admin/engagement-progress", { query: { engagementId: id } });
       expect(findings).toHaveLength(3);
-      for (const f of findings) await progress({ action: "edit_finding", findingId: f.id, status: "confirmed" });
-      expect((await seen()).findings.map((f) => f.title).sort()).toEqual([CRITICAL, "Expired certificate", "Old TLS"]);
+      for (const f of findings) await progress({ action: "edit_finding", findingId: f.id, status: "confirmed", changes: { businessImpact: "Customers could lose trust in the shop." } });
+      const { findings: shown } = await seen();
+      expect(shown.map((f) => f.title).sort()).toEqual([CRITICAL, "Expired certificate", "Old TLS"]);
+      expect(shown.find((f) => f.title === CRITICAL)?.screenshots.map((s) => s.id)).toEqual([shot]);
+      const opened = await openScreenshot(client, id, shot, "customer");
+      expect(opened.ok && opened.data && Buffer.compare(opened.data, jpeg())).toBe(0);
+      const [stored] = files.objects.values();
+      expect(stored.includes(jpeg().subarray(0, 20))).toBe(false);
     });
 
     it("the customer says what their own team noticed", async () => {
@@ -228,9 +243,28 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       expect((await publish(409)).error).toMatch(/^Account for every test area first/);
       const { coverage } = await call<{ coverage: Array<{ area: string }> }>(ANALYST, "GET", "admin/engagement-progress", { query: { engagementId: id } });
       expect(COVERAGE_AREAS.map((a) => a.id as string)).toEqual(expect.arrayContaining(coverage.map((c) => c.area)));
+      // Once one test in an area has a result, the area waits for the rest.
+      const check = (tests: Answer[], expected = 200) => call(ANALYST, "POST", "admin/engagement-checklist", { body: { engagementId: id, tests }, expect: expected });
+      const finish = (expected: number) => call(ANALYST, "POST", "admin/engagement-progress", { body: { engagementId: id, action: "coverage", areas: [{ area: "ERRH", status: "done" }] }, expect: expected });
+      await check([{ id: "WSTG-ERRH-01", status: "finding", note: "Our own words" }]);
+      expect((await finish(409)).error).toContain("Error handling (1 test)");
+      await check([{ id: "WSTG-ERRH-01", status: "passed" }, { id: "WSTG-ERRH-02", status: "not_tested", reason: "The shop was offline" }]);
+      await finish(200);
+      const shown = await call<{ coverage: Array<{ area: string; tests?: unknown }> }>(CUSTOMER, "GET", "engagements/[id]/progress", { query: query() });
+      expect(shown.coverage.find((c) => c.area === "ERRH")?.tests).toEqual({ total: 2, done: 1, notTested: 1, reasons: ["The shop was offline"] });
+      expect(JSON.stringify(shown)).not.toContain("Our own words");
       await call(ANALYST, "POST", "admin/engagement-progress", {
         body: { engagementId: id, action: "coverage", areas: coverage.map((c) => (c.area === "APIT" ? { area: c.area, status: "not_applicable", note: "The shop has no API" } : { area: c.area, status: "done" })) },
       });
+
+      // Nor with something a reviewer would send back.
+      const saveItem = (business_impact: string) => call(ANALYST, "PATCH", "admin/engagement-reports/[id]", { query: { id: reportId }, body: { items: [{ id: itemId, business_impact }] } });
+      const { items: drafts } = await call<{ items: Array<{ id: string; title: string }> }>(ANALYST, "GET", "admin/engagement-reports/[id]", { query: { id: reportId } });
+      const itemId = drafts.find((i) => i.title === CRITICAL)!.id;
+      await saveItem("");
+      expect((await publish(409)).error).toMatch(/why it matters is empty/);
+      await saveItem("Every customer's name and address is exposed.");
+      expect((await call<{ check: { must_fix: unknown[] } }>(ANALYST, "GET", "admin/engagement-reports/index", { query: { engagementId: id } })).check.must_fix).toEqual([]);
       await publish(200);
 
       const read = await call<{ report: { updated_at: string }; items: Array<{ title: string; evidence: string }> }>(CUSTOMER, "GET", "engagements/[id]/report", { query: query() });
@@ -246,6 +280,9 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       await call(ANALYST, "POST", "admin/engagement-retests", { body: { engagementId: id, action: "record", retestId, testedAt: at(0), results: [{ itemId: item.id, result: "fixed", note: "Order 1002 is refused now." }] } });
       const read = await call<{ items: Array<{ title: string; retest_status: string }> }>(CUSTOMER, "GET", "engagements/[id]/report", { query: query() });
       expect(read.items.find((i) => i.title === CRITICAL)?.retest_status).toBe("fixed");
+      // The acknowledged report changed, so a second copy was kept, and a download matches it.
+      const file = await call<{ kept_version: Answer }>(CUSTOMER, "GET", "engagements/[id]/report-json", { query: query() });
+      expect(file.kept_version).toMatchObject({ version: 2, same_content: true });
       expect((await call<{ terms: { left: number } }>(CUSTOMER, "GET", "engagements/[id]/retests", { query: query() })).terms.left).toBe(1);
     });
 
@@ -269,13 +306,16 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
       const early = await applyEngagementRetention(client, new Date(at(364)));
       expect(early).toEqual({ secretsErased: 0, evidenceDeleted: 0, errors: [] });
       expect(await evidence()).toBe(EVIDENCE);
+      expect(files.objects.size).toBe(1);
 
       const due = await applyEngagementRetention(client, new Date(at(366)));
       expect(due.errors).toEqual([]);
       expect(due.evidenceDeleted).toBeGreaterThan(0);
       expect(await evidence()).toBe("");
+      expect(files.objects.size).toBe(0);
+      expect(await row("select key_sealed, caption, deleted_at is not null as deleted from engagement_screenshots where engagement_id = $1", [id])).toEqual({ key_sealed: null, caption: "", deleted: true });
       // Nowhere else either: not in the report, its kept copies, the retest or the messages.
-      for (const table of ["engagement_findings", "engagement_activity", "engagement_messages", "engagement_report_items", "engagement_report_versions", "engagement_retests", "engagement_retest_items"]) {
+      for (const table of ["engagement_findings", "engagement_activity", "engagement_messages", "engagement_screenshots", "engagement_report_items", "engagement_report_versions", "engagement_retests", "engagement_retest_items"]) {
         const { rows } = await db.pool.query(`select to_jsonb(t) as r from public.${table} t`);
         expect(JSON.stringify(rows), table).not.toMatch(/order 1002|Nothing in our logs|we are fixing it now/i);
       }
@@ -289,7 +329,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a whole engagement (real P
     it("the audit log tells the whole story, and names who did what", async () => {
       const log = await auditFor(id);
       const actions = log.map((l) => l.action);
-      const story = ["engagement.created", "engagement_secret.added", "engagement_secret.opened", "engagement.updated", "engagement.state_changed", "engagement_finding.confirmed", "engagement_activity.shared", "engagement_coverage.updated", "engagement_retest.requested", "engagement_retest.recorded", "engagement_letter.issued", "engagement_letter.withdrawn", "engagement_secret.erased_at_end", "engagement_evidence.deleted"];
+      const story = ["engagement.created", "engagement_secret.added", "engagement_secret.opened", "engagement_screenshot.added", "engagement.updated", "engagement.state_changed", "engagement_finding.confirmed", "engagement_activity.shared", "engagement_coverage.updated", "engagement_retest.requested", "engagement_retest.recorded", "engagement_letter.issued", "engagement_letter.withdrawn", "engagement_secret.erased_at_end", "engagement_evidence.deleted"];
       expect(actions).toEqual(expect.arrayContaining(story));
       expect(log.filter((l) => l.action === "engagement.state_changed").map((l) => [l.metadata.to, l.actor])).toEqual([
         ["scoped", ANALYST],

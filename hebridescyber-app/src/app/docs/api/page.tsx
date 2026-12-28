@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ERRORS, NOTICE_MONTHS, referenceGroups, SCOPES, type Field, type ReferenceEntry } from "@/lib/apiContract/reference";
+import { ERRORS, NOTICE_MONTHS, publishedScopeHelp, referenceGroups, type Field, type ReferenceEntry } from "@/lib/apiContract/reference";
 
 // Built once at deploy time from the same contract as /openapi.json.
 export const dynamic = "force-static";
@@ -13,6 +13,28 @@ export const metadata: Metadata = {
 
 const EXAMPLE = `curl https://www.hebridescyber.co.uk/api/v1/scans \\
   -H "Authorization: Bearer $HEBRIDES_CYBER_API_KEY"`;
+
+const ASSISTANT_CONFIG = `{
+  "mcpServers": {
+    "hebrides-cyber": {
+      "type": "http",
+      "url": "https://www.hebridescyber.co.uk/api/mcp",
+      "headers": { "Authorization": "Bearer YOUR_API_KEY" }
+    }
+  }
+}`;
+
+/** The test holds this to the tools themselves (src/lib/assistant/tools.ts). */
+const ASSISTANT_TOOLS: Array<{ name: string; scopes: string; about: string }> = [
+  { name: "account_summary", scopes: "summary:read", about: "Counts for the whole account." },
+  { name: "what_to_fix_first", scopes: "findings:read", about: "The most urgent open findings, and why each is where it is." },
+  { name: "list_findings", scopes: "findings:read", about: "Open findings, with filters." },
+  { name: "explain_finding", scopes: "findings:read and scans:read", about: "One finding: what it is, why it matters and how to fix it." },
+  { name: "latest_scan", scopes: "scans:read", about: "A site's latest scan: when it ran, its score, and what is new or fixed." },
+  { name: "list_sites", scopes: "sites:read", about: "The sites you monitor." },
+  { name: "threat_exposures", scopes: "threats:read", about: "What is exposed to the threats we track. On the plans that include the Threat Watch API." },
+  { name: "list_devices", scopes: "devices:read", about: "Your devices and their patch status. On the plans that include device reporting." },
+];
 
 const link = "text-neon hover:underline";
 
@@ -150,13 +172,49 @@ export default function ApiReferencePage() {
           <h2 id="scopes" className="mb-4 text-2xl font-bold">Scopes</h2>
           <p className="mb-4 text-sm text-cybertext/80">A key can do only what its scopes say. Choose the fewest it needs.</p>
           <dl className="space-y-3 text-sm">
-            {SCOPES.map((s) => (
+            {publishedScopeHelp().map((s) => (
               <div key={s.scope}>
                 <dt className="font-mono text-xs text-neon">{s.scope}</dt>
                 <dd className="text-cybertext/70">{s.help}</dd>
               </div>
             ))}
           </dl>
+        </section>
+
+        <section aria-labelledby="assistant">
+          <h2 id="assistant" className="mb-4 scroll-mt-6 text-2xl font-bold">Connect an AI assistant</h2>
+          <p className="mb-4 text-sm leading-relaxed text-cybertext/80">
+            An assistant that supports the Model Context Protocol (MCP) can answer questions such as &quot;what should I fix first?&quot; from your own scans. It can only read: it can&apos;t start a scan or change anything here. It is off until you add the <Code>assistant:read</Code> scope to a key.
+          </p>
+          <ol className="mb-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-cybertext/80">
+            <li>
+              Under <Link href="/dashboard/integrations" className={link}>Integrations</Link>, create a key just for the assistant. Tick &quot;Connect an AI assistant&quot; and the Read scopes for what it may see. Leave the rest unticked.
+            </li>
+            <li>
+              Add a remote (HTTP) MCP server to your assistant, with this address and your key in an <Code>Authorization</Code> header. Many take a file like the one below, but the setting&apos;s name varies, so follow your assistant&apos;s own instructions. Keep the key out of any file you share.
+            </li>
+            <li>Ask it something.</li>
+          </ol>
+          <pre tabIndex={0} aria-label="Example assistant settings" className="overflow-x-auto rounded-md bg-cyberpanel p-4 text-xs leading-relaxed text-cybertext/80">{ASSISTANT_CONFIG}</pre>
+          <p className="mt-4 text-sm leading-relaxed text-cybertext/80">
+            Your assistant has to let you set a header. One that only connects by signing in (OAuth) can&apos;t be used yet.
+          </p>
+          <h3 className="mt-6 mb-2 text-sm font-semibold">What it can ask, and the scopes each needs</h3>
+          <dl className="space-y-3 text-sm">
+            {ASSISTANT_TOOLS.map((t) => (
+              <div key={t.name}>
+                <dt className="font-mono text-xs text-neon [overflow-wrap:anywhere]">{t.name}: {t.scopes}</dt>
+                <dd className="text-cybertext/70">{t.about}</dd>
+              </div>
+            ))}
+          </dl>
+          <h3 className="mt-6 mb-2 text-sm font-semibold">Before you connect one</h3>
+          <ul className="list-disc space-y-2 pl-5 text-sm leading-relaxed text-cybertext/80">
+            <li>What it reads goes to the company that runs the assistant, under your agreement with them. That includes your site names and their open weaknesses.</li>
+            <li>Findings can repeat text from a scanned site, and someone who controls that site could write text meant to mislead an assistant. We remove hidden characters, shorten it and label it as quoted, but no label can stop every assistant being fooled. Be careful with an assistant that can also send messages, run commands or change files, and check what it proposes.</li>
+            <li>An assistant can misread an answer. Check anything important in your dashboard. No findings is not proof that a site is secure.</li>
+            <li>To stop it, revoke the key or untick the scope. That works on its next request.</li>
+          </ul>
         </section>
 
         <nav aria-label="Routes" className="space-y-4">

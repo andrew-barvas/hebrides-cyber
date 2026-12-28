@@ -127,6 +127,45 @@ test("the stop button asks once, sends the reason, and the page then shows the e
 });
 
 for (const width of [1280, 375]) {
+  test(`getting ready, and accepting a risk, at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    let status = "todo";
+    let decision: Record<string, unknown> | null = null;
+    await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+    const api = await mockApi(page, {
+      [`GET /api/engagements/${ID}`]: { json: view("in_window") },
+      [`GET /api/engagements/${ID}/readiness`]: () => ({ json: { canAnswer: true, items: [{ id: "backups", title: "Backups are recent", why: "You should be able to put it back.", status, note: "", answeredAt: null }] } }),
+      [`POST /api/engagements/${ID}/readiness`]: () => {
+        status = "ready";
+        return { json: { ok: true } };
+      },
+      [`GET /api/engagements/${ID}/risks`]: () => ({ json: { canDecide: true, findings: [{ id: "f1", host: "shop.example.com", title: "Outdated server software", severity: "high", fixed: false, accepted: decision, reviewDue: false, history: decision ? [decision] : [] }] } }),
+      [`POST /api/engagements/${ID}/risks`]: (call) => {
+        const b = call.body as Record<string, string>;
+        decision = { id: "d1", reason: b.reason, name: b.name, role: b.role, reviewOn: b.reviewOn, decidedAt: new Date().toISOString(), endedAt: null };
+        return { status: 201, json: { ok: true } };
+      },
+      [`GET /api/engagements/${ID}/testers`]: { json: { testers: [{ name: "Test Person", role: "Tester", qualifications: [] }] } },
+    });
+    await page.goto(`/dashboard/engagements/${ID}`);
+    await expect(page.getByText("0 of 1 sorted")).toBeVisible();
+    await page.getByRole("button", { name: "Done: Backups are recent" }).click();
+    await expect(page.getByText("1 of 1 sorted")).toBeVisible();
+    await expect(page.getByText("Test Person,")).toBeVisible();
+
+    await page.getByRole("button", { name: "Accept the risk: Outdated server software on shop.example.com" }).click();
+    await page.getByLabel("Why not fix it now?").fill("The shop is being replaced");
+    await page.getByLabel("Who is deciding?").fill("Ann");
+    await page.getByLabel("Their role").fill("Director");
+    await page.getByLabel("Look at it again on").fill(new Date(Date.now() + 720 * HOUR).toISOString().slice(0, 10));
+    await page.getByLabel(/This person may accept risks/).check();
+    await page.getByRole("button", { name: "Accept until that date" }).click();
+    await expect(page.getByText(/Risk accepted until .* by Ann, Director/)).toBeVisible();
+    expect(api.to("POST", `/api/engagements/${ID}/risks`)[0].body).toMatchObject({ action: "accept", findingId: "f1", agree: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("page.png"), fullPage: true });
+  });
+
   test(`the stop button is two clicks from another page at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await mockSupabase(page, { subscriptions: [], scans: [], scan_results: [] });

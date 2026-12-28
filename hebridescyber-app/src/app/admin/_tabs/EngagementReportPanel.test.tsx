@@ -28,13 +28,16 @@ const ITEM = {
 };
 const report = (status: string) => ({ id: RID, engagement_id: EID, status, summary: "Summary", published_at: null, acknowledged_at: null });
 
-let current: { report: ReturnType<typeof report> | null; items: (typeof ITEM)[] };
+type Check = { must_fix: object[]; worth_a_look: object[] } | { error: string } | null;
+let current: { report: ReturnType<typeof report> | null; items: (typeof ITEM)[]; check?: Check };
+const CLEAR = { must_fix: [], worth_a_look: [] };
+const problem = (text: string, to: string) => ({ rule: "incomplete", text, to, key: `${text} ${to}` });
 
 beforeEach(() => {
   current = { report: null, items: [] };
   apiFetch.mockReset();
   apiFetch.mockImplementation(async (url: string, _token: string, opts?: RequestInit) => {
-    if (!opts?.method) return current;
+    if (!opts?.method) return { check: CLEAR, ...current };
     return { report: current.report ?? report("draft") };
   });
 });
@@ -125,6 +128,47 @@ describe("EngagementReportPanel", () => {
     render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);
     fireEvent.click(await screen.findByRole("button", { name: /Publish/ }));
     await waitFor(() => expect(bodyOf("PATCH")?.body).toEqual({ status: "published", seen_updated_at: "2026-12-20T10:00:00Z" }));
+  });
+
+  describe("the check before publishing", () => {
+    const show = (check: Check, status = "draft") => {
+      current = { report: report(status), items: [ITEM], check };
+      return render(<EngagementReportPanel engagementId={EID} state="reported" token="t" />);
+    };
+
+    it("lists both kinds, holds back Publish, and opens the box that needs changing", async () => {
+      show({ must_fix: [problem("Why it matters is empty.", `business_impact-${ITEM.id}`)], worth_a_look: [problem("No limits given.", `report-summary-${RID}`)] });
+      expect(await screen.findByText("Must fix before publishing (1)")).toBeInTheDocument();
+      expect(screen.getByText("Worth a look (1)")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+      const box = screen.getByLabelText("Why it matters");
+      expect(box.closest("details")).not.toHaveAttribute("open");
+      fireEvent.click(screen.getByRole("link", { name: "Why it matters is empty." }));
+      expect(box.closest("details")).toHaveAttribute("open");
+      expect(box).toHaveFocus();
+    });
+
+    it("lets what is only worth a look be passed", async () => {
+      show({ must_fix: [], worth_a_look: [problem("No limits given.", `report-summary-${RID}`)] });
+      expect(await screen.findByRole("button", { name: "Publish" })).toBeEnabled();
+    });
+
+    it("says it couldn't check, holds back Publish, and can try again without losing what was typed", async () => {
+      show({ error: "database down" });
+      expect(await screen.findByText(/couldn't be checked/)).toHaveTextContent("database down");
+      expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+      fireEvent.change(screen.getByLabelText("Executive summary"), { target: { value: "Half written" } });
+      current.check = CLEAR;
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+      expect(await screen.findByText("Nothing to fix.")).toBeInTheDocument();
+      expect(screen.getByLabelText("Executive summary")).toHaveValue("Half written");
+    });
+
+    it("warns what a published report would need before it could go out again", async () => {
+      show({ must_fix: [problem("Why it matters is empty.", `business_impact-${ITEM.id}`)], worth_a_look: [] }, "published");
+      expect(await screen.findByText(/If you take it back to draft/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Back to draft" })).toBeEnabled();
+    });
   });
 
   it("shows when each finding's source scan ran", async () => {

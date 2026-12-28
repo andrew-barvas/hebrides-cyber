@@ -341,10 +341,14 @@ flowchart LR
   as it is confirmed. A defence check compares what we did with what their team
   noticed, and says where to improve first.
 - **Bringing in results.** An analyst can add findings from a Nessus, Burp
-  Suite, OWASP ZAP or Nmap file. Their browser reads the file and shows a
+  Suite, OWASP ZAP, Nmap, Nuclei, Greenbone or SARIF file, or from a
+  spreadsheet saved as CSV. Their browser reads the file and shows a
   preview; only the ticked findings on in-scope systems are saved, as drafts a
   person must confirm. Wording can be saved to a library and used again, with
   the customer's systems and email addresses taken out.
+- **Screenshots.** An analyst can add pictures to a finding as evidence. They
+  are encrypted, the customer sees them once the finding is confirmed, and they
+  are deleted with the rest of the evidence.
 - **The report.** An analyst writes it, the customer reads and downloads it.
   It says what was tested and what wasn't.
 - **After the report.** Two retests within 60 days unless the engagement says
@@ -357,6 +361,20 @@ flowchart LR
 - **Talking.** Private messages, and alerts when testing starts or stops, a
   critical finding is confirmed or the report is ready. A form to ask for a
   test is off (`EXPLOIT_REQUESTS_ENABLED`) until launch.
+- **Getting ready.** Eight things for the customer to sort out before a test.
+  It is advice, and never authorises or holds up a test.
+- **Living with a risk.** The customer can decide not to fix something for now,
+  with a reason, a named person and a review date. It comes back after that.
+- **Who tests.** Our testers are listed with the qualifications someone has
+  checked. The customer sees who is on their test, and we are warned when
+  someone is booked twice.
+- **How fixing is going.** Open, fixed and accepted across every test, the
+  typical time to fix, and a spreadsheet of the findings.
+- **Launch check.** Admins see what is set up. It never says "ready": the
+  owner's own steps are the owner's to confirm.
+- **The API.** Read-only routes and webhook events for the customer's own
+  engagements, kept out of the public reference until launch
+  ([`EXPLOIT-API.md`](EXPLOIT-API.md)).
 - **Exploitability analysis engine.** Pure analysis of findings a scan already
   holds; it sends nothing (enforced by lint rules and tests). Its summary band
   already appears in Scanner for Pro and up. Inside an engagement it also

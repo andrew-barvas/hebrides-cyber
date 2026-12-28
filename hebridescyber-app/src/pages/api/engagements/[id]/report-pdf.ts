@@ -7,7 +7,8 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { authenticateApiRequest, supabaseAdmin } from "@/lib/apiAuth";
 import { respondInternalError } from "@/lib/apiError";
 import { resolveCustomerReport } from "@/lib/engagementReportAccess";
-import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor } from "@/lib/engagementReportPdf";
+import { engagementPdfFileName, loadEngagementReportForPdf, loadReportBranding, readReportVersionFor, renderReportFor, withPictures } from "@/lib/engagementReportPdf";
+import { versionOf } from "@/lib/engagementReportVersions";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
 
 const ROUTE = "engagements/[id]/report-pdf";
@@ -25,8 +26,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const loaded = await loadEngagementReportForPdf(supabaseAdmin, access.report.id);
     if (!loaded) return res.status(404).json({ error: "Report not found" });
+    const kept = await versionOf(supabaseAdmin, access.report.id, loaded);
+    if (!kept.ok) return respondInternalError(res, ROUTE, kept.error, { publicMessage: "Could not produce the PDF. Try again in a minute." });
     const branding = await loadReportBranding(supabaseAdmin, loaded.owner);
-    const pdf = await renderHtmlPdf(renderReportFor(version, { ...loaded, branding }));
+    const pdf = await renderHtmlPdf(renderReportFor(version, { ...(version === "full" ? await withPictures(supabaseAdmin, loaded) : loaded), branding, keptVersion: kept.data }));
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${engagementPdfFileName(loaded.engagement.reference, version)}"`);

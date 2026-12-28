@@ -21,6 +21,7 @@ export const STRING_SECRET_TARGETS: ReadonlyArray<{ table: string; fields: reado
   { table: "uptime_integrations", fields: ["api_key"] },
   { table: "workspace_connections", fields: ["refresh_token"] },
   { table: "engagement_secrets", fields: ["username_sealed", "secret_sealed"] },
+  { table: "engagement_screenshots", fields: ["key_sealed"] },
 ];
 
 const PAGE_SIZE = 500;

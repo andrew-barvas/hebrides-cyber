@@ -24,6 +24,31 @@ export type PriorityRefresh = { ok: true; changed: number; /** The migration isn
 /** "web_host|www.example.com": the register asset a Threat Watch asset takes its context from. A service takes its website's. */
 export const registerRef = (kind: AssetKind, key: string): { kind: AssetKind; key: string } => (kind === "service" ? { kind: "web_host", key: key.replace(/:\d+\/[a-z]+$/, "") } : { kind, key });
 
+type SetContext = Pick<TargetContext, "criticality" | "environment">;
+/** Websites as "fix this first" ranks them; devices and kit straight from the register. */
+const contextOf = (contexts: ReadonlyMap<string, TargetContext>, kind: AssetKind, key: string, r: SetContext | undefined): SetContext => {
+  const own = r ? { criticality: r.criticality, environment: r.environment } : DEFAULT_TARGET_CONTEXT;
+  return kind === "web_host" ? (contexts.get(key) ?? own) : own;
+};
+
+/** Which of an account's assets are marked high importance. Throws when that can't be read. */
+export async function readImportantAssets(supabase: SupabaseClient, ownerId: string): Promise<(kind: AssetKind, key: string) => boolean> {
+  const [register, targets] = await Promise.all([
+    readAllById<{ id: string; kind: AssetKind; asset_key: string } & SetContext>((after) => {
+      let q = supabase.from("assets").select("id, kind, asset_key, criticality, environment").eq("owner", ownerId);
+      if (after) q = q.gt("id", after);
+      return q.order("id", { ascending: true }).limit(PAGE_ROWS);
+    }),
+    loadTargetContexts(supabase, ownerId),
+  ]);
+  if (!register.ok || !targets.complete) throw new Error(`Could not read how important assets are${register.ok ? "" : `: ${register.error.message}`}`);
+  const byRef = new Map(register.rows.map((a) => [`${a.kind}|${a.asset_key}`, a]));
+  return (kind, key) => {
+    const ref = registerRef(kind, key);
+    return contextOf(targets.contexts, ref.kind, ref.key, byRef.get(`${ref.kind}|${ref.key}`)).criticality === "high";
+  };
+}
+
 type ThreatInputs = { severity: "critical" | "high" | "medium"; knownExploited: boolean; ransomware: boolean; epss: number | null };
 
 /** Severity from the published version, KEV and EPSS live, for the CVEs that version lists. */
@@ -102,12 +127,6 @@ export async function refreshPriorities(supabase: SupabaseClient, ownerId: strin
     const registerByRef = new Map(register.rows.map((a) => [`${a.kind}|${a.asset_key}`, a]));
     const mitigated = new Set(controls.rows.map((m) => m.exposure_id));
 
-    /** Websites as "fix this first" ranks them; devices and kit straight from the register. */
-    const contextOf = (kind: AssetKind, key: string, r: RegisterRow | undefined): Pick<TargetContext, "criticality" | "environment"> => {
-      if (kind === "web_host") return targets.contexts.get(key) ?? (r ? { criticality: r.criticality, environment: r.environment } : DEFAULT_TARGET_CONTEXT);
-      return r ? { criticality: r.criticality, environment: r.environment } : DEFAULT_TARGET_CONTEXT;
-    };
-
     const groups = new Map<string, { priority: number; priority_reason: string; ids: string[] }>();
     for (const e of exposures.rows) {
       const threat = threats.get(e.threat_id);
@@ -121,7 +140,7 @@ export async function refreshPriorities(supabase: SupabaseClient, ownerId: strin
             assetKind: asset.kind,
             assetKey: asset.asset_key,
             internetFacing: r ? effectiveInternetFacing({ derived: r.internet_facing_derived, derivedAt: r.internet_facing_derived_at, manual: r.internet_facing_manual }, now).value === "yes" : false,
-            context: contextOf(ref.kind, ref.key, r),
+            context: contextOf(targets.contexts, ref.kind, ref.key, r),
             verdict: e.verdict,
             confidence: e.confidence,
             status: e.status,

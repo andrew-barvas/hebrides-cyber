@@ -47,7 +47,7 @@ function agency() {
 }
 
 function portfolio(brand: { brand_name?: string; brand_logo_url?: string } | null = null) {
-  tables.monitored_targets = [{ data: [{ target_url: "https://a.example/" }, { target_url: "https://a.example" }, { target_url: "https://b.example" }, { target_url: "https://new.example" }], error: null }];
+  tables.monitored_targets = [{ data: [{ id: "t1", target_url: "https://a.example/" }, { id: "t2", target_url: "https://a.example" }, { id: "t3", target_url: "https://b.example" }, { id: "t4", target_url: "https://new.example" }], error: null }];
   tables.scans = [{
     data: [
       { id: "s-a2", target_url: "https://a.example", created_at: "2026-10-05T00:00:00Z" },
