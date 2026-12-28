@@ -1,15 +1,17 @@
 "use client";
 
 // The Site health part of a scan report: speed, outside sources and
-// accessibility, from the visit every scan makes (scanners/siteHealth.ts).
+// accessibility, from the visits every scan makes (scanners/siteHealth.ts).
+// The rest of its parts are in SiteHealthParts.tsx.
 // Owner's report only: the public share view never receives raw results.
 import { useState } from "react";
 import { ExternalLink } from "lucide-react";
+import { Basics, MainContent, NotThere, Note, Phone, Savings, Smoothness, Timeline, plural } from "@/components/SiteHealthParts";
 import { ColumnChart } from "@/components/charts/ColumnChart";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat-card";
-import { ACCESSIBILITY_IMPACTS, formatBytes, formatMs, speedRating, type AccessibilityImpact, type SiteHealth, type SpeedPoint } from "@/lib/siteHealth";
+import { ACCESSIBILITY_IMPACTS, brokenLinks, formatBytes, formatMs, speedRating, type AccessibilityImpact, type SiteHealth, type SpeedPoint } from "@/lib/siteHealth";
 import { cn } from "@/lib/utils";
 
 const SHOWN = 5;
@@ -20,7 +22,6 @@ const IMPACT: Record<AccessibilityImpact, { label: string; tone: string }> = {
   minor: { label: "Minor", tone: "border-cyberborder text-cybermuted" },
 };
 const rank = (impact: AccessibilityImpact | null) => (impact ? ACCESSIBILITY_IMPACTS.indexOf(impact) : ACCESSIBILITY_IMPACTS.length);
-const plural = (n: number, one: string) => `${n.toLocaleString("en-GB")} ${one}${n === 1 ? "" : "s"}`;
 
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -30,7 +31,6 @@ function Part({ title, children }: { title: string; children: React.ReactNode })
     </section>
   );
 }
-const Note = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-cybermuted">{children}</p>;
 
 function Speed({ speed, history }: { speed: SiteHealth["speed"]; history: SpeedPoint[] }) {
   if (!speed) return <Note>We couldn&apos;t time the page on this scan.</Note>;
@@ -42,7 +42,9 @@ function Speed({ speed, history }: { speed: SiteHealth["speed"]; history: SpeedP
         <StatCard label="Server answered" value={formatMs(speed.firstResponseMs)} hint="Before anything can be shown" className="p-4" />
         <StatCard label="Finished loading" value={formatMs(speed.loadMs)} hint="Everything the page waits for" className="p-4" />
         <StatCard label="Page size" value={formatBytes(speed.bytes)} hint={`${plural(speed.requests, "file")} downloaded`} className="p-4" />
+        <Smoothness speed={speed} />
       </div>
+      <MainContent main={speed.mainContent} />
       {history.length >= 2 && (
         <ColumnChart
           title="Seconds until the main content is shown, each scan"
@@ -142,10 +144,13 @@ function Accessibility({ accessibility }: { accessibility: SiteHealth["accessibi
   );
 }
 
-export function SiteHealthSection({ health, history }: { health: SiteHealth | undefined; history: SpeedPoint[] }) {
+/** `crawl`: the scan's crawl result, for the links between the site's pages. */
+export function SiteHealthSection({ health, history, crawl }: { health: SiteHealth | undefined; history: SpeedPoint[]; crawl?: unknown }) {
   if (!health) return null; // older scan, or the page answered with an error
+  // undefined: a scan from before the part existed, so there is nothing to say about it.
+  const { phone, savings, timeline, missing, basics } = health;
   return (
-    <Card className="print:break-inside-avoid">
+    <Card>
       <CardHeader>
         <div className="min-w-0">
           <CardTitle>site health</CardTitle>
@@ -156,12 +161,37 @@ export function SiteHealthSection({ health, history }: { health: SiteHealth | un
         <Part title="Speed">
           <Speed speed={health.speed} history={history} />
         </Part>
+        {phone !== undefined && (
+          <Part title="On a phone">
+            <Phone speed={phone} />
+          </Part>
+        )}
+        {savings !== undefined && (
+          <Part title="What would make it faster">
+            <Savings savings={savings} />
+          </Part>
+        )}
+        {timeline !== undefined && (
+          <Part title="How it loaded">
+            <Timeline timeline={timeline} />
+          </Part>
+        )}
         <Part title="Loaded from elsewhere">
           <Outside outside={health.outside} pageBytes={health.speed?.bytes ?? null} />
         </Part>
         <Part title="Accessibility">
           <Accessibility accessibility={health.accessibility} />
         </Part>
+        {missing !== undefined && (
+          <Part title="Broken links and missing files">
+            <NotThere missing={missing} links={brokenLinks(crawl)} />
+          </Part>
+        )}
+        {basics !== undefined && (
+          <Part title="Search engines and sharing">
+            <Basics basics={basics} />
+          </Part>
+        )}
       </div>
     </Card>
   );
