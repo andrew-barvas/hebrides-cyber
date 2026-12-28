@@ -15,7 +15,7 @@ import { scoreLabel } from "@/lib/scanners/riskScore";
 import Link from "next/link";
 import { useState } from "react";
 import type { DiffStatus, FindingsDiff } from "@/lib/findingsDiff";
-import { COMPLIANCE_FRAMEWORK_LABELS, ALL_CONTROLS_BY_FRAMEWORK, type ComplianceRef, type ComplianceFramework } from "@/lib/scanners/compliance";
+import { COMPLIANCE_FRAMEWORK_LABELS, ALL_CONTROLS_BY_FRAMEWORK, currentComplianceRefs, type ComplianceRef, type ComplianceFramework } from "@/lib/scanners/compliance";
 import { isExtendedToolFinding } from "@/lib/extendedToolCheckIds";
 import { recheckTools } from "@/lib/findingRetest";
 import { getAttackRefs, getCweIds, type AttackRef } from "@/lib/scanners/attackMap";
@@ -772,11 +772,11 @@ export function FindingCard({
         </div>
       )}
 
-      {finding.complianceRefs && finding.complianceRefs.length > 0 && (
+      {currentComplianceRefs(finding).length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1.5">
           {/* One badge per framework: a finding mapped to two CIS controls
               used to show "CIS Controls v8" twice. Its controls go in the tooltip. */}
-          {groupRefsByFramework(finding.complianceRefs).map(([framework, controls]) => (
+          {groupRefsByFramework(currentComplianceRefs(finding)).map(([framework, controls]) => (
             <span
               key={framework}
               title={controls.join("\n")}
@@ -934,13 +934,13 @@ export function ComplianceSummary({ findings }: { findings: ViewFinding[] }) {
   // A fixed finding shouldn't count against a control area that's since
   // been addressed — only open findings inform this breakdown.
   const open = findings.filter((f) => f.status !== "fixed");
-  const anyMapped = open.some((f) => (f.complianceRefs?.length ?? 0) > 0);
+  const anyMapped = open.some((f) => currentComplianceRefs(f).length > 0);
   if (!anyMapped) return null;
 
   const controls = [...ALL_CONTROLS_BY_FRAMEWORK[activeFramework]].sort();
   const controlHasFinding = new Map<string, boolean>(controls.map((c) => [c, false]));
   for (const f of open) {
-    for (const ref of f.complianceRefs ?? []) {
+    for (const ref of currentComplianceRefs(f)) {
       if (ref.framework === activeFramework) controlHasFinding.set(ref.control, true);
     }
   }

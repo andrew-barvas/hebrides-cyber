@@ -124,9 +124,10 @@ program under its own licence. The full list, with each licence, is in
 ### 3.2 Compliance mapping
 
 Every finding that genuinely maps to one is tagged against Cyber Essentials
-(the UK NCSC scheme), OWASP Top 10:2021, and/or CIS Controls v8 — plus a
+(the UK NCSC scheme), OWASP Top 10:2025, and/or CIS Controls v8 — plus a
 Cyber Essentials-specific 5-control breakdown on the scan report,
-explicitly labelled an automated indicator, never a certification claim. A
+explicitly labelled an automated indicator, never a certification claim.
+ISO 27001 controls are those of the 2022 edition. A
 finding with no framework tag means "doesn't genuinely apply to any of the
 three," never a forced mapping.
 
@@ -256,6 +257,17 @@ during them:
   than 80 and 443) or a technology that none of the site's last five scans
   saw, you get an email, and a Slack or Teams message if set up. Active plans
   only.
+- **Lookalike domains** — every week or so we check public certificate records
+  for registered domains one character away from yours. For each one, record
+  where it stands, who you reported it to and a note. If you mark one as taken
+  down and a new certificate is later issued for it, it goes back on your list
+  and we tell you again. We never contact the domain, and can't have one taken
+  down for you.
+- **Software parts lists** (Pro and up) — upload a supplier's or your own SBOM
+  (CycloneDX or SPDX 2, in JSON) under Threat Watch. We check each part's version
+  against published flaws about once a day, say which are being used in attacks
+  and which version fixes them, and email you when a new one is. Parts we couldn't
+  check are counted, so a short list is never mistaken for an all-clear.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to

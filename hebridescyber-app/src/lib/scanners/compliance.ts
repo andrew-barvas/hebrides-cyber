@@ -1,8 +1,8 @@
 // Maps findings to real compliance/framework references — Cyber Essentials
 // (UK NCSC scheme, strong fit given this product's Hebrides/UK positioning),
-// OWASP Top 10:2021, CIS Controls v8, ISO/IEC 27001 (Annex A, 2013 domain
-// numbering — more widely recognised in SME conversations than the 2022
-// theme restructuring), PCI DSS v4.0, the EU NIS2 Directive, and the EU
+// OWASP Top 10:2025, CIS Controls v8, ISO/IEC 27001:2022 (Annex A controls; the
+// 2013 edition was withdrawn, with certificates to it ending on 31 October
+// 2025, so its numbering must never come back), PCI DSS v4.0, the EU NIS2 Directive, and the EU
 // Digital Operational Resilience Act (DORA), plus AICPA SOC 2 (Trust Services
 // Criteria) and the HIPAA Security Rule — those two are derived from the
 // hand-curated rows by a small crosswalk (see SOC2/HIPAA below) rather than
@@ -53,13 +53,13 @@ const CE_PATCHING: ComplianceRef = { framework: "cyber-essentials", control: "Se
 const CE_ACCESS: ComplianceRef = { framework: "cyber-essentials", control: "User access control" };
 const CE_MALWARE: ComplianceRef = { framework: "cyber-essentials", control: "Malware protection" };
 
-const OWASP_A01: ComplianceRef = { framework: "owasp-top-10", control: "A01:2021 – Broken Access Control" };
-const OWASP_A02: ComplianceRef = { framework: "owasp-top-10", control: "A02:2021 – Cryptographic Failures" };
-const OWASP_A03: ComplianceRef = { framework: "owasp-top-10", control: "A03:2021 – Injection" };
-const OWASP_A05: ComplianceRef = { framework: "owasp-top-10", control: "A05:2021 – Security Misconfiguration" };
-const OWASP_A06: ComplianceRef = { framework: "owasp-top-10", control: "A06:2021 – Vulnerable and Outdated Components" };
-const OWASP_A07: ComplianceRef = { framework: "owasp-top-10", control: "A07:2021 – Identification and Authentication Failures" };
-const OWASP_A08: ComplianceRef = { framework: "owasp-top-10", control: "A08:2021 – Software and Data Integrity Failures" };
+const OWASP_ACCESS: ComplianceRef = { framework: "owasp-top-10", control: "A01:2025 – Broken Access Control" };
+const OWASP_CRYPTO: ComplianceRef = { framework: "owasp-top-10", control: "A04:2025 – Cryptographic Failures" };
+const OWASP_INJECTION: ComplianceRef = { framework: "owasp-top-10", control: "A05:2025 – Injection" };
+const OWASP_CONFIG: ComplianceRef = { framework: "owasp-top-10", control: "A02:2025 – Security Misconfiguration" };
+const OWASP_SUPPLY_CHAIN: ComplianceRef = { framework: "owasp-top-10", control: "A03:2025 – Software Supply Chain Failures" };
+const OWASP_AUTH: ComplianceRef = { framework: "owasp-top-10", control: "A07:2025 – Authentication Failures" };
+const OWASP_INTEGRITY: ComplianceRef = { framework: "owasp-top-10", control: "A08:2025 – Software or Data Integrity Failures" };
 
 const CIS_3: ComplianceRef = { framework: "cis-controls-v8", control: "CIS Control 3 – Data Protection" };
 const CIS_4: ComplianceRef = { framework: "cis-controls-v8", control: "CIS Control 4 – Secure Configuration of Enterprise Assets and Software" };
@@ -88,14 +88,44 @@ const CIS365_PASSWORD_EXPIRY: ComplianceRef = { framework: "cis-m365", control: 
 const CIS365_CLOUD_ONLY_ADMINS: ComplianceRef = { framework: "cis-m365", control: "Ensure Administrative accounts are cloud-only" };
 const CIS365_WEAK_AUTH_METHODS: ComplianceRef = { framework: "cis-m365", control: "Ensure weak authentication methods are disabled" };
 
-const ISO_A8: ComplianceRef = { framework: "iso-27001", control: "A.8 – Asset Management" };
-const ISO_A9: ComplianceRef = { framework: "iso-27001", control: "A.9 – Access Control" };
-const ISO_A12: ComplianceRef = { framework: "iso-27001", control: "A.12 – Operations Security" };
-const ISO_A13: ComplianceRef = { framework: "iso-27001", control: "A.13 – Communications Security" };
-// A.18 covers compliance with legal/regulatory requirements — the right home
-// for a privacy-law finding (PECR/GDPR cookie consent) within the frameworks
-// this table already models.
-const ISO_A18: ComplianceRef = { framework: "iso-27001", control: "A.18 – Compliance" };
+// The rows below name an ISO topic; isoControls() turns it into the 2022 control
+// that fits the rest of the row. "Operations" was one 2013 domain and is several
+// 2022 controls: a missing patch, a weak setting and an injection flaw differ.
+const ISO_ASSETS: ComplianceRef = { framework: "iso-27001", control: "A.5.9 – Inventory of information and other associated assets" };
+const ISO_ACCESS: ComplianceRef = { framework: "iso-27001", control: "A.5.15 – Access control" };
+const ISO_SIGN_IN: ComplianceRef = { framework: "iso-27001", control: "A.8.5 – Secure authentication" };
+const ISO_CONFIG: ComplianceRef = { framework: "iso-27001", control: "A.8.9 – Configuration management" };
+const ISO_PATCHING: ComplianceRef = { framework: "iso-27001", control: "A.8.8 – Management of technical vulnerabilities" };
+const ISO_CODING: ComplianceRef = { framework: "iso-27001", control: "A.8.28 – Secure coding" };
+const ISO_NETWORK: ComplianceRef = { framework: "iso-27001", control: "A.8.20 – Networks security" };
+const ISO_LOGGING: ComplianceRef = { framework: "iso-27001", control: "A.8.15 – Logging" };
+const ISO_CRYPTO: ComplianceRef = { framework: "iso-27001", control: "A.8.24 – Use of cryptography" };
+const ISO_TRANSFER: ComplianceRef = { framework: "iso-27001", control: "A.5.14 – Information transfer" };
+const ISO_PRIVACY: ComplianceRef = { framework: "iso-27001", control: "A.5.34 – Privacy and protection of PII" };
+const ISO_OPERATIONS: ComplianceRef = { framework: "iso-27001", control: "topic: operations" };
+const ISO_COMMUNICATIONS: ComplianceRef = { framework: "iso-27001", control: "topic: communications" };
+
+/** The 2022 control(s) for a row's ISO topics. Every other reference passes through untouched. */
+function isoControls(refs: ComplianceRef[]): ComplianceRef[] {
+  const has = (...any: ComplianceRef[]) => any.some((r) => refs.includes(r));
+  const operations = has(CE_PATCHING, OWASP_SUPPLY_CHAIN)
+    ? ISO_PATCHING
+    : has(OWASP_INJECTION)
+      ? ISO_CODING
+      : has(CE_FIREWALLS)
+        ? ISO_NETWORK
+        : has(CIS_8)
+          ? ISO_LOGGING
+          : ISO_CONFIG;
+  const communications = has(CIS_9) ? ISO_TRANSFER : ISO_CRYPTO;
+  return refs.flatMap((r) => {
+    if (r === ISO_OPERATIONS) return [operations];
+    if (r === ISO_COMMUNICATIONS) return [communications];
+    // Proving who someone is has a control of its own, beside deciding what they may reach.
+    if (r === ISO_ACCESS && has(OWASP_AUTH)) return [ISO_ACCESS, ISO_SIGN_IN];
+    return [r];
+  });
+}
 
 const PCI_REQ2: ComplianceRef = { framework: "pci-dss", control: "Requirement 2 – Apply Secure Configurations to All System Components" };
 const PCI_REQ4: ComplianceRef = { framework: "pci-dss", control: "Requirement 4 – Protect Cardholder Data with Strong Cryptography During Transmission" };
@@ -130,16 +160,16 @@ const HIPAA_MALWARE: ComplianceRef = { framework: "hipaa", control: "§164.308(a
 // can disagree with one line instead of 150 rows. Anything the curated table
 // leaves unmapped stays unmapped here too.
 const CROSSWALK: Array<{ from: ComplianceRef[]; to: ComplianceRef[] }> = [
-  // Protecting data in transit / cryptography (not ISO A.13 alone: it also covers email authentication such as SPF, which is not transmission security).
-  { from: [OWASP_A02, CIS_3, PCI_REQ4], to: [SOC2_CC6_7, HIPAA_TRANSMISSION] },
+  // Protecting data in transit / cryptography (not the ISO communications topic alone: it also covers email authentication such as SPF, which is not transmission security).
+  { from: [OWASP_CRYPTO, CIS_3, PCI_REQ4], to: [SOC2_CC6_7, HIPAA_TRANSMISSION] },
   // Who may reach what.
-  { from: [OWASP_A01, CE_ACCESS, ISO_A9], to: [SOC2_CC6_1, HIPAA_ACCESS] },
+  { from: [OWASP_ACCESS, CE_ACCESS, ISO_ACCESS], to: [SOC2_CC6_1, HIPAA_ACCESS] },
   // Proving who the caller is.
-  { from: [OWASP_A07, PCI_REQ8], to: [SOC2_CC6_1, HIPAA_AUTH] },
+  { from: [OWASP_AUTH, PCI_REQ8], to: [SOC2_CC6_1, HIPAA_AUTH] },
   // Configuration and vulnerability management (the scan itself is the periodic technical evaluation).
-  { from: [OWASP_A03, OWASP_A05, OWASP_A06, CE_SECURE_CONFIG, CE_PATCHING, CIS_4, CIS_7, CIS_16, PCI_REQ6, ISO_A12], to: [SOC2_CC7_1, HIPAA_EVALUATION] },
+  { from: [OWASP_INJECTION, OWASP_CONFIG, OWASP_SUPPLY_CHAIN, CE_SECURE_CONFIG, CE_PATCHING, CIS_4, CIS_7, CIS_16, PCI_REQ6, ISO_OPERATIONS], to: [SOC2_CC7_1, HIPAA_EVALUATION] },
   // Integrity of code and data.
-  { from: [OWASP_A08, PCI_6_4_3, PCI_11_6_1], to: [SOC2_CC7_1, HIPAA_INTEGRITY] },
+  { from: [OWASP_INTEGRITY, PCI_6_4_3, PCI_11_6_1], to: [SOC2_CC7_1, HIPAA_INTEGRITY] },
   // Network boundary.
   { from: [CE_FIREWALLS, CIS_12], to: [SOC2_CC6_6] },
   // Malware.
@@ -159,21 +189,21 @@ function withCrosswalk(refs: ComplianceRef[]): ComplianceRef[] {
 // Static code analysis (src/worker/tools/sast.ts): one entry per rule
 // ("sast.<rule-id>"), derived from the rule's weakness category so a new rule
 // can't silently go uncategorised. Mapped per CWE: injection CWEs (89, 78,
-// 94/95, 98) are A03; CWE-502 is A08; CWE-601 is A01 (as business-logic's
-// open redirect); CWE-295 is A07 by the official CWE mapping and A02 by
-// A02's own text ("is the received server certificate ... validated?");
-// CWE-347 is A02; debug code (CWE-489) is A05.
-const SAST_INJECTION_REFS: ComplianceRef[] = [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9];
+// 94/95, 98) are injection; CWE-502 is integrity; CWE-601 is access control (as business-logic's
+// open redirect); CWE-295 is authentication by the official CWE mapping and
+// cryptography by that category's own text ("is the received server certificate
+// ... validated?"); CWE-347 is cryptography; debug code (CWE-489) is configuration.
+const SAST_INJECTION_REFS: ComplianceRef[] = [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9];
 const SAST_CATEGORY_REFS: Record<SastCategory, ComplianceRef[]> = {
   "sql-injection": SAST_INJECTION_REFS,
   "code-injection": SAST_INJECTION_REFS,
   "command-injection": SAST_INJECTION_REFS,
   "file-inclusion": SAST_INJECTION_REFS,
-  deserialization: [OWASP_A08, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "open-redirect": [CE_SECURE_CONFIG, OWASP_A01, CIS_16, PCI_REQ6, ISO_A12],
-  "tls-verification": [OWASP_A02, OWASP_A07, CE_SECURE_CONFIG, CIS_3, CIS_16, PCI_REQ4, ISO_A13, NIS2_ART21],
-  "debug-mode": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, CIS_16, PCI_REQ6, ISO_A12],
-  "jwt-verification": [OWASP_A02, OWASP_A07, CE_ACCESS, CIS_16, PCI_REQ8, ISO_A9, NIS2_ART21],
+  deserialization: [OWASP_INTEGRITY, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "open-redirect": [CE_SECURE_CONFIG, OWASP_ACCESS, CIS_16, PCI_REQ6, ISO_OPERATIONS],
+  "tls-verification": [OWASP_CRYPTO, OWASP_AUTH, CE_SECURE_CONFIG, CIS_3, CIS_16, PCI_REQ4, ISO_COMMUNICATIONS, NIS2_ART21],
+  "debug-mode": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, CIS_16, PCI_REQ6, ISO_OPERATIONS],
+  "jwt-verification": [OWASP_CRYPTO, OWASP_AUTH, CE_ACCESS, CIS_16, PCI_REQ8, ISO_ACCESS, NIS2_ART21],
 };
 
 // GitHub Actions workflow security (src/worker/tools/workflowSecurity.ts):
@@ -181,12 +211,12 @@ const SAST_CATEGORY_REFS: Record<SastCategory, ComplianceRef[]> = {
 // from the ident's category so a new audit zizmor adds can't silently go
 // uncategorised (workflowSecurityCategoryForIdent() falls back to "hygiene").
 const WORKFLOW_SECURITY_CATEGORY_REFS: Record<WorkflowSecurityCategory, ComplianceRef[]> = {
-  injection: [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
-  "dangerous-triggers": [OWASP_A08, OWASP_A05, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "excessive-permissions": [OWASP_A01, OWASP_A07, CE_ACCESS, CIS_16, PCI_REQ8, ISO_A9, NIS2_ART21],
-  "supply-chain-integrity": [OWASP_A08, OWASP_A06, CE_PATCHING, CIS_7, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
-  "credential-exposure": [OWASP_A02, OWASP_A07, CE_ACCESS, CIS_16, PCI_REQ8, ISO_A9],
-  "unsound-logic": [OWASP_A05, CE_SECURE_CONFIG, CIS_16, ISO_A12],
+  injection: [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "dangerous-triggers": [OWASP_INTEGRITY, OWASP_CONFIG, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "excessive-permissions": [OWASP_ACCESS, OWASP_AUTH, CE_ACCESS, CIS_16, PCI_REQ8, ISO_ACCESS, NIS2_ART21],
+  "supply-chain-integrity": [OWASP_INTEGRITY, OWASP_SUPPLY_CHAIN, CE_PATCHING, CIS_7, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "credential-exposure": [OWASP_CRYPTO, OWASP_AUTH, CE_ACCESS, CIS_16, PCI_REQ8, ISO_ACCESS],
+  "unsound-logic": [OWASP_CONFIG, CE_SECURE_CONFIG, CIS_16, ISO_OPERATIONS],
   hygiene: [CE_SECURE_CONFIG, CIS_16],
 };
 
@@ -194,256 +224,256 @@ const CURATED_MAP: Record<string, ComplianceRef[]> = {
   ...Object.fromEntries(Object.entries(SAST_RULE_CATEGORIES).map(([ruleId, category]) => [`sast.${ruleId}`, SAST_CATEGORY_REFS[category]])),
   ...Object.fromEntries(Object.entries(WORKFLOW_SECURITY_IDENT_CATEGORIES).map(([ident, category]) => [`workflow-security.${ident}`, WORKFLOW_SECURITY_CATEGORY_REFS[category]])),
   // --- JWT security (src/worker/tools/jwtAnalysis.ts) ---
-  "jwt-analysis.none-algorithm": [OWASP_A02, OWASP_A07, CE_ACCESS, CIS_16, PCI_REQ8, ISO_A9, NIS2_ART21],
-  "jwt-analysis.weak-secret": [OWASP_A02, OWASP_A07, CE_ACCESS, CIS_16, PCI_REQ8, ISO_A9, NIS2_ART21],
-  "jwt-analysis.no-expiration": [OWASP_A07, CE_ACCESS, CIS_16, ISO_A9],
-  "jwt-analysis.sent-over-http": [CE_SECURE_CONFIG, OWASP_A02, CIS_3, PCI_REQ4, ISO_A13],
-  "jwt-analysis.exposed-in-url": [CE_SECURE_CONFIG, OWASP_A02, CIS_16, ISO_A9],
+  "jwt-analysis.none-algorithm": [OWASP_CRYPTO, OWASP_AUTH, CE_ACCESS, CIS_16, PCI_REQ8, ISO_ACCESS, NIS2_ART21],
+  "jwt-analysis.weak-secret": [OWASP_CRYPTO, OWASP_AUTH, CE_ACCESS, CIS_16, PCI_REQ8, ISO_ACCESS, NIS2_ART21],
+  "jwt-analysis.no-expiration": [OWASP_AUTH, CE_ACCESS, CIS_16, ISO_ACCESS],
+  "jwt-analysis.sent-over-http": [CE_SECURE_CONFIG, OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS],
+  "jwt-analysis.exposed-in-url": [CE_SECURE_CONFIG, OWASP_CRYPTO, CIS_16, ISO_ACCESS],
   // --- Known framework secrets (src/worker/tools/badsecrets.ts): a default
   // signing/encryption key is a default credential ---
-  "badsecrets.known-secret": [CE_SECURE_CONFIG, OWASP_A02, OWASP_A05, OWASP_A07, CIS_4, PCI_REQ2, ISO_A9, NIS2_ART21],
+  "badsecrets.known-secret": [CE_SECURE_CONFIG, OWASP_CRYPTO, OWASP_CONFIG, OWASP_AUTH, CIS_4, PCI_REQ2, ISO_ACCESS, NIS2_ART21],
   // --- TLS ---
-  "tls.no-https": [CE_SECURE_CONFIG, OWASP_A02, CIS_3, PCI_REQ4, ISO_A13, NIS2_ART21, DORA_ART9],
-  "tls.weak-protocol": [CE_SECURE_CONFIG, OWASP_A02, CIS_3, PCI_REQ4, ISO_A13, NIS2_ART21],
-  "tls.cert-expiring": [CE_SECURE_CONFIG, OWASP_A02, PCI_REQ4, ISO_A13],
-  "tls.self-signed": [CE_SECURE_CONFIG, OWASP_A02, PCI_REQ4, ISO_A13],
-  "tls.cert-expired": [CE_SECURE_CONFIG, OWASP_A02, PCI_REQ4, ISO_A13],
-  "tls.cert-name-mismatch": [CE_SECURE_CONFIG, OWASP_A02, PCI_REQ4, ISO_A13],
-  "tls.cert-chain-incomplete": [CE_SECURE_CONFIG, OWASP_A02, PCI_REQ4, ISO_A13],
-  "tls.cert-untrusted": [CE_SECURE_CONFIG, OWASP_A02, PCI_REQ4, ISO_A13],
+  "tls.no-https": [CE_SECURE_CONFIG, OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS, NIS2_ART21, DORA_ART9],
+  "tls.weak-protocol": [CE_SECURE_CONFIG, OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS, NIS2_ART21],
+  "tls.cert-expiring": [CE_SECURE_CONFIG, OWASP_CRYPTO, PCI_REQ4, ISO_COMMUNICATIONS],
+  "tls.self-signed": [CE_SECURE_CONFIG, OWASP_CRYPTO, PCI_REQ4, ISO_COMMUNICATIONS],
+  "tls.cert-expired": [CE_SECURE_CONFIG, OWASP_CRYPTO, PCI_REQ4, ISO_COMMUNICATIONS],
+  "tls.cert-name-mismatch": [CE_SECURE_CONFIG, OWASP_CRYPTO, PCI_REQ4, ISO_COMMUNICATIONS],
+  "tls.cert-chain-incomplete": [CE_SECURE_CONFIG, OWASP_CRYPTO, PCI_REQ4, ISO_COMMUNICATIONS],
+  "tls.cert-untrusted": [CE_SECURE_CONFIG, OWASP_CRYPTO, PCI_REQ4, ISO_COMMUNICATIONS],
   // Expired certificates on other hostnames: same controls as the main site.
-  "subdomain-certs.expired": [CE_SECURE_CONFIG, OWASP_A02, PCI_REQ4, ISO_A13],
-  "subdomain-certs.expiring": [OWASP_A02, ISO_A13],
-  "tls.hsts-missing": [OWASP_A02, CIS_3, PCI_REQ4, ISO_A13],
-  "tls.hsts-short": [OWASP_A02, CIS_3, PCI_REQ4, ISO_A13],
+  "subdomain-certs.expired": [CE_SECURE_CONFIG, OWASP_CRYPTO, PCI_REQ4, ISO_COMMUNICATIONS],
+  "subdomain-certs.expiring": [OWASP_CRYPTO, ISO_COMMUNICATIONS],
+  "tls.hsts-missing": [OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS],
+  "tls.hsts-short": [OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS],
 
   // --- Headers ---
-  "headers.missing-critical": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "headers.missing-recommended": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "headers.csp-absent": [OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "headers.csp-weak": [OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "headers.cors-wildcard": [OWASP_A05, OWASP_A01, CIS_4, PCI_REQ6, ISO_A9],
-  "headers.info-disclosure": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
-  "headers.smuggling-surface": [CE_SECURE_CONFIG, OWASP_A05, OWASP_A01, CIS_16, ISO_A12],
+  "headers.missing-critical": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "headers.missing-recommended": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "headers.csp-absent": [OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "headers.csp-weak": [OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "headers.cors-wildcard": [OWASP_CONFIG, OWASP_ACCESS, CIS_4, PCI_REQ6, ISO_ACCESS],
+  "headers.info-disclosure": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
+  "headers.smuggling-surface": [CE_SECURE_CONFIG, OWASP_CONFIG, OWASP_ACCESS, CIS_16, ISO_OPERATIONS],
 
   // --- Supabase / Firebase backend exposure: data readable without access control ---
-  "backend-exposure.service-key": [OWASP_A01, OWASP_A05, CE_ACCESS, CIS_3, CIS_4, PCI_REQ8, ISO_A9, NIS2_ART21],
-  "backend-exposure.open-table": [OWASP_A01, OWASP_A05, CE_ACCESS, CIS_3, PCI_REQ6, ISO_A9, NIS2_ART21],
-  "backend-exposure.storage-bucket": [OWASP_A01, OWASP_A05, CE_ACCESS, CIS_3, ISO_A9],
-  "backend-exposure.firebase-rtdb": [OWASP_A01, OWASP_A05, CE_ACCESS, CIS_3, PCI_REQ6, ISO_A9, NIS2_ART21],
-  "backend-exposure.firebase-storage": [OWASP_A01, OWASP_A05, CE_ACCESS, CIS_3, ISO_A9],
-  "backend-exposure.firestore": [OWASP_A01, OWASP_A05, CE_ACCESS, CIS_3, PCI_REQ6, ISO_A9, NIS2_ART21],
+  "backend-exposure.service-key": [OWASP_ACCESS, OWASP_CONFIG, CE_ACCESS, CIS_3, CIS_4, PCI_REQ8, ISO_ACCESS, NIS2_ART21],
+  "backend-exposure.open-table": [OWASP_ACCESS, OWASP_CONFIG, CE_ACCESS, CIS_3, PCI_REQ6, ISO_ACCESS, NIS2_ART21],
+  "backend-exposure.storage-bucket": [OWASP_ACCESS, OWASP_CONFIG, CE_ACCESS, CIS_3, ISO_ACCESS],
+  "backend-exposure.firebase-rtdb": [OWASP_ACCESS, OWASP_CONFIG, CE_ACCESS, CIS_3, PCI_REQ6, ISO_ACCESS, NIS2_ART21],
+  "backend-exposure.firebase-storage": [OWASP_ACCESS, OWASP_CONFIG, CE_ACCESS, CIS_3, ISO_ACCESS],
+  "backend-exposure.firestore": [OWASP_ACCESS, OWASP_CONFIG, CE_ACCESS, CIS_3, PCI_REQ6, ISO_ACCESS, NIS2_ART21],
   // A secret shipped to the client is a cryptographic/secrets-management failure.
-  "js-secrets.exposed-key": [OWASP_A02, OWASP_A05, CE_SECURE_CONFIG, CIS_3, CIS_16, PCI_REQ8, ISO_A9, NIS2_ART21, DORA_ART9],
-  "js-secrets.exposed-endpoint": [OWASP_A05, CE_SECURE_CONFIG, CIS_4, ISO_A12],
+  "js-secrets.exposed-key": [OWASP_CRYPTO, OWASP_CONFIG, CE_SECURE_CONFIG, CIS_3, CIS_16, PCI_REQ8, ISO_ACCESS, NIS2_ART21, DORA_ART9],
+  "js-secrets.exposed-endpoint": [OWASP_CONFIG, CE_SECURE_CONFIG, CIS_4, ISO_OPERATIONS],
   // An exposed source map leaks the original source: a secure-configuration /
   // information-disclosure gap, same family as the endpoint leak above.
-  "js-secrets.exposed-sourcemap": [OWASP_A05, CE_SECURE_CONFIG, CIS_4, ISO_A12],
+  "js-secrets.exposed-sourcemap": [OWASP_CONFIG, CE_SECURE_CONFIG, CIS_4, ISO_OPERATIONS],
 
   // --- Site crawl (E-70): the same controls as the home-page checks they extend ---
-  "crawl.header-gap": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "crawl.cookie-flags": [OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "crawl.mixed-content": [OWASP_A02, CIS_3, PCI_REQ4, ISO_A13],
-  "crawl.insecure-form": [OWASP_A02, CIS_3, PCI_REQ4, ISO_A13],
-  "crawl.error-disclosure": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
+  "crawl.header-gap": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "crawl.cookie-flags": [OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "crawl.mixed-content": [OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS],
+  "crawl.insecure-form": [OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS],
+  "crawl.error-disclosure": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
   // --- Injected content (src/lib/scanners/injectedContent.ts) ---
-  "malware.hidden-iframe": [CE_MALWARE, OWASP_A08, CIS_9, CIS_7, NIS2_ART21],
-  "malware.obfuscated-script": [CE_MALWARE, OWASP_A08, CIS_9, CIS_7, NIS2_ART21],
-  "malware.cryptominer": [CE_MALWARE, OWASP_A08, CIS_9, CIS_7, NIS2_ART21],
-  "malware.seo-spam": [CE_MALWARE, OWASP_A08, CIS_7, NIS2_ART21],
-  "malware.defacement": [CE_MALWARE, OWASP_A08, CIS_7, NIS2_ART21],
-  "crawl.missing-sri": [OWASP_A08, CIS_16],
-  "graphql.introspection": [CE_SECURE_CONFIG, OWASP_A05, CIS_16, ISO_A12],
-  "graphql.suggestions": [OWASP_A05, CIS_16],
-  "graphql.ide": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
+  "malware.hidden-iframe": [CE_MALWARE, OWASP_INTEGRITY, CIS_9, CIS_7, NIS2_ART21],
+  "malware.obfuscated-script": [CE_MALWARE, OWASP_INTEGRITY, CIS_9, CIS_7, NIS2_ART21],
+  "malware.cryptominer": [CE_MALWARE, OWASP_INTEGRITY, CIS_9, CIS_7, NIS2_ART21],
+  "malware.seo-spam": [CE_MALWARE, OWASP_INTEGRITY, CIS_7, NIS2_ART21],
+  "malware.defacement": [CE_MALWARE, OWASP_INTEGRITY, CIS_7, NIS2_ART21],
+  "crawl.missing-sri": [OWASP_INTEGRITY, CIS_16],
+  "graphql.introspection": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_16, ISO_OPERATIONS],
+  "graphql.suggestions": [OWASP_CONFIG, CIS_16],
+  "graphql.ide": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
 
   // --- DNS / email ---
-  "dns.spf-missing": [CIS_9, ISO_A13],
-  "dns.spf-issues": [CIS_9, ISO_A13],
-  "dns.dkim-issues": [CIS_9, ISO_A13],
-  "dns.dmarc-missing": [CIS_9, ISO_A13],
-  "dns.dmarc-none": [CIS_9, ISO_A13],
-  "dns.dmarc-partial-enforcement": [CIS_9, ISO_A13],
-  "dns.dmarc-no-reporting": [CIS_9, ISO_A13],
-  "dns.caa-missing": [OWASP_A05, CIS_4, ISO_A13],
-  "dns.dnssec-missing": [CIS_4, ISO_A12, NIS2_ART21],
+  "dns.spf-missing": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.spf-issues": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.dkim-issues": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.dmarc-missing": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.dmarc-none": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.dmarc-partial-enforcement": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.dmarc-no-reporting": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.caa-missing": [OWASP_CONFIG, CIS_4, ISO_COMMUNICATIONS],
+  "dns.dnssec-missing": [CIS_4, ISO_OPERATIONS, NIS2_ART21],
 
   // Dangling DNS: an unmanaged asset still published under the domain.
-  "takeover.dangling-cname": [CE_SECURE_CONFIG, OWASP_A05, CIS_12, ISO_A8, NIS2_ART21],
+  "takeover.dangling-cname": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_12, ISO_ASSETS, NIS2_ART21],
   // Domain registration: the asset everything else depends on. Expiry has no
   // clean control fit beyond asset management; the transfer lock is access
   // control over that asset.
-  "domain.expired": [ISO_A8, NIS2_ART21],
-  "domain.expiring": [ISO_A8, NIS2_ART21],
-  "domain.transfer-lock-missing": [ISO_A9, CIS_12],
-  "dns.mta-sts-missing": [CIS_9, ISO_A13],
-  "dns.mta-sts-issues": [CIS_9, ISO_A13],
-  "dns.tls-rpt-missing": [CIS_9, ISO_A13],
-  "dns.tls-rpt-issues": [CIS_9, ISO_A13],
+  "domain.expired": [ISO_ASSETS, NIS2_ART21],
+  "domain.expiring": [ISO_ASSETS, NIS2_ART21],
+  "domain.transfer-lock-missing": [ISO_ACCESS, CIS_12],
+  "dns.mta-sts-missing": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.mta-sts-issues": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.tls-rpt-missing": [CIS_9, ISO_COMMUNICATIONS],
+  "dns.tls-rpt-issues": [CIS_9, ISO_COMMUNICATIONS],
 
   // --- Exposure / directory / cloud ---
-  "exposure.exposed-file": [CE_SECURE_CONFIG, OWASP_A05, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "directory-listing.open-directory": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "cloud-misconfig.public-bucket": [CE_SECURE_CONFIG, OWASP_A05, OWASP_A01, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "wayback-discovery.live-path": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
+  "exposure.exposed-file": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "directory-listing.open-directory": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "cloud-misconfig.public-bucket": [CE_SECURE_CONFIG, OWASP_CONFIG, OWASP_ACCESS, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "wayback-discovery.live-path": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
 
   // --- Fingerprint / outdated software ---
-  "fingerprint.risky-library": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A8, ISO_A12, NIS2_ART21],
+  "fingerprint.risky-library": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_ASSETS, ISO_OPERATIONS, NIS2_ART21],
 
   // --- Playwright ---
-  "playwright.mixed-content": [OWASP_A02, CIS_3, PCI_REQ4, ISO_A13],
-  "playwright.dom-xss": [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
+  "playwright.mixed-content": [OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS],
+  "playwright.dom-xss": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
 
   // --- Ports ---
-  "ports.risky-port": [CE_FIREWALLS, OWASP_A05, CIS_12, CIS_4, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
+  "ports.risky-port": [CE_FIREWALLS, OWASP_CONFIG, CIS_12, CIS_4, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
 
   // --- Recon ---
-  "recon.shodan-cves": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
+  "recon.shodan-cves": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
 
   // --- Web app ---
-  "webapp.dangerous-methods": [OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "webapp.error-disclosure": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
-  "webapp.wp-xmlrpc": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "webapp.wp-user-enum": [CE_ACCESS, OWASP_A05, OWASP_A01, CIS_4, PCI_REQ8, ISO_A9],
-  "webapp.wp-debug-log": [CE_SECURE_CONFIG, OWASP_A05, CIS_3, ISO_A12],
-  "webapp.wp-readme": [CE_PATCHING, OWASP_A05, PCI_REQ6, ISO_A12],
-  "webapp.wp-cron": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
-  "webapp.joomla-version-disclosed": [CE_PATCHING, OWASP_A05, PCI_REQ6, ISO_A12],
-  "webapp.joomla-install-files": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
-  "webapp.drupal-version-disclosed": [CE_PATCHING, OWASP_A05, PCI_REQ6, ISO_A12],
-  "webapp.drupal-update-php": [CE_SECURE_CONFIG, OWASP_A05, OWASP_A01, ISO_A9, ISO_A12],
-  "webapp.drupal-jsonapi-exposed": [OWASP_A05, OWASP_A01, ISO_A9],
-  "webapp.drupal-uid1-enumerable": [CE_ACCESS, OWASP_A05, OWASP_A01, PCI_REQ8, ISO_A9],
-  "webapp.magento-env-php-exposed": [CE_SECURE_CONFIG, OWASP_A05, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "webapp.magento-downloader-accessible": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
-  "webapp.magento-default-admin-path": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
-  "webapp.shopify-admin-token-exposed": [CE_SECURE_CONFIG, OWASP_A05, OWASP_A02, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "webapp.cors-reflected-creds": [CE_ACCESS, OWASP_A01, OWASP_A05, CIS_4, PCI_REQ8, ISO_A9],
-  "webapp.cors-reflected": [OWASP_A01, OWASP_A05, CIS_4, ISO_A9],
-  "webapp.vulnerable-js-lib": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "webapp.missing-sri": [OWASP_A08, CIS_16, PCI_REQ6, ISO_A12],
+  "webapp.dangerous-methods": [OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "webapp.error-disclosure": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
+  "webapp.wp-xmlrpc": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "webapp.wp-user-enum": [CE_ACCESS, OWASP_CONFIG, OWASP_ACCESS, CIS_4, PCI_REQ8, ISO_ACCESS],
+  "webapp.wp-debug-log": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, ISO_OPERATIONS],
+  "webapp.wp-readme": [CE_PATCHING, OWASP_CONFIG, PCI_REQ6, ISO_OPERATIONS],
+  "webapp.wp-cron": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
+  "webapp.joomla-version-disclosed": [CE_PATCHING, OWASP_CONFIG, PCI_REQ6, ISO_OPERATIONS],
+  "webapp.joomla-install-files": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
+  "webapp.drupal-version-disclosed": [CE_PATCHING, OWASP_CONFIG, PCI_REQ6, ISO_OPERATIONS],
+  "webapp.drupal-update-php": [CE_SECURE_CONFIG, OWASP_CONFIG, OWASP_ACCESS, ISO_ACCESS, ISO_OPERATIONS],
+  "webapp.drupal-jsonapi-exposed": [OWASP_CONFIG, OWASP_ACCESS, ISO_ACCESS],
+  "webapp.drupal-uid1-enumerable": [CE_ACCESS, OWASP_CONFIG, OWASP_ACCESS, PCI_REQ8, ISO_ACCESS],
+  "webapp.magento-env-php-exposed": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "webapp.magento-downloader-accessible": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
+  "webapp.magento-default-admin-path": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
+  "webapp.shopify-admin-token-exposed": [CE_SECURE_CONFIG, OWASP_CONFIG, OWASP_CRYPTO, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "webapp.cors-reflected-creds": [CE_ACCESS, OWASP_ACCESS, OWASP_CONFIG, CIS_4, PCI_REQ8, ISO_ACCESS],
+  "webapp.cors-reflected": [OWASP_ACCESS, OWASP_CONFIG, CIS_4, ISO_ACCESS],
+  "webapp.vulnerable-js-lib": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "webapp.missing-sri": [OWASP_INTEGRITY, CIS_16, PCI_REQ6, ISO_OPERATIONS],
   // Third-party script inventory (scriptInventory.ts): 6.4.3's inventory and
   // authorisation, 11.6.1's change detection, and CIS 16.4's inventory of
   // third-party software components.
-  "script-inventory.unreviewed": [PCI_6_4_3, PCI_11_6_1, OWASP_A08, CIS_16],
+  "script-inventory.unreviewed": [PCI_6_4_3, PCI_11_6_1, OWASP_INTEGRITY, CIS_16],
   // Cookie consent (cookieConsent.ts): a privacy-law (PECR/GDPR) obligation.
-  // ISO A.18 (compliance with legal requirements) is the honest fit within the
+  // ISO A.5.34 (privacy and protection of PII) is the honest fit within the
   // frameworks this table models; CIS 3 covers the data-protection angle.
-  "cookie-consent.tracker-before-consent": [ISO_A18, CIS_3],
-  "cookie-consent.no-cmp-detected": [ISO_A18],
+  "cookie-consent.tracker-before-consent": [ISO_PRIVACY, CIS_3],
+  "cookie-consent.no-cmp-detected": [ISO_PRIVACY],
 
   // --- Third-party threat intel ---
   "safe-browsing.flagged": [CE_MALWARE, CIS_9, CIS_7, NIS2_ART21, DORA_ART9],
 
   // --- WPScan Vulnerability Database ---
-  "wpvdb.plugin-vulnerability": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "wpvdb.theme-vulnerability": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
+  "wpvdb.plugin-vulnerability": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "wpvdb.theme-vulnerability": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
 
   // --- Software CVE DB (E-24) — WordPress core / PHP / Apache CVE matches,
   // same "outdated software" category as fingerprint.risky-library above.
-  "softwareCveDb.wordpressCore": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A8, ISO_A12, NIS2_ART21],
-  "softwareCveDb.nvdCpe": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A8, ISO_A12, NIS2_ART21],
+  "softwareCveDb.wordpressCore": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_ASSETS, ISO_OPERATIONS, NIS2_ART21],
+  "softwareCveDb.nvdCpe": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_ASSETS, ISO_OPERATIONS, NIS2_ART21],
 
   // --- Extended tool suite (scheduled scans only) ---
-  "sqlmap.sqli": [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
-  "commix.command-injection": [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
-  "dalfox.reflected-xss": [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
-  "nmap.dangerous-port": [CE_FIREWALLS, OWASP_A05, CIS_12, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
-  "network-exposure.open-port": [CE_FIREWALLS, OWASP_A05, CIS_12, CIS_4, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
+  "sqlmap.sqli": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "commix.command-injection": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "dalfox.reflected-xss": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "nmap.dangerous-port": [CE_FIREWALLS, OWASP_CONFIG, CIS_12, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "network-exposure.open-port": [CE_FIREWALLS, OWASP_CONFIG, CIS_12, CIS_4, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
   // A known CVE in an exposed service's version, and that service past end of
   // life: patching gaps, mapped as softwareCveDb.nvdCpe and eol.unsupported are.
   // service-version-unknown is informational and deliberately unmapped.
-  "network-exposure.service-cve": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A8, ISO_A12, NIS2_ART21],
-  "network-exposure.service-eol": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "secretScan.exposed-secret": [OWASP_A02, CE_SECURE_CONFIG, CIS_3, CIS_16, PCI_REQ8, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "dependency-manifest.npm": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "dependency-manifest.pip": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "dependency-manifest.composer": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "dependency-manifest.go": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "dependency-manifest.maven": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "dependency-manifest.ruby": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "dependency-manifest.cargo": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "dependency-manifest.nuget": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "dependency-manifest.additional-vulnerable": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
+  "network-exposure.service-cve": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_ASSETS, ISO_OPERATIONS, NIS2_ART21],
+  "network-exposure.service-eol": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "secretScan.exposed-secret": [OWASP_CRYPTO, CE_SECURE_CONFIG, CIS_3, CIS_16, PCI_REQ8, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "dependency-manifest.npm": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "dependency-manifest.pip": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "dependency-manifest.composer": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "dependency-manifest.go": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "dependency-manifest.maven": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "dependency-manifest.ruby": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "dependency-manifest.cargo": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "dependency-manifest.nuget": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "dependency-manifest.additional-vulnerable": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
   // Typosquat/supply-chain risk (typosquatRisk.ts) is a different failure
   // mode from an outdated-but-legitimate package — same refs as zizmor's
   // "supply-chain-integrity" category above.
-  "dependency-manifest.typosquat-risk": [OWASP_A08, OWASP_A06, CE_PATCHING, CIS_7, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
+  "dependency-manifest.typosquat-risk": [OWASP_INTEGRITY, OWASP_SUPPLY_CHAIN, CE_PATCHING, CIS_7, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
   // An unclaimed private package name (unclaimedPackage.ts) is about where code
   // comes from, not about patching: integrity and supply-chain controls only.
-  "dependency-manifest.unclaimed-package": [OWASP_A08, CIS_16, NIS2_ART21, DORA_ART9],
+  "dependency-manifest.unclaimed-package": [OWASP_INTEGRITY, CIS_16, NIS2_ART21, DORA_ART9],
   // Licence compliance (dependencyLicense.ts, deps.dev data) is a software-asset
   // governance concern, not a vulnerability: knowing what you depend on and under
   // what terms. Maps to asset management and supply-chain risk management.
-  "dependency-license.copyleft": [ISO_A8, NIS2_ART21],
-  "dependency-license.unknown": [ISO_A8, NIS2_ART21],
-  "docker-base-image.unpinned-tag": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12],
-  "docker-base-image.outdated-base": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
+  "dependency-license.copyleft": [ISO_ASSETS, NIS2_ART21],
+  "dependency-license.unknown": [ISO_ASSETS, NIS2_ART21],
+  "docker-base-image.unpinned-tag": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS],
+  "docker-base-image.outdated-base": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
   // Unsupported software on the site itself (endOfLife.ts). Not
   // eol.approaching: software still inside its support window isn't a gap.
-  "eol.unsupported": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
+  "eol.unsupported": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
   // Same family as dependency-manifest.*/docker-base-image.outdated-base —
   // a real, installed-package CVE inside the base image.
-  "trivy-image.vulnerable-package": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
+  "trivy-image.vulnerable-package": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
   // Same family as docker-base-image.unpinned-tag — a build/infra
   // configuration weakness, not a vulnerable component.
-  "trivy-config.misconfiguration": [CE_SECURE_CONFIG, OWASP_A05, ISO_A12, NIS2_ART21],
+  "trivy-config.misconfiguration": [CE_SECURE_CONFIG, OWASP_CONFIG, ISO_OPERATIONS, NIS2_ART21],
 
   // --- Authenticated scanning (Sprint 3) ---
-  "auth-check.missing-headers": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "auth-check.csp-absent": [OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "auth-check.session-cookie-insecure": [CE_ACCESS, OWASP_A05, OWASP_A01, CIS_4, PCI_REQ8, ISO_A9],
-  "auth-check.cors-wildcard": [CE_ACCESS, OWASP_A01, OWASP_A05, CIS_4, PCI_REQ8, ISO_A9],
+  "auth-check.missing-headers": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "auth-check.csp-absent": [OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "auth-check.session-cookie-insecure": [CE_ACCESS, OWASP_CONFIG, OWASP_ACCESS, CIS_4, PCI_REQ8, ISO_ACCESS],
+  "auth-check.cors-wildcard": [CE_ACCESS, OWASP_ACCESS, OWASP_CONFIG, CIS_4, PCI_REQ8, ISO_ACCESS],
 
   // --- WAF detection ---
   // No Cyber Essentials entry: the scheme doesn't ask for a WAF.
-  "whatwaf.no-waf": [OWASP_A05, CIS_4, NIS2_ART21],
-  "whatwaf.waf-bypass": [CE_SECURE_CONFIG, OWASP_A05, CIS_4],
+  "whatwaf.no-waf": [OWASP_CONFIG, CIS_4, NIS2_ART21],
+  "whatwaf.waf-bypass": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4],
 
   // --- WPScan CLI ---
-  "wpscan.theme-vulnerability": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "wpscan.config-backup": [CE_SECURE_CONFIG, OWASP_A05, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "wpscan.db-export": [CE_SECURE_CONFIG, OWASP_A05, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "wpscan.timthumb": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
+  "wpscan.theme-vulnerability": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "wpscan.config-backup": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "wpscan.db-export": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "wpscan.timthumb": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
 
   // --- CMSmap ---
-  "cmsmap.vulnerability": [CE_PATCHING, OWASP_A06, CIS_7, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "cmsmap.misconfiguration": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
+  "cmsmap.vulnerability": [CE_PATCHING, OWASP_SUPPLY_CHAIN, CIS_7, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "cmsmap.misconfiguration": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
 
   // --- OSINT / metadata ---
-  "metadataLeak.email": [OWASP_A05, CIS_3, ISO_A9],
-  "metadataLeak.internal-ip": [OWASP_A05, CIS_3, ISO_A9, NIS2_ART21],
-  "metadataLeak.path": [OWASP_A05, CIS_3, ISO_A9],
-  "metadataLeak.author": [OWASP_A05, CIS_3],
-  "metadataLeak.gps": [OWASP_A05, CIS_3],
+  "metadataLeak.email": [OWASP_CONFIG, CIS_3, ISO_ACCESS],
+  "metadataLeak.internal-ip": [OWASP_CONFIG, CIS_3, ISO_ACCESS, NIS2_ART21],
+  "metadataLeak.path": [OWASP_CONFIG, CIS_3, ISO_ACCESS],
+  "metadataLeak.author": [OWASP_CONFIG, CIS_3],
+  "metadataLeak.gps": [OWASP_CONFIG, CIS_3],
 
   // --- ZAP AJAX Spider ---
-  "zapAjaxSpider.hidden-endpoint": [OWASP_A05, CIS_3],
+  "zapAjaxSpider.hidden-endpoint": [OWASP_CONFIG, CIS_3],
 
   // --- API scanning (Kiterunner / Arjun) ---
-  "kiterunner.hidden-api-endpoint": [OWASP_A05, CIS_3],
-  "arjun.hidden-parameter": [OWASP_A05, CIS_3],
+  "kiterunner.hidden-api-endpoint": [OWASP_CONFIG, CIS_3],
+  "arjun.hidden-parameter": [OWASP_CONFIG, CIS_3],
 
   // --- Session / business logic ---
-  "sessionCheck.no-rate-limit": [OWASP_A07, CIS_16],
-  "sessionCheck.session-fixation": [OWASP_A07, CIS_16],
-  "sessionCheck.idor-indicator": [OWASP_A01, CIS_3],
-  "sessionCheck.weak-session-token": [OWASP_A07, CIS_16],
+  "sessionCheck.no-rate-limit": [OWASP_AUTH, CIS_16],
+  "sessionCheck.session-fixation": [OWASP_AUTH, CIS_16],
+  "sessionCheck.idor-indicator": [OWASP_ACCESS, CIS_3],
+  "sessionCheck.weak-session-token": [OWASP_AUTH, CIS_16],
 
   // --- Cloud posture (E-32) ---
-  "cloudPosture.awsPublicS3": [CE_SECURE_CONFIG, OWASP_A05, OWASP_A01, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "cloudPosture.awsPublicS3Policy": [CE_SECURE_CONFIG, OWASP_A05, OWASP_A01, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "cloudPosture.awsAccountPublicAccess": [CE_SECURE_CONFIG, OWASP_A05, CIS_3, CIS_4, ISO_A12, NIS2_ART21],
-  "cloudPosture.azurePublicBlob": [CE_SECURE_CONFIG, OWASP_A05, OWASP_A01, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "cloudPosture.azureHttpTraffic": [CE_SECURE_CONFIG, OWASP_A02, CIS_3, PCI_REQ4, ISO_A13, NIS2_ART21],
-  "cloudPosture.azureWeakTls": [CE_SECURE_CONFIG, OWASP_A02, CIS_3, PCI_REQ4, ISO_A13],
-  "cloudPosture.gcpPublicBucket": [CE_SECURE_CONFIG, OWASP_A05, OWASP_A01, CIS_3, CIS_4, PCI_REQ6, ISO_A9, ISO_A12, NIS2_ART21, DORA_ART9],
-  "cloudPosture.gcpPublicAccessPrevention": [CE_SECURE_CONFIG, OWASP_A05, CIS_3, CIS_4, ISO_A12, NIS2_ART21],
-  "cloudPosture.gcpUniformAccess": [CE_SECURE_CONFIG, OWASP_A05, CIS_3, CIS_4, ISO_A12, NIS2_ART21],
+  "cloudPosture.awsPublicS3": [CE_SECURE_CONFIG, OWASP_CONFIG, OWASP_ACCESS, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "cloudPosture.awsPublicS3Policy": [CE_SECURE_CONFIG, OWASP_CONFIG, OWASP_ACCESS, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "cloudPosture.awsAccountPublicAccess": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, CIS_4, ISO_OPERATIONS, NIS2_ART21],
+  "cloudPosture.azurePublicBlob": [CE_SECURE_CONFIG, OWASP_CONFIG, OWASP_ACCESS, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "cloudPosture.azureHttpTraffic": [CE_SECURE_CONFIG, OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS, NIS2_ART21],
+  "cloudPosture.azureWeakTls": [CE_SECURE_CONFIG, OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS],
+  "cloudPosture.gcpPublicBucket": [CE_SECURE_CONFIG, OWASP_CONFIG, OWASP_ACCESS, CIS_3, CIS_4, PCI_REQ6, ISO_ACCESS, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "cloudPosture.gcpPublicAccessPrevention": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, CIS_4, ISO_OPERATIONS, NIS2_ART21],
+  "cloudPosture.gcpUniformAccess": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_3, CIS_4, ISO_OPERATIONS, NIS2_ART21],
 
   // --- Cloud posture: IAM / encryption (SCALE-3) ---
-  "cloudPosture.awsIamPasswordPolicy": [CE_ACCESS, OWASP_A07, CIS_16, PCI_REQ8, ISO_A9, NIS2_ART21],
-  "cloudPosture.azureInfraEncryption": [CE_SECURE_CONFIG, OWASP_A02, CIS_3, PCI_REQ4, ISO_A13],
+  "cloudPosture.awsIamPasswordPolicy": [CE_ACCESS, OWASP_AUTH, CIS_16, PCI_REQ8, ISO_ACCESS, NIS2_ART21],
+  "cloudPosture.azureInfraEncryption": [CE_SECURE_CONFIG, OWASP_CRYPTO, CIS_3, PCI_REQ4, ISO_COMMUNICATIONS],
 
   // --- Microsoft 365 / Entra ID posture (P1-4) ---
   // Cyber Essentials' user access control requirement asks for MFA on cloud
@@ -452,54 +482,54 @@ const CURATED_MAP: Record<string, ComplianceRef[]> = {
   // are that same requirement. Cyber Essentials doesn't ask for logging, so
   // the sign-in log row cites CIS Controls and ISO only: the CIS M365 audit
   // recommendation is the Purview audit log, which Graph can't read.
-  "m365.noSecurityBaseline": [CE_ACCESS, CE_SECURE_CONFIG, CIS365_MFA_ALL, CIS365_LEGACY_AUTH, OWASP_A07, CIS_6, PCI_REQ8, ISO_A9, NIS2_ART21],
-  "m365.mfaNotEnforcedAllUsers": [CE_ACCESS, CIS365_MFA_ALL, OWASP_A07, CIS_6, PCI_REQ8, ISO_A9, NIS2_ART21, DORA_ART9],
-  "m365.mfaNotEnforcedAdmins": [CE_ACCESS, CIS365_MFA_ADMINS, OWASP_A07, CIS_6, PCI_REQ8, ISO_A9, NIS2_ART21, DORA_ART9],
-  "m365.legacyAuthAllowed": [CE_ACCESS, CE_SECURE_CONFIG, CIS365_LEGACY_AUTH, OWASP_A07, CIS_6, PCI_REQ8, ISO_A9, NIS2_ART21],
-  "m365.tooManyGlobalAdmins": [CE_ACCESS, CIS365_GLOBAL_ADMINS, CIS_5, CIS_6, ISO_A9, NIS2_ART21],
-  "m365.singleGlobalAdmin": [CE_ACCESS, CIS365_GLOBAL_ADMINS, CIS_5, ISO_A9],
-  "m365.externalForwarding": [CE_SECURE_CONFIG, CIS365_FORWARDING, CIS_3, CIS_9, ISO_A13, NIS2_ART21],
-  "m365.guestAccessUnrestricted": [CE_ACCESS, CIS365_GUEST_ACCESS, OWASP_A01, CIS_6, ISO_A9],
-  "m365.guestInvitesUnrestricted": [CE_ACCESS, CIS365_GUEST_INVITES, CIS_5, CIS_6, ISO_A9],
-  "m365.userConsentUnrestricted": [CE_ACCESS, CE_SECURE_CONFIG, CIS365_USER_CONSENT, CIS_6, ISO_A9, NIS2_ART21],
-  "m365.signInLogsUnavailable": [CIS_8, ISO_A12, NIS2_ART21],
-  "workspace.adminsWithout2sv": [CE_ACCESS, CIS_6, ISO_A9, NIS2_ART21],
-  "workspace.2svNotEnforced": [CE_ACCESS, CIS_6, ISO_A9, NIS2_ART21],
-  "workspace.tooManySuperAdmins": [CE_ACCESS, CIS_5, CIS_6, ISO_A9],
-  "workspace.singleSuperAdmin": [CIS_5, ISO_A9],
-  "m365.usersCanRegisterApps": [CE_ACCESS, CE_SECURE_CONFIG, CIS365_APP_REGISTRATION, CIS_6, ISO_A9, NIS2_ART21],
-  "m365.passwordsExpire": [CE_ACCESS, CIS365_PASSWORD_EXPIRY, CIS_5, ISO_A9],
-  "m365.syncedGlobalAdmin": [CE_ACCESS, CIS365_CLOUD_ONLY_ADMINS, CIS_5, CIS_6, ISO_A9, NIS2_ART21],
-  "m365.weakMfaMethodsEnabled": [CE_ACCESS, CIS365_WEAK_AUTH_METHODS, CIS_6, ISO_A9, NIS2_ART21],
+  "m365.noSecurityBaseline": [CE_ACCESS, CE_SECURE_CONFIG, CIS365_MFA_ALL, CIS365_LEGACY_AUTH, OWASP_AUTH, CIS_6, PCI_REQ8, ISO_ACCESS, NIS2_ART21],
+  "m365.mfaNotEnforcedAllUsers": [CE_ACCESS, CIS365_MFA_ALL, OWASP_AUTH, CIS_6, PCI_REQ8, ISO_ACCESS, NIS2_ART21, DORA_ART9],
+  "m365.mfaNotEnforcedAdmins": [CE_ACCESS, CIS365_MFA_ADMINS, OWASP_AUTH, CIS_6, PCI_REQ8, ISO_ACCESS, NIS2_ART21, DORA_ART9],
+  "m365.legacyAuthAllowed": [CE_ACCESS, CE_SECURE_CONFIG, CIS365_LEGACY_AUTH, OWASP_AUTH, CIS_6, PCI_REQ8, ISO_ACCESS, NIS2_ART21],
+  "m365.tooManyGlobalAdmins": [CE_ACCESS, CIS365_GLOBAL_ADMINS, CIS_5, CIS_6, ISO_ACCESS, NIS2_ART21],
+  "m365.singleGlobalAdmin": [CE_ACCESS, CIS365_GLOBAL_ADMINS, CIS_5, ISO_ACCESS],
+  "m365.externalForwarding": [CE_SECURE_CONFIG, CIS365_FORWARDING, CIS_3, CIS_9, ISO_COMMUNICATIONS, NIS2_ART21],
+  "m365.guestAccessUnrestricted": [CE_ACCESS, CIS365_GUEST_ACCESS, OWASP_ACCESS, CIS_6, ISO_ACCESS],
+  "m365.guestInvitesUnrestricted": [CE_ACCESS, CIS365_GUEST_INVITES, CIS_5, CIS_6, ISO_ACCESS],
+  "m365.userConsentUnrestricted": [CE_ACCESS, CE_SECURE_CONFIG, CIS365_USER_CONSENT, CIS_6, ISO_ACCESS, NIS2_ART21],
+  "m365.signInLogsUnavailable": [CIS_8, ISO_OPERATIONS, NIS2_ART21],
+  "workspace.adminsWithout2sv": [CE_ACCESS, CIS_6, ISO_ACCESS, NIS2_ART21],
+  "workspace.2svNotEnforced": [CE_ACCESS, CIS_6, ISO_ACCESS, NIS2_ART21],
+  "workspace.tooManySuperAdmins": [CE_ACCESS, CIS_5, CIS_6, ISO_ACCESS],
+  "workspace.singleSuperAdmin": [CIS_5, ISO_ACCESS],
+  "m365.usersCanRegisterApps": [CE_ACCESS, CE_SECURE_CONFIG, CIS365_APP_REGISTRATION, CIS_6, ISO_ACCESS, NIS2_ART21],
+  "m365.passwordsExpire": [CE_ACCESS, CIS365_PASSWORD_EXPIRY, CIS_5, ISO_ACCESS],
+  "m365.syncedGlobalAdmin": [CE_ACCESS, CIS365_CLOUD_ONLY_ADMINS, CIS_5, CIS_6, ISO_ACCESS, NIS2_ART21],
+  "m365.weakMfaMethodsEnabled": [CE_ACCESS, CIS365_WEAK_AUTH_METHODS, CIS_6, ISO_ACCESS, NIS2_ART21],
 
   // --- Strix AI pentest (Sprint 18) ---
-  "strix.finding": [CE_SECURE_CONFIG, OWASP_A03, OWASP_A05, CIS_7, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
+  "strix.finding": [CE_SECURE_CONFIG, OWASP_INJECTION, OWASP_CONFIG, CIS_7, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
 
   // --- Cairn autonomous exploitation (AGPL-3.0, subprocess-isolated) ---
-  "cairn.finding": [CE_SECURE_CONFIG, OWASP_A03, OWASP_A05, OWASP_A01, CIS_7, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
+  "cairn.finding": [CE_SECURE_CONFIG, OWASP_INJECTION, OWASP_CONFIG, OWASP_ACCESS, CIS_7, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
 
   // --- API spec scanning (E-33) ---
-  "api-spec.auth-bypass": [CE_ACCESS, OWASP_A01, OWASP_A07, CIS_16, PCI_REQ8, ISO_A9, NIS2_ART21, DORA_ART9],
-  "api-spec.method-confusion": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, CIS_16, PCI_REQ6, ISO_A12],
-  "api-spec.schema-violation": [CE_SECURE_CONFIG, OWASP_A05, CIS_16, PCI_REQ6, ISO_A12],
-  "api-spec.excessive-data": [CE_SECURE_CONFIG, OWASP_A01, CIS_3, CIS_16, PCI_REQ6, ISO_A9, NIS2_ART21],
-  "api-spec.undocumented-fields": [CE_SECURE_CONFIG, OWASP_A01, CIS_3, CIS_16, PCI_REQ6, ISO_A9],
-  "api-spec.sqli": [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
-  "api-spec.xss": [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
-  "api-spec.sqli-path": [OWASP_A03, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21, DORA_ART9],
+  "api-spec.auth-bypass": [CE_ACCESS, OWASP_ACCESS, OWASP_AUTH, CIS_16, PCI_REQ8, ISO_ACCESS, NIS2_ART21, DORA_ART9],
+  "api-spec.method-confusion": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, CIS_16, PCI_REQ6, ISO_OPERATIONS],
+  "api-spec.schema-violation": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS],
+  "api-spec.excessive-data": [CE_SECURE_CONFIG, OWASP_ACCESS, CIS_3, CIS_16, PCI_REQ6, ISO_ACCESS, NIS2_ART21],
+  "api-spec.undocumented-fields": [CE_SECURE_CONFIG, OWASP_ACCESS, CIS_3, CIS_16, PCI_REQ6, ISO_ACCESS],
+  "api-spec.sqli": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "api-spec.xss": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
+  "api-spec.sqli-path": [OWASP_INJECTION, CE_SECURE_CONFIG, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21, DORA_ART9],
 
   // --- Business logic (passive) ---
-  "business-logic.csrf-missing": [CE_SECURE_CONFIG, OWASP_A01, CIS_16, PCI_REQ6, ISO_A12],
-  "business-logic.external-form-action": [OWASP_A05, CIS_16, ISO_A12],
-  "business-logic.autocomplete-sensitive": [CE_SECURE_CONFIG, OWASP_A05, CIS_4, PCI_REQ6, ISO_A12],
-  "business-logic.sequential-url": [OWASP_A01, CIS_16, ISO_A12],
-  "business-logic.predictable-ids": [OWASP_A01, CIS_3, CIS_16, PCI_REQ6, ISO_A9],
-  "business-logic.open-redirect": [CE_SECURE_CONFIG, OWASP_A01, CIS_16, PCI_REQ6, ISO_A12, NIS2_ART21],
-  "business-logic.no-rate-limit": [CE_ACCESS, OWASP_A07, CIS_16, PCI_REQ8, ISO_A9],
+  "business-logic.csrf-missing": [CE_SECURE_CONFIG, OWASP_ACCESS, CIS_16, PCI_REQ6, ISO_OPERATIONS],
+  "business-logic.external-form-action": [OWASP_CONFIG, CIS_16, ISO_OPERATIONS],
+  "business-logic.autocomplete-sensitive": [CE_SECURE_CONFIG, OWASP_CONFIG, CIS_4, PCI_REQ6, ISO_OPERATIONS],
+  "business-logic.sequential-url": [OWASP_ACCESS, CIS_16, ISO_OPERATIONS],
+  "business-logic.predictable-ids": [OWASP_ACCESS, CIS_3, CIS_16, PCI_REQ6, ISO_ACCESS],
+  "business-logic.open-redirect": [CE_SECURE_CONFIG, OWASP_ACCESS, CIS_16, PCI_REQ6, ISO_OPERATIONS, NIS2_ART21],
+  "business-logic.no-rate-limit": [CE_ACCESS, OWASP_AUTH, CIS_16, PCI_REQ8, ISO_ACCESS],
 };
 
 const COMPLIANCE_MAP: Record<string, ComplianceRef[]> = Object.fromEntries(
-  Object.entries(CURATED_MAP).map(([checkId, refs]) => [checkId, withCrosswalk(refs)])
+  Object.entries(CURATED_MAP).map(([checkId, refs]) => [checkId, isoControls(withCrosswalk(refs))])
 );
 
 /** The part of a checkId before its first ":" — see module header. */
@@ -515,6 +545,42 @@ function baseCheckId(checkId: string): string {
 export function getComplianceRefs(checkId: string | undefined): ComplianceRef[] {
   if (!checkId) return [];
   return COMPLIANCE_MAP[baseCheckId(checkId)] ?? [];
+}
+
+/** Labels an older scan may hold, by the control or ISO topic that replaced each. */
+const REPLACED_CONTROLS: Readonly<Record<string, ComplianceRef>> = {
+  "A01:2021 – Broken Access Control": OWASP_ACCESS,
+  "A02:2021 – Cryptographic Failures": OWASP_CRYPTO,
+  "A03:2021 – Injection": OWASP_INJECTION,
+  "A05:2021 – Security Misconfiguration": OWASP_CONFIG,
+  "A06:2021 – Vulnerable and Outdated Components": OWASP_SUPPLY_CHAIN,
+  "A07:2021 – Identification and Authentication Failures": OWASP_AUTH,
+  "A08:2021 – Software and Data Integrity Failures": OWASP_INTEGRITY,
+  "A.8 – Asset Management": ISO_ASSETS,
+  "A.9 – Access Control": ISO_ACCESS,
+  "A.12 – Operations Security": ISO_OPERATIONS,
+  "A.13 – Communications Security": ISO_COMMUNICATIONS,
+  "A.18 – Compliance": ISO_PRIVACY,
+};
+/** The labels isoControls() reads to choose a control. It compares by identity, and a stored label is a copy. */
+const ISO_CLUES = [CE_PATCHING, CE_FIREWALLS, CIS_8, CIS_9];
+
+/**
+ * A stored finding's references as they are today. It keeps the ones it was
+ * given on the day of the scan, which may name an edition since replaced (ISO
+ * 27001:2013, OWASP Top 10:2021). Those match no control we now list, so the
+ * control would show as clean. A check we still map gets today's references; for
+ * one that is gone, the stored labels are brought up to date.
+ */
+export function currentComplianceRefs(finding: { checkId?: string; complianceRefs?: ComplianceRef[] }): ComplianceRef[] {
+  const mapped = getComplianceRefs(finding.checkId);
+  if (mapped.length > 0) return mapped;
+  return isoControls(
+    (finding.complianceRefs ?? []).map((r) => {
+      if (Object.hasOwn(REPLACED_CONTROLS, r.control)) return REPLACED_CONTROLS[r.control];
+      return ISO_CLUES.find((c) => c.framework === r.framework && c.control === r.control) ?? r;
+    })
+  );
 }
 
 export const COMPLIANCE_FRAMEWORK_LABELS: Record<ComplianceFramework, string> = {

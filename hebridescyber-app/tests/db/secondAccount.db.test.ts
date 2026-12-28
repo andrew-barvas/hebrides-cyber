@@ -102,6 +102,8 @@ const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 const CASES: Case[] = [
   c("asset-register/[id]", "GET", "asset"),
   c("asset-register/[id]", "PATCH", "asset", () => ({ notes: "changed" })),
+  c("threats/software/[id]", "POST", "softwareList"),
+  c("threats/software/[id]", "DELETE", "softwareList"),
   c("awareness/assignments/[id]", "POST", "assignment", () => ({ action: "waive", reason: "On long-term leave" })),
   c("awareness/campaigns/[id]", "GET", "campaign"),
   c("awareness/templates/[id]", "GET", "template"),
@@ -123,6 +125,7 @@ const CASES: Case[] = [
   c("engagements/[id]/comparison", "GET", "engagement"),
   c("engagements/[id]/report-json", "GET", "engagement"),
   c("engagements/[id]/report-pdf", "GET", "engagement"),
+  c("engagements/[id]/report-docx", "GET", "engagement"),
   c("engagements/[id]/report-versions", "GET", "engagement"),
   c("engagements/[id]/retests", "GET", "engagement"),
   c("engagements/[id]/messages", "POST", "engagement", () => ({ action: "send", body: "Hello" })),
@@ -247,6 +250,7 @@ const ID_ELSEWHERE: Case[] = [
   ask("lookout/report-versions", (i) => ({ id: i.lookout })),
   ask("lookout/report-versions", (i) => ({ id: i.lookout, version: "1" })),
   ask("lookout/report-pdf", (i) => ({ id: i.lookout, format: "html" })),
+  ask("lookout/report-docx", (i) => ({ id: i.lookout })),
   ask("team/invites/index", (i) => ({ team_id: i.team })),
   ask("webhooks/deliveries", (i) => ({ webhook_id: i.webhook }), { listing: true }),
   send("account/target-auth", "DELETE", (i) => ({ monitoredTargetId: i.target })),
@@ -385,6 +389,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.plan = await seed("fix_plans", { owner, target_host: HOST, token_hash: "a".repeat(64), expires_at: at(9) });
 
     ids.asset = await seed("assets", { owner, kind: "web_host", asset_key: HOST, label: HOST });
+    ids.softwareList = await seed("software_lists", { owner, name: `parts-${HOST}`, format: "spdx", components: JSON.stringify([{ e: "npm", n: "left-pad", v: "1.0.0" }]) });
     ids.tag = await seed("account_tags", { owner, name: "ann-tag" });
     ids.threatAsset = await seed("threat_assets", { owner, kind: "web_host", asset_key: HOST, label: HOST });
     const threat_id = await seed("threats", { slug: SLUG, name: "Shared threat", status: "published", current_version: 1, published_at: at(-1) });

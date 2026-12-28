@@ -72,10 +72,10 @@ export default function AssetsPage() {
         <div>
           <CardTitle id="lookalikes-heading">lookalike domains</CardTitle>
           <CardDescription className="mt-1">
-            Registered domains one character away from yours, with a certificate already issued: a common setup for phishing your staff or customers. Open one for what to do.
+            Registered domains one character away from yours, with a certificate already issued: a common setup for phishing your staff or customers. Open one for what to do, and to keep track of what you&apos;ve done.
           </CardDescription>
         </div>
-        <LookalikeDomains />
+        <LookalikeDomains token={accessToken} />
       </section>
 
       {/* DMARC aggregate reports (E-66) — the half of NCSC Mail Check a DNS

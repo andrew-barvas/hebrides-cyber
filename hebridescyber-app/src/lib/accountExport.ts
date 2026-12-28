@@ -89,6 +89,7 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   threat_checklist_progress: { order: ["exposure_id", "item_position"] },
   threat_alert_routes: { order: ["owner"] },
   threat_searches: { omit: ["seen"] },
+  software_lists: {},
 
   // Compliance paperwork
   ce_self_assessment: {},

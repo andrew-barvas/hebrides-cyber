@@ -87,12 +87,12 @@ describe("catalogue wiring", () => {
     expect(getFixDifficulty(checkId)).toBeDefined();
   });
 
-  it("maps injection to OWASP A03 and deserialisation to A08", () => {
+  it("maps injection to OWASP A05 and deserialisation to A08", () => {
     const owasp = (id: string) => getComplianceRefs(`sast.${id}:x`).filter((r) => r.framework === "owasp-top-10").map((r) => r.control);
-    expect(owasp("js-sql-injection")[0]).toMatch(/^A03/);
+    expect(owasp("js-sql-injection")[0]).toMatch(/^A05/);
     expect(owasp("py-pickle-untrusted")[0]).toMatch(/^A08/);
-    expect(owasp("php-laravel-debug-enabled")[0]).toMatch(/^A05/);
-    expect(owasp("js-jwt-none-algorithm")).toEqual(expect.arrayContaining([expect.stringMatching(/^A02/)]));
+    expect(owasp("php-laravel-debug-enabled")[0]).toMatch(/^A02/);
+    expect(owasp("js-jwt-none-algorithm")).toEqual(expect.arrayContaining([expect.stringMatching(/^A04/)]));
   });
 
   it("has a label for every category", () => {

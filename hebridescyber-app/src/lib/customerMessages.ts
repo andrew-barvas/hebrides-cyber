@@ -53,6 +53,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       siteAlert("hosts_gone", "Web address gone", "One of your web addresses disappears from DNS and is still gone a day later."),
       siteAlert("quiet_devices", "Quiet device", "A device with the agent hasn't reported for two weeks."),
       siteAlert("slow_site", "Slow site", "A site loads much more slowly than usual, two scans in a row."),
+      siteAlert("software_flaws", "Exploited flaw in your software", "A flaw being used in attacks turns up in a software parts list you uploaded. On Pro and above."),
       { id: "old-device-token", title: "Old device key used", when: "A device's old key is used after it was replaced.", goesTo: OWNER, control: { note: ALWAYS } },
       { id: "site-down", title: "Site down or back up", when: "UptimeRobot says one of your sites went down or recovered.", goesTo: `${OWNER}. Slack and Teams if connected`, control: { note: "Sent if you connect UptimeRobot", settings: true } },
     ],

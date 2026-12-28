@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { scoreCvss31 } from "./cvss";
+import { bestNvdCvss, scoreCvss31 } from "./cvss";
+
+describe("bestNvdCvss", () => {
+  const m = (baseScore: number, type = "Primary") => ({ type, cvssData: { baseScore, vectorString: `v${baseScore}` } });
+
+  it("prefers 3.x so scores stay comparable, then 4.0, then 2.0", () => {
+    expect(bestNvdCvss({ cvssMetricV31: [m(7.5)], cvssMetricV40: [m(9.3)] })).toEqual({ score: 7.5, vector: "v7.5", version: "3.1" });
+    expect(bestNvdCvss({ cvssMetricV40: [m(9.3)], cvssMetricV2: [m(5)] })).toEqual({ score: 9.3, vector: "v9.3", version: "4.0" });
+    expect(bestNvdCvss({ cvssMetricV2: [m(5)] })?.version).toBe("2.0");
+  });
+
+  it("prefers NVD's own score to another's", () => {
+    expect(bestNvdCvss({ cvssMetricV40: [m(6, "Secondary"), m(9.3)] })?.score).toBe(9.3);
+  });
+
+  it("says nothing when there is no score, never zero", () => {
+    expect(bestNvdCvss(undefined)).toBeNull();
+    expect(bestNvdCvss({ cvssMetricV31: [], cvssMetricV40: [{ type: "Primary" }] })).toBeNull();
+  });
+});
 
 describe("scoreCvss31", () => {
   // Published scores: the specification's examples and well-known NVD entries.

@@ -150,6 +150,22 @@ describe("enrichFindingsWithCvss", () => {
     expect(findings[0].cvssScore).toBe(5.0);
   });
 
+  it("uses a CVSS 4.0 score when it is the only one, and never a 2.0 one", async () => {
+    const vector = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N";
+    const metrics: Record<string, unknown> = {
+      "CVE-2025-90001": { cvssMetricV40: [{ type: "Secondary", cvssData: { baseScore: 9.3, vectorString: vector } }] },
+      "CVE-2009-90002": { cvssMetricV2: [{ type: "Primary", cvssData: { baseScore: 5, vectorString: "AV:N" } }] },
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const id = Object.keys(metrics).find((k) => String(url).includes(k))!;
+      return { ok: true, json: async () => ({ vulnerabilities: [{ cve: { id, metrics: metrics[id] } }] }) };
+    }));
+    const findings = [makeFinding({ cveIds: ["CVE-2025-90001"] }), makeFinding({ cveIds: ["CVE-2009-90002"], checkId: "other" })];
+    await enrichFindingsWithCvss(findings);
+    expect(findings[0]).toMatchObject({ cvssScore: 9.3, cvssVector: vector });
+    expect(findings[1].cvssScore).toBeUndefined();
+  });
+
   it("limits to 20 unique CVE lookups", async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,

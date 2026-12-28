@@ -30,6 +30,33 @@ function ratingOf(score: number): CvssRating {
   return score < 9 ? "high" : "critical";
 }
 
+export type NvdCvssMetric = { type?: string; cvssData?: { baseScore?: number; vectorString?: string } };
+export type NvdCvssMetrics = { cvssMetricV31?: NvdCvssMetric[]; cvssMetricV30?: NvdCvssMetric[]; cvssMetricV40?: NvdCvssMetric[]; cvssMetricV2?: NvdCvssMetric[] };
+export type NvdCvss = { score: number; vector: string | null; version: "3.1" | "3.0" | "4.0" | "2.0" };
+
+/**
+ * The score to use from an NVD record: CVSS 3.1, 3.0, 4.0, then 2.0, and NVD's
+ * own ("Primary") before another's. 3.x comes first so that scores stay
+ * comparable with each other, but many newer flaws are scored in 4.0 alone, and
+ * a reader that skips it treats a critical flaw as having no score. Every
+ * reader of NVD's scores uses this one.
+ */
+export function bestNvdCvss(metrics: NvdCvssMetrics | undefined): NvdCvss | null {
+  const lists = [
+    [metrics?.cvssMetricV31, "3.1"],
+    [metrics?.cvssMetricV30, "3.0"],
+    [metrics?.cvssMetricV40, "4.0"],
+    [metrics?.cvssMetricV2, "2.0"],
+  ] as const;
+  for (const [list, version] of lists) {
+    if (!list || list.length === 0) continue;
+    const pick = list.find((m) => m.type === "Primary") ?? list[0];
+    const score = pick.cvssData?.baseScore;
+    if (typeof score === "number" && Number.isFinite(score)) return { score, vector: pick.cvssData?.vectorString ?? null, version };
+  }
+  return null;
+}
+
 /** The base score for a CVSS 3.1 vector, or null when it isn't a complete, valid one. */
 export function scoreCvss31(input: string): CvssScore | null {
   const parts = input.trim().toUpperCase().split("/");
