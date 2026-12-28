@@ -83,7 +83,7 @@ const NOT_OURS: Record<string, string> = {
   "work/index": "Filters the caller's own list by person.",
 };
 /** How a route outside the path list takes an id, or lets a caller name another account. */
-const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(/;
+const TAKES_AN_ID = /\.uuid\(|\b(?!check|catalogue|course_)\w*(?:\bid|_id|Id|Ids|account)\b\??: z\.|req\.query\.(?!check)\w*(?:\bid|_id|Id|account|client)\b|query\(req, "(?:id|account)"\)|threatAccount(?:Access)?\(|resolveFindingAccount\(|awarenessCaller\(/;
 
 type Ids = Record<string, string>;
 type Case = { route: string; method: string; query: (i: Ids) => Record<string, string>; body?: (i: Ids) => unknown; /** No single record to refuse: the answer only has to leave Ann's data out. */ listing?: true; /** Answers the same whether or not there was anything to change, so only the database can tell. */ silent?: true; /** Other answers that also refuse. */ refusals?: number[]; /** What the owner's call stops at, past the ownership check. */ owner?: number; /** For our own staff: refused to every customer, the owner included. */ staff?: true };
@@ -174,6 +174,8 @@ const CASES: Case[] = [
   c("trust-documents/requests/[id]", "POST", "docRequest", () => ({ decision: "decline" })),
   c("trust-documents/[id]", "PATCH", "document", () => ({ title: "Renamed" })),
   c("trust-documents/[id]", "DELETE", "document"),
+  c("clients/[id]", "PATCH", "client", () => ({ name: "Renamed" })),
+  c("clients/[id]", "DELETE", "client"),
   c("fix-plans/[id]", "DELETE", "plan"),
   c("v1/scans/[id]", "GET", "scan"),
   c("v1/scans/[id]/compliance", "GET", "scan"),
@@ -221,6 +223,7 @@ const ID_ELSEWHERE: Case[] = [
   ask("exploitability/chains/index", (i) => ({ engagementId: i.engagement })),
   ask("findings/triage", (i) => ({ scanId: i.scan })),
   ask("generate-report", (i) => ({ scan_id: i.scan })),
+  ask("portfolio-report", (i) => ({ client: i.client, format: "html" })),
   ask("lookout/report-versions", (i) => ({ id: i.lookout })),
   ask("lookout/report-versions", (i) => ({ id: i.lookout, version: "1" })),
   ask("lookout/report-pdf", (i) => ({ id: i.lookout, format: "html" })),
@@ -369,6 +372,8 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     await seed("threat_guidance", { threat_id, kind: "fix", text: "Update it" });
     ids.exposure = await seed("threat_exposures", { owner, threat_id, asset_id: ids.threatAsset, verdict: "exposed", confidence: "high", reason: "version_in_range", status: "open" });
     ids.mitigation = await seed("threat_exposure_mitigations", { owner, exposure_id: ids.exposure, description: "Old rule" });
+    ids.client = await seed("clients", { owner, name: "Ann's client" });
+    await seed("client_sites", { owner, host: HOST, client_id: ids.client });
     ids.search = await seed("threat_searches", { owner, query: "?q=exchange" });
     ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
     ids.findingView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's findings", scope: "findings", sort: "severity" });

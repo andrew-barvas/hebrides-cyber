@@ -169,6 +169,30 @@ describe("GET /api/generate-report", () => {
       expect(renderMock).toHaveBeenCalledWith(expect.objectContaining({ branding: { name: "Acme Security", logoUrl: "https://blob.example/logo.png" } }));
     });
 
+    it("names the client whose site it is", async () => {
+      queues.scan_results = [scanRow];
+      queues.subscriptions = [{ data: { plan: "agency", status: "active", ...brand }, error: null }];
+      queues.client_sites = [{ data: { client_id: "c1" }, error: null }];
+      queues.clients = [{ data: { name: "Bakery", archived_at: null }, error: null }];
+      await handler(mockReqRes().req, mockReqRes().res);
+      expect(renderMock).toHaveBeenCalledWith(expect.objectContaining({ clientName: "Bakery" }));
+    });
+
+    it.each([
+      ["an archived client", "agency", { data: { name: "Bakery", archived_at: "2026-12-01T00:00:00Z" }, error: null }],
+      ["a name that can't be read", "agency", { data: null, error: { message: "down" } }],
+      ["another plan", "pro", { data: { name: "Bakery", archived_at: null }, error: null }],
+    ])("still makes the report, with no client named, for %s", async (_why, plan, client) => {
+      queues.scan_results = [scanRow];
+      queues.subscriptions = [{ data: { plan, status: "active" }, error: null }];
+      queues.client_sites = [{ data: { client_id: "c1" }, error: null }];
+      queues.clients = [client];
+      const { req, res } = mockReqRes();
+      await handler(req, res);
+      expect(res._getStatusCode()).toBe(200);
+      expect(renderMock).toHaveBeenCalledWith(expect.objectContaining({ clientName: undefined }));
+    });
+
     it.each(["cancelled", "past_due"])("drops the branding once the Agency subscription is %s", async (status) => {
       queues.scan_results = [scanRow];
       queues.subscriptions = [{ data: { plan: "agency", status, ...brand }, error: null }];
