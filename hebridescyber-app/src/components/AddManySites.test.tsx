@@ -36,6 +36,26 @@ describe("AddManySites", () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("gives the sites it added, and no others, to the client chosen", async () => {
+    const save = vi.fn(async () => null as string | null);
+    m.insert.mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: { code: "23505", message: "no" } });
+    render(<AddManySites existing={[]} room={10} onAdded={onAdded} onDone={onDone} clients={[{ id: "c1", name: "Bakery" }]} chooseClient={save} />);
+    fireEvent.change(screen.getByLabelText("Client for these sites"), { target: { value: "c1" } });
+    check("a.example\nb.example");
+    fireEvent.click(screen.getByText("Add 2 sites"));
+    expect(await screen.findByText("1 site added.")).toBeInTheDocument();
+    expect(save.mock.calls).toEqual([[["https://a.example"], "c1"]]);
+  });
+
+  it("says when the sites were added but not given to the client", async () => {
+    render(<AddManySites existing={[]} room={10} onAdded={onAdded} onDone={onDone} clients={[{ id: "c1", name: "Bakery" }]} chooseClient={async () => "Something went wrong. Try again."} />);
+    fireEvent.change(screen.getByLabelText("Client for these sites"), { target: { value: "c1" } });
+    check("a.example");
+    fireEvent.click(screen.getByText("Add 1 site"));
+    expect(await screen.findByText(/weren't given to Bakery/)).toBeInTheDocument();
+    expect(screen.getByText("1 site added.")).toBeInTheDocument();
+  });
+
   it("drops the preview when the list is changed", () => {
     show();
     check("a.example");

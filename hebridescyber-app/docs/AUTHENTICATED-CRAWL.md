@@ -46,11 +46,16 @@ hand.
    robots.txt and sitemaps are fetched anonymously. The credential is never stored in a result or logged.
 3. Evidence discipline: a 401/403 start page, or a start page that redirects to a login path, makes the
    crawl `error` ("credential not accepted") rather than an empty `checked`.
+   The session is checked again at the end (SC-31): up to five crawled pages are asked for without the
+   credential, and the first one that refuses a stranger (401/403/404, a login page, another site, a sign-in
+   form, or no way to sign out) is asked for once more with it. Refused now means the session ended, so the
+   crawl is `error`. No such page, or no answer, means `partial`: earlier findings stay open.
 4. Same limits as the anonymous crawl (50 pages, depth 3, 45 s) and robots.txt is honoured.
 5. Off unless the owner connected a credential for that target; the existing `authCheck` scan-profile flag
    gates it.
 
 ## Not done yet (later slices)
+- **Bearer-token and OAuth2 client-credentials logins** (the rest of SC-31).
 - **Per-target opt-in toggle** and an owner-supplied exclusion list for paths.
 - **SPA route discovery** so client-routed apps expose more than their shell.
 

@@ -14,7 +14,8 @@ import { summarisePortfolio, type PortfolioInput, type PortfolioSite, type Portf
 
 export const MAX_CLIENTS = 500;
 
-export type ClientRow = { id: string; name: string; archived_at: string | null };
+export type ClientRow = { id: string; name: string; archived_at: string | null; logo_url: string | null };
+const CLIENT_COLUMNS = "id, name, archived_at, logo_url";
 type SiteLink = { id: string; host: string; client_id: string };
 
 export type ClientFailure = { ok: false; status: 400 | 404 | 409 | 500 | 503; error: string };
@@ -26,7 +27,7 @@ const failure = (e: ReadError): ClientFailure => {
 const NAME_TAKEN: ClientFailure = { ok: false, status: 409, error: "You already have a client with that name." };
 const NOT_FOUND: ClientFailure = { ok: false, status: 404, error: "Client not found" };
 
-const readClients = (db: SupabaseClient, ownerId: string) => readAllRows<ClientRow>(() => db.from("clients").select("id, name, archived_at").eq("owner", ownerId));
+const readClients = (db: SupabaseClient, ownerId: string) => readAllRows<ClientRow>(() => db.from("clients").select(CLIENT_COLUMNS).eq("owner", ownerId));
 const readLinks = (db: SupabaseClient, ownerId: string) => readAllRows<SiteLink>(() => db.from("client_sites").select("id, host, client_id").eq("owner", ownerId));
 
 export async function loadClients(db: SupabaseClient, ownerId: string): Promise<{ ok: true; clients: ClientRow[]; clientOf: Map<string, string> } | ClientFailure> {
@@ -43,10 +44,49 @@ export async function createClient(db: SupabaseClient, ownerId: string, name: st
   if (!existing.ok) return failure(existing.error);
   if (existing.rows.some((c) => sameName(c.name, name))) return NAME_TAKEN;
   if (existing.rows.length >= MAX_CLIENTS) return { ok: false, status: 409, error: `An account can have at most ${MAX_CLIENTS} clients. Delete one you don't need first.` };
-  const { data, error } = await db.from("clients").insert({ owner: ownerId, name }).select("id, name, archived_at").single();
+  const { data, error } = await db.from("clients").insert({ owner: ownerId, name }).select(CLIENT_COLUMNS).single();
   if (error) return failure(error);
   return { ok: true, client: data as ClientRow };
 }
+
+async function monitoredHosts(db: SupabaseClient, ownerId: string): Promise<{ ok: true; hosts: Set<string | null> } | ClientFailure> {
+  const targets = await readAllRows<{ id: string; target_url: string }>(() => db.from("monitored_targets").select("id, target_url").eq("owner", ownerId));
+  return targets.ok ? { ok: true, hosts: new Set(targets.rows.map((t) => hostOf(t.target_url))) } : failure(targets.error);
+}
+const notMonitored = (host: string): ClientFailure => ({ ok: false, status: 400, error: `${host} isn't one of your monitored sites.` });
+const uniqueHosts = (hosts: string[]) => [...new Set(hosts.map((h) => h.toLowerCase()))];
+
+const giveSites = (db: SupabaseClient, ownerId: string, hosts: string[], clientId: string) =>
+  db.from("client_sites").upsert(hosts.map((host) => ({ owner: ownerId, host, client_id: clientId })), { onConflict: "owner,host" });
+
+/** Makes these sites one client's, or nobody's. The client's other sites stay as they are. */
+export async function chooseClientFor(db: SupabaseClient, ownerId: string, hosts: string[], clientId: string | null): Promise<{ ok: true; name: string | null } | ClientFailure> {
+  const wanted = uniqueHosts(hosts);
+  const [monitored, existing] = await Promise.all([monitoredHosts(db, ownerId), readClients(db, ownerId)]);
+  if (!monitored.ok) return monitored;
+  if (!existing.ok) return failure(existing.error);
+  const client = clientId === null ? null : existing.rows.find((c) => c.id === clientId);
+  if (client === undefined) return NOT_FOUND;
+  if (client?.archived_at) return { ok: false, status: 409, error: "This client is archived. Bring them back first." };
+  const unknown = wanted.find((h) => !monitored.hosts.has(h));
+  if (unknown) return notMonitored(unknown);
+  if (client === null) {
+    for (const some of chunk(wanted)) {
+      const { error } = await db.from("client_sites").delete().eq("owner", ownerId).in("host", some);
+      if (error) return failure(error);
+    }
+    return { ok: true, name: null };
+  }
+  const { error } = await giveSites(db, ownerId, wanted, client.id);
+  return error ? failure(error) : { ok: true, name: client.name };
+}
+
+/** For the Assets page: the names to choose from, and whose each site is. */
+export type SiteClients = { clients: { id: string; name: string; archived: boolean }[]; clientOf: Record<string, string> };
+export const siteClients = (clients: ClientRow[], clientOf: Map<string, string>): SiteClients => ({
+  clients: clients.map(({ id, name, archived_at }) => ({ id, name, archived: archived_at !== null })).sort((a, b) => a.name.localeCompare(b.name)),
+  clientOf: Object.fromEntries(clientOf),
+});
 
 export type ClientChange = { name?: string; archived?: boolean; /** Every monitored site that is theirs from now on. One that isn't monitored just now keeps its client. */ hosts?: string[] };
 
@@ -62,12 +102,12 @@ export async function updateClient(db: SupabaseClient, ownerId: string, clientId
   let hosts: string[] | null = null;
   let monitored = new Set<string | null>();
   if (change.hosts) {
-    hosts = [...new Set(change.hosts.map((h) => h.toLowerCase()))];
-    const targets = await readAllRows<{ id: string; target_url: string }>(() => db.from("monitored_targets").select("id, target_url").eq("owner", ownerId));
-    if (!targets.ok) return failure(targets.error);
-    monitored = new Set(targets.rows.map((t) => hostOf(t.target_url)));
+    hosts = uniqueHosts(change.hosts);
+    const read = await monitoredHosts(db, ownerId);
+    if (!read.ok) return read;
+    monitored = read.hosts;
     const unknown = hosts.find((h) => !monitored.has(h));
-    if (unknown) return { ok: false, status: 400, error: `${unknown} isn't one of your monitored sites.` };
+    if (unknown) return notMonitored(unknown);
   }
 
   const row = {
@@ -84,7 +124,7 @@ export async function updateClient(db: SupabaseClient, ownerId: string, clientId
   if (!links.ok) return failure(links.error);
   // Added first: if the second step fails, the client has a site too many, never too few.
   if (hosts.length > 0) {
-    const { error } = await db.from("client_sites").upsert(hosts.map((host) => ({ owner: ownerId, host, client_id: clientId })), { onConflict: "owner,host" });
+    const { error } = await giveSites(db, ownerId, hosts, clientId);
     if (error) return failure(error);
   }
   const wanted = new Set(hosts);
@@ -95,28 +135,42 @@ export async function updateClient(db: SupabaseClient, ownerId: string, clientId
   return { ok: true };
 }
 
-export async function deleteClient(db: SupabaseClient, ownerId: string, clientId: string): Promise<{ ok: true; name: string } | ClientFailure> {
-  const { data, error } = await db.from("clients").delete().eq("owner", ownerId).eq("id", clientId).select("id, name");
+export async function deleteClient(db: SupabaseClient, ownerId: string, clientId: string): Promise<{ ok: true; name: string; logoUrl: string | null } | ClientFailure> {
+  const { data, error } = await db.from("clients").delete().eq("owner", ownerId).eq("id", clientId).select(CLIENT_COLUMNS);
   if (error) return failure(error);
-  const gone = ((data ?? []) as { name: string }[])[0];
-  return gone ? { ok: true, name: gone.name } : NOT_FOUND;
+  const gone = ((data ?? []) as ClientRow[])[0];
+  return gone ? { ok: true, name: gone.name, logoUrl: gone.logo_url ?? null } : NOT_FOUND;
+}
+
+/** The client's name and logo address, for changing the logo (clientLogos.ts). */
+export async function clientLogo(db: SupabaseClient, ownerId: string, clientId: string): Promise<{ ok: true; name: string; logoUrl: string | null } | ClientFailure> {
+  const { data, error } = await db.from("clients").select(CLIENT_COLUMNS).eq("owner", ownerId).eq("id", clientId).maybeSingle();
+  if (error) return failure(error);
+  const row = data as ClientRow | null;
+  return row ? { ok: true, name: row.name, logoUrl: row.logo_url ?? null } : NOT_FOUND;
+}
+
+export async function setClientLogo(db: SupabaseClient, ownerId: string, clientId: string, logoUrl: string | null): Promise<{ ok: true } | ClientFailure> {
+  const { data, error } = await db.from("clients").update({ logo_url: logoUrl }).eq("owner", ownerId).eq("id", clientId).select("id");
+  if (error) return failure(error);
+  return (data ?? []).length > 0 ? { ok: true } : NOT_FOUND;
 }
 
 /** The client whose site this is, for a report's "Prepared for". Null when it's nobody's, or an archived client's. Throws when it can't be read. */
-export async function clientNameFor(db: SupabaseClient, ownerId: string, targetUrl: string): Promise<string | null> {
+export async function clientFor(db: SupabaseClient, ownerId: string, targetUrl: string): Promise<{ name: string; logoUrl: string | null } | null> {
   const host = hostOf(targetUrl);
   if (!host) return null;
   const link = await db.from("client_sites").select("client_id").eq("owner", ownerId).eq("host", host).maybeSingle();
   if (link.error) throw new Error(link.error.message);
   if (!link.data) return null;
-  const client = await db.from("clients").select("name, archived_at").eq("owner", ownerId).eq("id", (link.data as { client_id: string }).client_id).maybeSingle();
+  const client = await db.from("clients").select(CLIENT_COLUMNS).eq("owner", ownerId).eq("id", (link.data as { client_id: string }).client_id).maybeSingle();
   if (client.error) throw new Error(client.error.message);
-  const row = client.data as { name: string; archived_at: string | null } | null;
-  return row && !row.archived_at ? row.name : null;
+  const row = client.data as ClientRow | null;
+  return row && !row.archived_at ? { name: row.name, logoUrl: row.logo_url ?? null } : null;
 }
 
 export type SiteSummary = Pick<PortfolioSite, "host" | "scanId" | "completedAt" | "score" | "counts" | "exploited" | "stale">;
-export type ClientSummary = Pick<PortfolioSummary, "exploited"> & { id: string; name: string; score: number | null; counts: PortfolioSummary["totals"]; /** Sites with no completed scan yet. */ notScanned: number; /** Scanned, but not lately. */ outOfDate: number; sites: SiteSummary[] };
+export type ClientSummary = Pick<PortfolioSummary, "exploited"> & { id: string; name: string; /** Where the logo is kept; the page shows it through /api/clients/:id/logo. */ logo: string | null; score: number | null; counts: PortfolioSummary["totals"]; /** Sites with no completed scan yet. */ notScanned: number; /** Scanned, but not lately. */ outOfDate: number; sites: SiteSummary[] };
 export type ClientsAnswer = { clients: ClientSummary[]; archived: { id: string; name: string }[]; unassigned: SiteSummary[] };
 
 const brief = ({ host, scanId, completedAt, score, counts, exploited, stale }: PortfolioSite): SiteSummary => ({ host, scanId, completedAt, score, counts, exploited, stale });
@@ -144,6 +198,7 @@ export function summariseClients(input: PortfolioInput, clients: ClientRow[], cl
     return {
       id: c.id,
       name: c.name,
+      logo: c.logo_url ?? null,
       score: s.averageScore,
       counts: s.totals,
       exploited: s.exploited,

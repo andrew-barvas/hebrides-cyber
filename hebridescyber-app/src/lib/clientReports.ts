@@ -91,7 +91,7 @@ export async function runDueClientReport(db: SupabaseClient, report: ScheduledRe
   if (!client) throw new Error("Its client could not be found");
   if (client.archived_at) return { kind: "skipped", reason: "archived" };
 
-  const input = { ...sitesOfClient(await loadPortfolioInput(db, report.owner, now, { strict: true }), known.clientOf, client.id), clientName: client.name };
+  const input = { ...sitesOfClient(await loadPortfolioInput(db, report.owner, now, { strict: true }), known.clientOf, client.id), clientName: client.name, clientLogoUrl: client.logo_url ?? undefined };
   if (input.sites.length === 0) return { kind: "skipped", reason: "no_sites" };
   if (!input.sites.some((s) => s.scan)) return { kind: "skipped", reason: "not_scanned" };
 

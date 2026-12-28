@@ -6,13 +6,13 @@ import { canEditField } from "@/lib/assetRegister/access";
 import { rightsFor, type AccountAction } from "@/lib/accountRights";
 
 const SCAN = "33333333-3333-4333-8333-333333333333";
-const { state } = vi.hoisted(() => ({ state: { role: null as string | null } }));
+const { state, OWNER } = vi.hoisted(() => ({ state: { role: null as string | null }, OWNER: "11111111-1111-4111-8111-111111111111" }));
 
 // Only what the ownership check reads. Anything after it finds nothing, or throws.
 vi.mock("@/lib/apiAuth", () => {
   const rows = (table: string): unknown => {
-    if (table === "scans") return { id: SCAN, owner: "owner-1", target_url: "https://example.test", status: "running" };
-    if (table === "scan_results") return { id: "r1", scan_id: SCAN, results: { findings: [] }, scans: { owner: "owner-1", target_url: "https://example.test" } };
+    if (table === "scans") return { id: SCAN, owner: OWNER, target_url: "https://example.test", status: "running" };
+    if (table === "scan_results") return { id: "r1", scan_id: SCAN, results: { findings: [] }, scans: { owner: OWNER, target_url: "https://example.test" } };
     if (table === "repo_connections") return { github_repo: "acme/site" };
     if (table === "teams") return { id: "team-1", two_step_required_from: null };
     if (table === "team_members") return state.role && state.role !== "owner" ? { role: state.role } : null;
@@ -28,7 +28,7 @@ vi.mock("@/lib/apiAuth", () => {
     for (const m of ["select", "eq", "neq", "in", "is", "not", "gt", "order", "limit", "insert", "update", "upsert", "delete"]) chain[m] = () => chain;
     return chain;
   };
-  const caller = async () => ({ ownerId: state.role === "owner" ? "owner-1" : "caller-1", via: "session" });
+  const caller = async () => ({ ownerId: state.role === "owner" ? OWNER : "caller-1", via: "session" });
   return {
     supabaseAdmin: { from, rpc: async () => ({ data: null, error: null }) },
     authenticateApiRequest: caller,
@@ -36,7 +36,7 @@ vi.mock("@/lib/apiAuth", () => {
   };
 });
 vi.mock("@/lib/rateLimit", async (original) => ({ ...(await original<object>()), checkRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }) }));
-vi.mock("@/lib/planAccess", async (original) => ({ ...(await original<object>()), planGate: async () => "allowed", hasProAccess: async () => true }));
+vi.mock("@/lib/planAccess", async (original) => ({ ...(await original<object>()), planGate: async () => "ok", hasProAccess: async () => true }));
 
 // Stops a permitted rescan before it looks anything up on the network.
 vi.mock("@/lib/ownership", () => ({ validateNoSsrf: async () => Promise.reject(new Error("not in this test")), isDomainVerified: async () => true }));
@@ -56,6 +56,7 @@ const ROUTES: Partial<Record<AccountAction, Route>> = {
   aiFix: { path: "scans/[id]/ai-fix", load: () => import("@/pages/api/scans/[id]/ai-fix"), method: "POST", body: { checkId: "tls.expiry" } },
   fixPr: { path: "generate-fix-pr", load: () => import("@/pages/api/generate-fix-pr"), method: "POST", body: { scanId: SCAN, githubRepo: "acme/site" } },
   share: { path: "scans/[id]/shares", load: () => import("@/pages/api/scans/[id]/shares"), method: "GET" },
+  clients: { path: "clients/index", load: () => import("@/pages/api/clients/index"), method: "GET", query: { account: OWNER } },
   export: { path: "v1/scans/[id]/export", load: () => import("@/pages/api/v1/scans/[id]/export"), method: "GET", query: { format: "csv" } },
 };
 

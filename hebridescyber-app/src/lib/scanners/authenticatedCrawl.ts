@@ -11,9 +11,13 @@
 // - Evidence discipline: if the credential is not accepted (401/403, or the
 //   start page lands on a login page) the result is "error", never an empty
 //   "checked" — a crawl of the login page says nothing about the app behind it.
+//   The same goes for a session that ends part-way: afterwards we look for a
+//   page that refuses a visitor without the credential, and check it still
+//   opens for us. No such page means "partial", never "checked".
 // - Results are namespaced `crawl.auth.*` so signed-in and anonymous findings
 //   never merge or resolve each other.
-import { checkCrawl, type CrawlResult } from "./crawler";
+import { CRAWL_LIMITS, CRAWLER_USER_AGENT, checkCrawl, isSameSite, normaliseUrl, signInSigns, type CrawledPage, type CrawlResult, type SignInSigns } from "./crawler";
+import { isNoAnswer } from "./httpProbe";
 import { buildCrawlFindings } from "./crawlFindings";
 import type { Finding } from "./index";
 
@@ -33,15 +37,102 @@ export function landedOnLoginWall(requested: string, finalUrl: string): boolean 
   return landed.pathname !== asked.pathname && LOGIN_PATH_RE.test(landed.pathname) && !LOGIN_PATH_RE.test(asked.pathname);
 }
 
+const NOT_ACCEPTED = "The saved credential was not accepted";
+const RECONNECT = "Reconnect it in Account settings.";
+
+/** Did we end up signed out: refused, on a login page, or sent to sign in on another site? */
+export function refusedUs(requested: string, res: Response): boolean {
+  if (res.status === 401 || res.status === 403) return true;
+  // A response made without a request (in tests) has no address to judge.
+  return res.url !== "" && (!isSameSite(new URL(res.url), new URL(requested)) || landedOnLoginWall(requested, res.url));
+}
+
+/** What a visitor sees at an address. `refused`: sent to sign in, or turned away. */
+type View = SignInSigns & { refused: boolean };
+
+/** Asks for one page, as a stranger or with the credential. null when it gave no usable answer. */
+async function look(address: string, headers: Record<string, string>): Promise<View | null> {
+  const asked = new URL(address);
+  let url = asked;
+  try {
+    for (let hop = 0; hop <= CRAWL_LIMITS.maxRedirects; hop++) {
+      // Followed by hand, so the credential never goes to another site.
+      const res = await fetch(url.href, { redirect: "manual", signal: AbortSignal.timeout(CRAWL_LIMITS.requestTimeoutMs), headers: { accept: "text/html,*/*;q=0.5", "user-agent": CRAWLER_USER_AGENT, ...headers } });
+      const location = res.headers.get("location");
+      if (res.status >= 300 && res.status < 400 && location) {
+        await res.body?.cancel();
+        const next = normaliseUrl(location, url.href);
+        if (!next) return null;
+        if (!isSameSite(next, asked) || landedOnLoginWall(asked.href, next.href)) return { refused: true, form: false, signOut: false };
+        url = next;
+        continue;
+      }
+      // Only pages that opened for us are asked for, so "not found" is a site hiding a private one.
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        await res.body?.cancel();
+        return { refused: true, form: false, signOut: false };
+      }
+      if (isNoAnswer(res.status) || res.status >= 400) {
+        await res.body?.cancel();
+        return null;
+      }
+      return { refused: false, ...signInSigns((await res.text()).slice(0, CRAWL_LIMITS.maxBodyChars)) };
+    }
+  } catch {
+    // No answer: it can't show anything either way.
+  }
+  return null;
+}
+
+/** Is `ours` what someone signed in sees, given what a stranger sees? */
+function looksSignedIn(ours: View, stranger: View): boolean {
+  if (ours.refused) return false;
+  return stranger.refused || (stranger.form && !ours.form) || (ours.signOut && !stranger.signOut);
+}
+
+/** Pages asked for again without the credential, at most. */
+const MAX_STRANGER_LOOKS = 5;
+
+/** "yes" when a page that only opens for someone signed in still opens for us. */
+async function stillSignedIn(pages: CrawledPage[], headers: Record<string, string>): Promise<"yes" | "lost" | "unknown"> {
+  const candidates = pages
+    .filter((p) => p.status >= 200 && p.status < 300 && p.signIn && !LOGIN_PATH_RE.test(new URL(p.url).pathname))
+    // A page with a way to sign out is the likeliest to be private. The sort keeps the start page first among equals.
+    .sort((a, b) => Number(b.signIn!.signOut) - Number(a.signIn!.signOut))
+    .slice(0, MAX_STRANGER_LOOKS);
+  for (const page of candidates) {
+    const stranger = await look(page.url, {});
+    if (!stranger || !looksSignedIn({ refused: false, ...page.signIn! }, stranger)) continue;
+    const ours = await look(page.url, headers);
+    return ours ? (looksSignedIn(ours, stranger) ? "yes" : "lost") : "unknown";
+  }
+  return "unknown";
+}
+
 export async function checkAuthenticatedCrawl(targetUrl: string, credential: CrawlCredential, options: { maxPages?: number; budgetMs?: number } = {}): Promise<CrawlResult> {
-  const crawl = await checkCrawl(targetUrl, { ...options, credentialHeaders: credentialHeaders(credential) });
+  const headers = credentialHeaders(credential);
+  const crawl = await checkCrawl(targetUrl, { ...options, credentialHeaders: headers });
   if (crawl.status === "error") {
     return { status: "error", note: `Signed-in crawl could not run: ${crawl.note}` };
   }
   if (landedOnLoginWall(targetUrl, crawl.startUrl)) {
-    return { status: "error", note: "The saved credential was not accepted (the site redirected to its login page), so the signed-in pages were not crawled. Reconnect it in Account settings." };
+    return { status: "error", note: `${NOT_ACCEPTED} (the site redirected to its login page), so the signed-in pages were not crawled. ${RECONNECT}` };
   }
-  return crawl;
+  // The crawl records a redirect off the site without following it: a sign-in service, for one.
+  if (crawl.pages[0].status >= 300 && crawl.pages[0].status < 400) {
+    return { status: "error", note: `${NOT_ACCEPTED} (the start page sent us to another site), so the signed-in pages were not crawled. ${RECONNECT}` };
+  }
+
+  const session = await stillSignedIn(crawl.pages, headers);
+  if (session === "yes") return crawl;
+  if (session === "lost") {
+    return { status: "error", note: `The site stopped accepting the saved credential part-way through, so the signed-in pages were not fully checked. ${RECONNECT}` };
+  }
+  if (crawl.pages[0].signIn?.form) {
+    return { status: "error", note: `${NOT_ACCEPTED} (the start page showed a sign-in form), so the signed-in pages were not crawled. ${RECONNECT}` };
+  }
+  const unconfirmed = "We couldn't confirm that we were signed in throughout, so problems found on signed-in pages before stay open.";
+  return { ...crawl, status: "partial", note: crawl.note ? `${crawl.note} ${unconfirmed}` : unconfirmed };
 }
 
 /** Findings for a signed-in crawl, in the crawl.auth.* namespace. */

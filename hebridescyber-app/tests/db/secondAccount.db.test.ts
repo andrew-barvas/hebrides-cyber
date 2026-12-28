@@ -138,6 +138,7 @@ const CASES: Case[] = [
   // No such finding: the owner is told so, and the other account that there is no engagement.
   { ...c("engagements/[id]/risks", "POST", "booked", (i) => ({ action: "end", decisionId: i.booked })), owner: 409 },
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
+  { ...c("testing/[id]", "GET", "engagement"), staff: true, refusals: [401] }, // only a tester assigned to it
   c("exploitability/assessments/[id]", "GET", "assessment"),
   c("v1/engagements/[id]", "GET", "engagement"),
   c("v1/engagements/[id]/findings", "GET", "engagement"),
@@ -186,6 +187,9 @@ const CASES: Case[] = [
   c("clients/[id]", "PATCH", "client", () => ({ name: "Renamed" })),
   c("clients/[id]/report", "PUT", "client", () => ({ frequency: "monthly", recipients: ["ann@example.test"] })),
   c("clients/[id]/report", "DELETE", "client"),
+  { ...c("clients/[id]/logo", "GET", "client"), owner: 404 }, // the client has no logo
+  { ...c("clients/[id]/logo", "PUT", "client", () => ({ dataUrl: "data:image/png;base64,iVBORw0KGgo=" })), owner: 503 }, // the tests have no file storage
+  c("clients/[id]/logo", "DELETE", "client"),
   c("clients/[id]", "DELETE", "client"),
   c("fix-plans/[id]", "DELETE", "plan"),
   c("v1/scans/[id]", "GET", "scan"),
@@ -229,6 +233,9 @@ const ID_ELSEWHERE: Case[] = [
   account("threats/report/schedules"),
   account("threats/trends"),
   account("threats/views/index"),
+  account("clients/index"),
+  { route: "clients/index", method: "POST", query: () => ({ account: ANN }), body: () => ({ name: "Added" }) },
+  { route: "clients/sites", method: "PUT", query: () => ({}), body: (i) => ({ hosts: [HOST], clientId: i.client }) },
   { route: "awareness/templates/index", method: "POST", query: () => ({ account: ANN }), body: () => TEMPLATE },
   { route: "threats/tags/index", method: "POST", query: () => ({ account: ANN }), body: () => ({ name: "added" }) },
   ask("exploitability/assessments/index", (i) => ({ scanId: i.scan })),
@@ -236,6 +243,7 @@ const ID_ELSEWHERE: Case[] = [
   ask("findings/triage", (i) => ({ scanId: i.scan })),
   ask("generate-report", (i) => ({ scan_id: i.scan })),
   ask("portfolio-report", (i) => ({ client: i.client, format: "html" })),
+  account("portfolio-report", { format: "html" }),
   ask("lookout/report-versions", (i) => ({ id: i.lookout })),
   ask("lookout/report-versions", (i) => ({ id: i.lookout, version: "1" })),
   ask("lookout/report-pdf", (i) => ({ id: i.lookout, format: "html" })),
@@ -246,6 +254,7 @@ const ID_ELSEWHERE: Case[] = [
   send("account/monitored-sites", "POST", (i) => ({ keep: [i.target] }), { owner: 400 }),
   send("account/record-login", "POST", (i) => ({ monitoredTargetId: i.target, loginUrl: "http://127.0.0.1/", username: "a", password: "not-a-real-secret", acknowledged: true }), { owner: 503 }),
   send("account/offensive-authorization", "POST", (i) => ({ targetUrl: "https://both.test", acknowledge: true, expiresAt: at(3), engagementId: i.engagement }), { owner: 409 }),
+  { route: "asset-register/import", method: "POST", query: () => ({ account: ANN }), body: () => ({ rows: [{ line: 2, name: HOST, kind: "", your_name: "Renamed", owner: "", criticality: "", environment: "", notes: "", model: "", version: "", quantity: "" }] }) },
   send("asset-register/site", "PUT", (i) => ({ monitoredTargetId: i.target, criticality: "high", environment: null })),
   send("engagement-requests", "POST", (i) => ({ action: "cancel", requestId: i.request }), { refusals: [409] }),
   send("estate/review", "POST", (i) => ({ ids: [i.discovered], decision: "accepted" })),

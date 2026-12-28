@@ -2,7 +2,8 @@
 // client-ready PDF (src/lib/portfolioReport.ts): worst site first, issues
 // shared across sites, top priorities per site, white-labelled with the
 // Agency's branding. `?client=<id>` covers one client's sites and names them
-// (src/lib/clients.ts). `?format=html` returns the same report as HTML.
+// (src/lib/clients.ts). `?account=<owner id>` is an agency's whose team you're
+// on, signed in (clientsHttp.ts). `?format=html` returns the same report as HTML.
 //
 // Agency plan (planAccess.ts), session or API key (agencies automate their
 // monthly client packs), rate-limited. The PDF is drawn by htmlPdf.ts
@@ -14,6 +15,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { planGate } from "@/lib/planAccess";
 import { checkRateLimit } from "@/lib/rateLimit";
 import { loadClients, sitesOfClient } from "@/lib/clients";
+import { clientsAccount } from "@/lib/clientsHttp";
 import { loadPortfolioInput } from "@/lib/portfolioData";
 import { renderPortfolioReportHtml } from "@/lib/portfolioReport";
 import { renderHtmlPdf } from "@/lib/htmlPdf";
@@ -24,7 +26,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const caller = await authenticateApiRequest(req);
   if (!caller) return res.status(401).json({ error: "Missing or invalid Authorization header" });
 
-  const gate = await planGate(supabaseAdmin, caller.ownerId, "agency");
+  const ownerId = await clientsAccount(caller, req.query.account, res);
+  if (!ownerId) return;
+  const gate = await planGate(supabaseAdmin, ownerId, "agency");
   if (gate === "error") return respondInternalError(res, "portfolio-report", { message: "plan check failed" }, { publicMessage: "Could not check your plan — try again." });
   if (gate === "denied") return res.status(403).json({ error: "The portfolio report is part of the Agency plan.", code: "plan_required" });
 
@@ -36,16 +40,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   let input;
   try {
-    input = await loadPortfolioInput(supabaseAdmin, caller.ownerId);
+    input = await loadPortfolioInput(supabaseAdmin, ownerId);
   } catch (err) {
     return respondInternalError(res, "portfolio-report", err as Error, { publicMessage: "Could not load your sites — try again." });
   }
   if (req.query.client !== undefined) {
-    const known = await loadClients(supabaseAdmin, caller.ownerId);
+    const known = await loadClients(supabaseAdmin, ownerId);
     if (!known.ok) return respondInternalError(res, "portfolio-report", { message: known.error }, { publicMessage: "Could not load your clients. Try again." });
     const client = known.clients.find((c) => c.id === req.query.client);
     if (!client) return res.status(404).json({ error: "Client not found", code: "no_client" });
-    input = { ...sitesOfClient(input, known.clientOf, client.id), clientName: client.name };
+    input = { ...sitesOfClient(input, known.clientOf, client.id), clientName: client.name, clientLogoUrl: client.logo_url ?? undefined };
     if (input.sites.length === 0) return res.status(404).json({ error: "This client has no monitored sites yet.", code: "no_client_sites" });
   }
   if (input.sites.length === 0) {

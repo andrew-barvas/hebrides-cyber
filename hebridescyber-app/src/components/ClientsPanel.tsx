@@ -4,7 +4,7 @@
 // theirs, and a report for each. A client is only a label on sites, so nothing
 // here gives a client access or touches a scan.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { Building2 } from "lucide-react";
 import type { ClientReport, ClientsPage } from "@/lib/clientReports";
@@ -18,6 +18,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
+const accountQuery = (account: string) => (account ? `?account=${encodeURIComponent(account)}` : "");
 const FAILED = "Something went wrong. Try again.";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -54,7 +55,88 @@ function SiteLine({ site }: { site: SiteSummary }) {
   );
 }
 
-function EditClient({ client, choices, call, close }: { client: ClientSummary; choices: { host: string; now: string | null }[]; call: Call; close: () => void }) {
+const LOGO_TYPES = ["image/png", "image/jpeg"];
+const MAX_LOGO_BYTES = 1024 * 1024;
+const dataUrlOf = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+/** Saved as soon as it's chosen, apart from the rest of the form. */
+function ClientLogo({ client, token, query, call }: { client: ClientSummary; token: string | null; query: string; call: Call }) {
+  const id = useId();
+  const [shown, setShown] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Our file storage isn't a place the page may load pictures from, so this asks the API for it.
+  useEffect(() => {
+    let gone = false;
+    let made: string | null = null;
+    void (async () => {
+      if (!client.logo) return;
+      const res = await fetch(`/api/clients/${client.id}/logo${query}`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+      if (!res?.ok || gone) return;
+      const picture = await res.blob();
+      if (gone) return;
+      made = URL.createObjectURL(picture);
+      setShown(made);
+    })();
+    return () => {
+      gone = true;
+      setShown(null);
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [client.id, client.logo, query, token]);
+
+  async function run(send: () => Promise<string | null>) {
+    setBusy(true);
+    setError(await send().catch(() => FAILED));
+    setBusy(false);
+  }
+  const choose = (file: File) =>
+    run(async () => {
+      if (!LOGO_TYPES.includes(file.type)) return "The logo must be a PNG or JPG file.";
+      if (file.size > MAX_LOGO_BYTES) return "The logo must be 1 MB or smaller.";
+      return call("PUT", `/${client.id}/logo`, { dataUrl: await dataUrlOf(file) });
+    });
+
+  return (
+    <div className="space-y-1">
+      <Label htmlFor={id}>Logo</Label>
+      <div className="flex flex-wrap items-center gap-3">
+        {client.logo && (
+          // White, as it will be on the report.
+          <span className="flex h-14 w-32 shrink-0 items-center justify-center rounded-md border border-cyberborder bg-white p-1">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {shown ? <img src={shown} alt={`${client.name}'s logo`} className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-slate-600">Logo saved</span>}
+          </span>
+        )}
+        <input
+          id={id}
+          type="file"
+          accept={LOGO_TYPES.join(",")}
+          disabled={busy}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void choose(file);
+          }}
+          className="min-h-11 min-w-0 max-w-full text-sm text-cybermuted file:mr-3 file:min-h-9 file:rounded-md file:border file:border-solid file:border-cyberborder file:bg-cyberbg file:px-3 file:text-sm file:text-cybertext disabled:opacity-50 max-md:file:min-h-11"
+        />
+        {client.logo && <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => call("DELETE", `/${client.id}/logo`))}>Remove logo</Button>}
+      </div>
+      <p className="text-xs text-cybermuted">Goes on their reports, opposite your own. PNG or JPG, up to 1 MB. Saved as soon as you choose it.</p>
+      {error && <Alert variant="danger" role="alert">{error}</Alert>}
+    </div>
+  );
+}
+
+function EditClient({ client, choices, token, account, call, close }: { client: ClientSummary; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call; close: () => void }) {
+  const own = !account;
   const [name, setName] = useState(client.name);
   const [hosts, setHosts] = useState(() => new Set(client.sites.map((s) => s.host)));
   const [asking, setAsking] = useState(false);
@@ -88,6 +170,7 @@ function EditClient({ client, choices, call, close }: { client: ClientSummary; c
         <Label htmlFor={`name-${client.id}`}>Name</Label>
         <Input id={`name-${client.id}`} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
       </div>
+      <ClientLogo client={client} token={token} query={accountQuery(account)} call={call} />
       <fieldset>
         <legend className="text-sm font-medium text-cybertext">Their sites</legend>
         {choices.length === 0 ? (
@@ -110,7 +193,7 @@ function EditClient({ client, choices, call, close }: { client: ClientSummary; c
         <Button type="submit" size="sm" disabled={busy}>Save</Button>
         <Button variant="secondary" size="sm" onClick={close} disabled={busy}>Cancel</Button>
         <Button variant="secondary" size="sm" onClick={() => void run("PATCH", { archived: true })} disabled={busy}>Archive</Button>
-        {!asking && <Button variant="danger" size="sm" onClick={() => setAsking(true)} disabled={busy}>Delete client</Button>}
+        {own && !asking && <Button variant="danger" size="sm" onClick={() => setAsking(true)} disabled={busy}>Delete client</Button>}
       </div>
       {asking && (
         <div className="space-y-2 text-sm text-cybertext">
@@ -122,8 +205,9 @@ function EditClient({ client, choices, call, close }: { client: ClientSummary; c
   );
 }
 
-function ClientCard({ client, choices, token, call }: { client: Client; choices: { host: string; now: string | null }[]; token: string | null; call: Call }) {
+function ClientCard({ client, choices, token, account, call }: { client: Client; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call }) {
   const [open, setOpen] = useState<"edit" | "schedule" | null>(null);
+  const own = !account;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const total = client.sites.length;
@@ -135,7 +219,7 @@ function ClientCard({ client, choices, token, call }: { client: Client; choices:
     setBusy(true);
     setError(null);
     try {
-      await savePortfolioReport(token, client.id);
+      await savePortfolioReport(token, client.id, account);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -181,7 +265,7 @@ function ClientCard({ client, choices, token, call }: { client: Client; choices:
               {busy ? "Preparing…" : "↓ Report"}
             </Button>
           )}
-          {(total > 0 || client.report) && (
+          {own && (total > 0 || client.report) && (
             <Button variant="secondary" size="sm" onClick={() => setOpen("schedule")} aria-label={`${client.report ? "Change schedule" : "Schedule report"} for ${client.name}`}>
               {client.report ? "Change schedule" : "Schedule report"}
             </Button>
@@ -189,13 +273,15 @@ function ClientCard({ client, choices, token, call }: { client: Client; choices:
           <Button variant="secondary" size="sm" onClick={() => setOpen("edit")} aria-label={`Edit ${client.name}`}>Edit</Button>
         </div>
       )}
-      {open === "edit" && <EditClient client={client} choices={choices} call={call} close={() => setOpen(null)} />}
+      {open === "edit" && <EditClient client={client} choices={choices} token={token} account={account} call={call} close={() => setOpen(null)} />}
       {open === "schedule" && <ClientReportForm client={client} call={call} close={() => setOpen(null)} />}
     </li>
   );
 }
 
-export default function ClientsPanel({ token }: { token: string | null }) {
+/** `account`: an agency whose team you're on. Deleting a client and emailing one are its owner's. */
+export default function ClientsPanel({ token, account = "" }: { token: string | null; account?: string }) {
+  const query = accountQuery(account);
   const [data, setData] = useState<ClientsPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -205,7 +291,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await fetch("/api/clients", { headers: { Authorization: `Bearer ${token}` } });
+      const res = await fetch(`/api/clients${query}`, { headers: { Authorization: `Bearer ${token}` } });
       const body = (await res.json()) as ClientsPage & { error?: string };
       if (!res.ok) throw new Error(body.error);
       setData(body);
@@ -213,7 +299,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
     } catch (err) {
       setError((err as Error).message || FAILED);
     }
-  }, [token]);
+  }, [token, query]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -221,7 +307,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
   /** Null when it worked and the list is up to date; otherwise what to tell the person. */
   const call: Call = async (method, path, body) => {
     try {
-      const res = await fetch(`/api/clients${path}`, {
+      const res = await fetch(`/api/clients${path}${query}`, {
         method,
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -265,7 +351,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
           <Input id="new-client" className="min-w-0 flex-1 basis-56" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />
           <Button type="submit" disabled={busy}>Add client</Button>
         </div>
-        <p className="mt-2 text-xs text-cybermuted">Only you see this list. The name also goes on their reports. Adding a client doesn&apos;t give them access or tell them.</p>
+        <p className="mt-2 text-xs text-cybermuted">{account ? "The account owner and the team's admins and developers see this list." : "You and your team's admins and developers see this list."} The name also goes on their reports. Adding a client doesn&apos;t give them access or tell them.</p>
         {addError && <Alert variant="danger" role="alert" className="mt-3">{addError}</Alert>}
       </form>
 
@@ -275,7 +361,7 @@ export default function ClientsPanel({ token }: { token: string | null }) {
         <section aria-labelledby="clients-list">
           <h2 id="clients-list" className="mb-3 text-lg font-semibold text-cybertext">Most in need of help first</h2>
           <ul className="space-y-4">
-            {data.clients.map((c) => <ClientCard key={c.id} client={c} choices={choicesFor(c)} token={token} call={call} />)}
+            {data.clients.map((c) => <ClientCard key={c.id} client={c} choices={choicesFor(c)} token={token} account={account} call={call} />)}
           </ul>
         </section>
       )}

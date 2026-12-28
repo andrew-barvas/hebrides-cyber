@@ -27,7 +27,7 @@ import { createMiddlewareClient } from "@/lib/supabase/middleware";
 import { buildCsp, generateNonce } from "@/lib/csp";
 import { isNoindexPath, routeProductSite } from "@/lib/productSites";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/admin", "/account"];
+const PROTECTED_PREFIXES = ["/dashboard", "/admin", "/account", "/testing"];
 
 export function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));

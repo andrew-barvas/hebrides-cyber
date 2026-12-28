@@ -35,12 +35,14 @@ const LIBRARY = "/api/admin/finding-library";
 const SEVERITIES = ["critical", "high", "medium", "low", "info"] as const;
 
 type Finding = LiveFinding & { screenshots?: Screenshot[] };
-type Data = { coverage: CoverageEntry[]; lists: CoverageListId[]; findings: Finding[]; activity: ActivityEntry[]; defence: DefenceSummary };
+/** `mine` is only sent to a tester. */
+type LogEntry = ActivityEntry & { mine?: boolean };
+type Data = { coverage: CoverageEntry[]; lists: CoverageListId[]; findings: Finding[]; activity: LogEntry[]; defence: DefenceSummary };
 type Notice = { variant: "success" | "danger"; text: string } | null;
 /** Sends one action; true when it went through. */
 type Act = (action: string, body: Record<string, unknown>, done: string | ((r: Record<string, number>) => string)) => Promise<boolean>;
 
-export default function EngagementProgressPanel({ engagementId, state, hosts, token }: { engagementId: string; state: EngagementState; hosts: string[]; token: string }) {
+export default function EngagementProgressPanel({ engagementId, state, hosts, token, tester = false }: { engagementId: string; state: EngagementState; hosts: string[]; token: string; /** Someone assigned to this engagement who isn't an admin: hides what they may not do. */ tester?: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
@@ -92,10 +94,10 @@ export default function EngagementProgressPanel({ engagementId, state, hosts, to
   return (
     <>
       {notice && <Alert variant={notice.variant}>{notice.text}</Alert>}
-      <CoverageForm key={JSON.stringify(data.coverage)} lists={data.lists} entries={data.coverage} disabled={busy} act={act} />
-      <EngagementChecklist engagementId={engagementId} token={token} coverage={data.coverage} />
-      <FindingsPanel engagementId={engagementId} findings={data.findings} hosts={hosts} library={library} busy={busy} disabled={busy || !recordable} act={act} libraryAct={libraryAct} token={token} screenshotAct={screenshotAct} />
-      <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} />
+      <CoverageForm key={JSON.stringify(data.coverage)} lists={data.lists} entries={data.coverage} disabled={busy} act={act} tester={tester} />
+      {!tester && <EngagementChecklist engagementId={engagementId} token={token} coverage={data.coverage} />}
+      <FindingsPanel engagementId={engagementId} findings={data.findings} hosts={hosts} library={library} busy={busy} disabled={busy || !recordable} act={act} libraryAct={libraryAct} token={token} screenshotAct={screenshotAct} tester={tester} />
+      <ActivityPanel activity={data.activity} defence={data.defence} hosts={hosts} disabled={busy || !recordable} act={act} tester={tester} />
     </>
   );
 }
@@ -129,7 +131,7 @@ function ListPicker({ lists, disabled, unsaved, act }: { lists: CoverageListId[]
   );
 }
 
-function CoverageForm({ lists, entries, disabled, act }: { lists: CoverageListId[]; entries: CoverageEntry[]; disabled: boolean; act: Act }) {
+function CoverageForm({ lists, entries, disabled, act, tester }: { lists: CoverageListId[]; entries: CoverageEntry[]; disabled: boolean; act: Act; tester: boolean }) {
   const [rows, setRows] = useState(entries);
   const changed = rows.filter((r, i) => r.status !== entries[i].status || r.note !== entries[i].note);
   const { done, applicable } = coverageProgress(entries);
@@ -138,7 +140,7 @@ function CoverageForm({ lists, entries, disabled, act }: { lists: CoverageListId
   return (
     <>
     {/* Changing the lists loads the areas again, which would drop unsaved changes to them. */}
-    <ListPicker lists={lists} disabled={disabled || changed.length > 0} unsaved={changed.length > 0} act={act} />
+    {!tester && <ListPicker lists={lists} disabled={disabled || changed.length > 0} unsaved={changed.length > 0} act={act} />}
     <Panel id={REPORT_ANCHORS.areas} title="Test areas" hint={`${done} of ${applicable} done. The customer sees each area and its status. The report can't be published until every area is done or marked as not applying, with a reason.`}>
       {groups.map((g) => (
       <div key={g.id} className="space-y-2">
@@ -259,14 +261,14 @@ function HostSelect({ id, hosts, value, onChange, disabled }: { id: string; host
   );
 }
 
-type LibraryProps = { engagementId: string; library: LibraryEntry[] | null; /** The library can be used whatever state the engagement is in. */ busy: boolean; libraryAct: LibraryAct; token: string; screenshotAct: ScreenshotAct };
+type LibraryProps = { engagementId: string; library: LibraryEntry[] | null; /** The library can be used whatever state the engagement is in. */ busy: boolean; libraryAct: LibraryAct; token: string; screenshotAct: ScreenshotAct; tester: boolean };
 
 function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: Finding[]; hosts: string[]; disabled: boolean; act: Act } & LibraryProps) {
   const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<FindingDraft | null>(null);
   const valid = (d: FindingDraft) => d.title.trim() !== "" && (d.cvssVector.trim() === "" || scoreCvss31(d.cvssVector) !== null);
   return (
-    <Panel id={REPORT_ANCHORS.findings} title="Findings" hint="Drafts are only for us. Confirming a finding shows it to the customer straight away, and it goes at the top of the report.">
+    <Panel id={REPORT_ANCHORS.findings} title="Findings" hint={lib.tester ? "Add what you find as a draft. An admin checks each one, and the customer sees it once it is confirmed. You can't change it after that. If it's urgent, call us as well." : "Drafts are only for us. Confirming a finding shows it to the customer straight away, and it goes at the top of the report."}>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" disabled={disabled} onClick={() => void act("import_findings", {}, (r) => `${r.added} new finding${r.added === 1 ? "" : "s"} brought in as drafts.${roomNote(r.leftOut)}`)}>
           Bring in scan findings
@@ -281,7 +283,7 @@ function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: F
         )}
       </div>
       {importing && <ImportResults hosts={hosts} listed={findings} disabled={disabled} act={act} />}
-      {lib.library ? <LibraryList entries={lib.library} disabled={lib.busy} act={lib.libraryAct} /> : <p className="text-sm text-cybermuted">The finding library couldn&apos;t be loaded. Reload to try again.</p>}
+      {lib.tester && lib.library ? null : lib.library ? <LibraryList entries={lib.library} disabled={lib.busy} act={lib.libraryAct} /> : <p className="text-sm text-cybermuted">The finding library couldn&apos;t be loaded. Reload to try again.</p>}
       {adding && (
         <div className="space-y-3 rounded-md border border-cyberborder p-3">
           <HostSelect id="new-finding-host" hosts={hosts} value={adding.host} disabled={disabled} onChange={(host) => setAdding({ ...adding, host })} />
@@ -305,10 +307,11 @@ function FindingsPanel({ findings, hosts, disabled, act, ...lib }: { findings: F
   );
 }
 
-function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, library, busy, libraryAct, token, screenshotAct }: { finding: Finding; hosts: string[]; disabled: boolean; valid: (d: FindingDraft) => boolean; act: Act } & LibraryProps) {
+function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, library, busy, libraryAct, token, screenshotAct, tester }: { finding: Finding; hosts: string[]; disabled: boolean; valid: (d: FindingDraft) => boolean; act: Act } & LibraryProps) {
   const [draft, setDraft] = useState(() => draftOf(f));
   const [reason, setReason] = useState("");
   const fixed = f.status === "withdrawn";
+  const locked = tester && f.status !== "draft";
   const tool = toolOf(f.check_id);
   const { host: _host, evidence: _evidence, ...wording } = draft;
   const changed = JSON.stringify(draft) !== JSON.stringify(draftOf(f));
@@ -328,23 +331,23 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
         {fixed ? <p className="text-sm">{f.withdrawn_reason ? `Withdrawn: ${f.withdrawn_reason}` : "Withdrawn."}</p> : (
           <>
             {f.status === "draft" && <LibraryPicker id={f.id} entries={library ?? []} disabled={disabled} onPick={(w) => setDraft({ ...draft, ...w })} />}
-            <FindingFields id={f.id} value={draft} onChange={setDraft} disabled={disabled} />
+            <FindingFields id={f.id} value={draft} onChange={setDraft} disabled={disabled || locked} />
           </>
         )}
         <EvidenceFingerprint sha256={f.evidence_sha256} shownSha256={f.evidence_shown_sha256} changedAt={f.evidence_changed_at} />
-        <FindingScreenshots findingId={f.id} status={f.status} engagementId={engagementId} shots={f.screenshots} token={token} disabled={disabled || busy} act={screenshotAct} />
+        <FindingScreenshots findingId={f.id} status={f.status} engagementId={engagementId} shots={f.screenshots} token={token} disabled={disabled || busy} readOnly={locked} act={screenshotAct} />
         <div className="flex flex-wrap items-end gap-2">
-          {!fixed && (
+          {!fixed && !locked && (
             <Button variant="secondary" disabled={disabled || !changed || !valid(draft)} onClick={() => edit({}, "Finding saved.")}>
               Save
             </Button>
           )}
-          {f.status !== "confirmed" && (
-            <Button disabled={disabled || !valid(draft)} onClick={() => edit({ status: "confirmed" }, "Confirmed. The customer can see it now.")}>
+          {!tester && f.status !== "confirmed" && (
+            <Button disabled={disabled || !valid(draft)} onClick={() => edit({ status: "confirmed", seen: f.updated_at }, "Confirmed. The customer can see it now.")}>
               {fixed ? "Confirm it again" : "Confirm and show the customer"}
             </Button>
           )}
-          {f.status === "confirmed" && (
+          {!tester && f.status === "confirmed" && (
             <>
               <div className="w-full max-w-sm space-y-1">
                 <Label htmlFor={`withdraw-${f.id}`}>Reason to withdraw (the customer sees this)</Label>
@@ -355,14 +358,14 @@ function FindingRow({ finding: f, hosts, disabled, valid, act, engagementId, lib
               </Button>
             </>
           )}
-          {!fixed && <SaveToLibrary id={f.id} engagementId={engagementId} wording={wording} hosts={hosts} disabled={busy} act={libraryAct} />}
+          {!fixed && !tester && <SaveToLibrary id={f.id} engagementId={engagementId} wording={wording} hosts={hosts} disabled={busy} act={libraryAct} />}
         </div>
       </div>
     </details>
   );
 }
 
-function ActivityPanel({ activity, defence, hosts, disabled, act }: { activity: ActivityEntry[]; defence: DefenceSummary; hosts: string[]; disabled: boolean; act: Act }) {
+function ActivityPanel({ activity, defence, hosts, disabled, act, tester }: { tester: boolean; activity: LogEntry[]; defence: DefenceSummary; hosts: string[]; disabled: boolean; act: Act }) {
   const [adding, setAdding] = useState<{ host: string; description: string; area: string; sourceIp: string; startedAt: string; endedAt: string } | null>(null);
   const unshared = activity.filter((a) => !a.shared_at);
   const startedAt = adding ? fromLocalInput(adding.startedAt) : null;
@@ -370,7 +373,7 @@ function ActivityPanel({ activity, defence, hosts, disabled, act }: { activity: 
     <Panel
       id={REPORT_ANCHORS.log}
       title="Test log and defence check"
-      hint="What was run and when. Once shared, the customer looks for each entry in their own logs and says whether anything noticed. Share it after testing if the point is to see whether they notice unprompted. Sharing can't be undone."
+      hint={tester ? "What you ran, when, and against which system. An admin decides when to share it with the customer." : "What was run and when. Once shared, the customer looks for each entry in their own logs and says whether anything noticed. Share it after testing if the point is to see whether they notice unprompted. Sharing can't be undone."}
     >
       <p className="text-sm">
         {defence.shared} shared, {defence.answered} answered{defence.noticedPercent === null ? "." : `, ${defence.noticedPercent}% noticed.`}
@@ -384,7 +387,7 @@ function ActivityPanel({ activity, defence, hosts, disabled, act }: { activity: 
             Add work done by hand
           </Button>
         )}
-        {unshared.length > 0 && (
+        {!tester && unshared.length > 0 && (
           <Button disabled={disabled} onClick={() => void act("share_activity", { activityIds: unshared.map((a) => a.id) }, (r) => `${r.shared} shared with the customer.`)}>
             Share {unshared.length} with the customer
           </Button>
@@ -442,7 +445,7 @@ function ActivityPanel({ activity, defence, hosts, disabled, act }: { activity: 
               {areaName(a.area) ? ` (${areaName(a.area)})` : ""}
             </span>
             <span className="text-cybermuted">{a.response ? RESPONSE_LABEL[a.response] : a.shared_at ? "Shared, not answered" : "Not shared"}</span>
-            {!a.shared_at && (
+            {!a.shared_at && (!tester || a.mine) && (
               <Button variant="ghost" size="sm" disabled={disabled} aria-label={`Delete ${a.description}, ${a.host}`} onClick={() => void act("delete_activity", { activityId: a.id }, "Entry deleted.")}>
                 Delete
               </Button>

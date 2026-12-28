@@ -24,6 +24,7 @@ import type { EffectiveInternetFacing } from "@/lib/assetRegister/internetFacing
 import { AGENT_AVAILABLE } from "@/lib/deviceAgent/agentRelease";
 import { downloadFile } from "@/lib/downloadFile";
 import { cn } from "@/lib/utils";
+import ImportAssets from "./ImportAssets";
 
 export const REGISTER_PATH = "/dashboard/assets/register";
 
@@ -194,6 +195,9 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
   const [announce, setAnnounce] = useState("");
   const [exporting, setExporting] = useState(false);
   const [exportFailed, setExportFailed] = useState(false);
+  const [importing, setImporting] = useState(false);
+  /** Counts imports, so the list loads again after one. */
+  const [imported, setImported] = useState(0);
 
   const set = <K extends keyof RegisterFilters>(key: K, value: RegisterFilters[K]) => setFilters((f) => ({ ...f, [key]: value }));
 
@@ -243,7 +247,7 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [token, filters, account]);
+  }, [token, filters, account, imported]);
 
   async function loadMore() {
     if (!token || !meta?.nextCursor) return;
@@ -399,6 +403,14 @@ export default function AssetRegister({ token, initialAccount = "", agentAvailab
 
       {meta && !meta.kindsComplete && <Alert variant="warning">We couldn&apos;t check your plan for devices and office kit, so they aren&apos;t shown. Please try again shortly.</Alert>}
       {error && <Alert variant="danger">{error}</Alert>}
+
+      {token && meta && !meta.readOnly && (importing ? (
+        <ImportAssets key={account} token={token} account={account} onSaved={() => setImported((n) => n + 1)} onClose={() => setImporting(false)} />
+      ) : (
+        <Button size="sm" variant="secondary" onClick={() => setImporting(true)}>
+          Import a list
+        </Button>
+      ))}
 
       {loading ? (
         <div className="space-y-2" aria-busy="true">
