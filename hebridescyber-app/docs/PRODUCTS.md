@@ -345,6 +345,9 @@ flowchart LR
   preview; only the ticked findings on in-scope systems are saved, as drafts a
   person must confirm. Wording can be saved to a library and used again, with
   the customer's systems and email addresses taken out.
+- **Screenshots.** An analyst can add pictures to a finding as evidence. They
+  are encrypted, the customer sees them once the finding is confirmed, and they
+  are deleted with the rest of the evidence.
 - **The report.** An analyst writes it, the customer reads and downloads it.
   It says what was tested and what wasn't.
 - **After the report.** Two retests within 60 days unless the engagement says
