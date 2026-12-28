@@ -11,7 +11,7 @@ export type OpenedSecret = { username: string; secret: string };
 export const SHOW_SECONDS = 60;
 const KIND_LABEL: Record<SecretEntry["kind"], string> = { for_testing: "Handed over for the test", found: "Found during the test" };
 
-export function SecretList({ secrets, busy, canOpen, onOpen, onErase }: { secrets: SecretEntry[]; busy: boolean; canOpen: (s: SecretEntry) => boolean; onOpen: (id: string) => Promise<OpenedSecret | null>; onErase: (id: string) => Promise<void> }) {
+export function SecretList({ secrets, busy, canOpen, onOpen, onErase }: { secrets: SecretEntry[]; busy: boolean; canOpen: (s: SecretEntry) => boolean; onOpen: (id: string) => Promise<OpenedSecret | null>; /** Left out for someone who may not erase one. */ onErase?: (id: string) => Promise<void> }) {
   const [opened, setOpened] = useState<(OpenedSecret & { id: string }) | null>(null);
   const [erasing, setErasing] = useState<string | null>(null);
   useEffect(() => {
@@ -67,7 +67,7 @@ export function SecretList({ secrets, busy, canOpen, onOpen, onErase }: { secret
                     Show for a minute
                   </Button>
                 ))}
-              {erasing === s.id ? (
+              {!onErase ? null : erasing === s.id ? (
                 <>
                   <Button
                     variant="danger"

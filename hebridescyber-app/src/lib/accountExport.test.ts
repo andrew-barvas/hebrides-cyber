@@ -83,6 +83,11 @@ describe("buildAccountExport", () => {
     expect(JSON.stringify(out)).not.toMatch(/bob/i);
   });
 
+  it("doesn't say whose account a tester or team member was working on", async () => {
+    const out = await run(fakeDb({ audit_logs: [{ id: "a1", actor: ANN, owner: BOB, action: "engagement_secret.opened" }] }));
+    expect(out.data.audit_logs).toEqual([{ id: "a1", actor: ANN, action: "engagement_secret.opened" }]);
+  });
+
   it("reads past the server's row cap", async () => {
     const many = Array.from({ length: 25 }, (_, i) => ({ id: `m${i}`, owner: ANN }));
     const out = await run(fakeDb({ monitored_targets: many }, { cap: 10 }));

@@ -74,6 +74,10 @@ describe("clients", () => {
     render(<AppSidebar summary={{ plan: "none", billingPlan: "agency", planStatus: "past_due" }} />);
     expect(screen.getByRole("link", { name: "Clients" })).toBeInTheDocument();
   });
+  it("is in the menu for someone on an agency's team, whatever their own plan", () => {
+    render(<AppSidebar summary={{ plan: "none", billingPlan: "none", planStatus: null }} teamClients />);
+    expect(screen.getByRole("link", { name: "Clients" })).toHaveAttribute("href", "/dashboard/clients");
+  });
   const plan = (p: "agency" | "pro") => render(<AppSidebar summary={{ plan: p, billingPlan: p, planStatus: "active" }} />);
   it("is in the menu on the Agency plan only", () => {
     plan("pro").unmount();

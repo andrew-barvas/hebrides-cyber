@@ -491,3 +491,43 @@ describe("MonitoredTargets reload", () => {
     expect(fromMock.mock.calls.filter(([t]) => t === "monitored_targets").length).toBeGreaterThan(before);
   });
 });
+
+describe("MonitoredTargets, on a plan with clients", () => {
+  const sites = [
+    { id: "t1", target_url: "https://bakery.test", created_at: "2026-01-01T00:00:00Z" },
+    { id: "t2", target_url: "https://theirs.test", created_at: "2026-01-01T00:00:00Z" },
+  ];
+  const answer = (ok: boolean) => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok, json: async () => ({ clients: [{ id: "c1", name: "Bakery", archived: false }], clientOf: { "bakery.test": "c1" } }) });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  };
+  const asked = (f: ReturnType<typeof answer>) => f.mock.calls.filter(([url]) => String(url).startsWith("/api/clients"));
+  beforeEach(() => {
+    state.targets = sites;
+    state.theirs = ["t2"];
+    state.plan = "agency";
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("offers a client for your own sites, not for one on someone else's account", async () => {
+    answer(true);
+    render(<MonitoredTargets clients />);
+    expect(await screen.findByLabelText("Client: https://bakery.test")).toHaveValue("c1");
+    expect(screen.queryByLabelText("Client: https://theirs.test")).toBeNull();
+  });
+
+  it("says so when the clients can't be read", async () => {
+    answer(false);
+    render(<MonitoredTargets clients />);
+    expect(await screen.findByText(/Couldn't load your clients/)).toHaveAttribute("role", "alert");
+    expect(screen.queryByLabelText("Client: https://bakery.test")).toBeNull();
+  });
+
+  it("asks for none on other plans", async () => {
+    const fetchMock = answer(true);
+    render(<MonitoredTargets />);
+    await screen.findByText("https://bakery.test");
+    expect(asked(fetchMock)).toEqual([]);
+  });
+});

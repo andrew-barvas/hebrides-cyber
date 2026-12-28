@@ -13,7 +13,7 @@ const ROUTE = "/api/admin/engagement-screenshots";
 /** Sends one change; true when it went through. */
 export type ScreenshotAct = (body: Record<string, unknown>, done: string) => Promise<boolean>;
 
-export default function FindingScreenshots({ findingId, status, engagementId, shots, token, disabled, act }: { findingId: string; status: "draft" | "confirmed" | "withdrawn"; engagementId: string; shots: readonly Screenshot[] | undefined; token: string; disabled: boolean; act: ScreenshotAct }) {
+export default function FindingScreenshots({ findingId, status, engagementId, shots, token, disabled, readOnly = false, act }: { findingId: string; status: "draft" | "confirmed" | "withdrawn"; engagementId: string; shots: readonly Screenshot[] | undefined; token: string; disabled: boolean; /** Look, but not add or delete. */ readOnly?: boolean; act: ScreenshotAct }) {
   const [picture, setPicture] = useState<string | null>(null);
   const [caption, setCaption] = useState("");
   const [covered, setCovered] = useState(false);
@@ -43,7 +43,7 @@ export default function FindingScreenshots({ findingId, status, engagementId, sh
   return (
     <div className="space-y-3" onPaste={(e) => {
       const file = pastedPicture(e.clipboardData?.files);
-      if (!file || disabled || status === "withdrawn" || live >= MAX_PER_FINDING) return;
+      if (!file || disabled || readOnly || status === "withdrawn" || live >= MAX_PER_FINDING) return;
       e.preventDefault();
       void choose(file);
     }}>
@@ -51,13 +51,13 @@ export default function FindingScreenshots({ findingId, status, engagementId, sh
         shots={shots}
         accessToken={token}
         url={(id) => `${ROUTE}?engagementId=${engagementId}&screenshot=${id}`}
-        action={(s) => (
+        action={readOnly ? undefined : (s) => (
           <Button size="sm" variant="ghost" disabled={disabled} aria-label={`Delete screenshot: ${s.caption}`} onClick={() => remove(s)}>
             Delete
           </Button>
         )}
       />
-      {status !== "withdrawn" && live < MAX_PER_FINDING && (
+      {!readOnly && status !== "withdrawn" && live < MAX_PER_FINDING && (
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label htmlFor={`${findingId}-screenshot`}>Add a screenshot</Label>
