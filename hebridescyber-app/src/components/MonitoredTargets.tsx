@@ -11,10 +11,12 @@ import { uptimeStatusLabel, type UptimeLabel } from "@/lib/uptimeLabels";
 import { normaliseMonitorUrl, type UptimeStatus } from "@/lib/uptimeProvider";
 import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CRITICALITIES, ENVIRONMENTS, type Criticality, type Environment } from "@/lib/targetCriticality";
+import type { SiteClients } from "@/lib/clients";
 import { AddManySites } from "./AddManySites";
 import { ScanWindowConfig } from "./ScanWindowConfig";
 import { PausedSites } from "./PausedSites";
 import { ScanFrequencyConfig } from "./ScanFrequencyConfig";
+import { loadSiteClients, saveSiteClient, SiteClient } from "./SiteClient";
 import { MONITORED_TARGETS_CHANGED } from "./TenantDomainSuggestions";
 
 type Target = { id: string; owner?: string; target_url: string; created_at: string; scan_profile: string; scan_window_start?: string | null; scan_window_end?: string | null; scan_window_tz?: string | null };
@@ -66,7 +68,15 @@ async function loadUptimeBadges(): Promise<Record<string, UptimeLabel>> {
   }
 }
 
-export default function MonitoredTargets() {
+/** `clients`: the account is on the plan that has them, so each site can be given to one. */
+export default function MonitoredTargets({ clients = false }: { clients?: boolean }) {
+  const [siteClients, setSiteClients] = useState<SiteClients | null | undefined>(undefined);
+  const loadClients = async () => setSiteClients(await loadSiteClients());
+  useEffect(() => {
+    if (clients) void loadSiteClients().then(setSiteClients);
+  }, [clients]);
+  const choices = siteClients?.clients.filter((c) => !c.archived) ?? [];
+
   const [targets, setTargets] = useState<Target[]>([]);
   const [authStatus, setAuthStatus] = useState<Record<string, AuthStatus | null>>({});
   const [uptime, setUptime] = useState<Record<string, UptimeLabel>>({});
@@ -254,9 +264,14 @@ export default function MonitoredTargets() {
           Add site
         </button>
       </form>
-      {!loading && !listUnread && <AddManySites existing={targets.filter((t) => !theirs.has(t.id)).map((t) => t.target_url)} room={cap === null ? null : cap - (targets.length - theirs.size)} onAdded={(url) => void notifyRegister(url)} onDone={load} />}
+      {!loading && !listUnread && <AddManySites existing={targets.filter((t) => !theirs.has(t.id)).map((t) => t.target_url)} room={cap === null ? null : cap - (targets.length - theirs.size)} onAdded={(url) => void notifyRegister(url)} onDone={async () => void (await Promise.all([load(), clients && loadClients()]))} clients={choices} chooseClient={saveSiteClient} />}
 
       {error && <p className="mb-2 text-sm text-red-400">{error}</p>}
+      {siteClients === null && (
+        <p role="alert" className="mb-2 text-sm text-danger">
+          Couldn&apos;t load your clients, so you can&apos;t choose whose each site is. Refresh the page to try again.
+        </p>
+      )}
 
       {loading ? (
         <p className="text-sm text-cybermuted">Loading…</p>
@@ -294,6 +309,7 @@ export default function MonitoredTargets() {
                   <p className="mt-1 text-[11px] text-cybermuted">Shared by a team you&apos;re on. Its owner looks after its settings.</p>
                 ) : (
                   <>
+                    {siteClients && siteClients.clients.length > 0 && <SiteClient targetUrl={t.target_url} known={siteClients} onChange={loadClients} />}
                     <AuthenticatedScanConfig
                       monitoredTargetId={t.id}
                       status={authStatus[t.id] ?? null}
