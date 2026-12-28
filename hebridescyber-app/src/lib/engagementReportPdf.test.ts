@@ -281,7 +281,7 @@ describe("what was tested, and whether defences noticed", () => {
     for (const render of [renderEngagementReportHtml, renderEngagementBoardReportHtml]) {
       expect(render(input({ keptVersion: keptVersion(true) }))).toContain("The report as kept in version 3.");
       expect(render(input({ keptVersion: keptVersion(false) }))).toContain("The record has changed since version 3, the last copy kept.");
-      expect(render(input({ keptVersion: keptVersion(null) }))).toContain("The file kept as version 3 has been deleted, so this can't be compared with it.".replace("'", "&#39;"));
+      expect(render(input({ keptVersion: keptVersion(null) }))).toContain("The file kept as version 3 has been deleted, so this can&#39;t be compared with it.");
       expect(render(input())).not.toMatch(/version \d/i);
     }
   });
