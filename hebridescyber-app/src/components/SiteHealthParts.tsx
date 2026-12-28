@@ -33,15 +33,15 @@ export function Smoothness({ speed }: { speed: SpeedNumbers }) {
 export function MainContent({ main }: { main: SpeedNumbers["mainContent"] }) {
   if (!main) return null;
   const steps = [
-    ["the server answering", main.answerMs],
-    ["the file being asked for", main.waitMs],
-    ["it downloading", main.downloadMs],
-    ["the browser drawing it", main.drawMs],
+    ["waiting for the server to answer", main.answerMs],
+    ["before the browser asked for it", main.waitMs],
+    ["downloading it", main.downloadMs],
+    ["drawing it on the page", main.drawMs],
   ] as const;
   const [longest, took] = steps.reduce((a, b) => (b[1] > a[1] ? b : a));
   return (
     <p className="text-sm text-cybertext">
-      The main content is {main.what ? <code className="break-all font-mono text-xs">{main.what}</code> : "the largest thing on the page"}. Most of the wait for it was {longest}: {formatMs(took)} of {formatMs(steps.reduce((sum, s) => sum + s[1], 0))}.
+      The main content is {main.what ? <code className="break-all font-mono text-xs">{main.what}</code> : "the largest thing on the page"}. The longest part of the wait was {longest}: {formatMs(took)} of {formatMs(steps.reduce((sum, s) => sum + s[1], 0))}.
     </p>
   );
 }

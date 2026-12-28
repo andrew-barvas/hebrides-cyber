@@ -82,7 +82,7 @@ describe("SiteHealthSection", () => {
   it("shows the phone visit, where the wait went and what to change", () => {
     render(<SiteHealthSection health={FULL} history={[]} crawl={CRAWL} />);
     expect(screen.getByText("6.2 s")).toBeInTheDocument();
-    expect(screen.getByText(/Most of the wait for it was it downloading: 3.0 s of 4.6 s/)).toBeInTheDocument();
+    expect(screen.getByText(/The longest part of the wait was downloading it: 3.0 s of 4.6 s/)).toBeInTheDocument();
     expect(screen.getByText("0 ms")).toBeInTheDocument();
     expect(screen.getByText("Very large images").closest("li")).toHaveTextContent("www.example.com/images/hero.jpg1.4 MB");
     expect(screen.getByText("and 2 more")).toBeInTheDocument();
