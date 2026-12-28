@@ -355,6 +355,8 @@ test("a screenshot is redrawn in the browser, checked by a person, and opens aga
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const rightEdge = (label: string) => panel.getByLabel(label, { exact: true }).evaluate((el) => el.getBoundingClientRect().right);
+  expect(await rightEdge("Test area")).toBeLessThanOrEqual(await rightEdge("Title"));
   if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/shot-phone.png` });
   await page.setViewportSize(desktop);
   await add.click();

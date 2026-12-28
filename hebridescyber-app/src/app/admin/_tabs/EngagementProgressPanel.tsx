@@ -225,9 +225,9 @@ function FindingFields({ id, value, onChange, disabled }: { id: string; value: F
 
 function AreaSelect({ id, value, onChange, disabled }: { id: string; value: string; onChange: (v: string) => void; disabled: boolean }) {
   return (
-    <div className="space-y-1">
+    <div className="max-w-full space-y-1">
       <Label htmlFor={id}>Test area</Label>
-      <select id={id} className={cn(SELECT, "block")} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      <select id={id} className={cn(SELECT, "block max-w-full")} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
         <option value="">None</option>
         {COVERAGE_LISTS.map((l) => (
           <optgroup key={l.id} label={l.name}>
