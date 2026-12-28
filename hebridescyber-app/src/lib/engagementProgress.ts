@@ -160,11 +160,12 @@ export async function loadReportStatus(admin: SupabaseClient, engagementId: stri
   return { ok: true, data: (data as { status: "draft" | "published" | "acknowledged" } | null)?.status ?? null };
 }
 
-/** Is this one of the engagement's current in-scope systems? */
-export async function isIncludedHost(admin: SupabaseClient, engagementId: string, host: string): Promise<Loaded<boolean>> {
-  const { data, error } = await admin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagementId).eq("host", host).eq("included", true).is("removed_at", null).maybeSingle();
+/** Is it in scope now, or was it until it was taken out part-way (migration 174)? What was done before then can still be written up. */
+export async function wasInScope(admin: SupabaseClient, engagementId: string, host: string): Promise<Loaded<boolean>> {
+  const { data, error } = await admin.from("engagement_scope_hosts").select("included, taken_out_at").eq("engagement_id", engagementId).eq("host", host).is("removed_at", null).maybeSingle();
   if (error) return { ok: false, error };
-  return { ok: true, data: Boolean(data) };
+  const row = data as { included: boolean; taken_out_at?: string | null } | null;
+  return { ok: true, data: Boolean(row && (row.included || row.taken_out_at)) };
 }
 
 /**
@@ -219,12 +220,12 @@ export type ToolImport = { added: number; alreadyListed: number; notInScope: num
  */
 export async function importToolFindings(admin: SupabaseClient, engagement: EngagementRef, actorId: string, items: readonly ToolFinding[]): Promise<Loaded<ToolImport>> {
   const [scope, listed] = await Promise.all([
-    admin.from("engagement_scope_hosts").select("host").eq("engagement_id", engagement.id).eq("included", true).is("removed_at", null),
+    admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", engagement.id).is("removed_at", null),
     admin.from("engagement_findings").select("host, check_id").eq("engagement_id", engagement.id).limit(MAX_ENTRIES),
   ]);
   if (scope.error) return { ok: false, error: scope.error };
   if (listed.error) return { ok: false, error: listed.error };
-  const included = new Set(((scope.data ?? []) as Array<{ host: string }>).map((s) => s.host));
+  const included = new Set(((scope.data ?? []) as Array<{ host: string; included: boolean; taken_out_at?: string | null }>).filter((s) => s.included || s.taken_out_at).map((s) => s.host));
   const have = ((listed.data ?? []) as Array<{ host: string; check_id: string }>).map((f) => `${f.host} ${f.check_id}`);
   const known = new Set(have);
   const inScope = items.flatMap((i) => {

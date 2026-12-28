@@ -83,7 +83,7 @@ export type CheckInput = {
   checklist: StoredTest[];
   logEntries: number;
   /** Every system the engagement has listed, removed ones included. */
-  scope: Array<{ host: string; included: boolean; removed_at: string | null }>;
+  scope: Array<{ host: string; included: boolean; removed_at: string | null; taken_out_at?: string | null }>;
 };
 
 const FIELDS = [
@@ -231,7 +231,8 @@ export function checkReport(input: CheckInput): ReportCheck {
     }
 
     const listed = input.scope.filter((s) => s.host === i.host.toLowerCase());
-    if (!listed.some((s) => s.included && !s.removed_at)) {
+    // One taken out part-way was in scope until then, and the report says when.
+    if (!listed.some((s) => (s.included || s.taken_out_at) && !s.removed_at)) {
       const ruledOut = listed.some((s) => !s.included && !s.removed_at);
       const wasAgreed = !ruledOut && input.windowStart !== null && listed.some((s) => s.included && s.removed_at && Date.parse(s.removed_at) > Date.parse(input.windowStart!));
       if (wasAgreed) add(false, "out_of_scope", `included-${i.id}`, `${about}: this system was taken out of scope after testing began, so the report no longer lists it.`);
@@ -299,7 +300,7 @@ export async function loadCheckInput(admin: SupabaseClient, report: { id: string
     loadCoverage(admin, engagement.id),
     loadChecklist(admin, engagement.id),
     countEntries(admin, "engagement_activity", engagement.id),
-    admin.from("engagement_scope_hosts").select("host, included, removed_at").eq("engagement_id", engagement.id),
+    admin.from("engagement_scope_hosts").select("host, included, removed_at, taken_out_at").eq("engagement_id", engagement.id),
     admin.from("engagements").select("evidence_deleted_at").eq("id", engagement.id).maybeSingle(),
     reportScreenshots(admin, engagement.id),
   ]);

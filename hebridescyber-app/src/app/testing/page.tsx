@@ -108,7 +108,9 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
   if (!view) return problem ? <Alert variant="danger">{problem}</Alert> : null;
   const { engagement: e, scope, contacts, testingWindows, notNow } = view;
   const hosts = scope.filter((h) => h.included).map((h) => h.host);
-  const out = scope.filter((h) => !h.included).map((h) => h.host);
+  const out = scope.filter((h) => !h.included).map((h) => (h.takenOutAt ? `${h.host} (taken out ${formatWhen(h.takenOutAt)})` : h.host));
+  // What was found on one before it was taken out can still be written up.
+  const wasTested = scope.filter((h) => h.included || h.takenOutAt).map((h) => h.host);
   return (
     <Card className="space-y-6">
       <div>
@@ -149,8 +151,8 @@ function Work({ id, token, onStopped }: { id: string; token: string; onStopped: 
       </dl>
 
       <Stop id={id} token={token} onStopped={() => onStopped(e.reference)} />
-      <TesterSecretsPanel engagementId={id} hosts={hosts} token={token} />
-      <EngagementProgressPanel engagementId={id} state={e.state} hosts={hosts} token={token} tester />
+      <TesterSecretsPanel engagementId={id} hosts={wasTested} token={token} />
+      <EngagementProgressPanel engagementId={id} state={e.state} hosts={wasTested} token={token} tester />
     </Card>
   );
 }
