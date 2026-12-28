@@ -151,15 +151,22 @@ export function toTable(name: string | null, raw: string[][]): SheetTable {
   return { name, headers, rows: body.slice(0, MAX_ROWS).map(pad) };
 }
 
-/** Parse an uploaded questionnaire. Never throws: a broken file is `ok: false`. */
-export async function parseQuestionnaire(bytes: Uint8Array, format: SourceFormat): Promise<ParseResult> {
+export type RawSheet = { name: string | null; raw: string[][] };
+
+/** A CSV as text. Excel's plain "CSV" on Windows isn't UTF-8, so anything that can't be is read as Windows-1252. */
+function csvText(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
+/** An uploaded file's sheets as rows of text, at most `maxRows` each. Never throws: a broken file is `ok: false`. */
+export async function readSheets(bytes: Uint8Array, format: SourceFormat, maxRows: number): Promise<{ ok: true; sheets: RawSheet[] } | { ok: false; error: string }> {
   if (bytes.byteLength === 0) return { ok: false, error: "The file is empty." };
   if (bytes.byteLength > MAX_UPLOAD_BYTES) return { ok: false, error: "The file is larger than 5 MB." };
-  if (format === "csv") {
-    const text = new TextDecoder("utf-8").decode(bytes);
-    const table = toTable(null, parseCsv(text));
-    return table.rows.length ? { ok: true, format, sheets: [table] } : { ok: false, error: "No rows were found under the header row." };
-  }
+  if (format === "csv") return { ok: true, sheets: [{ name: null, raw: parseCsv(csvText(bytes)).slice(0, maxRows) }] };
   // An .xlsx is a zip; anything else (an old .xls, a renamed PDF) is refused up front.
   if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return { ok: false, error: "That isn't an .xlsx file. Save it as .xlsx or .csv and try again." };
   let workbook: Array<{ sheet: string; data: unknown[][] }>;
@@ -168,13 +175,15 @@ export async function parseQuestionnaire(bytes: Uint8Array, format: SourceFormat
   } catch {
     return { ok: false, error: "The spreadsheet couldn't be read. Save it as .xlsx or .csv and try again." };
   }
-  const sheets: SheetTable[] = [];
-  for (const ws of workbook.slice(0, MAX_SHEETS)) {
-    const raw = ws.data.slice(0, MAX_ROWS + HEADER_SCAN_ROWS).map((row) => row.slice(0, MAX_COLUMNS).map(cellText));
-    const table = toTable(ws.sheet, raw);
-    if (table.rows.length) sheets.push(table);
-  }
-  return sheets.length ? { ok: true, format, sheets } : { ok: false, error: "No rows were found in any sheet." };
+  return { ok: true, sheets: workbook.slice(0, MAX_SHEETS).map((ws) => ({ name: ws.sheet, raw: ws.data.slice(0, maxRows).map((row) => row.slice(0, MAX_COLUMNS).map(cellText)) })) };
+}
+
+/** Parse an uploaded questionnaire. Never throws: a broken file is `ok: false`. */
+export async function parseQuestionnaire(bytes: Uint8Array, format: SourceFormat): Promise<ParseResult> {
+  const read = await readSheets(bytes, format, MAX_ROWS + HEADER_SCAN_ROWS);
+  if (!read.ok) return read;
+  const sheets = read.sheets.map((s) => toTable(s.name, s.raw)).filter((t) => t.rows.length);
+  return sheets.length ? { ok: true, format, sheets } : { ok: false, error: format === "csv" ? "No rows were found under the header row." : "No rows were found in any sheet." };
 }
 
 // ---------------------------------------------------------------- questions
