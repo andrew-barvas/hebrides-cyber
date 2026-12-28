@@ -130,6 +130,7 @@ export const scanReportSchema = z.object({
   completed_at: time.optional().describe("Absent until the scan has results."),
   score: z.number().nullable(),
   summary: z.string().nullable().optional(),
+  summary_by_ai: z.literal(true).optional().describe("Present when AI wrote the summary."),
   counts: z.record(z.string(), z.number().int()).optional().describe("Findings by severity."),
   compared_to_previous_scan: z.boolean().optional().describe("false means \"can't tell what's new\", not \"nothing is new\"."),
   new_finding_count: z.number().int().nullable().optional(),

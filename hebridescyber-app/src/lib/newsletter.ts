@@ -18,6 +18,8 @@
 // contract: any failure degrades to an empty result, never a thrown error,
 // so one dead source can't block publishing.
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { aiMessages, callAi, isAiConfigured } from "./ai/call";
+import { inventedCve } from "./ai/checkAnswer";
 import { publicFindingTitle } from "./blogSafety";
 import { briefTitle, isDigest, leadParagraph, longDate, notYetCovered, tidyExcerpt, toStories, whatToDo, type Story } from "./briefWriting";
 import { readAllById } from "./pagedRead";
@@ -810,10 +812,7 @@ async function draftBody(
 ): Promise<{ text: string; aiWritten: boolean }> {
   const fallback = { text: buildDeterministicPost(stats, kevMatches, nvdCves, news, stories, cadence, catchUpDate), aiWritten: false };
 
-  const endpoint = process.env.AZURE_OPENAI_ENDPOINT;
-  const apiKey = process.env.AZURE_OPENAI_KEY;
-  const deployment = process.env.AZURE_OPENAI_DEPLOYMENT;
-  if (!endpoint || !apiKey || !deployment) return fallback;
+  if (!isAiConfigured()) return fallback;
 
   const lookbackLabel = cadence === "daily" ? "the last couple of days" : "the past week";
 
@@ -846,67 +845,58 @@ async function draftBody(
           .join("\n")
       : "";
 
-  try {
-    const res = await fetch(
-      `${endpoint}/openai/deployments/${deployment}/chat/completions?api-version=2024-02-15-preview`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "api-key": apiKey },
-        signal: AbortSignal.timeout(25000),
-        body: JSON.stringify({
-          messages: [
-            {
-              role: "system",
-              content:
-                `You are an experienced cyber security blogger writing a ${cadence === "daily" ? "daily brief" : "weekly roundup"} for ` +
-                "small business owners in Scotland, published by Hebrides Cyber. Write like a knowledgeable " +
-                "security journalist, not a corporate newsletter — direct, specific, a little conversational, " +
-                `but always accurate. Plain English, minimal jargon (explain any term a non-technical reader ` +
-                `wouldn't know), ${cadence === "daily" ? "4-7" : "6-9"} short paragraphs in Markdown with a ` +
-                "couple of headings.\n\n" +
-                "HARD RULE: only report events, CVEs, and article titles/facts that appear in the data you are " +
-                "given below. Never invent an incident, a company name, a date, or a detail that isn't in the " +
-                "provided sources — this is real news journalism, not creative writing. When you reference a " +
-                "news article, name the outlet it came from. When you reference a CVE, cite its ID. If nothing " +
-                "provided is genuinely newsworthy or relevant to a small business audience, say so plainly and " +
-                "write about the scan stats instead — do not pad with a forced or exaggerated framing of a minor " +
-                "item.\n\n" +
-                "Open with what happened, in your own words: never copy a headline, never open by describing the " +
-                "post itself. Follow with a short '## What to do' list saying who each step is for. Write dates like " +
-                "21 December 2026.\n\n" +
-                "For the KEV entries specifically: only claim 'we detect this' when the entry explicitly says so.",
-            },
-            {
-              role: "user",
-              content:
-                (catchUpDate
-                  ? `This is a catch-up brief for ${catchUpDate}, written later because the scheduled run was missed. ` +
-                    `Write it as the brief for ${catchUpDate}: never call anything "today", and never say there was no news, ` +
-                    "because news from then may be missing from the list.\n\n"
-                  : "") +
-                `Sources for ${cadence === "daily" ? "today's brief" : "this week's roundup"}:` +
-                newsContext +
-                nvdContext +
-                kevContext +
-                `\n\nOur own product's scan stats from the past 7 days (${cadence === "daily" ? "use as a short closing section, not the main content" : "a fuller section is appropriate here since this is the weekly roundup"}):\n` +
-                `- Sites scanned: ${stats.totalScans}\n` +
-                `- Findings by severity: ${JSON.stringify(stats.findingsBySeverity)}\n` +
-                `- Most common issues: ${stats.topFindingTitles.map((t) => `${t.title} (${t.count}x)`).join(", ") || "none"}` +
-                `\n\nWrite ${cadence === "daily" ? "today's cyber security brief" : "this week's cyber security roundup"} in Markdown, leading with the real news/CVE content above.`,
-            },
-          ],
-          max_tokens: 900,
-          temperature: 0.6,
-        }),
-      }
-    );
-    if (!res.ok) return fallback;
-    const json = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const text = json.choices?.[0]?.message?.content?.trim();
-    return text ? { text, aiWritten: true } : fallback;
-  } catch {
+  // Everything here came from other people's sites, apart from our own counts.
+  const outside =
+    `Sources for ${cadence === "daily" ? "today's brief" : "this week's roundup"}:` +
+    newsContext +
+    nvdContext +
+    kevContext +
+    `\n\nOur own product's scan stats from the past 7 days (${cadence === "daily" ? "use as a short closing section, not the main content" : "a fuller section is appropriate here since this is the weekly roundup"}):\n` +
+    `- Sites scanned: ${stats.totalScans}\n` +
+    `- Findings by severity: ${JSON.stringify(stats.findingsBySeverity)}\n` +
+    `- Most common issues: ${stats.topFindingTitles.map((t) => `${t.title} (${t.count}x)`).join(", ") || "none"}`;
+  const reply = await callAi(
+    aiMessages({
+      system:
+        `You are an experienced cyber security blogger writing a ${cadence === "daily" ? "daily brief" : "weekly roundup"} for ` +
+        "small business owners in Scotland, published by Hebrides Cyber. Write like a knowledgeable " +
+        "security journalist, not a corporate newsletter — direct, specific, a little conversational, " +
+        `but always accurate. Plain English, minimal jargon (explain any term a non-technical reader ` +
+        `wouldn't know), ${cadence === "daily" ? "4-7" : "6-9"} short paragraphs in Markdown with a ` +
+        "couple of headings.\n\n" +
+        "HARD RULE: only report events, CVEs, and article titles/facts that appear in the data you are " +
+        "given below. Never invent an incident, a company name, a date, or a detail that isn't in the " +
+        "provided sources — this is real news journalism, not creative writing. When you reference a " +
+        "news article, name the outlet it came from. When you reference a CVE, cite its ID. If nothing " +
+        "provided is genuinely newsworthy or relevant to a small business audience, say so plainly and " +
+        "write about the scan stats instead — do not pad with a forced or exaggerated framing of a minor " +
+        "item.\n\n" +
+        "Open with what happened, in your own words: never copy a headline, never open by describing the " +
+        "post itself. Follow with a short '## What to do' list saying who each step is for. Write dates like " +
+        "21 December 2026.\n\n" +
+        "For the KEV entries specifically: only claim 'we detect this' when the entry explicitly says so.",
+      task:
+        (catchUpDate
+          ? `This is a catch-up brief for ${catchUpDate}, written later because the scheduled run was missed. ` +
+            `Write it as the brief for ${catchUpDate}: never call anything "today", and never say there was no news, ` +
+            "because news from then may be missing from the list.\n\n"
+          : "") +
+        `Write ${cadence === "daily" ? "today's cyber security brief" : "this week's cyber security roundup"} in Markdown, leading with the real news/CVE content above.`,
+      outside,
+    }),
+    // Room for the weekly roundup: an answer that is cut off is refused.
+    { maxTokens: 1500, temperature: 0.6, timeoutMs: 45_000 }
+  );
+  if (reply.status !== "ok") {
+    if (reply.status === "error") console.warn(`[newsletter] AI draft: ${reply.message}`);
     return fallback;
   }
+  const problem = inventedCve(reply.content, outside);
+  if (problem) {
+    console.warn(`[newsletter] AI draft refused: ${problem}`);
+    return fallback;
+  }
+  return { text: reply.content, aiWritten: true };
 }
 
 /**

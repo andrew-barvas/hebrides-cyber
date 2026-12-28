@@ -679,7 +679,7 @@ change. See rule 18.
 
 `src/lib/accountUsage.ts`, migration 163. The account page and Admin → Customers show an
 account's scans, scan time, API calls and AI calls for this month and last, with its sites
-and devices now. It limits and charges nothing. Scans and scan time are worked out from
+and devices now. It charges nothing, and limits only AI calls (below). Scans and scan time are worked out from
 `scans` and `scan_jobs` on each read: a scan tried again reuses its row, so it is one scan,
 and a deleted scan still counts because its job stays. Scan time covers finished scans that
 haven't been deleted, and the last try only. API calls (requests an API key signed in for)
@@ -687,6 +687,21 @@ and AI calls (requests sent to Azure OpenAI for a finding's fix, questionnaire w
 scan's summary and AI triage) can't be recounted later, so `count_usage()` adds one to
 `usage_monthly` each time. Counting is best-effort and never fails the call, so treat both
 as a floor. A new AI feature must call `recordUsage()`. Strix isn't counted.
+
+#### Calling the AI (PL-07)
+
+Every Azure OpenAI call goes through `src/lib/ai/call.ts`; `aiHelper.test.ts` fails if another
+file calls it directly. Strix, a separate tool, isn't covered. For a new AI feature:
+
+- Build the request with `aiMessages()`. Our own words go in `system` and `task`; anything we
+  didn't write goes in `outside`, which is marked as information and never as instructions.
+- Check the answer with `checkAnswer.ts` (made-up figures or CVEs, contact details, commands
+  that download and run something) and keep the standard wording when a check refuses it.
+- Ask `aiCallsLeft()` first and `recordUsage()` after. The monthly ceilings in `allowance.ts`
+  cap cost and sit well above normal use. An unreadable count allows the call.
+- Label the result as AI-written. A scan's stored results carry `summary_by_ai` when the AI
+  wrote the summary. The scan page, shared report, PDF and API show it.
+- The AI never sets a severity, closes a finding or takes an action.
 
 #### Payments
 
