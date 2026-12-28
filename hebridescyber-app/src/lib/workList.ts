@@ -106,7 +106,7 @@ const WORK_COLUMNS = "engagement_id, host, check_id, assignee, due_on, status, s
 const workKey = (engagementId: string, host: string, checkId: string) => `${engagementId} ${host} ${checkId}`;
 
 /** Every confirmed penetration-test finding on the account, fixed ones too. Throws when anything couldn't be read. */
-export async function loadTestFindings(sb: SupabaseClient, ownerId: string): Promise<TestFinding[]> {
+export async function loadTestFindings(sb: SupabaseClient, ownerId: string, now: Date = new Date()): Promise<TestFinding[]> {
   const engagements = await readAllRows<{ id: string; reference: string }>(() => sb.from("engagements").select("id, reference").eq("owner", ownerId));
   if (!engagements.ok) return isMissingSchemaError(engagements.error) ? [] : fail(engagements.error);
   if (engagements.rows.length === 0) return [];
@@ -131,7 +131,7 @@ export async function loadTestFindings(sb: SupabaseClient, ownerId: string): Pro
   if (!work.ok && !isMissingSchemaError(work.error)) return fail(work.error);
   const workOf = new Map((work.ok ? work.rows : []).map((w) => [workKey(w.engagement_id, w.host, w.check_id), w]));
   if (!risks.ok && !isMissingSchemaError(risks.error)) return fail(risks.error);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = now.toISOString().slice(0, 10);
   const riskOf = new Map((risks.ok ? risks.rows : []).filter((r) => r.review_on >= today).map((r) => [workKey(r.engagement_id, r.host, r.check_id), { at: r.created_at, reviewOn: r.review_on }]));
 
   const found: TestFinding[] = [];
@@ -223,7 +223,7 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
     }),
     loadTargetContexts(sb, ownerId).catch((): TargetContextResult => ({ available: true, complete: false, contexts: new Map() })),
     attempt("threat", () => loadThreats(sb, ownerId, now)),
-    attempt("test", () => loadTestFindings(sb, ownerId)),
+    attempt("test", () => loadTestFindings(sb, ownerId, now)),
     attempt("people", async () => {
       const loaded = await loadAssignees(sb, ownerId);
       return loaded.ok ? loaded.assignees : fail({ message: "could not load the account's people" });
@@ -244,6 +244,8 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
   for (const f of tests ?? []) {
     const assignee = person.get(f.work?.assignee ?? "") ?? null;
     const { state, work, dueOn } = currentTestState(f, assignee !== null);
+    // They decided about the problem, so the scanner's copy of it doesn't come back in its place.
+    if (state === "risk_accepted") proved.add(`${f.host} ${f.check_id}`);
     if (!UNFINISHED.has(state)) continue;
     const base = findingPenalty({ severity: f.severity });
     if (base === 0) continue; // information only: nothing to fix
