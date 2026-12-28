@@ -112,6 +112,20 @@ describe("checkCrawl", () => {
     expect(result.pages[0].checks?.formCount).toBe(1);
   });
 
+  it("says which page linked to one that isn't there, and nothing for a page that is or that nothing links to", async () => {
+    stubSite({
+      "/robots.txt": { body: "Sitemap: https://x.test/sitemap.xml" },
+      "/sitemap.xml": { type: "application/xml", body: "<urlset><url><loc>https://x.test/listed-gone</loc></url></urlset>" },
+      "/": html(`<a href="/about">a</a>`),
+      "/about": html(`<a href="/gone">g</a><a href="/">h</a>`),
+    });
+    const result = await checkCrawl("https://x.test/", { seedPaths: ["/old"] });
+    if (result.status === "error") throw new Error(result.note);
+    expect(result.tracksLinks).toBe(true);
+    const from = Object.fromEntries(result.pages.map((p) => [new URL(p.url).pathname, p.linkedFrom]));
+    expect(from).toEqual({ "/": undefined, "/about": undefined, "/gone": "https://x.test/about", "/listed-gone": "https://x.test/sitemap.xml", "/old": undefined });
+  });
+
   it("does not loop on self-links and query traps", async () => {
     stubSite({
       "/robots.txt": { status: 404 },
