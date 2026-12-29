@@ -2,7 +2,7 @@
 // protection switched off, a disk nearly full, a restart put off, or a risky
 // service opened. A device's first report only sets what is already known, so
 // adding ten old laptops doesn't send ten lists of problems; those are on the
-// devices page. Migration 175 keeps what each owner has been told.
+// devices page. Migration 177 keeps what each owner has been told.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { deliverNotice, loadOwner } from "../attackSurfaceMonitor";
 import { isMissingSchemaError } from "../dbErrors";
@@ -48,7 +48,7 @@ export async function sendPostureAlerts(supabase: SupabaseClient, deps: { delive
   const since = new Date(now.getTime() - RECENT_DAYS * 86_400_000).toISOString();
   const read = await readAllRows<Row>(() => supabase.from("agent_devices").select("id, owner, name, last_seen_at, posture, posture_told").is("revoked_at", null).not("posture", "is", null).gte("last_seen_at", since));
   if (!read.ok) {
-    if (isMissingSchemaError(read.error)) return out; // before migration 175
+    if (isMissingSchemaError(read.error)) return out; // before migration 177
     throw new Error(`Could not read the devices: ${read.error.message}`);
   }
 
