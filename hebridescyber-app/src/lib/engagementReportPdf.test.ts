@@ -323,6 +323,25 @@ describe("loadEngagementReportForPdf", () => {
     expect(renderEngagementReportHtml(input())).not.toContain("Taken out part-way");
   });
 
+  it("dates each change to the scope once a system has joined part-way", async () => {
+    const db = seeded();
+    const kept = (version: number, kind: string, host: string | null, day: number) => ({ engagement_id: "e1", version, kind, host, created_at: `2026-12-0${day}T10:00:00Z` });
+    db.tables.engagement_scope_versions = [kept(1, "authorised", null, 1), kept(2, "taken_out", "back.example", 2), kept(3, "put_back", "back.example", 3), kept(4, "added", "new.example", 4)];
+    const got = (await load(db))!;
+    expect(got.scopeChanges).toEqual([
+      { host: "back.example", change: "taken_out", at: "2026-12-02T10:00:00Z" },
+      { host: "back.example", change: "put_back", at: "2026-12-03T10:00:00Z" },
+      { host: "new.example", change: "added", at: "2026-12-04T10:00:00Z" },
+    ]);
+    const html = renderEngagementReportHtml(input({ scopeChanges: got.scopeChanges }));
+    expect(html).toContain("Changed part-way");
+    expect(html).toMatch(/new\.example, added 2026-12-04/);
+    expect(html).toMatch(/back\.example, put back 2026-12-03/);
+    // The list of systems taken out already says it when nothing joined.
+    expect(renderEngagementReportHtml(input({ scopeChanges: got.scopeChanges!.slice(0, 1) }))).not.toContain("Changed part-way");
+    expect(renderEngagementReportHtml(input())).not.toContain("Changed part-way");
+  });
+
   it("gives a confirmed finding its related controls", async () => {
     const db = seeded();
     Object.assign(db.tables.engagement_report_items[0], { host: "a.example", check_id: "manual:1", outcome: "confirmed" });

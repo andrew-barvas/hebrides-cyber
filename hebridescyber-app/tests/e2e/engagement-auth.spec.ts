@@ -71,11 +71,14 @@ const CHAIN_SET = {
   coverage: { checked: [{ host: "shop.example.com", assessedAt: "2026-12-20T09:00:00Z" }], withoutFindings: [], refused: [] },
 };
 
+const JOIN_WORDING = "I own new.example.com, or its owner has authorised me to commission this test. I give Hebrides Cyber permission to send real test traffic to it under engagement ENG-2026-001, from 2026-12-09 09:00 to 2026-12-12 17:00 UTC, at any time in that window. These systems must not be tested: legacy.example.com. I can withdraw this and stop the testing at any time. Terms reference: 0123456789ab.";
+
 async function open(page: Page, initial: string, published = false) {
   let state = initial;
   let report = { ...REPORT };
   let hostAuthorised = initial !== "scoped";
   const secrets: object[] = [];
+  let joining = "asked";
   await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
   const api = await mockApi(page, {
     [`GET /api/engagements/${ID}`]: () => ({ json: view(state, hostAuthorised) }),
@@ -90,6 +93,18 @@ async function open(page: Page, initial: string, published = false) {
     [`POST /api/engagements/${ID}/handling`]: () => {
       secrets.push({ id: "s1", kind: "for_testing", host: "shop.example.com", label: "Standard user", created_at: "2026-12-20T00:00:00Z", erased_at: null });
       return { status: 201, json: { id: "s1" } };
+    },
+    [`GET /api/engagements/${ID}/scope-requests`]: () => ({
+      json: {
+        canAsk: state === "in_window",
+        choices: [],
+        requests: state !== "in_window" ? [] : [{ id: "r1", host: "new.example.com", putBack: false, reason: "It was left off the list", status: joining, askedByCustomer: false, askedAt: "2026-12-10T12:00:00Z", wording: JOIN_WORDING, signedAt: joining === "signed" ? "2026-12-10T13:00:00Z" : null, decidedAt: null, note: null, asker: null, approver: null, canApprove: false }],
+        versions: state !== "in_window" ? [] : [{ version: 1, kind: "authorised", host: null, inScope: ["shop.example.com"], excluded: ["legacy.example.com"], takenOut: [], at: "2026-12-09T12:00:00Z", askedByCustomer: false, asker: null, approver: null }],
+      },
+    }),
+    [`POST /api/engagements/${ID}/scope-requests`]: () => {
+      joining = "signed";
+      return { json: { ok: true } };
     },
     [`POST /api/engagements/${ID}/abort`]: () => {
       state = "aborted";
@@ -112,7 +127,7 @@ test.beforeEach(async ({ context }) => {
 test("the stop button asks once, sends the reason, and the page then shows the engagement stopped", async ({ page }) => {
   const api = await open(page, "in_window");
   await expect(page.getByText("Testing may be running now.")).toBeVisible();
-  await expect(page.getByText("legacy.example.com")).toBeVisible();
+  await expect(page.getByText("legacy.example.com", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Stop testing now" }).click();
   await page.getByLabel("Reason (optional)").fill("the site is slow");
@@ -225,6 +240,22 @@ test("authorising a host needs the acknowledgement and links it to this engageme
   const expiresAt = Date.parse((post.body as { expiresAt: string }).expiresAt);
   expect(expiresAt).toBeGreaterThan(Date.now() + 47 * HOUR);
   expect(expiresAt).toBeLessThan(Date.now() + 49 * HOUR);
+});
+
+test("the customer reads and signs before a system can join a running test, on a phone too", async ({ page }) => {
+  const api = await open(page, "in_window");
+  const asked = page.getByRole("list", { name: "Systems asked for" });
+  const sign = page.getByRole("button", { name: "Sign for new.example.com" });
+  await expect(sign).toBeDisabled();
+  if (process.env.SHOT_DIR) await asked.screenshot({ path: `${process.env.SHOT_DIR}/add-customer-desk.png` });
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT_DIR) await asked.screenshot({ path: `${process.env.SHOT_DIR}/add-customer-phone.png` });
+  await page.getByRole("checkbox", { name: JOIN_WORDING }).check();
+  await sign.click();
+  await expect(asked.getByText(/Waiting for us to approve it/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Take new.example.com out of the test" })).toHaveCount(0);
+  expect(api.to("POST", `/api/engagements/${ID}/scope-requests`).map((c) => c.body)).toEqual([{ action: "sign", requestId: "r1", agree: true, wording: JOIN_WORDING }]);
 });
 
 test("no report shows until one is published", async ({ page }) => {

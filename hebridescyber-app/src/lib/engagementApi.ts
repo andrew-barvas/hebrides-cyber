@@ -18,6 +18,7 @@ import { loadEngagementReportForPdf } from "./engagementReportPdf";
 import type { RetestStatus } from "./engagementReportRules";
 import { loadRetests } from "./engagementRetests";
 import type { EngagementRow } from "./engagements";
+import { loadScopeChanges, type ScopeChange } from "./engagementScopeChanges";
 import type { FindingSeverity } from "./findingsView";
 import { readAllRows } from "./pagedRead";
 import { isConfirmedFixed, loadTestFindings, type TestFinding } from "./workList";
@@ -30,7 +31,7 @@ type Published = { id: string; engagement_id: string; status: string; published_
 
 export type ApiEngagementSummary = Row & { report_published_at: string | null; findings: { total: number; open: number } & Record<FindingSeverity, number> };
 export type ApiEngagement = ApiEngagementSummary & {
-  scope: { in_scope: string[]; out_of_scope: string[]; taken_out: Array<{ host: string; at: string }> };
+  scope: { in_scope: string[]; out_of_scope: string[]; taken_out: Array<{ host: string; at: string }>; changes: ScopeChange[] };
   coverage: Array<{ list: string | null; area: string; name: string; status: string; reason: string | null }>;
   retests: Array<{ status: string; requested_at: string; tested_at: string | null; findings: number; fixed: number }>;
 };
@@ -92,13 +93,15 @@ export async function loadApiEngagement(admin: SupabaseClient, owner: string, id
   const summary = list.data.find((e) => e.id === id);
   if (!summary) return { ok: true, data: null };
 
-  const [scope, coverage, retests] = await Promise.all([
+  const [scope, changes, coverage, retests] = await Promise.all([
     readAllRows<{ id: string; host: string; included: boolean; taken_out_at?: string | null }>(() => admin.from("engagement_scope_hosts").select("id, host, included, taken_out_at").eq("engagement_id", id).is("removed_at", null)),
+    loadScopeChanges(admin, id),
     loadCoverage(admin, id),
     // The page shows retests with the report, so not before it is published.
     summary.report_published_at === null ? ({ ok: true, data: [] } as const) : loadRetests(admin, id),
   ]);
   if (!scope.ok) return scope;
+  if (!changes.ok) return changes;
   if (!coverage.ok) return coverage;
   if (!retests.ok) return retests;
   const hosts = (included: boolean) => scope.rows.filter((h) => h.included === included && !h.taken_out_at).map((h) => h.host).sort();
@@ -106,7 +109,7 @@ export async function loadApiEngagement(admin: SupabaseClient, owner: string, id
     ok: true,
     data: {
       ...summary,
-      scope: { in_scope: hosts(true), out_of_scope: hosts(false), taken_out: scope.rows.flatMap((h) => (h.taken_out_at ? [{ host: h.host, at: h.taken_out_at }] : [])).sort((a, b) => a.host.localeCompare(b.host)) },
+      scope: { in_scope: hosts(true), out_of_scope: hosts(false), taken_out: scope.rows.flatMap((h) => (h.taken_out_at ? [{ host: h.host, at: h.taken_out_at }] : [])).sort((a, b) => a.host.localeCompare(b.host)), changes: changes.data },
       // The analyst's note is ours, except as the reason an area doesn't apply (loadCustomerProgress).
       coverage: coverage.data.map((c) => ({ list: listOf(c.area), area: c.area, name: c.name, status: c.status, reason: c.status === "not_applicable" ? c.note : null })),
       retests: retests.data.map((r) => ({ status: r.status, requested_at: r.requested_at, tested_at: r.tested_at, findings: r.items.length, fixed: r.items.filter((i) => i.result === "fixed").length })),

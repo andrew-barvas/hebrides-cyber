@@ -24,7 +24,7 @@ export const STOP_EFFECT =
   "Any test still running on these systems ends within about half a minute, and no new test of them starts. Routine scans that only look at your sites carry on, except of a site whose scan type is authorised testing: we don't scan that one until its scan type is changed.";
 
 /** The stop button shows for every state but closed and already stopped. */
-/** One system can be taken out only once the test is authorised. Before that, the scope can still be edited. */
+/** One system can be taken out, or asked for, only once the test is authorised. Before that, the scope can still be edited. */
 export const canTakeOut = (state: EngagementState): boolean => state === "authorised" || state === "in_window";
 
 export function canStop(state: EngagementState): boolean {

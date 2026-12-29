@@ -98,6 +98,7 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
   let engagement: Engagement | null = null;
   let scope: { host: string; included: boolean; takenOut?: { at: string; reason: string | null } }[] = opts.testing ? [{ host: "portal.example.com", included: true }] : [];
   const findings: Record<string, unknown>[] = [];
+  let scopeRequests: Record<string, unknown>[] = [];
   let contacts: Record<string, unknown>[] = [];
   let windows: Record<string, unknown>[] = [];
 
@@ -171,6 +172,18 @@ async function open(page: Page, opts: { failReloadAfterStop?: boolean; testing?:
       const body = call.body as { host: string; reason?: string };
       scope = scope.map((h) => (h.host === body.host ? { host: h.host, included: false, takenOut: { at: "2026-12-10T12:00:00Z", reason: body.reason ?? null } } : h));
       return { json: { takenOut: body.host, authorisationsRevoked: 1, signInsErased: 0 } };
+    },
+    [`GET /api/engagements/${ID}/scope-requests`]: () => ({ json: { canAsk: true, choices: [{ host: "new.example.com", name: "New shop" }], requests: scopeRequests, versions: [] } }),
+    [`POST /api/engagements/${ID}/scope-requests`]: (call) => {
+      const body = call.body as { action: string; host?: string; reason?: string };
+      if (body.action === "ask") {
+        // The next look is by a second admin, after the customer has signed.
+        scopeRequests = [{ id: "r1", host: body.host, putBack: false, reason: body.reason, status: "signed", askedByCustomer: false, askedAt: "2026-12-10T12:00:00Z", wording: `I own ${body.host}, or its owner has authorised me to commission this test. I give Hebrides Cyber permission to send real test traffic to it.`, signedAt: "2026-12-10T13:00:00Z", decidedAt: null, note: null, asker: "ada@example.test", approver: null, canApprove: true }];
+      } else {
+        scopeRequests = scopeRequests.map((r) => ({ ...r, status: "approved", canApprove: false, decidedAt: "2026-12-10T14:00:00Z", approver: "sam@example.test" }));
+        scope = [...scope, { host: "new.example.com", included: true }];
+      }
+      return { json: { ok: true } };
     },
     [`PUT /api/engagements/${ID}/contacts`]: (call) => {
       contacts = (call.body as { contacts: Record<string, unknown>[] }).contacts.map((c, i) => ({ id: `c${i}`, role: null, email: null, phone: null, ...c }));
@@ -346,6 +359,27 @@ test("one system can be taken out of a running test, on a phone too", async ({ p
   await expect(panel.getByText(/^Taken out .*: The customer rang$/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Take portal.example.com out of the test" })).toHaveCount(0);
   expect(api.to("POST", `/api/engagements/${ID}/take-out`).map((c) => c.body)).toEqual([{ host: "portal.example.com", reason: "The customer rang" }]);
+});
+
+test("a system joins a running test only after someone approves what the customer signed, on a phone too", async ({ page }) => {
+  const api = await open(page, { testing: true });
+  await bookFor(page);
+  await page.getByRole("button", { name: "Add a system" }).click();
+  await page.getByLabel("System", { exact: true }).fill("new.example.com");
+  await page.getByLabel("Why add it?").fill("It was left off the list");
+  await page.getByRole("button", { name: "Ask for it to be added" }).click();
+  await page.getByRole("button", { name: "Approve new.example.com" }).click();
+  const panel = page.getByRole("heading", { name: "Scope", exact: true }).locator("xpath=ancestor::section[1]");
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/add-admin-desk.png` });
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.SHOT_DIR) await panel.screenshot({ path: `${process.env.SHOT_DIR}/add-admin-phone.png` });
+  await page.setViewportSize(desktop);
+  await expect(page.getByRole("button", { name: "Take new.example.com out of the test" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Yes, add it to the test" }).click();
+  await expect(page.getByRole("button", { name: "Take new.example.com out of the test" })).toBeVisible();
+  expect(api.to("POST", `/api/engagements/${ID}/scope-requests`).map((c) => c.body)).toEqual([{ action: "ask", host: "new.example.com", reason: "It was left off the list" }, { action: "approve", requestId: "r1" }]);
 });
 
 test("a screenshot is redrawn in the browser, checked by a person, and opens again", async ({ page }) => {
