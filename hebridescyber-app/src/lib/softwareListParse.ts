@@ -46,7 +46,10 @@ export function readPurl(purl: string, fallbackVersion = ""): Read {
   const m = /^pkg:\/{0,2}([a-z0-9.+-]+)\/([^?#]+)/i.exec(purl.trim());
   if (!m) return { kind: "unidentified" };
   const type = m[1].toLowerCase();
-  const path = m[2].replace(/\/+$/, "");
+  // Not a pattern: /\/+$/ takes minutes on a long run of slashes, and the file is someone else's.
+  let end = m[2].length;
+  while (end > 0 && m[2][end - 1] === "/") end--;
+  const path = m[2].slice(0, end);
   // The version follows the last @ after the last slash; an npm scope's @ comes before one.
   const at = path.indexOf("@", path.lastIndexOf("/") + 1);
   let segments: string[];
