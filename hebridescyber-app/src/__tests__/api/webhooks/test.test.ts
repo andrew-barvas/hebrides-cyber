@@ -36,7 +36,8 @@ const fetchMock = vi.fn();
 async function call(method: RequestMethod = "POST", body: Record<string, unknown> = { id: ID }) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({ method, body });
   await handler(req, res);
-  return { status: res._getStatusCode(), body: res._getJSONData() };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return { status: res._getStatusCode(), body: res._getJSONData() as any };
 }
 
 beforeEach(() => {
