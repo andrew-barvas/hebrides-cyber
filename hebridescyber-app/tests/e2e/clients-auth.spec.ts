@@ -39,6 +39,12 @@ for (const width of [1280, 360]) {
       await page.goto("/dashboard/clients");
       await expect(page.getByRole("heading", { level: 3 })).toHaveText([/Example Holdings/, "Bakery", "Florist"]);
       await expect(page.getByText("1 of 2 sites not scanned yet")).toBeVisible();
+      // A long name fits the question too.
+      await page.getByRole("button", { name: /^Edit Example Holdings/ }).click();
+      await page.getByRole("button", { name: "Delete client" }).click();
+      await expect(page.getByRole("button", { name: /^Yes, delete Example Holdings/ })).toBeVisible();
+      if (width === 360) expect(await phoneProblems(page, "main")).toEqual([]);
+      await page.getByRole("button", { name: "Cancel" }).click();
       await page.getByRole("button", { name: "Edit Bakery" }).click();
       const form = page.getByRole("form", { name: "Edit Bakery" });
       // Drawn, not blocked by the page's own content policy.

@@ -135,7 +135,7 @@ function EditClient({ client, choices, token, account, call, close }: { client: 
       {asking && (
         <div className="space-y-2 text-sm text-cybertext">
           <p>This removes {client.name} from your list. Their sites, scans and findings stay, without a client.</p>
-          <Button variant="danger" size="sm" onClick={() => void run("DELETE")} disabled={busy}>Yes, delete {client.name}</Button>
+          <Button variant="danger" size="sm" aria-label={`Yes, delete ${client.name}`} onClick={() => void run("DELETE")} disabled={busy}>Yes, delete</Button>
         </div>
       )}
     </form>

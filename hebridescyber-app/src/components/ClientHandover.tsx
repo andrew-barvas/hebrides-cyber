@@ -34,7 +34,8 @@ export default function ClientHandover({ client, token, archived = false, finish
     run(file, async () => (token && (await downloadFile(`/api/clients/${client.id}/handover?file=${file}`, token, `${file}.csv`)) ? null : NOT_PREPARED));
 
   const label = archived ? "Stop monitoring" : stopping ? "Stop monitoring and archive" : "Archive";
-  const yes = archived ? `Yes, stop monitoring for ${client.name}` : stopping ? `Yes, stop and archive ${client.name}` : `Yes, archive ${client.name}`;
+  // A long name wouldn't fit a phone's width, so only a screen reader is told it again.
+  const yes = archived ? "Yes, stop monitoring" : stopping ? "Yes, stop and archive" : "Yes, archive";
 
   return (
     <section aria-labelledby={title} className="mt-4 w-full space-y-5 border-t border-cyberborder pt-4 text-sm text-cybertext">
@@ -60,7 +61,7 @@ export default function ClientHandover({ client, token, archived = false, finish
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button variant="danger" size="sm" disabled={busy !== null} onClick={() => void run("finish", () => finish(hosts)).then((problem) => problem === null && close())}>{yes}</Button>
+                <Button variant="danger" size="sm" aria-label={`${yes}${archived ? " for" : ""} ${client.name}`} disabled={busy !== null} onClick={() => void run("finish", () => finish(hosts)).then((problem) => problem === null && close())}>{yes}</Button>
                 <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => setAsking(false)}>Not now</Button>
               </div>
             </>
