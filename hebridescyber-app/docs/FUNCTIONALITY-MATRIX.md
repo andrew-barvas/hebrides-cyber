@@ -196,7 +196,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `lookout/reports/*`, `lookout/report-pdf.ts`, `lookout/report-docx.ts` | session only | — (Lookout is sold by hand; no Lookout plan in code yet) | ✅ **server** — customer's own published reports only, 404 otherwise; the PDF and Word copy share one rate limit (#252) |
 | `lookout/contacts/*` | session only | — | n/a — caller's own contacts, 404 otherwise; at most 10; rate-limited |
 | `lookalikes/index.ts` | session only | — | n/a — caller's own lookalike domains, 404 otherwise; rate-limited |
-| `threats/software/*` | session only | Pro | ✅ **server** — `threatExposuresGate` on every method, viewing and deleting included; caller's own parts lists, 404 otherwise; rate-limited |
+| `threats/software/*` | session only | Pro | ✅ **server** — `threatExposuresGate` on every method, viewing and deleting included; caller's own parts lists, and the flaws set aside in them, 404 otherwise; rate-limited |
 | `account/ticket-integration.ts` | session only | — | ❌ no plan gate — not advertised as tier-specific anywhere; not gated by this pass, needs an explicit product decision |
 | `account/target-auth.ts` | session only | Agency (POST only) | ✅ **server** — `planGate(…, "agency")` → 403; DELETE stays available regardless of plan |
 | `account/branding-logo.ts` | session only | Agency | ✅ **server**: `planGate(…, "agency")`. Shows, saves and removes the agency's own logo; PNG or JPEG only, checked by `clientLogos.ts` |

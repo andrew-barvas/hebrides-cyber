@@ -57,6 +57,7 @@ function seed(plan = "pro", lists: Array<Record<string, unknown>> = []) {
     subscriptions: [{ owner: ME, plan, status: "active" }],
     tool_kill_switches: [],
     audit_logs: [],
+    software_flaw_statements: [],
     software_lists: [{ id: "theirs", owner: OTHER, name: "Till", format: "spdx", components: [], total_parts: 1, skipped: {}, result: null, checked_at: null, check_failed_at: null }, ...lists],
   });
 }
@@ -226,6 +227,31 @@ describe("GET /api/v1/software-lists", () => {
     expect(json(res).limit).toBe(10);
     expect(json(res).lists.map((l) => [l.name, l.flaws?.total])).toEqual([["App", 0], ["Web", 1]]);
     expect(res._getData()).not.toContain("theirs");
+  });
+
+  it("leaves out of the counts what the owner said doesn't affect them, and still lists it", async () => {
+    await send(cyclone(purl("hot"), purl("minor")));
+    const said = { id: "s1", owner: ME, list_id: mine()[0].id, ecosystem: "npm", part: "hot", version: "1.0.0", flaw_id: "GHSA-hot", justification: "component_not_present", detail: "Only in the test build", review_on: "2099-01-01", exploited_when_set: true };
+    m.db!.rows("software_flaw_statements").push(said);
+    const get = async () => {
+      const res = await call("GET", keys.reader.plaintext);
+      expectContract(softwareListsSchema, res._getJSONData());
+      return json(res).lists[0];
+    };
+    const list = await get();
+    expect(list.flaws).toMatchObject({ total: 1, high: 0, low: 1, exploited: 0, set_aside: 1 });
+    expect(list.affected!.find((a) => a.name === "hot")!.flaws).toEqual([expect.objectContaining({ exploited: true, not_affected: expect.objectContaining({ counts: false, state: "set_aside" }) })]);
+    // It keeps for the next build of the same version, and lapses if the attacks came after.
+    expect(json(await send(cyclone(purl("hot")))).list.flaws).toMatchObject({ total: 0, set_aside: 1 });
+    Object.assign(m.db!.rows("software_flaw_statements")[0], { exploited_when_set: false });
+    expect((await get()).flaws).toMatchObject({ total: 1, exploited: 1, set_aside: 0 });
+    expect(json(await send(cyclone(purl("hot", "2.0.0")))).list.flaws).toMatchObject({ total: 1, set_aside: 0 });
+  });
+
+  it("saves nothing when what the owner said can't be read", async () => {
+    m.db!.fail({ table: "software_flaw_statements", op: "select", message: "down" });
+    expect((await send(cyclone(purl("hot")))).statusCode).toBe(500);
+    expect(mine()).toEqual([]);
   });
 
   it("shows an unchecked list as unchecked, and a failed read as an error", async () => {

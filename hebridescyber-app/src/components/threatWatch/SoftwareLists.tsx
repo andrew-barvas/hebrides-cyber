@@ -1,6 +1,6 @@
 "use client";
 
-// Software parts lists (SBOMs): upload, results, check again, delete. The file
+// Software parts lists (SBOMs): upload, results, flaws set aside, check again, delete. The file
 // is read here in the browser (softwareListParse.ts); only names and versions
 // are sent.
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { MAX_LIST_BYTES, parseSoftwareList, type ParsedSoftwareList, type SkippedParts } from "@/lib/softwareListParse";
-import type { SoftwareFlaw, SoftwareListRow } from "@/lib/softwareLists";
+import { placeFlaws, type FlawStatement, type PlacedFlaw } from "@/lib/softwareFlawStatements";
+import type { AffectedPart, SoftwareListResult, SoftwareListRow } from "@/lib/softwareLists";
+import { SoftwareFlaw, type FlawCall } from "./SoftwareFlaw";
 
 const SHOWN = 25;
 const FORMAT_LABELS = { cyclonedx: "CycloneDX", spdx: "SPDX" } as const;
@@ -22,57 +24,61 @@ const SKIPPED_LABELS: ReadonlyArray<[keyof SkippedParts, string]> = [
 const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const parts = (n: number) => `${n.toLocaleString("en-GB")} part${n === 1 ? "" : "s"}`;
 
-function Flaw({ flaw, exploitedKnown }: { flaw: SoftwareFlaw; exploitedKnown: boolean }) {
+function PartRow({ part, list, place, call, onSaid, onWithdrawn }: { part: AffectedPart; list: SoftwareListResult; place: (p: AffectedPart, flawId: string) => PlacedFlaw } & FlawHandlers) {
   return (
-    <li>
-      <a href={`https://osv.dev/vulnerability/${encodeURIComponent(flaw.id)}`} target="_blank" rel="noopener noreferrer" className="font-mono text-neon hover:underline">
-        {flaw.cves[0] ?? flaw.id}
-        <span className="sr-only"> (opens in a new tab)</span>
-      </a>{" "}
-      <span className="text-cybermuted">{flaw.severity ?? "severity not known"}</span>
-      {exploitedKnown && flaw.exploited && <span className="ml-1 font-semibold text-danger">being exploited</span>}
-      {flaw.summary && <span className="text-cybertext/80">: {flaw.summary}</span>}
+    <li className="space-y-1 px-3 py-2">
+      <p>
+        <span className="break-all font-mono text-cybertext">
+          {part.n} {part.v}
+        </span>{" "}
+        <span className="text-cybermuted">({part.e})</span>
+        {part.fixed ? <span className="text-cybertext">, fixed in {part.fixed}</span> : <span className="text-cybermuted">, no single fixed version known</span>}
+      </p>
+      <ul className="space-y-1 pl-4">
+        {part.flaws.map((id) => (
+          <SoftwareFlaw key={id} part={part} flaw={list.flaws[id]} placed={place(part, id)} exploitedKnown={list.exploitedKnown} call={call} onSaid={onSaid} onWithdrawn={onWithdrawn} />
+        ))}
+      </ul>
     </li>
   );
 }
 
-function Result({ list }: { list: SoftwareListRow }) {
+type FlawHandlers = { call: FlawCall; onSaid: (s: FlawStatement) => void; onWithdrawn: (id: string) => void };
+
+function Result({ list, statements, ...handlers }: { list: SoftwareListRow; statements: readonly FlawStatement[] } & FlawHandlers) {
   const [all, setAll] = useState(false);
   const r = list.result;
   if (!r) return <p className="text-sm text-warning">Not checked yet: the check couldn&apos;t be completed, so this doesn&apos;t mean the parts are safe. We try again every few hours, or you can now.</p>;
-  const exploited = Object.values(r.flaws).filter((f) => f.exploited).length;
-  const shown = all ? r.affected : r.affected.slice(0, SHOWN);
+  const { place, openParts, counted, setAside } = placeFlaws(list.id, r, statements, new Date());
+  const exploited = [...counted].filter((id) => r.flaws[id].exploited).length;
+  const isOpen = (p: AffectedPart) => p.flaws.some((id) => place(p, id).state !== "set_aside");
+  const open = r.affected.filter(isOpen);
+  const quiet = r.affected.filter((p) => !isOpen(p));
+  const shown = all ? open : open.slice(0, SHOWN);
+  const row = (p: AffectedPart) => <PartRow key={`${p.e}|${p.n}|${p.v}`} part={p} list={r} place={place} {...handlers} />;
   return (
     <div className="space-y-3 text-sm">
       <p className="text-cybertext">
-        {r.affected.length === 0 ? `No known flaws in the ${parts(r.checked)} we could check.` : `${r.affected.length.toLocaleString("en-GB")} of the ${parts(r.checked)} checked ${r.affected.length === 1 ? "has" : "have"} known flaws.`}
+        {r.affected.length === 0
+          ? `No known flaws in the ${parts(r.checked)} we could check.`
+          : openParts === 0
+            ? `Every known flaw in the ${parts(r.checked)} checked is one you said doesn't affect you.`
+            : `${openParts.toLocaleString("en-GB")} of the ${parts(r.checked)} checked ${openParts === 1 ? "has" : "have"} known flaws.`}
         {exploited > 0 && <strong className="text-danger"> {exploited === 1 ? "One flaw is" : `${exploited} flaws are`} being exploited.</strong>}
+        {setAside.length > 0 && openParts > 0 && <span className="text-cybermuted"> {setAside.length === 1 ? "One more flaw is" : `${setAside.length} more flaws are`} set aside.</span>}
       </p>
       {!r.exploitedKnown && <p className="text-cybermuted">The list of exploited flaws couldn&apos;t be read, so none are marked as exploited.</p>}
-      {shown.length > 0 && (
-        <ul className="divide-y divide-cyberborder rounded-lg border border-cyberborder">
-          {shown.map((p) => (
-            <li key={`${p.e}|${p.n}|${p.v}`} className="space-y-1 px-3 py-2">
-              <p>
-                <span className="break-all font-mono text-cybertext">
-                  {p.n} {p.v}
-                </span>{" "}
-                <span className="text-cybermuted">({p.e})</span>
-                {p.fixed ? <span className="text-cybertext">, fixed in {p.fixed}</span> : <span className="text-cybermuted">, no single fixed version known</span>}
-              </p>
-              <ul className="space-y-0.5 pl-4">
-                {p.flaws.map((id) => (
-                  <Flaw key={id} flaw={r.flaws[id]} exploitedKnown={r.exploitedKnown} />
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
-      {r.affected.length > SHOWN && !all && (
+      {shown.length > 0 && <ul className="divide-y divide-cyberborder rounded-lg border border-cyberborder">{shown.map(row)}</ul>}
+      {open.length > SHOWN && !all && (
         <Button size="sm" variant="ghost" onClick={() => setAll(true)}>
-          Show all {r.affected.length}
+          Show all {open.length}
         </Button>
+      )}
+      {quiet.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-cybermuted">{parts(quiet.length)} with nothing left to look at, set aside by you</summary>
+          <ul className="mt-2 divide-y divide-cyberborder rounded-lg border border-cyberborder">{quiet.map(row)}</ul>
+        </details>
       )}
     </div>
   );
@@ -82,6 +88,7 @@ export function SoftwareLists({ token }: { token: string }) {
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const [lists, setLists] = useState<SoftwareListRow[] | "failed" | null>(null);
+  const [statements, setStatements] = useState<FlawStatement[]>([]);
   const [chosen, setChosen] = useState<ParsedSoftwareList | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -89,7 +96,7 @@ export function SoftwareLists({ token }: { token: string }) {
   const [confirming, setConfirming] = useState<string | null>(null);
 
   const call = useCallback(
-    async (path: string, method: string, body?: unknown): Promise<{ ok: boolean; body: { lists?: SoftwareListRow[]; list?: SoftwareListRow; error?: string } }> => {
+    async (path: string, method: string, body?: unknown): Promise<{ ok: boolean; body: { lists?: SoftwareListRow[]; list?: SoftwareListRow; statements?: FlawStatement[]; statement?: FlawStatement; error?: string } }> => {
       const r = await fetch(`/api/threats/software${path}`, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }).catch(() => null);
       return { ok: Boolean(r?.ok), body: (await r?.json().catch(() => null)) ?? {} };
     },
@@ -99,7 +106,9 @@ export function SoftwareLists({ token }: { token: string }) {
   useEffect(() => {
     let cancelled = false;
     void call("", "GET").then((r) => {
-      if (!cancelled) setLists(r.ok && r.body.lists ? r.body.lists : "failed");
+      if (cancelled) return;
+      setStatements(r.body.statements ?? []);
+      setLists(r.ok && r.body.lists ? r.body.lists : "failed");
     });
     return () => {
       cancelled = true;
@@ -228,7 +237,16 @@ export function SoftwareLists({ token }: { token: string }) {
                 </div>
               </div>
               {l.check_failed_at && l.checked_at && <p className="text-sm text-warning">The latest check, {when(l.check_failed_at)}, couldn&apos;t be completed. This is the result from {when(l.checked_at)}.</p>}
-              <Result list={l} />
+              <Result
+                list={l}
+                statements={statements}
+                call={async (method, body) => {
+                  const r = await call(`/${l.id}/flaws`, method, body);
+                  return { ok: r.ok, statement: r.body.statement, error: r.body.error };
+                }}
+                onSaid={(said) => setStatements((now) => [...now.filter((x) => x.id !== said.id), said])}
+                onWithdrawn={(gone) => setStatements((now) => now.filter((x) => x.id !== gone))}
+              />
               {skipped.length > 0 && <p className="text-xs text-cybermuted">Not checked: {skipped.map(([k, label]) => `${l.skipped[k].toLocaleString("en-GB")} ${label}`).join("; ")}.</p>}
             </Card>
           );

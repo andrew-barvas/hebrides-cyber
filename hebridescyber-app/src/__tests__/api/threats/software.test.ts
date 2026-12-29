@@ -16,6 +16,7 @@ vi.mock("@/lib/scanners/threatIntel", async (orig) => ({ ...(await orig<object>(
 
 import listHandler from "@/pages/api/threats/software";
 import oneHandler from "@/pages/api/threats/software/[id]";
+import flawsHandler from "@/pages/api/threats/software/[id]/flaws";
 
 const ME = "11111111-1111-4111-8111-111111111111";
 const OTHER = "44444444-4444-4444-8444-444444444444";
@@ -29,6 +30,7 @@ function seed(plan = "pro", lists: Array<Record<string, unknown>> = []) {
     subscriptions: [{ owner: ME, plan, status: "active" }],
     tool_kill_switches: [],
     audit_logs: [],
+    software_flaw_statements: [],
     software_lists: [{ id: THEIRS, owner: OTHER, name: "Till", format: "spdx", components: [], total_parts: 1, skipped, result: null, checked_at: null, check_failed_at: null }, ...lists],
   });
 }
@@ -111,5 +113,69 @@ describe("/api/threats/software/[id]", () => {
     for (const method of ["POST", "DELETE"] as const) for (const id of [THEIRS, "not-an-id"]) expect((await call(oneHandler, method, { id }))._getStatusCode()).toBe(404);
     expect(JSON.stringify(holder.db!.rows("software_lists"))).toBe(before);
     expect(batchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("/api/threats/software/[id]/flaws", () => {
+  const LIST = "66666666-6666-4666-8666-666666666666";
+  const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const say = { e: "npm", n: "a", v: "1", flaw: "GHSA-1", justification: "vulnerable_code_not_in_execute_path", detail: "We never call it", reviewOn: inDays(90) };
+  const said = () => holder.db!.rows("software_flaw_statements");
+  const withList = (exploited = false) =>
+    seed("pro", [{ id: LIST, owner: ME, name: "Mine", components: body.parts, result: { checked: 1, affected: [{ e: "npm", n: "a", v: "1", flaws: ["GHSA-1"], fixed: null }], flaws: { "GHSA-1": { id: "GHSA-1", cves: [], severity: "high", exploited, summary: "" } }, exploitedKnown: true, withoutDetails: 0 } }]);
+
+  it("saves what was said, changes it in place, and records both", async () => {
+    withList(true);
+    const res = await call(flawsHandler, "PUT", { id: LIST, body: say });
+    expect(res._getStatusCode()).toBe(200);
+    expect(res._getJSONData()).toMatchObject({ statement: { list_id: LIST, part: "a", version: "1", flaw_id: "GHSA-1", review_on: inDays(90), exploited_when_set: true } });
+    expect((await call(flawsHandler, "PUT", { id: LIST, body: { ...say, detail: "Checked again today" } }))._getStatusCode()).toBe(200);
+    expect(said()).toEqual([expect.objectContaining({ owner: ME, detail: "Checked again today" })]);
+    expect(holder.db!.rows("audit_logs")).toEqual(Array(2).fill(expect.objectContaining({ action: "software_flaw.set_aside", owner: ME })));
+    // What was said comes with the lists.
+    expect((await call(listHandler, "GET"))._getJSONData()).toMatchObject({ statements: [{ flaw_id: "GHSA-1" }] });
+  });
+
+  it("needs a reason, an explanation and a date within a year", async () => {
+    withList();
+    for (const over of [{ justification: "because" }, { detail: "  short  " }, { reviewOn: inDays(0) }, { reviewOn: inDays(366) }, { reviewOn: "soon" }, { reviewOn: undefined }]) {
+      expect((await call(flawsHandler, "PUT", { id: LIST, body: { ...say, ...over } }))._getStatusCode(), JSON.stringify(over)).toBe(400);
+    }
+    expect(said()).toEqual([]);
+  });
+
+  it("only takes a flaw the latest result lists for that part", async () => {
+    withList();
+    for (const over of [{ v: "2" }, { flaw: "GHSA-2" }, { n: "b" }]) expect((await call(flawsHandler, "PUT", { id: LIST, body: { ...say, ...over } }))._getStatusCode()).toBe(409);
+    expect(said()).toEqual([]);
+  });
+
+  it("makes room from parts the list no longer has, then refuses", async () => {
+    const old = (part: string) => Array.from({ length: 500 }, (_, i) => ({ id: `s${String(i).padStart(3, "0")}`, owner: ME, list_id: LIST, ecosystem: "npm", part, version: "1", flaw_id: `F${i}` }));
+    withList();
+    said().push(...old("gone"));
+    expect((await call(flawsHandler, "PUT", { id: LIST, body: say }))._getStatusCode()).toBe(200);
+    expect(said()).toHaveLength(1);
+    withList();
+    said().push(...old("a"));
+    expect((await call(flawsHandler, "PUT", { id: LIST, body: say }))._getStatusCode()).toBe(400);
+    expect(said()).toHaveLength(500);
+  });
+
+  it("withdraws it once, and only from its own list", async () => {
+    withList();
+    const id = "77777777-7777-4777-8777-777777777777";
+    said().push({ id, owner: ME, list_id: LIST, part: "a", version: "1", flaw_id: "GHSA-1" });
+    expect((await call(flawsHandler, "DELETE", { id: THEIRS, body: { statementId: id } }))._getStatusCode()).toBe(404);
+    expect((await call(flawsHandler, "DELETE", { id: LIST, body: { statementId: id } }))._getStatusCode()).toBe(204);
+    expect((await call(flawsHandler, "DELETE", { id: LIST, body: { statementId: id } }))._getStatusCode()).toBe(404);
+    expect(said()).toEqual([]);
+    expect(holder.db!.rows("audit_logs")).toEqual([expect.objectContaining({ action: "software_flaw.counted_again" })]);
+  });
+
+  it("fails rather than showing lists without what was said", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    holder.db!.fail({ table: "software_flaw_statements", op: "select", message: "down" });
+    expect((await call(listHandler, "GET"))._getStatusCode()).toBe(500);
   });
 });

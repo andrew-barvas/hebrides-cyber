@@ -11,6 +11,7 @@ import { logAuditEvent } from "./audit";
 import { escapeHtml } from "./email";
 import { planGate } from "./planAccess";
 import { forPublicLog } from "./publicLog";
+import { placeFlaws, type FlawStatement } from "./softwareFlawStatements";
 import { cveIdsOf, fetchOsvVulnDetails, fixedVersionFromVulns, osvSeverity, queryOsvBatch, type OsvVulnDetail } from "./scanners/osv";
 import { loadKev, type KevIndex } from "./scanners/threatIntel";
 import type { ParsedSoftwareList, SkippedParts, SoftwareEcosystem, SoftwareListFormat, SoftwarePart } from "./softwareListParse";
@@ -213,11 +214,16 @@ export async function saveSoftwareList(
   return { ok: true, row: checked.row };
 }
 
-/** A list as /api/v1 answers it. Whatever isn't known is null, never 0 or an empty list. */
-export function apiSoftwareList(row: SoftwareListRow) {
+/**
+ * A list as /api/v1 answers it. Whatever isn't known is null, never 0 or an
+ * empty list. The counts leave out flaws the account has said don't affect it,
+ * which are counted in set_aside and still listed, with what was said.
+ */
+export function apiSoftwareList(row: SoftwareListRow, statements: readonly FlawStatement[], now: Date = new Date()) {
   const { result, skipped } = row;
+  const placed = result && placeFlaws(row.id, result, statements, now);
   const reasons = { no_package_url: skipped.unidentified ?? 0, no_version: skipped.noVersion ?? 0, unsupported_source: skipped.unsupported ?? 0, over_limit: skipped.overLimit ?? 0 };
-  const flaws = result ? Object.values(result.flaws) : [];
+  const flaws = result && placed ? [...placed.counted].map((id) => result.flaws[id]) : [];
   const count = (severity: SoftwareFlaw["severity"]) => flaws.filter((f) => f.severity === severity).length;
   return {
     id: row.id,
@@ -240,7 +246,8 @@ export function apiSoftwareList(row: SoftwareListRow) {
       medium: count("medium"),
       low: count("low"),
       unknown_severity: count(null),
-      exploited: result.exploitedKnown ? exploitedIn(result).length : null,
+      exploited: result.exploitedKnown ? flaws.filter((f) => f.exploited).length : null,
+      set_aside: placed?.setAside.length ?? 0,
     },
     affected:
       result &&
@@ -251,7 +258,11 @@ export function apiSoftwareList(row: SoftwareListRow) {
         fixed_version: a.fixed,
         flaws: a.flaws.map((id) => {
           const f = result.flaws[id];
-          return { id, cve_ids: f.cves, severity: f.severity, exploited: result.exploitedKnown ? f.exploited : null, summary: f.summary };
+          const said = placed?.place(a, id);
+          return {
+            id, cve_ids: f.cves, severity: f.severity, exploited: result.exploitedKnown ? f.exploited : null, summary: f.summary,
+            not_affected: said?.statement ? { counts: said.state !== "set_aside", state: said.state, justification: said.statement.justification, detail: said.statement.detail, review_on: said.statement.review_on } : null,
+          };
         }),
       })),
   };
