@@ -193,6 +193,7 @@ required) · **key-or-session** (either credential) · **admin**
 | `estate/history.ts` | key-or-session | — | n/a — caller's own data, no plan gate |
 | `estate/map.ts` | key-or-session | — | n/a — caller's own data, no plan gate (#265) |
 | `lookout/reports/*`, `lookout/report-pdf.ts`, `lookout/report-docx.ts` | session only | — (Lookout is sold by hand; no Lookout plan in code yet) | ✅ **server** — customer's own published reports only, 404 otherwise; the PDF and Word copy share one rate limit (#252) |
+| `lookout/contacts/*` | session only | — | n/a — caller's own contacts, 404 otherwise; at most 10; rate-limited |
 | `lookalikes/index.ts` | session only | — | n/a — caller's own lookalike domains, 404 otherwise; rate-limited |
 | `threats/software/*` | session only | Pro | ✅ **server** — `threatExposuresGate` on every method, viewing and deleting included; caller's own parts lists, 404 otherwise; rate-limited |
 | `account/ticket-integration.ts` | session only | — | ❌ no plan gate — not advertised as tier-specific anywhere; not gated by this pass, needs an explicit product decision |
@@ -249,10 +250,12 @@ rate limit as `run-scan.ts`.
 | `v1/scans/{id}` | GET | Full report incl. New/Fixed diff |
 | `v1/scans/{id}/export` | GET | CSV/JSON export |
 | `v1/targets/{host}/trend` | GET | Score history |
+| `v1/software-lists` | GET, POST | A build's own software parts list. Unlike the rest here, **Pro** — `threatExposuresGate`, as the page. `threats:read` to list, `software:write` to send; caller's own lists; 30 checks an hour, shared with the page |
 
 Packaged GitHub Action: `../action/` (outside `hebridescyber-app/`) —
 `action.yml` + `index.js`, dependency-free, polls `GET /api/v1/scans/{id}`,
-fails the build only on newly-introduced findings.
+fails the build only on newly-introduced findings. `mode: parts-list` sends the
+build's SBOM, and fails only if `fail-on` is set.
 
 ---
 
@@ -302,6 +305,7 @@ fails the build only on newly-introduced findings.
 | Automatic vulnerability list (`/threats` and `/threats/cve-...`: CISA's KEV additions since 2026-12-15 and qualifying advisories from Microsoft, Oracle, the NCSC and, through NVD, 20 other makers and WordPress plugins, with a summary and fix; search, filters, follow by email without an account, JSON and CSV downloads, our own advisories in CSAF, RSS one item a day in `/feed.xml` and one each in `/threats/feed.xml`, sitemap) | `src/lib/threatWatch/exploitedList.ts`, `publicVulns.ts`, `vulnText.ts`, `vulnKinds.ts`, `vulnFilter.ts`, `src/scripts/sync-exploited-list.ts`, `ThreatBrowser.tsx`, `VulnPage.tsx` | Public, no sign-in; never on a customer's board or in alerts | ✅ server: service-role tables (migrations 102, 110, 161, 162), chosen fields only, `THREAT_WATCH_ENABLED` plus the `threat_watch.public_pages` and `threat_watch.auto_list` switches, fail closed. Tests: `exploitedList.test.ts`, `publicVulns.test.ts`, `vulnText.test.ts`, `vulnFilter.test.ts`, `nvdFeed.test.ts`, `threatFollows.test.ts`, `threat-follows.test.ts`, `listDownload.test.ts`, `csaf.test.ts`, `ThreatBrowser.test.tsx`, `threats/**/page.test.tsx`, `feed.xml/route.test.ts`, `threats/feed.xml/route.test.ts`, `sitemap.test.ts`, RLS `rls.db.test.ts` |
 | Weekly "one thing to fix" email | `weeklyFixEmail.ts`, `send-weekly-fix-email.ts`, `weekly-fix-email.yml` (Mon 08:00 UTC); switch in `NotificationPrefsSection.tsx` | Any active subscription | ✅ server — active subscribers only, opt-out via `notify_weekly_fix` (migration 079), skipped if sent in the last 6 days or nothing worth fixing (#255) |
 | Lookout reports (customer side) | `/dashboard/lookout`, `/dashboard/lookout/[id]` (Download PDF, estate gallery, lookalike domains, breached accounts) | — (sold by hand; checkout #199 waits on OT-33/34/35/42/43) | ✅ server — own published reports only. Breached-accounts section dark until `HIBP_API_KEY` (OT-17); gallery empty without Azure Blob (#252, #253, #258) |
+| Lookout contacts | `LookoutContacts.tsx` on `/dashboard/lookout`; read-only in the admin tab (`LookoutContactsList.tsx`); emails from `lookoutReportNotice.ts` | — (shown on a Lookout plan, or once there is a report) | ✅ server — own contacts only. Contacts are told a report is ready, never what is in it |
 | Lookout reports (analyst side) | Admin panel "Lookout reports" tab (`LookoutReportsTab.tsx`): customer by email or id, draft, edit items, publish, "Preview PDF" | admin | ✅ server — `requireAdmin()` (#242, #252, #256) |
 | Continue with Google sign-in | `GoogleSignInButton.tsx` on `/login` and `/signup` | — | Hidden unless the `NEXT_PUBLIC_GOOGLE_SIGNIN` repository variable is `true`; waits on OT-63 (#273) |
 | Jira/Linear ticketing + auto-close | `TicketIntegration.tsx` | — | ❌ no plan gate |

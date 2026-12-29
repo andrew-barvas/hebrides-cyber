@@ -5,15 +5,18 @@
 // period's changes, with open major threats to choose from), edit the summary
 // and each item's note, impact and order, then publish. The customer reads it at /dashboard/lookout/<id>.
 import { useCallback, useEffect, useState } from "react";
+import type { LookoutContact } from "@/lib/lookoutContacts";
+import { noticeMessage, type ReportNotice } from "@/lib/lookoutReportNoticeText";
 import type { DraftThreats } from "@/lib/lookoutReports";
 import { isThreatItem } from "@/lib/lookoutThreatItems";
 import { SIGN_OFF_BLOCKED, type SignOffState } from "@/lib/reportSignOff";
 import { apiFetch } from "../_shared";
+import { LookoutContactsList } from "./LookoutContactsList";
 import { LookoutReportsDue } from "./LookoutReportsDue";
 
 type ReportRow = { id: string; customer: string; customer_email?: string | null; period_start: string; period_end: string; status: string; published_at: string | null; acknowledged_at: string | null };
 type Item = { id: string; host: string; check_id: string; severity: string; title: string; included: boolean; priority: number; analyst_note: string; business_impact: string; fix_owner: string };
-type Detail = { report: ReportRow & { summary: string; updated_at?: string }; items: Item[]; sign_off?: SignOffState };
+type Detail = { report: ReportRow & { summary: string; updated_at?: string }; items: Item[]; sign_off?: SignOffState; contacts?: LookoutContact[] | null };
 
 const FIX_OWNERS: Array<[string, string]> = [
   ["customer", "Customer"],
@@ -75,7 +78,7 @@ export default function LookoutReportsTab({ token }: { token: string }) {
     setBusy(true);
     setMessage(null);
     try {
-      await apiFetch(`/api/admin/lookout/reports/${detail.report.id}`, token, {
+      const saved = await apiFetch<{ notice?: ReportNotice }>(`/api/admin/lookout/reports/${detail.report.id}`, token, {
         method: "PATCH",
         // A second person publishes exactly what they read, so nothing else goes with it.
         body: JSON.stringify(
@@ -91,7 +94,7 @@ export default function LookoutReportsTab({ token }: { token: string }) {
       // Reopen first: open() clears the message, which wiped this
       // confirmation the moment it appeared (found by the admin e2e spec).
       await open(detail.report.id);
-      setMessage(status === "published" ? "Published. The customer can now read it." : status === "draft" ? "Moved back to draft." : "Saved.");
+      setMessage(status === "published" ? `Published. The customer can now read it. ${noticeMessage(saved?.notice)}`.trim() : status === "draft" ? "Moved back to draft." : "Saved.");
       loadList();
     } catch (e) {
       setMessage((e as Error).message);
@@ -215,6 +218,7 @@ export default function LookoutReportsTab({ token }: { token: string }) {
             Report {detail.report.period_start} to {detail.report.period_end} · {detail.report.status}
           </h3>
           {frozen && <p className="text-sm text-warning">The customer has acknowledged this report, so it can no longer be changed.</p>}
+          {detail.contacts !== undefined && <LookoutContactsList contacts={detail.contacts} />}
           <label className="block text-sm">
             <span className="text-cybermuted">Summary for the customer</span>
             <textarea value={detail.report.summary} disabled={locked} onChange={(e) => {

@@ -12,7 +12,7 @@ inputs:
     description: "Hebrides Cyber API key (Authorization: Bearer). Create one in Account -> API Keys."
     required: true
   mode:
-    description: "scan (default): scan target-url. dependencies: on a pull_request, report vulnerable packages the PR introduces (Pro/Agency; needs actions/checkout with fetch-depth: 0)."
+    description: "scan (default): scan target-url. dependencies: on a pull_request, report vulnerable packages the PR introduces (Pro/Agency; needs actions/checkout with fetch-depth: 0). parts-list: send the build's SBOM to Threat Watch (Pro and up; the key needs the software:write scope)."
     required: false
     default: "scan"
   target-url:
@@ -21,10 +21,16 @@ inputs:
   github-token:
     description: "Token used to post and update one pull-request comment with the result (pass secrets.GITHUB_TOKEN; the job needs pull-requests: write)."
     required: false
-  fail-on:
-    description: "Fail the step if a NEW finding at or above this severity is introduced: critical | high | medium | low | none."
+  parts-list-file:
+    description: "mode: parts-list — path to the SBOM, CycloneDX or SPDX 2 in JSON, up to 10 MB."
     required: false
-    default: "high"
+  parts-list-name:
+    description: "mode: parts-list — the list's name in Threat Watch, such as your product's. The same name replaces the list."
+    required: false
+  # No default here: it differs by mode, and index.js couldn't tell one from a choice.
+  fail-on:
+    description: "Fail the step if a NEW finding at or above this severity is introduced: critical | high | medium | low | none. Default high. In mode: parts-list it counts every known flaw in the list, also takes exploited, and the default is none."
+    required: false
   on-error:
     description: "What to do when the check itself can't run (our service or the connection is down, or the scan didn't finish): fail (default) or warn. New findings and wrong settings always fail."
     required: false
@@ -47,9 +53,15 @@ outputs:
   compared-to-previous-scan:
     description: "\"true\" if a previous scan of this target existed to compare against, \"false\" for a first scan."
   report-url:
-    description: "Link to the full report in the Hebrides Cyber dashboard."
+    description: "Link to the full report, or the parts list, in the Hebrides Cyber dashboard."
   new-vulnerable-packages:
     description: "mode: dependencies — number of known-vulnerable packages the pull request introduces."
+  known-flaws:
+    description: "mode: parts-list — known flaws in the parts checked. Empty if the check didn't work."
+  exploited-flaws:
+    description: "mode: parts-list — how many of them are used in real attacks. Empty if that isn't known."
+  parts-not-checked:
+    description: "mode: parts-list — parts we couldn't check. Empty if the check didn't work."
 
 runs:
   using: "node24"

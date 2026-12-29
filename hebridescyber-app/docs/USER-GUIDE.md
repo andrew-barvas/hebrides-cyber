@@ -215,6 +215,8 @@ digest email.
 
 **Scan windows.** Under Assets → monitored sites → scan window, choose the hours a site's scheduled scans may start in, and the time zone. The shortest is 4 hours. We check a few times a day, so a longer window is less likely to miss a day. "Scan now" ignores the window.
 
+**Lookout: who we contact.** On Lookout, list up to 10 people under Dashboard → Lookout → Reports. For each, choose whether we email them when a report is ready, and where they come in the order we ring people about something urgent. The email says only that a report is ready: whoever holds the account signs in to read or share it, and the people you list get no access. The call order isn't an emergency line, and we can't promise when we'd ring. We always email the account owner about a new report.
+
 **Uptime monitoring (Pro and above).** Connect your own UptimeRobot account under Dashboard → Integrations → Uptime monitoring (the free UptimeRobot plan checks every 5 minutes). Hebrides creates monitors for your verified sites in your account, shows whether each is up or down (on the Integrations card and next to each site under Assets → monitored sites), and sends one message (email, plus Slack/Teams if set) when a site goes down and one when it recovers. Your monitors and UptimeRobot's terms stay with your account; disconnecting here does not delete them.
 
 **Cancelling a scan.** Open a scan that hasn't finished and choose Cancel. One that is running starts no new tools after about half a minute, but checks already under way finish first, which can take a few minutes. Nothing it found is kept.
@@ -267,7 +269,10 @@ during them:
   (CycloneDX or SPDX 2, in JSON) under Threat Watch. We check each part's version
   against published flaws about once a day, say which are being used in attacks
   and which version fixes them, and email you when a new one is. Parts we couldn't
-  check are counted, so a short list is never mistaken for an all-clear.
+  check are counted, so a short list is never mistaken for an all-clear. Your
+  build can send its own list each time, with the packaged GitHub Action
+  (`mode: parts-list`) or `POST /api/v1/software-lists`, using an API key with
+  "Send software parts lists" ticked.
 - **DMARC aggregate (RUA) reports** (E-66) — the half of the retired NCSC Mail
   Check a DNS lookup can't give you. A DNS check only tells you a DMARC record
   exists and its policy; the daily aggregate reports mailbox providers send to

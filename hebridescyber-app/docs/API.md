@@ -62,8 +62,9 @@ Each key carries scopes, chosen when you create it and changeable later under
 | `scans:read` | `GET /api/v1/scans`, `GET /api/v1/scans/{id}` and its sub-resources, `GET /api/v1/targets/{host}/trend`, `POST /api/v1/dependency-diff` |
 | `scans:write` | `POST /api/v1/scans` |
 | `findings:read` | `GET /api/v1/findings` |
-| `threats:read` | `GET /api/v1/threats` and its sub-resources (Agency and Lookout Assured) |
+| `threats:read` | `GET /api/v1/threats` and its sub-resources (Agency and Lookout Assured), `GET /api/v1/software-lists` (Pro and up) |
 | `threats:write` | `PATCH /api/v1/threats/{slug}/exposures/{id}` (opt-in, never a default) |
+| `software:write` | `POST /api/v1/software-lists` (Pro and up; opt-in, never a default) |
 | `summary:read` | `GET /api/v1/summary` (opt-in, never a default) |
 | `sites:read` | `GET /api/v1/sites` (opt-in, never a default) |
 | `sites:write` | `POST /api/v1/sites` (opt-in, never a default) |
@@ -195,6 +196,34 @@ This used to run the scan inline and return the finished report in the same
 call. It doesn't anymore — the packaged GitHub Action and both CI examples
 below already poll `GET /api/v1/scans/{id}` for you; update any integration
 that parsed `score`/`findings` directly off the `POST` response.
+
+**Retrying safely.** Send an `Idempotency-Key` header with a value of your own
+for each new scan, such as a UUID (1 to 200 printable characters). If the
+request times out, send it again with the same key: you get the first answer
+again, with `Idempotency-Replayed: true`, and no second scan.
+
+```bash
+curl -X POST https://www.hebridescyber.co.uk/api/v1/scans \
+  -H "Authorization: Bearer $HEBRIDES_CYBER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 7f9c2ba4-e88f-4a3e-9d5b-0c1d2e3f4a5b" \
+  -d '{"target_url": "https://example.com"}'
+```
+
+- The replayed answer is the first one, so its `status` is what it was then.
+  Poll `GET /api/v1/scans/{id}` for the present state.
+- Keys belong to your account and last 24 hours. After that the same key starts
+  a new scan.
+- Only a successful answer is kept. After an error, retry with the same key.
+- A retry is a request like any other: the API key, its scope and the rate limit
+  are checked first, and it counts towards the rate limit. It doesn't count as
+  another scan.
+- `409` `idempotency_in_progress`: the first request hasn't finished. Wait for
+  `Retry-After`. `422` `idempotency_key_reused`: the key was used for a different
+  request. `503` `idempotency_unavailable`: we couldn't check the key, so nothing
+  was started.
+- We keep a SHA-256 of the key and of the request, and the answer without its
+  `target_url`.
 
 ### `GET /api/v1/scans`
 
@@ -1338,14 +1367,15 @@ settings always fail. `sarif-file` writes the findings for GitHub code scanning.
 
 Outputs `score`, `report-url`, `new-finding-count`, `compared-to-previous-scan`;
 `mode: dependencies` runs the pull-request dependency check (see
-`POST /api/v1/dependency-diff`). See [`action/README.md`](../../action/README.md).
+`POST /api/v1/dependency-diff`), and `mode: parts-list` sends the build's SBOM
+(see `/api/v1/software-lists`). See [`action/README.md`](../../action/README.md).
 **Don't point customers at it yet:** it runs whatever is on `master`, has no
 version tag, and other accounts can only `uses:` it while this repository is
 public. Until `action/` has its own public repository, use the GitHub Actions
 template on `/docs/ci`.
 
-`src/lib/githubActionApi.test.ts` runs the Action against the real scan and
-dependency routes, so renaming a field it reads fails our build, not a
+`src/lib/githubActionApi.test.ts` runs the Action against the real scan,
+dependency and parts list routes, so renaming a field it reads fails our build, not a
 customer's.
 
 ---
@@ -1359,6 +1389,7 @@ customer's.
 | `402` | Free-tier scan limit used up — `{ "code": "free_tier_exhausted" }`. Subscribe to a plan to run more; admin accounts are exempt |
 | `403` | Domain not verified for this account, or scan belongs to someone else; `{ "code": "insufficient_scope" }` for a key without the scope the route needs; `{ "code": "plan_required" }` when the account's plan doesn't include the route |
 | `404` | Scan not found |
+| `409`, `422`, `503` | From `POST /api/v1/scans` with an `Idempotency-Key`: see "Retrying safely" there |
 | `429` | Rate limit exceeded — see the `Retry-After` header |
 | `500` | Could not queue the scan (e.g. a transient database error) — nothing was created, retry the `POST` |
 
@@ -1398,11 +1429,22 @@ Session-authenticated, the customer's own reports only. `GET /api/lookout/report
 
 `GET /api/lookout/report-docx?id={id}` returns the same published report as a Word file, with the same access rules and rate limit as the PDF.
 
+### `GET /POST /api/lookout/contacts`, `PUT /DELETE /api/lookout/contacts/{id}`
+
+Who we contact at your organisation. Logged-in session only, your own account's contacts only.
+
+- `GET` → `{ "contacts": [], "limit": 10 }`, the call list first.
+- `POST { "name", "role", "email", "phone", "gets_reports", "urgent_order" }` → `201 { "contact" }`. A contact needs an email address or a phone number. `gets_reports` needs an email address: they are told when a report is published, with nothing from the report in the email. `urgent_order` (1 to 10, or `null`) needs a phone number: it is the order we ring people about something urgent, not a promise of when. `409` when someone else has that place.
+- `PUT /{id}` replaces a contact with what you send. `DELETE /{id}` removes it (`204`). Another account's contact is `404`.
+- 60 changes an hour, then `429`.
+
+A contact gets no access to the account.
+
 **Admin report routes** (admin session only):
 
 - `GET /api/admin/lookout/reports?customer=<email or user id>` lists up to 100 reports, newest first; each row carries `customer_email`.
 - `POST /api/admin/lookout/reports { "customer", "period_days" }` creates a draft prefilled from the customer's estate ranking and the period's drift. `customer` is the customer's **sign-up email** (exact, case-insensitive match) or **user id**. Unknown email: `404` ("No account uses …"); neither an email nor an id: `400`; more than one account matches: use the user id.
-- `GET /api/admin/lookout/reports/{id}` returns the report and items. `PATCH` takes `summary`, `items` (`id`, `included`, `priority`, `analyst_note`, `business_impact`, `fix_owner`) and `status` (`published` or `draft`). A published report can go back to draft until the customer acknowledges it; after that it is frozen.
+- `GET /api/admin/lookout/reports/{id}` returns the report, its items and the customer's `contacts` (call list first; `null` if they couldn't be read). `PATCH` takes `summary`, `items` (`id`, `included`, `priority`, `analyst_note`, `business_impact`, `fix_owner`) and `status` (`published` or `draft`). A published report can go back to draft until the customer acknowledges it; after that it is frozen. Publishing emails the account owner and every contact with `gets_reports` that a report is ready, and the answer's `notice` says how that went: `{ "owner": true, "contacts": { "sent", "failed" } }`. A failed email never stops a report being published.
 - `GET /api/admin/lookout/report-pdf?id={id}` previews any report as PDF, drafts included and marked DRAFT.
 
 ## Device agent (`/api/agent/*`)
@@ -1810,6 +1852,60 @@ while the board is paused, and 600 requests an hour per account (`429` with
   with `=`, `+`, `-` or `@` are prefixed so a spreadsheet won't run them.
   Audited once per download as `audit_log.exported`. Events recorded without an
   account, which includes many from before this log existed, aren't in either.
+
+### `/api/v1/software-lists` (API keys)
+
+Software parts lists (SBOMs), so a build can send the list of what it ships. Pro
+and up, your own account's lists only. `403 { "code": "insufficient_scope" }` or
+`{ "code": "plan_required" }`, `404` while Threat Watch is off, `503 { "code":
+"paused" }` while it is paused, and `429` with `Retry-After`: 600 requests an
+hour, shared with `/api/v1/threats`, and 30 checks an hour, shared with the page.
+
+- `GET` (`threats:read`) returns `{ "lists": [], "limit": 10 }`, by name.
+- `POST { "name", "sbom" }` (`software:write`) returns `201 { "list" }`. `sbom` is
+  the CycloneDX or SPDX 2 document itself, as JSON. The request can be up to 11 MB
+  (`413` past that, in plain text) and 2,000 parts are checked. Only each part's
+  registry, name and version are kept. The same name replaces the list. A file
+  that can't be read is a `400` that says why; an eleventh list is
+  `400 { "code": "list_limit" }`.
+
+```bash
+npm sbom --package-lock-only --sbom-format cyclonedx > sbom.json
+jq '{name: "Web shop", sbom: .}' sbom.json |
+  curl -X POST https://www.hebridescyber.co.uk/api/v1/software-lists \
+    -H "Authorization: Bearer $HEBRIDES_CYBER_API_KEY" \
+    -H "Content-Type: application/json" --data-binary @-
+```
+
+```json
+{
+  "list": {
+    "id": "…", "name": "Web shop", "format": "cyclonedx",
+    "status": "checked",
+    "checked_at": "2026-12-28T10:00:00.000Z", "check_failed_at": null, "updated_at": "2026-12-28T10:00:00.000Z",
+    "parts": {
+      "total": 412, "checked": 398, "couldnt_check": 14,
+      "couldnt_check_reasons": { "no_package_url": 12, "no_version": 2, "unsupported_source": 0, "over_limit": 0 }
+    },
+    "flaws": { "total": 3, "critical": 0, "high": 1, "medium": 2, "low": 0, "unknown_severity": 0, "exploited": 1 },
+    "affected": [
+      {
+        "ecosystem": "npm", "name": "lodash", "version": "4.17.0", "fixed_version": "4.17.21",
+        "flaws": [{ "id": "GHSA-…", "cve_ids": ["CVE-…"], "severity": "high", "exploited": true, "summary": "…" }]
+      }
+    ]
+  }
+}
+```
+
+**Read `status` before the counts.** The list is saved, with a `201`, even when
+the check fails: `status` is then `check_failed`, and `flaws` and `affected` are
+`null`, or in a `GET` the last good result with its own `checked_at`.
+`not_checked` means no check has finished. `exploited` is `null` when CISA's list
+couldn't be read. None of these means clean.
+
+An exploited flaw found this way is alerted at once, because nobody is looking at
+a page. Each is alerted once, however many builds send it.
 
 ## Asset register (`/api/asset-register/*`)
 

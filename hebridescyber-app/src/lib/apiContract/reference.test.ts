@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { OPERATIONS, toSchema } from "./openapi";
+import { OPERATIONS, buildOpenApi, toSchema } from "./openapi";
 import { fields, referenceGroups, typeText } from "./reference";
 
 const rows = (schema: z.ZodType) => fields(toSchema(schema) as Parameters<typeof fields>[0]).map((f) => [f.name, f.type, f.required, f.description]);
@@ -51,5 +51,12 @@ describe("the reference", () => {
     expect(list.params.find((p) => p.name === "limit")).toMatchObject({ place: "query", type: "whole number, 1 to 100; 20 unless you say", required: false });
     const scan = referenceGroups().flatMap((g) => g.entries).find((e) => e.id === "getScan")!;
     expect(scan.params[0]).toMatchObject({ place: "path", name: "id", required: true });
+  });
+
+  it("lists optional headers, on the page and in the file", () => {
+    const create = referenceGroups().flatMap((g) => g.entries).find((e) => e.id === "createScan")!;
+    expect(create.headers).toMatchObject([{ name: "Idempotency-Key", type: "text, up to 200 characters", required: false }]);
+    const doc = buildOpenApi("https://x.test") as { paths: Record<string, Record<string, { parameters: unknown[] }>> };
+    expect(doc.paths["/api/v1/scans"].post.parameters).toMatchObject([{ in: "header", name: "Idempotency-Key", required: false }]);
   });
 });

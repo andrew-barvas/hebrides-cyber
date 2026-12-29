@@ -8,6 +8,7 @@ import { useAppSession } from "@/components/app-shell/AppShell";
 import { Telescope } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { LookoutContacts } from "@/components/LookoutContacts";
 import { LookoutSetup } from "@/components/LookoutSetup";
 import { isLookoutPlan } from "@/lib/planAccess";
 import { PageHeader } from "@/components/ui/page-header";
@@ -60,6 +61,8 @@ export default function LookoutReportsPage() {
           ))}
         </ul>
       )}
+      {/* Lookout is also sold by hand, so having a report counts as much as the plan. */}
+      {accessToken && (isLookoutPlan(plan) || (rows?.length ?? 0) > 0) && <LookoutContacts token={accessToken} />}
     </>
   );
 }

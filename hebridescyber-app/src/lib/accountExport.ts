@@ -98,6 +98,9 @@ export const EXPORTED_TABLES: Record<string, ExportSpec> = {
   questionnaire_answers: {},
   trust_documents: { omit: ["object_key"] },
 
+  // Who we contact about Lookout
+  lookout_contacts: {},
+
   // Connections, without what signs them in
   api_keys: {},
   webhooks: { omit: ["url"] },
@@ -126,6 +129,7 @@ export const EXCLUDED_TABLES: Record<string, string> = {
   dmarc_ingest_tokens: SECRET,
   engagement_secrets: SECRET,
 
+  api_idempotency_keys: WORKING,
   scan_jobs: WORKING,
   version_reads: WORKING,
   report_shares: WORKING,

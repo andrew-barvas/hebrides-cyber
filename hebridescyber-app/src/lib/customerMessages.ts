@@ -38,6 +38,7 @@ export const MESSAGE_GROUPS: readonly MessageGroup[] = [
       { id: "weekly-fix", title: "One thing to fix", when: "Once a week, when there is something worth fixing.", goesTo: OWNER, control: { switch: "notify_weekly_fix" } },
       { id: "monthly-digest", title: "Monthly score digest", when: "Once a month, with the latest score for each site.", goesTo: OWNER, control: { note: `${ALWAYS} on a paid plan` } },
       { id: "scheduled-report", title: "Scheduled reports", when: "On the days you choose.", goesTo: "Email to the people you list", control: { note: "Only the reports you set up", settings: true } },
+      { id: "lookout-report", title: "Lookout report ready", when: "We publish a Lookout report for you.", goesTo: `${OWNER}, and to the Lookout contacts you choose`, control: { note: ALWAYS } },
       { id: "assigned", title: "Finding assigned", when: "Someone gives a finding to a colleague to fix.", goesTo: "Email to that colleague", control: { note: ALWAYS } },
       { id: "plan-item-done", title: "Fix plan item done", when: "Someone you sent a fix plan to marks an item as done.", goesTo: OWNER, control: { note: ALWAYS } },
     ],

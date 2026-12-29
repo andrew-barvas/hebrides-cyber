@@ -2320,6 +2320,16 @@ the version that fixes them.
   or Teams if connected (`software_flaws`, which has its own switch). If nothing
   can be delivered it is tried again at the next check. Other new flaws show on
   the page only.
+- **From a build:** `POST /api/v1/software-lists`, or `mode: parts-list` in the
+  packaged Action, replaces the list of the same name. The whole file is sent and
+  read by the server, which keeps the same three things. It needs the
+  `software:write` scope (migration 180), which no key has until someone chooses
+  it: `threats:write` keys were given out to change exposures, not to replace
+  lists. Both ways in share `saveSoftwareList`, with one difference. A page
+  upload marks exploited flaws as seen, because the owner is looking at them. A
+  build's upload alerts straight away, and can't leave it for the daily check:
+  each upload resets `checked_at`, so a list sent every day would never be due.
+  `told_flaws` is kept when a build replaces a list, so nobody is told twice.
 - **Not built:** lists shared with a team or a client, SPDX 3, XML, and Linux distribution packages.
 - **A match is not proof.** It says the part's version has a published flaw, not
   that the software uses the part in a way that can be attacked.

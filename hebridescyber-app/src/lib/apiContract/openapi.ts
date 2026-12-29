@@ -30,6 +30,8 @@ import {
   scanReportSchema,
   siteAddedSchema,
   siteListSchema,
+  softwareListSavedSchema,
+  softwareListsSchema,
   summarySchema,
   SEVERITIES,
   threatListSchema,
@@ -51,6 +53,8 @@ export type Operation = {
   /** What a path parameter means here, when PATH_PARAMS says something else. */
   pathParams?: Record<string, string>;
   query?: Param[];
+  /** Optional request headers, besides Authorization. */
+  headers?: Param[];
   body?: { schema: z.ZodType };
   /** The success status and what comes with it. */
   ok: { status: 200 | 201 | 202; description: string; json?: z.ZodType; files?: Record<string, string> };
@@ -115,9 +119,10 @@ export const OPERATIONS: Operation[] = [
   {
     method: "post", path: "/api/v1/scans", id: "createScan", scope: "scans:write",
     summary: "Queue a scan of a site you've verified",
-    description: "Returns at once. Poll getScan, or register a webhook for scan.completed and scan.failed.",
+    description: "Returns at once. Poll getScan, or register a webhook for scan.completed and scan.failed. To retry safely, send an Idempotency-Key: a retry gets the first answer again, with the header Idempotency-Replayed: true. 409 means the first request is still running, 422 that the key was used for a different request, and 503 that we couldn't check the key, so nothing was started.",
+    headers: [{ name: "Idempotency-Key", description: "Your own unique value for this request, such as a UUID. Send the same one when you retry. Kept for 24 hours.", schema: text({ minLength: 1, maxLength: 200 }) }],
     body: { schema: z.object({ target_url: z.string().url() }) },
-    ok: { status: 202, description: "Queued, or already under way.", json: scanQueuedSchema }, errors: [400, 401, 402, 403, 429],
+    ok: { status: 202, description: "Queued, or already under way.", json: scanQueuedSchema }, errors: [400, 401, 402, 403, 409, 422, 429, 503],
   },
   {
     method: "get", path: "/api/v1/scans/{id}", id: "getScan", scope: "scans:read",
@@ -228,7 +233,7 @@ export const OPERATIONS: Operation[] = [
   {
     method: "get", path: "/api/v1/threats", id: "listThreats", scope: "threats:read",
     summary: "Published threats, with how many of your assets each affects",
-    description: "Agency and Lookout Assured plans, as every Threat Watch route.",
+    description: "Agency and Lookout Assured plans, as every /api/v1/threats route.",
     query: [{ name: "status", schema: oneOf(["affects_me"]) }, ...paging],
     ok: { status: 200, description: "Threats that affect you first, then newest.", json: threatListSchema }, errors: threatErrors,
   },
@@ -269,6 +274,24 @@ export const OPERATIONS: Operation[] = [
     ok: { status: 200, description: "The document.", files: { "application/vnd.cyclonedx+json": "CycloneDX 1.5 VEX" } }, errors: threatErrors.filter((s) => s !== 400),
   },
   {
+    method: "get", path: "/api/v1/software-lists", id: "listSoftwareLists", scope: "threats:read",
+    summary: "Your software parts lists, with the known flaws in each",
+    description: "Pro plan and above. Each list is checked again about once a day.",
+    ok: { status: 200, description: "Your lists, by name.", json: softwareListsSchema }, errors: [401, 403, 404, 429, 503],
+  },
+  {
+    method: "post", path: "/api/v1/software-lists", id: "sendSoftwareList", scope: "software:write",
+    summary: "Send a software parts list (SBOM) from a build, and check it",
+    description: "Pro plan and above. The same name replaces a list. We keep each part's registry, name and version, and nothing else from the file. The list is saved even when the check fails: status is then check_failed, which is never a clean result. 30 checks an hour, shared with the dashboard.",
+    body: {
+      schema: z.object({
+        name: z.string().max(120).describe("What the list is for, such as the product's name. Keep it the same from build to build."),
+        sbom: z.record(z.string(), z.unknown()).describe("The CycloneDX or SPDX 2 document, as JSON. Up to 10 MB."),
+      }),
+    },
+    ok: { status: 201, description: "Saved. Read status before the counts.", json: softwareListSavedSchema }, errors: [400, 401, 403, 404, 429, 503],
+  },
+  {
     method: "get", path: "/api/v1/engagements", id: "listEngagements", scope: "engagements:read", unlaunched: true,
     summary: "Your penetration tests, newest first",
     description: "Read-only: a key can't start, extend or widen a test. 120 requests an hour across the penetration test routes.",
@@ -305,6 +328,7 @@ export const ERROR_TEXT: Record<number, string> = {
   403: "Not yours, not on your plan, the site isn't verified, or the key lacks the scope (insufficient_scope).",
   404: "Not found, or not yours.",
   409: "It can't be done in its present state.",
+  422: "The Idempotency-Key was already used for a different request.",
   429: "Too many requests. Wait for the Retry-After header.",
   500: "Our fault. Safe to try again.",
   502: "A service we asked didn't answer. This is never a clean result.",
@@ -338,7 +362,7 @@ function toOperation(op: Operation): Json {
     ...(op.retiring ? { deprecated: true } : {}),
     // The scheme is an HTTP bearer token; since OpenAPI 3.1 its list names the scopes needed.
     security: [{ apiKey: [op.scope] }],
-    parameters: [...pathParams, ...(op.query ?? []).map((q) => ({ in: "query", required: false, ...q }))],
+    parameters: [...pathParams, ...(op.query ?? []).map((q) => ({ in: "query", required: false, ...q })), ...(op.headers ?? []).map((h) => ({ in: "header", required: false, ...h }))],
     ...(op.body ? { requestBody: { required: true, content: { "application/json": { schema: toSchema(op.body.schema) } } } } : {}),
     responses: { ...same, [op.ok.status]: { description: op.ok.description, content }, ...Object.fromEntries(errors) },
   };

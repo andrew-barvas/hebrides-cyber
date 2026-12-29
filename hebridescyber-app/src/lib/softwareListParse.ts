@@ -103,12 +103,15 @@ function spdxParts(doc: Json): Read[] | null {
     });
 }
 
-export function parseSoftwareList(raw: string): SoftwareListParse {
-  let doc: unknown;
-  try {
-    doc = JSON.parse(raw.replace(/^\uFEFF/, ""));
-  } catch {
-    return { ok: false, error: "That isn't a JSON file. Export the list as CycloneDX or SPDX in JSON." };
+/** `raw` is the file's text, or the document itself when it arrived inside a JSON request. */
+export function parseSoftwareList(raw: unknown): SoftwareListParse {
+  let doc = raw;
+  if (typeof raw === "string") {
+    try {
+      doc = JSON.parse(raw.replace(/^\uFEFF/, ""));
+    } catch {
+      return { ok: false, error: "That isn't a JSON file. Export the list as CycloneDX or SPDX in JSON." };
+    }
   }
   if (!isObject(doc)) return { ok: false, error: "That file isn't a software parts list." };
   let format: SoftwareListFormat;
