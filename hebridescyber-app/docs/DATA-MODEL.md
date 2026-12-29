@@ -27,7 +27,7 @@ service-role key. Isolation is tested on real Postgres in
 | `081_drop_cve_index_tables.sql` | #268 | Drops `cve_cpe_matches`, `cve_records`, `cve_index_state` and the `replace_cve_batch` function (all from 069). The CPE → CVE index is now gzipped objects in the private Supabase Storage bucket `cve-index` (Azure Blob optional), so it no longer counts toward the database's 500 MB |
 | `082_offensive_authorization_expiry.sql` | #280 | Sets `expires_at = now() + 30 days` on every unrevoked `offensive_scan_authorizations` row that had none. New authorizations must carry an expiry at most 30 days out (enforced in the API) |
 | `176_engagement_records.sql` | Dec 2026 | Engagement edits in one transaction each, with a version an approval must name; everyone who edited an engagement or report since it was last approved; the terms a customer agreed to (`offensive_scan_authorizations.agreed`); published report versions can't be deleted by themselves; staff ids, approval columns and re-check plans hidden from accounts |
-| `181_scope_additions.sql` | Dec 2026 | Adding a system to a running test: `engagement_scope_requests` (asked, signed, approved), `engagement_scope_versions` (the whole scope after each change, kept as written) and `engagement_scope_hosts.joined_at`, with one function for each step. Both tables are service role only |
+| `184_scope_additions.sql` | Dec 2026 | Adding a system to a running test: `engagement_scope_requests` (asked, signed, approved), `engagement_scope_versions` (the whole scope after each change, kept as written) and `engagement_scope_hosts.joined_at`, with one function for each step. Both tables are service role only |
 
 ## Device agent tables (migration 086, P1-5)
 
