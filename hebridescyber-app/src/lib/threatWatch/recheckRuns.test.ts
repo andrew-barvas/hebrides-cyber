@@ -47,7 +47,7 @@ describe("findPreviousFindings", () => {
     const db = memoryDb({ [table]: [recheck] });
     // The in-memory database has no joins, so the scans query is answered here, newest first.
     const scans: Record<string, unknown> = { then: (done: (v: unknown) => unknown) => done({ data: [scan("s2", "recheck"), scan("s1", "full")], error: null }) };
-    for (const m of ["select", "eq", "neq", "lt", "order", "limit"]) scans[m] = () => scans;
+    for (const m of ["select", "eq", "neq", "lt", "ilike", "order", "limit"]) scans[m] = () => scans;
     const client = { from: (name: string) => (name === "scans" ? scans : db.client.from(name)) };
     expect(await findPreviousFindings(client as never, "o1", "s3", "https://a.example", at(3))).toEqual([{ title: "full" }]);
   });

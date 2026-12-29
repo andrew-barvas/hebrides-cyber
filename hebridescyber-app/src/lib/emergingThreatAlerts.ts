@@ -66,7 +66,6 @@ const NVD_RETRY_DELAY_MS = 30_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** GHSA aliases followed per CVE — a CVE rarely has more than one or two. */
 const MAX_GHSA_ALIASES = 5;
-const MAX_SCANS_PER_OWNER = 500;
 
 type Sleep = (ms: number) => Promise<void>;
 const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -208,17 +207,10 @@ export type HostScan = {
 /** Each host's latest completed scan within SCAN_LOOKBACK_DAYS, with what it saw. */
 export async function loadLatestHostScans(supabase: SupabaseClient, ownerId: string, now: Date): Promise<HostScan[]> {
   const since = new Date(now.getTime() - SCAN_LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const { data: scans, error } = await supabase
-    .from("scans")
-    .select("id, target_url, created_at, status")
-    .eq("owner", ownerId)
-    .in("status", EVIDENCE_STATUSES)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(MAX_SCANS_PER_OWNER);
-  if (error) throw new Error(`Could not load scans: ${error.message}`);
+  const scans = await readAllRows<ScanCandidate & { status: string }>(() => supabase.from("scans").select("id, target_url, created_at, status").eq("owner", ownerId).in("status", EVIDENCE_STATUSES).gte("created_at", since));
+  if (!scans.ok) throw new Error(`Could not load scans: ${scans.error.message}`);
 
-  const candidates = await scansWithEvidence(supabase, (scans ?? []) as Array<ScanCandidate & { status: string }>).catch((err) => {
+  const candidates = await scansWithEvidence(supabase, scans.rows).catch((err) => {
     throw new Error(`Could not load scan results: ${(err as Error).message}`);
   });
   const latest = latestScanPerHost(candidates);

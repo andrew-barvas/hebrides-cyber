@@ -236,7 +236,7 @@ describe("syncFindingLifecycle", () => {
     const from = vi.fn((table: string) => {
       if (table === "audit_logs") return { insert };
       const builder: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "neq", "lt", "order"]) builder[m] = () => builder;
+      for (const m of ["select", "eq", "neq", "lt", "ilike", "order"]) builder[m] = () => builder;
       if (table === "finding_lifecycle") {
         builder.eq = () => builder;
         builder.limit = () => builder;

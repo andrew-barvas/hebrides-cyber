@@ -23,7 +23,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAuditEvent } from "../audit";
 import { isMissingSchemaError } from "../dbErrors";
 import { loadScanEvidence } from "../scanEvidence";
-import { latestScanPerHost, type ScanCandidate } from "../emergingThreats";
+import { latestScanOfEachSite } from "../latestScans";
 import { loadEligibleOwners } from "../emergingThreatAlerts";
 import { triggerOnDemandWorkflow, triggerPortToolsWorkflow } from "../onDemandScanTrigger";
 import { isDomainVerified, validateNoSsrf } from "../ownership";
@@ -87,10 +87,9 @@ const realDeps: RecheckDeps = { isDomainVerified, validateNoSsrf, checkRateLimit
 export const hostOfAssetKey = (key: string) => key.replace(/:\d+\/[a-z]+$/, "");
 
 async function targetUrlFor(supabase: SupabaseClient, ownerId: string, host: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
-  const { data, error } = await supabase.from("scans").select("id, target_url, created_at").eq("owner", ownerId).eq("status", "completed").order("created_at", { ascending: false }).limit(200);
-  if (error) return { ok: false, error: error.message };
-  const latest = latestScanPerHost((data ?? []) as ScanCandidate[]).get(host) as { target_url?: string } | undefined;
-  return { ok: true, url: latest?.target_url ?? `https://${host}` };
+  const scans = await latestScanOfEachSite(supabase, ownerId);
+  if (!scans.ok) return { ok: false, error: scans.error.message };
+  return { ok: true, url: scans.byHost.get(host)?.target_url ?? `https://${host}` };
 }
 
 const failed = (status: RecheckFailure["status"], error: string, code?: string): RecheckFailure => ({ ok: false, status, error, ...(code ? { code } : {}) });

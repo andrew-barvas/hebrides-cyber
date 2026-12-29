@@ -104,7 +104,7 @@ describe("syncFindingLifecycle with consolidated duplicates", () => {
     const upsert = vi.fn().mockResolvedValue({ error: null });
     const from = vi.fn((table: string) => {
       const b: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "neq", "lt", "order"]) b[m] = () => b;
+      for (const m of ["select", "eq", "neq", "lt", "ilike", "order"]) b[m] = () => b;
       if (table === "finding_lifecycle") {
         b.limit = () => b;
         b.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(resolve);
