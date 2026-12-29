@@ -96,6 +96,14 @@ describe("WorkList", () => {
     await waitFor(() => expect(calls.filter((c) => c.method === "GET").length).toBeGreaterThanOrEqual(3));
   });
 
+  it("opens a scan finding's ticket on the scan that saw it", async () => {
+    list = body();
+    list!.items = list!.items.map((i) => (i.key === "scan-1" ? { ...i, ticket: null, ticketScanId: "saw-it" } : i)) as typeof list.items;
+    const r = await open();
+    fireEvent.click(r.scan.getByRole("button", { name: /Create ticket/ }));
+    await waitFor(() => expect(writes().map((w) => [w.url, w.body])).toEqual([["/api/scans/saw-it/create-ticket", { checkId: "tls.old" }]]));
+  });
+
   it("shows why a change was refused", async () => {
     const r = await open();
     write = { ok: false, status: 409, body: { error: "No tracker is connected." } };

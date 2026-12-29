@@ -2,17 +2,20 @@
 
 // /dashboard/lookout/<id> — one Lookout report: the engineer's summary, then
 // each finding in priority order with their note, the business impact and who
-// should fix it. "I've read this report" records the acknowledgement (it does
+// should fix it, and where it stands today, to assign, comment on, accept or
+// raise a ticket for (ReportItemWork.tsx). "I've read this report" records the acknowledgement (it does
 // not accept any risk). "Download PDF" gets the dated PDF with the estate
 // gallery (/api/lookout/report-pdf); the gallery also shows below.
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+
 import { LookalikeResponseKit } from "@/components/LookalikeResponseKit";
 import { useParams } from "next/navigation";
 import { useAppSession } from "@/components/app-shell/AppShell";
 import { PageHeader } from "@/components/ui/page-header";
 import { Button } from "@/components/ui/button";
 import EstateScreenshots from "@/components/EstateScreenshots";
-import type { ReportBreaches } from "@/lib/lookoutBreaches";
+import type { ReportBreaches } from "@/lib/lookoutBreaches";
+
 import ScoreTrend from "@/components/ScoreTrend";
 import { formatChange, type ReportTrends } from "@/lib/reportTrends";
 import { ThreatFixSection } from "@/components/threatWatch/ThreatFixSection";
@@ -22,6 +25,8 @@ import { CheckedSection } from "./CheckedSection";
 import { LastReportSection } from "./LastReportSection";
 import { LOOKALIKES_NOT_LOOKED, type ReportChecked } from "@/lib/lookoutCheckedText";
 import { ReportCopies, type ReportVersion } from "./ReportCopies";
+import { ReportItemWork, ReportWorkSummary, useReportWork } from "./ReportItemWork";
+import { countItemWork } from "@/lib/lookoutItemCounts";
 
 type Report = { id: string; period_start: string; period_end: string; status: string; summary: string; published_at: string | null; acknowledged_at: string | null };
 type Item = { id: string; host: string; severity: string; title: string; priority: number; analyst_note: string; business_impact: string; fix_owner: string };
@@ -38,6 +43,7 @@ export default function LookoutReportPage() {
   const [error, setError] = useState<string | null>(null);
   const [ackError, setAckError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const work = useReportWork(params?.id, accessToken);
 
   useEffect(() => {
     if (!accessToken || !params?.id) return;
@@ -85,6 +91,7 @@ export default function LookoutReportPage() {
   if (error) return <p role="alert" className="text-sm text-danger">{error}</p>;
   if (!data) return <p className="text-sm text-cybermuted">Loading…</p>;
   const { report, items } = data;
+  const now = work.data && work.data !== "error" ? work.data.items : [];
 
   return (
     <article className="space-y-6">
@@ -122,6 +129,7 @@ export default function LookoutReportPage() {
           <p className="text-xs text-cybermuted">{data.trends.sites.length > 1 ? "The chart is the average across your sites, week by week. " : ""}A site&apos;s score is from its latest scan.</p>
         </section>
       )}
+      <ReportWorkSummary work={work} counts={countItemWork(now)} />
       <ol className="space-y-4">
         {items.map((i) => (
           <li key={i.id} className="rounded-lg border border-cyberborder bg-cyberpanel p-4">
@@ -135,6 +143,7 @@ export default function LookoutReportPage() {
             {i.analyst_note && <p className="mt-2 whitespace-pre-line text-sm text-cybertext/90">{i.analyst_note}</p>}
             {i.business_impact && <p className="mt-2 text-sm text-cybertext/80"><strong>Why it matters:</strong> {i.business_impact}</p>}
             <p className="mt-1 text-xs text-cybermuted">Who fixes it: {FIX_OWNER_LABEL[i.fix_owner] ?? "To be agreed"}</p>
+            {accessToken && now.filter((w) => w.itemId === i.id).map((w) => <ReportItemWork key={w.itemId} title={i.title} item={w} work={work} token={accessToken} />)}
           </li>
         ))}
       </ol>

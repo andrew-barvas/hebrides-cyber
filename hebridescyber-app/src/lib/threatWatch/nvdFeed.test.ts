@@ -49,6 +49,29 @@ describe("the recorded answers", () => {
   });
 });
 
+describe("makers added on 2026-12-29", () => {
+  const NOW_29 = new Date("2026-12-29T12:00:00Z");
+  it("reads the critical IBM flaw that was missed", () => {
+    expect(read("psirt@us.ibm.com", NOW_29).candidates[0]).toMatchObject({ vendor: "IBM", cveId: "CVE-2026-13261", title: expect.stringMatching(/^IBM /), signal: "critical", source: { url: "https://www.ibm.com/support/pages/node/7301977" } });
+  });
+
+  it("calls HPE by its short name in a title, and by CISA's in the filter", () => {
+    const [c] = read("security-alert@hpe.com", NOW_29).candidates;
+    expect(c.vendor).toBe("Hewlett Packard Enterprise (HPE)");
+    expect(c.title).toMatch(/^HPE (?!.*HPE)/);
+    const two = [{ affectedData: ["Widget", "Gadget"].map((product) => ({ product, versions: [{ version: "1.0", status: "affected" }] })) }];
+    expect(parseNvdPage({ totalResults: 1, vulnerabilities: [{ cve: record({ affected: two }) }] }, vendor("security-alert@hpe.com"), NOW).candidates[0].product).toBe("HPE Widget, Gadget");
+  });
+
+  it("links NVD when the maker has one page for every advisory, so each flaw gets its own draft", () => {
+    expect(read("cve@jetbrains.com", NOW_29).candidates[0]).toMatchObject({ vendor: "JetBrains", source: { url: "https://nvd.nist.gov/vuln/detail/CVE-2026-136858" } });
+  });
+
+  it("lists each source once", () => {
+    expect(new Set(NVD_VENDORS.map((v) => v.source.toLowerCase())).size).toBe(NVD_VENDORS.length);
+  });
+});
+
 describe("a range with an end we can't use", () => {
   it("is never written as if it were one version", () => {
     const affected = [{ affectedData: [{ product: "Widget", versions: [{ status: "affected", version: "7.0.1", lessThanOrEqual: "7.0.*" }, { status: "affected", version: "8.0", lessThan: "*" }, { status: "affected", version: "9.1.2" }] }] }];

@@ -69,3 +69,19 @@ and never shows "Nothing to do" for a list with a part missing.
 - A ticket for a penetration-test finding isn't closed for you.
 - At most 500 threats are read. Past that the list says it isn't complete.
 - Asking for a retest is done on the engagement page, where permission is given.
+
+## Acting from a Lookout report
+
+Each item of a sent Lookout report shows where it stands today, with the same
+controls: who is fixing it, a ticket, comments and accepting the risk
+(`ReportItemWork.tsx`, `GET /api/lookout/reports/<id>/work`, `lookoutItemWork.ts`).
+
+- The report is the copy kept when it was sent. Its text, PDF and history never
+  change. Today's state is read beside it and is left out when printed.
+- Nothing new is stored. An item is matched to its finding by host and check, or to
+  its exposure by id, and each change goes to that product's own route.
+- An item we hold no record of, or that the newest scan reports under another
+  check's name, says so. It is never shown as fixed.
+- If today's state can't be read the report still opens, with a note.
+- Accepting the risk of a threat needs a second person, so that happens on the
+  threat's own page.

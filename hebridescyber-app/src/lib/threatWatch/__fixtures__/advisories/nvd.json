@@ -1593,5 +1593,362 @@
     }
    }
   ]
+ },
+ "psirt@us.ibm.com": {
+  "resultsPerPage": 1,
+  "startIndex": 0,
+  "totalResults": 1,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "timestamp": "2026-12-29T13:25:32.021",
+  "vulnerabilities": [
+   {
+    "cve": {
+     "id": "CVE-2026-13261",
+     "sourceIdentifier": "psirt@us.ibm.com",
+     "published": "2026-12-23T16:19:45.103",
+     "lastModified": "2026-12-23T16:19:45.253",
+     "vulnStatus": "Awaiting Analysis",
+     "cveTags": [],
+     "affected": [
+      {
+       "source": "psirt@us.ibm.com",
+       "affectedData": [
+        {
+         "vendor": "IBM",
+         "product": "Security Verify Access",
+         "cpes": [
+          "cpe:2.3:a:ibm:security_verify_access:10.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:ibm:security_verify_access:10.0.0:*:*:*:*:*:*:*"
+         ],
+         "versions": [
+          {
+           "version": "10.0",
+           "lessThanOrEqual": "10.0.9.4 Interim Fix 001",
+           "versionType": "semver",
+           "status": "affected"
+          }
+         ]
+        },
+        {
+         "vendor": "IBM",
+         "product": "Verify Identity Access",
+         "cpes": [
+          "cpe:2.3:a:ibm:verify_identity_access:11.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:ibm:verify_identity_access:11.0.0:*:*:*:*:*:*:*",
+          "cpe:2.3:a:ibm:verify_identity_access:11.0.3.2:interim_fix_001:*:*:*:*:*:*"
+         ],
+         "versions": [
+          {
+           "version": "11.0",
+           "lessThanOrEqual": "11.0.3.2 Interim Fix 001",
+           "versionType": "semver",
+           "status": "affected"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "metrics": {
+      "cvssMetricV31": [
+       {
+        "source": "psirt@us.ibm.com",
+        "type": "Primary",
+        "cvssData": {
+         "version": "3.1",
+         "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+         "baseScore": 9.1,
+         "baseSeverity": "CRITICAL",
+         "attackVector": "NETWORK",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "NONE",
+         "userInteraction": "NONE",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "HIGH",
+         "integrityImpact": "HIGH",
+         "availabilityImpact": "NONE"
+        },
+        "exploitabilityScore": 3.9,
+        "impactScore": 5.2
+       }
+      ],
+      "ssvcV203": [
+       {
+        "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+        "ssvcData": {
+         "timestamp": "2026-12-23T15:42:25.045275Z",
+         "id": "CVE-2026-13261",
+         "options": [
+          {
+           "exploitation": "none"
+          },
+          {
+           "automatable": "yes"
+          },
+          {
+           "technicalImpact": "total"
+          }
+         ],
+         "role": "CISA Coordinator",
+         "version": "2.0.3"
+        }
+       }
+      ]
+     },
+     "weaknesses": [
+      {
+       "source": "psirt@us.ibm.com",
+       "type": "Primary",
+       "description": [
+        {
+         "lang": "en",
+         "value": "CWE-862"
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "https://www.ibm.com/support/pages/node/7301977",
+       "source": "psirt@us.ibm.com"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "security-alert@hpe.com": {
+  "resultsPerPage": 1,
+  "startIndex": 0,
+  "totalResults": 1,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "timestamp": "2026-12-29T13:25:40.070",
+  "vulnerabilities": [
+   {
+    "cve": {
+     "id": "CVE-2026-133971",
+     "sourceIdentifier": "security-alert@hpe.com",
+     "published": "2026-11-25T23:17:21.570",
+     "lastModified": "2026-12-02T20:31:05.993",
+     "vulnStatus": "Awaiting Analysis",
+     "cveTags": [],
+     "affected": [
+      {
+       "source": "security-alert@hpe.com",
+       "affectedData": [
+        {
+         "vendor": "Hewlett Packard Enterprise (HPE)",
+         "product": "HPE Networking Management Software AirWave",
+         "defaultStatus": "affected",
+         "versions": [
+          {
+           "version": "8.3.0.0",
+           "lessThanOrEqual": "8.3.0.7",
+           "versionType": "semver",
+           "status": "affected"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "metrics": {
+      "cvssMetricV31": [
+       {
+        "source": "security-alert@hpe.com",
+        "type": "Secondary",
+        "cvssData": {
+         "version": "3.1",
+         "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+         "baseScore": 9.8,
+         "baseSeverity": "CRITICAL",
+         "attackVector": "NETWORK",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "NONE",
+         "userInteraction": "NONE",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "HIGH",
+         "integrityImpact": "HIGH",
+         "availabilityImpact": "HIGH"
+        },
+        "exploitabilityScore": 3.9,
+        "impactScore": 5.9
+       }
+      ],
+      "ssvcV203": [
+       {
+        "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+        "ssvcData": {
+         "timestamp": "2026-12-01T04:55:51.402102Z",
+         "id": "CVE-2026-133971",
+         "options": [
+          {
+           "exploitation": "none"
+          },
+          {
+           "automatable": "yes"
+          },
+          {
+           "technicalImpact": "total"
+          }
+         ],
+         "role": "CISA Coordinator",
+         "version": "2.0.3"
+        }
+       }
+      ]
+     },
+     "weaknesses": [
+      {
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "type": "Secondary",
+       "description": [
+        {
+         "lang": "en",
+         "value": "CWE-287"
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "https://csaf.arubanetworking.hpe.com/2026/hpe_networking_-_hpesbnw05186.txt",
+       "source": "security-alert@hpe.com"
+      },
+      {
+       "url": "https://support.hpe.com/hpesc/public/docDisplay?docId=hpesbnw05186en_us&docLocale=en_US",
+       "source": "security-alert@hpe.com"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "cve@jetbrains.com": {
+  "resultsPerPage": 1,
+  "startIndex": 0,
+  "totalResults": 1,
+  "format": "NVD_CVE",
+  "version": "2.0",
+  "timestamp": "2026-12-29T13:26:17.054",
+  "vulnerabilities": [
+   {
+    "cve": {
+     "id": "CVE-2026-136858",
+     "sourceIdentifier": "cve@jetbrains.com",
+     "published": "2026-12-02T22:18:30.427",
+     "lastModified": "2026-12-11T19:22:57.197",
+     "vulnStatus": "Analyzed",
+     "cveTags": [],
+     "affected": [
+      {
+       "source": "cve@jetbrains.com",
+       "affectedData": [
+        {
+         "vendor": "JetBrains",
+         "product": "TeamCity",
+         "defaultStatus": "unaffected",
+         "versions": [
+          {
+           "version": "0",
+           "lessThan": "2026.3, 2026.2.3, 2026.1.7",
+           "versionType": "semver",
+           "status": "affected"
+          }
+         ]
+        }
+       ]
+      }
+     ],
+     "metrics": {
+      "cvssMetricV31": [
+       {
+        "source": "cve@jetbrains.com",
+        "type": "Secondary",
+        "cvssData": {
+         "version": "3.1",
+         "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N",
+         "baseScore": 9.1,
+         "baseSeverity": "CRITICAL",
+         "attackVector": "NETWORK",
+         "attackComplexity": "LOW",
+         "privilegesRequired": "NONE",
+         "userInteraction": "NONE",
+         "scope": "UNCHANGED",
+         "confidentialityImpact": "HIGH",
+         "integrityImpact": "HIGH",
+         "availabilityImpact": "NONE"
+        },
+        "exploitabilityScore": 3.9,
+        "impactScore": 5.2
+       }
+      ],
+      "ssvcV203": [
+       {
+        "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+        "ssvcData": {
+         "timestamp": "2026-12-02T00:00:00+00:00",
+         "id": "CVE-2026-136858",
+         "options": [
+          {
+           "exploitation": "active"
+          },
+          {
+           "automatable": "yes"
+          },
+          {
+           "technicalImpact": "total"
+          }
+         ],
+         "role": "CISA Coordinator",
+         "version": "2.0.3"
+        }
+       }
+      ]
+     },
+     "cisaExploitAdd": "2026-12-10",
+     "cisaActionDue": "2026-12-13",
+     "cisaRequiredAction": "Apply mitigations in accordance with vendor instructions, ensuring compliance with CISA’s BOD 26-04 Prioritizing Security Updates Based on Risk (see URL in Notes) guidance and CISA’s “Forensics Triage Requirements” (see URL in Notes). Follow applicable BOD 26-04 guidance for cloud services or discontinue use of the product if mitigations are unavailable. Stakeholders are responsible for evaluating each asset's internet exposure and ensuring adherence to BOD 26-04 patching guidelines.",
+     "cisaVulnerabilityName": "JetBrains TeamCity Authorization Bypass Through User-Controlled Key Vulnerability",
+     "weaknesses": [
+      {
+       "source": "cve@jetbrains.com",
+       "type": "Secondary",
+       "description": [
+        {
+         "lang": "en",
+         "value": "CWE-639"
+        }
+       ]
+      }
+     ],
+     "references": [
+      {
+       "url": "https://www.jetbrains.com/privacy-security/issues-fixed/",
+       "source": "cve@jetbrains.com",
+       "tags": [
+        "Vendor Advisory"
+       ]
+      },
+      {
+       "url": "https://watchtowr.com/intelligence/jetbrains-teamcity-authentication-bypass-cve-2026-136858/",
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "tags": [
+        "Third Party Advisory"
+       ]
+      },
+      {
+       "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog?field_cve=CVE-2026-136858",
+       "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+       "tags": [
+        "US Government Resource"
+       ]
+      }
+     ]
+    }
+   }
+  ]
  }
 }
