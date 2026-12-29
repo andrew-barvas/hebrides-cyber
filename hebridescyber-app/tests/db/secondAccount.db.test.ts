@@ -489,6 +489,10 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
       await seed("finding_lifecycle", { owner: ANN, target_host: HOST, check_id: FINDING.checkId, severity: "high", title: `Expired certificate on ${HOST}`, first_seen_at: at(-3), last_seen_at: at(-1), resolved_at: null, last_scan_id: ids.scan, source: "base" });
     });
 
+    // Each call also counts itself and notes the key's last use, without waiting.
+    // Landing late, those would look like changes made by the other account below.
+    afterAll(() => api.settled());
+
     it("answers each key from its own account only, and changes nothing", async () => {
       const before = await snapshot();
       const found = await ask(ANN, "what_to_fix_first");
