@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MAX_LOOKOUT_CONTACTS } from "@/lib/lookoutContacts";
 
 export const metadata: Metadata = {
   title: "Privacy Policy — Hebrides Cyber",
@@ -142,6 +143,20 @@ export default function PrivacyPage() {
             unless you use it. Every email has a link to stop, and stopping deletes your address from this list.
           </p>
 
+          <h3>2k. People we contact about Lookout</h3>
+          <p>
+            If your organisation uses our Lookout service, the person who holds its account can list up to{" "}
+            {MAX_LOOKOUT_CONTACTS} people for us to contact. For each one we store a name, an email address or phone
+            number (or both), a role if they give one, whether to email them when a report is ready, and the order to
+            ring them in if something is urgent. We use these details for nothing else. The account holder and our own
+            staff can see the list. Being on it doesn&apos;t let anyone into the account, and the email about a report
+            says only that it is ready.
+          </p>
+          <p>
+            If you are on such a list, your details came from the person who holds your organisation&apos;s account.
+            To correct them or be taken off the list, ask that person, or email us.
+          </p>
+
           <h2>3. Why we process your data (legal basis)</h2>
           <div className="overflow-x-auto">
           <table>
@@ -154,6 +169,7 @@ export default function PrivacyPage() {
               <tr><td>Microsoft 365 settings and user names</td><td>Checking your organisation&apos;s accounts for security weaknesses</td><td>Contract; legitimate interests for your staff&apos;s accounts</td></tr>
               <tr><td>Contact enquiries</td><td>Responding to your enquiry</td><td>Legitimate interests</td></tr>
               <tr><td>Threat emails without an account</td><td>Sending the emails you asked for</td><td>Consent</td></tr>
+              <tr><td>People we contact about Lookout</td><td>Telling them a report is ready, and ringing them about something urgent</td><td>Legitimate interests</td></tr>
               <tr><td>Billing</td><td>Processing subscription payments</td><td>Contract</td></tr>
               <tr><td>Analytics</td><td>Improving the site</td><td>Consent</td></tr>
               <tr><td>Server logs</td><td>Security and operations</td><td>Legitimate interests</td></tr>
@@ -173,7 +189,7 @@ export default function PrivacyPage() {
             <li><strong>Microsoft Azure</strong> — hosting, compute, and blob storage</li>
             <li><strong>Google Analytics</strong> — usage analytics (only with your consent)</li>
             <li><strong>Sentry</strong> — error monitoring (technical error reports from the site and our scan jobs)</li>
-            <li><strong>Resend</strong> — transactional email (contact form notifications, messages about your account and the threat emails you ask for)</li>
+            <li><strong>Resend</strong> — transactional email (contact form notifications, messages about your account, telling Lookout contacts that a report is ready, and the threat emails you ask for)</li>
           </ul>
           <p>All processors are bound by data processing agreements and process data only on our instructions.</p>
 
@@ -239,6 +255,7 @@ export default function PrivacyPage() {
             <li><strong>Microsoft 365 connection:</strong> the tenant ID, until you disconnect or your account is erased. Results are kept as part of the scan.</li>
             <li><strong>Contact enquiries:</strong> retained for 12 months, then deleted.</li>
             <li><strong>Threat emails without an account:</strong> until you stop them. A request you don&apos;t confirm is deleted after 7 days.</li>
+            <li><strong>People we contact about Lookout:</strong> until the account holder removes them, or the account is erased.</li>
             <li><strong>PDF reports</strong> stored in Azure Blob Storage: deleted after 90 days.</li>
             <li><strong>Server logs:</strong> up to 30 days.</li>
             <li><strong>Audit log:</strong> retained for 12 months, then deleted. If we erase your account sooner, we remove your user ID and email address from it.</li>
