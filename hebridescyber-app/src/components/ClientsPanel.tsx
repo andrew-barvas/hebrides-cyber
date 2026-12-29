@@ -9,6 +9,7 @@ import Link from "next/link";
 import { Building2 } from "lucide-react";
 import type { ClientReport, ClientsPage } from "@/lib/clientReports";
 import type { ClientSummary, SiteSummary } from "@/lib/clients";
+import ClientHandover from "@/components/ClientHandover";
 import ClientReportForm from "@/components/ClientReportForm";
 import LogoPicker from "@/components/LogoPicker";
 import { savePortfolioReport } from "@/components/PortfolioReportButton";
@@ -142,7 +143,7 @@ function EditClient({ client, choices, token, account, call, close }: { client: 
 }
 
 function ClientCard({ client, choices, token, account, call }: { client: Client; choices: { host: string; now: string | null }[]; token: string | null; account: string; call: Call }) {
-  const [open, setOpen] = useState<"edit" | "schedule" | null>(null);
+  const [open, setOpen] = useState<"edit" | "schedule" | "handover" | null>(null);
   const own = !account;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -207,10 +208,29 @@ function ClientCard({ client, choices, token, account, call }: { client: Client;
             </Button>
           )}
           <Button variant="secondary" size="sm" onClick={() => setOpen("edit")} aria-label={`Edit ${client.name}`}>Edit</Button>
+          {own && <Button variant="secondary" size="sm" onClick={() => setOpen("handover")} aria-label={`Hand over ${client.name}`}>Hand over</Button>}
         </div>
       )}
       {open === "edit" && <EditClient client={client} choices={choices} token={token} account={account} call={call} close={() => setOpen(null)} />}
       {open === "schedule" && <ClientReportForm client={client} call={call} close={() => setOpen(null)} />}
+      {open === "handover" && <ClientHandover client={{ id: client.id, name: client.name, hosts: client.sites.map((s) => s.host) }} token={token} finish={(hosts) => call("POST", `/${client.id}/handover`, { hosts })} close={() => setOpen(null)} />}
+    </li>
+  );
+}
+
+function ArchivedClient({ client, token, own, call, bringBack }: { client: ClientsPage["archived"][number]; token: string | null; own: boolean; call: Call; bringBack: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm text-cybertext">
+      <div className="min-w-0 flex-1 basis-48 break-words">
+        <p>{client.name}</p>
+        {client.hosts.length > 0 && <p className="text-warning">Still monitored: {client.hosts.join(", ")}</p>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {own && !open && <Button variant="secondary" size="sm" aria-label={`Hand over ${client.name}`} onClick={() => setOpen(true)}>Hand over</Button>}
+        <Button variant="secondary" size="sm" aria-label={`Bring back ${client.name}`} onClick={bringBack}>Bring back</Button>
+      </div>
+      {open && <ClientHandover client={client} token={token} archived finish={(hosts) => call("POST", `/${client.id}/handover`, { hosts })} close={() => setOpen(false)} />}
     </li>
   );
 }
@@ -314,12 +334,7 @@ export default function ClientsPanel({ token, account = "" }: { token: string | 
           <h2 id="clients-archived" className="mb-2 text-sm font-semibold text-cybertext">Archived</h2>
           <ul className="divide-y divide-cyberborder rounded-xl border border-cyberborder bg-cyberpanel px-4">
             {data.archived.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm text-cybertext">
-                <span className="min-w-0 break-words">{c.name}</span>
-                <Button variant="secondary" size="sm" aria-label={`Bring back ${c.name}`} onClick={() => void call("PATCH", `/${c.id}`, { archived: false }).then(setError)}>
-                  Bring back
-                </Button>
-              </li>
+              <ArchivedClient key={c.id} client={c} token={token} own={!account} call={call} bringBack={() => void call("PATCH", `/${c.id}`, { archived: false }).then(setError)} />
             ))}
           </ul>
         </section>

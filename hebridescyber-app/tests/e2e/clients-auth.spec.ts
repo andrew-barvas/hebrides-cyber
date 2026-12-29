@@ -19,7 +19,7 @@ const ANSWER: ClientsPage = {
     { report: null, id: "c2", name: "Bakery", logo: "https://files.example.org/bakery.png", score: 84, counts: { ...none, medium: 2 }, exploited: 0, notScanned: 0, outOfDate: 0, sites: [site("bakery.example.com")] },
     { report: null, id: "c3", name: "Florist", logo: null, score: null, counts: none, exploited: 0, notScanned: 0, outOfDate: 0, sites: [] },
   ],
-  archived: [{ id: "c4", name: "Old customer" }],
+  archived: [{ id: "c4", name: "Old customer", hosts: [LONG] }],
   unassigned: [site("spare.example.net")],
 };
 
@@ -33,7 +33,8 @@ for (const width of [1280, 360]) {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript((t) => localStorage.setItem("hc-theme", t), theme);
       await mockSupabase(page, { subscriptions: [{ ...SUBSCRIPTION, plan: "agency" }] });
-      const api = await mockApi(page, { "GET /api/clients": { json: ANSWER }, "PATCH /api/clients/c2": { json: { ok: true } }, "PUT /api/clients/c2/report": { json: { ok: true } } });
+      const api = await mockApi(page, { "GET /api/clients": { json: ANSWER }, "PATCH /api/clients/c2": { json: { ok: true } }, "PUT /api/clients/c2/report": { json: { ok: true } }, "POST /api/clients/c1/handover": { json: { ok: true } } });
+      await page.route("**/api/clients/c1/handover?file=findings", (r) => r.fulfill({ contentType: "text/csv", headers: { "Content-Disposition": 'attachment; filename="findings-2026-12-29.csv"' }, body: "Site" }));
       await page.route("**/api/clients/c2/logo", (r) => r.fulfill({ contentType: "image/png", body: readFileSync("public/icon-192.png") }));
       await page.goto("/dashboard/clients");
       await expect(page.getByRole("heading", { level: 3 })).toHaveText([/Example Holdings/, "Bakery", "Florist"]);
@@ -60,6 +61,20 @@ for (const width of [1280, 360]) {
       await schedule.getByRole("button", { name: "Start sending" }).click();
       await expect(schedule).toHaveCount(0);
       expect(api.to("PUT", "/api/clients/c2/report").map((c) => c.body)).toEqual([{ frequency: "monthly", recipients: [`owner@${LONG}`] }]);
+
+      // Someone archived without stopping their site is still being scanned.
+      await expect(page.getByText(`Still monitored: ${LONG}`)).toBeVisible();
+      await page.getByRole("button", { name: /^Hand over Example Holdings/ }).click();
+      const handover = page.getByRole("region", { name: /^Hand over Example Holdings/ });
+      const saved = page.waitForEvent("download");
+      await handover.getByRole("button", { name: "Download findings" }).click();
+      expect((await saved).suggestedFilename()).toBe("findings-2026-12-29.csv");
+      await handover.getByRole("button", { name: "Stop monitoring and archive" }).click();
+      if (width === 360) expect(await phoneProblems(page, "main")).toEqual([]);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/client-handover-${width}-${theme}.png`, fullPage: true });
+      await handover.getByRole("button", { name: /^Yes, stop and archive/ }).click();
+      await expect(handover).toHaveCount(0);
+      expect(api.to("POST", "/api/clients/c1/handover").map((c) => c.body)).toEqual([{ hosts: [LONG, "new.example.org"] }]);
     });
   }
 }

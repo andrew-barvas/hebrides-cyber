@@ -7,7 +7,7 @@ const site = (host: string, over: object = {}) => ({ host, scanId: `scan-${host}
 const NO_REPORT = { report: null };
 const GARAGE = { ...NO_REPORT, id: "c-garage", name: "Garage", score: 60, counts: { ...none, critical: 1, high: 2 }, exploited: 1, notScanned: 1, outOfDate: 0, sites: [site("garage.test", { score: 60 }), site("new.test", { scanId: null, score: null, completedAt: null, stale: true })] };
 const BAKERY = { ...NO_REPORT, id: "c-bakery", name: "Bakery", score: 90, counts: none, exploited: 0, notScanned: 0, outOfDate: 0, sites: [site("bakery.test")] };
-const ANSWER = { clients: [GARAGE, BAKERY], archived: [{ id: "c-old", name: "Old Ltd" }], unassigned: [site("spare.test")] };
+const ANSWER = { clients: [GARAGE, BAKERY], archived: [{ id: "c-old", name: "Old Ltd", hosts: ["old.test"] }, { id: "c-gone", name: "Gone Ltd", hosts: [] }], unassigned: [site("spare.test")] };
 
 type Reply = { status?: number; body?: unknown };
 let replies: Record<string, Reply>;
@@ -156,6 +156,76 @@ describe("ClientsPanel", () => {
     render(<ClientsPanel token="t" />);
     fireEvent.click(await screen.findByRole("button", { name: "Bring back Old Ltd" }));
     await waitFor(() => expect(sent("PATCH")).toMatchObject([{ url: "/api/clients/c-old", body: { archived: false } }]));
+  });
+
+  describe("handing a client over", () => {
+    const open = async (name: string) => {
+      render(<ClientsPanel token="t" />);
+      fireEvent.click(await screen.findByRole("button", { name: `Hand over ${name}` }));
+      return screen.getByRole("region", { name: `Hand over ${name}` });
+    };
+
+    it("offers their records, and says what the files hold and leave out", async () => {
+      const save = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+      const panel = await open("Garage");
+      expect(panel).toHaveTextContent("reasons your team gave");
+      expect(panel).toHaveTextContent("Comments and who worked on what are left out");
+      fireEvent.click(within(panel).getByRole("button", { name: "Download findings" }));
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+      fireEvent.click(within(panel).getByRole("button", { name: "Download scans" }));
+      await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+      expect(sent("GET").slice(1).map((c) => c.url)).toEqual(["/api/clients/c-garage/handover?file=findings", "/api/clients/c-garage/handover?file=scans"]);
+      save.mockRestore();
+    });
+
+    it("says when a file couldn't be prepared", async () => {
+      replies["GET /api/clients/c-garage/handover?file=findings"] = { status: 500, body: { error: "x" } };
+      const panel = await open("Garage");
+      fireEvent.click(within(panel).getByRole("button", { name: "Download findings" }));
+      expect(await within(panel).findByRole("alert")).toHaveTextContent("We couldn't prepare that file");
+    });
+
+    it("asks before stopping their sites, naming each one, and sends just those", async () => {
+      const panel = await open("Garage");
+      fireEvent.click(within(panel).getByRole("button", { name: "Stop monitoring and archive" }));
+      expect(sent("POST")).toEqual([]);
+      expect(panel).toHaveTextContent("garage.test, new.test");
+      expect(panel).toHaveTextContent("Any saved sign-ins for them are deleted");
+      fireEvent.click(within(panel).getByRole("button", { name: "Yes, stop and archive Garage" }));
+      await waitFor(() => expect(sent("POST")).toEqual([{ method: "POST", url: "/api/clients/c-garage/handover", body: { hosts: ["garage.test", "new.test"] } }]));
+      await waitFor(() => expect(sent("GET")).toHaveLength(2));
+    });
+
+    it("keeps the panel open with the reason when it's refused", async () => {
+      replies["POST /api/clients/c-garage/handover"] = { status: 409, body: { error: "This client's sites have changed. Reload the page and check them again." } };
+      const panel = await open("Garage");
+      fireEvent.click(within(panel).getByRole("button", { name: "Stop monitoring and archive" }));
+      fireEvent.click(within(panel).getByRole("button", { name: "Yes, stop and archive Garage" }));
+      expect(await within(panel).findByRole("alert")).toHaveTextContent("sites have changed");
+    });
+
+    it("warns that an archived client's site is still scanned, and can stop it", async () => {
+      const panel = await open("Old Ltd");
+      expect(screen.getByText("Still monitored: old.test")).toBeInTheDocument();
+      fireEvent.click(within(panel).getByRole("button", { name: "Stop monitoring" }));
+      fireEvent.click(within(panel).getByRole("button", { name: "Yes, stop monitoring for Old Ltd" }));
+      await waitFor(() => expect(sent("POST").map((c) => [c.url, c.body])).toEqual([["/api/clients/c-old/handover", { hosts: ["old.test"] }]]));
+    });
+
+    it("has nothing to stop for an archived client with no monitored sites, only records", async () => {
+      const panel = await open("Gone Ltd");
+      expect(within(panel).getByRole("button", { name: "Download findings" })).toBeInTheDocument();
+      expect(within(panel).queryByRole("button", { name: /stop/i })).toBeNull();
+    });
+
+    it("isn't offered on a team's account", async () => {
+      replies["GET /api/clients?account=o1"] = { body: ANSWER };
+      render(<ClientsPanel token="t" account="o1" />);
+      await card("Garage");
+      expect(screen.queryByRole("button", { name: /hand over/i })).toBeNull();
+      expect(screen.getByText("Still monitored: old.test")).toBeInTheDocument();
+    });
   });
 
   it("says when the list couldn't be loaded, not that there are no clients", async () => {
