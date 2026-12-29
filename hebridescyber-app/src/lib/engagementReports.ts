@@ -170,13 +170,16 @@ type LoadResult = { ok: true; findings: CollectedFinding[]; includedHosts: strin
 export type EngagementScan = { id: string; host: string; createdAt: string; startedAt: string | null; completedAt: string | null };
 type ScansResult = { ok: true; scans: EngagementScan[]; includedHosts: string[] } | { ok: false; error: string };
 
-/** Completed scans of the engagement's in-scope hosts inside its window, oldest first. */
+/** Completed scans of the engagement's in-scope hosts inside its window, oldest first. `includedHosts` has any taken out part-way too. */
 export async function loadEngagementScans(admin: SupabaseClient, e: Pick<EngagementRow, "id" | "owner" | "window_start" | "window_end">): Promise<ScansResult> {
   if (!e.window_start || !e.window_end) return { ok: false, error: NO_WINDOW_ERROR };
 
-  const { data: scope, error: scopeError } = await admin.from("engagement_scope_hosts").select("host").eq("engagement_id", e.id).eq("included", true).is("removed_at", null);
+  const { data: scope, error: scopeError } = await admin.from("engagement_scope_hosts").select("host, included, taken_out_at").eq("engagement_id", e.id).is("removed_at", null);
   if (scopeError) return { ok: false, error: scopeError.message };
-  const includedHosts = [...new Set(((scope ?? []) as Array<{ host: string }>).map((r) => r.host.toLowerCase()))].sort();
+  const rows = ((scope ?? []) as Array<{ host: string; included: boolean; taken_out_at?: string | null }>).filter((r) => r.included || r.taken_out_at);
+  const includedHosts = [...new Set(rows.map((r) => r.host.toLowerCase()))].sort();
+  // One taken out part-way was in scope until then, so only its earlier scans count.
+  const until = new Map(rows.flatMap((r) => (r.taken_out_at ? [[r.host.toLowerCase(), Date.parse(r.taken_out_at)] as const] : [])));
   if (includedHosts.length === 0) return { ok: true, scans: [], includedHosts };
   const included = new Set(includedHosts);
 
@@ -202,7 +205,7 @@ export async function loadEngagementScans(admin: SupabaseClient, e: Pick<Engagem
   }
   const scans = scanRows.flatMap((s) => {
     const host = hostOf(s.target_url);
-    return host && included.has(host) ? [{ id: s.id, host, createdAt: s.created_at, startedAt: s.started_at ?? null, completedAt: s.completed_at ?? null }] : [];
+    return host && included.has(host) && Date.parse(s.created_at) < (until.get(host) ?? Infinity) ? [{ id: s.id, host, createdAt: s.created_at, startedAt: s.started_at ?? null, completedAt: s.completed_at ?? null }] : [];
   });
   return { ok: true, scans, includedHosts };
 }

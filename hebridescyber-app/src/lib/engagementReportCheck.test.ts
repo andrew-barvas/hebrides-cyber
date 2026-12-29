@@ -189,6 +189,8 @@ describe("the agreed scope", () => {
     expect(check(elsewhere).must_fix).toEqual([expect.objectContaining({ rule: "out_of_scope", to: "included-i1" })]);
     expect(must({ ...elsewhere, scope: [{ host: "other.example", included: false, removed_at: null }] })).toEqual(["out_of_scope"]);
     expect(must({ ...elsewhere, scope: [{ host: "other.example", included: true, removed_at: "2026-11-20T00:00:00Z" }] })).toEqual(["out_of_scope"]);
+    // Taken out while testing ran: it belongs in the report, which says when.
+    expect(check({ ...elsewhere, scope: [{ host: "other.example", included: true, removed_at: "2026-12-03T00:00:00Z" }, { host: "other.example", included: false, removed_at: null, taken_out_at: "2026-12-03T00:00:00Z" }] })).toEqual({ must_fix: [], worth_a_look: [] });
     expect(must({ ...elsewhere, items: [item({ host: "other.example", included: false })] })).toEqual([]);
   });
 

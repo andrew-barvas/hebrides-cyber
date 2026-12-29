@@ -267,7 +267,7 @@ export const engagementListSchema = z.object({ engagements: z.array(z.object(eng
 export const engagementSchema = z.object({
   engagement: z.object({
     ...engagementFields,
-    scope: z.object({ in_scope: z.array(z.string()), out_of_scope: z.array(z.string()) }).describe("Systems, by name."),
+    scope: z.object({ in_scope: z.array(z.string()), out_of_scope: z.array(z.string()), taken_out: z.array(z.object({ host: z.string(), at: z.string() })) }).describe("Systems, by name. `taken_out` were tested only until the time shown."),
     coverage: z
       .array(z.object({ list: z.string().nullable().describe("web, api or cloud."), area: z.string(), name: z.string(), status: z.enum(COVERAGE_STATUSES), reason: z.string().nullable().describe("Why an area doesn't apply. null for any other status.") }))
       .describe("What was tested, area by area."),

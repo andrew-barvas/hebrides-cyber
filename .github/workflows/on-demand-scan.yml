@@ -106,6 +106,8 @@ jobs:
           # The post-scan emails (critical findings, scan complete, SLA, new
           # hostnames and DNS changes) need it; see scheduled-scans.yml.
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          PUSH_PUBLIC_KEY: ${{ secrets.PUSH_PUBLIC_KEY }} # with the private one: alerts on customers' devices
+          PUSH_PRIVATE_KEY: ${{ secrets.PUSH_PRIVATE_KEY }}
           # Decrypts stored customer credentials; see scheduled-scans.yml.
           CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
           CREDENTIALS_ENC_KEY_SECOND: ${{ secrets.CREDENTIALS_ENC_KEY_SECOND }}

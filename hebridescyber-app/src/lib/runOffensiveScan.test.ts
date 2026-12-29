@@ -102,6 +102,55 @@ describe("a host marked as not to be tested (UP-02)", () => {
   });
 });
 
+describe("a system taken out of the test part-way (migration 174)", () => {
+  const host = (name: string, more: object = {}) => ({ id: `h-${name}`, engagement_id: "eng-1", host: name, included: true, removed_at: null, ...more });
+  const start = () =>
+    memoryDb({
+      assets: [],
+      engagements: [{ id: "eng-1", owner: "owner-1", state: "in_window", window_start: null, window_end: null, expires_at: null, scan_profile: "offensive" }],
+      engagement_scope_hosts: [host("shop.example.com"), host("api.example.com"), host("old.example.com", { included: false })],
+      engagement_testing_windows: [],
+      offensive_scan_authorizations: [],
+      domain_verifications: [],
+      monitored_targets: [],
+    });
+  const check = async () => ALLOWED;
+
+  it("stops a run on another system that could still have reached it", async () => {
+    const d = start();
+    const stored: string[] = [];
+    let before: boolean[] = [];
+    const run = runOffensiveScan(d.client, job, "scan-1", "eng-1", () => {
+      before = ["shop.example.com", "api.example.com", "old.example.com"].map(hostAllowedInRun);
+      const rows = d.rows("engagement_scope_hosts");
+      rows[1].removed_at = "2026-12-28T00:00:00Z";
+      rows.push(host("api.example.com", { id: "h-out", included: false, taken_out_at: "2026-12-28T00:00:00Z" }));
+      return fakeScan(stored);
+    }, { intervalMs: 100, check });
+    await expect(run).rejects.toThrow(/taken out of the test/);
+    expect(before).toEqual([true, true, false]);
+    expect(stored).toEqual(["second tool refused"]);
+    expect(audit.mock.calls[0][1]).toMatchObject({ action: "offensive_scan.halted", metadata: { reason: "host_taken_out" } });
+  });
+
+  it("carries on while the scope is unchanged", async () => {
+    const run = runOffensiveScan(start().client, job, "scan-1", "eng-1", async () => {
+      await new Promise((r) => setTimeout(r, 300));
+      assertNotHalted();
+      return "done";
+    }, { intervalMs: 50, check });
+    expect(await run).toBe("done");
+  });
+
+  it("stops when the scope can't be read any more", async () => {
+    const d = start();
+    let broken = false;
+    const client = new Proxy(d.client, { get: (t, p) => (p === "from" ? (table: string) => { if (broken && table === "engagement_scope_hosts") throw new Error("db down"); return t.from(table); } : Reflect.get(t, p)) });
+    const run = runOffensiveScan(client, job, "scan-1", "eng-1", () => ((broken = true), fakeScan([])), { intervalMs: 100, check });
+    await expect(run).rejects.toThrow(/could not be re-checked/);
+  });
+});
+
 describe("runOffensiveScan default check", () => {
   it("asks the real gate for this job's owner and target when no check is given", async () => {
     evaluate.mockResolvedValue(ALLOWED);

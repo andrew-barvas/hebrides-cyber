@@ -73,6 +73,13 @@ export async function createTestDb(opts: { migrate?: boolean } = {}): Promise<Te
       await pool.end();
       const a = new Client({ connectionString: ADMIN_URL });
       await a.connect();
+      // pool.end() can return before Postgres has let go of the connections. Dropping
+      // then cuts them off, and the error fails whichever test file is running.
+      for (let i = 0; i < 100; i++) {
+        const open = await a.query("select 1 from pg_stat_activity where datname = $1", [name]);
+        if (open.rowCount === 0) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
       await a.query(`drop database if exists ${name} with (force)`);
       await a.end();
     },

@@ -43,5 +43,7 @@ jobs:
           CREDENTIALS_ENC_KEY: ${{ secrets.CREDENTIALS_ENC_KEY }}
           CREDENTIALS_ENC_KEY_SECOND: ${{ secrets.CREDENTIALS_ENC_KEY_SECOND }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          PUSH_PUBLIC_KEY: ${{ secrets.PUSH_PUBLIC_KEY }} # with the private one: alerts on customers' devices
+          PUSH_PRIVATE_KEY: ${{ secrets.PUSH_PRIVATE_KEY }}
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
         run: npm run uptime:sync

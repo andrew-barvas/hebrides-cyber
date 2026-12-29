@@ -69,18 +69,78 @@ function setOutput(name, value) {
   appendToFile("GITHUB_OUTPUT", `${name}=${value}`);
 }
 
+/** Text inside a workflow command, escaped the way GitHub documents, so it stays on one line. */
+const commandText = (text) => String(text).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+
 function notice(message) {
-  console.log(`::notice::${message}`);
+  console.log(`::notice::${commandText(message)}`);
 }
 
-function warning(message) {
-  console.log(`::warning::${message}`);
+function warning(message, title) {
+  console.log(`::warning${title ? ` title=${title}` : ""}::${commandText(message)}`);
 }
 
-function fail(message) {
-  console.log(`::error::${message}`);
-  process.exitCode = 1;
+// Why the step ended, the same exit codes as public/ci/hebrides-scan.sh:
+//   findings  1: we checked, and something new is at or above fail-on
+//   settings  2: we couldn't check until something is put right (the key, the
+//                target, the workflow)
+//   service   2: we couldn't check because the service, the connection or the
+//                scan itself went wrong. `on-error: warn` lets the build go on.
+const ENDINGS = {
+  findings: { code: 1, result: "findings", title: "Hebrides Cyber: new findings" },
+  settings: { code: 2, result: "error", title: "Hebrides Cyber: check the settings" },
+  service: { code: 2, result: "error", title: "Hebrides Cyber: could not check" },
+};
+
+function fail(message, why = "settings") {
+  const { code, result, title } = ENDINGS[why];
+  setOutput("result", result);
+  const text = why === "service" ? `${message.replace(/[.!?]?$/, ".")} This is a problem with the check, not something found in your site or code.` : message;
+  if (why === "service" && getInput("on-error", { defaultValue: "fail" }).toLowerCase() === "warn") {
+    warning(`${text} Nothing was checked; the build goes on because on-error is warn.`, title);
+    process.exitCode = 0;
+  } else {
+    console.log(`::error title=${title}::${commandText(text)}`);
+    process.exitCode = code;
+  }
   throw new ActionFailure(message);
+}
+
+/** A refusal that asking again won't change (a wrong key, an unverified site) is the settings; anything else is the service. */
+const mayPass = (status) => status === null || status < 400 || status === 429 || status >= 500;
+const whyRefused = (status) => (mayPass(status) ? "service" : "settings");
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const REQUEST_TRIES = 3;
+
+/**
+ * A request to our API, tried again quickly when the connection drops or the
+ * server is having trouble. Returns { status, body }, or stops the step.
+ *
+ * Not after a timeout: a scan could have been queued and finished by then, and
+ * a second one would find nothing new and pass. A quick retry is safe, because
+ * the API answers it with the scan already in progress.
+ */
+async function askApi(what, url, options, timeoutMs) {
+  let status = null;
+  let problem = "";
+  for (let i = 1; i <= REQUEST_TRIES; i++) {
+    let timedOut = false;
+    try {
+      const res = await fetchWithTimeout(url, options, timeoutMs);
+      status = res.status;
+      const body = await res.json().catch(() => null);
+      if (res.ok && body) return body;
+      problem = `${what} (HTTP ${status}): ${body?.error ?? "no response body"}`;
+    } catch (err) {
+      status = null;
+      timedOut = err.name === "AbortError";
+      problem = `Could not reach the Hebrides Cyber API: ${timedOut ? "no answer in time" : err.message}`;
+    }
+    if (timedOut || !mayPass(status)) break;
+    if (i < REQUEST_TRIES) await sleep(POLL_INTERVAL_MS);
+  }
+  return fail(problem, whyRefused(status));
 }
 
 class ActionFailure extends Error {}
@@ -139,21 +199,16 @@ async function pollUntilDone(apiBaseUrl, apiKey, scanId) {
       failedChecks = 0;
       if (body.status === "completed") return body;
       if (body.status === "failed") {
-        fail(`Scan failed while running (scan ${scanId}).`);
-        return null;
+        fail(`Scan failed while running (scan ${scanId}).`, "service");
       }
     } else {
       failedChecks++;
-      const mayPass = !res || res.ok || res.status >= 500 || res.status === 429;
-      if (!mayPass || failedChecks >= MAX_FAILED_CHECKS) {
-        fail(`Could not check scan status ${problem}`);
-        return null;
-      }
+      const status = res ? res.status : null;
+      if (!mayPass(status) || failedChecks >= MAX_FAILED_CHECKS) fail(`Could not check scan status ${problem}`, whyRefused(status));
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    await sleep(POLL_INTERVAL_MS);
   }
-  fail(`Scan ${scanId} did not complete within ${Math.round(POLL_BUDGET_MS / 60000)} minutes.`);
-  return null;
+  return fail(`Scan ${scanId} did not complete within ${Math.round(POLL_BUDGET_MS / 60000)} minutes.`, "service");
 }
 
 // ---- Dependency check (mode: dependencies) ---------------------------------------
@@ -237,7 +292,65 @@ function gitShow(commit, path) {
   }
 }
 
-async function upsertPullRequestComment(token, repo, number, body, apiUrl) {
+/** Text from a scanned site, safe inside a comment: no formatting, no line breaks, and nobody gets mentioned. */
+const cell = (text) => mdEscape(text).replace(/\s+/g, " ").replace(/@/g, "@\u200b");
+
+/** One comment per target, so a workflow that scans two sites keeps both. */
+const scanMarker = (targetUrl) => `<!-- hebrides-cyber-scan:${encodeURIComponent(targetUrl).replace(/-/g, "%2D")} -->`;
+const MAX_COMMENT_FINDINGS = 25;
+
+/** The PR comment for a scan: the score, and only what is new since the scan before. */
+function buildScanComment(scan, { targetUrl, reportUrl, failOn }) {
+  const lines = [scanMarker(targetUrl), "### Hebrides Cyber — security scan", ""];
+  const summary = `Score **${scan.score ?? "?"}/100** for ${cell(targetUrl)}. [Full report](${reportUrl})`;
+  if (!scan.compared_to_previous_scan) {
+    lines.push(summary, "", "This was the first scan, so there is nothing to compare it with yet.");
+    return lines.join("\n");
+  }
+  const found = (scan.findings || []).filter((f) => f.status === "new").sort((a, b) => (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0));
+  lines.push(summary, "");
+  if (found.length === 0) {
+    lines.push("Nothing new since the previous scan.");
+    return lines.join("\n");
+  }
+  const blocking = new Set(blockingFindings(found, failOn));
+  lines.push(`**${found.length}** new finding${found.length === 1 ? "" : "s"} since the previous scan${blocking.size ? `, ${blocking.size} at or above \`${failOn}\`` : ""}.`, "", "| Severity | Finding |", "|---|---|");
+  for (const f of found.slice(0, MAX_COMMENT_FINDINGS)) lines.push(`| ${cell(f.severity)}${blocking.has(f) ? " ⛔" : ""} | ${cell(f.title)}${isTriaged(f) ? ` (triaged: ${cell(f.triage.state)})` : ""} |`);
+  if (found.length > MAX_COMMENT_FINDINGS) lines.push("", `And ${found.length - MAX_COMMENT_FINDINGS} more in the full report.`);
+  return lines.join("\n");
+}
+
+/** The pull request this run is for, or null. */
+function pullRequest() {
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  const event = eventPath && fs.existsSync(eventPath) ? JSON.parse(fs.readFileSync(eventPath, "utf8")) : null;
+  return (event && event.pull_request) || null;
+}
+
+/** Posts or updates our comment. Never decides pass or fail: pull requests from forks get a read-only token. */
+async function commentOnPullRequest(token, pr, body, marker) {
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!token || !repo || !pr) return;
+  try {
+    await upsertPullRequestComment(token, repo, pr.number, body, process.env.GITHUB_API_URL || "https://api.github.com", marker);
+  } catch (err) {
+    warning(`Couldn't post the pull-request comment: ${err.message}. The result is in the job summary.`);
+  }
+}
+
+/** Writes every finding for GitHub's code scanning. A reporting extra: failing to only warns. */
+async function writeSarif(file, apiBaseUrl, apiKey, scanId) {
+  try {
+    const res = await fetchWithTimeout(`${apiBaseUrl}/api/v1/scans/${scanId}/export?format=sarif`, { headers: { Authorization: `Bearer ${apiKey}` } }, 30_000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    fs.writeFileSync(file, await res.text());
+    console.log(`SARIF report written to ${file}`);
+  } catch (err) {
+    warning(`Couldn't write the SARIF report: ${err.message}. The scan result is unaffected.`);
+  }
+}
+
+async function upsertPullRequestComment(token, repo, number, body, apiUrl, marker) {
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "Content-Type": "application/json" };
   const base = `${apiUrl}/repos/${repo}/issues`;
   // Page through the comments: on a busy PR our earlier comment may not be on the first page.
@@ -246,7 +359,7 @@ async function upsertPullRequestComment(token, repo, number, body, apiUrl) {
     const list = await fetchWithTimeout(`${base}/${number}/comments?per_page=100&page=${page}`, { headers }, 15_000);
     if (!list.ok) throw new Error(`could not list comments (HTTP ${list.status})`);
     const comments = await list.json();
-    existing = comments.find((c) => typeof c.body === "string" && c.body.includes(COMMENT_MARKER));
+    existing = comments.find((c) => typeof c.body === "string" && c.body.includes(marker));
     if (comments.length < 100) break;
   }
   const res = existing
@@ -265,10 +378,9 @@ async function runDependencies() {
     return;
   }
 
-  const eventPath = process.env.GITHUB_EVENT_PATH;
-  const event = eventPath && fs.existsSync(eventPath) ? JSON.parse(fs.readFileSync(eventPath, "utf8")) : null;
-  const pr = event && event.pull_request;
+  const pr = pullRequest();
   if (!pr) {
+    setOutput("result", "passed");
     notice("mode: dependencies only runs on pull_request events — nothing to check.");
     return;
   }
@@ -287,6 +399,7 @@ async function runDependencies() {
   if (lockfiles.length === 0) {
     notice("No lockfile changed in this pull request.");
     setOutput("new-vulnerable-packages", "0");
+    setOutput("result", "passed");
     return;
   }
 
@@ -305,55 +418,40 @@ async function runDependencies() {
 
   console.log(`Checking ${files.length} changed lockfile(s): ${files.map((f) => f.name).join(", ")}`);
 
-  let res;
-  try {
-    res = await fetchWithTimeout(
-      `${apiBaseUrl}/api/v1/dependency-diff`,
-      { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ files }) },
-      120_000
-    );
-  } catch (err) {
-    fail(`Could not reach the Hebrides Cyber API: ${err.message}`);
-    return;
-  }
-  const result = await res.json().catch(() => null);
-  if (!res.ok || !result) {
-    fail(`Dependency check failed (HTTP ${res.status}): ${(result && result.error) || "no response body"}`);
-    return;
-  }
+  const result = await askApi(
+    "Dependency check failed",
+    `${apiBaseUrl}/api/v1/dependency-diff`,
+    { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ files }) },
+    120_000
+  );
 
   const vulns = result.vulnerabilities || [];
   setOutput("new-vulnerable-packages", String(vulns.length));
   const comment = buildDependencyComment(result, failOn);
   appendToFile("GITHUB_STEP_SUMMARY", comment.replace(COMMENT_MARKER, ""));
-
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (githubToken && repo) {
-    try {
-      await upsertPullRequestComment(githubToken, repo, pr.number, comment, process.env.GITHUB_API_URL || "https://api.github.com");
-    } catch (err) {
-      // Pull requests from forks get a read-only token: say so, don't fail the check for it.
-      warning(`Couldn't post the pull-request comment: ${err.message}. The result is in the job summary.`);
-    }
-  }
+  await commentOnPullRequest(githubToken, pr, comment, COMMENT_MARKER);
 
   for (const v of vulns) warning(`[${v.severity}] ${v.name}@${v.version} — ${v.advisories.map((a) => a.cve_ids[0] || a.id).join(", ")}${v.fixed_version ? ` (fixed in ${v.fixed_version})` : ""}`);
 
   const blocking = blockingVulnerabilities(vulns, failOn);
   if (blocking.length > 0) {
-    fail(`${blocking.length} newly introduced vulnerable package(s) at or above "${failOn}" severity.`);
+    fail(`${blocking.length} newly introduced vulnerable package(s) at or above "${failOn}" severity.`, "findings");
     return;
   }
   if (!result.complete && failOn !== "none") {
+    // Often a lockfile that can't be read, so on-error doesn't wave it through.
     fail(`The dependency check couldn't cover everything (${(result.notes || []).join(" ")}) — not passing it as clean.`);
     return;
   }
+  setOutput("result", "passed");
   notice(vulns.length === 0 ? "No known-vulnerable packages introduced." : `${vulns.length} vulnerable package(s) introduced, none at or above "${failOn}".`);
 }
 
 async function runScan() {
   const apiKey = getInput("api-key", { required: true });
   const targetUrl = getInput("target-url", { required: true });
+  const githubToken = getInput("github-token");
+  const sarifFile = getInput("sarif-file");
   const failOn = getInput("fail-on", { defaultValue: "high" }).toLowerCase();
   const apiBaseUrl = getInput("api-base-url", { defaultValue: DEFAULT_API_BASE_URL }).replace(/\/$/, "");
 
@@ -364,32 +462,20 @@ async function runScan() {
 
   console.log(`Scanning ${targetUrl}...`);
 
-  let res;
-  try {
-    res = await fetchWithTimeout(
-      `${apiBaseUrl}/api/v1/scans`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ target_url: targetUrl }),
-      },
-      // Just an enqueue now — should return almost instantly.
-      30_000
-    );
-  } catch (err) {
-    fail(`Could not reach the Hebrides Cyber API: ${err.message}`);
-    return;
-  }
-
-  const queued = await res.json().catch(() => null);
-  if (!res.ok || !queued) {
-    fail(`Scan failed (HTTP ${res.status}): ${queued?.error ?? "no response body"}`);
-    return;
-  }
+  const queued = await askApi(
+    "Could not start the scan",
+    `${apiBaseUrl}/api/v1/scans`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ target_url: targetUrl }),
+    },
+    // Just an enqueue now — should return almost instantly.
+    30_000
+  );
 
   console.log(`Queued (scan ${queued.scan_id}) — polling for completion...`);
   const body = await pollUntilDone(apiBaseUrl, apiKey, queued.scan_id);
-  if (!body) return; // pollUntilDone already called fail()
 
   const {
     score,
@@ -402,11 +488,18 @@ async function runScan() {
   setOutput("score", score ?? "");
   setOutput("compared-to-previous-scan", String(Boolean(compared)));
   setOutput("new-finding-count", newFindingCount ?? "");
-  setOutput("report-url", `${apiBaseUrl}/dashboard/scans/${scanId}`);
+  const reportUrl = `${apiBaseUrl}/dashboard/scans/${scanId}`;
+  setOutput("report-url", reportUrl);
 
   console.log(`Security score: ${score}/100`);
 
+  const comment = buildScanComment(body, { targetUrl, reportUrl, failOn });
+  appendToFile("GITHUB_STEP_SUMMARY", comment.replace(scanMarker(targetUrl), ""));
+  await commentOnPullRequest(githubToken, pullRequest(), comment, scanMarker(targetUrl));
+  if (sarifFile) await writeSarif(sarifFile, apiBaseUrl, apiKey, scanId);
+
   if (!compared) {
+    setOutput("result", "passed");
     notice("First scan of this target — no baseline to compare against yet. Nothing to gate on.");
     return;
   }
@@ -418,6 +511,7 @@ async function runScan() {
   }
 
   if (failOn === "none") {
+    setOutput("result", "passed");
     notice(`${newFindings.length} new finding(s) since the last scan — not failing (fail-on: none).`);
     return;
   }
@@ -425,14 +519,17 @@ async function runScan() {
   const blocking = blockingFindings(findings, failOn);
 
   if (blocking.length > 0) {
-    fail(`${blocking.length} new finding(s) at or above "${failOn}" severity introduced since the last scan.`);
+    fail(`${blocking.length} new finding(s) at or above "${failOn}" severity introduced since the last scan.`, "findings");
     return;
   }
 
+  setOutput("result", "passed");
   notice(`No untriaged new findings at or above "${failOn}" severity. (${newFindings.length} new finding(s) below threshold or triaged.)`);
 }
 
 async function main() {
+  const onError = getInput("on-error", { defaultValue: "fail" }).toLowerCase();
+  if (onError !== "fail" && onError !== "warn") fail(`on-error must be "fail" or "warn" — got "${onError}"`);
   const mode = getInput("mode", { defaultValue: "scan" }).toLowerCase();
   if (mode === "dependencies") return runDependencies();
   if (mode !== "scan") {
@@ -442,15 +539,15 @@ async function main() {
   return runScan();
 }
 
-module.exports = { main, DEFAULT_API_BASE_URL, isTriaged, blockingFindings, lockfilesIn, blockingVulnerabilities, buildDependencyComment, LOCKFILE_COMPANIONS };
+module.exports = { main, DEFAULT_API_BASE_URL, isTriaged, blockingFindings, lockfilesIn, blockingVulnerabilities, buildDependencyComment, buildScanComment, LOCKFILE_COMPANIONS };
 
 // Run only as the action's entry point — requiring this file (the unit tests
 // do) must not start a scan.
 if (require.main === module) {
   main().catch((err) => {
-    if (!(err instanceof ActionFailure)) {
-      console.log(`::error::${err.stack || err.message}`);
-    }
-    process.exitCode = 1;
+    if (err instanceof ActionFailure) return; // fail() has said why and set the exit code
+    console.log(`::error title=${ENDINGS.service.title}::${commandText(err.stack || err.message)}`);
+    setOutput("result", "error");
+    process.exitCode = 2;
   });
 }

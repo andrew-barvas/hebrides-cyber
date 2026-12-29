@@ -47,6 +47,7 @@
     "digest:monthly": "tsx src/scripts/send-monthly-digest.ts",
     "email:weekly-fix": "tsx src/scripts/send-weekly-fix-email.ts",
     "reports:send": "tsx src/scripts/send-scheduled-reports.ts",
+    "push:keys": "tsx src/scripts/push-keys.ts",
     "uptime:sync": "tsx src/scripts/sync-uptime-monitors.ts",
     "threats:check": "tsx src/scripts/check-emerging-threats.ts",
     "threats:watch": "tsx src/scripts/run-threat-watch.ts",

@@ -372,9 +372,9 @@ describe("loadEngagementView", () => {
     expect(result.status).toBe("ok");
     if (result.status !== "ok") return;
     expect(result.data.scope).toEqual([
-      { host: "shop.example.com", included: true, targetUrls: ["https://shop.example.com", "https://SHOP.example.com/app"], authorization: { authorized_at: "2026-11-02T00:00:00Z", expires_at: "2026-12-31T00:00:00Z" } },
-      { host: "www.example.com", included: true, targetUrls: [], authorization: null },
-      { host: "legacy.example.com", included: false, targetUrls: [], authorization: null },
+      { host: "shop.example.com", included: true, targetUrls: ["https://shop.example.com", "https://SHOP.example.com/app"], authorization: { authorized_at: "2026-11-02T00:00:00Z", expires_at: "2026-12-31T00:00:00Z" }, takenOut: null },
+      { host: "www.example.com", included: true, targetUrls: [], authorization: null, takenOut: null },
+      { host: "legacy.example.com", included: false, targetUrls: [], authorization: null, takenOut: null },
     ]);
     expect(result.data.contacts).toEqual([{ id: "c1", kind: "emergency" }]);
   });

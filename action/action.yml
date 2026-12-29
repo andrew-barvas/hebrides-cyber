@@ -19,18 +19,27 @@ inputs:
     description: "URL to scan (mode: scan). Must already be a verified domain on your account."
     required: false
   github-token:
-    description: "Token used to post/update the pull-request comment in mode: dependencies (pass secrets.GITHUB_TOKEN; the job needs pull-requests: write)."
+    description: "Token used to post and update one pull-request comment with the result (pass secrets.GITHUB_TOKEN; the job needs pull-requests: write)."
     required: false
   fail-on:
     description: "Fail the step if a NEW finding at or above this severity is introduced: critical | high | medium | low | none."
     required: false
     default: "high"
+  on-error:
+    description: "What to do when the check itself can't run (our service or the connection is down, or the scan didn't finish): fail (default) or warn. New findings and wrong settings always fail."
+    required: false
+    default: "fail"
+  sarif-file:
+    description: "mode: scan. Also write every finding to this file as SARIF, for GitHub code scanning. Failing to write it only warns."
+    required: false
   api-base-url:
     description: "Base URL of the Hebrides Cyber API. Override only for a self-hosted or staging instance."
     required: false
     default: "https://www.hebridescyber.co.uk"
 
 outputs:
+  result:
+    description: "passed, findings (something new at or above fail-on) or error (the check couldn't run)."
   score:
     description: "Security score, 0-100."
   new-finding-count:

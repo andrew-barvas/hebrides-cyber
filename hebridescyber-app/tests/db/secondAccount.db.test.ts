@@ -137,6 +137,8 @@ const CASES: Case[] = [
   c("engagements/[id]/readiness", "POST", "booked", () => ({ item: "backups", status: "ready" })),
   // No such finding: the owner is told so, and the other account that there is no engagement.
   { ...c("engagements/[id]/risks", "POST", "booked", (i) => ({ action: "end", decisionId: i.booked })), owner: 409 },
+  // Not running yet, so the owner is refused too, but only after being told it is theirs.
+  { ...c("engagements/[id]/take-out", "POST", "booked", () => ({ host: HOST })), owner: 409 },
   c("engagements/[id]/abort", "POST", "booked", () => ({ reason: "Changed our mind" })),
   { ...c("testing/[id]", "GET", "engagement"), staff: true, refusals: [401] }, // only a tester assigned to it
   c("exploitability/assessments/[id]", "GET", "assessment"),
@@ -291,6 +293,7 @@ const ID_ELSEWHERE: Case[] = [
   send("team/members", "POST", (i) => ({ team_id: i.team, email: "new@example.test" })),
   send("team/invites/index", "DELETE", (i) => ({ team_id: i.team, id: i.invite })),
   send("team/members", "DELETE", (i) => ({ team_id: i.team, user_id: CARL })),
+  send("account/push", "DELETE", (i) => ({ id: i.pushDevice })),
   send("account/api-spec", "DELETE", (i) => ({ id: i.spec }), { silent: true }),
   send("account/cloud-credentials", "DELETE", (i) => ({ id: i.cloud })),
   send("account/custom-checks", "DELETE", (i) => ({ id: i.check }), { silent: true }),
@@ -399,6 +402,7 @@ describe.skipIf(!DB_TESTS_ENABLED || !POSTGREST_BIN)("a second account (real Pos
     ids.mitigation = await seed("threat_exposure_mitigations", { owner, exposure_id: ids.exposure, description: "Old rule" });
     ids.client = await seed("clients", { owner, name: "Ann's client" });
     await seed("client_sites", { owner, host: HOST, client_id: ids.client });
+    ids.pushDevice = await seed("push_devices", { owner, session_id: owner, endpoint: "https://fcm.googleapis.com/ann", p256dh: "k", auth: "a" });
     ids.search = await seed("threat_searches", { owner, query: "?q=exchange" });
     ids.view = await seed("saved_views", { owner, created_by: ANN, name: "Ann's view", scope: "threat_exposures", sort: "priority" });
     ids.findingView = await seed("saved_views", { owner, created_by: ANN, name: "Ann's findings", scope: "findings", sort: "severity" });

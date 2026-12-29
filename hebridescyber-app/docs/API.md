@@ -1356,7 +1356,13 @@ pipeline on its first run and the check gets disabled the same day.
           api-key: ${{ secrets.HEBRIDES_CYBER_API_KEY }}
           target-url: https://staging.example.com
           fail-on: high
+          github-token: ${{ secrets.GITHUB_TOKEN }} # optional: one comment on the pull request
 ```
+
+It ends with the script's exit codes (`1` new findings, `2` could not check)
+and a `result` output of `passed`, `findings` or `error`. `on-error: warn` lets
+a build go on when our service couldn't be reached; new findings and wrong
+settings always fail. `sarif-file` writes the findings for GitHub code scanning.
 
 Outputs `score`, `report-url`, `new-finding-count`, `compared-to-previous-scan`;
 `mode: dependencies` runs the pull-request dependency check (see

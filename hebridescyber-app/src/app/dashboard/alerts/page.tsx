@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAppSession } from "@/components/app-shell/AppShell";
+import PushDevices from "@/components/PushDevices";
 import { PageHeader } from "@/components/ui/page-header";
 import { MESSAGE_GROUPS, type CustomerMessage } from "@/lib/customerMessages";
 
@@ -77,6 +78,7 @@ export default function AlertsPage() {
           Couldn&apos;t read your switches, so this page can&apos;t say which are on. Refresh to try again.
         </p>
       )}
+      {accessToken && paid && <PushDevices token={accessToken} />}
       {MESSAGE_GROUPS.map((group) => (
         <section key={group.title} aria-label={group.title}>
           <h2 className="mb-2 text-lg font-semibold">{group.title}</h2>

@@ -16,6 +16,9 @@ export const STATE_LABEL: Readonly<Record<EngagementState, { title: string; deta
 };
 
 /** The stop button shows for every state but closed and already stopped. */
+/** One system can be taken out only once the test is authorised. Before that, the scope can still be edited. */
+export const canTakeOut = (state: EngagementState): boolean => state === "authorised" || state === "in_window";
+
 export function canStop(state: EngagementState): boolean {
   return state !== "closed" && state !== "aborted";
 }
