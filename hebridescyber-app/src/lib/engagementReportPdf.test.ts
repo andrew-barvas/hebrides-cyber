@@ -264,6 +264,7 @@ describe("what was tested, and whether defences noticed", () => {
 
   it("shows a CVSS score only for a vector it can read", () => {
     expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H" })] }))).toContain("CVSS 3.1 9.8");
+    expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N" })] }))).toContain("CVSS 4.0 9.3 (CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N)");
     expect(renderEngagementReportHtml(input({ items: [item({ cvss_vector: "nonsense" })] }))).not.toContain("CVSS");
   });
 

@@ -11,7 +11,7 @@
 //
 // Pure except for loadCheckInput. A failed read is a failure to check, never a pass.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { scoreCvss31 } from "./cvss";
+import { scoreCvss } from "./cvss";
 import { checklistProblem } from "./engagementChecklist";
 import { loadChecklist, type StoredTest } from "./engagementChecklistStore";
 import { coverageProblem, type CoverageEntry } from "./engagementCoverage";
@@ -223,7 +223,7 @@ export function checkReport(input: CheckInput): ReportCheck {
       }
     }
 
-    const scored = i.cvss_vector && !old.includes("severity") && !old.includes("CVSS score") ? scoreCvss31(i.cvss_vector) : null;
+    const scored = i.cvss_vector && !old.includes("severity") && !old.includes("CVSS score") ? scoreCvss(i.cvss_vector) : null;
     if (scored) {
       const steps = Math.abs(bandIndex(i.severity) - bandIndex(scored.rating === "none" ? "info" : scored.rating));
       // One step apart is a judgement a tester may make about this customer. Two is a mistake.

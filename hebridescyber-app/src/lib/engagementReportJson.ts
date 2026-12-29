@@ -3,7 +3,7 @@
 // Written out by hand so a column added to a table never reaches the file by
 // itself. No internal ids, and no payload or steps to exploit anything. It
 // names no supplier, as an Agency customer may pass it on under their brand.
-import { scoreCvss31 } from "./cvss";
+import { scoreCvss } from "./cvss";
 import { listOf } from "./engagementCoverage";
 import { summariseDefence } from "./engagementDefence";
 import { RELATED_CONTROLS_NOTE } from "./engagementReportRules";
@@ -47,13 +47,13 @@ export function engagementReportJson(input: EngagementPdfInput) {
     findings: [...input.items]
       .sort((a, b) => a.priority - b.priority)
       .map((i) => {
-        const cvss = i.cvss_vector ? scoreCvss31(i.cvss_vector) : null;
+        const cvss = i.cvss_vector ? scoreCvss(i.cvss_vector) : null;
         return {
           priority: i.priority,
           host: i.host,
           check_id: i.check_id,
           severity: i.severity,
-          cvss: cvss ? { version: "3.1", score: cvss.score, vector: cvss.vector } : null,
+          cvss: cvss ? { version: cvss.version, score: cvss.score, vector: cvss.vector } : null,
           title: i.title,
           outcome: i.outcome,
           exploitability: i.exploitability_band,
