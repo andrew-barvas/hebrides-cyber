@@ -742,7 +742,7 @@ export default function FindingsExplorer({
         if (!res.ok) throw new Error(body.error ?? "Could not assign the findings");
       }
       const who = assigneeId ? assignees.find((a) => a.id === assigneeId) : null;
-      setSelected(new Set());
+      setSelected((prev) => new Set([...prev].filter((key) => !rows.some((r) => r.key === key))));
       setBulk({
         kind: "done",
         message: who

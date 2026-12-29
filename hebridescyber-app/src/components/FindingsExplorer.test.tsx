@@ -395,6 +395,18 @@ describe("FindingsExplorer", () => {
       expect(JSON.parse(put[1].body)).toEqual({ items: [{ targetHost: "a.example", checkId: "headers.hsts" }], titles: ["Missing HSTS"], assigneeId: "dev-id" });
     });
 
+    it("keeps the other findings ticked when one is assigned from its own row", async () => {
+      listBody = () => body({ view: "rows", rows: [row(), row({ key: "b.example headers.hsts", host: "b.example" })] });
+      serve();
+      render(<FindingsExplorer token="tok" initialView="rows" />);
+      await screen.findByLabelText("Assign Missing HSTS on a.example");
+      for (const box of screen.getAllByRole("checkbox", { name: /^Select Missing/ })) fireEvent.click(box);
+      expect(screen.getByText("2 findings selected")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("Assign Missing HSTS on a.example"), { target: { value: "dev-id" } });
+      expect(await screen.findByText("1 finding selected")).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: "Select Missing HSTS on b.example" })).toBeChecked();
+    });
+
     it("says when assigning failed, with nothing selected", async () => {
       listBody = () => one({ assignee: { id: "dev-id", email: "dev@example.com" } });
       serve({ put: () => json(500, { error: "Try again shortly" }) });
