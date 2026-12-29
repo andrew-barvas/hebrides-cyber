@@ -125,7 +125,7 @@ describe("everything not listed is refused", () => {
   });
 
   it("saving to or deleting from the library", async () => {
-    expect((await call(TESTER, "GET", "admin/finding-library")).json.entries).toHaveLength(1);
+    expect((await call(TESTER, "GET", "admin/finding-library")).json).toMatchObject({ entries: [{ title: "Old TLS" }], ready: expect.arrayContaining([expect.objectContaining({ area: "ATHN" })]) });
     expect((await call(TESTER, "POST", "admin/finding-library", { action: "delete", id: id(1, "7") })).status).toBe(403);
     live().removed_at = soon(0);
     expect((await call(TESTER, "GET", "admin/finding-library")).status).toBe(403);
