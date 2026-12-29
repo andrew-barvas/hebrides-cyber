@@ -410,7 +410,7 @@ describe("script inventory findings", () => {
     expect(f.complianceRefs?.map((r) => r.control)).toEqual([
       "Requirement 6.4.3 – Payment Page Scripts Are Inventoried, Authorised and Integrity-Assured",
       "Requirement 11.6.1 – Unauthorised Changes to Payment Pages Are Detected",
-      "A08:2021 – Software and Data Integrity Failures",
+      "A08:2025 – Software or Data Integrity Failures",
       "CIS Control 16 – Application Software Security",
       "CC7.1 – Detection of Vulnerabilities and Configuration Changes",
       "§164.308(a)(8) – Evaluation (Periodic Technical Review)",

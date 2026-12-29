@@ -112,7 +112,7 @@ describe("GET /api/v1/scans/[id]/export", () => {
               severity: "high",
               title: 'Finding with a "quote", and a comma',
               detail: "detail",
-              checkId: "tls.grade",
+              checkId: "tls.no-https",
               cveIds: ["CVE-2024-1", "CVE-2024-2"],
               complianceRefs: [{ framework: "owasp-top-10", control: "A03:2021 – Injection" }],
               corroboratedBy: [{ tool: "ZAP", checkId: "zap.alert:x", title: "[ZAP] x" }, { tool: "nuclei", checkId: "nuclei.finding:y", title: "[Nuclei] y" }],
@@ -135,7 +135,9 @@ describe("GET /api/v1/scans/[id]/export", () => {
     // Embedded quote/comma must be CSV-escaped (doubled quotes, wrapped in quotes).
     expect(lines[1]).toContain('"Finding with a ""quote"", and a comma"');
     expect(lines[1]).toContain("CVE-2024-1; CVE-2024-2");
-    expect(lines[1]).toContain("owasp-top-10: A03:2021 – Injection");
+    // The current edition's names, not the ones stored with an older scan.
+    expect(lines[1]).toContain("owasp-top-10: A04:2025 – Cryptographic Failures");
+    expect(lines[1]).not.toContain("2021");
     expect(lines[1]).toContain("ZAP: [ZAP] x; nuclei: [Nuclei] y");
   });
 

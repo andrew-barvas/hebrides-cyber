@@ -20,6 +20,7 @@
 import { createScriptSupabase } from "../lib/scriptSupabase";
 import { runThreatAlerts } from "../lib/threatWatch/alerts";
 import { runChangeAlerts } from "../lib/threatWatch/changeAlerts";
+import { recheckSoftwareLists } from "../lib/softwareLists";
 import { runWebhookDeliveries } from "../lib/threatWatch/deliveries";
 import { runThreatWatch } from "../lib/threatWatch/runner";
 import { runFixTrackerSweep } from "../lib/threatWatch/sweep";
@@ -67,6 +68,11 @@ async function main() {
     if (tickets.asked + tickets.closed > 0) console.log(`Tickets: ${tickets.asked} asked about, ${tickets.resolved} newly resolved, ${tickets.rechecks} recheck(s) queued, ${tickets.deferred} left for the next run, ${tickets.closed} closed after a confirmed fix.`);
     for (const e of tickets.errors) console.error(`  - tickets: ${forPublicLog(e)}`);
     sweepErrors += tickets.errors.length;
+    // Uploaded software parts lists, each about once a day.
+    const software = await recheckSoftwareLists(supabase);
+    if (software.checked + software.failed > 0) console.log(`Software lists: ${software.checked} checked, ${software.failed} couldn't be, ${software.told} alert(s) sent.`);
+    for (const e of software.errors) console.error(`  - software lists: ${forPublicLog(e)}`);
+    sweepErrors += software.errors.length;
   }
 
   // Alerts (phase 3) run even when the engine had an error for some account:

@@ -61,7 +61,7 @@ vi.mock("@/lib/adminAuth", () => ({ requireAdmin: m.requireAdmin, supabaseAdmin:
 vi.mock("@/lib/testFindingWatch", () => ({ findReturned: m.watch }));
 vi.mock("@/lib/engagementReportVersions", () => ({ versionOf: m.version }));
 vi.mock("@/lib/audit", () => ({ logAuditEvent: m.audit }));
-vi.mock("@/lib/htmlPdf", () => ({ renderHtmlPdf: m.pdf }));
+vi.mock("@/lib/htmlPdf", async (original) => ({ ...(await original<typeof import("@/lib/htmlPdf")>()), renderHtmlPdf: m.pdf }));
 vi.mock("@/lib/engagements", async (original) => ({ ...(await original<typeof import("@/lib/engagements")>()), loadEngagement: m.load }));
 vi.mock("@/lib/engagementReportPdf", async (original) => ({
   ...(await original<typeof import("@/lib/engagementReportPdf")>()),
@@ -71,6 +71,7 @@ vi.mock("@/lib/engagementReportPdf", async (original) => ({
 
 import reportHandler from "@/pages/api/engagements/[id]/report";
 import pdfHandler from "@/pages/api/engagements/[id]/report-pdf";
+import docxHandler from "@/pages/api/engagements/[id]/report-docx";
 import jsonHandler from "@/pages/api/engagements/[id]/report-json";
 
 type Handler = (req: NextApiRequest, res: NextApiResponse) => Promise<unknown>;
@@ -110,7 +111,7 @@ beforeEach(() => {
 describe("GET /api/engagements/<id>/report", () => {
   it("gives a confirmed finding its related controls, and fails rather than leaving them out", async () => {
     itemOver = { check_id: "manual:1", outcome: "confirmed" };
-    expect((json(await call(reportHandler, "GET")).items as Array<{ control_refs: Array<{ control: string }> }>)[0].control_refs.map((r) => r.control)).toContain("A01:2021 – Broken Access Control");
+    expect((json(await call(reportHandler, "GET")).items as Array<{ control_refs: Array<{ control: string }> }>)[0].control_refs.map((r) => r.control)).toContain("A01:2025 – Broken Access Control");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     findingsError = { message: "secret table" };
     const res = await call(reportHandler, "GET");
@@ -251,6 +252,39 @@ describe("GET /api/engagements/<id>/report-json", () => {
     const res = await call(jsonHandler, "GET");
     expect(res._getStatusCode()).toBe(500);
     expect(res._getData()).not.toContain("engagement_report_items");
+  });
+});
+
+describe("GET /api/engagements/<id>/report-docx", () => {
+  it("follows the same access rules", async () => {
+    expect((await call(docxHandler, "POST"))._getStatusCode()).toBe(405);
+    m.auth.mockResolvedValue({ ownerId: OTHER, via: "session" });
+    expect((await call(docxHandler, "GET"))._getStatusCode()).toBe(404);
+    m.auth.mockResolvedValue({ ownerId: OWNER, via: "session" });
+    reportRow = { ...reportRow, status: "draft" };
+    expect((await call(docxHandler, "GET"))._getStatusCode()).toBe(404);
+    expect(m.loadPdf).not.toHaveBeenCalled();
+  });
+
+  it("returns the owner's report as a Word file, full or for the board", async () => {
+    const res = await call(docxHandler, "GET");
+    expect(res._getStatusCode()).toBe(200);
+    expect(res.getHeader("Content-Disposition")).toBe('attachment; filename="security-testing-report-eng-1.docx"');
+    expect(res.getHeader("Cache-Control")).toBe("private, no-store");
+    expect((res._getData() as Buffer).subarray(0, 2).toString()).toBe("PK");
+    expect((await call(docxHandler, "GET", undefined, { version: "board" })).getHeader("Content-Disposition")).toContain("board-summary-eng-1.docx");
+    expect((await call(docxHandler, "GET", undefined, { version: "other" }))._getStatusCode()).toBe(400);
+  });
+
+  it("answers a fixed message when it can't be made", async () => {
+    m.version.mockResolvedValue({ ok: false, error: { message: "secret table" } });
+    expect((await call(docxHandler, "GET"))._getData()).not.toContain("secret table");
+    m.loadPdf.mockRejectedValue(new Error("secret table"));
+    const res = await call(docxHandler, "GET");
+    expect(res._getStatusCode()).toBe(500);
+    expect(res._getData()).not.toContain("secret table");
+    m.loadPdf.mockResolvedValue(null);
+    expect((await call(docxHandler, "GET"))._getStatusCode()).toBe(404);
   });
 });
 

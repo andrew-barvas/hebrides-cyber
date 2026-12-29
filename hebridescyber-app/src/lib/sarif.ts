@@ -25,6 +25,7 @@ import type { Log, ReportingDescriptor, Result } from "sarif";
 import type { Finding } from "./scanners";
 import type { FindingTriage } from "./findingTriage";
 import { confirmedProof } from "./proofEvidence";
+import { currentComplianceRefs } from "./scanners/compliance";
 
 export const SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json";
 
@@ -128,7 +129,8 @@ function resultProperties(f: SarifFinding): Record<string, unknown> {
   }
   if (typeof f.cvssScore === "number") props.cvssScore = f.cvssScore;
   if (f.cveIds?.length) props.cveIds = f.cveIds;
-  if (f.complianceRefs?.length) props.complianceRefs = f.complianceRefs.map((r) => `${r.framework}: ${r.control}`);
+  const refs = currentComplianceRefs(f);
+  if (refs.length > 0) props.complianceRefs = refs.map((r) => `${r.framework}: ${r.control}`);
   if (f.fixDifficulty) props.fixDifficulty = f.fixDifficulty;
   if (f.corroboratedBy?.length) props.corroboratedBy = f.corroboratedBy.map((c) => `${c.tool}: ${c.title}`);
   if (f.triage && f.triage.state !== "false_positive") props.triage = { state: f.triage.state, reason: f.triage.reason, expiresAt: f.triage.expiresAt };
@@ -157,7 +159,7 @@ export function buildSarif(input: SarifInput): Log {
     if (index === undefined) {
       index = rules.length;
       ruleIndex.set(id, index);
-      const frameworks = [...new Set((f.complianceRefs ?? []).map((r) => r.framework))];
+      const frameworks = [...new Set(currentComplianceRefs(f).map((r) => r.framework))];
       rules.push({
         id,
         name: id,

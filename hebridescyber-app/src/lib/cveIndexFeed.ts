@@ -21,6 +21,7 @@
 // vector and a 300-character summary; per criterion only vulnerable,
 // version-bounded ones (an exact version, or a start/end bound). A criterion
 // naming every version is not evidence of anything and is dropped here.
+import { bestNvdCvss, type NvdCvssMetrics } from "./cvss";
 import { parseCpe, splitCpe23, type CveMatchRow, type CveRecordRow, type CveIndexState } from "./cveIndex";
 
 export const NVD_CVE_API = "https://services.nvd.nist.gov/rest/json/cves/2.0";
@@ -36,7 +37,6 @@ const CVE_RE = /^CVE-\d{4}-\d{4,}$/;
 
 // ---- NVD shapes (only what we read) ---------------------------------------------------
 
-type NvdCvssMetric = { type?: string; cvssData?: { baseScore?: number; vectorString?: string; version?: string } };
 type NvdCpeMatch = {
   vulnerable?: boolean;
   criteria?: string;
@@ -54,12 +54,7 @@ export type NvdCve = {
   published?: string;
   lastModified?: string;
   descriptions?: Array<{ lang?: string; value?: string }>;
-  metrics?: {
-    cvssMetricV31?: NvdCvssMetric[];
-    cvssMetricV30?: NvdCvssMetric[];
-    cvssMetricV40?: NvdCvssMetric[];
-    cvssMetricV2?: NvdCvssMetric[];
-  };
+  metrics?: NvdCvssMetrics;
   configurations?: NvdConfiguration[];
 };
 
@@ -77,23 +72,6 @@ function nvdTimestamp(raw: string | undefined): string | null {
   const iso = /[zZ]|[+-]\d\d:?\d\d$/.test(raw) ? raw : `${raw}Z`;
   const t = Date.parse(iso);
   return Number.isFinite(t) ? new Date(t).toISOString() : null;
-}
-
-/** NVD's primary score first, then any; CVSS 3.1, 3.0, 4.0, then 2.0. */
-function bestCvss(metrics: NvdCve["metrics"]): { score: number; vector: string | null; version: string } | null {
-  const lists: Array<[NvdCvssMetric[] | undefined, string]> = [
-    [metrics?.cvssMetricV31, "3.1"],
-    [metrics?.cvssMetricV30, "3.0"],
-    [metrics?.cvssMetricV40, "4.0"],
-    [metrics?.cvssMetricV2, "2.0"],
-  ];
-  for (const [list, version] of lists) {
-    if (!list || list.length === 0) continue;
-    const pick = list.find((m) => m.type === "Primary") ?? list[0];
-    const score = pick.cvssData?.baseScore;
-    if (typeof score === "number" && Number.isFinite(score)) return { score, vector: pick.cvssData?.vectorString ?? null, version };
-  }
-  return null;
 }
 
 /** The criteria a CVE's configurations mark vulnerable, version-bounded, deduplicated. */
@@ -143,7 +121,7 @@ export function toIndexEntry(cve: NvdCve): CveIndexEntry | null {
   if (cve.vulnStatus === "Rejected") return { cve_id: id, rejected: true };
   const lastModified = nvdTimestamp(cve.lastModified);
   if (!lastModified) return null;
-  const cvss = bestCvss(cve.metrics);
+  const cvss = bestNvdCvss(cve.metrics);
   const summary = (cve.descriptions ?? []).find((d) => d.lang === "en")?.value?.trim() ?? null;
   return {
     cve_id: id,

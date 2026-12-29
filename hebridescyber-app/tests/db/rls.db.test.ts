@@ -56,6 +56,7 @@ const KEY_TABLES: TableSpec[] = [
   { table: "offensive_scan_authorizations", ownerCol: "owner", insert: "insert into offensive_scan_authorizations (owner, target_host, authorized_by, scope) values ($1, 'new.test', $1, 'ack')" },
   { table: "lookalike_domain_sweeps", ownerCol: "owner", insert: "insert into lookalike_domain_sweeps (owner, target_domain) values ($1, 'new.test')" },
   { table: "lookalike_domains", ownerCol: "owner", insert: "insert into lookalike_domains (owner, target_domain, candidate_domain, technique) values ($1, 'new.test', 'new-x.test', 'omission')" },
+  { table: "software_lists", ownerCol: "owner", insert: "insert into software_lists (owner, name, format) values ($1, 'new', 'spdx')" },
   { table: "cloud_credentials", ownerCol: "owner", insert: "insert into cloud_credentials (owner, provider, label, credentials_encrypted) values ($1, 'aws', 'new', '{}'::jsonb)" },
   { table: "sla_policies", ownerCol: "owner", insert: "insert into sla_policies (owner) values ($1)" },
   { table: "dmarc_reports", ownerCol: "owner", insert: "insert into dmarc_reports (owner, domain, org_name, report_id) values ($1, 'new.test', 'google.com', 'rpt-new')" },
@@ -104,7 +105,7 @@ const SERVICE_WRITE_ONLY = [
   "exploitability_assessments", "engagements", "engagement_scope_hosts", "exploit_chains",
   "questionnaires", "questionnaire_answers", "kit_items", "finding_comments",
   "threat_alert_routes", "webhook_deliveries",
-  "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks",
+  "threat_risk_acceptances", "threat_checklist_progress", "threat_rechecks", "software_lists",
   "assets", "asset_sources", "asset_events",
   "account_tags", "asset_tags", "saved_views", "threat_exposure_mitigations",
   "exposure_rechecks", "kev_alerts",
@@ -173,6 +174,7 @@ describe.skipIf(!DB_TESTS_ENABLED)("row level security (real Postgres)", () => {
       await q("insert into offensive_scan_authorizations (owner, target_host, authorized_by, scope) values ($1, $2, $1, 'ack')", [o, h]);
       await q("insert into lookalike_domain_sweeps (owner, target_domain) values ($1, $2)", [o, h]);
       await q("insert into lookalike_domains (owner, target_domain, candidate_domain, technique) values ($1, $2, $3, 'omission')", [o, h, `x-${h}`]);
+      await q("insert into software_lists (owner, name, format) values ($1, $2, 'cyclonedx')", [o, h]);
       await q("insert into cloud_credentials (owner, provider, label, credentials_encrypted) values ($1, 'aws', $2, '{}'::jsonb)", [o, `cred-${h}`]);
       await q("insert into sla_policies (owner) values ($1)", [o]);
       await q("insert into dmarc_reports (owner, domain, org_name, report_id) values ($1, $2, 'google.com', $3)", [o, h, `rpt-${h}`]);

@@ -59,6 +59,7 @@ import { LOOKALIKE_TECHNIQUE_LABELS, emailResponseSteps, lookalikeTechniqueLabel
 import type { OwnerContext } from "./emergingThreatAlerts";
 import { ownerDomain } from "./scanners/registrableDomain";
 import { deliverNotice, loadOwner } from "./attackSurfaceMonitor";
+import { isBackAfterTakedown } from "./lookalikeCases";
 import { forPublicLog } from "./publicLog";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -202,7 +203,7 @@ async function fetchCrtSh(url: string): Promise<Response> {
   return attempt();
 }
 
-export type CandidateCheckResult = { status: "exists"; firstSeen: string | null } | { status: "not_found" } | { status: "error"; reason: string };
+export type CandidateCheckResult = { status: "exists"; firstSeen: string | null; /** The newest certificate's start date. */ latestSeen?: string | null } | { status: "not_found" } | { status: "error"; reason: string };
 
 /**
  * Whether `domain` (an exact candidate, not a wildcard) has a real
@@ -219,6 +220,7 @@ export async function checkCandidateDomain(domain: string): Promise<CandidateChe
     if (!res.ok) return { status: "error", reason: `HTTP ${res.status}` };
     const body = (await res.json()) as Array<{ name_value: string; not_before?: string }>;
     let firstSeen: string | null = null;
+    let latestSeen: string | null = null;
     let found = false;
     for (const cert of body) {
       const names = cert.name_value.split(/\n/).map((n) => n.trim().toLowerCase());
@@ -227,9 +229,10 @@ export async function checkCandidateDomain(domain: string): Promise<CandidateChe
         if (display !== domain) continue;
         found = true;
         if (cert.not_before && (!firstSeen || cert.not_before < firstSeen)) firstSeen = cert.not_before;
+        if (cert.not_before && (!latestSeen || cert.not_before > latestSeen)) latestSeen = cert.not_before;
       }
     }
-    return found ? { status: "exists", firstSeen } : { status: "not_found" };
+    return found ? { status: "exists", firstSeen, latestSeen } : { status: "not_found" };
   } catch (err) {
     return { status: "error", reason: (err as Error).message };
   }
@@ -250,7 +253,7 @@ async function mapWithConcurrency<T, R>(items: T[], concurrency: number, fn: (it
 
 // ---- Message ----------------------------------------------------------------
 
-export type LookalikeFinding = { domain: string; technique: string; firstSeen: string };
+export type LookalikeFinding = { domain: string; technique: string; firstSeen: string; /** The owner had marked it taken down, and a newer certificate has appeared. */ back?: true };
 
 // The labels live in lookalikeResponse.ts so client components can use them
 // without importing this server module; re-exported for existing callers.
@@ -263,7 +266,7 @@ function formatDate(iso: string): string {
 }
 
 function findingLine(f: LookalikeFinding): string {
-  return `${f.domain} (${TECHNIQUE_LABELS[f.technique] ?? f.technique}, first certificate ${formatDate(f.firstSeen)})`;
+  return `${f.domain} (${TECHNIQUE_LABELS[f.technique] ?? f.technique}, ${f.back ? "back with a new certificate after you marked it taken down" : `first certificate ${formatDate(f.firstSeen)}`})`;
 }
 
 export function noticeTitle(domain: string, findings: LookalikeFinding[]): string {
@@ -302,7 +305,7 @@ export function buildLookalikeDomainEmail(domain: string, findings: LookalikeFin
       <ol style="margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.5;">${emailResponseSteps().map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
       <p style="margin:16px 0 0;font-size:13px;"><a href="${siteUrl}/dashboard/assets#lookalikes">See each domain, step-by-step blocking instructions and a ready-written report</a></p>
       <p style="margin:16px 0 0;color:#9ca3af;font-size:12px;">
-        We tell you about each lookalike domain once. This only checks public certificate records — it never contacts
+        We tell you about each lookalike domain once, and again if one you marked as taken down gets a new certificate. This only checks public certificate records — it never contacts
         the domain itself, and a false match is possible (an unrelated domain may happen to be one character away
         from yours). We re-check for new ones roughly every ${SWEEP_INTERVAL_DAYS} days.
       </p>
@@ -333,6 +336,29 @@ export type LookalikeMonitorOptions = {
 
 function deliver(supabase: SupabaseClient, owner: OwnerContext, email: string | null, domain: string, findings: LookalikeFinding[], siteUrl: string) {
   return deliverNotice(supabase, owner, email, { kind: "lookalike_domains", ...buildLookalikeDomainEmail(domain, findings, siteUrl), title: noticeTitle(domain, findings), lines: noticeLines(domain, findings), dashboardUrl: `${siteUrl}/dashboard/assets` });
+}
+
+/**
+ * Puts a case the owner marked taken down back on their list when a newer
+ * certificate exists, and clears its notified_at so the claim below tells them
+ * again. Best effort: new lookalikes are still reported if this fails.
+ */
+async function reopenReturned(supabase: SupabaseClient, ownerId: string, domain: string, now: string, latest: Map<string, string | null>, fail: (m: string) => void): Promise<Set<string>> {
+  const dated = [...latest].filter(([, at]) => at).map(([d]) => d);
+  if (dated.length === 0) return new Set();
+  const down = await supabase.from("lookalike_domains").select("candidate_domain, case_updated_at").eq("owner", ownerId).eq("target_domain", domain).eq("case_status", "down").in("candidate_domain", dated);
+  if (down.error) {
+    if (!isMissingSchemaError(down.error)) fail(`could not read taken-down lookalikes: ${down.error.message}`);
+    return new Set();
+  }
+  const returned = ((down.data ?? []) as Array<{ candidate_domain: string; case_updated_at: string | null }>).filter((r) => isBackAfterTakedown(latest.get(r.candidate_domain), r.case_updated_at)).map((r) => r.candidate_domain);
+  if (returned.length === 0) return new Set();
+  const { error } = await supabase.from("lookalike_domains").update({ case_status: "new", reopened_at: now, notified_at: null }).eq("owner", ownerId).eq("target_domain", domain).eq("case_status", "down").in("candidate_domain", returned);
+  if (error) {
+    fail(`could not reopen lookalike domains: ${error.message}`);
+    return new Set();
+  }
+  return new Set(returned);
 }
 
 export async function sendLookalikeDomainAlerts(supabase: SupabaseClient, ownerId: string, targetUrl: string, opts: LookalikeMonitorOptions = {}): Promise<LookalikeMonitorResult> {
@@ -376,8 +402,10 @@ export async function sendLookalikeDomainAlerts(supabase: SupabaseClient, ownerI
     const { error: sweepError } = await supabase.from("lookalike_domain_sweeps").upsert({ owner: ownerId, target_domain: domain, swept_at: now }, { onConflict: "owner,target_domain" });
     if (sweepError) fail(`could not record the sweep: ${sweepError.message}`);
 
-    const existing = checked.filter(([, r]) => r.status === "exists") as Array<[LookalikeCandidate, { status: "exists"; firstSeen: string | null }]>;
+    const existing = checked.filter(([, r]) => r.status === "exists") as Array<[LookalikeCandidate, { status: "exists"; firstSeen: string | null; latestSeen?: string | null }]>;
     if (existing.length === 0) return result;
+
+    const back = await reopenReturned(supabase, ownerId, domain, now, new Map(existing.map(([c, r]) => [c.domain, r.latestSeen ?? null])), fail);
 
     // Insert any genuinely new rows. ignoreDuplicates means an already-known
     // candidate (reported or not) is left exactly as it was — never re-alerted.
@@ -407,7 +435,7 @@ export async function sendLookalikeDomainAlerts(supabase: SupabaseClient, ownerI
     const found = (claimed ?? []) as Array<{ candidate_domain: string; technique: string; first_seen_at: string }>;
     if (found.length === 0) return result; // another sweep already claimed them
 
-    result.found = found.map((f) => ({ domain: f.candidate_domain, technique: f.technique, firstSeen: f.first_seen_at }));
+    result.found = found.map((f) => ({ domain: f.candidate_domain, technique: f.technique, firstSeen: f.first_seen_at, ...(back.has(f.candidate_domain) && { back: true as const }) }));
 
     const sent = await deliver(supabase, owner, email, domain, result.found, siteUrl);
     sent.errors.forEach(fail);

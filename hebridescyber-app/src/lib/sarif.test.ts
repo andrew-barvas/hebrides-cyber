@@ -85,7 +85,7 @@ describe("rules and results", () => {
   });
 
   it("tags a rule with the frameworks its findings map to", () => {
-    const f = finding({ complianceRefs: [{ framework: "owasp-top-10", control: "A05" }, { framework: "cyber-essentials", control: "Secure configuration" }, { framework: "owasp-top-10", control: "A02" }] });
+    const f = finding({ checkId: "gone.check", complianceRefs: [{ framework: "owasp-top-10", control: "A05" }, { framework: "cyber-essentials", control: "Secure configuration" }, { framework: "owasp-top-10", control: "A02" }] });
     expect(run([f]).tool.driver.rules?.[0].properties?.tags).toEqual(["security", "owasp-top-10", "cyber-essentials"]);
   });
 });
@@ -191,6 +191,7 @@ describe("what a result carries", () => {
   it("marks a confirmed-exploitable finding, and carries threat intelligence, CVEs and compliance refs", () => {
     const res = run([
       finding({
+        checkId: "gone.check",
         cveIds: ["CVE-2026-0001"],
         cvssScore: 8.1,
         threatIntel: { knownExploited: true, epss: 0.42 },
@@ -202,7 +203,7 @@ describe("what a result carries", () => {
     ]).results?.[0].properties;
     expect(res).toMatchObject({
       severity: "medium",
-      checkId: "headers.missing-recommended",
+      checkId: "gone.check",
       confirmedExploitable: true,
       knownExploited: true,
       epss: 0.42,

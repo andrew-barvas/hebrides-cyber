@@ -13,7 +13,7 @@ import { TrendsPanel } from "@/components/threatWatch/TrendsPanel";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { planIncludes } from "@/lib/planAccess";
-import { THREAT_BOARD_TIER, THREAT_PORTFOLIO_TIER } from "@/lib/threatWatch/config";
+import { THREAT_BOARD_TIER, THREAT_EXPOSURES_TIER, THREAT_PORTFOLIO_TIER } from "@/lib/threatWatch/config";
 
 // ?account=<owner id> opens a team's board, on the team owner's plan, which
 // the API checks: your own plan doesn't come into it.
@@ -33,6 +33,12 @@ function Board() {
             <Link href={`${BOARD_PATH}/report${account ? `?account=${encodeURIComponent(account)}` : ""}`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
               Reports
             </Link>
+            {/* Your own lists only, so not while looking at a team's board. */}
+            {account === "" && planIncludes(plan, THREAT_EXPOSURES_TIER) && (
+              <Link href={`${BOARD_PATH}/software`} className="inline-flex min-h-6 items-center max-md:min-h-11 text-sm font-medium text-neon hover:underline">
+                Software parts lists
+              </Link>
+            )}
           </div>
         )}
       </div>
