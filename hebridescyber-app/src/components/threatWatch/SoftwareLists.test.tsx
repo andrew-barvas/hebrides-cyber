@@ -88,6 +88,7 @@ describe("SoftwareLists", () => {
     fetchMock.mockResolvedValueOnce(reply(200, { lists: [list], statements: [] })).mockResolvedValueOnce(reply(200, { statement: said }));
     render(<SoftwareLists token="t" />);
     fireEvent.click(await screen.findByRole("button", { name: "Doesn't affect us: CVE-2026-1 in a 1" }));
+    expect(screen.getByText(/already being used in attacks, so be sure/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Why it doesn't affect you"), { target: { value: "component_not_present" } });
     fireEvent.change(screen.getByLabelText("How you know"), { target: { value: "Only in the test build" } });
     expect(screen.getByLabelText("Look at it again by")).not.toHaveValue("");

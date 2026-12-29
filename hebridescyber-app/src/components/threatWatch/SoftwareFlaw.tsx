@@ -89,7 +89,7 @@ export function SoftwareFlaw({ part, flaw, placed, exploitedKnown, call, onSaid,
       )}
       {open && (
         <form onSubmit={save} className="max-w-xl space-y-3 rounded-lg border border-cyberborder p-3" aria-label={`Why ${where} doesn't affect you`}>
-          <p className="text-cybermuted">This sets the flaw aside for this version only. It isn&apos;t a fix, and it counts again after the date you choose, or if the flaw starts being used in attacks.</p>
+          <p className="text-cybermuted">This sets the flaw aside for this version only. It isn&apos;t a fix, and it counts again after the date you choose{flaw.exploited ? ". This flaw is already being used in attacks, so be sure." : ", or if the flaw starts being used in attacks."}</p>
           <div className="space-y-1">
             <Label htmlFor={`${ids}-why`}>Why it doesn&apos;t affect you</Label>
             <select

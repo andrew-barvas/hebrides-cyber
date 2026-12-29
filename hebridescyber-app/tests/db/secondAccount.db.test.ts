@@ -102,10 +102,10 @@ const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
 const CASES: Case[] = [
   c("asset-register/[id]", "GET", "asset"),
   c("asset-register/[id]", "PATCH", "asset", () => ({ notes: "changed" })),
-  c("threats/software/[id]", "POST", "softwareList"),
+  c("threats/software/[id]/index", "POST", "softwareList"),
   c("threats/software/[id]/flaws", "PUT", "softwareList", () => ({ e: "npm", n: "left-pad", v: "1.0.0", flaw: "GHSA-1", justification: "component_not_present", detail: "Changed by the test", reviewOn: at(30).slice(0, 10) })),
   c("threats/software/[id]/flaws", "DELETE", "softwareList", (i) => ({ statementId: i.softwareStatement })),
-  c("threats/software/[id]", "DELETE", "softwareList"),
+  c("threats/software/[id]/index", "DELETE", "softwareList"),
   c("awareness/assignments/[id]", "POST", "assignment", () => ({ action: "waive", reason: "On long-term leave" })),
   c("awareness/campaigns/[id]", "GET", "campaign"),
   c("awareness/templates/[id]", "GET", "template"),
