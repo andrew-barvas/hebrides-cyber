@@ -95,7 +95,7 @@ export default function RecheckFinding({
   const link = "text-neon underline hover:no-underline";
   const scanLink = newScanId && (
     <Link href={`/dashboard/scans/${newScanId}`} className={link}>
-      View full scan
+      See the new report
     </Link>
   );
   const again = (label: string) => (

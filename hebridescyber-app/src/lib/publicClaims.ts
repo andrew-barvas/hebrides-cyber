@@ -91,11 +91,8 @@ export const ALLOWED_WORDING: Record<string, readonly string[]> = {
     "guaranteed-nonexistent URL",
   ],
   // A customer's own scheduled scan, which is a full one.
-  "src/components/ScanReportView.tsx": [
-    "A full scan of this site is queued.",
-    "View full scan →",
-    "rechecking it runs a full scan of the site.",
-  ],
+  "src/components/RecheckFinding.tsx": ["A full scan of this site is queued.", '{by === "full" && " (full scan)"}'],
+  "src/components/ScanReportView.tsx": ["rechecking it runs a full scan of the site."],
 };
 
 const flatten = (source: string) =>
