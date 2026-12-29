@@ -514,6 +514,13 @@ describe("the GitHub Action's parts list against the real route", () => {
     expect(log.join("\n")).toContain("lodash ::error::x 4.17.0");
     expect(log.join("\n")).not.toMatch(/^::error::/m);
   });
+
+  it("puts no link or formatting from a name in the job summary, even one with backslashes", async () => {
+    const name = String.raw`\[a](https://x.test) <b> *c*`;
+    partsListAnswer = () => Response.json({ list: { name, status: "checked", parts: { checked: 1, couldnt_check: 0 }, flaws: { total: 0, critical: 0, high: 0, medium: 0, low: 0, unknown_severity: 0, exploited: 0 }, affected: [] } });
+    await send();
+    expect(readFileSync(path.join(dir, "summary"), "utf8")).toContain(String.raw`\\\[a\](https://x.test) \<b\> \*c\*: 0 known flaw(s)`);
+  });
 });
 
 describe("the fail-on default", () => {

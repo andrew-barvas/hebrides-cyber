@@ -535,7 +535,7 @@ async function runPartsList() {
   const more = affected.length > shown.length ? [`and ${affected.length - shown.length} more part(s)`] : [];
   for (const line of [...lines, ...[...shown, ...more].map((l) => `- ${l}`), reportUrl]) console.log(line);
   // Names in the list are someone else's text: no links or formatting from them.
-  const md = (l) => mdEscape(l).replace(/[[\]]/g, "\\$&");
+  const md = (l) => l.replace(/[[\]|\\`*_<>]/g, (c) => `\\${c}`);
   appendToFile("GITHUB_STEP_SUMMARY", ["### Hebrides Cyber: software parts list", "", ...lines.map((l) => `${md(l)}  `), "", ...[...shown, ...more].map((l) => `- ${md(l)}`), "", `[See the list](${reportUrl})`].join("\n"));
 
   if (parts.couldnt_check > 0) warning(`${parts.couldnt_check} part(s) couldn't be checked, so nothing is known about them.`);
