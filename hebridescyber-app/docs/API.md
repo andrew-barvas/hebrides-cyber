@@ -1191,6 +1191,19 @@ detail, only what the dashboard shows:
 
 `previous_verdict` and `previous_status` appear on `changed` events only.
 
+### Slack and Microsoft Teams channels
+
+Register a Slack or Teams link and the same events arrive as a readable message
+in that channel instead of the JSON above, without the `hc-` headers. Both need
+Pro and up. A chat link is the key to its channel, so it is never shown back in
+full.
+
+### Testing a webhook
+
+**Send test** (`POST /api/webhooks/test { id }` from a session, up to 20 an
+hour) sends `"event": "webhook.test"` with empty `data`, signed as usual, and
+says whether your endpoint accepted it.
+
 ### Headers
 
 | Header | Value |
@@ -1283,7 +1296,9 @@ anything older than a few minutes.
 - After 20 consecutive failed deliveries, the webhook is automatically
   disabled (visible in **Dashboard → Integrations → Webhooks**) rather than retried forever
   against a dead or mistyped endpoint. Its queued deliveries are then marked
-  dead. Re-registering with a working URL starts the failure count fresh.
+  dead. We email you once when this happens, and the page shows why the last
+  delivery failed. **Test and turn back on** starts it again once a test gets
+  through (audited as `webhook.turned_on`).
 
 ---
 
