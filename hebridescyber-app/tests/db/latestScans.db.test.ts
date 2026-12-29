@@ -1,4 +1,4 @@
-// The latest_scans view (migration 181) on a real database: it picks the right
+// The latest_scans view (migration 184) on a real database: it picks the right
 // scan of each address, shows each person only what the scans table would, and
 // doesn't read everyone else's scans to do it.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";

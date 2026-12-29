@@ -1,4 +1,4 @@
--- Migration 181: each site address's newest scan, in one read.
+-- Migration 184: each site address's newest scan, in one read.
 --
 --   latest_scans (view)
 --       the newest scan of every address an account has scanned, for each

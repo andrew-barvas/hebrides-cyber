@@ -9,7 +9,7 @@ export type LatestScan = { id: string; target_url: string; created_at: string };
 export type LatestScans = { ok: true; /** Newest first. */ byHost: Map<string, LatestScan> } | { ok: false; error: ReadError };
 
 /**
- * By hostname, in lower case. The view (migration 181) has one row for each
+ * By hostname, in lower case. The view (migration 184) has one row for each
  * address as it was typed, and one site can have several: with and without a
  * trailing slash, say.
  */

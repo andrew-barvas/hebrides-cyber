@@ -148,7 +148,7 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
   const functions: MemoryDb["functions"] = {};
   let seq = 0;
   let now = "2026-12-14T00:00:00.000Z";
-  // The view over scans (migration 181). Older scans come too; the reader takes the newest.
+  // The view over scans (migration 184). Older scans come too; the reader takes the newest.
   const table = (name: string): Row[] => (name === "latest_scans" && !tables[name] ? table("scans") : (tables[name] ??= []));
   // threat_exposure_events.id is a bigint identity: numeric, and only grows.
   const newId = (name: string): string | number => (name === "threat_exposure_events" ? ++seq : `${name}-${++seq}`);
