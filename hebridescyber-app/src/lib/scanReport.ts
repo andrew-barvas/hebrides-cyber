@@ -121,6 +121,8 @@ export async function findPreviousFindings(
       .eq("status", "completed")
       .neq("id", currentScanId)
       .lt("created_at", createdAt)
+      // The host first: an account with many sites fills any limit with the others.
+      .ilike("target_url", `%${hostname}%`)
       .order("created_at", { ascending: false })
       .limit(100)
   );

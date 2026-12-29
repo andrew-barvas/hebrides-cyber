@@ -72,7 +72,7 @@ function makeClient() {
       const resolveRead = () => {
         if (table === "subscriptions") return { data: has("in", "owner") || has("gt", "id") ? [] : subs, error: null };
         if (table === "users") return has("eq", "is_admin") ? { data: admins, error: null } : { data: { email: "owner@shop.example" }, error: null };
-        if (table === "scans") return { data: scans, error: null };
+        if (table === "scans") return { data: has("gt", "id") ? [] : scans, error: null };
         if (table === "scan_results") return { data: scanResults, error: null };
         return { data: null, error: null };
       };

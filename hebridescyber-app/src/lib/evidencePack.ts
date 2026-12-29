@@ -16,6 +16,7 @@ import { combineReadiness, type CeAnswer, type CeAnswerValue, type CombinedCeRep
 import { buildHostSignals, loadTargetContexts, rankFindings, type PrioritisedFinding } from "./estatePriority";
 import { escapeHtml, REPORT_MUTED, REPORT_TEXT } from "./executiveReport";
 import { loadFindingsView, type FindingRow } from "./findingsView";
+import { latestScanOfEachSite } from "./latestScans";
 import { loadAwarenessEvidence, trainingAnswer, type AwarenessEvidence } from "./phishing/awarenessEvidence";
 import type { Finding } from "./scanners";
 import { summariseThreatFixes, threatWatchCeLines, type FixReport, type ThreatFixInput } from "./threatWatch/fixEvidence";
@@ -230,7 +231,7 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
     loadTargetContexts(supabaseAdmin, ownerId),
     supabaseAdmin.from("ce_self_assessment").select("question_key, answer, note").eq("owner", ownerId),
     supabaseAdmin.from("users").select("company_name").eq("id", ownerId).maybeSingle(),
-    supabaseAdmin.from("scans").select("target_url, created_at").eq("owner", ownerId).eq("status", "completed").order("created_at", { ascending: false }).limit(500),
+    latestScanOfEachSite(supabaseAdmin, ownerId),
     supabaseAdmin.from("m365_tenants").select("last_checked_at").eq("owner", ownerId).order("last_checked_at", { ascending: false }).limit(1).maybeSingle(),
     supabaseAdmin.from("workspace_connections").select("last_checked_at").eq("owner", ownerId).maybeSingle(),
     loadAwarenessEvidence(supabaseAdmin, ownerId, now).catch(() => null),
@@ -238,22 +239,14 @@ export async function loadEvidencePack(supabaseAdmin: SupabaseClient, ownerId: s
   ]);
   if (!view.ok) throw new Error(view.error);
   // A document that goes to an insurer: a missing answer would read as a gap or as nothing to declare.
-  for (const [what, read] of Object.entries({ "self-assessment": answersRes, account: user, scans, "Microsoft 365 connection": m365, "Google Workspace connection": workspace })) {
+  for (const [what, read] of Object.entries({ "self-assessment": answersRes, account: user, "Microsoft 365 connection": m365, "Google Workspace connection": workspace })) {
     if (read.error && !isMissingSchemaError(read.error)) throw new Error(`Could not read the ${what}: ${read.error.message}`);
   }
   const rows = view.data.rows.filter((r) => r.triage?.state !== "false_positive");
   const answers: CeAnswer[] = ((answersRes.data ?? []) as Array<{ question_key: string; answer: CeAnswerValue; note: string | null }>).map((a) => ({ questionKey: a.question_key, answer: a.answer, note: a.note }));
 
-  const latest = new Map<string, string>();
-  for (const s of (scans.data ?? []) as Array<{ target_url: string; created_at: string }>) {
-    try {
-      const host = new URL(s.target_url).hostname.toLowerCase();
-      if (!latest.has(host)) latest.set(host, s.created_at);
-    } catch {
-      // not a URL; skip
-    }
-  }
-  const sites = [...latest].map(([host, lastScanAt]) => ({ host, lastScanAt })).sort((a, b) => a.host.localeCompare(b.host));
+  if (!scans.ok) throw new Error(`Could not read the scans: ${scans.error.message}`);
+  const sites = [...scans.byHost].map(([host, scan]) => ({ host, lastScanAt: scan.created_at })).sort((a, b) => a.host.localeCompare(b.host));
   const m365Checked = ((m365.data as { last_checked_at?: string | null } | null)?.last_checked_at) ?? null;
   const workspaceChecked = ((workspace.data as { last_checked_at?: string | null } | null)?.last_checked_at) ?? null;
 

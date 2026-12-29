@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks, type RequestMethod } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-const { authMock, eq, state } = vi.hoisted(() => ({ authMock: vi.fn(), eq: vi.fn(), state: { result: { data: [] as unknown, error: null as unknown } } }));
+const { authMock, eq, ilike, state } = vi.hoisted(() => ({ authMock: vi.fn(), eq: vi.fn(), ilike: vi.fn(), state: { result: { data: [] as unknown, error: null as unknown } } }));
 vi.mock("@/lib/apiAuth", () => {
-  const q = { select: () => q, eq: (c: string, v: unknown) => (eq(c, v), q), order: () => q, limit: async () => state.result };
+  const q = { select: () => q, eq: (c: string, v: unknown) => (eq(c, v), q), ilike: (c: string, v: unknown) => (ilike(c, v), q), order: () => q, limit: async () => state.result };
   return { requireApiScope: async (req: NextApiRequest, res: NextApiResponse, scope: string) => {
     const caller = await authMock(req, scope);
     if (!caller) res.status(401).json({ error: "Use: Authorization: Bearer <api-key>" });
@@ -41,6 +41,11 @@ describe("GET /api/v1/targets/{host}/trend", () => {
     expectContract(trendSchema, res._getJSONData());
     expect(authMock).toHaveBeenCalledWith(expect.anything(), "scans:read");
     expect(eq).toHaveBeenCalledWith("owner", "o1");
+  });
+
+  it("asks for that site's scans, so a busy account's other sites can't push them out", async () => {
+    await call({ host: "Shop.example.com" });
+    expect(ilike).toHaveBeenCalledWith("target_url", "%shop.example.com%");
   });
 
   it("keeps the newest scores when there are more than asked for", async () => {

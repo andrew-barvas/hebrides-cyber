@@ -8,6 +8,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "../dbErrors";
 import { EVIDENCE_STATUSES, loadScanEvidence, scansWithEvidence } from "../scanEvidence";
+import { readAllRows } from "../pagedRead";
 import { latestScanPerHost, SCAN_LOOKBACK_DAYS, type ScanCandidate } from "../emergingThreats";
 import type { OwnerContext } from "../emergingThreatAlerts";
 import type { KitItem } from "../kitWatch/evaluate";
@@ -17,8 +18,6 @@ import { planIncludes, type PlanTier } from "../planAccess";
 import { DAY_MS, observeDevice, observeHost, observeKitItem, unobservedAsset, type DeviceRow, type HostScanRow, type ObservedAsset, type StoredScanResults } from "./assets";
 import type { AssetKind } from "./reasons";
 
-/** Scans read per account (E-68's limit). */
-const MAX_SCANS = 200;
 const MAX_KIT_ITEMS = 200;
 const MAX_DEVICES = 500;
 
@@ -46,16 +45,9 @@ export function sourceAllowed(owner: Pick<OwnerContext, "isAdmin" | "status" | "
 /** Each website's latest scan with evidence, within the look-back. Throws when it can't be read. */
 export async function latestHostScans(supabase: SupabaseClient, ownerId: string, now: Date): Promise<Map<string, ScanCandidate>> {
   const since = new Date(now.getTime() - SCAN_LOOKBACK_DAYS * DAY_MS).toISOString();
-  const { data: scans, error } = await supabase
-    .from("scans")
-    .select("id, target_url, created_at, status")
-    .eq("owner", ownerId)
-    .in("status", EVIDENCE_STATUSES)
-    .gte("created_at", since)
-    .order("created_at", { ascending: false })
-    .limit(MAX_SCANS);
-  if (error) throw new Error(`Could not read scans: ${error.message}`);
-  return latestScanPerHost(await scansWithEvidence(supabase, (scans ?? []) as Array<ScanCandidate & { status: string }>));
+  const scans = await readAllRows<ScanCandidate & { status: string }>(() => supabase.from("scans").select("id, target_url, created_at, status").eq("owner", ownerId).in("status", EVIDENCE_STATUSES).gte("created_at", since));
+  if (!scans.ok) throw new Error(`Could not read scans: ${scans.error.message}`);
+  return latestScanPerHost(await scansWithEvidence(supabase, scans.rows));
 }
 
 async function readWeb(supabase: SupabaseClient, ownerId: string, now: Date): Promise<SourceRead<HostScanRow[]>> {

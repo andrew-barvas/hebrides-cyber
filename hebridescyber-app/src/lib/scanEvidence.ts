@@ -30,15 +30,16 @@ export async function scansWithEvidence<T extends { id: string; status: string }
 /** Each scan's stored evidence by scan id; a scan with none is absent. Throws when it can't be read. */
 export async function loadScanEvidence<T>(supabase: SupabaseClient, scanIds: string[]): Promise<Map<string, T>> {
   const out = new Map<string, T>();
-  if (scanIds.length === 0) return out;
-  const [full, reads] = await Promise.all([
-    supabase.from("scan_results").select("scan_id, results").in("scan_id", scanIds),
-    supabase.from("version_reads").select("scan_id, evidence").in("scan_id", scanIds),
-  ]);
-  if (full.error) throw new Error(full.error.message);
-  // Before migration 100 there are no version reads.
-  if (reads.error && !isMissingSchemaError(reads.error)) throw new Error(reads.error.message);
-  for (const r of (full.data ?? []) as Array<{ scan_id: string; results: T | null }>) if (r.results) out.set(r.scan_id, r.results);
-  for (const r of (reads.data ?? []) as Array<{ scan_id: string; evidence: T | null }>) if (r.evidence) out.set(r.scan_id, r.evidence);
+  for (const ids of chunk(scanIds)) {
+    const [full, reads] = await Promise.all([
+      supabase.from("scan_results").select("scan_id, results").in("scan_id", ids),
+      supabase.from("version_reads").select("scan_id, evidence").in("scan_id", ids),
+    ]);
+    if (full.error) throw new Error(full.error.message);
+    // Before migration 100 there are no version reads.
+    if (reads.error && !isMissingSchemaError(reads.error)) throw new Error(reads.error.message);
+    for (const r of (full.data ?? []) as Array<{ scan_id: string; results: T | null }>) if (r.results) out.set(r.scan_id, r.results);
+    for (const r of (reads.data ?? []) as Array<{ scan_id: string; evidence: T | null }>) if (r.evidence) out.set(r.scan_id, r.evidence);
+  }
   return out;
 }

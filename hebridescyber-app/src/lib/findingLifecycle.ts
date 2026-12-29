@@ -370,6 +370,8 @@ async function loadHistory(
     .eq("status", "completed")
     .neq("id", scanId)
     .lt("created_at", scanAt)
+    // The host first: an account with many sites fills any limit with the others.
+    .ilike("target_url", `%${host}%`)
     .order("created_at", { ascending: false })
     .limit(BACKFILL_SCAN_LIMIT);
   // Read as "no history", every finding would be saved as first seen today, for good.

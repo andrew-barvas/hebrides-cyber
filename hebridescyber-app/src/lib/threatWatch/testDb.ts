@@ -148,12 +148,14 @@ export function memoryDb(seed: Record<string, Row[]> = {}): MemoryDb {
   const functions: MemoryDb["functions"] = {};
   let seq = 0;
   let now = "2026-12-14T00:00:00.000Z";
-  const table = (name: string) => (tables[name] ??= []);
+  // The view over scans (migration 184). Older scans come too; the reader takes the newest.
+  const table = (name: string): Row[] => (name === "latest_scans" && !tables[name] ? table("scans") : (tables[name] ??= []));
   // threat_exposure_events.id is a bigint identity: numeric, and only grows.
   const newId = (name: string): string | number => (name === "threat_exposure_events" ? ++seq : `${name}-${++seq}`);
 
   const failure = (t: string, op: string) => {
-    const i = failures.findIndex((f) => f.table === t && (f.op === op || f.op === "*"));
+    // A view fails when the table under it does.
+    const i = failures.findIndex((f) => (f.table === t || (t === "latest_scans" && f.table === "scans")) && (f.op === op || f.op === "*"));
     if (i < 0) return null;
     const f = failures[i];
     if (f.after) {

@@ -2,7 +2,7 @@
 // shapes, so a component can't mistake a failure for an empty list.
 export type ApiResult<T> = { ok: true; body: T } | { ok: false; error: string; status: number; code?: string };
 
-export async function callApi<T>(token: string, url: string, method: "GET" | "POST" | "PATCH" | "DELETE" = "GET", body?: unknown): Promise<ApiResult<T>> {
+export async function callApi<T>(token: string, url: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" = "GET", body?: unknown): Promise<ApiResult<T>> {
   try {
     const res = await fetch(url, {
       method,

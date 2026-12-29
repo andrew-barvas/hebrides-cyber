@@ -91,6 +91,11 @@ describe("loadTestFindings", () => {
 });
 
 describe("loadWorkList", () => {
+  it("raises a scan finding's ticket from the scan that last saw it, not a newer one that didn't look", async () => {
+    m.view.mockResolvedValue(view([finding({ scanId: "newest", seenScanId: "saw-it" })]));
+    expect((await load(seed())).items.find((i) => i.product === "scan")).toMatchObject({ href: "/dashboard/scans/newest", ticketScanId: "saw-it" });
+  });
+
   it("puts all three in one order, each with its state, person, date and ticket", async () => {
     const db = seed();
     m.view.mockResolvedValue(view([finding({ assignee: { id: SAM.id, email: SAM.email }, slaDueAt: "2027-01-01T00:00:00Z" })]));

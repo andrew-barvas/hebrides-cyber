@@ -53,6 +53,8 @@ export type WorkItem = {
   dueAt: string | null;
   overdue: boolean;
   ticket: { key: string; url: string } | null;
+  /** Scan findings only: the scan that last saw it, which a ticket is raised from. The newest one may not have looked. */
+  ticketScanId?: string | null;
 };
 
 export type WorkList = { items: WorkItem[]; people: Assignee[]; complete: boolean; couldNotCheck: WorkPart[] };
@@ -292,6 +294,7 @@ export async function loadWorkList(sb: SupabaseClient, ownerId: string, now: Dat
       dueAt: f.slaDueAt,
       overdue: f.slaState === "breached",
       ticket: ticketOf.get(`${f.host} ${f.checkId}`) ?? null,
+      ticketScanId: f.seenScanId ?? f.scanId,
     });
   }
 

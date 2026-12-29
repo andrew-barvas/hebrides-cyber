@@ -154,6 +154,7 @@ const CASES: Case[] = [
   c("kit-watch/alerts/[id]", "PATCH", "kitAlert", () => ({ patchedOn: null, note: "Looked at" })),
   c("kit-watch/[id]", "DELETE", "kit"),
   c("lookout/reports/[id]", "GET", "lookout"),
+  c("lookout/reports/[id]/work", "GET", "lookout"),
   c("lookout/reports/[id]", "POST", "lookout", () => ({ action: "acknowledge" })),
   c("lookout/contacts/[id]", "PUT", "lookoutContact", () => ({ name: "Ann", phone: "01234 567 890", urgent_order: 2 })),
   c("lookout/contacts/[id]", "DELETE", "lookoutContact"),
