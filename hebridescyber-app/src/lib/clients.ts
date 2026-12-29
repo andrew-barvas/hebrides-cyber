@@ -135,6 +135,22 @@ export async function updateClient(db: SupabaseClient, ownerId: string, clientId
   return { ok: true };
 }
 
+/** One client and every site that is theirs, monitored or not. */
+export async function clientWithHosts(db: SupabaseClient, ownerId: string, clientId: string): Promise<{ ok: true; id: string; name: string; archivedAt: string | null; hosts: string[] } | ClientFailure> {
+  const known = await loadClients(db, ownerId);
+  if (!known.ok) return known;
+  const client = known.clients.find((c) => c.id === clientId);
+  if (!client) return NOT_FOUND;
+  return { ok: true, id: client.id, name: client.name, archivedAt: client.archived_at, hosts: [...known.clientOf].filter(([, c]) => c === clientId).map(([host]) => host) };
+}
+
+/** Archives a client, keeping the date of one archived already. */
+export async function archiveClient(db: SupabaseClient, ownerId: string, client: { id: string; archivedAt: string | null }, now: Date): Promise<{ ok: true } | ClientFailure> {
+  if (client.archivedAt) return { ok: true };
+  const { error } = await db.from("clients").update({ archived_at: now.toISOString() }).eq("owner", ownerId).eq("id", client.id);
+  return error ? failure(error) : { ok: true };
+}
+
 export async function deleteClient(db: SupabaseClient, ownerId: string, clientId: string): Promise<{ ok: true; name: string; logoUrl: string | null } | ClientFailure> {
   const { data, error } = await db.from("clients").delete().eq("owner", ownerId).eq("id", clientId).select(CLIENT_COLUMNS);
   if (error) return failure(error);
@@ -171,7 +187,7 @@ export async function clientFor(db: SupabaseClient, ownerId: string, targetUrl: 
 
 export type SiteSummary = Pick<PortfolioSite, "host" | "scanId" | "completedAt" | "score" | "counts" | "exploited" | "stale">;
 export type ClientSummary = Pick<PortfolioSummary, "exploited"> & { id: string; name: string; /** Where the logo is kept; the page shows it through /api/clients/:id/logo. */ logo: string | null; score: number | null; counts: PortfolioSummary["totals"]; /** Sites with no completed scan yet. */ notScanned: number; /** Scanned, but not lately. */ outOfDate: number; sites: SiteSummary[] };
-export type ClientsAnswer = { clients: ClientSummary[]; archived: { id: string; name: string }[]; unassigned: SiteSummary[] };
+export type ClientsAnswer = { clients: ClientSummary[]; archived: { id: string; name: string; /** Their sites that are still monitored: archiving alone doesn't stop the scans. */ hosts: string[] }[]; unassigned: SiteSummary[] };
 
 const brief = ({ host, scanId, completedAt, score, counts, exploited, stale }: PortfolioSite): SiteSummary => ({ host, scanId, completedAt, score, counts, exploited, stale });
 
@@ -219,7 +235,10 @@ export function summariseClients(input: PortfolioInput, clients: ClientRow[], cl
   const nobodys = { ...input, sites: input.sites.filter((s) => !known.has(clientOf.get(hostOf(s.targetUrl) ?? "") ?? "")) };
   return {
     clients: rows,
-    archived: clients.filter((c) => c.archived_at).map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    archived: clients
+      .filter((c) => c.archived_at)
+      .map(({ id, name }) => ({ id, name, hosts: [...new Set(sitesOfClient(input, clientOf, id).sites.flatMap((s) => hostOf(s.targetUrl) ?? []))].sort() }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
     unassigned: summarisePortfolio(nobodys).sites.map(brief),
   };
 }
