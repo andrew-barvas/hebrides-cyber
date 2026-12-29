@@ -20,7 +20,7 @@ type ScanFindings = Array<{ checkId?: string; corroboratedBy?: Array<{ checkId: 
  * Findings marked resolved only because the newest scan reports the same issue
  * under another tool's name (planLifecycleSync's `merged`). Null: couldn't tell.
  */
-async function stillReportedAs(admin: SupabaseClient, owner: string, resolved: DriftLifecycleRow[]): Promise<Set<string> | null> {
+export async function stillReportedAs(admin: SupabaseClient, owner: string, resolved: DriftLifecycleRow[]): Promise<Set<string> | null> {
   if (resolved.length === 0) return new Set();
   const since = resolved.map((f) => f.resolved_at!).sort()[0];
   const scans = await readAllRows<{ id: string; target_url: string; created_at: string }>(() => admin.from("scans").select("id, target_url, created_at").eq("owner", owner).eq("status", "completed").gte("created_at", since));

@@ -2279,7 +2279,7 @@ Cisco, Fortinet, Palo Alto Networks, SonicWall and most other makers publish
 their own advisories, but the terms on the sites we checked bar automated
 reading or commercial reuse. The makers also give the same facts to the CVE
 programme, and NVD republishes them for services to use. So `nvdFeed.ts` reads
-NVD, asking for one maker at a time by its CVE source id (`NVD_VENDORS`: 20
+NVD, asking for one maker at a time by its CVE source id (`NVD_VENDORS`: 34
 makers and three sources for WordPress plugins).
 
 - **What qualifies:** CISA's assessment says it is being exploited, or CVSS 9.0
@@ -2288,6 +2288,10 @@ makers and three sources for WordPress plugins).
   maker's advisory address. NVD's descriptions are not stored.
 - **Drafts:** one per maker's advisory, so an Apple update that fixes 30 flaws
   is one draft. A plugin's flaw is listed but drafted only if exploited.
+- **A maker with one page for all its advisories** (JetBrains, ConnectWise) has no
+  `hosts`, so its entries link NVD. Otherwise only its first flaw would be drafted.
+- **Left out:** GitLab, because it also reports flaws in other people's products
+  under the same source id, and they would be named as GitLab's.
 - **Limits:** NVD asks for six seconds between requests, which the job keeps to
   with or without `NVD_API_KEY`. Each maker is tried three times. One that still
   fails is reported, and the others are stored.
