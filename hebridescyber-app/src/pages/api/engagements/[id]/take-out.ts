@@ -6,8 +6,8 @@
 //
 // take_system_out() (migration 174) does it in one transaction. A run already under
 // way that could still reach the system is halted by the watchdog
-// (src/lib/offensiveWatchdog.ts). There is no way back in this engagement: putting a
-// system in needs a new signature.
+// (src/lib/offensiveWatchdog.ts). Putting it back needs a new
+// signature and a second person (scope-requests.ts).
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/adminAuth";

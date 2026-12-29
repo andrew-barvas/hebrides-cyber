@@ -9,6 +9,7 @@ vi.mock("@/components/engagements/FixDates", () => ({ FixDates: () => null }));
 vi.mock("@/components/engagements/MessageThread", () => ({ MessageThread: () => null }));
 vi.mock("@/components/engagements/ReadinessList", () => ({ ReadinessList: () => null }));
 vi.mock("@/components/engagements/RiskDecisions", () => ({ RiskDecisions: () => null }));
+vi.mock("@/components/engagements/ScopeRequests", () => ({ ScopeRequests: ({ onAdded }: { onAdded: (m: string) => void }) => <button onClick={() => onAdded("new.example is now in the test.")}>Approved elsewhere</button> }));
 vi.mock("@/components/engagements/WhoTests", () => ({ WhoTests: () => null }));
 vi.mock("./EngagementProgressSection", () => ({ default: () => null }));
 vi.mock("./EngagementComparisonSection", () => ({ default: () => null }));
@@ -72,6 +73,20 @@ describe("authorising a system", () => {
     expect(await screen.findByText(/once the testing window is set/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Authorise testing" })).not.toBeInTheDocument();
   });
+});
+
+it("offers to add a system only once the test is authorised, and loads the scope again when one joins", async () => {
+  const { unmount } = render(<EngagementStatusPage />);
+  await screen.findByRole("button", { name: "Authorise testing" });
+  expect(screen.queryByRole("button", { name: "Approved elsewhere" })).toBeNull();
+  unmount();
+  view.engagement = { ...view.engagement, state: "in_window" };
+  render(<EngagementStatusPage />);
+  const joined = await screen.findByRole("button", { name: "Approved elsewhere" });
+  view.scope = [host(), host({ host: "new.example" })];
+  fireEvent.click(joined);
+  expect(await screen.findByText("new.example is now in the test.")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Take new.example out of the test" })).toBeInTheDocument();
 });
 
 it("keeps the stop button working when an authorisation fails to send", async () => {

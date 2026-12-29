@@ -34,6 +34,7 @@ import RecheckPlanPanel from "./RecheckPlanPanel";
 import RepeatEngagementPanel from "./RepeatEngagementPanel";
 import ScopePicker from "./ScopePicker";
 import ExploitReadinessPanel from "./ExploitReadinessPanel";
+import { ScopeRequests } from "@/components/engagements/ScopeRequests";
 import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import TestersPanel, { EngagementTesters } from "./TestersPanel";
 
@@ -358,7 +359,7 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
     return true;
   }
 
-  async function takenOut(text: string) {
+  async function scopeChanged(text: string) {
     onChanged();
     try {
       await load();
@@ -411,7 +412,7 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
         </Alert>
       )}
       {passive && <Alert variant="warning">{passive}</Alert>}
-      {!editable && e.state !== "aborted" && e.state !== "closed" && <Alert variant="info">Scope, contacts, windows and signed documents are fixed once an engagement is authorised, so what was checked stays on record. A system can still be taken out while testing runs.</Alert>}
+      {!editable && e.state !== "aborted" && e.state !== "closed" && <Alert variant="info">Scope, contacts, windows and signed documents are fixed once an engagement is authorised, so what was checked stays on record. While testing runs, a system can still be taken out, or added once the customer signs for it and a second person approves.</Alert>}
 
       <StateControls
         state={e.state}
@@ -427,7 +428,7 @@ function EngagementDetail({ token, id, onChanged, onRepeated }: { token: string;
         }
       />
 
-      <ScopeSection view={view} editable={editable} busy={busy} send={send} id={id} token={token} onDirty={markDirty} onTakenOut={takenOut} />
+      <ScopeSection view={view} editable={editable} busy={busy} send={send} id={id} token={token} onDirty={markDirty} onScopeChanged={scopeChanged} />
 
       <DetailsSection key={`d-${e.window_start}-${e.window_end}-${e.expires_at}-${e.customer_name}`} view={view} editable={editable} busy={busy} patch={patch} onDirty={markDirty} />
 
@@ -569,7 +570,7 @@ function StateControls({
   );
 }
 
-function ScopeSection({ view, editable, busy, send, id, token, onDirty, onTakenOut }: { view: EngagementView; editable: boolean; busy: boolean; send: Send; id: string; token: string; onDirty: OnDirty; onTakenOut: (message: string) => Promise<void> }) {
+function ScopeSection({ view, editable, busy, send, id, token, onDirty, onScopeChanged }: { view: EngagementView; editable: boolean; busy: boolean; send: Send; id: string; token: string; onDirty: OnDirty; onScopeChanged: (message: string) => Promise<void> }) {
   const [hosts, setHosts] = useState("");
   const [included, setIncluded] = useState(true);
   const isDirty = editable && parseHosts(hosts).length > 0;
@@ -601,7 +602,7 @@ function ScopeSection({ view, editable, busy, send, id, token, onDirty, onTakenO
             <li key={h.host} className="flex flex-wrap items-center gap-3">
               <span className="font-mono">{h.host}</span>
               <span className={h.included ? "text-neon" : "text-cybermuted"}>{h.included ? "In scope" : h.takenOut ? `Taken out ${formatWhen(h.takenOut.at)}${h.takenOut.reason ? `: ${h.takenOut.reason}` : ""}` : "Excluded"}</span>
-              {h.included && canTakeOut(view.engagement.state) && <TakeSystemOut engagementId={id} host={h.host} accessToken={token} onDone={onTakenOut} />}
+              {h.included && canTakeOut(view.engagement.state) && <TakeSystemOut engagementId={id} host={h.host} accessToken={token} onDone={onScopeChanged} />}
               {h.included && <span className="text-xs text-cybermuted">{h.authorization ? `Customer authorised ${formatWhen(h.authorization.authorized_at)}${editable && !h.authorization.coversTerms ? ", but the terms have widened since: ask them to authorise it again" : ""}` : "Not yet authorised by the customer"}</span>}
               {editable && (
                 <Button variant="ghost" size="sm" disabled={busy} onClick={() => send(`/api/engagements/${id}/scope`, { method: "POST", body: JSON.stringify({ remove: [h.host] }) }, scopeDone)} aria-label={`Remove ${h.host}`}>
@@ -612,6 +613,7 @@ function ScopeSection({ view, editable, busy, send, id, token, onDirty, onTakenO
           ))}
         </ul>
       )}
+      {!editable && <ScopeRequests key={`${view.engagement.state} ${view.scope.filter((h) => h.included).map((h) => h.host).join()}`} engagementId={id} accessToken={token} asTeam onAdded={onScopeChanged} />}
       {editable && <ScopePicker engagementId={id} token={token} listed={view.scope.map((h) => h.host)} busy={busy} onAdd={(list) => addHosts(list, true)} />}
       {editable && (
         <div className="flex flex-wrap items-end gap-3">

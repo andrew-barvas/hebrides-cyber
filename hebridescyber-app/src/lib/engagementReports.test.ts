@@ -239,6 +239,25 @@ describe("loadEngagementFindings", () => {
     expect(out.ok && out.findings.map((f) => f.checkId)).toEqual(["before"]);
   });
 
+  it("counts only the time a system was in the test, when it joined part-way or was put back", async () => {
+    const scan = (id: string, host: string, day: number) => ({ id, target_url: `https://${host}/`, created_at: `2026-12-0${day}T00:00:00Z` });
+    const found = (scan_id: string, checkId: string) => ({ scan_id, findings: [{ checkId, severity: "medium", title: checkId }] });
+    const { db } = fakeDb({
+      engagement_scope_hosts: [
+        { host: "new.example", included: true, joined_at: "2026-12-04T12:00:00Z", removed_at: null },
+        { host: "brief.example", included: true, joined_at: "2026-12-02T12:00:00Z", removed_at: "2026-12-04T12:00:00Z" },
+        { host: "brief.example", included: false, joined_at: "2026-12-02T12:00:00Z", taken_out_at: "2026-12-04T12:00:00Z", removed_at: null },
+        { host: "back.example", included: true, joined_at: null, removed_at: "2026-12-02T12:00:00Z" },
+        { host: "back.example", included: false, taken_out_at: "2026-12-02T12:00:00Z", removed_at: "2026-12-04T12:00:00Z" },
+        { host: "back.example", included: true, joined_at: "2026-12-04T12:00:00Z", removed_at: null },
+      ],
+      scans: [scan("f1", "brief.example", 2), scan("f2", "brief.example", 3), scan("f3", "brief.example", 5), scan("n1", "new.example", 3), scan("n2", "new.example", 5), scan("b1", "back.example", 2), scan("b2", "back.example", 3), scan("b3", "back.example", 5)],
+      scan_results: [found("f1", "f.early"), found("f2", "f.in"), found("f3", "f.late"), found("n1", "n.early"), found("n2", "n.after"), found("b1", "b.first"), found("b2", "b.while-out"), found("b3", "b.again")],
+    });
+    const out = await loadEngagementFindings(db, engagement);
+    expect(out.ok && out.findings.map((f) => f.checkId).sort()).toEqual(["b.again", "b.first", "f.in", "n.after"]);
+  });
+
   it("reads every scan in the window, not just the first thousand", async () => {
     const start = Date.parse(engagement.window_start);
     const scans = Array.from({ length: 1001 }, (_, n) => ({ id: `s${n}`, target_url: "https://a.example/", created_at: new Date(start + n * 60_000).toISOString() }));

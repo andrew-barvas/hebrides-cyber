@@ -45,6 +45,10 @@ beforeEach(() => {
       { id: "HIDDEN-s5", engagement_id: E1, host: "out.example", included: false, removed_at: null, taken_out_at: "2026-12-03T10:00:00Z", taken_out_reason: "HIDDEN-reason" },
       { id: "HIDDEN-s4", engagement_id: E1, host: "HIDDEN-removed.example", included: true, removed_at: "2026-11-05T00:00:00Z" },
     ],
+    engagement_scope_versions: [
+      { engagement_id: E1, version: 1, kind: "authorised", host: null, created_at: "2026-12-01T10:00:00Z", approved_by: "HIDDEN-staff" },
+      { engagement_id: E1, version: 2, kind: "added", host: "a.example", created_at: "2026-12-04T10:00:00Z", asked_by: "HIDDEN-staff" },
+    ],
     engagement_coverage: [
       { engagement_id: E1, area: "ATHZ", status: "in_progress", note: "HIDDEN working note", updated_by: "HIDDEN-staff" },
       { engagement_id: E1, area: "BUSL", status: "not_applicable", note: "There is no process to test", updated_by: "HIDDEN-staff" },
@@ -125,7 +129,7 @@ describe("one engagement", () => {
   it("adds scope, coverage with the reason only for an area that doesn't apply, and retests", async () => {
     publish();
     const { one } = await everything();
-    expect(one!.scope).toEqual({ in_scope: ["a.example", "b.example"], out_of_scope: ["old.example"], taken_out: [{ host: "out.example", at: "2026-12-03T10:00:00Z" }] });
+    expect(one!.scope).toEqual({ in_scope: ["a.example", "b.example"], out_of_scope: ["old.example"], taken_out: [{ host: "out.example", at: "2026-12-03T10:00:00Z" }], changes: [{ host: "a.example", change: "added", at: "2026-12-04T10:00:00Z" }] });
     expect(one!.coverage).toHaveLength(12);
     expect(one!.coverage.find((c) => c.area === "ATHZ")).toEqual({ list: "web", area: "ATHZ", name: "Access control", status: "in_progress", reason: null });
     expect(one!.coverage.find((c) => c.area === "BUSL")).toMatchObject({ status: "not_applicable", reason: "There is no process to test" });

@@ -19,7 +19,7 @@ describe("taking one system out", () => {
     const fetched = answer(true, {});
     vi.stubGlobal("fetch", fetched);
     open();
-    expect(screen.getByText(/can't be put back into this test/)).toBeInTheDocument();
+    expect(screen.getByText(/Putting it back needs a new signature/)).toBeInTheDocument();
     expect(fetched).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(fetched).not.toHaveBeenCalled();

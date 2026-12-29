@@ -26,6 +26,7 @@ import { readinessOpen } from "@/lib/engagementReadiness";
 import type { EngagementView } from "@/lib/engagements";
 import EngagementProgressSection from "./EngagementProgressSection";
 import EngagementComparisonSection from "./EngagementComparisonSection";
+import { ScopeRequests } from "@/components/engagements/ScopeRequests";
 import { TakeSystemOut } from "@/components/engagements/TakeSystemOut";
 import EngagementFollowUpSection from "./EngagementFollowUpSection";
 import EngagementHandlingSection from "./EngagementHandlingSection";
@@ -342,6 +343,17 @@ export default function EngagementStatusPage() {
               ))}
             </ul>
           </>
+        )}
+        {accessToken && !canAuthorise(engagement.state) && (
+          <ScopeRequests
+            key={`${engagement.state} ${included.map((s) => s.host).join()}`}
+            engagementId={engagement.id}
+            accessToken={accessToken}
+            onAdded={async (message) => {
+              setNotice(message);
+              await load();
+            }}
+          />
         )}
       </section>
 
