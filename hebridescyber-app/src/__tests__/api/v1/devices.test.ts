@@ -60,6 +60,16 @@ describe("GET /api/v1/devices", () => {
     expect(res._getData()).not.toMatch(/token|never-shown|hcd_abc/);
   });
 
+  it("gives the protections of a device that sent them, and null for one that didn't", async () => {
+    const posture = { items: [{ id: "firewall", state: "problem", detail: "ufw is off" }, { id: "antivirus", state: "unknown", detail: null }], administrators: 2, started_at: at(-3), restart_needed: false, disks: [{ name: "/", total_mb: 40000, used_percent: 61 }], open_ports: [{ protocol: "tcp", port: 22, program: "sshd" }] };
+    seed([device("a", { posture }), device("b")]);
+    const res = await call();
+    expectContract(deviceListSchema, json(res));
+    const [a, b] = json(res).devices;
+    expect(a.protection).toMatchObject({ problem_count: 1, administrators: 2, items: [{ id: "firewall", label: "Firewall", state: "problem" }, { id: "antivirus", state: "unknown", fix: null }] });
+    expect(b.protection).toBeNull();
+  });
+
   it("never calls a device that has gone quiet, or never reported, up to date", async () => {
     seed([device("quiet", { last_seen_at: at(-60), patch_status: "passes" }), device("new", { last_seen_at: null, evaluation: null, patch_status: "unknown" }), device("lapsed", { token_expires_at: at(-1), patch_status: "passes" })]);
     const res = await call();

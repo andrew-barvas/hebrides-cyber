@@ -77,6 +77,7 @@ const row = {
   evaluation: { summary: "Misses the 14-day rule: 1 item overdue." },
   last_match: { status: "checked", cves: Array.from({ length: 30 }, (_, i) => ({ id: `CVE-${i}` })), osEol: null, coverage: { softwareTotal: 3, softwareChecked: 2 } },
   matched_at: "2026-11-19T10:00:00Z",
+  posture: null as unknown,
 };
 
 describe("/api/agent/devices", () => {
@@ -136,6 +137,11 @@ describe("/api/agent/devices", () => {
       expect(toClientDevice({ ...row, last_seen_at: "2026-11-01T00:00:00Z" }, now).status).toBe("stale");
       expect(toClientDevice({ ...row, token_expires_at: "2026-11-19T00:00:00Z" }, now)).toMatchObject({ status: "token_expired", token_notice: "expired" });
       expect(toClientDevice({ ...row, last_seen_at: null, patch_status: "never_reported", evaluation: null, last_match: null }, now)).toMatchObject({ status: "never_reported", evaluation: null, match: null });
+    });
+    it("says what to do about each protection problem, and nothing for an agent that sends none", () => {
+      const posture = { items: [{ id: "firewall", state: "problem", detail: "Off" }], administrators: 1, started_at: null, restart_needed: null, disks: [], open_ports: [] };
+      expect(toClientDevice({ ...row, posture }, now).posture).toMatchObject({ problem_count: 1, items: [{ label: "Firewall", fix: expect.stringContaining("Turn the firewall on") }] });
+      expect(toClientDevice(row, now).posture).toBeNull();
     });
     it("tolerates a match with missing fields", () => {
       expect(toClientDevice({ ...row, last_match: {} }, now).match).toEqual({ status: null, cves: [], cve_count: 0, os_eol: null, coverage: null });

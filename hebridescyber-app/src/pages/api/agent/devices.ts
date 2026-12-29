@@ -15,6 +15,7 @@ import { respondInternalError } from "@/lib/apiError";
 import { mintDeviceToken } from "@/lib/deviceAgent/tokens";
 import { deviceAgentGate, MAX_ACTIVE_DEVICES } from "@/lib/deviceAgent/access";
 import { displayStatus } from "@/lib/deviceAgent/patchRule";
+import { describePosture } from "@/lib/deviceAgent/posture";
 import { tokenNotice } from "@/lib/deviceAgent/tokenNotice";
 
 const ROUTE = "agent/devices";
@@ -44,10 +45,11 @@ type DeviceRow = {
   evaluation: unknown;
   last_match: unknown;
   matched_at: string | null;
+  posture: unknown;
 };
 
 const LIST_COLUMNS =
-  "id, name, token_prefix, created_at, revoked_at, last_seen_at, token_expires_at, token_issued_at, token_reused_at, hostname, os_family, os_name, os_version, agent_version, patch_status, evaluation, last_match, matched_at";
+  "id, name, token_prefix, created_at, revoked_at, last_seen_at, token_expires_at, token_issued_at, token_reused_at, hostname, os_family, os_name, os_version, agent_version, patch_status, evaluation, last_match, matched_at, posture";
 
 /** The client shape: never token_hash, and the match cut to what the page shows. */
 export function toClientDevice(row: DeviceRow, now: Date) {
@@ -75,6 +77,7 @@ export function toClientDevice(row: DeviceRow, now: Date) {
         }
       : null,
     matched_at: row.matched_at,
+    posture: describePosture(row.posture),
   };
 }
 

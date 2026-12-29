@@ -68,6 +68,8 @@ sudo hebrides-agent enrol --token hcd_…
 sudo hebrides-agent report
 ```
 
+The report holds the OS version, installed software, pending updates, security
+settings, disk space and open ports. It has no logs, files or account names.
 `hebrides-agent inventory` prints exactly what would be sent, and sends nothing.
 
 The token from the dashboard is only for connecting. Each report replaces it

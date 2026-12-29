@@ -29,8 +29,31 @@ function scoreColor(score: number): TextStyle["color"] {
   return "Good";
 }
 
+function cardMessage(summary: string, body: object[], links: Link[]) {
+  return {
+    type: "message",
+    summary,
+    attachments: [
+      {
+        contentType: "application/vnd.microsoft.card.adaptive",
+        content: {
+          $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+          type: "AdaptiveCard",
+          version: "1.4",
+          body,
+          actions: links.map((link) => ({ type: "Action.OpenUrl", ...link })),
+        },
+      },
+    ],
+  };
+}
+
+/** A titled list of lines with a dashboard link, ready to post. */
+export const teamsNoticeMessage = (title: string, lines: string[], dashboardUrl: string) =>
+  cardMessage(title, [heading(title), ...lines.map((text) => line(text))], [{ title: "Open dashboard", url: dashboardUrl }]);
+
 /** Posts one card. Throws unless the workflow accepted it. */
-async function postCard(webhookUrl: string, summary: string, body: object[], links: Link[]): Promise<void> {
+async function postCard(webhookUrl: string, message: object): Promise<void> {
   if (isRetiredTeamsWebhookUrl(webhookUrl)) {
     throw new Error("Refusing to send Teams alert: Microsoft has retired this kind of webhook");
   }
@@ -44,22 +67,7 @@ async function postCard(webhookUrl: string, summary: string, body: object[], lin
     method: "POST",
     redirect: "manual",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      type: "message",
-      summary,
-      attachments: [
-        {
-          contentType: "application/vnd.microsoft.card.adaptive",
-          content: {
-            $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
-            type: "AdaptiveCard",
-            version: "1.4",
-            body,
-            actions: links.map((link) => ({ type: "Action.OpenUrl", ...link })),
-          },
-        },
-      ],
-    }),
+    body: JSON.stringify(message),
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`Teams responded ${res.status}`);
@@ -101,14 +109,16 @@ export async function sendTeamsAlert(webhookUrl: string, payload: SlackAlertPayl
 
   await postCard(
     webhookUrl,
-    summaryLine,
-    [
-      heading(hasChangeData ? "Hebrides Cyber: new findings detected" : "Hebrides Cyber: scan complete"),
-      line(targetUrl),
-      line(`Score ${score}/100`, { weight: "Bolder", color: scoreColor(score) }),
-      { type: "FactSet", facts },
-    ],
-    [{ title: "View full report", url: reportUrl }],
+    cardMessage(
+      summaryLine,
+      [
+        heading(hasChangeData ? "Hebrides Cyber: new findings detected" : "Hebrides Cyber: scan complete"),
+        line(targetUrl),
+        line(`Score ${score}/100`, { weight: "Bolder", color: scoreColor(score) }),
+        { type: "FactSet", facts },
+      ],
+      [{ title: "View full report", url: reportUrl }],
+    ),
   );
 }
 
@@ -133,16 +143,18 @@ export async function sendTeamsThreatAlert(webhookUrl: string, items: ThreatAler
 
   await postCard(
     webhookUrl,
-    title,
-    [
-      heading(title, "Attention"),
-      line("CISA has added these to its Known Exploited Vulnerabilities catalog: attackers are using them now.", { isSubtle: true }),
-      ...lines,
-    ],
-    [
-      { title: "Open dashboard", url: `${dashboardUrl}/dashboard` },
-      ...(items.length === 1 ? [{ title: "Latest report", url: items[0].reportUrl }] : []),
-    ],
+    cardMessage(
+      title,
+      [
+        heading(title, "Attention"),
+        line("CISA has added these to its Known Exploited Vulnerabilities catalog: attackers are using them now.", { isSubtle: true }),
+        ...lines,
+      ],
+      [
+        { title: "Open dashboard", url: `${dashboardUrl}/dashboard` },
+        ...(items.length === 1 ? [{ title: "Latest report", url: items[0].reportUrl }] : []),
+      ],
+    ),
   );
 }
 
@@ -151,5 +163,5 @@ export async function sendTeamsThreatAlert(webhookUrl: string, items: ThreatAler
  * (attackSurfaceMonitor.ts). Throws on a non-2xx response.
  */
 export async function sendTeamsNotice(webhookUrl: string, title: string, lines: string[], dashboardUrl: string): Promise<void> {
-  await postCard(webhookUrl, title, [heading(title), ...lines.map((text) => line(text))], [{ title: "Open dashboard", url: dashboardUrl }]);
+  await postCard(webhookUrl, teamsNoticeMessage(title, lines, dashboardUrl));
 }

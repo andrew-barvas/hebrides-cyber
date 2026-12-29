@@ -1,0 +1,1 @@
+[{"protocol":"tcp","address":"::","port":135,"program":"svchost"},{"protocol":"tcp","address":"0.0.0.0","port":135,"program":"svchost"},{"protocol":"tcp","address":"0.0.0.0","port":3389,"program":"svchost"},{"protocol":"tcp","address":"127.0.0.1","port":5432,"program":"postgres"},{"protocol":"tcp","address":"fe80::1%12","port":139,"program":"System"}]

@@ -22,7 +22,7 @@ type Handler = (url: string, init?: RequestInit) => ReturnType<typeof reply>;
 function serve(hooks: unknown[], on: Partial<Record<"POST" | "PATCH" | "DELETE", Handler>> = {}) {
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = (init?.method ?? "GET") as "GET" | "POST" | "PATCH" | "DELETE";
-    if (url === "/api/webhooks" && method !== "GET") return on[method]?.(url, init) ?? reply(200, { ok: true });
+    if (/^\/api\/webhooks(\?|\/test|$)/.test(url) && method !== "GET") return on[method]?.(url, init) ?? reply(200, { ok: true });
     if (url.startsWith("/api/webhooks/deliveries")) return reply(200, { deliveries: [] });
     return reply(200, { webhooks: hooks });
   });
@@ -125,8 +125,44 @@ describe("Webhooks", () => {
     expect(screen.queryByText("No deliveries.")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not remove webhook");
-    expect(bodyOf("DELETE")).toEqual({ id: "a" });
+    expect(fetchMock.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "DELETE")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, remove" }));
+    const item = screen.getByText(/hooks\.example\.test\/a/).closest("li")!;
+    expect(await within(item).findByRole("alert")).toHaveTextContent("Could not remove webhook");
+    expect(fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "DELETE")![0]).toBe("/api/webhooks?id=a");
+  });
+
+  it("takes a removed channel off the list and says so", async () => {
+    let gone = false;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") gone = true;
+      return reply(200, gone ? { ok: true, webhooks: [] } : { webhooks: [hook("a", { name: "General Team", kind: "teams" })] });
+    });
+    render(<Webhooks token="tok" />);
+    expect(await screen.findByText("Microsoft Teams channel")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, remove" }));
+    expect(await screen.findByText("No webhooks configured.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Removed General Team.");
+  });
+
+  it("says why one was switched off, and turns it back on with a test", async () => {
+    serve([hook("a", { kind: "teams", disabled_at: "2026-12-11T00:00:00Z", failure_count: 20, last_error: "HTTP 400" })], { POST: () => reply(200, { ok: true, turned_on: true }) });
+    render(<Webhooks token="tok" />);
+    expect(await screen.findByText(/HTTP 400/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Test and turn back on" }));
+    expect(await screen.findByText(/back on/i, { selector: "[role=status]" })).toHaveTextContent("Check that the message appears in the channel");
+    expect(bodyOf("POST")).toEqual({ id: "a" });
+  });
+
+  it("shows a failed test beside its webhook", async () => {
+    serve([hook("a")], { POST: () => reply(502, { error: "The test wasn't accepted (HTTP 400)." }) });
+    render(<Webhooks token="tok" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Send test" }));
+    const item = screen.getByText(/hooks\.example\.test\/a/).closest("li")!;
+    expect(await within(item).findByRole("alert")).toHaveTextContent("HTTP 400");
   });
 
   it("shows a load error", async () => {

@@ -99,6 +99,22 @@ describe("dispatchScanCompletedWebhooks", () => {
     expect(verifySignatureHeader("whsec_x", sent[0].body, sent[0].headers["hc-signature"])).toBe(true);
   });
 
+  it("sends a Teams channel a card, not the raw report it can't read", async () => {
+    resolve4Mock.mockResolvedValue(["93.184.216.34"]);
+    resolve6Mock.mockRejectedValue(new Error("ENODATA"));
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    global.fetch = fetchMock;
+    const url = "https://env1.aa.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/25/workflows/abc/triggers/manual/paths/invoke?api-version=1&sig=x";
+    const { supabase } = makeSupabase([{ id: "wh-1", url, secret: "whsec_x", failure_count: 0 }]);
+
+    await dispatchScanCompletedWebhooks(supabase, "owner-1", report());
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(sent.type).toBe("message");
+    expect(sent.attachments[0].contentType).toBe("application/vnd.microsoft.card.adaptive");
+  });
+
   it("skips a webhook subscribed only to Threat Watch events", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true });
     global.fetch = fetchMock;
