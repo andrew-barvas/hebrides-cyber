@@ -90,3 +90,12 @@ describe("parseSoftwareList", () => {
     expect(why(parse(cdx([{ name: "x" }])))).toMatch(/nothing to check/);
   });
 });
+
+describe("a package URL made to be slow", () => {
+  it("is read at once however many slashes it has", () => {
+    const slashes = "/".repeat(300_000);
+    expect(readPurl(`pkg:npm/${slashes}left-pad@1.0.0`)).toEqual({ kind: "part", part: { e: "npm", n: "left-pad", v: "1.0.0" } });
+    expect(readPurl(`pkg:npm/left-pad@1.0.0${slashes}`)).toEqual({ kind: "part", part: { e: "npm", n: "left-pad", v: "1.0.0" } });
+    expect(readPurl(`pkg:npm/${slashes}`)).toEqual({ kind: "unidentified" });
+  });
+});

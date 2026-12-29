@@ -8,6 +8,7 @@
 import { z } from "zod";
 import { SUMMARY_SECTIONS } from "../apiSummary";
 import { COVERAGE_STATUSES } from "../engagementCoverage";
+import { SOFTWARE_ECOSYSTEMS } from "../softwareListParse";
 import { ASSET_KINDS, CONFIDENCES, VERDICTS } from "../threatWatch/reasons";
 import { EXPOSURE_STATUSES } from "../threatWatch/transitions";
 import { WORK_STATUS_FILTERS } from "../threatWatch/filters";
@@ -397,6 +398,53 @@ export const allExposuresSchema = z.object({
   ),
   next_cursor: z.string().nullable(),
 });
+
+const softwareList = z.object({
+  id: z.string(),
+  name: z.string(),
+  format: z.enum(["cyclonedx", "spdx"]),
+  status: z.enum(["checked", "check_failed", "not_checked"]).describe("check_failed means the latest check didn't work, so what follows is older or null. It never means clean."),
+  checked_at: time.nullable().describe("The last check that worked. ISO 8601 time, UTC"),
+  check_failed_at: time.nullable(),
+  updated_at: time.describe("When the list was last sent. ISO 8601 time, UTC"),
+  parts: z.object({
+    total: count,
+    checked: count,
+    couldnt_check: count.describe("Parts we know nothing about. Not a sign that they are safe."),
+    couldnt_check_reasons: z.object({
+      no_package_url: count.describe("Nothing says exactly what the part is."),
+      no_version: count,
+      unsupported_source: count.describe("From somewhere we can't look up, such as a Linux distribution."),
+      over_limit: count.describe("Past the most parts one list can hold."),
+    }),
+  }),
+  flaws: z
+    .object({
+      total: count,
+      critical: count,
+      high: count,
+      medium: count,
+      low: count,
+      unknown_severity: count.describe("Published flaws whose severity isn't given or couldn't be read."),
+      exploited: count.nullable().describe("On CISA's list of flaws used in attacks. Null when that list couldn't be read."),
+    })
+    .nullable()
+    .describe("Different flaws, each counted once. Null until a check has worked."),
+  affected: z
+    .array(
+      z.object({
+        ecosystem: z.enum(SOFTWARE_ECOSYSTEMS),
+        name: z.string(),
+        version: z.string(),
+        fixed_version: z.string().nullable(),
+        flaws: z.array(z.object({ id: z.string(), cve_ids: z.array(z.string()), severity: z.enum(["critical", "high", "medium", "low"]).nullable(), exploited: z.boolean().nullable(), summary: z.string() })),
+      }),
+    )
+    .nullable()
+    .describe("Parts with known flaws, exploited and worst first. Null until a check has worked."),
+});
+export const softwareListsSchema = z.object({ lists: z.array(softwareList), limit: count.describe("The most lists an account can keep.") });
+export const softwareListSavedSchema = z.object({ list: softwareList });
 
 export const exposureUpdatedSchema = z.object({
   exposure: z.object({

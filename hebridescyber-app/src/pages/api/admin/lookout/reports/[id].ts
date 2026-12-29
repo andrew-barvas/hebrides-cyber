@@ -1,18 +1,23 @@
 // /api/admin/lookout/reports/<id> — read and edit one report (migration 075).
-//   GET   → { report, items, sign_off }
+//   GET   → { report, items, sign_off, contacts }: contacts is who the customer asked
+//           us to contact (lookoutContacts.ts), or null when that couldn't be read
 //   PATCH { summary?, items?: [{ id, included?, priority?, analyst_note?,
 //           business_impact?, fix_owner? }], status?: "published" | "draft", seen_updated_at? }
 // A published report can go back to draft (to correct it) until the customer
 // has acknowledged it; after that it is frozen. Each publication, and each change
 // to a published report, keeps an exact copy (lookoutReportVersions.ts): a report
 // that can't be kept isn't published. A second person can be required to publish
-// it (reportSignOff.ts), who sends the updated_at they read. Admins only.
+// it (reportSignOff.ts), who sends the updated_at they read. Publishing emails the
+// customer that it is ready (lookoutReportNotice.ts) and says how that went in
+// `notice`. Admins only.
 import type { NextApiRequest, NextApiResponse } from "next";
 import { z } from "zod";
 import { requireAdmin, supabaseAdmin } from "@/lib/adminAuth";
 import { logAuditEvent } from "@/lib/audit";
 import { parseBody } from "@/lib/validate";
 import { keepLookoutVersion } from "@/lib/lookoutReportVersions";
+import { LOOKOUT_CONTACT_COLUMNS, sortContacts, type LookoutContact } from "@/lib/lookoutContacts";
+import { sendReportNotices } from "@/lib/lookoutReportNotice";
 import { canTransition, FIX_OWNERS, type ReportStatus } from "@/lib/lookoutReports";
 import { BEING_SAVED, endSave, isBeingSaved, startSave } from "@/lib/reportSave";
 import { isSecondPerson, secondReviewerRequired, signOffProblem, signOffState } from "@/lib/reportSignOff";
@@ -46,7 +51,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (req.method === "GET") {
     const { data: items, error: itemsError } = await supabaseAdmin.from("lookout_report_items").select("*").eq("report_id", id).order("priority", { ascending: true });
     if (itemsError) return res.status(500).json({ error: itemsError.message });
-    return res.status(200).json({ report, items: items ?? [], sign_off: signOffState(row, adminId) });
+    // The report can still be written without the contacts, so a failed read is shown, not fatal.
+    const listed = await supabaseAdmin.from("lookout_contacts").select(LOOKOUT_CONTACT_COLUMNS).eq("owner", row.customer);
+    if (listed.error) console.error("[admin/lookout/reports] contacts:", listed.error.message);
+    const contacts = listed.error ? null : sortContacts((listed.data ?? []) as LookoutContact[]);
+    return res.status(200).json({ report, items: items ?? [], sign_off: signOffState(row, adminId), contacts });
   }
 
   if (req.method === "PATCH") {
@@ -95,7 +104,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     } else if (kept) {
       await logAuditEvent(supabaseAdmin, { actorId: adminId, ownerId: customer, action: "lookout_report.edited", resourceType: "lookout_report", resourceId: id, metadata: { customer, ...kept } });
     }
-    return res.status(200).json({ report: saved });
+    const notice = publishing ? await sendReportNotices(supabaseAdmin, { id, customer }) : undefined;
+    return res.status(200).json({ report: saved, ...(notice ? { notice } : {}) });
   }
 
   res.setHeader("Allow", "GET, PATCH");

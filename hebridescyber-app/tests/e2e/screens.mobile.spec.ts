@@ -84,6 +84,10 @@ const SCREENS: Screen[] = [
   { name: "Assets", path: "/dashboard/assets", ready: (p) => p.getByText("Remote access for the accounts department").first(), api: { "GET /api/estate/map": { json: estate } } },
   { name: "Lookalike domains", path: "/dashboard/assets", ready: (p) => p.getByText(lookalike.candidate_domain).first(), api: { "GET /api/estate/map": { json: estate } } },
   { name: "Software parts lists", path: "/dashboard/threats/software", ready: (p) => p.getByText(softwareLists[0].name).first(), api: { "GET /api/threats/software": { json: { lists: softwareLists, limit: 10 } } } },
+  { name: "Lookout contacts", path: "/dashboard/lookout", ready: (p) => p.getByText("Ring 1st").first(), api: {
+    "GET /api/lookout/reports": { json: { reports: [{ id: "r1", period_start: "2026-10-21", period_end: "2026-11-20", status: "published", summary: "Two things to fix.", published_at: "2026-11-20T09:00:00Z", acknowledged_at: null }] } },
+    "GET /api/lookout/contacts": { json: { contacts: [{ id: "c1", name: "Infrastructure and operations duty manager", role: "Information technology", email: EMAIL, phone: "+44 1851 000000", gets_reports: true, urgent_order: 1 }], limit: 10 } },
+  } },
   { name: "SLAs", path: "/dashboard/sla", ready: (p) => p.getByText("Exposed .env file").first(), api: { "GET /api/account/sla": { json: sla } } },
   { name: "Cyber Essentials", path: "/dashboard/cyber-essentials", ready: (p) => p.getByRole("button", { name: "Download evidence pack" }) },
   { name: "Integrations", path: "/dashboard/integrations", ready: (p) => p.getByRole("button", { name: "Save preferences" }), api: { "GET /api/account/notification-prefs": { json: { notify_email: true, notify_score_threshold: null, notify_severity_min: null, notify_weekly_fix: true, alerts_off: [] } } } },
