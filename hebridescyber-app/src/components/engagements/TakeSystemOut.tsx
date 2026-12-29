@@ -51,7 +51,7 @@ export function TakeSystemOut({ engagementId, host, accessToken, onDone }: Props
   return (
     <div className="w-full space-y-2 text-sm">
       <p>
-        Nothing more will be tested on <span className="break-all font-mono">{host}</span>, and any test sign-ins given to us for it are erased. The rest of the test carries on. It can&apos;t be put back into this test.
+        Nothing more will be tested on <span className="break-all font-mono">{host}</span>, and any test sign-ins given to us for it are erased. The rest of the test carries on. Putting it back needs a new signature and our approval.
       </p>
       <Label htmlFor={id}>Reason (optional)</Label>
       <Textarea id={id} maxLength={500} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: the shop is busy this week" />

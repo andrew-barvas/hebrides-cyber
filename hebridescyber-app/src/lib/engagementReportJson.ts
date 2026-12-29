@@ -33,7 +33,13 @@ export function engagementReportJson(input: EngagementPdfInput) {
       evidence_deleted_at: e.evidence_deleted_at ?? null,
     },
     report: { status: report.status, published_at: report.published_at, acknowledged_at: report.acknowledged_at, summary: report.summary },
-    scope: { in_scope: input.inScope, out_of_scope: input.outOfScope, taken_out: (input.takenOut ?? []).map((t) => ({ host: t.host, at: t.at })) },
+    scope: {
+      in_scope: input.inScope,
+      out_of_scope: input.outOfScope,
+      taken_out: (input.takenOut ?? []).map((t) => ({ host: t.host, at: t.at })),
+      // Left out when there are none, so a copy kept before this field existed still matches.
+      ...(input.scopeChanges?.length ? { changes: input.scopeChanges.map((c) => ({ host: c.host, change: c.change, at: c.at })) } : {}),
+    },
     coverage: (input.coverage ?? []).map((c) => ({
       list: listOf(c.area),
       area: c.area,

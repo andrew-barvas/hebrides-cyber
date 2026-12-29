@@ -35,6 +35,7 @@ describe("engagementReportJson", () => {
     expect(out.scope).toEqual({ in_scope: ["a.example"], out_of_scope: ["old.example"], taken_out: [] });
     const at = "2026-12-03T10:00:00Z";
     expect(engagementReportJson(input({ takenOut: [{ host: "out.example", at }] })).scope.taken_out).toEqual([{ host: "out.example", at }]);
+    expect(engagementReportJson(input({ scopeChanges: [{ host: "new.example", change: "added", at }] })).scope.changes).toEqual([{ host: "new.example", change: "added", at }]);
   });
 
   it("gives each finding's related controls, and says what they aren't, in the same version of the format", () => {

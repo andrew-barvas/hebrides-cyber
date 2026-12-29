@@ -113,7 +113,7 @@ async function edit<T>(admin: SupabaseClient, fn: EditFunction, engagementId: st
 }
 
 /** A missing function means the migration hasn't been run. */
-const rpcFailure = (error: DbError): EngagementFailure => (error.code === "PGRST202" || error.code === "42883" ? { status: "unavailable" } : failure(error));
+export const rpcFailure = (error: DbError): EngagementFailure => (error.code === "PGRST202" || error.code === "42883" ? { status: "unavailable" } : failure(error));
 
 type ScopeRow = { host: string; included: boolean };
 type LinkedAuthorization = { target_host: string; authorized_at: string; expires_at: string | null; revoked_at: string | null; agreed?: unknown };
