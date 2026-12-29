@@ -1,6 +1,6 @@
 // /api/engagements/<id>/scope-requests — adding a system to a test that is already
 // authorised, or putting back one that was taken out (src/lib/engagementScopeRequests.ts,
-// migration 177).
+// migration 181).
 //   GET  → { canAsk, choices, requests, versions }
 //   POST { action: "ask", host, reason }                          customer or admin
 //   POST { action: "sign", requestId, agree: true, wording }      customer

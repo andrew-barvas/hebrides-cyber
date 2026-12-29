@@ -1,5 +1,5 @@
 // Adding a system to a test that is already authorised, or putting back one that
-// was taken out (migration 177). It is asked for, the customer signs the wording
+// was taken out (migration 181). It is asked for, the customer signs the wording
 // for it, and someone who did neither approves it. Only approving changes the
 // scope: until then the request lives in its own table, so the checks before a
 // test refuse the system like any other that isn't listed.
@@ -176,7 +176,7 @@ export const SCOPE_REQUEST_REFUSED: Readonly<Record<ScopeRequestRefusal, string>
 export type ScopeRequestOutcome<T = object> = EngagementResult<({ ok: true } & T) | { ok: false; reason: ScopeRequestRefusal }>;
 const refused = (reason: ScopeRequestRefusal) => ({ status: "ok" as const, data: { ok: false as const, reason } });
 
-/** Calls one of migration 177's functions, each of which does its step in one transaction. */
+/** Calls one of migration 181's functions, each of which does its step in one transaction. */
 async function step(admin: SupabaseClient, fn: "ask_scope_add" | "sign_scope_add" | "approve_scope_add" | "end_scope_add", args: Record<string, unknown>, done: string): Promise<ScopeRequestOutcome<Record<string, unknown>>> {
   const { data, error } = await admin.rpc(fn, args);
   if (error) return rpcFailure(error);
