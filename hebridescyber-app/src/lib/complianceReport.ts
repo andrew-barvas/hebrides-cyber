@@ -13,7 +13,7 @@
 
 import type { Finding } from "./scanners/index";
 import type { ComplianceFramework } from "./scanners/compliance";
-import { ALL_CONTROLS_BY_FRAMEWORK, COMPLIANCE_FRAMEWORK_LABELS, getComplianceRefs } from "./scanners/compliance";
+import { ALL_CONTROLS_BY_FRAMEWORK, COMPLIANCE_FRAMEWORK_LABELS, currentComplianceRefs } from "./scanners/compliance";
 import { csvCell } from "./csv";
 
 export type ControlStatus = "pass" | "fail" | "partial";
@@ -151,12 +151,12 @@ const CONTROL_RESULT_TEXT: Record<ControlResultLabel, string> = {
 };
 
 /**
- * Findings stored before per-finding compliance refs existed carry none, and
- * would export as "no issues found" everywhere. Derive them from checkId
- * (the same lookup the scan pipeline uses) wherever they're absent.
+ * Each finding with today's references. One stored without any, or with an older
+ * edition's, matches no control in this report: it would vanish from it and
+ * read as "no issues found".
  */
 export function withComplianceRefs(findings: Finding[]): Finding[] {
-  return findings.map((f) => (f.complianceRefs?.length ? f : { ...f, complianceRefs: getComplianceRefs(f.checkId) }));
+  return findings.map((f) => ({ ...f, complianceRefs: currentComplianceRefs(f) }));
 }
 
 function mdCell(text: string): string {

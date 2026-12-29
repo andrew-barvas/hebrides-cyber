@@ -92,7 +92,7 @@ export function renderLookoutReportHtml(input: LookoutPdfInput): string {
       ? `<h2>Lookalike domains</h2>
        <p class="muted">Registered domains one character away from yours, with a certificate already issued: a common setup for phishing your customers or staff. They may be unrelated to you; it's worth checking who owns them and what they show.</p>
        <table><thead><tr><th>Domain</th><th>How it differs</th><th>Spotted</th></tr></thead><tbody>${lookalikes.newInPeriod
-         .map((l) => `<tr><td><b>${e(l.domain)}</b> <span class="muted">(looks like ${e(l.targetDomain)})</span></td><td>${e(l.how)}</td><td>${e(l.spottedAt.slice(0, 10))}</td></tr>`)
+         .map((l) => `<tr><td><b>${e(l.domain)}</b> <span class="muted">(looks like ${e(l.targetDomain)})</span>${l.standing ? `<br>${e(l.standing)}` : ""}</td><td>${e(l.how)}</td><td>${e(l.spottedAt.slice(0, 10))}</td></tr>`)
          .join("")}</tbody></table>
        <p class="muted">${lookalikes.totalKnown} lookalike domain${lookalikes.totalKnown === 1 ? "" : "s"} known in all.</p>
        <p><b>What to do</b></p><ol>${emailResponseSteps().map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>
