@@ -105,7 +105,7 @@ describe("POST /api/webhooks", () => {
     const { req, res } = mockReqRes("POST", { url: "https://tenant.webhook.office.com/webhookb2/abc" });
     await handler(req, res);
     expect(res._getStatusCode()).toBe(400);
-    expect(res._getJSONData().error).toMatch(/switched off/);
+    expect(res._getJSONData()).toMatchObject({ error: expect.stringMatching(/switched off/) });
   });
 
   it("asks for Pro before adding a chat channel, as the other chat alerts do", async () => {
@@ -126,7 +126,7 @@ describe("POST /api/webhooks", () => {
     expect(created.res._getJSONData()).toMatchObject({ kind: "slack" });
     const listed = mockReqRes("GET");
     await handler(listed.req, listed.res);
-    expect(listed.res._getJSONData().webhooks[0]).toMatchObject({ kind: "slack" });
+    expect(listed.res._getJSONData()).toMatchObject({ webhooks: [{ kind: "slack" }] });
     expect(created.res._getData() + listed.res._getData() + JSON.stringify(vi.mocked(logAuditEvent).mock.calls.map((c) => c[1]))).not.toContain("s3cret");
   });
 
