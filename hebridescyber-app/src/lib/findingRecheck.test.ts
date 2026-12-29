@@ -12,6 +12,7 @@ import { ACTIVE_TESTING_OFF_SINCE } from "./activeTesting";
 import { executeFindingRecheck } from "./findingRecheck";
 import { recheckTools, toolsForRecheck } from "./findingRetest";
 import { memoryDb } from "./threatWatch/testDb";
+import { HaltController, runWithHalt } from "./toolHalt";
 
 const ID = "nuclei.finding:old-login";
 const URL_ = "https://shop.test/";
@@ -68,6 +69,20 @@ describe("executeFindingRecheck", () => {
     expect(await executeFindingRecheck(db.client, job, "s1", plan)).toEqual({ ok: true, outcome: "still_present" });
     expect(lifecycle(db).resolved_at).toBeNull();
     expect(Date.parse(lifecycle(db).last_seen_at as string)).toBeGreaterThan(Date.parse("2026-12-01T00:00:00Z"));
+  });
+
+  it("records nothing when the recheck is stopped while its tools run", async () => {
+    const db = seed();
+    const controller = new HaltController();
+    m.run.mockImplementation(async () => {
+      controller.halt("the engagement for this target was stopped");
+      return { extended: { nuclei: { status: "completed" } }, findings: [], supersedesReconSubdomains: false };
+    });
+    const result = await runWithHalt(controller, () => executeFindingRecheck(db.client, job, "s1", plan));
+    expect(result).toEqual({ ok: false, error: "Testing was stopped part-way: the engagement for this target was stopped" });
+    expect(lifecycle(db).resolved_at).toBeNull();
+    expect(db.rows("scans")[0].status).toBe("running");
+    expect(outcomeOf(db)).toBeUndefined();
   });
 
   it("never calls a tool that failed a fix", async () => {

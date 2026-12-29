@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMocks } from "node-mocks-http";
 import type { NextApiRequest, NextApiResponse } from "next";
+import { addEngagementFunctions } from "@/__tests__/helpers/engagementFunctions";
 import { memoryDb, type MemoryDb } from "@/lib/threatWatch/testDb";
 
 const h = vi.hoisted(() => ({ auth: vi.fn(), requireAdmin: vi.fn(), proved: vi.fn(), db: { current: null as unknown } }));
@@ -51,6 +52,7 @@ beforeEach(() => {
     ],
     assets: [], audit_logs: [],
   });
+  addEngagementFunctions(db.functions, (t) => db.rows(t) as never);
   h.db.current = db.client;
 });
 

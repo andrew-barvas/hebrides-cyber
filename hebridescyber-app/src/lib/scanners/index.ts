@@ -3,6 +3,7 @@
 // single-file scanners.ts so run-scan/index.ts needs no import changes.
 import { aiMessages, callAi, isAiConfigured } from "../ai/call";
 import { contactDetail, inventedCve, inventedNumber } from "../ai/checkAnswer";
+import { outsideGuard } from "../publicNetwork";
 import { applyPlatformGuides, mailProviderFromMx } from "./platformGuides";
 import { checkTls, type TlsResult } from "./tls";
 import type { FindingEvidence } from "../findingEvidence";
@@ -245,9 +246,10 @@ async function checkZap(targetUrl: string): Promise<ZapResult> {
     return { status: "not_configured", note: "ZAP_API_URL is not set — skipping active web application scan" };
   }
   try {
-    const res = await fetch(`${zapApiUrl}/JSON/spider/action/scan/?url=${encodeURIComponent(targetUrl)}`, {
-      signal: AbortSignal.timeout(8000),
-    });
+    // Our own ZAP, which runs beside the worker.
+    const res = await outsideGuard(() =>
+      fetch(`${zapApiUrl}/JSON/spider/action/scan/?url=${encodeURIComponent(targetUrl)}`, { signal: AbortSignal.timeout(8000) })
+    );
     const body = (await res.json()) as { scan?: string };
     return { status: "started", zapScanId: body.scan ?? null, note: "ZAP spider scan started" };
   } catch (err) {

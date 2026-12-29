@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { HaltController, runWithHalt } from "../../lib/toolHalt";
 import { runKatana } from "./katana";
 
 const SECURE = {
@@ -65,6 +66,13 @@ describe.skipIf(process.env.RUN_TOOL_INTEGRATION !== "1")("katana against a loca
 
     const gap = result.findings.find((f) => f.checkId === "katana.header-gap:content-security-policy");
     expect(gap?.detail).toContain("/dashboard/reports");
+  }, 200_000);
+
+  it("finds the same page from behind the scope proxy, as in an engagement's run", async () => {
+    const target = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const result = await runWithHalt(new HaltController({ allowedHosts: ["127.0.0.1"] }), () => runKatana(target));
+    if (result.status !== "completed") throw new Error(`expected completed, got ${JSON.stringify(result)}`);
+    expect(result.newPages.map((u) => new URL(u).pathname)).toContain("/dashboard/reports");
   }, 200_000);
 
   it("is an error, not clean, when the target is down", async () => {

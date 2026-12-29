@@ -368,7 +368,7 @@ describe("/api/admin/engagement-reports/<id>", () => {
     const seen = "2026-12-20T10:00:00+00:00";
     beforeEach(() => {
       vi.stubEnv("REPORT_SECOND_REVIEWER", "true");
-      reportRow = { ...reportRow, last_edited_by: "admin-2", updated_at: seen };
+      reportRow = { ...reportRow, last_edited_by: "admin-2", editors: ["admin-2"], updated_at: seen };
     });
     afterEach(() => {
       vi.unstubAllEnvs();
@@ -379,6 +379,12 @@ describe("/api/admin/engagement-reports/<id>", () => {
       const { status, body } = await patch({ status: "published", seen_updated_at: seen });
       expect(status).toBe(409);
       expect(body.error).toMatch(/someone else has to publish it/);
+      expect(reportUpdate()).toBeUndefined();
+    });
+
+    it("won't let someone who changed it earlier publish it either", async () => {
+      reportRow = { ...reportRow, editors: ["admin-1", "admin-2"] };
+      expect((await patch({ status: "published", seen_updated_at: seen })).status).toBe(409);
       expect(reportUpdate()).toBeUndefined();
     });
 

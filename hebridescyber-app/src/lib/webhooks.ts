@@ -17,6 +17,7 @@ import { readForSure } from "./saveForSure";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ScanReport } from "./scanReport";
 import { validateNoSsrf } from "./ownership";
+import { publicFetch } from "./publicNetwork";
 import { forPublicLog } from "./publicLog";
 
 const SECRET_BYTES = 24;
@@ -73,7 +74,7 @@ export type WebhookRow = {
 
 async function attemptDelivery(url: string, body: string, signatureHeader: string, ids: { deliveryId: string; eventId: string }): Promise<boolean> {
   try {
-    const res = await fetch(url, {
+    const res = await publicFetch(url, {
       method: "POST",
       // Only this address was checked (deliverOne), not where it might redirect.
       redirect: "manual",

@@ -9,8 +9,9 @@ import { fakeBucket, jpeg, jpegDataUrl } from "@/__tests__/helpers/screenshots";
 
 const h = vi.hoisted(() => {
   const now: { db: null | { from: (t: string) => unknown }; files: null | { storage: unknown } } = { db: null, files: null };
-  const client = { from: (t: string) => now.db!.from(t), get storage() { return now.files!.storage; } };
-  return { auth: vi.fn(), requireAdmin: vi.fn(), now, client };
+  const rpc = vi.fn();
+  const client = { from: (t: string) => now.db!.from(t), rpc, get storage() { return now.files!.storage; } };
+  return { auth: vi.fn(), requireAdmin: vi.fn(), now, client, rpc };
 });
 vi.mock("@/lib/apiAuth", () => ({ authenticateApiRequest: h.auth, supabaseAdmin: h.client }));
 vi.mock("@/lib/adminAuth", () => ({ requireAdmin: h.requireAdmin, supabaseAdmin: h.client }));
@@ -36,6 +37,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   h.auth.mockReset().mockResolvedValue({ ownerId: "o1", via: "session" });
   h.requireAdmin.mockReset().mockResolvedValue(null);
+  h.rpc.mockReset().mockResolvedValue({ data: null, error: null });
   db = fakeDb(
     {
       engagements: [{ id: EID, owner: "o1", reference: "ENG-1", state: "in_window" }],
@@ -145,6 +147,18 @@ describe("removing one", () => {
     expect(shot).toMatchObject({ caption: "", sha256: expect.stringMatching(/^[0-9a-f]{64}$/), deleted_at: expect.any(String) });
     expect((await post({ action: "remove", screenshotId: second })).status).toBe(404);
     expect(audits().filter((a) => a === "engagement_screenshot.removed")).toHaveLength(2);
+  });
+
+  it("records who did it as a change to the report, and deletes nothing if the report is being published", async () => {
+    const { id } = (await post(ADD)).json;
+    h.rpc.mockResolvedValueOnce({ data: null, error: { code: "55000", message: "the report is published or being saved" } });
+    const refused = await post({ action: "remove", screenshotId: id });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toMatch(/being saved, or was just published/);
+    expect(db.tables.engagement_screenshots[0].deleted_at).toBeNull();
+    expect(files.objects.size).toBe(1);
+    expect((await post({ action: "remove", screenshotId: id })).status).toBe(200);
+    expect(h.rpc).toHaveBeenLastCalledWith("note_coverage_editor", { p_engagement_id: EID, p_by: ADMIN });
   });
 
   it("is refused once the report is published, and says when the storage is down", async () => {

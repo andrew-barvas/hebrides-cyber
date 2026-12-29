@@ -20,6 +20,7 @@ import { EXTENDED_TOOL_NAMES, isNonIntrusiveProfile, type ExtendedToolName, type
 import { activeTestingEnabled } from "./activeTesting";
 import { runExtendedTools } from "./scanExecution";
 import { checkFingerprint } from "./scanners/fingerprint";
+import { assertNotHalted } from "./toolHalt";
 import { disabledToolsForScan, loadKillSwitchRows } from "./toolKillSwitch";
 
 export type RecheckJob = { id: string; owner: string; target_url: string; retry_count?: number | null };
@@ -64,6 +65,8 @@ async function look(sb: SupabaseClient, job: RecheckJob, plan: FindingRecheckPla
   const wanted = new Set(plan.tools);
   const config = Object.fromEntries(EXTENDED_TOOL_NAMES.map((t) => [t, wanted.has(t)])) as Record<ExtendedToolName, boolean>;
   const { extended, findings } = await runExtendedTools(job.target_url, repo, null, technologies, config, sb, job.owner, [], isNonIntrusiveProfile(plan.profile));
+  // A stopped tool also sees nothing, and that isn't a fix.
+  assertNotHalted();
   const outcome = recheckOutcome(plan.checkIds, { findings, extended }, activeTestingEnabled() ? null : await lastSeenAt(sb, job, plan.checkIds[0]));
   // The quick-scan worker has none of these tools and can pick this job up first.
   const missing = plan.tools.some((t) => (extended[t] as { status?: string } | undefined)?.status === "not_configured");

@@ -75,7 +75,7 @@ const TEXT: ReadonlyMap<string, string> = new Map<ScanFailureCode, string>([
   ["blocked_address", "This site points to a private or reserved network address, which we don't scan. Check its DNS records, then run the scan again."],
   ["invalid_target", "This isn't a web address we can scan. Check it starts with http:// or https://, then run the scan again."],
   ["not_allowed", "This scan isn't allowed with your current plan or authorisation, so it didn't finish. Contact us if you think that's wrong."],
-  ["stopped", "Testing was stopped before it finished. It won't restart on its own, and no results were saved."],
+  ["stopped", "Testing of this site was stopped, or isn't allowed at the moment, so this scan ended early. The test won't restart on its own, and no results were saved."],
   ["cancelled", "This scan was cancelled. No results were saved, and your findings haven't changed."],
   ["test_not_repeated", "This test was interrupted before it finished. We never repeat this kind of test automatically, so start it again when you're ready."],
   ["internal", "Something went wrong on our side and this scan couldn't finish. Please run it again, and contact us if it keeps happening."],

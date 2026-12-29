@@ -19,6 +19,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMissingSchemaError } from "./dbErrors";
 import { logAuditEvent } from "./audit";
+import type { ConsentTerms } from "./engagementConsent";
+import { unlinkedAuthorizationHold } from "./engagementHold";
 
 export type OffensiveAuthorizationRow = {
   owner: string;
@@ -111,12 +113,6 @@ export async function hasActiveOffensiveAuthorization(
 }
 
 /**
- * Record an offensive-scanning authorization for a target. Revokes any existing
- * active authorization for the same (owner, host) first, so the one-active-row
- * invariant holds, then inserts the new row and audits it. Returns the host it
- * authorised, or null if the URL was invalid. Service-role caller only.
- */
-/**
  * Audit M5 (AUDIT-2026-11-POST-MERGE.md): an authorization to send real attack
  * traffic must expire. EXPLOIT-PRODUCT-PLAN.md says it ends with the engagement
  * window, and a retest is a new authorization, never a standing grant.
@@ -133,23 +129,37 @@ export function authorizationExpiryProblem(expiresAt: string | null | undefined,
   return null;
 }
 
+/**
+ * Record an offensive-scanning authorization for a target. Revokes any existing
+ * active authorization for the same (owner, host) first, so the one-active-row
+ * invariant holds, then inserts the new row and audits it. Service-role caller only.
+ *
+ * One without an engagement is refused on a host an open or stopped engagement
+ * names, and never revokes one that has an engagement: if the engagement
+ * appeared after the check, the one-active-row index refuses the insert instead.
+ */
 export async function recordOffensiveAuthorization(
   supabaseAdmin: SupabaseClient,
-  params: { owner: string; authorizedBy: string; targetUrl: string; scope: string; expiresAt?: string | null; engagementId?: string },
+  params: { owner: string; authorizedBy: string; targetUrl: string; scope: string; expiresAt?: string | null; engagementId?: string; agreed?: ConsentTerms },
   now: Date = new Date(),
-): Promise<{ ok: true; host: string; expiresAt: string } | { ok: false; reason: "invalid_url" | "invalid_expiry" | "unavailable" | "error" }> {
+): Promise<{ ok: true; host: string; expiresAt: string } | { ok: false; reason: "invalid_url" | "invalid_expiry" | "engagement_open" | "engagement_stopped" | "unavailable" | "error" }> {
   const host = authHostFromUrl(params.targetUrl);
   if (!host) return { ok: false, reason: "invalid_url" };
   if (authorizationExpiryProblem(params.expiresAt, now)) return { ok: false, reason: "invalid_expiry" };
   const expiresAt = new Date(params.expiresAt as string).toISOString();
+  if (!params.engagementId) {
+    const hold = await unlinkedAuthorizationHold(supabaseAdmin, params.owner, host);
+    if (hold) return { ok: false, reason: hold.reason === "unreadable" ? "error" : hold.reason === "stopped" ? "engagement_stopped" : "engagement_open" };
+  }
   try {
     // Revoke any current active authorization for this target first.
-    const revoke = await supabaseAdmin
+    const active = supabaseAdmin
       .from("offensive_scan_authorizations")
       .update({ revoked_at: new Date().toISOString() })
       .eq("owner", params.owner)
       .eq("target_host", host)
       .is("revoked_at", null);
+    const revoke = await (params.engagementId ? active : active.is("engagement_id", null));
     if (revoke.error) {
       if (isMissingSchemaError(revoke.error)) return { ok: false, reason: "unavailable" };
       return { ok: false, reason: "error" };
@@ -161,6 +171,7 @@ export async function recordOffensiveAuthorization(
       scope: params.scope,
       expires_at: expiresAt,
       ...(params.engagementId ? { engagement_id: params.engagementId } : {}),
+      ...(params.agreed ? { agreed: params.agreed } : {}),
     });
     if (insert.error) {
       if (isMissingSchemaError(insert.error)) return { ok: false, reason: "unavailable" };

@@ -9,6 +9,7 @@ import { sendTracked, type ChatChannel } from "./chatAlertHealth";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { channelsFor, type OwnerContext } from "./emergingThreatAlerts";
 import { engagementUrl, notifyCustomer } from "./engagementNotify";
+import { STOP_EFFECT } from "./engagementStatus";
 import type { Loaded } from "./engagementProgress";
 import { sendTeamsNotice } from "./msTeams";
 import { sendSlackNotice } from "./slack";
@@ -18,7 +19,7 @@ export type AlertRecord = { event: EngagementEvent; sent_to: string[]; created_a
 
 export const EVENT_TEXT: Record<EngagementEvent, { what: string; detail: string }> = {
   testing_started: { what: "testing has started", detail: "The testing window is open, so testing may now be running. You can follow it, or stop it at any time, on your engagement page." },
-  stopped: { what: "testing has stopped", detail: "This engagement was stopped. Anything still running ends within about half a minute, and nothing new will start." },
+  stopped: { what: "testing has stopped", detail: `This engagement was stopped. ${STOP_EFFECT}` },
   critical_finding: { what: "a critical finding needs you now", detail: "We've confirmed a critical finding, and we're telling you now rather than waiting for the report. What it is, and what to do about it, is on your engagement page." },
   report_published: { what: "your report is ready", detail: "Your security testing report is ready to read and download on your engagement page." },
 };

@@ -26,6 +26,7 @@
 //     applies robots.txt, the action-link rules and the page cap.
 //   - stdin must be closed (execTool does) or katana waits on it.
 import { execTool } from "../../lib/execTool";
+import { withProxyOption } from "./scopeProxy";
 import { haltableFetch } from "../../lib/toolHalt";
 import type { Finding } from "../../lib/scanners";
 import { ACTION_URL_PATTERN, CRAWLER_USER_AGENT, checkCrawl, isSameSite, normaliseUrl, skipReason, urlKey, type CrawlResult } from "../../lib/scanners/crawler";
@@ -152,7 +153,9 @@ export async function runKatana(targetUrl: string, alreadyCrawled: string[] = []
 
   let stdout: string;
   try {
-    ({ stdout } = await execTool(katanaBinary(), buildKatanaArgs(targetUrl), { timeout: PROCESS_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }));
+    ({ stdout } = await withProxyOption("katana", "-proxy", (proxy) =>
+      execTool(katanaBinary(), [...buildKatanaArgs(targetUrl), ...proxy], { timeout: PROCESS_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 }),
+    ));
   } catch (err) {
     const failure = err as ExecFailure;
     if (failure.killed) return { status: "error", findings: [], note: `katana exceeded ${PROCESS_TIMEOUT_MS / 1000}s` };

@@ -857,7 +857,9 @@ it again, in writing.
 
 - **One engagement:** Admin → Engagements → open it → stop it. The customer has
   the same button. This withdraws every authorisation, so nothing new starts,
-  and a run under way is stopped at its next check, within about 20 seconds.
+  and a test under way is stopped at its next check, within about 20 seconds.
+  Routine passive scans carry on, except of a site whose scan profile is
+  `offensive`, whose scans end as stopped until its profile is changed.
   It can't be undone: carrying on needs a new engagement.
 - **Everything:** Admin → Tools → "all offensive tools" → off. Use this if you
   don't know which test is the cause.

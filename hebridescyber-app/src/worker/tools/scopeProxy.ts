@@ -1,4 +1,5 @@
-// A local web proxy the autonomous tools (strix.ts, cairn.ts) are pointed at.
+// A local web proxy that the autonomous tools (strix.ts, cairn.ts) are pointed at
+// through their environment, and sqlmap and katana through their own proxy option.
 // It passes on requests to the run's agreed hosts and refuses the rest, so an
 // address the tool finds or makes up mid-run is refused before it's contacted.
 //
@@ -14,8 +15,25 @@ import { agentEnv } from "./agentRun";
 const bare = (host: string) => host.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
 
 /** Runs `fn` with the tool's environment, its web traffic held to the run's hosts. */
-export async function withScopeProxy<T>(ownPrefix: string, fn: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
+export function withScopeProxy<T>(ownPrefix: string, fn: (env: NodeJS.ProcessEnv) => Promise<T>): Promise<T> {
   const extra = new Set((process.env[`${ownPrefix}EGRESS_HOSTS`] ?? "").split(",").map((h) => bare(h.trim())).filter(Boolean));
+  const names = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"].flatMap((n) => [n, n.toLowerCase()]);
+  return behindProxy(ownPrefix.toLowerCase().replace(/_$/, ""), extra, (proxy) =>
+    fn({ ...agentEnv(ownPrefix), ...Object.fromEntries(names.map((n) => [n, proxy])), NO_PROXY: "", no_proxy: "", NODE_USE_ENV_PROXY: "1" }),
+  );
+}
+
+/**
+ * Runs `fn` with the arguments that send a tool's web traffic through the proxy,
+ * by the tool's own option for one. No arguments, and no proxy, unless this run
+ * may only contact some hosts. Don't use it for a tool that needs an address of
+ * its own as well, such as nuclei's callback server: it would be refused.
+ */
+export function withProxyOption<T>(tool: string, option: string, fn: (args: string[]) => Promise<T>): Promise<T> {
+  return currentHalt()?.limitsHosts ? behindProxy(tool, new Set(), (proxy) => fn([option, proxy])) : fn([]);
+}
+
+async function behindProxy<T>(tool: string, extra: ReadonlySet<string>, fn: (proxy: string) => Promise<T>): Promise<T> {
   // The run's host list and stop state live in AsyncLocalStorage, which a server's own callbacks can't see.
   const inRun = AsyncLocalStorage.bind((host: string) => !currentHalt()?.halted && hostAllowedInRun(host));
   let stopped = false;
@@ -80,13 +98,11 @@ export async function withScopeProxy<T>(ownPrefix: string, fn: (env: NodeJS.Proc
   });
   const forget = currentHalt()?.onHalt(close);
   try {
-    const proxy = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const names = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"].flatMap((n) => [n, n.toLowerCase()]);
-    return await fn({ ...agentEnv(ownPrefix), ...Object.fromEntries(names.map((n) => [n, proxy])), NO_PROXY: "", no_proxy: "", NODE_USE_ENV_PROXY: "1" });
+    return await fn(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
   } finally {
     forget?.();
     close();
     // A count only: worker logs are public.
-    if (refused) console.warn(`[${ownPrefix.toLowerCase().replace(/_$/, "")}] refused ${refused} request(s) to hosts outside the run's agreed scope`);
+    if (refused) console.warn(`[${tool}] refused ${refused} request(s) to hosts outside the run's agreed scope`);
   }
 }

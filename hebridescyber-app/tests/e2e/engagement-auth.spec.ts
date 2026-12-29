@@ -9,6 +9,7 @@ import { SUBSCRIPTION } from "./helpers/fixtures";
 
 const ID = "e1000000-0000-4000-8000-000000000001";
 const HOUR = 3_600_000;
+const CONSENT = "I give Hebrides Cyber permission to send real test traffic to shop.example.com under engagement ENG-2026-001.";
 
 function view(state: string, hostAuthorised = state !== "scoped") {
   const now = Date.now();
@@ -38,8 +39,8 @@ function view(state: string, hostAuthorised = state !== "scoped") {
       abort_reason: state === "aborted" ? "the site is slow" : null,
     },
     scope: [
-      { host: "shop.example.com", included: true, targetUrls: ["https://shop.example.com"], authorization: !hostAuthorised ? null : { authorized_at: new Date(now - 48 * HOUR).toISOString(), expires_at: new Date(now + 48 * HOUR).toISOString() } },
-      { host: "legacy.example.com", included: false, targetUrls: [], authorization: null },
+      { host: "shop.example.com", included: true, targetUrls: ["https://shop.example.com"], authorization: !hostAuthorised ? null : { authorized_at: new Date(now - 48 * HOUR).toISOString(), expires_at: new Date(now + 48 * HOUR).toISOString(), coversTerms: true }, consentWording: CONSENT },
+      { host: "legacy.example.com", included: false, targetUrls: [], authorization: null, consentWording: null },
     ],
     contacts: [{ id: "c1", kind: "emergency", name: "On-call engineer", role: null, email: null, phone: "+44 1851 000000" }],
     testingWindows: [],
@@ -115,9 +116,9 @@ test("the stop button asks once, sends the reason, and the page then shows the e
 
   await page.getByRole("button", { name: "Stop testing now" }).click();
   await page.getByLabel("Reason (optional)").fill("the site is slow");
-  await page.getByRole("button", { name: "Yes, stop all testing" }).click();
+  await page.getByRole("button", { name: "Yes, stop testing" }).click();
 
-  await expect(page.getByText("Testing is stopped. 1 authorisation was withdrawn. Anything still running stops within about half a minute, and nothing new starts.")).toBeVisible();
+  await expect(page.getByText("Testing is stopped. 1 authorisation was withdrawn. Any test still running on these systems ends within about half a minute", { exact: false })).toBeVisible();
   await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop testing now" })).toHaveCount(0);
 
@@ -219,7 +220,7 @@ test("authorising a host needs the acknowledgement and links it to this engageme
   await expect(page.getByText("shop.example.com is authorised for this engagement.")).toBeVisible();
 
   const [post] = api.to("POST", "/api/account/offensive-authorization");
-  expect(post.body).toMatchObject({ targetUrl: "https://shop.example.com", acknowledge: true, engagementId: ID });
+  expect(post.body).toMatchObject({ targetUrl: "https://shop.example.com", acknowledge: true, engagementId: ID, scope: CONSENT });
   // The engagement's own expiry (two days out here), inside the 30-day limit.
   const expiresAt = Date.parse((post.body as { expiresAt: string }).expiresAt);
   expect(expiresAt).toBeGreaterThan(Date.now() + 47 * HOUR);

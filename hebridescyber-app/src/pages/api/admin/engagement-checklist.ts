@@ -18,7 +18,7 @@ import { isMissingSchemaError } from "@/lib/dbErrors";
 import { CHECKLIST, TEST_STATUSES, checklistProblem, needsReason } from "@/lib/engagementChecklist";
 import { loadChecklist, saveChecklist } from "@/lib/engagementChecklistStore";
 import { auditEvidenceRead } from "@/lib/engagementHandling";
-import { loadCoverage, loadReportStatus, type Loaded } from "@/lib/engagementProgress";
+import { REPORT_BUSY, isReportBusy, loadCoverage, loadReportStatus, type Loaded } from "@/lib/engagementProgress";
 import { loadEngagement } from "@/lib/engagements";
 import { isUuid } from "@/lib/exploitabilityApi";
 import { HOLDS_SECRET, holdsSecret } from "@/lib/secretText";
@@ -101,6 +101,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (problem) return res.status(409).json({ error: `${problem} Or set the area back to "In progress" while you work through it.` });
 
   const saved = await saveChecklist(db, engagement.id, adminId, rows);
+  if (!saved.ok && isReportBusy(saved.error)) return res.status(409).json({ error: REPORT_BUSY });
   if (!saved.ok) return isMissingSchemaError(saved.error) ? res.status(503).json({ error: "Checklists aren't available yet (database migration 168 pending)." }) : res.status(500).json({ error: saved.error.message });
   await logAuditEvent(db, { actorId: adminId, ownerId: engagement.owner, action: "engagement_checklist.updated", resourceType: "engagement", resourceId: engagement.id, metadata: { tests: rows.map((r) => ({ test: r.test_id, status: r.status })) } });
   return res.status(200).json({ ok: true });

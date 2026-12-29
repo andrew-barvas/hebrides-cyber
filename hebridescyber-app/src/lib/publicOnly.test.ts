@@ -38,6 +38,11 @@ describe("connections to public addresses only", () => {
     expect(isRestrictedAddress("168.63.129.17")).toBe(false);
   });
 
+  it("counts special-use ranges as restricted, and IPv6 forms that carry an IPv4 address inside", () => {
+    for (const ip of ["192.0.0.8", "198.18.0.1", "198.19.255.255", "224.0.0.1", "239.255.255.255", "ff02::1", "64:ff9b::a00:1", "2002:a00:1::"]) expect(isRestrictedAddress(ip), ip).toBe(true);
+    for (const ip of ["192.0.1.1", "198.17.255.255", "198.20.0.1", "223.255.255.255", "2606:4700::1111"]) expect(isRestrictedAddress(ip), ip).toBe(false);
+  });
+
   it("the browser's gateway refuses them too, for pages and for encrypted connections", async () => {
     const proxy = await startPublicOnlyProxy();
     const at = Number(new URL(proxy.url).port);

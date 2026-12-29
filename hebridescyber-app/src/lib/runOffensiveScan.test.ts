@@ -4,13 +4,25 @@
 // audited. Real timers and real child processes, so the kill path is the real one.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { audit, evaluate } = vi.hoisted(() => ({ audit: vi.fn(), evaluate: vi.fn() }));
+const { audit, evaluate, facts } = vi.hoisted(() => ({ audit: vi.fn(), evaluate: vi.fn(), facts: { fromDatabase: false } }));
 vi.mock("./audit", () => ({ logAuditEvent: audit }));
+// One system in scope and nothing wrong, unless a test sets facts.fromDatabase.
+vi.mock("./exploitability/load", async (original) => {
+  const real = await original<typeof import("./exploitability/load")>();
+  const fine = {
+    lookupFailed: false,
+    engagement: { id: "eng-1", owner: "owner-1", state: "in_window", windowStart: "2020-01-01T00:00:00Z", windowEnd: "2099-01-01T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", testingWindows: [], scanProfile: "offensive" },
+    scopeHosts: [{ host: "shop.example.com", included: true }],
+    domainVerified: true,
+    authorization: { revoked_at: null, expires_at: null, engagement_id: "eng-1" },
+  };
+  return { ...real, loadEngagementScopeFacts: async (...args: Parameters<typeof real.loadEngagementScopeFacts>) => (facts.fromDatabase ? real.loadEngagementScopeFacts(...args) : fine) };
+});
 vi.mock("./offensiveGate", async (original) => ({ ...(await original<typeof import("./offensiveGate")>()), evaluateOffensiveGate: evaluate }));
 
 import { execTool } from "./execTool";
 import type { OffensiveGateDecision } from "./offensiveGate";
-import { runOffensiveScan } from "./offensiveWatchdog";
+import { runActiveScan, runOffensiveScan } from "./offensiveWatchdog";
 import { memoryDb } from "./threatWatch/testDb";
 import { ToolHaltedError, assertNotHalted, hostAllowedInRun } from "./toolHalt";
 
@@ -32,6 +44,7 @@ async function fakeScan(stored: string[]) {
 beforeEach(() => {
   audit.mockReset();
   evaluate.mockReset();
+  facts.fromDatabase = false;
 });
 
 describe("runOffensiveScan", () => {
@@ -53,7 +66,7 @@ describe("runOffensiveScan", () => {
 
   it("leaves a run alone while the gate keeps passing, and stops checking afterwards", async () => {
     const check = vi.fn().mockResolvedValue(ALLOWED);
-    const result = await runOffensiveScan(admin, job, "scan-1", null, async () => {
+    const result = await runOffensiveScan(admin, job, "scan-1", "eng-1", async () => {
       await new Promise((r) => setTimeout(r, 400));
       await execTool(NODE, ["-e", "0"]);
       assertNotHalted();
@@ -65,6 +78,72 @@ describe("runOffensiveScan", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(check.mock.calls.length).toBe(calls);
     expect(audit).not.toHaveBeenCalled();
+  });
+});
+
+describe("the check at the start of a run", () => {
+  it.each([
+    ["the engagement has just been stopped", async () => STOPPED, "out_of_engagement_scope"],
+    ["the check can't be made", async () => Promise.reject(new Error("down")), "check_failed"],
+  ])("starts nothing when %s", async (_why, check, reason) => {
+    const run = vi.fn(async () => "ran");
+    await expect(runOffensiveScan(admin, job, "scan-1", "eng-1", run, { check })).rejects.toBeInstanceOf(ToolHaltedError);
+    expect(run).not.toHaveBeenCalled();
+    expect(audit.mock.calls.map((c) => c[1])).toEqual([expect.objectContaining({ action: "offensive_scan.halted", metadata: expect.objectContaining({ reason, engagement_id: "eng-1" }) })]);
+  });
+});
+
+describe("a run under one engagement", () => {
+  it.each([
+    ["another engagement", { allowed: true, engagementId: "eng-2" }],
+    ["no engagement", { allowed: true, engagementId: null }],
+  ] as [string, OffensiveGateDecision][])("stops when the gate now passes under %s", async (_what, now) => {
+    const stored: string[] = [];
+    const check = vi.fn().mockResolvedValueOnce(ALLOWED).mockResolvedValue(now);
+    await expect(runOffensiveScan(admin, job, "scan-1", "eng-1", () => fakeScan(stored), { intervalMs: 150, check })).rejects.toThrow(/different engagement/);
+    expect(stored).toEqual(["second tool refused"]);
+    expect(audit.mock.calls[0][1]).toMatchObject({ metadata: { engagement_id: "eng-1", reason: "engagement_changed" } });
+  });
+
+  it("stops one that began with no engagement when the site joins one", async () => {
+    const run = vi.fn(async () => "ran");
+    await expect(runOffensiveScan(admin, job, "scan-1", null, run, { check: async () => ALLOWED })).rejects.toThrow(/different engagement/);
+    expect(run).not.toHaveBeenCalled();
+  });
+});
+
+describe("runActiveScan: an ordinary scan with tools that send test input", () => {
+  const site = (state: string, included = true) =>
+    memoryDb({
+      engagements: [{ id: "eng-1", owner: "owner-1", state, aborted_at: null, created_at: "2026-11-01T00:00:00Z" }],
+      engagement_scope_hosts: [{ id: "s1", engagement_id: "eng-1", owner: "owner-1", host: "shop.example.com", included, removed_at: null }],
+    });
+
+  it("runs on a host no engagement holds back", async () => {
+    expect(await runActiveScan(site("in_window").client, job, "scan-1", async () => "done", { intervalMs: 50 })).toBe("done");
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing when an engagement holds it back, or that can't be read", async () => {
+    const unreadable = site("in_window");
+    unreadable.fail({ table: "engagements", op: "select", message: "down" });
+    for (const d of [site("aborted"), site("in_window", false), unreadable]) {
+      const run = vi.fn(async () => "ran");
+      await expect(runActiveScan(d.client, job, "scan-1", run)).rejects.toBeInstanceOf(ToolHaltedError);
+      expect(run).not.toHaveBeenCalled();
+    }
+  });
+
+  it("is stopped part-way when the customer stops the engagement", async () => {
+    const d = site("in_window");
+    const stored: string[] = [];
+    const run = runActiveScan(d.client, job, "scan-1", () => {
+      d.rows("engagements")[0].state = "aborted";
+      return fakeScan(stored);
+    }, { intervalMs: 100 });
+    await expect(run).rejects.toThrow(/engagement for this target was stopped/);
+    expect(stored).toEqual(["second tool refused"]);
+    expect(audit.mock.calls[0][1]).toMatchObject({ action: "offensive_scan.halted", metadata: { engagement_id: "eng-1", reason: "engagement_stopped" } });
   });
 });
 
@@ -104,16 +183,19 @@ describe("a host marked as not to be tested (UP-02)", () => {
 
 describe("a system taken out of the test part-way (migration 174)", () => {
   const host = (name: string, more: object = {}) => ({ id: `h-${name}`, engagement_id: "eng-1", host: name, included: true, removed_at: null, ...more });
-  const start = () =>
-    memoryDb({
+  const HOSTS = ["shop.example.com", "api.example.com"];
+  const start = () => {
+    facts.fromDatabase = true;
+    return memoryDb({
       assets: [],
-      engagements: [{ id: "eng-1", owner: "owner-1", state: "in_window", window_start: null, window_end: null, expires_at: null, scan_profile: "offensive" }],
+      engagements: [{ id: "eng-1", owner: "owner-1", state: "in_window", window_start: "2020-01-01T00:00:00Z", window_end: "2099-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", scan_profile: "offensive" }],
       engagement_scope_hosts: [host("shop.example.com"), host("api.example.com"), host("old.example.com", { included: false })],
       engagement_testing_windows: [],
-      offensive_scan_authorizations: [],
-      domain_verifications: [],
+      offensive_scan_authorizations: HOSTS.map((h) => ({ id: `z-${h}`, owner: "owner-1", target_host: h, engagement_id: "eng-1", authorized_at: "2026-11-01T00:00:00Z", expires_at: null, revoked_at: null })),
+      verifications: HOSTS.map((h) => ({ id: `v-${h}`, owner: "owner-1", domain: h, verified_at: "2026-12-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z" })),
       monitored_targets: [],
     });
+  };
   const check = async () => ALLOWED;
 
   it("stops a run on another system that could still have reached it", async () => {
@@ -131,6 +213,16 @@ describe("a system taken out of the test part-way (migration 174)", () => {
     expect(before).toEqual([true, true, false]);
     expect(stored).toEqual(["second tool refused"]);
     expect(audit.mock.calls[0][1]).toMatchObject({ action: "offensive_scan.halted", metadata: { reason: "host_taken_out" } });
+  });
+
+  it("stops when another system stops being allowed for any other reason", async () => {
+    const d = start();
+    const run = runOffensiveScan(d.client, job, "scan-1", "eng-1", () => {
+      d.rows("offensive_scan_authorizations")[1].revoked_at = "2026-12-28T00:00:00Z";
+      return fakeScan([]);
+    }, { intervalMs: 100, check });
+    await expect(run).rejects.toThrow(/may no longer be tested/);
+    expect(audit.mock.calls[0][1]).toMatchObject({ metadata: { reason: "host_left_scope", scope_refusal: "authorization_missing" } });
   });
 
   it("carries on while the scope is unchanged", async () => {
