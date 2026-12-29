@@ -719,7 +719,8 @@ Query parameters: `sort=priority` (below), `view=grouped|rows`, `site`,
 `severity=critical,high`, `kev=1`, `epssMin=0.1`, `category`,
 `triage=open|triaged|all|accepted_risk|false_positive|snoozed`,
 `sla=breached|due_soon|on_track`, `minAgeDays`, `page`, `pageSize` (max 100),
-`format=csv`.
+`format=csv`, `q=apache cve-2021` (every word must appear in the title, detail,
+site, check id or CVE numbers).
 
 **`sort=priority`** returns the "fix this first" list: open findings across
 every site, most urgent first. Accepted, false-positive, snoozed and info

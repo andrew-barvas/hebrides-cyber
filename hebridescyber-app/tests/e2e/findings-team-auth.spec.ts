@@ -51,7 +51,7 @@ test("the owner assigns selected findings to a team member", async ({ page }) =>
   });
 
   await page.goto("/dashboard/findings");
-  await expect(page.getByText("Assigned to dev@example.com").first()).toBeVisible();
+  await expect(page.getByLabel("Assign No SPF record on a.example")).toHaveValue(DEV);
 
   await page.getByRole("checkbox", { name: "Select Missing HSTS on a.example" }).check();
   await page.getByLabel("Assign to").selectOption(DEV);
@@ -61,6 +61,37 @@ test("the owner assigns selected findings to a team member", async ({ page }) =>
   const [put] = api.to("PUT", "/api/findings/assign");
   expect(put.authorization).toBe(`Bearer ${ACCESS_TOKEN}`);
   expect(put.body).toEqual({ items: [{ targetHost: "a.example", checkId: "headers.hsts" }], titles: ["Missing HSTS"], assigneeId: DEV });
+});
+
+test("someone searches, gives one finding to a colleague and checks another is fixed, without leaving the list", async ({ page }) => {
+  await mockSupabase(page, { subscriptions: [SUBSCRIPTION] });
+  const seen = "aaaaaaaa-0000-4000-8000-000000000001";
+  const recheck = "aaaaaaaa-0000-4000-8000-000000000002";
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    if (url.pathname === "/api/findings") asked.push(url.searchParams.get("q") ?? "");
+  });
+  const api = await mockApi(page, {
+    "GET /api/findings": { json: { ...listBody([row({ seenScanId: seen, recheckBy: "quick" })]), workAvailable: true } },
+    "GET /api/findings/accounts": { json: { accounts: [{ ownerId: OWNER, email: null, role: "owner", own: true }] } },
+    "GET /api/findings/assign": { json: { available: true, assignees: ASSIGNEES } },
+    "PUT /api/findings/assign": { json: { count: 1, assignee: ASSIGNEES[1] } },
+    [`POST /api/scans/${seen}/retest-finding`]: { status: 202, json: { scanId: recheck } },
+    [`GET /api/scans/${recheck}/retest-finding`]: { json: { outcome: "fixed" } },
+  });
+
+  await page.goto("/dashboard/findings");
+  await page.getByRole("searchbox", { name: "Search findings" }).fill("hsts");
+  await expect.poll(() => asked.at(-1)).toBe("hsts");
+
+  await page.getByLabel("Assign Missing HSTS on a.example").selectOption(DEV);
+  await expect(page.getByText("1 finding assigned to dev@example.com.")).toBeVisible();
+  expect(api.to("PUT", "/api/findings/assign")[0].body).toEqual({ items: [{ targetHost: "a.example", checkId: "headers.hsts" }], titles: ["Missing HSTS"], assigneeId: DEV });
+
+  await page.getByRole("button", { name: "Check it's fixed: Missing HSTS on a.example" }).click();
+  await expect(page.getByText(/Fixed — confirmed just now/)).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/findings-desktop.png`, fullPage: true });
 });
 
 test("a team member opens the owner's findings read-only, filtered to what's assigned to them", async ({ page }) => {
